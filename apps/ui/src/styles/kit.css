@@ -1,7 +1,7 @@
 /* OpenArena operator UI kit: app shell and shared components.
    Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
    Class names are Kinetic's, so the two apps diff cleanly. Use the tokens in surfaces/shared/brand/tokens.css,
-   never hard-coded colors. Square corners and flat surfaces come from the tokens. */
+   never hard-coded colors. Kinetic's corner radii and the flat surfaces come from the tokens. */
 
 * {
   box-sizing: border-box;
@@ -774,7 +774,7 @@ body {
 .panel-head :focus-visible,
 .card-head .btn:focus-visible,
 .panel-head .btn:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* forced colors draw it */
   box-shadow: var(--focus-ring-head);
 }
 
@@ -985,7 +985,7 @@ body {
   animation: kf-bar-sweep 1.2s var(--ease-in-out) infinite;
 }
 .btn:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* forced colors draw it */
   box-shadow: var(--focus-ring);
 }
 
@@ -1042,7 +1042,7 @@ body {
 .input:where(:focus),
 .select:where(:focus),
 .textarea:where(:focus) {
-  outline: none;
+  outline: 2px solid transparent; /* forced colors draw it */
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
@@ -1650,7 +1650,7 @@ input[type='range']:focus-visible {
   transform: scale(0.99);
 }
 .menu-item:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* forced colors draw it */
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -1852,7 +1852,7 @@ input[type='range']:focus-visible {
 .seg button:focus-visible,
 .nav-item:focus-visible,
 .nav-collapse-btn:focus-visible {
-  outline: none;
+  outline: 2px solid transparent; /* forced colors draw it */
   box-shadow: var(--focus-ring);
 }
 
