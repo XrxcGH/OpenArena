@@ -32,14 +32,13 @@ export function standbyHtml(title: string, body: string, theme: Theme): string {
 <style>
 html,body{margin:0;height:100%;background:${bg};color:${text};font-family:'Segoe UI',system-ui,sans-serif}
 .bar{height:${TITLEBAR_HEIGHT}px;background:${bar};-webkit-app-region:drag;display:flex;align-items:center;padding-left:12px;gap:8px;font-size:13px;font-weight:600}
-.bar svg{width:20px;height:20px;color:${dark ? '#a98cd1' : '#6b4a94'}}
 main{display:grid;place-content:center;justify-items:center;gap:12px;height:calc(100% - ${TITLEBAR_HEIGHT}px);padding:0 32px;text-align:center}
 h1{font-size:22px;font-weight:800;margin:0;letter-spacing:-0.01em}
 p{margin:0;max-width:640px;color:${muted};line-height:1.5}
 .line{margin-top:24px;font-family:Consolas,monospace;font-size:11px;letter-spacing:.15em;color:${muted};display:flex;gap:10px;align-items:center}
 .line svg{width:18px;height:18px;color:${text}}
 </style>
-<div class="bar">${MARK}OpenArena</div>
+<div class="bar">OpenArena</div>
 <main><h1>${esc(title)}</h1><p>${esc(body)}</p><div class="line">${MARK}A GROUNDWORK ROBOTICS PROJECT</div></main></html>`;
 }
 
