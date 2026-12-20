@@ -6,7 +6,7 @@
 .fs-work h2 { font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); margin: var(--space-3) 0 0; }
 .fs-bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .fs-bar .grow { flex: 1; }
-.fs-line { margin: 0; padding: var(--space-3) var(--space-4); background: var(--info-soft); border: 1px solid var(--border); }
+.fs-line { margin: 0; padding: var(--space-3) var(--space-4); background: var(--info-soft); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .fs-line.bad { background: var(--stop-soft); border-left: 4px solid var(--stop); }
 .fs-line.ok { border-left: 4px solid var(--muted); }
 .fs-signin { display: grid; gap: var(--space-3); max-width: 24rem; margin: 10vh auto; }
@@ -20,11 +20,17 @@
 .fs-work button.primary, .fs-signin button { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
 .fs-work button.primary:hover, .fs-signin button:hover { background: var(--btn-primary-hover); }
 .fs-work button:disabled { opacity: 0.5; cursor: not-allowed; }
-.fs-row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: center; min-height: var(--target-touch); padding: var(--space-1) var(--space-3); background: var(--panel); border-bottom: 1px solid var(--border); }
+/* Rows in a run read as one box with the card radius, as Kinetic's tables do. */
+.fs-row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: center; min-height: var(--target-touch); padding: var(--space-1) var(--space-3); background: var(--panel); border: 1px solid var(--border); border-top: 0; }
+:not(.fs-row) + .fs-row, .fs-row:first-child { border-top: 1px solid var(--border); border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); }
+.fs-row:not(:has(+ .fs-row)) { border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius); }
+.fs-row + .fs-row { margin-top: calc(-1 * var(--space-4)); }
 .fs-row.diff { background: var(--warn-soft); }
 .fs-count { display: inline-flex; align-items: stretch; }
 .fs-count output { min-width: 4ch; display: grid; place-items: center; font: 700 24px/1 var(--font-mono); font-variant-numeric: tabular-nums; background: var(--bg-2); border-top: 1px solid var(--border-input); border-bottom: 1px solid var(--border-input); }
 .fs-count button { min-width: 56px; font-size: 22px; padding: 0; }
+.fs-count button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.fs-count button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .fs-toggle[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
 .fs-side-red { border-left: 6px solid var(--alliance-red); }
 .fs-side-blue { border-left: 6px solid var(--alliance-blue); }
