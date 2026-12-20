@@ -1,18 +1,18 @@
-Fieldside
+OpenArena
 Copyright 2026 Eric Dean
 
 A Groundwork Robotics project.
 
-Fieldside is licensed under the Apache License, Version 2.0. The full text is in
+OpenArena is licensed under the Apache License, Version 2.0. The full text is in
 the LICENSE file that comes with this NOTICE.
 
-Third-party software that ships with the Fieldside app keeps its own license:
+Third-party software that ships with the OpenArena app keeps its own license:
 
 - The Electron runtime (MIT), with the Chromium and Node.js notices Electron
-  includes. An installed Fieldside app carries them as LICENSE.electron.txt and
+  includes. An installed OpenArena app carries them as LICENSE.electron.txt and
   LICENSES.chromium.html in its install folder.
 - React and React DOM (MIT), bundled into the operator UI.
-- ws (MIT), bundled into the Fieldside core.
+- ws (MIT), bundled into the OpenArena core.
 - The Archivo, Inter, and Spline Sans Mono typefaces (SIL Open Font License
   1.1), bundled for the operator UI and the screens. Their license text is in
   surfaces/shared/brand/fonts/OFL.txt.

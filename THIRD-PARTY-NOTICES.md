@@ -1,10 +1,10 @@
 # Third-party notices
 
-Fieldside is licensed under the Apache License 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). The installed app also carries the software and fonts below, each under its own license.
+OpenArena is licensed under the Apache License 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). The installed app also carries the software and fonts below, each under its own license.
 
 ## Fonts
 
-The operator UI, the screens, and the tablet pages use three typefaces, bundled so Fieldside loads nothing from the internet. They are redistributed under the SIL Open Font License 1.1. The copyright lines and the full license text are in [surfaces/shared/brand/fonts/OFL.txt](surfaces/shared/brand/fonts/OFL.txt), which ships with the app.
+The operator UI, the screens, and the tablet pages use three typefaces, bundled so OpenArena loads nothing from the internet. They are redistributed under the SIL Open Font License 1.1. The copyright lines and the full license text are in [surfaces/shared/brand/fonts/OFL.txt](surfaces/shared/brand/fonts/OFL.txt), which ships with the app.
 
 | Typeface | Use | License |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ The operator UI, the screens, and the tablet pages use three typefaces, bundled 
 | --- | --- | --- |
 | Electron, with the Chromium and Node.js notices it includes | The desktop app | MIT (Electron); the install folder carries LICENSE.electron.txt and LICENSES.chromium.html |
 | React and React DOM | The operator UI | MIT |
-| ws | The Fieldside core | MIT |
+| ws | The OpenArena core | MIT |
 
 ## Design
 
