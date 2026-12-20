@@ -12,11 +12,13 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./schema/*": "./schema/*"
+    "./schema/*": "./schema/*",
+    "./fixtures/*": "./fixtures/*"
   },
   "files": [
     "dist",
-    "schema"
+    "schema",
+    "fixtures"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",

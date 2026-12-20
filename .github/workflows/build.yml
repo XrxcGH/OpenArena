@@ -35,6 +35,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Packs and golden logs with the compiled packages
+        run: npm run check:data
 
   windows:
     name: Windows installer

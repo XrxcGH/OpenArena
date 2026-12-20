@@ -32,7 +32,9 @@
     "dist:win": "npm run build && node scripts/dist-win.mjs",
     "check:names": "node scripts/check-banned-names.mjs",
     "packs:digest": "npm run build -w packages/event-log && npm run build -w packages/schemas && node packages/schemas/scripts/digest-packs.mjs",
-    "check": "npm run check:names && npm run typecheck && npm test && npm run build"
+    "golden:update": "node scripts/update-golden.mjs",
+    "check:data": "node scripts/check-data.mjs",
+    "check": "npm run check:names && npm run typecheck && npm test && npm run build && npm run check:data"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
