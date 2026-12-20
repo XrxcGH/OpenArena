@@ -47,6 +47,8 @@ export interface SoundCue {
   /** Bundled sound asset id, or null when no sound file ships yet. */
   assetRef: string | null;
   optional?: boolean;
+  /** The sound the program's own field software plays here, described in words, for matching a bundled asset. */
+  cue?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +185,8 @@ export interface ScheduleRules {
   matchesPerTeamOptions: number[];
   /** Minimum minutes from one result to the same team's next expected start. */
   minTurnaroundMin: number;
+  /** The same minimum for playoff matches, when the rules give a different one. */
+  playoffMinTurnaroundMin?: number;
   /** Which of a surrogate team's matches is the surrogate appearance (1-based). */
   surrogateMatchIndex: number | null;
   /** Generator priorities, highest first, in plain words. */
@@ -259,6 +263,13 @@ export interface SeasonPack {
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;
   sourceMappings?: Record<string, unknown>;
+  /**
+   * Readings of the rules that no official ruling has confirmed yet, in plain
+   * sentences. Shown on the approval sheet so an admin sees them before an event.
+   */
+  openItems?: string[];
+  /** SHA-256 of the pack's canonical JSON without this member (see packDigest). */
+  digest?: string;
 }
 
 /** Match length in seconds, from the last period's end. */

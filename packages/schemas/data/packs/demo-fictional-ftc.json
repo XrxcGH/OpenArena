@@ -90,9 +90,7 @@
     "backups": false,
     "allianceCountByTeams": [
       [4, 10, 2],
-      [11, 20, 4],
-      [21, 40, 6],
-      [41, 64, 8]
+      [11, 64, 4]
     ]
   },
   "playoffFormats": [
@@ -130,5 +128,6 @@
   "explainerSlides": [
     { "id": "how", "title": "How Gear Garden works", "body": "A made-up game for demos and tests. Alliances score gears, own planters, and park." }
   ],
-  "triviaBankRef": null
+  "triviaBankRef": null,
+  "digest": "62f0b36f4d31cf6ff4551b8f285e3b35fb1b7ea43e5780dd652268b3d96fd833"
 }
