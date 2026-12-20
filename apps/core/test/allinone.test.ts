@@ -239,6 +239,12 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(blocked.body.problems[0]).toMatch(/Waiting for field/);
     expect((await d.ref.post('/api/review/lost', { matchKey: 'qm1', stationId: 'field', reason: 'Tablet battery died; no field elements scored.' })).status).toBe(200);
 
+    // The lost station's values are not committed as zero until the head referee says so, with a reason.
+    const lostView = await d.ref.get('/api/review?match=qm1');
+    expect(lostView.body.view.blockers).toEqual([expect.stringMatching(/^field was marked lost, so 6 values it scores are not set/)]);
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm1' })).status).toBe(409);
+    const zeros = lostView.body.view.lostUnset[0].zeros;
+    expect((await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: zeros, reason: 'Field tablet lost; the head referee saw no planter scoring.' })).status).toBe(200);
     const view = await d.ref.get('/api/review?match=qm1');
     expect(view.body.view.blockers).toEqual([]);
     // Red 3 gears x 4 + leave 3 = 15; blue 5 x 2 + park 5 = 15.

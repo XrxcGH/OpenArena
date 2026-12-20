@@ -164,6 +164,26 @@ function render() {
     app.append(row);
   }
 
+  // A lost station's values are never committed as zero by default: set them, or score them as zero on purpose.
+  for (const l of /** @type {Array<{ stationId: string, paths: string[], zeros: Record<string, unknown> }>} */ (v.lostUnset ?? [])) {
+    const row = h('div', { class: 'fs-row' }, [h('span', {}, [`${l.stationId} was lost: ${l.paths.length} of its values are not set.`])]);
+    if (open) {
+      const b = h('button', { type: 'button' }, ['Score them as zero']);
+      b.addEventListener('click', () => {
+        const why = reason.trim();
+        if (why.length < 3) {
+          line = 'Type a reason below first, such as "Red tablet lost; head referee saw no scoring."';
+          lineBad = true;
+          render();
+          return;
+        }
+        void act(`${l.stationId}'s values scored as zero.`, post('/api/review/adjust', { matchKey: r.matchKey, values: l.zeros, reason: why }));
+      });
+      row.append(b);
+    }
+    app.append(row);
+  }
+
   if (v.differences.length > 0) {
     app.append(h('h2', {}, ['Differences']));
     for (const d of v.differences) {

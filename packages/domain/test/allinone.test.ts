@@ -249,14 +249,27 @@ describe('scorer stations and head referee review', () => {
     let merged = mergeEntries(pack, sides, stations, entries);
     expect(merged.missing).toEqual(['field']);
     expect(commitBlockers(merged)[0]).toMatch(/Waiting for field/);
+    // A lost station's values are not committed as zero by default: each must be set, or scored as zero on purpose.
     merged = mergeEntries(pack, sides, stations, entries, { field: 'Tablet battery died.' });
-    expect(commitBlockers(merged)).toEqual([]);
+    expect(merged.lostUnset).toEqual([
+      {
+        stationId: 'field',
+        paths: ['f.planterOwner.0', 'f.planterOwner.1', 'f.planterOwner.2', 'f.planterGears.0', 'f.planterGears.1', 'f.planterGears.2'],
+        zeros: expect.objectContaining({ 'f.planterGears.0': 0 }),
+      },
+    ]);
+    expect(commitBlockers(merged)).toEqual([expect.stringMatching(/^field was marked lost, so 6 values it scores are not set\. Set each on the head referee panel, or score them as zero there with a reason\.$/)]);
+    const partly = mergeEntries(pack, sides, stations, { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { 'f.planterGears.0': 2 }) }, { field: 'lost' });
+    expect(partly.lostUnset[0]!.paths).toHaveLength(5);
+    const zeroed = mergeEntries(pack, sides, stations, { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros) }, { field: 'lost' });
+    expect(commitBlockers(zeroed)).toEqual([]);
 
     const twoRed = [...stations, { stationId: 'red-b', label: 'Red second', side: 'red', fields: [] }];
-    const diff = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }) }, { field: 'lost' });
+    const fieldSet = entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros);
+    const diff = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: fieldSet }, { field: 'lost' });
     expect(diff.differences).toHaveLength(1);
     expect(commitBlockers(diff)[0]).toMatch(/Stations differ on Red: Gears scored in AUTO/);
-    const settled = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { 's.red.autoGears': 4, 's.blue.majorFouls': 1 }) }, { field: 'lost' });
+    const settled = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { ...fieldSet.flat, 's.red.autoGears': 4, 's.blue.majorFouls': 1 }) }, { field: 'lost' });
     expect(commitBlockers(settled)).toEqual([]);
     expect(settled.flat['s.red.autoGears']).toBe(4);
     expect(settled.adjusted).toContain('s.blue.majorFouls');

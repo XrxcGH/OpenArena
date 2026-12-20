@@ -179,13 +179,21 @@ export interface MergedEntries {
   missing: string[];
   /** Paths the head referee set. */
   adjusted: string[];
+  /**
+   * For each station marked lost: the paths only it would have scored that
+   * the head referee has not set yet, with each path's empty value (the
+   * "score as zero" values). Commit waits until each is set.
+   */
+  lostUnset: Array<{ stationId: string; paths: string[]; zeros: FlatValues }>;
 }
+
+type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
 
 /** Station entries combined into one breakdown, with differences between stations that scored the same thing. */
 export function mergeEntries(
   pack: SeasonPack,
   sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
-  stations: ReadonlyArray<Pick<ScorerStationDefinition, 'stationId'>>,
+  stations: ReadonlyArray<StationRef>,
   entries: Record<string, StationEntry>,
   lost: Record<string, string> = {},
 ): MergedEntries {
@@ -216,7 +224,16 @@ export function mergeEntries(
     adjusted.push(path);
   }
   const missing = stations.map((s) => s.stationId).filter((id) => !entries[id] && !(id in lost));
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted };
+  // A lost station's values stay at the empty defaults unless someone sets them: never commit those silently.
+  const empty = flattenBreakdown(emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: s.teams }))));
+  const lostUnset: MergedEntries['lostUnset'] = [];
+  for (const st of stations) {
+    if (!(st.stationId in lost) || entries[st.stationId] || st.side === undefined) continue;
+    const paths = [...pathsForStation(pack, { stationId: st.stationId, side: st.side, fields: st.fields ?? [] }, sides).keys()].filter((p) => !byPath.has(p) && !(p in hr));
+    if (paths.length === 0) continue;
+    lostUnset.push({ stationId: st.stationId, paths, zeros: Object.fromEntries(paths.map((p) => [p, empty[p] ?? 0])) });
+  }
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. */
@@ -227,6 +244,12 @@ export function commitBlockers(merged: MergedEntries): string[] {
   }
   for (const d of merged.differences.filter((x) => !x.settled)) {
     out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${v.stationId}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);
+  }
+  for (const l of merged.lostUnset ?? []) {
+    const n = l.paths.length;
+    out.push(
+      `${l.stationId} was marked lost, so ${n} ${n === 1 ? 'value it scores is' : 'values it scores are'} not set. Set each on the head referee panel, or score them as zero there with a reason.`,
+    );
   }
   return out;
 }
