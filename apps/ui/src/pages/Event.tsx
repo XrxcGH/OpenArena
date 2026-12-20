@@ -5,6 +5,7 @@ import { post, useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
+import { Callout } from '../shell/pageKit.js';
 import { EventFields } from '../wizard/Wizard.js';
 import type { PageProps } from './index.js';
 
@@ -24,7 +25,7 @@ export function EventPage({ state }: PageProps) {
           <div className="card-head">Field system mode</div>
           <div className="card-body">
             <p>
-              <span className={`badge ${mode === 'allInOne' ? 'info' : 'ok'}`}>{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
+              <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
             </p>
             <p className="hint">
               {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
@@ -35,7 +36,7 @@ export function EventPage({ state }: PageProps) {
           </div>
         </section>
       </div>
-      <h2 style={{ margin: '24px 0 12px' }}>Event details</h2>
+      <h2 className="section-title">Event details</h2>
       <AdminGate what="change the event details">
         <EventDetails event={event} />
       </AdminGate>
@@ -119,7 +120,7 @@ function SwitchModeDialog({ state, onClose }: PageProps & { onClose: () => void 
         </>
       }
     >
-      {blockedNow ? <div className="notice stop">{blockedNow}</div> : null}
+      {blockedNow ? <Callout kind="err">{blockedNow}</Callout> : null}
       <Problems items={problems} />
       <p>{target === 'linked' ? 'A field system runs and scores the matches. OpenArena links to it and never changes it.' : 'OpenArena runs and scores the matches from here on.'}</p>
       {target === 'linked' && program ? (

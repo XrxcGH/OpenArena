@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { PageHeader } from '../shell/AdminGate.js';
+import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
 import './Robot.css';
@@ -59,10 +61,12 @@ export function RobotPage(_props: PageProps) {
 
   return (
     <div className="robot-panel">
-      <h2>Robot control (experimental)</h2>
+      <PageHeader title="Robot control" sub="Experimental and unverified. Stop All, Disable, and Team STOP never ask to confirm or sign in.">
+        <span className="badge warn">! Experimental</span>
+      </PageHeader>
       <button
         type="button"
-        className="stop-all"
+        className="btn stop stop-all"
         onClick={() =>
           void stopAll().then(async (r) => {
             setRefused(r.refused.length > 0 ? r.refused.join(' ') : null);
@@ -71,20 +75,29 @@ export function RobotPage(_props: PageProps) {
           })
         }
       >
-        STOP ALL
+        <span aria-hidden="true">✕</span> STOP ALL
       </button>
       {refused ? (
-        <p className="refused" role="alert">
+        <Callout kind="err" role="alert" className="robot-reply">
           {refused}
-        </p>
+        </Callout>
       ) : null}
-      {sent ? <p role="status">{sent}</p> : null}
+      {sent ? (
+        <Callout kind="ok" role="status" className="robot-reply">
+          {sent}
+        </Callout>
+      ) : null}
       {panel ? (
         <>
-          <p className="notice">{panel.unverified}</p>
+          <Callout kind="warn">{panel.unverified}</Callout>
           {panel.says.map((s) => (
             <p key={s}>{s}</p>
           ))}
+          {panel.stations.length === 0 ? (
+            <EmptyState compact icon="robot" title="No robot stations">
+              Turn on robot control for this event on the Settings page.
+            </EmptyState>
+          ) : null}
           <div className="tiles">
             {panel.stations.map((s) => (
               <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />
@@ -92,8 +105,8 @@ export function RobotPage(_props: PageProps) {
           </div>
           {panel.stations[0] ? (
             <>
-              <div className="row">
-                <button type="button" onClick={() => void act('team-stop')}>
+              <div className="row robot-row">
+                <button type="button" className="btn stop" onClick={() => void act('team-stop')}>
                   Team STOP
                 </button>
               </div>
@@ -102,7 +115,9 @@ export function RobotPage(_props: PageProps) {
           ) : null}
         </>
       ) : (
-        <p>OpenArena cannot read robot control right now. If a robot is moving, press Stop All, call for the team STOP and a staff power cut.</p>
+        <Callout kind="err" role="alert">
+          OpenArena cannot read robot control right now. If a robot is moving, press Stop All, call for the team STOP and a staff power cut.
+        </Callout>
       )}
     </div>
   );
@@ -111,11 +126,17 @@ export function RobotPage(_props: PageProps) {
 function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => void }) {
   const name = s.team ? `Team ${s.team}` : `Station ${s.station}`;
   return (
-    <section className={`tile${s.latch === 'match' ? ' latched' : ''}`} aria-label={name}>
-      <h3>{name}</h3>
-      <dl className="facts">
+    <section className={`card tile${s.latch === 'match' ? ' latched' : ''}`} aria-label={name}>
+      <div className="card-head">
+        <span className="truncate">{name}</span>
+        <span className="spacer" />
+        {s.latch === 'match' ? <span className="badge err">✕ Latched</span> : null}
+      </div>
+      <div className="card-body">
+      <dl className="kv facts">
         <dt>Link</dt>
         <dd className={`link-${s.linkFreshness}`}>
+          {s.linkFreshness === 'fresh' ? '✓ ' : '! '}
           {s.link} ({s.linkFreshness}
           {s.rttMs !== null ? `, ${Math.round(s.rttMs)} ms` : ''})
         </dd>
@@ -134,18 +155,19 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
         <dd>{s.enabled ? 'Yes' : 'No'}</dd>
       </dl>
       <div className="marks">
-        <span className={`mark${s.stopReceived ? ' on' : ''}`}>STOP received</span>
-        <span className={`mark${s.opModeEnded ? ' on' : ''}`}>OpMode ended</span>
-        {s.silent ? <span className="mark refused">OpenArena silent</span> : null}
+        <span className={`badge ${s.stopReceived ? 'ok' : 'off'}`}>{s.stopReceived ? '✓' : '○'} STOP received</span>
+        <span className={`badge ${s.opModeEnded ? 'ok' : 'off'}`}>{s.opModeEnded ? '✓' : '○'} OpMode ended</span>
+        {s.silent ? <span className="badge err">✕ OpenArena silent</span> : null}
       </div>
       <ul className="says">
         {s.says.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <button type="button" onClick={onDisable}>
+      <button type="button" className="btn stop" onClick={onDisable}>
         Disable this robot
       </button>
+      </div>
     </section>
   );
 }
@@ -158,50 +180,52 @@ function BenchControls({ s, act }: { s: RobotStationView; act: (action: string, 
   const pickAuto = auto || s.autoOpMode || normal[0] || '';
   const pickTeleop = teleop || s.teleopOpMode || normal[0] || '';
   return (
-    <section className="bench" aria-label="Bench controls">
-      <h3>Bench controls (robot control test, adults only)</h3>
+    <section className="card bench" aria-label="Bench controls">
+      <div className="card-head">Bench controls (robot control test, adults only)</div>
+      <div className="card-body">
       <div className="row">
         <label>
-          Match key <input value={matchKey} onChange={(e) => setMatchKey(e.target.value)} size={8} />
+          Match key <input className="input mono" value={matchKey} onChange={(e) => setMatchKey(e.target.value)} size={8} />
         </label>
-        <button type="button" onClick={() => void act('new-match', { matchKey })}>
+        <button type="button" className="btn" onClick={() => void act('new-match', { matchKey })}>
           New match
         </button>
-        <button type="button" onClick={() => void act('on-field')}>
+        <button type="button" className="btn" onClick={() => void act('on-field')}>
           Robot is on the field
         </button>
       </div>
       <div className="row">
         <label>
           AUTO{' '}
-          <select value={pickAuto} onChange={(e) => setAuto(e.target.value)}>
+          <select className="select" value={pickAuto} onChange={(e) => setAuto(e.target.value)}>
             {normal.map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => void act('init-auto', { name: pickAuto })}>
+        <button type="button" className="btn" onClick={() => void act('init-auto', { name: pickAuto })}>
           INIT AUTO
         </button>
         <label>
           TeleOp{' '}
-          <select value={pickTeleop} onChange={(e) => setTeleop(e.target.value)}>
+          <select className="select" value={pickTeleop} onChange={(e) => setTeleop(e.target.value)}>
             {normal.map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => void act('set-teleop', { name: pickTeleop })}>
+        <button type="button" className="btn" onClick={() => void act('set-teleop', { name: pickTeleop })}>
           Set TeleOp
         </button>
       </div>
       <div className="row">
-        <button type="button" onClick={() => void act('go')}>
+        <button type="button" className="btn go" onClick={() => void act('go')}>
           GO
         </button>
-        <button type="button" onClick={() => void act('team-init', { name: pickTeleop })}>
+        <button type="button" className="btn" onClick={() => void act('team-init', { name: pickTeleop })}>
           Team INIT TeleOp
         </button>
+      </div>
       </div>
     </section>
   );
@@ -223,13 +247,14 @@ function FieldLeadSignIn() {
     await refresh();
   };
   return (
-    <section className="bench" aria-label="Field lead sign-in">
-      <h3>Field lead sign-in</h3>
+    <section className="card bench" aria-label="Field lead sign-in">
+      <div className="card-head">Field lead sign-in</div>
+      <div className="card-body">
       <p>New match, INIT, and GO need the field lead. Stop All, Disable, and Team STOP work without signing in.</p>
       {problem ? (
-        <p className="refused" role="alert">
+        <Callout kind="err" role="alert" className="robot-reply">
           {problem}
-        </p>
+        </Callout>
       ) : null}
       <form
         className="row"
@@ -238,11 +263,12 @@ function FieldLeadSignIn() {
           void signIn();
         }}
       >
-        <input type="password" autoComplete="current-password" aria-label="Field lead code" value={code} onChange={(e) => setCode(e.target.value)} />
-        <button type="submit" disabled={busy || code.length === 0}>
+        <input className="input" type="password" autoComplete="current-password" aria-label="Field lead code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <button type="submit" className="btn primary" disabled={busy || code.length === 0}>
           Sign in
         </button>
       </form>
+      </div>
     </section>
   );
 }

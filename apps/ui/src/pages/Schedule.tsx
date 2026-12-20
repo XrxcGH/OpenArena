@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageHeader } from '../shell/AdminGate.js';
 import type { PageProps } from './index.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams } from './allinone/parts.js';
@@ -39,7 +40,7 @@ export function SchedulePage({ state }: PageProps) {
 
   return (
     <>
-      <h2>Schedule</h2>
+      <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
       {published ? (
         <p className="notice">The qualification schedule is published. Change single matches instead of generating again.</p>
       ) : (
@@ -49,26 +50,26 @@ export function SchedulePage({ state }: PageProps) {
           </p>
           <div className="aio-row">
             <Labeled label="Matches per team">
-              <input inputMode="numeric" size={6} value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
+              <input className="input" inputMode="numeric" size={6} value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
             </Labeled>
             <Labeled label="Minutes between starts on one field">
-              <input inputMode="decimal" size={6} value={form.cycleMin} onChange={set('cycleMin')} />
+              <input className="input" inputMode="decimal" size={6} value={form.cycleMin} onChange={set('cycleMin')} />
             </Labeled>
             <Labeled label="First match">
-              <input type="datetime-local" value={form.startAt} onChange={set('startAt')} />
+              <input className="input" type="datetime-local" value={form.startAt} onChange={set('startAt')} />
             </Labeled>
             <Labeled label="Seed">
-              <input size={12} value={form.seed} onChange={set('seed')} />
+              <input className="input" size={12} value={form.seed} onChange={set('seed')} />
             </Labeled>
           </div>
           <div className="aio-row">
             <Labeled label="Lunch from">
-              <input type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
+              <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
             </Labeled>
             <Labeled label="Lunch to">
-              <input type="datetime-local" value={form.lunchTo} onChange={set('lunchTo')} />
+              <input className="input" type="datetime-local" value={form.lunchTo} onChange={set('lunchTo')} />
             </Labeled>
-            <button type="button" className="primary" disabled={generate.busy} onClick={() => void generate.run('/api/schedule/generate', request())}>
+            <button type="button" className="btn primary" disabled={generate.busy} onClick={() => void generate.run('/api/schedule/generate', request())}>
               {generate.busy ? 'Generating' : 'Generate a draft'}
             </button>
           </div>
@@ -85,14 +86,14 @@ export function SchedulePage({ state }: PageProps) {
           ))}
           {failed.length > 0 ? (
             <label className="aio-row">
-              <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+              <input type="checkbox" className="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
               Publish anyway. I read the lines marked Check.
             </label>
           ) : null}
           <div className="aio-actions">
             <button
               type="button"
-              className="primary"
+              className="btn primary"
               disabled={publish.busy || (failed.length > 0 && !accept)}
               onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
             >
@@ -115,7 +116,8 @@ export function SchedulePage({ state }: PageProps) {
 
 function MatchTable({ matches }: { matches: Array<{ matchKey: string; fieldId: string; scheduledStart: string; sides: Array<{ id: string; teams: string[]; surrogates?: string[] }> }> }) {
   return (
-    <table className="aio">
+    <div className="table-box">
+        <table className="table aio">
       <thead>
         <tr>
           <th>Match</th>
@@ -139,5 +141,6 @@ function MatchTable({ matches }: { matches: Array<{ matchKey: string; fieldId: s
         ))}
       </tbody>
     </table>
+        </div>
   );
 }

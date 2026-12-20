@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@openarena/domain';
+import { PageHeader } from '../shell/AdminGate.js';
+import { EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
@@ -22,8 +24,8 @@ export function ResultsPage({ state }: PageProps) {
 
   return (
     <>
-      <h2>Results and rankings</h2>
-      {allInOne ? <p className="aio-record">{RECORD_LINE}</p> : null}
+      <PageHeader title="Results and rankings" sub="Committed results, live comparisons, rankings, and audited corrections." />
+      {allInOne ? <p className="notice aio-record">{RECORD_LINE}</p> : null}
 
       {pending.length > 0 ? (
         <Section title="Waiting for the head referee">
@@ -39,7 +41,8 @@ export function ResultsPage({ state }: PageProps) {
       ) : null}
 
       <Section title={`Results (${committedKeys.length})`}>
-        <table className="aio">
+        <div className="table-box">
+        <table className="table aio">
           <thead>
             <tr>
               <th>Match</th>
@@ -75,11 +78,13 @@ export function ResultsPage({ state }: PageProps) {
             })}
           </tbody>
         </table>
+        </div>
       </Section>
 
       <Section title={standings ? `Rankings after ${standings.asOfMatch ?? 'no matches'}` : 'Rankings'}>
         {standings && standings.rows.length > 0 ? (
-          <table className="aio">
+          <div className="table-box">
+        <table className="table aio">
             <thead>
               <tr>
                 <th>Rank</th>
@@ -113,8 +118,11 @@ export function ResultsPage({ state }: PageProps) {
               ))}
             </tbody>
           </table>
+        </div>
         ) : (
-          <p className="aio-muted">No committed results yet.</p>
+          <EmptyState compact icon="results" title="No committed results yet">
+            Rankings appear once the head referee commits a result.
+          </EmptyState>
         )}
       </Section>
 
@@ -122,7 +130,8 @@ export function ResultsPage({ state }: PageProps) {
 
       {state.scoring.corrections.length > 0 ? (
         <Section title="Corrections report">
-          <table className="aio">
+          <div className="table-box">
+        <table className="table aio">
             <thead>
               <tr>
                 <th>Match</th>
@@ -146,6 +155,7 @@ export function ResultsPage({ state }: PageProps) {
               ))}
             </tbody>
           </table>
+        </div>
         </Section>
       ) : null}
     </>
@@ -195,7 +205,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       <p className="aio-muted">A correction keeps the old result in the log with the reason, and rankings recompute from it.</p>
       <div className="aio-row">
         <Labeled label="Match">
-          <select value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
+          <select className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
             {keys.map((k) => (
               <option key={k} value={k}>
                 {k}
@@ -204,19 +214,20 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           </select>
         </Labeled>
       </div>
-      <table className="aio">
+      <div className="table-box">
+        <table className="table aio">
         <tbody>
           {Object.entries(paths).map(([p, info]) => (
             <tr key={p}>
               <td>{info.label}</td>
               <td>
                 {info.kind === 'boolean' ? (
-                  <select value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
+                  <select className="select" value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
                     <option value="false">No</option>
                     <option value="true">Yes</option>
                   </select>
                 ) : info.kind === 'choice' ? (
-                  <select value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
+                  <select className="select" value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
                     <option value="">None</option>
                     {(info.choices ?? []).map((c) => (
                       <option key={c} value={c}>
@@ -226,6 +237,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
                   </select>
                 ) : (
                   <input
+                    className="input mono"
                     inputMode="numeric"
                     size={5}
                     value={edits[p] ?? String(current[p] ?? 0)}
@@ -237,18 +249,19 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           ))}
         </tbody>
       </table>
+        </div>
       <div className="aio-row">
         <Labeled label="Reason (kept in the log)">
-          <input size={56} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input className="input" size={56} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
-        <button type="button" className="primary" disabled={act.busy || !reason.trim() || Object.keys(changed).length === 0} onClick={() => void submit(false)}>
+        <button type="button" className="btn primary" disabled={act.busy || !reason.trim() || Object.keys(changed).length === 0} onClick={() => void submit(false)}>
           Correct the score
         </button>
       </div>
       {needsConfirm ? (
-        <div className="notice">
+        <div className="notice warn">
           <p>{needsConfirm}</p>
-          <button type="button" className="danger" disabled={act.busy} onClick={() => void submit(true)}>
+          <button type="button" className="btn stop" disabled={act.busy} onClick={() => void submit(true)}>
             Yes, correct it anyway
           </button>
         </div>
@@ -257,7 +270,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       )}
       <div className="aio-row">
         <Labeled label="Team asking for review">
-          <select value={disputeTeam} onChange={(e) => setDisputeTeam(e.target.value)}>
+          <select className="select" value={disputeTeam} onChange={(e) => setDisputeTeam(e.target.value)}>
             <option value="">Choose a team</option>
             {teams.map((t) => (
               <option key={t} value={t}>
@@ -267,7 +280,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           </select>
         </Labeled>
         {(['disputed', 'upheld', 'corrected'] as const).map((s) => (
-          <button key={s} type="button" disabled={dispute.busy || !disputeTeam} onClick={() => void dispute.run('/api/dispute', { matchKey, team: disputeTeam, state: s })}>
+          <button key={s} type="button" className="btn" disabled={dispute.busy || !disputeTeam} onClick={() => void dispute.run('/api/dispute', { matchKey, team: disputeTeam, state: s })}>
             {s === 'disputed' ? 'Record request' : s === 'upheld' ? 'Score stands' : 'Score corrected'}
           </button>
         ))}

@@ -2,6 +2,7 @@ import { STATE_WORDS, modeBadge } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 export function OverviewPage({ state }: PageProps) {
@@ -19,7 +20,9 @@ export function OverviewPage({ state }: PageProps) {
               <dt>Event key</dt>
               <dd className="mono">{state.meta.eventKey ?? 'Not set up yet'}</dd>
               <dt>Field system mode</dt>
-              <dd>{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</dd>
+              <dd>
+                <span className="badge info">{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</span>
+              </dd>
               <dt>Teams</dt>
               <dd>{desk.teams.length}</dd>
               <dt>Matches known</dt>
@@ -42,9 +45,19 @@ export function OverviewPage({ state }: PageProps) {
         <section className="card">
           <div className="card-head">Tablets and screens</div>
           <div className="card-body">
-            {listening.length === 0 ? <p>Serving this computer only.</p> : listening.map((e) => <p key={e.url} className="big-url" style={{ fontSize: 18 }}>{e.url}</p>)}
+            {listening.length === 0 ? (
+              <EmptyState compact icon="displays" title="Serving this computer only">
+                Pick the event network on the Displays page to open OpenArena on tablets and screens.
+              </EmptyState>
+            ) : (
+              listening.map((e) => (
+                <p key={e.url} className="big-url" style={{ fontSize: 18 }}>
+                  {e.url}
+                </p>
+              ))
+            )}
             <button type="button" className="btn" onClick={() => go('displays')}>
-              Open on tablets
+              Go to Displays
             </button>
           </div>
         </section>

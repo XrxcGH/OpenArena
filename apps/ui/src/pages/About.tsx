@@ -20,7 +20,7 @@ export function AboutPage(_props: PageProps) {
         <div className="panel-head">About {PRODUCT_NAME}</div>
         <div className="about-head">
           <div className="about-tile" aria-hidden="true">
-            F
+            {PRODUCT_NAME.charAt(0)}
           </div>
           <div className="col" style={{ gap: 2 }}>
             <span className="about-name">{PRODUCT_NAME}</span>
@@ -44,13 +44,13 @@ export function AboutPage(_props: PageProps) {
           <dt>Source code</dt>
           <dd className="mono">{REPO_URL}</dd>
         </dl>
-        <h3 style={{ margin: '20px 0 8px' }}>Third-party notices</h3>
+        <h3 className="about-h">Third-party notices</h3>
         <p>
           OpenArena is licensed under the Apache License 2.0. It bundles the Archivo, Inter, and Spline Sans Mono typefaces under the SIL Open Font License 1.1, and React, React DOM,
           ws, and the Electron runtime under the MIT License. The full list is in THIRD-PARTY-NOTICES.md, which ships with the app.
         </p>
-        <h3 style={{ margin: '20px 0 8px' }}>Trademarks</h3>
-        <blockquote style={{ margin: 0, paddingLeft: 12, borderLeft: '3px solid var(--border-strong)', color: 'var(--text-2)' }}>{FIRST_DISCLAIMER}</blockquote>
+        <h3 className="about-h">Trademarks</h3>
+        <blockquote className="about-quote">{FIRST_DISCLAIMER}</blockquote>
         <div className="about-foot">
           <Endorsement link />
         </div>

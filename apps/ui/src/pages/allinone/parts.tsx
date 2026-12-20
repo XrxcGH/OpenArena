@@ -1,14 +1,20 @@
 import type { ReactNode } from 'react';
+import { Callout } from '../../shell/pageKit.js';
 import type { Reply } from './client.js';
 import './allinone.css';
 
 /** The core's answer to the last action: a sentence, and the problems if any. */
 export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done?: string }) {
   if (!reply) return null;
-  if (reply.ok) return <p className="aio-reply ok" role="status">{typeof reply.says === 'string' ? reply.says : done}</p>;
-  const signIn = reply.status === 401 ? ' Sign in on the Roles and codes page.' : '';
+  if (reply.ok)
+    return (
+      <Callout kind="ok" role="status" className="aio-reply">
+        {typeof reply.says === 'string' ? reply.says : done}
+      </Callout>
+    );
+  const signIn = reply.status === 401 ? ' Sign in on the Roles and access page.' : '';
   return (
-    <div className="aio-reply bad" role="alert">
+    <Callout kind="err" role="alert" className="aio-reply">
       <p>
         {reply.says ?? 'That did not work.'}
         {signIn}
@@ -20,15 +26,24 @@ export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done
           ))}
         </ul>
       ) : null}
-    </div>
+    </Callout>
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+/** A card with an Iris Deep head. */
+export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
-    <section className="aio-section">
-      <h3>{title}</h3>
-      {children}
+    <section className="card aio-section">
+      <div className="card-head">
+        <span className="truncate">{title}</span>
+        {actions ? (
+          <>
+            <span className="spacer" />
+            {actions}
+          </>
+        ) : null}
+      </div>
+      <div className="card-body">{children}</div>
     </section>
   );
 }
@@ -42,11 +57,11 @@ export function Labeled({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** A side's teams, colored by side. Team numbers only; names stay on the team list. */
+/** A side's teams as an alliance chip, always with the side's name. Team numbers only; names stay on the team list. */
 export function SideTeams({ id, teams }: { id: string; teams: string[] }) {
   return (
-    <span className={`aio-side side-${id}`}>
-      {teams.length > 0 ? teams.join(' ') : 'No teams'}
+    <span className={`chip aio-side${id === 'red' || id === 'blue' ? ` ${id}` : ''}`}>
+      <strong>{sideLabel(id)}</strong> {teams.length > 0 ? teams.join(' ') : 'No teams'}
     </span>
   );
 }

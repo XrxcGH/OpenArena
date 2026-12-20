@@ -3,6 +3,7 @@ import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
+import { Callout, CardHead, Segmented, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { robotAction } from './robotApi.js';
 
@@ -22,7 +23,7 @@ export function SettingsPage({ state }: PageProps) {
           </div>
         </section>
       </div>
-      <h2 style={{ margin: '24px 0 12px' }}>Experimental: FTC robot control</h2>
+      <h2 className="section-title">Experimental: FTC robot control</h2>
       <AdminGate what="change the experimental switch">
         <RobotSwitch />
         {desk.app.experimental.ftcRobotControlUnverified ? <RobotControlTest state={state} /> : null}
@@ -51,8 +52,11 @@ function RobotSwitch() {
     await refresh();
   };
   return (
-    <section className="panel" style={{ maxWidth: 820 }}>
-      <div className="notice warn">{UNVERIFIED_LABEL}</div>
+    <section className="panel pg-card" style={{ maxWidth: 820 }}>
+      <CardHead icon="robot" title="Machine switch" sub="Off by default. Turning it on needs the acknowledgment and the admin code; turning it off needs neither.">
+        <span className={`badge ${on ? 'warn' : 'off'}`}>{on ? '! On' : 'Off'}</span>
+      </CardHead>
+      <Callout kind="warn">{UNVERIFIED_LABEL}</Callout>
       <p>Bench tests not yet passed: {FTC_BENCH_TESTS.join(', ')}.</p>
       <p>
         The switch is {on ? <strong>on</strong> : <strong>off</strong>}. Even when it is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its
@@ -60,20 +64,22 @@ function RobotSwitch() {
       </p>
       <Problems items={problems} />
       {on ? (
-        <button type="button" className="btn" disabled={busy} onClick={() => void set(false)}>
-          Turn the switch off
-        </button>
+        <Switch checked label="Experimental FTC robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />
       ) : (
         <>
           <label className="row" style={{ marginBottom: 12 }}>
             <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I read this: robot control is experimental and unverified.
           </label>
-          <div className="row">
+          <div className="row" style={{ marginBottom: 12 }}>
             <input className="input" type="password" autoComplete="current-password" aria-label="Admin code" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
-            <button type="button" className="btn warn" disabled={busy || !ack || !adminCode} onClick={() => void set(true)}>
-              Turn the switch on
-            </button>
           </div>
+          <Switch
+            checked={false}
+            label="Experimental FTC robot control on this computer"
+            disabled={busy || !ack || !adminCode}
+            onChange={(v) => void (v ? set(true) : undefined)}
+          />
+          {!ack || !adminCode ? <p className="hint">Check the acknowledgment and type the admin code to turn the switch on.</p> : null}
         </>
       )}
     </section>
@@ -132,13 +138,18 @@ function RobotControlTest({ state }: PageProps) {
           }}
         >
           <div className="form-grid" style={{ marginBottom: 12 }}>
-            <label className="label" htmlFor="robot-link">
+            <span className="label" id="robot-link">
               Robot link
-            </label>
-            <select id="robot-link" className="select" value={transport} onChange={(e) => setTransport(e.target.value === 'udp' ? 'udp' : 'sim')}>
-              <option value="sim">Simulator (no real robot)</option>
-              <option value="udp">This laptop as one team&apos;s Driver Station (Mode D, bench only)</option>
-            </select>
+            </span>
+            <Segmented<'sim' | 'udp'>
+              label="Robot link"
+              value={transport}
+              onChange={setTransport}
+              options={[
+                { value: 'sim', label: 'Simulator (no real robot)' },
+                { value: 'udp', label: "This laptop as one team's Driver Station (Mode D, bench only)" },
+              ]}
+            />
             <label className="label" htmlFor="robot-team">
               Team number
             </label>

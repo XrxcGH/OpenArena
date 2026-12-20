@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PageHeader } from '../shell/AdminGate.js';
 import type { PageProps } from './index.js';
 import { useAction, usePoll } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
@@ -38,21 +39,33 @@ export function ReportsPage(_props: PageProps) {
 
   return (
     <>
-      <h2>Reports and backup</h2>
+      <PageHeader title="Reports and backup" sub="Result exports, the backup folder and its status, and a restore." />
       <Section title="Exports">
         <p className="aio-muted">Every file carries the record line. Spreadsheet formulas in team names are neutralized.</p>
-        <ul>
-          {EXPORTS.map(([name, label]) => (
-            <li key={name}>
-              <a href={`/api/export/${name}`} download={name}>
-                {label}
-              </a>{' '}
-              <span className="aio-muted">{name}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="table-box">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Export</th>
+                <th>File</th>
+              </tr>
+            </thead>
+            <tbody>
+              {EXPORTS.map(([name, label]) => (
+                <tr key={name}>
+                  <td>
+                    <a href={`/api/export/${name}`} download={name}>
+                      {label}
+                    </a>
+                  </td>
+                  <td className="mono muted">{name}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <div className="aio-actions">
-          <button type="button" disabled={write.busy} onClick={() => void write.run('/api/export/write')}>
+          <button type="button" className="btn" disabled={write.busy} onClick={() => void write.run('/api/export/write')}>
             Write every export to the event folder
           </button>
         </div>
@@ -74,7 +87,7 @@ export function ReportsPage(_props: PageProps) {
             {backup.says ? <p className="aio-amber">{backup.says}</p> : null}
             {backup.lastBackup && !backup.lastBackup.ok ? <p className="aio-amber">The last try failed: {backup.lastBackup.reason}</p> : null}
             <div className="aio-actions">
-              <button type="button" className="primary" disabled={now.busy || !backup.target} onClick={() => void now.run('/api/backup/now')}>
+              <button type="button" className="btn primary" disabled={now.busy || !backup.target} onClick={() => void now.run('/api/backup/now')}>
                 Back up now
               </button>
             </div>
@@ -89,12 +102,12 @@ export function ReportsPage(_props: PageProps) {
         </p>
         <div className="aio-row">
           <Labeled label="Backup folder">
-            <input size={40} value={path} onChange={(e) => setPath(e.target.value)} />
+            <input className="input" size={40} value={path} onChange={(e) => setPath(e.target.value)} />
           </Labeled>
           <Labeled label="Label (shown on screens)">
-            <input size={16} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input className="input" size={16} value={label} onChange={(e) => setLabel(e.target.value)} />
           </Labeled>
-          <button type="button" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
+          <button type="button" className="btn" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
             Set backup folder
           </button>
         </div>
@@ -108,9 +121,9 @@ export function ReportsPage(_props: PageProps) {
         </p>
         <div className="aio-row">
           <Labeled label="Backup folder to restore">
-            <input size={48} value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
+            <input className="input" size={48} value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
           </Labeled>
-          <button type="button" className="danger" disabled={restore.busy || !restorePath.trim()} onClick={() => void restore.run('/api/backup/restore', { path: restorePath })}>
+          <button type="button" className="btn stop" disabled={restore.busy || !restorePath.trim()} onClick={() => void restore.run('/api/backup/restore', { path: restorePath })}>
             Restore at next start
           </button>
         </div>

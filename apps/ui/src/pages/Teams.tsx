@@ -3,6 +3,7 @@ import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type T
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
+import { EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -39,7 +40,7 @@ export function TeamsPage(_props: PageProps) {
       </PageHeader>
       <AdminGate what="change the team list">
         <div className="col" style={{ gap: 16 }}>
-          <section className="panel">
+          <section className="panel" style={{ maxWidth: 820 }}>
             <div className="panel-head">Import from CSV</div>
             <TeamImport />
           </section>
@@ -145,7 +146,9 @@ function TeamTable() {
       <div className="card-body">
         <Problems items={[...problems, ...(dup.length ? [`Team ${dup.join(', ')} appear more than once.`] : [])]} />
         {rows.length === 0 ? (
-          <p className="muted">No teams yet. Import a CSV or add teams one at a time.</p>
+          <EmptyState compact icon="teams" title="No teams yet">
+            Import a CSV or add teams one at a time. Team numbers and team names only.
+          </EmptyState>
         ) : (
           <div className="table-box">
             <table className="table">
