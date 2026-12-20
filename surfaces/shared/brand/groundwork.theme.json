@@ -1,0 +1,23 @@
+{
+  "$description": "OpenArena theme: Groundwork. Built from the Groundwork brand. Dark surfaces for every display surface. theme.css carries the same values as CSS variables, and a test keeps the two equal.",
+  "color": {
+    "$type": "color",
+    "surface": { "$value": "#1C2126" },
+    "surfaceAlt": { "$value": "#222830" },
+    "ink": { "$value": "#F7F4EF" },
+    "inkMuted": { "$value": "#B3ADA4" },
+    "accent": { "$value": "#A98CD1" },
+    "accentInk": { "$value": "#F7F4EF" },
+    "accentFill": { "$value": "#4E356E" },
+    "rule": { "$value": "#7A756C59" },
+    "positive": { "$value": "#3F7355" }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "display": { "$value": ["Archivo", "Inter", "sans-serif"] },
+    "body": { "$value": ["Inter", "sans-serif"] },
+    "mono": { "$value": ["Spline Sans Mono", "monospace"] }
+  },
+  "shape": { "corner": { "$type": "dimension", "$value": "12px" } },
+  "motion": { "level": { "$value": "low" } }
+}

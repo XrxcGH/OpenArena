@@ -17,6 +17,8 @@ body {
 #action { inset: 3.5%; border: 2px dashed var(--theme-ink-muted); }
 #title { inset: 5%; border: 2px dashed var(--theme-accent); }
 .safe-label { position: absolute; top: -1.6em; left: 0; font-size: 14px; letter-spacing: 0.15em; text-transform: uppercase; }
+/* The title-safe label sits inside its box, so it never runs into the action-safe label above it. */
+#title .safe-label { top: 0.4em; left: 0.6em; }
 #circle { position: absolute; left: 50%; top: 50%; width: 60vmin; height: 60vmin; transform: translate(-50%, -50%); border: 3px solid #ffffff; border-radius: 50%; }
 .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; width: 50vmin; }
 .center h1 { font-family: var(--theme-font-display); font-weight: 800; font-size: 4vmin; margin: 0 0 2vmin; }

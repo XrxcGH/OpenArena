@@ -43,6 +43,17 @@ describe('public season', () => {
   });
 });
 
+describe('public screen settings', () => {
+  it('show the software credit until the host turns it off', () => {
+    expect(publicState(initialState()).display).toEqual({ credit: true });
+    const settings = { name: 'Scrimmage', shortName: 'Scrim', programId: 'ftc', seasonPackId: 'x', fields: [] };
+    const off = { ...initialState(), event: { settings: { ...settings, groundworkCredit: false } } } as never;
+    expect(publicState(off).display).toEqual({ credit: false });
+    const on = { ...initialState(), event: { settings } } as never;
+    expect(publicState(on).display).toEqual({ credit: true });
+  });
+});
+
 describe('public team names', () => {
   it('are empty until a teams slice exists', () => {
     expect(publicTeams(initialState())).toEqual({});

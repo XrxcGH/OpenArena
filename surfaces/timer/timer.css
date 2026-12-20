@@ -4,6 +4,8 @@
   position: fixed; inset: 0;
   display: grid; grid-template-rows: auto 1fr auto auto;
   padding: var(--d-margin); gap: var(--d-gap);
+  /* Room at the bottom for the sound button, so it never covers the says-why line or a plate. */
+  padding-bottom: calc(2 * var(--d-margin) + 64 * var(--px));
   background: var(--theme-surface); color: var(--theme-ink);
 }
 .timer-plate[data-state='stop'] { background: var(--plate-stop); }
@@ -41,6 +43,6 @@
   position: fixed; right: var(--d-margin); bottom: var(--d-margin); z-index: 5;
   min-height: calc(64 * var(--px)); padding: 0 calc(24 * var(--px));
   font-family: var(--theme-font-body); font-size: var(--d-secondary); font-weight: 600;
-  background: var(--theme-surface-alt); color: var(--theme-ink); border: 1px solid var(--theme-rule); border-radius: var(--theme-corner);
+  background: var(--theme-surface-alt); color: var(--theme-ink); border: 1px solid var(--theme-rule); border-radius: var(--d-corner-sm);
 }
 .timer-sound[aria-pressed='true'] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }

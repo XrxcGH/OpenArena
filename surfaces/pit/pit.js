@@ -5,11 +5,14 @@
  * whether it is an estimate from the pace of play or the published time.
  * Team numbers and team names only.
  *
- * URL settings: `credit=off` hides the software credit, `motion=none`
+ * The software credit shows in the footer and on the standby plate unless
+ * the host turned it off on the Displays page.
+ *
+ * URL settings: `credit=off` hides the software credit on this screen, `motion=none`
  * removes fades, `dwell=<seconds>` sets how long each panel stays up.
  */
 
-import { groundworkCredit, h, setText, wallClock } from '../shared/dom.js';
+import { creditOn, h, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { idlePlan, matchShort, nextMatchByTeam, pages, rankingsView, returnLine, sideLabel, upcomingWithTimes } from '../shared/model.js';
 import { STATUS_CARD_LABELS } from '../shared/says.js';
@@ -24,18 +27,14 @@ const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).g
 
 const panels = { deck: byId('deck-view'), rankings: byId('rank-view'), teams: byId('teams-view') };
 const rotator = new Rotator(DWELL_MS);
-let creditShown = false;
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
 function render(ctx) {
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
   const now = ctx.now();
-  if (!creditShown) {
-    const credit = groundworkCredit(params);
-    if (credit) byId('credit').replaceWith(credit);
-    creditShown = true;
-  }
+  const credit = creditOn(state, params);
+  syncCredit(byId('credit'), credit);
 
   const plan = idlePlan(state);
   const deck = upcomingWithTimes(state, now).slice(0, DECK_ROWS);
@@ -70,7 +69,7 @@ function render(ctx) {
       showPanel(panels, null);
       return;
     }
-    showStandby(byId('standby'), plan.standby);
+    showStandby(byId('standby'), plan.standby, credit);
     return;
   }
   byId('standby').classList.add('fs-hidden');

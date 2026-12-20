@@ -50,13 +50,34 @@ export function groundworkMark() {
   return svg;
 }
 
-/** The software credit for a venue footer. Hidden with `?credit=off`. */
-export const CREDIT_LINE = 'OpenArena \u00b7 A Groundwork Robotics project';
+/** The software credit line, product name first so it reads as software, not as who runs the event. */
+export const CREDIT_LINE = 'OPENARENA \u00b7 A GROUNDWORK ROBOTICS PROJECT';
 
-/** @param {URLSearchParams} params */
-export function groundworkCredit(params) {
-  if (params.get('credit') === 'off') return null;
+/**
+ * Whether the credit shows: on unless the host turned it off (Setup >
+ * Displays), and `?credit=off` turns it off on one screen.
+ * @param {{ display?: { credit?: boolean } } | null} state
+ * @param {URLSearchParams} params
+ */
+export function creditOn(state, params) {
+  return Boolean(state) && state?.display?.credit !== false && params.get('credit') !== 'off';
+}
+
+/** The software credit: the Groundwork mark, then the line, in one color and never in a container. */
+export function groundworkCredit() {
   return h('div', { class: 'gw-credit', role: 'img', 'aria-label': 'OpenArena, a Groundwork Robotics project' }, groundworkMark(), h('span', { class: 'gw-credit-line' }, CREDIT_LINE));
+}
+
+/**
+ * Puts the credit in a slot, or takes it out, when the setting changes.
+ * @param {HTMLElement} slot
+ * @param {boolean} on
+ */
+export function syncCredit(slot, on) {
+  const want = on ? 'on' : 'off';
+  if (slot.dataset.credit === want) return;
+  slot.dataset.credit = want;
+  slot.replaceChildren(...(on ? [groundworkCredit()] : []));
 }
 
 /** Wall time as "12:30 PM". @param {number} ms */
