@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { themeTokens } from './css.js';
 
 const root = new URL('..', import.meta.url);
 const rootPath = fileURLToPath(root);
@@ -41,7 +42,8 @@ export function contrast(a: string, b: string): number {
 }
 
 const theme = vars(read('shared/brand/theme.css'));
-const tokens = vars(read('shared/brand/tokens.css'));
+// The tablets run in the Graphite theme; the Paper block must not stand in for it.
+const tokens = themeTokens(read('shared/brand/tokens.css'), 'dark');
 const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css'];
 
 describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {

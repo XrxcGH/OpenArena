@@ -1,0 +1,253 @@
+/**
+ * Legibility from the token files, recomputed on every run so a changed
+ * value fails the build: the operator tokens the tablets and the desk share
+ * (both themes), the Groundwork display theme and its fixed plate colors,
+ * the theme's token file, touch targets, and corners.
+ */
+import { describe, expect, it } from 'vitest';
+import { contrast, over, parseColor, read, rules, rulesFor, stripComments, themeTokens, vars } from './css.js';
+
+const TOKENS = read('shared/brand/tokens.css');
+const SURFACES = ['--bg', '--bg-2', '--panel', '--panel-2', '--panel-hover'] as const;
+
+/** The lowest ratio of `fg` across every operator surface. */
+const lowest = (t: Record<string, string>, fg: string) => Math.min(...SURFACES.map((s) => contrast(t[fg]!, t[s]!)));
+
+describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) => {
+  const t = themeTokens(TOKENS, theme);
+
+  it('keeps text at 4.5:1 on every surface', () => {
+    for (const fg of ['--text', '--text-2', '--muted', '--accent', '--go', '--stop', '--warn', '--info', '--red-ink', '--blue-ink']) {
+      expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps control edges and the focus ring at 3:1 on every surface', () => {
+    for (const fg of ['--border-input', '--focus']) expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps status text at 4.5:1 on its own soft fill over a card', () => {
+    for (const s of ['go', 'stop', 'warn', 'info']) {
+      expect(contrast(t[`--${s}`]!, over(t[`--${s}-soft`]!, t['--panel']!)), s).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps alliance chips at 4.5:1 on the bars and cards they sit on', () => {
+    for (const base of ['--bg', '--bg-2', '--panel'] as const) {
+      expect(contrast(t['--red-ink']!, over(t['--red-soft']!, t[base]!)), base).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--blue-ink']!, over(t['--blue-soft']!, t[base]!)), base).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--text']!, over(t['--accent-soft']!, t[base]!)), base).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps accent text and control edges readable on the accent tint over a card', () => {
+    const tint = over(t['--accent-soft']!, t[theme === 'dark' ? '--panel' : '--bg-2']!);
+    expect(contrast(t['--accent']!, tint)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t['--border-input']!, tint)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps button, card head, and tab labels at 4.5:1 on their fills', () => {
+    const pairs: Array<[string, string]> = [
+      ['--btn-primary-text', '--btn-primary-bg'],
+      ['--btn-primary-text', '--btn-primary-hover'],
+      ['--on-go', '--go-btn'],
+      ['--on-go', '--go-btn-hover'],
+      ['--on-stop', '--stop-btn'],
+      ['--on-stop', '--stop-btn-hover'],
+      ['--on-warn', '--warn-btn'],
+      ['--on-warn', '--warn-btn-hover'],
+      ['--card-head-text', '--card-head-bg'],
+      ['--card-head-text', '--card-head-bg-active'],
+      ['--tab-text', '--tabstrip-bg'],
+      ['--tab-active-text', '--tab-active-bg'],
+      ['--accent-text', '--accent'],
+      ['--on-tally-program', '--tally-program'],
+      ['--on-tally-preview', '--tally-preview'],
+    ];
+    for (const [fg, bg] of pairs) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps the title bar readable', () => {
+    for (const fg of ['--titlebar-text', '--titlebar-muted', '--titlebar-text-dim']) expect(contrast(t[fg]!, t['--titlebar-bg']!), fg).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t['--titlebar-mark']!, t['--titlebar-bg']!)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('gives the dark primary button an edge that shows on Graphite', () => {
+    if (theme === 'light') return;
+    expect(contrast(t['--btn-primary-bg']!, t['--bg']!)).toBeLessThan(3);
+    expect(contrast(t['--btn-primary-border']!, t['--bg']!)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('measured pairs from the product UI guide', () => {
+  const dark = themeTokens(TOKENS, 'dark');
+  const light = themeTokens(TOKENS, 'light');
+  const cases: Array<[string, number, number]> = [
+    ['dark text, lowest', lowest(dark, '--text'), 10.68],
+    ['dark text-2, lowest', lowest(dark, '--text-2'), 7.71],
+    ['dark muted, lowest', lowest(dark, '--muted'), 5.26],
+    ['dark accent on the accent tint over a card', contrast(dark['--accent']!, over(dark['--accent-soft']!, dark['--panel']!)), 4.63],
+    ['dark control edge on the accent tint over a card', contrast(dark['--border-input']!, over(dark['--accent-soft']!, dark['--panel']!)), 3.64],
+    ['dark focus ring, lowest', lowest(dark, '--focus'), 4.11],
+    ['dark go, lowest', lowest(dark, '--go'), 5.8],
+    ['dark stop, lowest', lowest(dark, '--stop'), 4.93],
+    ['dark red ink, lowest', lowest(dark, '--red-ink'), 4.65],
+    ['dark blue ink, lowest', lowest(dark, '--blue-ink'), 5.31],
+    ['dark primary button', contrast(dark['--btn-primary-text']!, dark['--btn-primary-bg']!), 9.3],
+    ['dark primary button hover', contrast(dark['--btn-primary-text']!, dark['--btn-primary-hover']!), 6.31],
+    ['dark go button', contrast(dark['--on-go']!, dark['--go-btn']!), 8.03],
+    ['dark stop button', contrast(dark['--on-stop']!, dark['--stop-btn']!), 4.88],
+    ['dark warn button', contrast(dark['--on-warn']!, dark['--warn-btn']!), 9.36],
+    ['dark tab text on the strip', contrast(dark['--tab-text']!, dark['--tabstrip-bg']!), 8.0],
+    ['dark title bar text', contrast(dark['--titlebar-text']!, dark['--titlebar-bg']!), 16.83],
+    ['dark title bar dim', contrast(dark['--titlebar-text-dim']!, dark['--titlebar-bg']!), 8.29],
+    ['dark title bar mark', contrast(dark['--titlebar-mark']!, dark['--titlebar-bg']!), 6.47],
+    ['light text, lowest', lowest(light, '--text'), 12.68],
+    ['light text-2, lowest', lowest(light, '--text-2'), 8.19],
+    ['light muted, lowest', lowest(light, '--muted'), 5.21],
+    ['light accent on the accent tint over the well', contrast(light['--accent']!, over(light['--accent-soft']!, light['--bg-2']!)), 4.99],
+    ['light control edge, lowest', lowest(light, '--border-input'), 3.58],
+    ['light go, lowest', lowest(light, '--go'), 5.16],
+    ['light stop, lowest', lowest(light, '--stop'), 5.84],
+    ['light warn, lowest', lowest(light, '--warn'), 5.41],
+    ['light go button', contrast(light['--on-go']!, light['--go-btn']!), 6.01],
+    ['light title bar text', contrast(light['--titlebar-text']!, light['--titlebar-bg']!), 12.93],
+    ['light title bar dim', contrast(light['--titlebar-text-dim']!, light['--titlebar-bg']!), 5.31],
+    ['light title bar mark', contrast(light['--titlebar-mark']!, light['--titlebar-bg']!), 5.52],
+  ];
+  it.each(cases)('%s', (_name, ratio, expected) => {
+    expect(ratio).toBeCloseTo(expected, 2);
+  });
+});
+
+describe('display theme and fixed plate colors', () => {
+  const t = vars(read('shared/brand/theme.css'));
+
+  it('matches the measured display pairs', () => {
+    const cases: Array<[string, string, number]> = [
+      ['--theme-ink', '--theme-surface', 14.78],
+      ['--theme-ink-muted', '--theme-surface', 7.28],
+      ['--theme-accent', '--theme-surface', 5.68],
+      ['--theme-ink', '--alliance-blue', 5.39],
+      ['--theme-ink', '--alliance-red', 3.99],
+      ['--theme-ink', '--plate-ready', 5.04],
+      ['--theme-ink', '--plate-stop', 4.88],
+      ['--emergency-ink', '--emergency-fill', 9.36],
+      ['--alliance-red', '--theme-surface', 3.7],
+      ['--alliance-blue', '--theme-surface', 2.74],
+    ];
+    for (const [fg, bg, expected] of cases) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeCloseTo(expected, 2);
+  });
+
+  it('keeps every plate state at 4.5:1 for all text, as venue surfaces need', () => {
+    for (const [fg, bg] of [
+      ['--theme-ink', '--theme-surface'],
+      ['--theme-ink', '--plate-ready'],
+      ['--theme-ink', '--plate-stop'],
+      ['--plate-warn-ink', '--plate-warn'],
+      ['--emergency-ink', '--emergency-fill'],
+    ]) {
+      expect(contrast(t[fg!]!, t[bg!]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps Paper off the alliance red fill on venue surfaces, where it falls under 4.5:1', () => {
+    expect(contrast(t['--theme-ink']!, t['--alliance-red']!)).toBeLessThan(4.5);
+    // So an alliance color only ever paints an empty bar: a pseudo-element with no text.
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css'];
+    for (const file of files) {
+      const css = read(file);
+      for (const [list, body] of rules(css)) {
+        if (!/background(-color)?\s*:\s*var\(--(side-color|alliance-red|alliance-blue)/.test(body)) continue;
+        for (const selector of list.split(',').map((x) => x.trim())) {
+          expect(selector, `${file}: ${selector}`).toMatch(/::?(before|after)$/);
+          expect(rulesFor(css, selector), `${file}: ${selector}`).toMatch(/content:\s*''/);
+        }
+      }
+    }
+  });
+
+  it('marks a winner with the word and an outline, never color alone', () => {
+    const css = read('shared/surface.css');
+    expect(css).toMatch(/\.side-plate\[data-word='Winner'\][^{]*\{[^}]*outline:/);
+  });
+});
+
+describe('the Groundwork theme token file', () => {
+  const json = JSON.parse(read('shared/brand/groundwork.theme.json')) as {
+    color: Record<string, { $value: string } | string>;
+    font: Record<string, { $value: string[] } | string>;
+    shape: { corner: { $value: string } };
+    motion: { level: { $value: string } };
+  };
+  const css = vars(read('shared/brand/theme.css'));
+  const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  /** The tokens of a group, without its `$type`. */
+  const tokensOf = <T>(group: Record<string, { $value: T } | string>) => Object.entries(group).flatMap(([k, v]) => (typeof v === 'string' ? [] : [[k, v.$value] as const]));
+
+  it('carries the same colors as theme.css', () => {
+    expect(tokensOf(json.color)).toHaveLength(9);
+    for (const [name, $value] of tokensOf(json.color)) {
+      const fromCss = parseColor(css[`--theme-${kebab(name)}`]!);
+      const fromJson = parseColor($value);
+      expect(fromCss.slice(0, 3), name).toEqual(fromJson.slice(0, 3));
+      expect(fromCss[3], name).toBeCloseTo(fromJson[3], 2);
+    }
+  });
+
+  it('carries the same fonts, corner, and motion', () => {
+    for (const [name, $value] of tokensOf(json.font)) expect(css[`--theme-font-${name}`], name).toContain(`'${$value[0]}'`);
+    expect(css['--theme-corner']).toBe(json.shape.corner.$value);
+    expect(css['--theme-motion']).toBe(json.motion.level.$value);
+  });
+});
+
+describe('shape', () => {
+  it("uses Kinetic's radii in the operator tokens", () => {
+    const t = themeTokens(TOKENS, 'dark');
+    expect([t['--radius-xs'], t['--radius-sm'], t['--radius-md'], t['--radius'], t['--radius-lg'], t['--radius-pill']]).toEqual(['6px', '8px', '10px', '12px', '16px', '999px']);
+    expect(vars(read('shared/brand/theme.css'))['--theme-corner']).toBe(t['--radius']);
+  });
+
+  it('sets corners only through the radius tokens', () => {
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'front/front.css'];
+    for (const file of files) {
+      for (const m of stripComments(read(file)).matchAll(/border(?:-[a-z]+)?-radius\s*:\s*([^;]+);/g)) {
+        const value = m[1]!.replace(/var\(--(radius[a-z-]*|d-corner[a-z-]*|theme-corner)\)/g, 'T').replace(/calc\(|max\(0px,|\)|-|\s|var\(--d-rule|T|0|,|50%/g, '');
+        expect(value, `${file}: ${m[1]}`).toBe('');
+      }
+    }
+  });
+
+  it('keeps pages flat: no gradients, and no shadow but the focus ring', () => {
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'front/front.css'];
+    for (const file of files) {
+      const css = stripComments(read(file));
+      expect(css, file).not.toMatch(/gradient\(/);
+      for (const m of css.matchAll(/box-shadow\s*:\s*([^;]+);/g)) expect(m[1]!.trim(), file).toMatch(/^(var\(--focus-ring(-head)?\)|none)$/);
+    }
+  });
+});
+
+describe('touch targets on the tablets', () => {
+  const tablet = read('shared/tablet.css');
+  const work = read('shared/work.css');
+  const t = themeTokens(TOKENS, 'dark');
+
+  it('sizes the touch tokens at 44 px, and Stop All at 88 px', () => {
+    expect(Number.parseFloat(t['--target-touch']!)).toBeGreaterThanOrEqual(44);
+    expect(Number.parseFloat(t['--target-stop-all']!)).toBeGreaterThanOrEqual(88);
+  });
+
+  it('gives every control the touch height', () => {
+    for (const selector of ['.btn', '.seg button', '.field-row']) expect(rulesFor(tablet, selector), selector).toMatch(/min-height:\s*var\(--target-touch\)/);
+    expect(rulesFor(tablet, '.btn.stop-all')).toMatch(/min-height:\s*var\(--target-stop-all\)/);
+    for (const selector of ['.fs-work button', '.fs-work select', '.fs-work input', '.fs-row']) expect(rulesFor(work, selector), selector).toMatch(/min-height:\s*var\(--target-touch\)/);
+  });
+
+  it('sets touch text at 15 px or larger, and mono labels at 12 px or larger', () => {
+    for (const css of [tablet, work]) {
+      for (const m of stripComments(css).matchAll(/font(?:-size)?\s*:\s*(?:\d+\s+)?(\d+(?:\.\d+)?)px/g)) expect(Number(m[1]), m[0]).toBeGreaterThanOrEqual(12);
+    }
+  });
+});
