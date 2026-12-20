@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Writes the Windows installer art into apps/desktop/build:
 
-  installerSidebar.bmp   164 x 314, the welcome and finish pages: a plain Graphite
-                         field, "OpenArena" in Archivo 800 Paper, the product
-                         tagline, and the Groundwork endorsement (the mark and
-                         A GROUNDWORK ROBOTICS PROJECT in mono caps at 0.15em).
+  installerSidebar.bmp   164 x 314, the welcome and finish pages, laid out as
+                         Kinetic's: a plain Graphite field, "OpenArena" in
+                         Archivo 800 Paper at the top, and at the foot the
+                         Groundwork mark in Paper at 24 px over "A GROUNDWORK" and
+                         "ROBOTICS PROJECT" (two lines) in Spline Sans Mono 500
+                         caps at 0.15em, #b3ada4.
   uninstallerSidebar.bmp the same picture for the uninstaller.
   installerHeader.bmp    150 x 57, the inner pages: the beta icon's "O" on Paper.
 
@@ -59,11 +61,11 @@ def mark(draw, x, y, size, color):
     bar(35, 82, 65, 82)
 
 
-def tracked(img, x, y, text, name, size, color, em=0.15, scale=8):
+def tracked(img, x, y, text, name, size, color, em=0.15, scale=8, weight=None):
     """Draws text with letter spacing (em of the font size). Pillow has no
     tracking, so each character is placed by hand on an 8x mask, which is then
     scaled down, so the spacing stays even at small sizes."""
-    big = font(name, size * scale)
+    big = font(name, size * scale, weight)
     step = em * size * scale
     width = int(sum(big.getlength(ch) + step for ch in text)) + scale
     height = int(size * scale * 1.6)
@@ -81,16 +83,18 @@ def sidebar():
     w, h = 164, 314
     img = Image.new('RGB', (w, h), GRAPHITE)
     d = ImageDraw.Draw(img)
-    title = font('archivo-800-latin.woff2', 23, 800)
-    d.text((14, 28), 'OpenArena', font=title, fill=PAPER)
-    sub = font('inter-400-latin.woff2', 11)
-    # PRODUCT_TAGLINE in packages/domain/src/names.ts, on two lines.
-    d.text((14, 62), 'Event production for', font=sub, fill=MUTED)
-    d.text((14, 77), 'robotics events.', font=sub, fill=MUTED)
-    # The endorsement sits at the foot: the mark, then the line in mono caps.
-    mark(d, 14, h - 62, 24, PAPER)
-    tracked(img, 14, h - 32, 'A GROUNDWORK', 'spline-sans-mono-400-latin.woff2', 8, MUTED)
-    tracked(img, 14, h - 21, 'ROBOTICS PROJECT', 'spline-sans-mono-400-latin.woff2', 8, MUTED)
+    x = 16
+    # The wordmark at the top, at Kinetic's 30 px or the largest size that fits
+    # inside the 16 px margins, tracked at -0.02em.
+    size = 30
+    while size > 12 and font('archivo-800-latin.woff2', size, 800).getlength('OpenArena') * 0.98 > w - 2 * x:
+        size -= 1
+    tracked(img, x, 28, 'OpenArena', 'archivo-800-latin.woff2', size, PAPER, em=-0.02, weight=800)
+    # The endorsement at the foot, 16 px up: the mark, an 8 px gap, then the
+    # line on two 14 px lines in mono caps.
+    tracked(img, x, h - 16 - 14 + 2, 'ROBOTICS PROJECT', 'spline-sans-mono-400-latin.woff2', 10, MUTED, weight=500)
+    tracked(img, x, h - 16 - 28 + 2, 'A GROUNDWORK', 'spline-sans-mono-400-latin.woff2', 10, MUTED, weight=500)
+    mark(d, x, h - 16 - 28 - 8 - 24, 24, PAPER)
     return img
 
 

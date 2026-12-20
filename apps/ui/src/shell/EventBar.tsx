@@ -33,6 +33,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const robotBadge = robotControlBadge(robotSetting);
   const robotLive = robotSetting !== 'off' || desk.app.experimental.ftcRobotControlUnverified;
   const field = fieldStatus(state, desk);
+  const themeLabel = `Switch to the ${theme === 'dark' ? 'light' : 'dark'} mode`;
   const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to clear it.' : 'Opens the dialog to raise the emergency banner.';
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
   const key = [event?.name, event?.eventKey, mode, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), robotLive].join('|');
@@ -82,7 +83,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           ) : null}
         </div>
       </div>
-      <button type="button" className="btn ghost icon" aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={onTheme}>
+      <button type="button" className="btn ghost icon" aria-label={themeLabel} title={themeLabel} onClick={onTheme}>
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
       {/* The label never changes with state; the description says what the button opens. */}

@@ -15,7 +15,8 @@ Third-party software that ships with the OpenArena app keeps its own license:
 - ws (MIT), bundled into the OpenArena core.
 - The Archivo, Inter, and Spline Sans Mono typefaces (SIL Open Font License
   1.1), bundled for the operator UI and the screens. Their license text is in
-  surfaces/shared/brand/fonts/OFL.txt.
+  surfaces/shared/brand/fonts/OFL.txt, and an installed OpenArena app carries
+  it as resources/licenses/OFL.txt in its install folder.
 
 THIRD-PARTY-NOTICES.md lists all of these.
 

@@ -38,7 +38,8 @@
       { "from": "../../LICENSE", "to": "LICENSE" },
       { "from": "../../NOTICE", "to": "NOTICE" },
       { "from": "../../TRADEMARKS.md", "to": "TRADEMARKS.md" },
-      { "from": "../../THIRD-PARTY-NOTICES.md", "to": "THIRD-PARTY-NOTICES.md" }
+      { "from": "../../THIRD-PARTY-NOTICES.md", "to": "THIRD-PARTY-NOTICES.md" },
+      { "from": "../../surfaces/shared/brand/fonts/OFL.txt", "to": "licenses/OFL.txt" }
     ],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
