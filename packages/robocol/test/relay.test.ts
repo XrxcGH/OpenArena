@@ -334,6 +334,67 @@ describe('B13 and Stop All in Mode R', () => {
   });
 });
 
+describe('Mode R: a late command never undoes a stop', () => {
+  const isControlCmd = (buf: Uint8Array, c: string) => {
+    try {
+      const f = JSON.parse(new TextDecoder().decode(buf)) as { body?: { k?: string; cmd?: { c?: string } } };
+      return f.body?.k === 'cmd' && f.body.cmd?.c === c;
+    } catch {
+      return false;
+    }
+  };
+
+  it('Stop All drops an unacked new match, so its retransmit never lands after the stop', () => {
+    const w = new RelayWorld();
+    w.ready();
+    w.go();
+    w.runToMatchTime('R1', 20_000);
+    const drop = w.wired.addFilter((p) => (isControlCmd(p.buf, 'newMatch') ? { drop: true } : null));
+    w.coordinator.newMatch('Q2');
+    w.run(20);
+    drop();
+    w.coordinator.stopAll('fieldLead');
+    w.run(1000);
+    expect(w.at('R1').relay.runner.state).toMatchObject({ matchKey: 'Q1', aborted: true, latch: 'match', latchCause: 'stopAll' });
+    expect(w.coordinator.pendingCommands()).toBe(0);
+  });
+
+  it('a disable drops that station\'s unacked go and on-field commands', () => {
+    const w = new RelayWorld({ stations: [{ station: 'R1', team: '2001' }, { station: 'R2', team: '2002' }] });
+    w.ready();
+    const drop = w.wired.addFilter((p) => (isControlCmd(p.buf, 'go') ? { drop: true } : null));
+    w.coordinator.go();
+    w.run(20);
+    drop();
+    w.coordinator.disable('R1', 'fieldLead');
+    w.run(1000);
+    expect(w.at('R1').relay.runner.state).toMatchObject({ autoStartMs: null, latchCause: 'operatorDisable' });
+    // R2 was not disabled, so its GO still arrives on retransmit.
+    expect(w.at('R2').relay.runner.state.autoStartMs).not.toBeNull();
+  });
+
+  it('the relay ignores a command older than the last Stop All it ran', () => {
+    const w = new RelayWorld();
+    w.ready();
+    w.go();
+    w.runToMatchTime('R1', 20_000);
+    const drop = w.wired.addFilter((p) => (isControlCmd(p.buf, 'newMatch') ? { drop: true } : null));
+    w.coordinator.newMatch('Q2');
+    w.run(20);
+    drop();
+    w.coordinator.stopAll('fieldLead');
+    w.run(300);
+    // A copy of that new match (its id is below the Stop All's), as an older coordinator would have re-sent it.
+    const late = new ControlCodec(TEST_CONTROL_KEY, 'fieldside', 1_000_000);
+    const ep = w.wired.endpoint(FIELDSIDE_CONTROL.address, 5899);
+    const relayEp = { address: '10.20.0.11', port: 5811 };
+    const stopAllId = 5;
+    ep.send(late.encode({ k: 'cmd', id: stopAllId - 1, cmd: { c: 'newMatch', matchKey: 'Q2' } }), relayEp);
+    w.run(20);
+    expect(w.at('R1').relay.runner.state).toMatchObject({ matchKey: 'Q1', aborted: true, latch: 'match' });
+  });
+});
+
 describe('control channel', () => {
   it('refuses a forged MAC and a replayed frame', () => {
     const a = new ControlCodec(TEST_CONTROL_KEY, 'fieldside');
