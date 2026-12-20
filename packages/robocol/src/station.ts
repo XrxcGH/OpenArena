@@ -412,11 +412,34 @@ export function latchSays(s: StationState): string {
   }
 }
 
+/**
+ * Why a new match may not load now, or null when it may. A match still in
+ * play (GO sent, before 0:00, not aborted) keeps its RUN on the robot, so a
+ * new match would drop the 0:00 STOP for it. A station already stopped for
+ * the rest of the match (a disable, an escalation, or a team STOP in TeleOp)
+ * may load the next match once the robot has confirmed that STOP.
+ */
+export function newMatchRefusal(s: StationState): string | null {
+  if (!s.loaded || s.autoStartMs === null || s.matchEndDone || s.aborted) return null;
+  const which = s.matchKey ? `Match ${s.matchKey} is` : 'The current match is';
+  if (!s.disabledThisMatch && !s.latchedForMatch) {
+    return `${which} still in play for this robot. Press Stop All, or wait for 0:00, before loading a new match.`;
+  }
+  const stillRunning = !s.silent && s.opMode !== null && s.opMode.name !== STOP_OPMODE && s.opMode.state === 'running';
+  if (stillRunning) return 'This robot has not confirmed its STOP yet. Wait for OpMode ended, or press Stop All, before loading a new match.';
+  return null;
+}
+
 export function reduceStation(state: StationState, ev: StationEvent): StationStep {
   const st = new Step(state);
   switch (ev.t) {
     case 'newMatch': {
       const s = st.s;
+      const refusal = newMatchRefusal(s);
+      if (refusal) {
+        st.alarm(refusal);
+        break;
+      }
       st.set({
         epoch: s.epoch + 1,
         matchKey: ev.matchKey,
@@ -654,10 +677,13 @@ function onTeamStop(st: Step, now: number): void {
     windowMs: s.timing.autoEndWindowMs,
     flag: teamStopFlag(s),
   });
-  const basis = s.mode === 'D' ? 'flag' : c.basis;
+  // The basis is what actually decided the kind: the press flag, or the AUTO timer.
+  const basis = c.basis;
 
-  // R1: the STOP goes at once; this station's queue is flushed.
-  if (s.mode === 'D' && !s.silent) st.stop('team', now);
+  // R1: the STOP goes at once; this station's queue is flushed. In Mode D the
+  // laptop's STOP is the team's STOP, so it is sent even after an escalation
+  // to silence; only the link refuses it, when nothing it sends would be heard.
+  if (s.mode === 'D') st.stop('team', now);
   else {
     st.push({ a: 'flushQueue' });
     const alreadyStopped = s.opMode?.name === STOP_OPMODE;

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AccessStore, FIRST_LOCK_MS, LOCK_CAP_MS, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
+import { ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'fieldside-access-'));
@@ -51,6 +51,49 @@ describe('codes and lockouts', () => {
   it('lets the admin clear a lock at once', () => {
     expect(store.clearLockouts('deviceAA')).toBe(1);
     expect(store.lockouts()).toHaveLength(0);
+  });
+});
+
+describe('door-wide limits', () => {
+  it('locks a door for every device after too many misses from many devices, until the admin clears it', async () => {
+    const door = new AccessStore(new MachineStore(join(dir, 'door')), now, async () => {});
+    expect(await door.setCode('official', 'Heron-Maple-8')).toEqual({ ok: true });
+    // A client that drops its cookie looks like a new device each time; only four misses each, so no device lock.
+    for (let i = 0; i < DOOR_MISS_LIMIT; i += 1) expect((await door.check(`fresh-device-${Math.floor(i / 4)}-xxxxxxxx`, 'official', `guess-${i}`)).ok).toBe(false);
+    const refused = await door.check('another-device-xxxxxxxx', 'official', 'Heron-Maple-8');
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.says).toMatch(/Official door is locked for every device/);
+    expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: ALL_DEVICES, door: 'official' }));
+    // Other doors are not affected.
+    expect(await door.setCode('scorer', 'Otter-Pine-5')).toEqual({ ok: true });
+    expect((await door.check('another-device-xxxxxxxx', 'scorer', 'Otter-Pine-5')).ok).toBe(true);
+    expect(door.clearLockouts()).toBeGreaterThan(0);
+    expect((await door.check('another-device-xxxxxxxx', 'official', 'Heron-Maple-8')).ok).toBe(true);
+  });
+
+  it('opens again once the window passes, and forgets idle device doors', async () => {
+    const door = new AccessStore(new MachineStore(join(dir, 'window')), now, async () => {});
+    expect(await door.setCode('official', 'Heron-Maple-8')).toEqual({ ok: true });
+    for (let i = 0; i < DOOR_MISS_LIMIT; i += 1) await door.check(`dev-${i}-xxxxxxxxxxxxxx`, 'official', 'wrong');
+    expect((await door.check('dev-ok-xxxxxxxxxxxxxx', 'official', 'Heron-Maple-8')).ok).toBe(false);
+    t += Math.max(DOOR_WINDOW_MS, LOCK_CAP_MS) + 1;
+    expect((await door.check('dev-ok-xxxxxxxxxxxxxx', 'official', 'Heron-Maple-8')).ok).toBe(true);
+    expect(door.lockouts()).toEqual([]);
+  });
+
+  it('checks only a few codes at once at one door', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const door = new AccessStore(new MachineStore(join(dir, 'busy')), now, () => gate);
+    expect(await door.setCode('official', 'Heron-Maple-8')).toEqual({ ok: true });
+    const pending = Array.from({ length: DOOR_CONCURRENT_CHECKS }, (_, i) => door.check(`busy-${i}-xxxxxxxxxxxxx`, 'official', 'wrong'));
+    // The four checks count as started at once, before any scrypt finishes.
+    const extra = await door.check('busy-extra-xxxxxxxxxx', 'official', 'Heron-Maple-8');
+    expect(extra.ok).toBe(false);
+    if (!extra.ok) expect(extra.says).toMatch(/checking other codes/);
+    release();
+    await Promise.all(pending);
+    expect((await door.check('busy-extra-xxxxxxxxxx', 'official', 'Heron-Maple-8')).ok).toBe(true);
   });
 });
 

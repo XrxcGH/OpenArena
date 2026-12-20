@@ -72,7 +72,7 @@ describe('team STOP rules in Mode D (the laptop STOP is the team STOP)', () => {
     expect(w.rc.active).toEqual({ name: 'Drive Main', state: 'init' });
     w.runToMatchTime(38_100);
     expect(w.rc.active).toEqual({ name: 'Drive Main', state: 'running' });
-    expect(w.log.ofType('desk.robot.ftc.teamStop')[0]!.data).toMatchObject({ kind: 'eStop', basis: 'flag', period: 'auto' });
+    expect(w.log.ofType('desk.robot.ftc.teamStop')[0]!.data).toMatchObject({ kind: 'eStop', basis: 'timer', period: 'auto' });
   });
 
   it('R3: STOP inside the window is the normal AUTO end; the transition INIT follows', () => {
@@ -84,7 +84,7 @@ describe('team STOP rules in Mode D (the laptop STOP is the team STOP)', () => {
     w.runToMatchTime(31_200);
     expect(w.ds.runner.state.latch).toBe('none');
     expect(w.rc.active).toEqual({ name: 'Drive Main', state: 'init' });
-    expect(w.log.ofType('desk.robot.ftc.teamStop')[0]!.data).toMatchObject({ kind: 'autoEnd', basis: 'flag' });
+    expect(w.log.ofType('desk.robot.ftc.teamStop')[0]!.data).toMatchObject({ kind: 'autoEnd', basis: 'timer' });
   });
 
   it('R4: STOP in TeleOp latches for the match; INIT and RUN never reach the robot again this match', () => {
@@ -318,5 +318,82 @@ describe('Fieldside stops in Mode D', () => {
     w.runToMatchTime(158_200);
     expect(w.rc.active.name).toBe(STOP_OPMODE);
     expect(w.ds.runner.state.silent).toBe(false);
+  });
+});
+
+describe('a new match never drops the running match\'s STOP', () => {
+  it('refused during TELEOP with the reason; the robot still stops at 0:00', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(60_000);
+    expect(w.rc.active).toEqual({ name: 'Drive Main', state: 'running' });
+    expect(w.ds.newMatch('Q2')).toMatch(/Match Q1 is still in play for this robot/);
+    expect(w.ds.runner.state).toMatchObject({ matchKey: 'Q1', period: 'teleop' });
+    expect(w.ds.view().lastAlarm).toMatch(/still in play/);
+    w.run(200_000);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.rc.actuatorsLive).toBe(false);
+    expect(w.ds.runner.state.matchEndDone).toBe(true);
+    expect(w.ds.newMatch('Q2')).toBeNull();
+    expect(w.ds.runner.state.matchKey).toBe('Q2');
+  });
+
+  it('refused during AUTO; the scheduled AUTO end still stops the robot', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(10_000);
+    expect(w.rc.active).toEqual({ name: 'Auto Near', state: 'running' });
+    expect(w.ds.newMatch('Q2')).toMatch(/still in play/);
+    w.runToMatchTime(30_100);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.ds.runner.state.matchKey).toBe('Q1');
+  });
+
+  it('loads at once after Stop All', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(10_000);
+    w.ds.stopAll('fieldLead');
+    w.run(300);
+    expect(w.ds.newMatch('Q2')).toBeNull();
+    expect(w.ds.runner.state).toMatchObject({ matchKey: 'Q2', latch: 'none', period: 'beforeGo' });
+  });
+});
+
+describe('R1 in Mode D after an escalation to silence', () => {
+  it('once the link pairs again, the team STOP reaches the wire', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(5000);
+    w.rc.faults.neverAck = true;
+    w.ds.disable('fieldLead');
+    w.until(() => w.ds.link.state === 'silent', 1000);
+    expect(w.ds.runner.state.silent).toBe(true);
+    w.rc.faults.neverAck = false;
+    w.until(() => w.ds.link.state === 'paired', 6000);
+    const pressed = w.clock.now();
+    w.ds.teamStop();
+    expect(w.ds.link.hasPendingStop()).toBe(true);
+    w.run(100);
+    const stops = w.net.sentBy(FS, (r) => r.at >= pressed && isCmd(r, Cmd.InitOpMode, STOP_OPMODE));
+    expect(stops.length).toBeGreaterThan(0);
+    expect(stops[0]!.at - pressed).toBeLessThan(5);
+    expect(w.log.ofType('desk.robot.ftc.command').some((e) => e.data.command === 'stop' && e.data.why === 'team')).toBe(true);
+  });
+
+  it('while the link is still silent, the team STOP is refused by the link with an alarm, never silently dropped', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(5000);
+    w.rc.faults.neverAck = true;
+    w.ds.disable('fieldLead');
+    w.until(() => w.ds.link.state === 'silent', 1000);
+    w.ds.teamStop();
+    expect(w.ds.runner.alarms.at(-1)?.says).toMatch(/STOP could not be sent: The link is silent/);
   });
 });

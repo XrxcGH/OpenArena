@@ -52,7 +52,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: string; dataDir?: string } = {}): Promise<RunningCore> {
+async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: string; dataDir?: string; eventKey?: string } = {}): Promise<RunningCore> {
   return startCore(
     {
       dataDir: extra.dataDir ?? join(root, name, 'data'),
@@ -62,7 +62,7 @@ async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: s
       uiDir: null,
       host: '127.0.0.1',
       port: 0,
-      eventKey: 'shop-scrimmage',
+      eventKey: extra.eventKey ?? 'shop-scrimmage',
       program: 'ftc',
       version: 'test',
     },
@@ -239,6 +239,12 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(blocked.body.problems[0]).toMatch(/Waiting for field/);
     expect((await d.ref.post('/api/review/lost', { matchKey: 'qm1', stationId: 'field', reason: 'Tablet battery died; no field elements scored.' })).status).toBe(200);
 
+    // The lost station's values are not committed as zero until the head referee says so, with a reason.
+    const lostView = await d.ref.get('/api/review?match=qm1');
+    expect(lostView.body.view.blockers).toEqual([expect.stringMatching(/^field was marked lost, so 6 values it scores are not set/)]);
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm1' })).status).toBe(409);
+    const zeros = lostView.body.view.lostUnset[0].zeros;
+    expect((await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: zeros, reason: 'Field tablet lost; the head referee saw no planter scoring.' })).status).toBe(200);
     const view = await d.ref.get('/api/review?match=qm1');
     expect(view.body.view.blockers).toEqual([]);
     // Red 3 gears x 4 + leave 3 = 15; blue 5 x 2 + park 5 = 15.
@@ -291,6 +297,13 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(s.scoring.corrections[0]).toMatchObject({ beforeScores: { red: 20, blue: 15 }, afterScores: { red: 15, blue: 23 }, secondConfirmation: true, byRole: 'official' });
     const corrected = core.log.events.find((e) => e.type === 'score.corrected')!;
     expect((corrected.data as { supersedes: string }).supersedes).toBe(core.log.events.find((e) => e.type === 'score.final')!.id);
+    // Viewers get the corrected score but never the Official's reason, which stays in the log.
+    expect((corrected.data as { reason: string }).reason).toMatch(/Video showed no pin/);
+    const feed = (await (await fetch(`http://127.0.0.1:${core.port}/api/feed?afterSeq=0`)).json()) as { events: Array<{ type: string; data: Record<string, unknown> }> };
+    const shown = feed.events.find((e) => e.type === 'score.corrected')!;
+    expect(shown.data).toMatchObject({ matchKey: 'qm1', supersedes: (corrected.data as { supersedes: string }).supersedes });
+    expect(shown.data).not.toHaveProperty('reason');
+    expect(JSON.stringify(feed.events)).not.toContain('Video showed no pin');
     // Rankings re-derive: blue's teams now lead.
     const blueTeams = s.scoring.results.qm1!.sides.find((x) => x.id === 'blue')!.teams;
     expect(blueTeams).toContain(s.rankings.standings!.rows[0]!.team);
@@ -305,6 +318,9 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(results.text).toContain('s.red.autoGears');
     const corrections = await d.desk.get('/api/export/corrections.csv');
     expect(corrections.text).toContain('Video showed no pin');
+    // The report names each value the correction changed, not only the totals.
+    expect(corrections.text).toMatch(/s\.blue\.teleopGears: \d+ to 9/);
+    expect(corrections.text).toMatch(/s\.blue\.minorFouls: \d+ to 0/);
     expect(corrections.text).toContain('dispute');
     const bundle = await d.desk.get('/api/export/bundle.json');
     expect(bundle.body.recordLine).toBe('Results recorded by Fieldside for this event');
@@ -353,8 +369,13 @@ describe('backup and restore drill', () => {
     const restoredDir = join(root, 'drill2', 'data');
     const r = restoreFromBackup(join(usb, backupFolderName('shop-scrimmage')), restoredDir);
     expect(r.ok).toBe(true);
-    const second = await boot('drill2', { dataDir: restoredDir });
+    // Booted as the desktop app boots: no event key in its config, so the restored event.json names the stream.
+    const second = await boot('drill2', { dataDir: restoredDir, eventKey: 'unconfigured' });
     expect(Date.now() - t0).toBeLessThan(5 * 60_000);
+    expect(second.log.stream).toBe('fieldside:shop-scrimmage');
+    expect(second.events.setupComplete).toBe(true);
+    expect(second.events.event?.eventKey).toBe('shop-scrimmage');
+    expect(second.events.teams).toHaveLength(8);
     const s = second.state();
     for (const key of ['matches', 'scoring', 'rankings', 'teams', 'event', 'mode', 'schedule'] as const) {
       expect(canonicalize(s[key]), key).toBe(canonicalize(atCommit[key]));

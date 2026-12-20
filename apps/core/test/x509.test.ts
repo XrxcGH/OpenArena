@@ -3,7 +3,8 @@ import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { request } from 'node:https';
 import { describe, expect, it } from 'vitest';
-import { fingerprint256, makeAuthority, makeServerCert, oid, toPem } from '../src/desk/x509.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { AUTHORITY_DAYS, fingerprint256, hasNameConstraints, makeAuthority, makeCertificateDer, makeServerCert, oid, toPem } from '../src/desk/x509.js';
 
 describe('local TLS certificates', () => {
   const now = new Date('2026-12-20T12:00:00Z');
@@ -20,7 +21,9 @@ describe('local TLS certificates', () => {
     expect(cert.ca).toBe(true);
     expect(cert.subject).toContain('CN=Fieldside local authority (test)');
     expect(cert.verify(ca.publicKey)).toBe(true);
-    expect(new Date(cert.validTo).getUTCFullYear()).toBe(2036);
+    // About one season, not a decade.
+    expect((new Date(cert.validTo).getTime() - now.getTime()) / 86_400_000).toBeCloseTo(AUTHORITY_DAYS, 0);
+    expect(hasNameConstraints(ca.certDer)).toBe(true);
   });
 
   it('makes a server certificate for the served addresses, signed by the authority', () => {
@@ -62,5 +65,34 @@ describe('local TLS certificates', () => {
     } finally {
       srv.close();
     }
+  });
+
+  it('can never vouch for a public site, even with its own key', async () => {
+    const authority = makeAuthority(new Date(), 'test');
+    const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const t = Date.now();
+    const handshake = async (certDer: Buffer, servername: string) => {
+      const srv = createServer({ cert: toPem(certDer), key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }, (_req, res) => res.end('ok'));
+      await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+      const port = (srv.address() as AddressInfo).port;
+      try {
+        return await new Promise<string>((resolve) => {
+          const req = request({ host: '127.0.0.1', port, path: '/', servername, ca: toPem(authority.certDer), rejectUnauthorized: true, checkServerIdentity: () => undefined }, (res) => {
+            res.resume();
+            res.on('end', () => resolve('ok'));
+          });
+          req.on('error', (e: NodeJS.ErrnoException) => resolve(`${e.code} ${e.message}`));
+          req.end();
+        });
+      } finally {
+        srv.close();
+      }
+    };
+    const forged = (dnsNames: string[], ips: string[]) =>
+      makeCertificateDer({ commonName: dnsNames[0] ?? ips[0]!, publicKey, signingKey: authority.privateKey, issuerName: authority.commonName, issuerPublicKey: authority.publicKey, notBefore: new Date(t - 86_400_000), notAfter: new Date(t + 86_400_000), ca: false, dnsNames, ips });
+    expect(await handshake(forged(['bank.example'], []), 'bank.example')).toMatch(/SUBTREE|NAME_CONSTRAINTS|PERMITTED/i);
+    expect(await handshake(forged([], ['8.8.8.8']), 'localhost')).toMatch(/SUBTREE|NAME_CONSTRAINTS|PERMITTED/i);
+    // The certificate Fieldside itself makes still passes.
+    expect(await handshake(forged(['localhost'], ['127.0.0.1', '192.168.1.20']), 'localhost')).toBe('ok');
   });
 });

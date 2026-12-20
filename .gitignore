@@ -7,8 +7,9 @@ release/
 *.tsbuildinfo
 coverage/
 
-# Local event data from running the core outside the desktop app
+# Local event data and machine settings (code hashes, sessions, TLS keys) from running the core outside the desktop app
 fieldside-data/
+machine/
 
 # Logs and local files
 *.log

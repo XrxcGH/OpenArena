@@ -16,7 +16,7 @@ import type { Clock, Transport } from './io.js';
 import { RcLink } from './link.js';
 import type { RobotLogSink } from './log.js';
 import { StationRunner, type StationView } from './runner.js';
-import type { MatchTiming, StationPolicy } from './station.js';
+import { newMatchRefusal, type MatchTiming, type StationPolicy } from './station.js';
 
 export const MODE_D_TEST2_NOTE =
   'Mode D has no relay: if Fieldside crashes or loses power, only the FTC software\'s 2 s silence stop applies, which is slower than the 1 s safety test 2 limit. Use Mode D on the bench and in robot control test only.';
@@ -74,9 +74,20 @@ export class ModeDController {
     return this.clock.now();
   }
 
-  newMatch(matchKey: string, opModes: { autoOpMode?: string | null; teleopOpMode?: string | null } = {}): void {
+  /**
+   * Loads a new match. Refused (with the reason, also raised as an alarm)
+   * while the current match is still in play, so the old match's 0:00 STOP
+   * is never dropped. Returns the refusal, or null when the match loaded.
+   */
+  newMatch(matchKey: string, opModes: { autoOpMode?: string | null; teleopOpMode?: string | null } = {}): string | null {
+    const refusal = newMatchRefusal(this.runner.state);
+    if (refusal) {
+      this.runner.dispatch({ t: 'newMatch', now: this.now(), matchKey, ...opModes });
+      return refusal;
+    }
     this.link.newMatch();
     this.runner.dispatch({ t: 'newMatch', now: this.now(), matchKey, ...opModes });
+    return null;
   }
 
   onFieldTap(): void {

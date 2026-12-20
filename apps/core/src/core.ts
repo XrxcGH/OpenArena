@@ -9,7 +9,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@fieldside/event-log';
-import { DEFAULT_PORT, initialState, message, type EventSettings, type FieldsideState, type StoredEvent, type Team } from '@fieldside/domain';
+import { DEFAULT_PORT, initialState, message, type EventSettings, type FieldsideState, type Role, type StoredEvent, type Team } from '@fieldside/domain';
 import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
 import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@fieldside/schemas/data/profiles/table-play.json';
@@ -17,12 +17,12 @@ import fictionalProfile from '@fieldside/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder, atomicWrite } from './folder.js';
-import { createFieldsideServer } from './http.js';
+import { createFieldsideServer, type RequestActor } from './http.js';
 import { EventLog, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
-import { RobotService, matchTimingFromPack } from './robot.js';
+import { RobotService, actorLabel, matchTimingFromPack } from './robot.js';
 import { Snapshotter } from './snapshots.js';
-import { AccessStore } from './desk/access.js';
+import { AccessStore, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { EventStore } from './desk/eventStore.js';
 import { startLan, stopLan, type LanState } from './desk/lan.js';
@@ -89,6 +89,15 @@ export interface StartOptions {
   verifyAdminCode?: ((code: string) => boolean | Promise<boolean>) | null;
   /** Tests drive the robot loop by hand. */
   robotManualLoop?: boolean;
+}
+
+/** The `fs_session` cookie's value, if any. */
+function sessionToken(header: string | undefined): string | undefined {
+  for (const part of (header ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === 'fs_session') return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return undefined;
 }
 
 /** Applies a restore the admin staged before this start. */
@@ -296,7 +305,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     afterSetupChange: syncSetup,
     // Turning the experimental switch off turns robot control off with it.
     onExperimentalChange: (on) => {
-      if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.', byRole: 'admin' });
+      if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
     },
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
@@ -310,8 +319,15 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       handleApi(apiDeps, req, res, url);
     },
   };
+  // Robot actions take their role from the session cookie, never from the request body.
+  const actorOf = (req: IncomingMessage): RequestActor => {
+    const session = access.session(sessionToken(req.headers.cookie));
+    const roles: Role[] = session ? rolesOf(session) : [];
+    return { roles, label: actorLabel(roles) };
+  };
   const serverDeps = {
     robot,
+    actorOf,
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,

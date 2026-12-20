@@ -107,10 +107,10 @@ describe('B15: team STOP classification at the AUTO-end window boundaries (Mode 
     expect(b.s.latch).toBe('none');
   });
 
-  it('Mode D logs basis flag and, by the PROPOSED default, treats the window as the normal AUTO end', () => {
+  it('Mode D, by the PROPOSED default, treats the window as the normal AUTO end and logs the timer basis that decided it', () => {
     const b = new Bench({ mode: 'D' }).started();
     b.teamStopAt(29_500);
-    expect(b.logs('desk.robot.ftc.teamStop').at(-1)).toMatchObject({ kind: 'autoEnd', basis: 'flag' });
+    expect(b.logs('desk.robot.ftc.teamStop').at(-1)).toMatchObject({ kind: 'autoEnd', basis: 'timer' });
     expect(b.s.latch).toBe('none');
   });
 
@@ -180,6 +180,11 @@ describe('R2 and R4: period latches', () => {
     }
     expect(gateDsGamepad(b.s).forward).toBe(false);
     expect(stationSays(b.s, GO + 61_000)).toBe('Latched until a new match: team STOP in TeleOp.');
+    // Loading the next match waits for the robot to confirm the team's STOP.
+    b.ev({ t: 'newMatch', now: GO + 61_000, matchKey: 'Q2' });
+    expect(b.s.matchKey).toBe('Q1');
+    expect(b.s.lastAlarm).toMatch(/has not confirmed its STOP/);
+    b.ev({ t: 'rcNotify', now: GO + 61_050, kind: 'init', name: STOP_OPMODE });
     b.ev({ t: 'newMatch', now: GO + 200_000, matchKey: 'Q2' });
     expect(b.s.latch).toBe('none');
   });

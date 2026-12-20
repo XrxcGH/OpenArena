@@ -9,17 +9,28 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@fieldside/event-log';
-import { says, type FieldsideState } from '@fieldside/domain';
+import { says, type FieldsideState, type Role } from '@fieldside/domain';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
+/** Who sent a request, as the server resolved it from the session cookie and the socket. */
+export interface RequestActor {
+  roles: Role[];
+  /** The log's role: the session's highest role, or `loopback`. */
+  label: string;
+}
+
 /** The robot-control service as the server sees it (see robot.ts). */
 export interface RobotApi {
   view(): unknown;
-  act(action: string, body: Record<string, unknown>): Promise<{ ok: true; view: unknown } | { ok: false; status: number; says: string }>;
+  act(
+    action: string,
+    body: Record<string, unknown>,
+    actor: RequestActor,
+  ): Promise<{ ok: true; view: unknown; stops?: unknown } | { ok: false; status: number; says: string; signIn?: string }>;
 }
 
 const MAX_POST_BYTES = 16 * 1024;
@@ -42,6 +53,8 @@ export interface ServerDeps {
   clients?: Set<object>;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
+  /** Resolves who sent a request (the session cookie); robot actions log this role, never one from the body. */
+  actorOf?: (req: IncomingMessage) => RequestActor;
 }
 
 export const CSP = [
@@ -118,11 +131,21 @@ export function publicState(state: FieldsideState) {
   };
 }
 
+/**
+ * A public event as viewers get it. A correction's reason is the Official's
+ * own words and may name a person, so it stays in the log and off the feed.
+ */
+export function forViewers(e: AnyEnvelope): AnyEnvelope {
+  if (e.type !== 'score.corrected') return e;
+  const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
+  return { ...e, data } as unknown as AnyEnvelope;
+}
+
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
 function feed(bus: EventBus, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public') };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public').map(forViewers) };
 }
 
 function sameHost(origin: string, host: string): boolean {
@@ -132,6 +155,33 @@ function sameHost(origin: string, host: string): boolean {
     return false;
   }
 }
+
+const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * True when the Host header names the address this socket is bound to. A web
+ * page whose own name resolves to this computer (DNS rebinding) sends its own
+ * name as the Host, so it is refused before any route answers. The server on
+ * this computer also answers to localhost and the loopback addresses on any
+ * port, so the UI's dev server can proxy to it; a LAN server answers only to
+ * its own address and port.
+ */
+export function hostAllowed(host: string | undefined, localAddress: string | undefined, localPort: number | undefined, tls: boolean): boolean {
+  if (!host || !localAddress) return false;
+  let u: URL;
+  try {
+    u = new URL(`${tls ? 'https' : 'http'}://${host}`);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return false;
+  const local = localAddress.replace(/^::ffff:/, '');
+  const own = local.includes(':') ? `[${local}]` : local;
+  if (u.hostname === own && Number(u.port || (tls ? 443 : 80)) === localPort) return true;
+  return !tls && isLoopback(localAddress) && LOOPBACK_NAMES.includes(u.hostname);
+}
+
+const WRONG_HOST = "Fieldside answers only at this computer's own address. Open it by that address, not by another name.";
 
 export function createFieldsideServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
@@ -149,6 +199,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
     securityHeaders(res);
+    if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
     const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
     const path = url.pathname;
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
@@ -228,10 +279,11 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       return sendJson(res, 400, { ok: false, says: 'That request is not valid JSON.' });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return sendJson(res, 400, { ok: false, says: 'That request is not a JSON object.' });
+    const actor = deps.actorOf ? deps.actorOf(req) : { roles: [], label: 'loopback' };
     try {
-      const r = await deps.robot.act(action, body as Record<string, unknown>);
+      const r = await deps.robot.act(action, body as Record<string, unknown>, actor);
       if (r.ok) return sendJson(res, 200, r);
-      return sendJson(res, r.status, { ok: false, says: r.says });
+      return sendJson(res, r.status, { ok: false, says: r.says, ...(r.signIn ? { signIn: r.signIn } : {}) });
     } catch {
       return sendJson(res, 500, { ok: false, says: 'Fieldside hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
     }
@@ -248,9 +300,10 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
     const origin = req.headers.origin;
     const host = req.headers.host;
-    // A page from another site may not open a feed to this one.
+    // A page from another site may not open a feed to this one, nor a page reached by another name.
+    const hostOk = hostAllowed(host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls));
     const originOk = !origin || (host !== undefined && sameHost(origin, host));
-    if (url.pathname !== '/ws' || !originOk) {
+    if (url.pathname !== '/ws' || !hostOk || !originOk) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
@@ -266,7 +319,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (live && event.visibility === 'public') send({ t: 'event', event });
+      if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
     });
     ws.on('message', (raw) => {
       let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };

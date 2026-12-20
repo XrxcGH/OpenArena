@@ -5,7 +5,7 @@
 
 import type { SeasonPack } from '@fieldside/schemas';
 import type { ScheduledMatch } from '../match.js';
-import { RECORD_LINE, type Correction, type Dispute, type MatchResult, type Standings } from '../results.js';
+import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
 import { toCsv, type CsvCell } from './csv.js';
 import { flattenBreakdown, type FlatValues } from './review.js';
@@ -77,10 +77,12 @@ export function rankingsCsv(pack: SeasonPack, standings: Standings | null): stri
   ]);
 }
 
+const changeValue = (v: CorrectionChange['before']): string => (v === null || v === '' ? 'none' : String(v));
+
 export function correctionsCsv(corrections: Correction[], disputes: Dispute[]): string {
   return toCsv([
     ...head('Corrections and disputes'),
-    ['kind', 'match', 'at', 'role', 'reason', 'before', 'after', 'team', 'state', 'secondConfirmation'],
+    ['kind', 'match', 'at', 'role', 'reason', 'before', 'after', 'changes', 'team', 'state', 'secondConfirmation'],
     ...corrections.map((c) => [
       'correction',
       c.matchKey,
@@ -89,11 +91,12 @@ export function correctionsCsv(corrections: Correction[], disputes: Dispute[]): 
       c.reason,
       Object.entries(c.beforeScores).map(([k, v]) => `${k} ${v}`).join(' '),
       Object.entries(c.afterScores).map(([k, v]) => `${k} ${v}`).join(' '),
+      (c.changes ?? []).map((x) => `${x.path}: ${changeValue(x.before)} to ${changeValue(x.after)}`).join('; '),
       '',
       '',
       c.secondConfirmation,
     ]),
-    ...disputes.map((d) => ['dispute', d.matchKey, d.at, '', '', '', '', d.team, d.state, '']),
+    ...disputes.map((d) => ['dispute', d.matchKey, d.at, '', '', '', '', '', d.team, d.state, '']),
   ]);
 }
 

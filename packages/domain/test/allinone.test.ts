@@ -6,6 +6,8 @@ import {
   checkScheduleQuality,
   commitBlockers,
   computeStandings,
+  correctionChanges,
+  correctionsCsv,
   defaultStations,
   entryProblems,
   flattenBreakdown,
@@ -68,6 +70,27 @@ describe('CSV', () => {
   });
 });
 
+describe('corrections report', () => {
+  const result = (gears: number, dq: number[]) => ({
+    breakdown: { sides: { red: { values: { autoGears: gears }, robots: [] }, blue: { values: { autoGears: 2 }, robots: [] } }, field: {} },
+    sides: [
+      { id: 'red', disqualified: dq },
+      { id: 'blue', disqualified: [] },
+    ],
+  }) as unknown as MatchResult;
+
+  it('names each changed value and a disqualification that changes no total', () => {
+    expect(correctionChanges(result(3, []), result(5, []))).toEqual([{ path: 's.red.autoGears', before: 3, after: 5 }]);
+    const dqOnly = correctionChanges(result(3, []), result(3, [99901]));
+    expect(dqOnly).toEqual([{ path: 'red.disqualified', before: '', after: '99901' }]);
+    const csv = correctionsCsv(
+      [{ matchKey: 'qm1', eventId: 'e2', supersedes: 'e1', reason: 'Video review.', byRole: 'official', at: '2027-01-16T10:00:00.000-08:00', beforeScores: { red: 10 }, afterScores: { red: 10 }, changes: dqOnly, secondConfirmation: false }],
+      [],
+    );
+    expect(csv).toContain('red.disqualified: none to 99901');
+  });
+});
+
 describe('team import', () => {
   it('imports team-level fields, sorts by number, and fills short names', () => {
     const r = importTeamsCsv('number,displayName,city\n99903,Cogs,Springfield\n99901,The Gearheads,Riverton\n', ftc);
@@ -105,6 +128,18 @@ describe('schedule generator', () => {
     for (const q of r.draft.quality) expect({ rule: q.rule, passed: q.passed, says: q.says }).toMatchObject({ passed: true });
     expect(r.draft.matches[0]!.matchKey).toBe('qm1');
     expect(r.draft.matches[1]!.fieldId).toBe('2');
+  });
+
+  it('fails the turnaround check when the gap asked for does not fit, so publishing needs the explicit accept', () => {
+    // 12 teams, 4 per match: at most 2 matches fit between a team's own matches, short of the 3 asked for.
+    const r = generateSchedule(request(12, { minGapMatches: 3 }), shape);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const q = Object.fromEntries(r.draft.quality.map((x) => [x.rule, x]));
+    expect(q.minTurnaround!.passed).toBe(false);
+    expect(q.minTurnaround!.says).toMatch(/2 is the most that fits, not the 3 the turnaround rule needs\. Lengthen the cycle time or use one field/);
+    const ok = generateSchedule(request(12, { minGapMatches: 2 }), shape);
+    expect(ok.ok && Object.fromEntries(ok.draft.quality.map((x) => [x.rule, x])).minTurnaround!.passed).toBe(true);
   });
 
   it('is reproducible from its seed', () => {
@@ -237,14 +272,27 @@ describe('scorer stations and head referee review', () => {
     let merged = mergeEntries(pack, sides, stations, entries);
     expect(merged.missing).toEqual(['field']);
     expect(commitBlockers(merged)[0]).toMatch(/Waiting for field/);
+    // A lost station's values are not committed as zero by default: each must be set, or scored as zero on purpose.
     merged = mergeEntries(pack, sides, stations, entries, { field: 'Tablet battery died.' });
-    expect(commitBlockers(merged)).toEqual([]);
+    expect(merged.lostUnset).toEqual([
+      {
+        stationId: 'field',
+        paths: ['f.planterOwner.0', 'f.planterOwner.1', 'f.planterOwner.2', 'f.planterGears.0', 'f.planterGears.1', 'f.planterGears.2'],
+        zeros: expect.objectContaining({ 'f.planterGears.0': 0 }),
+      },
+    ]);
+    expect(commitBlockers(merged)).toEqual([expect.stringMatching(/^field was marked lost, so 6 values it scores are not set\. Set each on the head referee panel, or score them as zero there with a reason\.$/)]);
+    const partly = mergeEntries(pack, sides, stations, { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { 'f.planterGears.0': 2 }) }, { field: 'lost' });
+    expect(partly.lostUnset[0]!.paths).toHaveLength(5);
+    const zeroed = mergeEntries(pack, sides, stations, { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros) }, { field: 'lost' });
+    expect(commitBlockers(zeroed)).toEqual([]);
 
     const twoRed = [...stations, { stationId: 'red-b', label: 'Red second', side: 'red', fields: [] }];
-    const diff = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }) }, { field: 'lost' });
+    const fieldSet = entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros);
+    const diff = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: fieldSet }, { field: 'lost' });
     expect(diff.differences).toHaveLength(1);
     expect(commitBlockers(diff)[0]).toMatch(/Stations differ on Red: Gears scored in AUTO/);
-    const settled = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { 's.red.autoGears': 4, 's.blue.majorFouls': 1 }) }, { field: 'lost' });
+    const settled = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { ...fieldSet.flat, 's.red.autoGears': 4, 's.blue.majorFouls': 1 }) }, { field: 'lost' });
     expect(commitBlockers(settled)).toEqual([]);
     expect(settled.flat['s.red.autoGears']).toBe(4);
     expect(settled.adjusted).toContain('s.blue.majorFouls');

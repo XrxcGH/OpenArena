@@ -24,7 +24,7 @@ import type { Clock, Endpoint, Transport } from '../io.js';
 import { RcLink } from '../link.js';
 import type { RobotLogEvent } from '../log.js';
 import { StationRunner, type StationView } from '../runner.js';
-import { gateDsCommand, gateDsGamepad, periodAt, type GateRule, type MatchTiming, type StationPolicy } from '../station.js';
+import { gateDsCommand, gateDsGamepad, newMatchRefusal, periodAt, type GateRule, type MatchTiming, type StationPolicy } from '../station.js';
 import { PeerType, commandKey, decode, encodeDiscovery, isStopCommand, isSystemOpMode } from '../wire.js';
 import { ControlCodec, type ControlBody, type ControlCommand } from './control.js';
 
@@ -72,6 +72,8 @@ export class RelayNode {
   private readonly seenDsStops = new Set<string>();
   private readonly seenDsInits = new Set<string>();
   private readonly doneCommands = new Set<number>();
+  /** The id of the latest Stop All or disable this relay ran. */
+  private lastStopCommandId = 0;
   readonly drops: Record<GateRule, number> = {
     stopNeverGated: 0,
     A3systemInit: 0,
@@ -238,6 +240,10 @@ export class RelayNode {
     this.sendControl({ k: 'ack', id: body.id });
     if (this.doneCommands.has(body.id)) return;
     this.doneCommands.add(body.id);
+    // A late copy of a command Fieldside sent before the last Stop All or
+    // disable never runs after it, so it cannot undo that stop.
+    if (body.cmd.c !== 'stopAll' && body.cmd.c !== 'disable' && body.id < this.lastStopCommandId) return;
+    if (body.cmd.c === 'stopAll' || body.cmd.c === 'disable') this.lastStopCommandId = Math.max(this.lastStopCommandId, body.id);
     this.runCommand(body.cmd, now);
   }
 
@@ -250,6 +256,11 @@ export class RelayNode {
         this.runner.dispatch({ t: 'disable', now, byRole: cmd.byRole });
         return;
       case 'newMatch':
+        // Refused while the current match is in play; the runner raises the alarm with the reason.
+        if (newMatchRefusal(this.runner.state)) {
+          this.runner.dispatch({ t: 'newMatch', now, matchKey: cmd.matchKey });
+          return;
+        }
         this.link.newMatch();
         this.dsSeenThisMatch = false;
         this.dsWatchdogFired = false;

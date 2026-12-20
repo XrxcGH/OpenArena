@@ -26,7 +26,7 @@
 .robot-panel .link-fresh { color: var(--fs-ok); }
 .robot-panel .link-stale, .robot-panel .link-lost, .robot-panel .link-never { color: var(--fs-alert); font-weight: 700; }
 .robot-panel .bench { margin-top: 1.5rem; border-top: 1px solid var(--fs-line); padding-top: 0.75rem; }
-.robot-panel .bench .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
+.robot-panel .bench .row, .robot-panel > .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
 .robot-panel .refused { color: var(--fs-alert); font-weight: 700; }
 .robot-setting label { display: block; margin: 0.5rem 0; }
 .robot-setting .refused { color: var(--fs-alert); font-weight: 700; }

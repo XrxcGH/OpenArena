@@ -9,7 +9,7 @@ import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWrite } from '../folder.js';
-import { fingerprint256, makeAuthority, makeServerCert, toPem, type Authority } from './x509.js';
+import { fingerprint256, hasNameConstraints, makeAuthority, makeServerCert, toPem, type Authority } from './x509.js';
 
 export interface TlsMaterial {
   certPem: string;
@@ -30,7 +30,8 @@ function writeFile(file: string, content: string | Buffer): void {
   atomicWrite(file, content);
 }
 
-function loadAuthority(dir: string): Authority | null {
+/** The stored authority, or null when it is missing, unreadable, near its end, or from before name constraints (then it is remade). */
+function loadAuthority(dir: string, now: Date): Authority | null {
   const certFile = join(dir, 'ca.der');
   const keyFile = join(dir, 'ca-key.pem');
   if (!existsSync(certFile) || !existsSync(keyFile)) return null;
@@ -40,9 +41,11 @@ function loadAuthority(dir: string): Authority | null {
     const cert = new X509Certificate(certDer);
     const privateKey = createPrivateKey(keyPem);
     const publicKey = createPublicKey(privateKey);
-    if (!cert.verify(publicKey)) return null;
+    if (!cert.verify(publicKey) || !hasNameConstraints(certDer)) return null;
+    const notAfter = new Date(cert.validTo);
+    if (notAfter.getTime() - now.getTime() <= RENEW_BEFORE_MS) return null;
     const cn = /CN=([^\n]+)/.exec(cert.subject)?.[1] ?? 'Fieldside local authority';
-    return { certDer, keyPem, commonName: cn, publicKey, privateKey };
+    return { certDer, keyPem, commonName: cn, publicKey, privateKey, notAfter };
   } catch {
     return null;
   }
@@ -52,7 +55,7 @@ function loadAuthority(dir: string): Authority | null {
 export function ensureTls(machineDir: string, ips: string[], now: Date = new Date()): TlsMaterial {
   const dir = join(machineDir, 'tls');
   mkdirSync(dir, { recursive: true });
-  let authority = loadAuthority(dir);
+  let authority = loadAuthority(dir, now);
   let newAuthority = false;
   if (!authority) {
     authority = makeAuthority(now, now.toISOString().slice(0, 10));

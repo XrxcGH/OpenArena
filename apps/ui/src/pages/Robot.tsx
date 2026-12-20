@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react';
+import type { Role } from '@fieldside/domain';
+import { post, useDesk } from '../desk.js';
 import type { PageProps } from './index.js';
-import { LATCH_WORDS, fetchRobot, robotAction, type RobotPanel, type RobotStationView } from './robotApi.js';
+import { LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
 import './Robot.css';
 
 const POLL_MS = 250;
 
 /**
  * The field lead panel: Stop All, one tile per robot station, and the bench
- * controls. Stop All and Disable never ask to confirm.
+ * controls. Stop All, Disable, and the team STOP never ask to confirm or sign
+ * in; the controls that start a robot need the field lead's sign-in.
  */
 export function RobotPage(_props: PageProps) {
   const [panel, setPanel] = useState<RobotPanel | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const { desk } = useDesk();
+  const session = desk.session as { role: Role; roles?: Role[] } | null;
+  const roles = session ? (session.roles ?? [session.role]) : [];
+  const fieldLead = roles.includes('fieldLead') || roles.includes('admin');
 
   useEffect(() => {
     let cancelled = false;
@@ -31,7 +39,16 @@ export function RobotPage(_props: PageProps) {
     };
   }, []);
 
+  const refresh = async () => {
+    try {
+      setPanel(await fetchRobot());
+    } catch {
+      setPanel(null);
+    }
+  };
+
   const act = async (action: string, body: Record<string, unknown> = {}) => {
+    setSent(null);
     setRefused(await robotAction(action, body));
     try {
       setPanel(await fetchRobot());
@@ -43,7 +60,17 @@ export function RobotPage(_props: PageProps) {
   return (
     <div className="robot-panel">
       <h2>Robot control (experimental)</h2>
-      <button type="button" className="stop-all" onClick={() => void act('stop-all', { byRole: 'fieldLead' })}>
+      <button
+        type="button"
+        className="stop-all"
+        onClick={() =>
+          void stopAll().then(async (r) => {
+            setRefused(r.refused.length > 0 ? r.refused.join(' ') : null);
+            setSent(r.refused.length > 0 ? null : r.says);
+            await refresh();
+          })
+        }
+      >
         STOP ALL
       </button>
       {refused ? (
@@ -51,6 +78,7 @@ export function RobotPage(_props: PageProps) {
           {refused}
         </p>
       ) : null}
+      {sent ? <p role="status">{sent}</p> : null}
       {panel ? (
         <>
           <p className="notice">{panel.unverified}</p>
@@ -59,13 +87,22 @@ export function RobotPage(_props: PageProps) {
           ))}
           <div className="tiles">
             {panel.stations.map((s) => (
-              <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station, byRole: 'fieldLead' })} />
+              <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />
             ))}
           </div>
-          {panel.stations[0] ? <BenchControls s={panel.stations[0]} act={act} /> : null}
+          {panel.stations[0] ? (
+            <>
+              <div className="row">
+                <button type="button" onClick={() => void act('team-stop')}>
+                  Team STOP
+                </button>
+              </div>
+              {fieldLead ? <BenchControls s={panel.stations[0]} act={act} /> : <FieldLeadSignIn />}
+            </>
+          ) : null}
         </>
       ) : (
-        <p>Fieldside cannot read robot control right now. Stop All still sends when pressed.</p>
+        <p>Fieldside cannot read robot control right now. If a robot is moving, press Stop All, call for the team STOP and a staff power cut.</p>
       )}
     </div>
   );
@@ -165,10 +202,47 @@ function BenchControls({ s, act }: { s: RobotStationView; act: (action: string, 
         <button type="button" onClick={() => void act('team-init', { name: pickTeleop })}>
           Team INIT TeleOp
         </button>
-        <button type="button" onClick={() => void act('team-stop')}>
-          Team STOP
-        </button>
       </div>
+    </section>
+  );
+}
+
+/** The controls that start a robot need the field lead. The code goes only in a POST body. */
+function FieldLeadSignIn() {
+  const { refresh } = useDesk();
+  const [code, setCode] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const signIn = async () => {
+    setBusy(true);
+    const r = await post('/api/session', { role: 'fieldLead', code });
+    setBusy(false);
+    setCode('');
+    if (!r.ok) return setProblem(r.says);
+    setProblem(null);
+    await refresh();
+  };
+  return (
+    <section className="bench" aria-label="Field lead sign-in">
+      <h3>Field lead sign-in</h3>
+      <p>New match, INIT, and GO need the field lead. Stop All, Disable, and Team STOP work without signing in.</p>
+      {problem ? (
+        <p className="refused" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void signIn();
+        }}
+      >
+        <input type="password" autoComplete="current-password" aria-label="Field lead code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <button type="submit" disabled={busy || code.length === 0}>
+          Sign in
+        </button>
+      </form>
     </section>
   );
 }

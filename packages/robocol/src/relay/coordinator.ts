@@ -127,13 +127,25 @@ export class FieldCoordinator {
     this.toAll({ c: 'go' });
   }
 
+  /**
+   * Drops every unacked command to these stations that could start or
+   * re-arm a robot, so a late retransmit never lands after a stop.
+   */
+  private dropPendingStarts(stations: ReadonlySet<string>): void {
+    for (const [id, o] of this.outgoing) {
+      if (stations.has(o.station) && o.cmd.c !== 'stopAll' && o.cmd.c !== 'disable') this.outgoing.delete(id);
+    }
+  }
+
   /** Stop All: one press, no confirm; every relay at once, re-sent every 50 ms until acked. */
   stopAll(byRole: string): void {
+    this.dropPendingStarts(new Set(this.relays.map((r) => r.station)));
     this.toAll({ c: 'stopAll', byRole }, 50);
     this.log({ type: 'desk.robot.stopAll', data: { matchKey: this.matchKey, byRole } });
   }
 
   disable(station: string, byRole: string): void {
+    this.dropPendingStarts(new Set([station]));
     this.send(station, { c: 'disable', byRole }, 50);
   }
 

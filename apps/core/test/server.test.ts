@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { startCore, type RunningCore } from '../src/core.js';
+import { hostAllowed } from '../src/http.js';
 import { resolveInside } from '../src/static.js';
 import { matchRoute } from '../src/routes.js';
 
@@ -89,6 +91,38 @@ describe('core server', () => {
     expect(messages.map((m) => m.t)).toEqual(['hello', 'events', 'event']);
     expect(messages[2]!.event!.type).toBe('emergency.cleared');
     expect(core.state().alerts.emergency).toBeNull();
+  });
+
+  it('refuses a request that names this computer by another name (DNS rebinding)', async () => {
+    const send = (method: string, path: string, host: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = request({ host: '127.0.0.1', port: core.port, method, path, headers: { Host: host, Origin: `http://${host}`, 'Content-Type': 'application/json' } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on('error', reject);
+        req.end(method === 'POST' ? '{}' : undefined);
+      });
+    const evil = `evil.example:${core.port}`;
+    expect(await send('GET', '/api/state', evil)).toBe(403);
+    expect(await send('GET', '/api/desk', evil)).toBe(403);
+    expect(await send('POST', '/api/emergency/raise', evil)).toBe(403);
+    expect(await send('POST', '/api/robot/go', evil)).toBe(403);
+    expect(await send('GET', '/api/state', `127.0.0.1:${core.port}`)).toBe(200);
+    expect(await send('GET', '/api/state', `localhost:${core.port}`)).toBe(200);
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`, { headers: { Host: evil } });
+    const error = await new Promise<Error>((resolve) => ws.on('error', resolve));
+    expect(error.message).toMatch(/403/);
+  });
+
+  it('answers a LAN server only at its own address and port', () => {
+    expect(hostAllowed('192.168.1.20:8443', '192.168.1.20', 8443, true)).toBe(true);
+    expect(hostAllowed('192.168.1.20:8444', '192.168.1.20', 8443, true)).toBe(false);
+    expect(hostAllowed('localhost:8443', '192.168.1.20', 8443, true)).toBe(false);
+    expect(hostAllowed('evil.example:8443', '192.168.1.20', 8443, true)).toBe(false);
+    expect(hostAllowed(undefined, '127.0.0.1', 8720, false)).toBe(false);
+    expect(hostAllowed('127.0.0.1:5173', '127.0.0.1', 8720, false)).toBe(true);
+    expect(hostAllowed('[::1]:8720', '::1', 8720, false)).toBe(true);
   });
 
   it('refuses a WebSocket from another site', async () => {

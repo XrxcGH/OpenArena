@@ -8,6 +8,25 @@ import { cuesBetween, matchLength } from './match-clock.js';
 
 /** @typedef {'start' | 'end' | 'abort' | 'cue'} ToneKind */
 
+/** States a match moves to when its clock runs out (the core writes the end at 0:00). */
+const ENDED_STATES = new Set(['scoring', 'underReview', 'committed', 'posted']);
+
+/**
+ * When a match this screen saw running has just ended, the elapsed seconds of
+ * its last running frame, so the cues up to the end (the end buzzer) still
+ * play; null otherwise. The screen ticks every 250 ms and the core moves the
+ * match on at exactly 0:00, so most last frames fall just short of the end.
+ * CuePlayer.passed plays nothing when that frame is 2 s or more before it.
+ * @param {{ key: string, sec: number | null, state: string }} last
+ * @param {string} key
+ * @param {string} state
+ * @returns {number | null}
+ */
+export function endedFrom(last, key, state) {
+  if (key === '' || key !== last.key || last.state !== 'running' || last.sec === null) return null;
+  return ENDED_STATES.has(state) ? last.sec : null;
+}
+
 /** @type {Record<ToneKind, Array<[number, number, number]>>} frequency, offset, and length in seconds */
 const PATTERNS = {
   start: [[880, 0, 0.6]],

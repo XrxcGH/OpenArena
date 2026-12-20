@@ -5,7 +5,11 @@
 // here. Also refuses code that branches on a program-name literal outside the
 // profile loader and tests: programs are data, never code branches.
 //
-// Usage: node scripts/check-banned-names.mjs [--commits <git range>]
+// With --authors, also fails when a commit in the range carries an author or
+// committer address other than a GitHub noreply address, so no personal
+// address reaches the public history. Use it before a push, on the new range.
+//
+// Usage: node scripts/check-banned-names.mjs [--commits <git range>] [--authors <git range>]
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -94,15 +98,33 @@ function checkCommits(range) {
   return problems;
 }
 
+/** True for the addresses GitHub publishes in place of a person's own. */
+export function isNoreplyAddress(email) {
+  return /^[^@\s]+@users\.noreply\.github\.com$/i.test(email) || /^noreply@github\.com$/i.test(email);
+}
+
+function checkAuthors(range) {
+  const log = execFileSync('git', ['log', '--format=%H %ae %ce', range], { encoding: 'utf8' });
+  const problems = [];
+  for (const line of log.split('\n').filter(Boolean)) {
+    const [sha, author, committer] = line.split(' ');
+    // The address itself is never printed, so the check's own output cannot leak it.
+    if (!isNoreplyAddress(author ?? '') || !isNoreplyAddress(committer ?? '')) problems.push(`commit ${sha.slice(0, 12)}: the author or committer address is not a GitHub noreply address. Set user.email for this repository and remake the commit before pushing.`);
+  }
+  return problems;
+}
+
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
 if (isMain) {
   const { count, problems } = checkFiles();
   const i = process.argv.indexOf('--commits');
   if (i !== -1) problems.push(...checkCommits(process.argv[i + 1] ?? 'HEAD'));
+  const a = process.argv.indexOf('--authors');
+  if (a !== -1) problems.push(...checkAuthors(process.argv[a + 1] ?? 'HEAD'));
   if (problems.length) {
     console.error(problems.join('\n'));
     console.error(`Name check failed: ${problems.length} problem(s).`);
     process.exit(1);
   }
-  console.log(`Name check passed: ${count} files${i !== -1 ? ' and commit messages' : ''}.`);
+  console.log(`Name check passed: ${count} files${i !== -1 ? ' and commit messages' : ''}${a !== -1 ? ' and commit addresses' : ''}.`);
 }

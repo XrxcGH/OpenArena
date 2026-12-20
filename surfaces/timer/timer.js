@@ -16,7 +16,8 @@ import { matchOnField, matchTitle, plainSides, stationLabel, timerPlate } from '
 import { byId, startSurface } from '../shared/surface.js';
 import { h } from '../shared/dom.js';
 import { renderPlate } from '../shared/views.js';
-import { CuePlayer } from '../shared/cues.js';
+import { CuePlayer, endedFrom } from '../shared/cues.js';
+import { matchLength } from '../shared/match-clock.js';
 
 /** Sound cues from the season pack. Cues play only as their moment passes on this screen, never in a burst on reload. */
 const cues = new CuePlayer();
@@ -39,6 +40,9 @@ function playCues(ctx, record) {
   const key = record?.match.matchKey ?? '';
   const state = record?.state ?? '';
   if (key === lastCue.key && state === 'aborted' && lastCue.state === 'running') cues.abort();
+  // The core ends the match at 0:00, usually between two frames: play what was left up to the end.
+  const ended = endedFrom(lastCue, key, state);
+  if (pack && ended !== null) cues.passed(pack, ended, matchLength(pack));
   let sec = null;
   if (pack && record && state === 'running' && record.startedAt) {
     sec = (ctx.now() - Date.parse(record.startedAt)) / 1000;

@@ -207,8 +207,11 @@ describe('gap rule and silence (B6, B6b, B7)', () => {
       expect(after[0]?.msg?.kind).toBe('discovery');
       expect(w.ds.link.state).toBe('pairing');
       w.until(() => w.ds.link.ready, 2000);
+      // The first match is still in play, so the field lead ends it with Stop All before the next.
+      w.ds.stopAll('fieldLead');
+      w.run(200);
       // Start again under a new match, then a second silence: the robot stops again.
-      w.ds.newMatch(`R${trial}`);
+      expect(w.ds.newMatch(`R${trial}`)).toBeNull();
       w.ds.onFieldTap();
       w.ds.initAuto('Auto Near');
       w.until(() => w.ds.runner.state.opMode?.name === 'Auto Near', 1000);
