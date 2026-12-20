@@ -1,0 +1,6 @@
+.timer { display: grid; place-content: center; min-height: 100vh; text-align: center; font-variant-numeric: tabular-nums; }
+.timer .match-key { font-size: clamp(1.2rem, 3vw, 2.5rem); color: var(--fs-ink-muted); margin: 0; }
+.timer .clock { font-size: clamp(6rem, 28vw, 26rem); font-weight: 800; line-height: 1; margin: 0; }
+.timer .period { font-size: clamp(1.5rem, 5vw, 4.5rem); font-weight: 700; margin: 0; }
+.timer .sub { font-size: clamp(1rem, 3vw, 2.5rem); color: var(--fs-ink-muted); margin: 0.5rem 0 0; min-height: 1.2em; }
+.sound { position: fixed; right: 1rem; bottom: 1rem; font: inherit; padding: 0.6rem 1rem; border-radius: 6px; border: 1px solid var(--fs-ink-muted); background: var(--fs-panel); color: var(--fs-ink); }
