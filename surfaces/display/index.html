@@ -3,17 +3,56 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fieldside Display</title>
+    <title>Fieldside Audience Display</title>
+    <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
+    <link rel="stylesheet" href="/s/shared/brand/theme.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/display/display.css" />
   </head>
   <body>
-    <div id="emergency" class="fs-emergency fs-hidden" role="alert"></div>
+    <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to Fieldside.</h1></div>
-    <main id="match" class="display fs-hidden">
-      <p id="match-key" class="match-key"></p>
-      <div class="sides" id="sides"></div>
-    </main>
+    <div id="venue" class="venue fs-hidden">
+      <header class="venue-head">
+        <h1 id="title" class="venue-title"></h1>
+        <div class="venue-side"><span id="head-note" class="label"></span></div>
+      </header>
+      <main class="venue-body">
+        <section id="match-view" class="panel" aria-live="polite">
+          <div class="match-grid">
+            <div id="plate-a" class="side-plate" data-edge="left"></div>
+            <div class="center">
+              <div id="clock" class="clock">0:00</div>
+              <div id="period" class="period"></div>
+              <div id="skip" class="skip label"></div>
+            </div>
+            <div id="plate-b" class="side-plate" data-edge="right"></div>
+          </div>
+          <p id="says" class="says"></p>
+          <div id="card-band" class="card-band fs-hidden"></div>
+        </section>
+        <section id="next-view" class="panel">
+          <p id="next-time" class="next-time"></p>
+          <div class="next-grid">
+            <div id="next-a" class="side-plate" data-edge="left"></div>
+            <div id="next-b" class="side-plate" data-edge="right"></div>
+          </div>
+        </section>
+        <section id="rank-view" class="panel">
+          <table class="board" id="rank-table"></table>
+        </section>
+        <section id="card-view" class="panel">
+          <p id="card-kind" class="label"></p>
+          <p id="card-message" class="card-message"></p>
+          <p id="card-return" class="card-return num"></p>
+        </section>
+      </main>
+      <footer class="venue-foot">
+        <span id="record-line" class="record-line"></span>
+        <span id="credit"></span>
+      </footer>
+    </div>
+    <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
     <script type="module" src="/s/display/display.js"></script>
   </body>
 </html>

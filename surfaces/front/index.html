@@ -4,16 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Fieldside</title>
-    <link rel="stylesheet" href="/s/shared/surface.css" />
+    <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
+    <link rel="stylesheet" href="/s/shared/brand/tokens.css" />
     <link rel="stylesheet" href="/s/front/front.css" />
   </head>
   <body>
     <main class="front">
       <h1>Fieldside</h1>
-      <p id="status">Connecting to Fieldside.</p>
+      <p id="status" role="status" aria-live="polite">Connecting to Fieldside.</p>
       <h2>Screens</h2>
       <ul class="screens">
-        <li><a href="/s/display/">Display</a>: the audience screen for a field.</li>
+        <li><a href="/s/display/">Audience display</a>: the match on a field, then rankings and the next match.</li>
+        <li><a href="/s/timer/">Field timer</a>: the match clock for drive teams and referees. Add <code>?station=red1</code> for a station screen.</li>
+        <li><a href="/s/pit/">Pit display</a>: the next matches, the rankings, and each team's next match.</li>
+        <li><a href="/s/testcard/">Test card</a>: checks a display for cropping, stretching, and color.</li>
+      </ul>
+      <h2>Tablets</h2>
+      <ul class="screens">
+        <li><a href="/s/score/">Scorer</a>: score entry for one station. Add <code>?station=red1</code>.</li>
+        <li><a href="/s/ref/">Head referee</a>: review and commit.</li>
       </ul>
       <p class="note">Beta for in-house testing.</p>
     </main>

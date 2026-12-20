@@ -1,0 +1,150 @@
+/* Tablet shell for the scorer and head referee pages: the Groundwork product
+   look (Kinetic's components, Groundwork colors, sharp corners, flat) at touch
+   size. Needs brand/fonts.css and brand/tokens.css first. Page CSS uses
+   tokens, never hex. Controls are at least 44 px; Stop All at least 88 px.
+   Component class names follow Kinetic's (Apache-2.0, Copyright 2026 Eric
+   Dean) so the desk and the tablets read as one family. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body.tablet {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+:focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
+.fs-hidden { display: none !important; }
+
+/* Top bar: product, station, match, and the link state in words. */
+.tb-bar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: var(--space-3);
+  min-height: 56px; padding: 0 var(--space-4);
+  background: var(--bg-2); border-bottom: 1px solid var(--border);
+}
+.tb-product { font-family: var(--font-head); font-weight: 800; font-size: 18px; letter-spacing: var(--track-head); }
+.tb-sep { width: 1px; height: 24px; background: var(--border); }
+.tb-status { margin-left: auto; font-size: 14px; font-weight: 600; }
+.tb-status[data-state='live'] { color: var(--go); }
+.tb-status[data-state='connecting'] { color: var(--info); }
+.tb-status[data-state='reconnecting'] { color: var(--warn); }
+
+/* Emergency on a tablet: a steady band across the top that never hides the controls. */
+body.tablet .fs-emergency {
+  position: sticky; top: 56px; z-index: 19;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--warn-btn); color: var(--on-warn);
+}
+body.tablet .fs-emergency p { margin: 0; }
+body.tablet .fs-emergency-from { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; }
+body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px; font-weight: 800; text-transform: uppercase; }
+body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
+
+.tb-page { padding: var(--space-4); display: grid; gap: var(--space-4); max-width: 1100px; margin: 0 auto; padding-bottom: 120px; }
+.tb-note {
+  margin: 0; padding: var(--space-3) var(--space-4);
+  background: var(--info-soft); color: var(--text); border: 1px solid var(--info);
+  font-size: 15px;
+}
+
+/* Empty state: says why, never blank. */
+.empty { display: grid; justify-items: center; gap: var(--space-3); text-align: center; padding: 64px var(--space-4); }
+.empty-icon { width: 52px; height: 52px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 26px; }
+.empty-title { font-family: var(--font-head); font-weight: 700; font-size: 20px; margin: 0; }
+.empty-sub { color: var(--muted); margin: 0; max-width: 40ch; }
+
+/* Label: mono caps. */
+.label { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); }
+
+/* Card with the Iris Deep head. */
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.card-head {
+  display: flex; align-items: center; gap: var(--space-2);
+  min-height: var(--card-head-h); padding: 0 var(--widget-pad);
+  background: var(--card-head-bg); color: var(--card-head-text);
+  font-size: var(--t-title); font-weight: 600;
+}
+.card-body { padding: var(--space-3) var(--widget-pad); display: grid; gap: var(--space-3); }
+
+/* Rows of label and control. */
+.field-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-3); min-height: var(--target-touch); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
+.field-row:last-child { border-bottom: 0; }
+.field-label { font-size: 15px; font-weight: 500; }
+.field-sub { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+
+/* Buttons: square, sentence case, flat. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  min-height: var(--target-touch); min-width: var(--target-touch); padding: 0 var(--space-4);
+  font: 600 15px/1 var(--font-ui);
+  background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  cursor: pointer; touch-action: manipulation;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.btn:hover { background: var(--panel-hover); }
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn.primary { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
+.btn.primary:hover { background: var(--btn-primary-hover); }
+.btn.go { background: var(--go-btn); color: var(--on-go); border-color: var(--go-btn); }
+.btn.warn { background: var(--warn-btn); color: var(--on-warn); border-color: var(--warn-btn); }
+.btn.stop { background: var(--stop-btn); color: var(--on-stop); border-color: var(--stop-btn); }
+.btn.stop:hover { background: var(--stop-btn-hover); }
+/* Stop All: the largest control, fixed in place, label never changes. */
+.btn.stop-all { min-height: var(--target-stop-all); font-size: 22px; font-weight: 800; padding: 0 var(--space-8); }
+.btn.stop-all::before { content: '\2715'; }
+
+/* Counter: minus, value, plus. The value sits in a fixed-width slot. */
+.counter { display: inline-flex; align-items: stretch; }
+.counter .btn { min-width: 56px; font-size: 22px; padding: 0; }
+.counter-value {
+  min-width: 4ch; display: grid; place-items: center;
+  font: 700 24px/1 var(--font-mono); font-variant-numeric: tabular-nums;
+  background: var(--bg-2); border-top: 1px solid var(--border-input); border-bottom: 1px solid var(--border-input);
+}
+
+/* Segmented choice: yes or no, or a side. */
+.seg { display: inline-flex; border: 1px solid var(--border-input); background: var(--bg-2); }
+.seg button {
+  min-height: var(--target-touch); min-width: 64px; padding: 0 var(--space-4);
+  font: 600 15px/1 var(--font-ui); color: var(--text-2);
+  background: transparent; border: 0; border-right: 1px solid var(--border); cursor: pointer;
+}
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
+
+/* Chips and badges, always with a word. */
+.chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px; padding: 0 var(--space-2); font: 500 13px/1 var(--font-mono); background: var(--accent-soft); color: var(--text); }
+.chip.red { background: var(--red-soft); color: var(--red-ink); }
+.chip.blue { background: var(--blue-soft); color: var(--blue-ink); }
+.chip[data-side='red']::before, .chip[data-side='blue']::before { content: ''; width: 4px; align-self: stretch; margin: 4px 0; }
+.chip[data-side='red']::before { background: var(--alliance-red); }
+.chip[data-side='blue']::before { background: var(--alliance-blue); }
+.badge { display: inline-flex; align-items: center; min-height: 22px; padding: 1px 10px; font: 600 12px/1.2 var(--font-ui); background: var(--panel-2); border: 1px solid var(--border); }
+.badge.go { color: var(--go); background: var(--go-soft); border-color: transparent; }
+.badge.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.badge.stop { color: var(--stop); background: var(--stop-soft); border-color: transparent; }
+.badge.info { color: var(--info); background: var(--info-soft); border-color: transparent; }
+
+/* Table: mono caps head. */
+.table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); }
+.table th { font: 500 12px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.table td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); font-size: 15px; }
+.table td.num, .table th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* The action bar stays at the bottom, within reach. */
+.tb-actions {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-2); border-top: 1px solid var(--border);
+}
+.tb-actions .tb-hint { margin-right: auto; color: var(--muted); font-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }

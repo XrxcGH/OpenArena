@@ -13,6 +13,7 @@ import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
 import { contentType, readStatic, resolveInside } from './static.js';
+import type { PublicSeason } from './season.js';
 
 export interface ServerDeps {
   version: string;
@@ -21,6 +22,8 @@ export interface ServerDeps {
   bus: EventBus;
   getState: () => FieldsideState;
   getStream: () => string;
+  /** The public part of the season. Absent: screens count the clock up and use side ids as labels. */
+  getSeason?: () => PublicSeason;
   now?: () => Date;
 }
 
@@ -61,6 +64,26 @@ function sendFile(res: ServerResponse, file: string): void {
   res.end(readStatic(file));
 }
 
+/**
+ * Team names for screens, by team number: the registered name, else the
+ * short name. Read from a `teams` slice when one exists, as either
+ * `{ byNumber: Record<number, Team> }` or `Record<number, Team>`. Names only:
+ * never notes, places, or pronunciations.
+ */
+export function publicTeams(state: FieldsideState): Record<string, string> {
+  const slice = (state as unknown as { teams?: unknown }).teams;
+  if (!slice || typeof slice !== 'object') return {};
+  const byNumber = 'byNumber' in slice && slice.byNumber && typeof slice.byNumber === 'object' ? (slice.byNumber as Record<string, unknown>) : (slice as Record<string, unknown>);
+  const out: Record<string, string> = {};
+  for (const [number, team] of Object.entries(byNumber)) {
+    if (!team || typeof team !== 'object') continue;
+    const t = team as { displayName?: unknown; shortName?: unknown };
+    const name = typeof t.displayName === 'string' && t.displayName ? t.displayName : typeof t.shortName === 'string' ? t.shortName : '';
+    if (name) out[number] = name;
+  }
+  return out;
+}
+
 /** State a viewer may see: no scorer entries, corrections, or robot state. */
 export function publicState(state: FieldsideState) {
   return {
@@ -70,6 +93,7 @@ export function publicState(state: FieldsideState) {
     results: state.scoring.results,
     rankings: state.rankings,
     alerts: state.alerts,
+    teams: publicTeams(state),
   };
 }
 
@@ -119,6 +143,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
     if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState()));
+    if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/feed') {
       const stream = url.searchParams.get('stream') ?? deps.getStream();

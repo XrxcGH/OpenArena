@@ -1,4 +1,11 @@
-.front { max-width: 40rem; margin: 0 auto; padding: 2rem 1.5rem; }
-.front a { color: var(--fs-ink); }
-.front .note { color: var(--fs-ink-muted); }
-.screens { line-height: 2; }
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; }
+.front { max-width: 44rem; margin: 0 auto; padding: 2rem 1.5rem; }
+.front h1 { font-family: var(--font-head); font-weight: 800; font-size: 44px; letter-spacing: var(--track-head); margin: 0 0 0.5rem; }
+.front h2 { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); margin: 2rem 0 0.5rem; }
+.front a { color: var(--accent); text-underline-offset: 3px; }
+.front a:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+.front code { font-family: var(--font-mono); font-size: 14px; background: var(--panel-2); padding: 0 4px; }
+.front .note { color: var(--muted); margin-top: 2rem; }
+.screens { padding-left: 1.2rem; line-height: 1.9; }

@@ -19,6 +19,7 @@ import { createFieldsideServer } from './http.js';
 import { EventLog } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { Snapshotter } from './snapshots.js';
+import { publicSeason } from './season.js';
 
 export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
 
@@ -94,6 +95,7 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     bus,
     getState: () => state,
     getStream: () => log.stream,
+    getSeason: () => publicSeason(state.meta.program ?? config.program, config.packId ?? null),
     ...(options.now ? { now: options.now } : {}),
   });
 

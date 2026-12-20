@@ -1,47 +1,168 @@
 // @ts-check
 /**
- * Display shell. Shows the match on the field with team numbers only, the
- * emergency banner, and a says-why line whenever there is nothing to show.
- * The display lane builds the full surface on this shell.
+ * Audience display: the match on a field (clock, period, alliances, and the
+ * committed or "Leading" score), then rankings and the next match between
+ * matches. Team numbers and team names only. It always says why: a line
+ * under the match, or the standby sentence when there is nothing to show.
+ *
+ * URL settings: `field=<id>` picks a field, `reversed=1` swaps the sides,
+ * `credit=off` hides the software credit, `motion=none` removes fades,
+ * `dwell=<seconds>` sets how long each panel stays up.
  */
-import { SAYS, connect, restartOnError, showEmergency, showStandby } from '../shared/client.js';
 
-restartOnError();
-const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
-const fieldId = new URLSearchParams(location.search).get('field');
+import { clockView } from '../shared/clock.js';
+import { groundworkCredit, setText, wallClock } from '../shared/dom.js';
+import { showStandby } from '../shared/client.js';
+import { idlePlan, matchOnField, matchStatusLine, matchTitle, pages, plainSides, rankingsView, returnLine, scoreView, upcomingWithTimes } from '../shared/model.js';
+import { STATUS_CARD_LABELS } from '../shared/says.js';
+import { byId, startSurface } from '../shared/surface.js';
+import { Rotator, renderPlate, renderRankTable, showPanel } from '../shared/views.js';
 
-/** @param {any} state */
-function render(state) {
-  showEmergency($('emergency'), state.alerts.emergency);
-  const onField = /** @type {Record<string, string | null>} */ (state.matches.onField);
-  const key = fieldId ? onField[fieldId] : Object.values(onField).find(Boolean);
-  const record = key ? state.matches.byKey[key] : null;
-  if (!record) {
-    $('match').classList.add('fs-hidden');
-    showStandby($('standby'), SAYS.noMatch);
-    return;
-  }
-  $('standby').classList.add('fs-hidden');
-  $('match').classList.remove('fs-hidden');
-  $('match-key').textContent = record.match.matchKey;
-  const sides = $('sides');
-  sides.replaceChildren();
-  for (const side of record.match.sides) {
-    const box = document.createElement('div');
-    box.className = `side ${side.id}`;
-    for (const team of side.teams) {
-      const t = document.createElement('span');
-      t.className = 'team';
-      t.textContent = team;
-      box.append(t);
-    }
-    sides.append(box);
-  }
+const RANK_PAGE = 7;
+/** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
+const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
+
+const panels = {
+  match: byId('match-view'),
+  next: byId('next-view'),
+  rankings: byId('rank-view'),
+  card: byId('card-view'),
+};
+const rotator = new Rotator(DWELL_MS);
+let creditShown = false;
+
+/** @param {boolean} on */
+function showVenue(on) {
+  byId('venue').classList.toggle('fs-hidden', !on);
+  if (on) byId('standby').classList.add('fs-hidden');
 }
 
-connect({
-  onState: render,
-  onStatus: (s) => {
-    if (s === 'connecting') showStandby($('standby'), SAYS.connecting);
+/** @param {import('../shared/surface.js').SurfaceContext} ctx */
+function render(ctx) {
+  const { state, season, params } = ctx;
+  const labels = season.profile?.sides ?? [];
+  if (!creditShown) {
+    const credit = groundworkCredit(params);
+    if (credit) byId('credit').replaceWith(credit);
+    creditShown = true;
+  }
+
+  const record = matchOnField(state, params.get('field'));
+  if (record) {
+    showVenue(true);
+    showPanel(panels, 'match');
+    renderMatch(ctx, record, labels);
+    return;
+  }
+
+  // Nothing on the field: a status card, else the next match and rankings in turn.
+  const card = state.alerts.statusCard;
+  if (card) {
+    showVenue(true);
+    showPanel(panels, 'card');
+    const kind = STATUS_CARD_LABELS[card.kind] ?? 'Announcement';
+    setText(byId('title'), kind);
+    setText(byId('head-note'), '');
+    setText(byId('card-kind'), kind);
+    setText(byId('card-message'), card.message);
+    setText(byId('card-return'), returnLine(card, ctx.now(), wallClock));
+    setText(byId('record-line'), '');
+    return;
+  }
+
+  const plan = idlePlan(state);
+  const ranks = rankingsView(state);
+  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
+  const list = [];
+  if (plan.panels.includes('next')) list.push('next');
+  rankPages.forEach((_, i) => list.push(`rank:${i}`));
+  const active = rotator.current(list, ctx.now());
+  if (!active) {
+    showVenue(false);
+    showStandby(byId('standby'), plan.standby);
+    return;
+  }
+  showVenue(true);
+
+  if (active === 'next') {
+    showPanel(panels, 'next');
+    const up = upcomingWithTimes(state, ctx.now())[0];
+    if (!up) return;
+    setText(byId('title'), matchTitle(up.record.match));
+    setText(byId('head-note'), 'Up next');
+    setText(byId('next-time'), up.atMs !== null ? `${up.label} ${wallClock(up.atMs)}` : '');
+    const [a, b] = plainSides(state, up.record, labels);
+    if (a) renderPlate(byId('next-a'), a, { showScore: false });
+    if (b) renderPlate(byId('next-b'), b, { showScore: false });
+    setText(byId('record-line'), '');
+    return;
+  }
+
+  const page = Number(active.slice('rank:'.length));
+  showPanel(panels, 'rankings');
+  setText(byId('title'), 'Rankings');
+  setText(byId('head-note'), rankPages.length > 1 ? `Page ${page + 1} of ${rankPages.length}` : ranks?.asOf ?? '');
+  renderRankTable(/** @type {HTMLTableElement} */ (byId('rank-table')), rankPages[page] ?? []);
+  setText(byId('record-line'), ranks?.label ?? '');
+}
+
+/**
+ * @param {import('../shared/surface.js').SurfaceContext} ctx
+ * @param {import('../shared/model.js').MatchRecord} record
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ */
+function renderMatch(ctx, record, labels) {
+  const { state } = ctx;
+  setText(byId('title'), matchTitle(record.match) + (record.isReplay ? ' (replay)' : ''));
+  const view = scoreView(state, record, ctx.live, labels);
+  const showScore = view.kind !== 'none';
+  const [a, b] = view.sides;
+  if (a) renderPlate(byId('plate-a'), a, { showScore });
+  if (b) renderPlate(byId('plate-b'), b, { showScore });
+  renderClock(ctx, record);
+
+  const line = matchStatusLine(record);
+  const says = byId('says');
+  const key = `${line.what}|${line.todo}`;
+  if (says.dataset.key !== key) {
+    says.dataset.key = key;
+    says.replaceChildren(line.what);
+    if (line.todo) {
+      const todo = document.createElement('span');
+      todo.className = 'todo';
+      todo.textContent = line.todo;
+      says.append(todo);
+    }
+  }
+  setText(byId('record-line'), view.label);
+
+  const card = state.alerts.statusCard;
+  const band = byId('card-band');
+  band.classList.toggle('fs-hidden', !card);
+  if (card) setText(band, `${STATUS_CARD_LABELS[card.kind] ?? 'Announcement'}: ${card.message} ${returnLine(card, ctx.now(), wallClock)}`.trim());
+}
+
+/**
+ * @param {import('../shared/surface.js').SurfaceContext} ctx
+ * @param {import('../shared/model.js').MatchRecord} record
+ */
+function renderClock(ctx, record) {
+  const clock = clockView(ctx.season.pack, record, ctx.now());
+  setText(byId('clock'), clock.text);
+  const word = clock.phase === 'pre' ? 'Setting up' : clock.phase === 'over' ? 'Match over' : clock.phase === 'stopped' ? 'Stopped' : clock.periodLabel;
+  setText(byId('period'), word);
+  setText(byId('skip'), clock.skipText ? `Ends in ${clock.skipText}` : '');
+  setText(byId('head-note'), record.match.fieldId ? `Field ${record.match.fieldId}` : '');
+}
+
+startSurface({
+  render,
+  tick: (ctx) => {
+    const record = matchOnField(ctx.state, ctx.params.get('field'));
+    if (record) renderClock(ctx, record);
+    else render(ctx);
   },
+  emergency: byId('emergency'),
+  standby: byId('standby'),
+  reconnectStrip: byId('reconnect'),
 });

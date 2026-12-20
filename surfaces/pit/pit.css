@@ -1,0 +1,23 @@
+/* Pit display: what is next, the rankings, and each team's next match, for
+   people walking past at 3 to 15 meters. */
+.venue { grid-template-rows: auto 1fr auto auto; }
+.wall { font-size: var(--d-primary); }
+#deck-table col.c-match { width: calc(220 * var(--px)); }
+#deck-table col.c-time { width: calc(560 * var(--px)); }
+#deck-table td.match { text-align: left; }
+.board th.side { position: relative; padding-left: calc(16 * var(--px) + var(--d-bar) + 12 * var(--px)); }
+.board th.side::before { content: ''; position: absolute; left: calc(16 * var(--px)); top: 0; bottom: calc(12 * var(--px)); width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
+.board td.teams { font-family: var(--theme-font-mono); font-weight: 700; }
+.board td .when { font-size: var(--d-primary); }
+.board td .kind { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); margin-left: calc(12 * var(--px)); }
+.board tr[data-on-field] td .kind { color: var(--theme-accent-ink); }
+#rank-table col.c-rank { width: calc(150 * var(--px)); }
+#rank-table col.c-team { width: calc(260 * var(--px)); }
+#rank-table col.c-score { width: calc(220 * var(--px)); }
+#rank-table col.c-record { width: calc(320 * var(--px)); }
+#rank-table col.c-played { width: calc(200 * var(--px)); }
+.team-cols col.c-team { width: calc(300 * var(--px)); }
+.team-cols col.c-match { width: calc(560 * var(--px)); }
+.team-cols td.side-cell { position: relative; padding-left: calc(16 * var(--px) + var(--d-bar) + 12 * var(--px)); }
+.team-cols td.side-cell::before { content: ''; position: absolute; left: calc(16 * var(--px)); top: calc(14 * var(--px)); bottom: calc(14 * var(--px)); width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
+.card-band { margin: 0; }

@@ -1,7 +1,39 @@
-.display { min-height: 100vh; display: grid; align-content: center; gap: 4vh; padding: 4vh 4vw; }
-.match-key { font-size: clamp(2rem, 6vw, 5rem); font-weight: 700; text-align: center; margin: 0; }
-.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; }
-.side { border-radius: 1vw; padding: 3vh 2vw; text-align: center; font-size: clamp(1.5rem, 4vw, 3.5rem); background: var(--fs-panel); }
-.side.red { border-top: 1vh solid var(--fs-red-side); }
-.side.blue { border-top: 1vh solid var(--fs-blue-side); }
-.side .team { display: block; }
+/* Audience display: the match on a field, read from the stands. */
+#match-view { display: grid; grid-template-rows: 1fr auto auto; }
+.match-grid {
+  display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--d-gap);
+  align-items: stretch;
+}
+:root[data-reversed] .match-grid, :root[data-reversed] .next-grid { direction: rtl; }
+:root[data-reversed] .match-grid > *, :root[data-reversed] .next-grid > * { direction: ltr; }
+.center { display: grid; align-content: center; justify-items: center; gap: calc(12 * var(--px)); min-width: calc(520 * var(--px)); }
+.skip { min-height: 1.2em; }
+.score-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--d-gap); margin-top: calc(16 * var(--px)); }
+.side-plate { display: flex; flex-direction: column; }
+.side-plate .score-row { margin-top: auto; }
+.side-plate[data-edge='right'] .score-row { flex-direction: row-reverse; }
+.score { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-score); line-height: 0.9; }
+.verdict { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; min-height: 1.2em; }
+.side-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--d-gap); margin-bottom: calc(12 * var(--px)); }
+.side-plate[data-edge='right'] .side-head { flex-direction: row-reverse; }
+#says { margin-top: var(--d-gap); min-height: 2.2em; }
+#card-band { margin-top: var(--d-gap); }
+
+.next-time { font-size: var(--d-primary); margin: 0 0 var(--d-gap); }
+.next-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); }
+.panel > .label { margin: 0; }
+
+.card-message { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; margin: var(--d-gap) 0; max-width: 24ch; }
+.card-return { font-size: var(--d-clock); margin: 0; }
+
+#rank-table col.c-rank { width: calc(150 * var(--px)); }
+#rank-table col.c-team { width: calc(260 * var(--px)); }
+#rank-table col.c-score { width: calc(220 * var(--px)); }
+#rank-table col.c-record { width: calc(320 * var(--px)); }
+#rank-table col.c-played { width: calc(200 * var(--px)); }
+
+/* Inside the match plates the team number steps down one size so two teams,
+   their names, and the score fit; it stays above the primary floor. */
+#match-view .team-number, #next-view .team-number { font-size: var(--d-title); }
+#match-view .side-plate { padding-top: calc(16 * var(--px)); padding-bottom: calc(16 * var(--px)); }
+#match-view .side-head { margin-bottom: 0; }

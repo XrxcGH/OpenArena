@@ -1,0 +1,73 @@
+// @ts-check
+/**
+ * Every sentence a screen can show, copied word for word from the message
+ * catalog in @fieldside/domain (a test holds them equal). Surfaces are plain
+ * files served as they are, so they cannot import the TypeScript catalog.
+ */
+
+/** @typedef {{ what: string, todo: string }} Line */
+
+/** Lines that say what is happening and what to do. Keys are catalog ids without `surface.`. */
+export const SAYS = {
+  connecting: { what: 'Connecting to Fieldside.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
+  reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
+  restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
+  noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
+  noEvent: { what: 'No event is set up on this computer yet.', todo: 'Open the setup dashboard and finish the first-run wizard.' },
+  noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
+  noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
+  loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
+  running: { what: 'Match in progress.', todo: '' },
+  scoring: { what: 'Scorers are entering this match.', todo: 'Scores show when the head referee commits them.' },
+  underReview: { what: 'The head referee is reviewing the scores.', todo: 'Scores show when they are committed.' },
+  committed: { what: 'Final score, committed by the head referee.', todo: '' },
+  posted: { what: 'Final score.', todo: '' },
+  aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
+  replayPending: { what: 'This match will be replayed.', todo: 'Watch for the replay to load on this field.' },
+  liveScore: { what: 'Live score.', todo: 'It is unofficial until the head referee commits it.' },
+  clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
+  tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
+  preview: { what: 'Preview only. Nothing entered here is saved.', todo: 'Use this page to check the layout on this tablet.' },
+};
+
+/** The linked-mode standby, from the catalog's `mode.linkedStandby`. */
+export const LINKED_STANDBY = { what: 'This event is scored by its field system.', todo: 'Score entry is off in linked mode.' };
+
+/** The record line every standings and results surface carries in all-in-one mode. */
+export const RECORD_LINE = 'Results recorded by Fieldside for this event';
+
+/** @param {string} recordSystem */
+export const unofficialLabel = (recordSystem) => `Unofficial, entered at the desk; see ${recordSystem}`;
+
+/** @param {string} recordSystem */
+export const copiedLabel = (recordSystem) => `Copied from ${recordSystem}; the official result is there`;
+
+/** @type {Record<string, string>} */
+export const EMERGENCY_LABELS = {
+  evacuate: 'Evacuate',
+  shelter: 'Shelter in place',
+  medical: 'Medical',
+  hold: 'Hold',
+  custom: 'Message',
+};
+
+/** @type {Record<string, string>} */
+export const STATUS_CARD_LABELS = {
+  fieldReset: 'Field reset',
+  technicalDelay: 'Technical delay',
+  lunch: 'Lunch',
+  break: 'Break',
+  custom: 'Announcement',
+};
+
+/** Shown above an emergency message so a reader knows who raised it. */
+export const FROM_THE_EVENT = 'From the event';
+
+/** Label on every start time worked out from the pace of play. */
+export const ESTIMATE = 'Estimate';
+
+/** Label on a start time taken straight from the published schedule. */
+export const SCHEDULED = 'Scheduled';
+
+/** One line from a what and a todo, for places with room for a single string. @param {Line} line */
+export const oneLine = (line) => (line.todo ? `${line.what} ${line.todo}` : line.what);

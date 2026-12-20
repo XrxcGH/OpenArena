@@ -1,0 +1,128 @@
+// @ts-check
+/**
+ * The frame every display surface runs in: the live feed, the core's clock,
+ * the season's timing, the last live scores, the emergency plate, and a
+ * steady tick for clocks. A surface supplies one `render(ctx)`; this calls it
+ * whenever state changes and four times a second while a clock may move.
+ */
+
+import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
+
+/**
+ * @typedef {import('./model.js').PublicState} PublicState
+ * @typedef {import('./model.js').LiveScores} LiveScores
+ * @typedef {import('./model.js').SideLabel} SideLabel
+ * @typedef {{
+ *   pack: { packId: string, gameName: string, fictional: boolean, periods: import('./clock.js').Period[], clockAxis: import('./clock.js').ClockAxis, stations: string[], scoringFields?: Array<Record<string, unknown>> } | null,
+ *   profile: { programId: string, displayName: string, sides: SideLabel[] } | null,
+ * }} Season
+ * @typedef {{
+ *   state: PublicState,
+ *   season: Season,
+ *   live: LiveScores,
+ *   now: () => number,
+ *   status: 'connecting' | 'live' | 'reconnecting',
+ *   lostForMs: number,
+ *   params: URLSearchParams,
+ * }} SurfaceContext
+ */
+
+/** @param {string} id */
+export const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/**
+ * Applies the URL settings every surface shares: `reversed=1` swaps the
+ * sides, and `motion=none` removes every transition.
+ * @param {URLSearchParams} params
+ */
+export function applyDisplayParams(params) {
+  const root = document.documentElement;
+  if (params.get('reversed') === '1') root.dataset.reversed = '';
+  if (params.get('motion') === 'none') root.dataset.motion = 'none';
+}
+
+/**
+ * Starts a surface.
+ * @param {{
+ *   render: (ctx: SurfaceContext) => void,
+ *   tick?: (ctx: SurfaceContext) => void,
+ *   emergency?: HTMLElement,
+ *   standby?: HTMLElement,
+ *   reconnectStrip?: HTMLElement,
+ * }} options
+ */
+export function startSurface(options) {
+  restartOnError();
+  const params = new URLSearchParams(location.search);
+  applyDisplayParams(params);
+  let offset = 0;
+  /** @type {PublicState | null} */
+  let state = null;
+  /** @type {Season} */
+  let season = { pack: null, profile: null };
+  /** @type {LiveScores} */
+  const live = {};
+  /** @type {'connecting' | 'live' | 'reconnecting'} */
+  let status = 'connecting';
+  let lostAt = 0;
+
+  const now = () => Date.now() + offset;
+
+  /** @returns {SurfaceContext | null} */
+  const ctx = () =>
+    state
+      ? { state, season, live, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
+      : null;
+
+  const draw = () => {
+    const c = ctx();
+    if (!c) return;
+    // The safety plate first, before anything below can throw.
+    if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
+    options.render(c);
+  };
+
+  const sync = async () => {
+    try {
+      offset = await measureClockOffset();
+    } catch {
+      // Keep the last offset.
+    }
+    try {
+      season = await fetchSeason();
+    } catch {
+      // Keep the last season; clocks count up without one.
+    }
+    draw();
+  };
+
+  connect({
+    onState: (s) => {
+      state = s;
+      draw();
+    },
+    onEvent: (ev) => {
+      if (ev.type === 'score.realtime') {
+        const data = /** @type {{ matchKey: string, sides: Array<{ id: string, score: number }> }} */ (/** @type {unknown} */ (ev.data));
+        live[data.matchKey] = data.sides;
+      }
+    },
+    onStatus: (s) => {
+      if (s !== 'live' && status === 'live') lostAt = Date.now();
+      if (s === 'connecting') lostAt = Date.now();
+      status = s;
+      if (s === 'live') void sync();
+      if (options.reconnectStrip) {
+        options.reconnectStrip.classList.toggle('fs-hidden', s === 'live' || !state);
+        options.reconnectStrip.textContent = SAYS.reconnecting.what;
+      }
+      if (!state && options.standby) showStandby(options.standby, SAYS.connecting);
+      draw();
+    },
+  });
+
+  setInterval(() => {
+    const c = ctx();
+    if (c && options.tick) options.tick(c);
+  }, 250);
+}
