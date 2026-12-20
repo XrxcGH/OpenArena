@@ -11,6 +11,10 @@
  *   door for 60 seconds, doubling on each repeat to a 15 minute cap, with a
  *   250 ms delay on every miss. The device is a server-issued token, never an
  *   address. A correct code clears only its own door.
+ * - A door also takes at most 30 wrong codes in 10 minutes from all devices
+ *   together, and checks at most 4 codes at once, so a device that drops its
+ *   token or sends many requests in parallel cannot guess a code. The admin
+ *   can clear that lock like any other.
  */
 
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
@@ -44,12 +48,20 @@ interface DoorState {
   misses: number;
   locks: number;
   lockedUntil: number;
+  lastMissAt: number;
 }
 
 export const LOCK_AFTER_MISSES = 5;
 export const FIRST_LOCK_MS = 60_000;
 export const LOCK_CAP_MS = 15 * 60_000;
 export const MISS_DELAY_MS = 250;
+/** Wrong codes one door takes from all devices together in DOOR_WINDOW_MS. */
+export const DOOR_MISS_LIMIT = 30;
+export const DOOR_WINDOW_MS = 10 * 60_000;
+/** Codes one door checks at the same time. */
+export const DOOR_CONCURRENT_CHECKS = 4;
+/** The device reference a lock on the whole door shows on the Roles and access page. */
+export const ALL_DEVICES = 'all';
 export const SESSION_MAX_MS = 16 * 3600_000;
 
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
@@ -84,6 +96,9 @@ export class AccessStore {
   #codes: Partial<Record<CodedRole, StoredCode>>;
   #sessions: Map<string, StoredSession>;
   #doors = new Map<string, DoorState>();
+  /** Times of recent wrong codes at each door, from every device. */
+  #doorMisses = new Map<CodedRole, number[]>();
+  #checking = new Map<CodedRole, number>();
 
   constructor(
     private readonly machine: MachineStore,
@@ -125,29 +140,63 @@ export class AccessStore {
     return key.length === want.length && timingSafeEqual(key, want);
   }
 
+  /** A device's door. It is kept only once the device misses, so signing in never grows the map. */
   #door(device: string, role: Role): DoorState {
-    const k = `${device}|${role}`;
-    let d = this.#doors.get(k);
-    if (!d) {
-      d = { misses: 0, locks: 0, lockedUntil: 0 };
-      this.#doors.set(k, d);
+    return this.#doors.get(`${device}|${role}`) ?? { misses: 0, locks: 0, lockedUntil: 0, lastMissAt: 0 };
+  }
+
+  /** Wrong codes at this door from every device within the window. */
+  #recentDoorMisses(role: CodedRole, t: number): number[] {
+    const recent = (this.#doorMisses.get(role) ?? []).filter((at) => at > t - DOOR_WINDOW_MS);
+    if (recent.length > 0) this.#doorMisses.set(role, recent);
+    else this.#doorMisses.delete(role);
+    return recent;
+  }
+
+  /** Forgets device doors with no lock and no miss in the last 15 minutes. */
+  #pruneDoors(t: number): void {
+    for (const [k, d] of this.#doors) {
+      if (d.lockedUntil + LOCK_CAP_MS <= t && d.lastMissAt + LOCK_CAP_MS <= t) this.#doors.delete(k);
     }
-    return d;
   }
 
   /** Checks a code at one door for one device, with the lockout schedule. */
   async check(device: string, role: CodedRole, code: string): Promise<CheckResult> {
-    const door = this.#door(device, role);
     const t = this.now().getTime();
+    this.#pruneDoors(t);
+    const door = this.#door(device, role);
     if (door.lockedUntil > t) {
       return { ok: false, says: `This device is locked out of the ${ROLE_LABELS[role]} door until ${new Date(door.lockedUntil).toLocaleTimeString('en-US')}, after too many wrong codes. Wait, or ask the admin to clear it.`, lockedUntil: new Date(door.lockedUntil).toISOString() };
     }
     if (!this.#codes[role]) return { ok: false, says: `No ${ROLE_LABELS[role]} code is set yet. The admin sets it on the Roles and access page.` };
+    const checking = this.#checking.get(role) ?? 0;
+    const recent = this.#recentDoorMisses(role, t);
+    if (recent.length + checking >= DOOR_MISS_LIMIT) {
+      const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
+      return { ok: false, says: `The ${ROLE_LABELS[role]} door is locked for every device until ${until.toLocaleTimeString('en-US')}, after too many wrong codes. Wait, or ask the admin to clear it.`, lockedUntil: until.toISOString() };
+    }
+    if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: `Fieldside is checking other codes at the ${ROLE_LABELS[role]} door. Try again in a moment.` };
+    this.#checking.set(role, checking + 1);
+    try {
+      return await this.#checkOne(device, role, code);
+    } finally {
+      const left = (this.#checking.get(role) ?? 1) - 1;
+      if (left > 0) this.#checking.set(role, left);
+      else this.#checking.delete(role);
+    }
+  }
+
+  async #checkOne(device: string, role: CodedRole, code: string): Promise<CheckResult> {
     if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(role, code))) {
       this.#doors.delete(`${device}|${role}`);
       return { ok: true };
     }
     await this.sleep(MISS_DELAY_MS);
+    const missAt = this.now().getTime();
+    this.#doorMisses.set(role, [...this.#recentDoorMisses(role, missAt), missAt]);
+    const door = this.#door(device, role);
+    this.#doors.set(`${device}|${role}`, door);
+    door.lastMissAt = missAt;
     door.misses += 1;
     if (door.misses >= LOCK_AFTER_MISSES) {
       const ms = Math.min(FIRST_LOCK_MS * 2 ** door.locks, LOCK_CAP_MS);
@@ -168,12 +217,21 @@ export class AccessStore {
         out.push({ device: device.slice(0, 8), door, until: new Date(d.lockedUntil).toISOString(), misses: d.misses });
       }
     }
+    for (const role of [...this.#doorMisses.keys()]) {
+      const recent = this.#recentDoorMisses(role, t);
+      if (recent.length >= DOOR_MISS_LIMIT) out.push({ device: ALL_DEVICES, door: role, until: new Date(recent[0]! + DOOR_WINDOW_MS).toISOString(), misses: recent.length });
+    }
     return out;
   }
 
   /** Clears one device's lock (by its short reference), or every lock. */
   clearLockouts(deviceRef?: string): number {
     let n = 0;
+    if (!deviceRef || deviceRef === ALL_DEVICES) {
+      n += [...this.#doorMisses.keys()].filter((role) => this.#recentDoorMisses(role, this.now().getTime()).length >= DOOR_MISS_LIMIT).length;
+      this.#doorMisses.clear();
+      if (deviceRef === ALL_DEVICES) return n;
+    }
     for (const [k, d] of this.#doors) {
       if (!deviceRef || k.startsWith(deviceRef)) {
         if (d.lockedUntil > 0 || d.misses > 0) n += 1;

@@ -84,6 +84,8 @@ interface Ctx {
   url: URL;
   body: Record<string, unknown>;
   device: string;
+  /** False when the request carried no device cookie (see doorDevice). */
+  knownDevice: boolean;
   loopback: boolean;
   secure: boolean;
   session: { role: Role; roles: Role[]; expiresAt: string } | null;
@@ -93,6 +95,11 @@ interface Ctx {
 type Handler = (ctx: Ctx) => Promise<void> | void;
 
 const MAX_BODY = 1024 * 1024;
+/**
+ * The device a code check counts against. A request with no device cookie
+ * would get a fresh count on every try, so every such request shares one.
+ */
+const doorDevice = (ctx: Ctx): string => (ctx.knownDevice ? ctx.device : 'no-device-cookie');
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -178,7 +185,7 @@ export function createDeskApi(deps: DeskDeps) {
       refuse(ctx, 403, says('access.adminCodeNeeded'));
       return false;
     }
-    const r = await deps.access.check(ctx.device, 'admin', code);
+    const r = await deps.access.check(doorDevice(ctx), 'admin', code);
     if (!r.ok) {
       refuse(ctx, 403, r.says);
       return false;
@@ -274,7 +281,7 @@ export function createDeskApi(deps: DeskDeps) {
     const role = ctx.body.role;
     if (typeof role !== 'string' || !CODED_ROLES.includes(role as CodedRole)) return refuse(ctx, 400, 'Choose a role to sign in as.');
     if (ctx.body.viaQr === true && (role === 'admin' || role === 'fieldLead')) return refuse(ctx, 403, says('access.noQrForRole'));
-    const r = await deps.access.check(ctx.device, role as CodedRole, str(ctx.body.code, 256));
+    const r = await deps.access.check(doorDevice(ctx), role as CodedRole, str(ctx.body.code, 256));
     if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
     if (deps.access.addRole(ctx.token, role as Role)) {
       const s = deps.access.session(ctx.token)!;
@@ -565,7 +572,8 @@ export function createDeskApi(deps: DeskDeps) {
       const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
       const handler = routes.get(`${method} ${url.pathname}`)!;
       const cookies = parseCookies(req.headers.cookie);
-      const device = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '') ? cookies.fs_device! : randomBytes(18).toString('base64url');
+      const knownDevice = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '');
+      const device = knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url');
       const token = cookies.fs_session;
       const s = deps.access.session(token);
       const ctx: Ctx = {
@@ -574,6 +582,7 @@ export function createDeskApi(deps: DeskDeps) {
         url,
         body: {},
         device,
+        knownDevice,
         // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
         loopback: isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted,
         secure: Boolean((req.socket as TLSSocket).encrypted),
