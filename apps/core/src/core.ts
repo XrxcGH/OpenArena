@@ -4,32 +4,34 @@
  * state and tells listeners, so state is always what the log says.
  */
 
-import type { Server } from 'node:http';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type FieldMode } from '@fieldside/event-log';
-import { initialState, message, type FieldsideState } from '@fieldside/domain';
+import { dirname, join } from 'node:path';
+import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@fieldside/event-log';
+import { DEFAULT_PORT, initialState, message, type EventSettings, type FieldsideState, type StoredEvent, type Team } from '@fieldside/domain';
 import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
 import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@fieldside/schemas/data/profiles/table-play.json';
 import fictionalProfile from '@fieldside/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
-import { EventFolder } from './folder.js';
+import { EventFolder, atomicWrite } from './folder.js';
 import { createFieldsideServer } from './http.js';
-import { EventLog } from './log.js';
+import { EventLog, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { Snapshotter } from './snapshots.js';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import type { EventModeSet } from '@fieldside/event-log';
-import { handleApi } from './allinone/api.js';
-import { CodeStore, Lockouts, Sessions } from './allinone/auth.js';
+import { AccessStore } from './desk/access.js';
+import { createDeskApi } from './desk/api.js';
+import { EventStore } from './desk/eventStore.js';
+import { startLan, stopLan, type LanState } from './desk/lan.js';
+import { MachineStore } from './desk/machine.js';
+import { LoopLagMonitor } from './watchdog.js';
+import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BackupStore, restoreFromBackup, takeRestoreMarker } from './allinone/backup.js';
 import { Engine } from './allinone/engine.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { PackRegistry } from './allinone/packs.js';
-import { atomicWrite } from './folder.js';
-import { readStreamFile, streamFileName } from './log.js';
 
 export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
 
@@ -54,11 +56,31 @@ export interface RunningCore {
   state: () => FieldsideState;
   append: (input: EnvelopeInput) => AnyEnvelope;
   close: (reason?: string) => Promise<void>;
+  /** Machine settings (network, codes, TLS, the backup location), outside the event folder. */
+  machine: MachineStore;
+  /** event.json and teams.json. */
+  events: EventStore;
+  /** The LAN endpoints this core serves, and why any is not serving. */
+  lan: () => LanState;
   /** The all-in-one engine (scoring, schedule, match control). */
   engine: Engine;
   timer: MatchTimer;
   packs: PackRegistry;
-  machineDir: string;
+}
+
+export interface StartOptions {
+  now?: () => Date;
+  /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
+  monitor?: LoopLagMonitor;
+  /** Test hooks for LAN serving. */
+  lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
+  /** Season packs and program profiles; the built-in ones when absent. */
+  packs?: PackRegistry;
+  /**
+   * Plain HTTP from this computer counts as the desk role (default true).
+   * Tests that stand in for tablets on loopback turn it off.
+   */
+  loopbackIsDesk?: boolean;
 }
 
 /** Applies a restore the admin staged before this start. */
@@ -83,25 +105,48 @@ function lastFieldMode(folder: EventFolder, stream: string): FieldMode | null {
   return null;
 }
 
-export async function startCore(config: CoreConfig, options: { now?: () => Date; packs?: PackRegistry; scryptN?: number } = {}): Promise<RunningCore> {
+/** The settings the log carries for an event: event.json without the wizard stamp. */
+export function settingsFromStored(stored: StoredEvent): EventSettings {
+  const { wizardCompletedAt: _done, ...settings } = stored;
+  return settings;
+}
+
+/** The team list the log carries: no private notes, no program id. */
+export function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
+  return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
+}
+
+export async function startCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
-  const machineDir = config.machineDir ?? `${config.dataDir}-machine`;
+  const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
+  let machine: MachineStore;
   try {
-    applyStagedRestore(machineDir, config.dataDir);
+    applyStagedRestore(settingsDir, config.dataDir);
     folder.ensure();
+    machine = new MachineStore(settingsDir);
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
+  const nowFn = options.now ?? (() => new Date());
+  const loopbackIsDesk = options.loopbackIsDesk !== false;
+  const events = new EventStore(folder);
+  const access = new AccessStore(machine, options.now);
+  // Once the wizard is done, the event folder names the stream and the program.
+  const setup = events.setupComplete ? events.event : null;
+  const eventKey = setup?.eventKey || config.eventKey;
+  const program = setup?.programId || config.program;
+  const monitor = options.monitor ?? new LoopLagMonitor();
+  if (!options.monitor) monitor.start();
 
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
   const log = EventLog.open({
     folder,
-    stream: `fieldside:${config.eventKey}`,
-    program: config.program,
-    eventKey: config.eventKey,
+    stream: `fieldside:${eventKey}`,
+    program,
+    eventKey,
     writerVersion: config.version,
     mode: 'live',
-    fieldMode: lastFieldMode(folder, `fieldside:${config.eventKey}`),
+    fieldMode: lastFieldMode(folder, `fieldside:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
     programs,
     ...(options.now ? { now: options.now } : {}),
   });
@@ -127,9 +172,35 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date;
     return ev;
   };
 
-  const nowFn = options.now ?? (() => new Date());
   const packs = options.packs ?? new PackRegistry();
-  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program: config.program, eventKey: config.eventKey });
+  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey });
+
+  /**
+   * Brings the log up to date with the setup files. event.json and teams.json
+   * are what the setup pages edit; the log is what scoring, rankings, and the
+   * screens read. Only the event this log is for is copied, and only after the
+   * wizard is done.
+   */
+  const syncSetup = (): void => {
+    const stored = events.event;
+    if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
+    const base = { program, eventKey, source: 'fieldside', confidence: 'authoritative' as const, by: 'admin' };
+    // The wizard chose the mode; the log records it once.
+    if (stored.fieldSystemMode && state.mode.fieldMode === null) {
+      append({ ...base, visibility: 'public', type: 'event.mode.set', data: { fieldMode: stored.fieldSystemMode, previous: null, ...(stored.fieldSystemSource ? { fieldSystem: stored.fieldSystemSource } : {}), official: stored.official, reason: 'Set in the first-run wizard.' } });
+      append({ ...base, visibility: 'private', type: 'desk.mode.changed', data: { byRole: 'admin', afterMatch: null } });
+    }
+    const settings = settingsFromStored(stored);
+    if (canonicalize(settings) !== canonicalize(state.event.settings)) {
+      append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
+    }
+    const teams = loggedTeams(events.teams);
+    const inLog = state.teams.order.map((n) => state.teams.byNumber[n]);
+    if (canonicalize(teams) !== canonicalize(inLog)) {
+      append({ ...base, visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
+    }
+  };
+  syncSetup();
 
   const restored = takeRestoreMarker(config.dataDir);
   if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
@@ -138,10 +209,7 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date;
   bus.subscribe(timer.onEvent);
   timer.resume(state);
 
-  const codes = new CodeStore(join(machineDir, 'codes.json'), options.scryptN);
-  const sessions = new Sessions(() => nowFn().getTime());
-  const lockouts = new Lockouts(() => nowFn().getTime());
-  const backups = new BackupStore(machineDir);
+  const backups = new BackupStore(machine.dir);
   let backedThroughSeq = -1;
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
     if (!backups.target()) return null;
@@ -158,41 +226,83 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date;
   const apiDeps = {
     engine,
     packs,
-    codes,
-    sessions,
-    lockouts,
+    access,
+    loopbackIsDesk,
     backups,
     folder,
     events: () => [...log.previous, ...log.events],
     backupNow,
     stageRestore: (path: string) => {
-      atomicWrite(join(machineDir, 'restore-pending.json'), `${JSON.stringify({ path })}\n`);
+      atomicWrite(join(machine.dir, 'restore-pending.json'), `${JSON.stringify({ path })}\n`);
       return [];
     },
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
   };
 
-  const server = createFieldsideServer({
-    api: (req, res, url) => handleApi(apiDeps, req, res, url),
+  const clients = new Set<object>();
+  const startedAt = nowFn().toISOString();
+  let lanState: LanState = { endpoints: [], tls: null, servers: [] };
+  let servingPort = 0;
+  const desk = createDeskApi({
+    version: config.version,
+    dataDir: config.dataDir,
+    program: () => program,
+    eventKey: () => eventKey,
+    machine,
+    access,
+    events,
+    state: () => state,
+    recent: () => log.events,
+    append: (input) => append(input),
+    lan: () => lanState,
+    port: () => servingPort,
+    clients,
+    loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
+    startedAt,
+    restarts: config.restarts ?? null,
+    portExplicit: config.portExplicit === true || config.port !== DEFAULT_PORT,
+    lanEnabled: config.lan !== false,
+    loopbackIsDesk,
+    afterSetupChange: syncSetup,
+    teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
+    settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
+    now: nowFn,
+  });
+  const api = {
+    handles: (method: string, path: string) => desk.handles(method, path) || findApiRoute(method, path) !== null,
+    handle: async (req: IncomingMessage, res: ServerResponse, url: URL) => {
+      const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
+      if (desk.handles(method, url.pathname)) return desk.handle(req, res, url);
+      handleApi(apiDeps, req, res, url);
+    },
+  };
+  const serverDeps = {
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
     bus,
     getState: () => state,
     getStream: () => log.stream,
+    clients,
+    api,
     ...(options.now ? { now: options.now } : {}),
-  });
+  };
+  const server = createFieldsideServer(serverDeps);
+  // An explicit port (the environment, or 0 in tests) wins over machine settings.
+  const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(config.port, config.host, () => {
+      server.listen(wantPort, config.host, () => {
         server.off('error', reject);
         resolve();
       });
     });
   } catch (err) {
+    timer.stopAll();
+    if (!options.monitor) monitor.stop();
     log.close();
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new CoreStartError('boot.portInUse', err);
     throw err;
@@ -210,6 +320,18 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date;
   backupTimer.unref();
 
   const port = (server.address() as AddressInfo).port;
+  servingPort = port;
+  if (config.savePort && config.portExplicit && machine.settings.port !== port) machine.update({ port });
+  if (config.lan !== false) {
+    lanState = await startLan({
+      machineDir: machine.dir,
+      port,
+      bindings: machine.settings.bindings,
+      createServer: (tls) => createFieldsideServer({ ...serverDeps, tls }),
+      ...(options.lanHooks ?? {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
+  }
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
   let closed = false;
 
@@ -222,23 +344,27 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date;
     server,
     state: () => state,
     append,
+    machine,
+    events,
+    lan: () => lanState,
     engine,
     timer,
     packs,
-    machineDir,
     async close(reason = 'Fieldside stopped normally.') {
       if (closed) return;
       closed = true;
       clearInterval(snapTimer);
       clearInterval(backupTimer);
       timer.stopAll();
+      if (!options.monitor) monitor.stop();
+      await stopLan(lanState);
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
       });
       append({
-        program: config.program,
-        eventKey: config.eventKey,
+        program,
+        eventKey,
         source: 'fieldside',
         confidence: 'authoritative',
         visibility: 'private',

@@ -4,7 +4,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,9 @@ const builderPkgPath = require.resolve('electron-builder/package.json');
 const builderPkg = JSON.parse(readFileSync(builderPkgPath, 'utf8'));
 const bin = typeof builderPkg.bin === 'string' ? builderPkg.bin : builderPkg.bin['electron-builder'];
 const cli = join(dirname(builderPkgPath), bin);
+
+// The temporary beta icon is drawn by a script, so a fresh clone can build the installer.
+if (!existsSync(join(desktop, 'build', 'icon.ico'))) spawnSync(process.execPath, [join(root, 'scripts', 'make-icon.mjs')], { stdio: 'inherit' });
 
 // Releases are unsigned in the beta; never pick up a signing identity from the machine.
 const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' };

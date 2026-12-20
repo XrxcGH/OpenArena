@@ -54,6 +54,34 @@ export class Device {
 const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 
+/** What the first-run wizard saves for a fictional shop scrimmage. */
+const EVENT_SETTINGS = {
+  eventKey: 'shop-scrimmage',
+  name: 'Shop scrimmage',
+  shortName: 'Shop scrim',
+  startDate: '2027-02-06',
+  endDate: '2027-02-06',
+  timeZone: 'America/Los_Angeles',
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  eventTier: 'standard',
+  fieldSystemMode: 'allInOne',
+  official: false,
+  hostKind: 'groundworkInHouse',
+  hostName: 'Groundwork Robotics',
+  fields: [{ fieldId: '1', label: 'Field 1' }],
+};
+
+/** The admin code through the wizard, then the other codes with the admin code typed again. */
+async function setCodes(admin: Device): Promise<void> {
+  const first = await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin });
+  expect(first.status, JSON.stringify(first.body)).toBe(200);
+  for (const role of ['desk', 'official', 'scorer'] as const) {
+    const r = await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  }
+}
+
 let root: string;
 
 beforeAll(() => {
@@ -63,11 +91,12 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function boot(name: string, extra: { packs?: PackRegistry; machineDir?: string; dataDir?: string } = {}): Promise<RunningCore> {
+async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: string; dataDir?: string } = {}): Promise<RunningCore> {
   return startCore(
     {
       dataDir: extra.dataDir ?? join(root, name, 'data'),
-      machineDir: extra.machineDir ?? join(root, name, 'machine'),
+      settingsDir: extra.settingsDir ?? join(root, name, 'machine'),
+      lan: false,
       surfacesDir: null,
       uiDir: null,
       host: '127.0.0.1',
@@ -76,7 +105,8 @@ async function boot(name: string, extra: { packs?: PackRegistry; machineDir?: st
       program: 'ftc',
       version: 'test',
     },
-    { scryptN: 1024, ...(extra.packs ? { packs: extra.packs } : {}) },
+    // Every device here stands in for a tablet on loopback, so loopback is not the desk.
+    { loopbackIsDesk: false, ...(extra.packs ? { packs: extra.packs } : {}) },
   );
 }
 
@@ -84,19 +114,13 @@ async function boot(name: string, extra: { packs?: PackRegistry; machineDir?: st
 async function setUp(core: RunningCore, opts: { matchesPerTeam?: number; backupDir?: string } = {}) {
   const base = () => `http://127.0.0.1:${core.port}`;
   const admin = new Device(base);
-  expect((await admin.post('/api/codes/set', { role: 'admin', code: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) expect((await admin.post('/api/codes/set', { role, code: CODES[role] })).status).toBe(200);
-  const settings = await admin.post('/api/event/settings', {
-    eventKey: 'shop-scrimmage',
-    name: 'Shop scrimmage',
-    programId: 'ftc',
-    seasonPackId: 'demo-fictional-ftc',
-    hostKind: 'groundworkInHouse',
-    fields: [{ fieldId: '1', label: 'Field 1' }],
-  });
-  expect(settings.status).toBe(200);
-  expect((await admin.post('/api/event/mode', { fieldMode: 'allInOne', reason: 'No field system at this scrimmage.' })).status).toBe(200);
-  expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.result.count).toBe(8);
+  await setCodes(admin);
+  const settings = await admin.post('/api/event/settings', { settings: EVENT_SETTINGS });
+  expect(settings.status, JSON.stringify(settings.body)).toBe(200);
+  const finish = await admin.post('/api/wizard/finish');
+  expect(finish.status, JSON.stringify(finish.body)).toBe(200);
+  expect(core.state().mode.fieldMode).toBe('allInOne');
+  expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
   if (opts.backupDir) expect((await admin.post('/api/backup/location', { path: opts.backupDir, label: 'USB drive' })).status).toBe(200);
   const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: opts.matchesPerTeam ?? 3, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 20000 });
   expect(gen.status).toBe(200);
@@ -141,7 +165,7 @@ async function playAndScore(core: RunningCore, d: Awaited<ReturnType<typeof setU
   if (post) expect((await d.desk.post('/api/match/post', { matchKey })).status).toBe(200);
 }
 
-describe('roles and codes', () => {
+describe('roles and codes on the scoring routes', () => {
   let core: RunningCore;
   beforeAll(async () => {
     core = await boot('codes');
@@ -150,54 +174,36 @@ describe('roles and codes', () => {
     await core.close();
   });
 
-  it('ships with no codes: only the admin code can be set first, only on this computer', async () => {
+  it('ships with no codes, so no scoring route answers until codes are set, and no code reaches the log', async () => {
     const d = new Device(() => `http://127.0.0.1:${core.port}`);
     const s = await d.get('/api/session');
     expect(s.body.firstRun).toBe(true);
     expect(s.body.roles).toEqual([]);
-    expect((await d.post('/api/codes/set', { role: 'desk', code: 'desk-k3y9' })).body.says).toMatch(/no codes yet/);
-    expect((await d.post('/api/event/settings', { name: 'x' })).status).toBe(401);
-    const weak = await d.post('/api/codes/set', { role: 'admin', code: '12345678' });
-    expect(weak.status).toBe(422);
-    expect(weak.body.problems.join(' ')).toMatch(/straight run/);
-    expect((await d.post('/api/codes/set', { role: 'admin', code: 'short' })).body.problems.join(' ')).toMatch(/at least 8/);
-    expect((await d.post('/api/codes/set', { role: 'admin', code: CODES.admin })).status).toBe(200);
+    expect((await d.post('/api/session/sign-in', { role: 'desk', code: 'desk-k3y9' })).body.says).toMatch(/No Desk code is set yet/);
+    expect((await d.post('/api/schedule/generate', {})).status).toBe(401);
+    await setCodes(d);
     expect((await d.get('/api/session')).body.roles).toEqual(['admin']);
-    expect((await d.post('/api/codes/set', { role: 'desk', code: CODES.admin })).body.problems.join(' ')).toMatch(/already the Admin code/);
-    expect((await d.post('/api/codes/set', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
-    // No code value ever reaches the log or the event folder.
     const log = readFileSync(core.log.file, 'utf8');
     expect(log).not.toContain(CODES.admin);
     expect(log).not.toContain(CODES.scorer);
     expect(log).toContain('"section":"codes"');
   });
 
-  it('refuses codes from another site, and in anything but a JSON POST', async () => {
+  it('adds a second role to a signed-in device, and the scoring routes see both', async () => {
     const d = new Device(() => `http://127.0.0.1:${core.port}`);
-    expect((await d.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer }, { origin: 'http://evil.example' })).status).toBe(403);
-    const form = await fetch(`http://127.0.0.1:${core.port}/api/session/sign-in`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'role=scorer&code=x' });
-    expect(form.status).toBe(415);
-    const query = await fetch(`http://127.0.0.1:${core.port}/api/session/sign-in?role=scorer&code=${CODES.scorer}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    expect(query.status).toBe(422);
+    expect((await d.post('/api/session/sign-in', { role: 'official', code: CODES.official })).body.roles).toEqual(['official']);
+    expect((await d.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).body.roles).toEqual(['official', 'desk']);
+    expect((await d.get('/api/session')).body.roles).toEqual(['official', 'desk']);
+    expect((await d.get('/api/review')).status).toBe(200);
+    expect((await d.post('/api/session/sign-out')).status).toBe(200);
+    expect((await d.get('/api/review')).status).toBe(401);
   });
 
-  it('locks one device at one door after five wrong codes, and only that device', async () => {
-    const base = () => `http://127.0.0.1:${core.port}`;
-    const a = new Device(base);
-    for (let i = 0; i < 4; i += 1) expect((await a.post('/api/session/sign-in', { role: 'scorer', code: 'wrong-code' })).status).toBe(401);
-    const fifth = await a.post('/api/session/sign-in', { role: 'scorer', code: 'wrong-code' });
-    expect(fifth.body.says).toMatch(/locked at this door for 60 seconds/);
-    expect((await a.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(423);
-    const b = new Device(base);
-    expect((await b.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
-    const admin = new Device(base);
-    expect((await admin.post('/api/session/sign-in', { role: 'admin', code: CODES.admin })).status).toBe(200);
-    const list = await admin.get('/api/codes/lockouts');
-    expect(list.body.lockouts).toHaveLength(1);
-    const { device, door } = list.body.lockouts[0];
-    expect((await admin.post('/api/codes/lockouts/clear', { device, door })).status).toBe(200);
-    expect((await a.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
-  }, 20_000);
+  it('refuses a scoring action from another site', async () => {
+    const d = new Device(() => `http://127.0.0.1:${core.port}`);
+    await d.post('/api/session/sign-in', { role: 'desk', code: CODES.desk });
+    expect((await d.post('/api/match/load', { matchKey: 'qm1' }, { origin: 'http://evil.example' })).status).toBe(403);
+  });
 
   it('signs out every session that used a code when the code changes', async () => {
     const base = () => `http://127.0.0.1:${core.port}`;
@@ -206,7 +212,7 @@ describe('roles and codes', () => {
     expect((await tablet.get('/api/session')).body.roles).toEqual(['scorer']);
     const admin = new Device(base);
     await admin.post('/api/session/sign-in', { role: 'admin', code: CODES.admin });
-    expect((await admin.post('/api/codes/set', { role: 'scorer', code: 'new-scr-8k' })).status).toBe(200);
+    expect((await admin.post('/api/codes/set', { role: 'scorer', code: 'new-scr-8k', confirm: 'new-scr-8k', adminCode: CODES.admin })).status).toBe(200);
     expect((await tablet.get('/api/session')).body.roles).toEqual([]);
   });
 });
@@ -303,9 +309,9 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
 
   it('refuses a mode change while a match is in progress, naming the match', async () => {
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm2' })).status).toBe(200);
-    const r = await d.admin.post('/api/event/mode', { fieldMode: 'linked', reason: 'Testing the refusal.' });
+    const r = await d.admin.post('/api/event/mode', { mode: 'linked', fieldSystem: 'ftclive', reason: 'Testing the refusal.', adminCode: CODES.admin });
     expect(r.status).toBe(409);
-    expect(r.body.says).toMatch(/match qm2 is loaded on the field/);
+    expect(r.body.says).toMatch(/match qm2 is loaded/);
   });
 
   it('asks for a second confirmation for a correction after the next match started, naming what it changes', async () => {
@@ -400,8 +406,7 @@ describe('backup and restore drill', () => {
     // Nothing starts until the head referee confirms the next match. Codes stayed on the old machine.
     const base = () => `http://127.0.0.1:${second.port}`;
     const admin = new Device(base);
-    await admin.post('/api/codes/set', { role: 'admin', code: CODES.admin });
-    await admin.post('/api/codes/set', { role: 'desk', code: CODES.desk });
+    await setCodes(admin);
     const desk = new Device(base);
     await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk });
     expect((await desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);

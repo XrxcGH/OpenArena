@@ -11,3 +11,5 @@ export * from './messages.js';
 export * from './state.js';
 export * from './demo.js';
 export * from './allinone/index.js';
+export * from './names.js';
+export * from './desk.js';

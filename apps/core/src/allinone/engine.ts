@@ -175,6 +175,43 @@ export class Engine {
   // Event, mode, and teams
   // -------------------------------------------------------------------------
 
+  /**
+   * Problems the scoring engine sees in settings the setup pages are about to
+   * save: the event tier, fields, and scorer stations against the pack and the
+   * program's sides. Empty when there is no pack chosen yet.
+   */
+  settingsProblems(s: EventSettings): string[] {
+    const problems: string[] = [];
+    const profile = this.d.packs.profile(s.programId);
+    const pack = this.d.packs.pack(s.seasonPackId);
+    if (!profile || !pack) return problems;
+    if (s.eventTier && !pack.eventTiers.includes(s.eventTier)) problems.push(`The event tier must be one of ${pack.eventTiers.join(', ')}.`);
+    const fields = s.fields ?? [];
+    if (fields.some((f) => typeof f?.fieldId !== 'string' || !/^[A-Za-z0-9-]{1,16}$/.test(f.fieldId) || typeof f.label !== 'string')) {
+      problems.push('Each field needs a short id (letters, digits, dashes) and a label.');
+    }
+    if (new Set(fields.map((f) => f.fieldId)).size !== fields.length) problems.push('Two fields share an id.');
+    const sideIds = shapeFromProfile(profile, (s.tables ?? []).map((t) => t.tableId)).sideIds;
+    const stations = s.scorerStations ?? [];
+    for (const st of stations) {
+      if (typeof st?.stationId !== 'string' || !/^[A-Za-z0-9-]{1,16}$/.test(st.stationId) || st.stationId === HEAD_REFEREE_STATION) {
+        problems.push('Each scorer station needs a short id (letters, digits, dashes).');
+      } else if (st.side !== FIELD_STATION_SIDE && !sideIds.includes(st.side)) {
+        problems.push(`Scorer station ${st.stationId} scores "${st.side}", which is not a side here. Use ${[...sideIds, FIELD_STATION_SIDE].join(', ')}.`);
+      }
+    }
+    if (new Set(stations.map((x) => x.stationId)).size !== stations.length) problems.push('Two scorer stations share an id.');
+    return problems;
+  }
+
+  /** Problems with a new team list: every team in a published match must stay on it. */
+  teamListProblems(numbers: readonly string[]): string[] {
+    const keep = new Set(numbers);
+    const scheduled = new Set(this.state.matches.order.flatMap((k) => this.state.matches.byKey[k]!.match.sides.flatMap((x) => x.teams)));
+    const dropped = [...scheduled].filter((t) => !keep.has(t));
+    return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list.`] : [];
+  }
+
   /** Saves the event settings. Robot-control fields keep their saved values; the robot lane owns them. */
   setEvent(actor: Actor, input: Partial<EventSettings>): CommandResult {
     if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);

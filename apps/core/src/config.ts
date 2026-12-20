@@ -21,8 +21,16 @@ export interface CoreConfig {
   eventKey: string;
   program: string;
   version: string;
-  /** Machine-only files (role code hashes, the backup location). Never inside the event folder. Defaults to "<dataDir>-machine". */
-  machineDir?: string;
+  /** Machine settings folder (network, codes, TLS); outside every event folder. Defaults beside the data folder. */
+  settingsDir?: string;
+  /** Serve the LAN endpoints from machine settings. Off in most tests. */
+  lan?: boolean;
+  /** True when the port came from the environment, so it overrides machine settings. */
+  portExplicit?: boolean;
+  /** Save an explicit port to machine settings (the operator chose it after a port conflict). */
+  savePort?: boolean;
+  /** Core restarts the desktop app made in the last 10 minutes. */
+  restarts?: number;
 }
 
 /** Reads the core's settings from the environment the desktop app passes. */
@@ -37,6 +45,10 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig 
     eventKey: env.FIELDSIDE_EVENT_KEY ?? 'unconfigured',
     program: env.FIELDSIDE_PROGRAM ?? 'ftc',
     version: FIELDSIDE_VERSION,
-    ...(env.FIELDSIDE_MACHINE_DIR ? { machineDir: resolve(env.FIELDSIDE_MACHINE_DIR) } : {}),
+    ...(env.FIELDSIDE_SETTINGS_DIR ? { settingsDir: resolve(env.FIELDSIDE_SETTINGS_DIR) } : {}),
+    lan: env.FIELDSIDE_LAN !== '0',
+    portExplicit: Boolean(env.FIELDSIDE_PORT),
+    savePort: env.FIELDSIDE_PORT_SAVE === '1',
+    ...(env.FIELDSIDE_RESTARTS ? { restarts: Number.parseInt(env.FIELDSIDE_RESTARTS, 10) || 0 } : {}),
   };
 }

@@ -1,31 +1,54 @@
 import { STATE_WORDS, modeBadge } from '@fieldside/domain';
+import { useDesk } from '../desk.js';
+import { fieldSystemLabel } from '../lib/labels.js';
+import { PageHeader } from '../shell/AdminGate.js';
 import type { PageProps } from './index.js';
 
 export function OverviewPage({ state }: PageProps) {
+  const { desk, go } = useDesk();
   const onField = Object.entries(state.matches.onField).filter(([, key]) => key);
+  const listening = desk.lan.endpoints.filter((e) => e.listening);
   return (
     <>
-      <h2>Overview</h2>
-      <dl className="facts">
-        <dt>Event</dt>
-        <dd>{state.meta.eventKey ?? 'Not set up yet'}</dd>
-        <dt>Field system mode</dt>
-        <dd>{modeBadge(state.mode.fieldMode, state.mode.fieldSystem)}</dd>
-        <dt>Log</dt>
-        <dd>
-          {state.meta.stream} at {state.meta.lastSeq}
-        </dd>
-        <dt>Matches known</dt>
-        <dd>{state.matches.order.length}</dd>
-        <dt>Results</dt>
-        <dd>{Object.keys(state.scoring.results).length}</dd>
-        <dt>On the field</dt>
-        <dd>
-          {onField.length === 0
-            ? 'No match is loaded yet.'
-            : onField.map(([field, key]) => `${field}: ${key} (${STATE_WORDS[state.matches.byKey[key!]!.state]})`).join(', ')}
-        </dd>
-      </dl>
+      <PageHeader title="Overview" sub={desk.event?.name ?? 'Not set up yet'} />
+      <div className="cards">
+        <section className="card">
+          <div className="card-head">Event</div>
+          <div className="card-body">
+            <dl className="kv">
+              <dt>Event key</dt>
+              <dd className="mono">{state.meta.eventKey ?? 'Not set up yet'}</dd>
+              <dt>Field system mode</dt>
+              <dd>{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</dd>
+              <dt>Teams</dt>
+              <dd>{desk.teams.length}</dd>
+              <dt>Matches known</dt>
+              <dd>{state.matches.order.length}</dd>
+              <dt>Results</dt>
+              <dd>{Object.keys(state.scoring.results).length}</dd>
+              <dt>On the field</dt>
+              <dd>
+                {onField.length === 0
+                  ? 'No match is loaded yet.'
+                  : onField.map(([field, key]) => `${field}: ${key} (${STATE_WORDS[state.matches.byKey[key!]!.state]})`).join(', ')}
+              </dd>
+              <dt>Log</dt>
+              <dd className="mono">
+                {state.meta.stream} at {state.meta.lastSeq}
+              </dd>
+            </dl>
+          </div>
+        </section>
+        <section className="card">
+          <div className="card-head">Tablets and screens</div>
+          <div className="card-body">
+            {listening.length === 0 ? <p>Serving this computer only.</p> : listening.map((e) => <p key={e.url} className="big-url" style={{ fontSize: 18 }}>{e.url}</p>)}
+            <button type="button" className="btn" onClick={() => go('displays')}>
+              Open on tablets
+            </button>
+          </div>
+        </section>
+      </div>
     </>
   );
 }

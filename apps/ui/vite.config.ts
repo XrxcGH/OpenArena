@@ -13,15 +13,19 @@ export default defineConfig({
       { find: /^@fieldside\/event-log$/, replacement: here('../../packages/event-log/src/index.ts') },
       { find: /^@fieldside\/schemas$/, replacement: here('../../packages/schemas/src/index.ts') },
       { find: /^@fieldside\/domain$/, replacement: here('../../packages/domain/src/index.ts') },
+      // Brand tokens and fonts live with the surfaces, so the desk and every screen load one copy.
+      { find: /^@brand\//, replacement: `${here('../../surfaces/shared/brand')}/` },
     ],
   },
   server: {
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    fs: { allow: [here('../..')] },
     proxy: {
       '/api': core,
       '/ws': { target: core.replace(/^http/, 'ws'), ws: true },
+      '/cert': core,
     },
   },
   build: {

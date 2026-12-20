@@ -1,0 +1,385 @@
+import { useState } from 'react';
+import {
+  HOST_KIND_LABELS,
+  MODE_CHOICES,
+  PRODUCT_NAME,
+  WIZARD_STEPS,
+  WIZARD_STEP_LABELS,
+  blankEvent,
+  codeProblems,
+  eventSettingsProblems,
+  says,
+  suggestEventKey,
+  type HostKind,
+  type StoredEvent,
+  type WizardStep,
+} from '@fieldside/domain';
+import { post, useDesk } from '../desk.js';
+import { Endorsement } from '../shell/brand.js';
+import { Problems } from '../shell/Modal.js';
+import { NetworkPicker } from '../pages/Displays.js';
+import { TeamImport } from '../pages/Teams.js';
+
+/**
+ * The first-run wizard: six steps, saved as it goes. Nothing has a default
+ * where the person must choose (whose event, the program, the field system
+ * mode, and the codes). Every other page opens after Finish.
+ */
+export function Wizard() {
+  const { desk, refresh, toast, restartCore } = useDesk();
+  const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
+  const [step, setStep] = useState<WizardStep>(adminSet ? 'host' : 'adminCode');
+  const [draft, setDraft] = useState<StoredEvent>(() => desk.event ?? blankEvent());
+  const [problems, setProblems] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  // Whose event has no default: nothing is picked until the person picks it (event.json exists after the first save).
+  const [hostChosen, setHostChosen] = useState(desk.event !== null);
+  const index = WIZARD_STEPS.indexOf(step);
+  const set = (patch: Partial<StoredEvent>) => setDraft((d) => ({ ...d, ...patch }));
+
+  const save = async (fields: Array<keyof StoredEvent>): Promise<boolean> => {
+    const settings: Record<string, unknown> = {};
+    for (const f of fields) settings[f] = draft[f];
+    setBusy(true);
+    const r = await post('/api/event/settings', { settings });
+    setBusy(false);
+    if (!r.ok) {
+      setProblems(r.problems ?? [r.says]);
+      return false;
+    }
+    setProblems([]);
+    await refresh();
+    return true;
+  };
+
+  const next = () => setStep(WIZARD_STEPS[Math.min(index + 1, WIZARD_STEPS.length - 1)]!);
+  const back = () => {
+    setProblems([]);
+    setStep(WIZARD_STEPS[Math.max(index - 1, adminSet ? 1 : 0)]!);
+  };
+
+  const finish = async () => {
+    setBusy(true);
+    const r = await post<{ says: string }>('/api/wizard/finish', {});
+    setBusy(false);
+    if (!r.ok) return setProblems(r.problems ?? [r.says]);
+    toast(r.says, 'ok');
+    await restartCore();
+  };
+
+  const program = desk.programs.find((p) => p.programId === draft.programId) ?? null;
+  const packs = desk.packs.filter((p) => p.programId === draft.programId);
+
+  let content;
+  switch (step) {
+    case 'adminCode':
+      content = <AdminCodeStep onDone={async () => {
+        await refresh();
+        setStep('host');
+      }} />;
+      break;
+    case 'host':
+      content = (
+        <>
+          <p>Whose event is this? It decides what Fieldside offers later, such as robot control, which is only ever for Groundwork in-house events.</p>
+          <div className="choice-list" role="radiogroup" aria-label="Whose event">
+            {(Object.keys(HOST_KIND_LABELS) as HostKind[]).map((k) => (
+              <label key={k} className={`choice${hostChosen && draft.hostKind === k ? ' selected' : ''}`}>
+                <input type="radio" name="host" checked={hostChosen && draft.hostKind === k} onChange={() => {
+                  setHostChosen(true);
+                  set({ hostKind: k });
+                }} />
+                <span>{HOST_KIND_LABELS[k]}</span>
+              </label>
+            ))}
+          </div>
+          <div className="field-row" style={{ marginTop: 16 }}>
+            <label htmlFor="host-name">Host name (an organization or team, shown on the About card)</label>
+            <input id="host-name" className="input" maxLength={80} value={draft.hostName} onChange={(e) => set({ hostName: e.target.value })} />
+          </div>
+          <label className="row">
+            <input type="checkbox" className="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
+            <span>This is an official event (FIRST official status). Official events run linked only.</span>
+          </label>
+          <Nav busy={busy} onBack={null} onNext={async () => {
+            if (!hostChosen) return setProblems(['Choose whose event this is.']);
+            if (await save(['hostKind', 'hostName', 'official'])) next();
+          }} />
+        </>
+      );
+      break;
+    case 'program':
+      content = (
+        <>
+          <div className="field-row">
+            <label htmlFor="program">Program</label>
+            <select id="program" className="select" value={draft.programId} onChange={(e) => set({ programId: e.target.value, seasonPackId: '', fieldSystemSource: null })}>
+              <option value="">Choose a program</option>
+              {desk.programs.map((p) => (
+                <option key={p.programId} value={p.programId}>
+                  {p.displayName}
+                </option>
+              ))}
+            </select>
+          </div>
+          {draft.programId ? (
+            <div className="field-row">
+              <label htmlFor="pack">Season pack</label>
+              <select id="pack" className="select" value={draft.seasonPackId} onChange={(e) => set({ seasonPackId: e.target.value })}>
+                <option value="">Choose a season pack</option>
+                {packs.map((p) => (
+                  <option key={p.packId} value={p.packId}>
+                    {p.seasonLabel}: {p.gameName}
+                    {p.fictional && !/fictional/i.test(p.gameName) ? ' (fictional, for practice)' : ''}
+                  </option>
+                ))}
+              </select>
+              {packs.length === 0 ? <span className="hint">No season pack is installed for this program yet.</span> : null}
+            </div>
+          ) : null}
+          <fieldset className="field-row" style={{ border: 0, padding: 0, margin: '8px 0 16px' }}>
+            <legend style={{ marginBottom: 8, fontWeight: 600 }}>
+              Is a field system, such as {program?.fieldSystems[0]?.label ?? 'the official scoring system'}, running the matches?
+            </legend>
+            <div className="choice-list">
+              {MODE_CHOICES.map((c) => {
+                const off = c.mode === 'allInOne' && draft.official;
+                return (
+                  <label key={c.mode} className={`choice${draft.fieldSystemMode === c.mode ? ' selected' : ''}${off ? ' disabled' : ''}`}>
+                    <input type="radio" name="mode" disabled={off} checked={draft.fieldSystemMode === c.mode} onChange={() => set({ fieldSystemMode: c.mode, ...(c.mode === 'allInOne' ? { fieldSystemSource: null } : {}) })} />
+                    <span>
+                      <strong>{c.mode === 'linked' ? 'Linked' : 'All-in-one'}</strong>
+                      <span className="why">{off ? says('mode.officialLinkedOnly') : c.answer}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          {draft.fieldSystemMode === 'linked' && program ? (
+            <div className="field-row">
+              <label htmlFor="field-system">Which field system?</label>
+              <select id="field-system" className="select" value={draft.fieldSystemSource ?? ''} onChange={(e) => set({ fieldSystemSource: e.target.value || null })}>
+                <option value="">Choose the field system</option>
+                {program.fieldSystems.map((f) => (
+                  <option key={f.source} value={f.source}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          <p className="hint">The mode can change later between matches with Switch mode on the Event page, with the admin code and a reason.</p>
+          <Nav busy={busy} onBack={back} onNext={async () => (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) && next()} />
+        </>
+      );
+      break;
+    case 'event':
+      content = (
+        <>
+          <EventFields draft={draft} set={set} keyLocked={false} />
+          <Nav
+            busy={busy}
+            onBack={back}
+            onNext={async () => {
+              const p = eventSettingsProblems(draft);
+              if (p.length > 0) return setProblems(p);
+              if (await save(['name', 'eventKey', 'shortName', 'startDate', 'endDate', 'timeZone', 'venueName', 'fields'])) next();
+            }}
+          />
+        </>
+      );
+      break;
+    case 'network':
+      content = (
+        <>
+          <p>Pick the network tablets and screens join. Fieldside never listens on every network at once; until you pick one, it serves this computer only.</p>
+          <NetworkPicker onSaved={next} />
+          <div className="actions" style={{ marginTop: 16 }}>
+            <button type="button" className="btn" onClick={back}>
+              Back
+            </button>
+            <button type="button" className="btn ghost" onClick={next}>
+              Serve this computer only for now
+            </button>
+          </div>
+        </>
+      );
+      break;
+    case 'teams':
+      content = (
+        <>
+          <TeamImport />
+          <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
+          <Problems items={problems} />
+          <div className="actions" style={{ marginTop: 16 }}>
+            <button type="button" className="btn" onClick={back} disabled={busy}>
+              Back
+            </button>
+            <span className="spacer" />
+            <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy}>
+              Finish setup
+            </button>
+          </div>
+        </>
+      );
+      break;
+  }
+
+  return (
+    <div>
+      <div className="page-header">
+        <h1>Set up {PRODUCT_NAME}</h1>
+        <div className="page-sub">{says('setup.wizardNeeded')}</div>
+      </div>
+      <div className="wizard">
+        <ol className="wizard-steps" aria-label="Setup steps">
+          {WIZARD_STEPS.map((s, i) => (
+            <li key={s} className={s === step ? 'current' : i < index ? 'done' : ''} aria-current={s === step ? 'step' : undefined}>
+              <span className="num">{i + 1}</span>
+              {WIZARD_STEP_LABELS[s]}
+            </li>
+          ))}
+        </ol>
+        <section className="panel">
+          <div className="panel-head">
+            Step {index + 1} of {WIZARD_STEPS.length}: {WIZARD_STEP_LABELS[step]}
+          </div>
+          {step !== 'teams' ? <Problems items={problems} /> : null}
+          {content}
+        </section>
+      </div>
+      <div className="about-foot">
+        <Endorsement />
+      </div>
+    </div>
+  );
+}
+
+function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: (() => void) | null; onNext: () => void | Promise<unknown> }) {
+  return (
+    <div className="actions" style={{ marginTop: 16 }}>
+      {onBack ? (
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+      ) : null}
+      <span className="spacer" />
+      <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
+        Save and continue
+      </button>
+    </div>
+  );
+}
+
+function AdminCodeStep({ onDone }: { onDone: () => Promise<void> }) {
+  const [code, setCode] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [problems, setProblems] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    const p = codeProblems('admin', code);
+    if (code !== confirm) p.push('The two codes do not match. Type the same code twice.');
+    if (p.length > 0) return setProblems(p);
+    setBusy(true);
+    const r = await post('/api/wizard/admin-code', { code, confirm });
+    setBusy(false);
+    if (!r.ok) return setProblems(r.problems ?? [r.says]);
+    setCode('');
+    setConfirm('');
+    await onDone();
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <p>Fieldside ships with no codes. Choose the admin code now. It unlocks setup, role codes, and the mode switch. Keep it off paper that leaves the desk.</p>
+      <Problems items={problems} />
+      <div className="field-grid">
+        <div className="field-row">
+          <label htmlFor="admin-code">Admin code</label>
+          <input id="admin-code" className="input" type="password" autoComplete="new-password" value={code} onChange={(e) => setCode(e.target.value)} />
+        </div>
+        <div className="field-row">
+          <label htmlFor="admin-confirm">Type it again</label>
+          <input id="admin-confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </div>
+      </div>
+      <p className="hint">At least 8 characters, not a straight run like 12345678. Codes are stored only as hashes.</p>
+      <div className="actions">
+        <span className="spacer" />
+        <button type="submit" className="btn primary" disabled={busy}>
+          Set the admin code
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const ZONES = (() => {
+  try {
+    return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+  } catch {
+    return [];
+  }
+})();
+
+/** The event's name, key, dates, time zone, and venue. Shared with the Event page. */
+export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set: (p: Partial<StoredEvent>) => void; keyLocked: boolean }) {
+  const [keyTouched, setKeyTouched] = useState(Boolean(draft.eventKey));
+  return (
+    <div className="field-grid">
+      <div className="field-row" style={{ gridColumn: '1 / -1' }}>
+        <label htmlFor="ev-name">Event name</label>
+        <input
+          id="ev-name"
+          className="input"
+          maxLength={80}
+          value={draft.name}
+          onChange={(e) => set({ name: e.target.value, ...(!keyLocked && !keyTouched ? { eventKey: suggestEventKey(e.target.value) } : {}) })}
+        />
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-key">Event key</label>
+        <input id="ev-key" className="input mono" maxLength={40} value={draft.eventKey} disabled={keyLocked} onChange={(e) => {
+          setKeyTouched(true);
+          set({ eventKey: e.target.value.toLowerCase() });
+        }} />
+        <span className="hint">{keyLocked ? 'Fixed: the event log is named for it.' : 'Lowercase letters, digits, and dashes. It names the event log and cannot change later.'}</span>
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-short">Short name (score bars, at most 12)</label>
+        <input id="ev-short" className="input" maxLength={12} value={draft.shortName} onChange={(e) => set({ shortName: e.target.value })} />
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-start">First day</label>
+        <input id="ev-start" className="input" type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value, ...(!draft.endDate ? { endDate: e.target.value } : {}) })} />
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-end">Last day</label>
+        <input id="ev-end" className="input" type="date" value={draft.endDate} onChange={(e) => set({ endDate: e.target.value })} />
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-tz">Time zone</label>
+        <input id="ev-tz" className="input" list="ev-tz-list" placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone} value={draft.timeZone} onChange={(e) => set({ timeZone: e.target.value })} />
+        <datalist id="ev-tz-list">
+          {ZONES.map((z) => (
+            <option key={z} value={z} />
+          ))}
+        </datalist>
+        {!draft.timeZone ? (
+          <button type="button" className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>
+            Use this computer's time zone
+          </button>
+        ) : null}
+      </div>
+      <div className="field-row">
+        <label htmlFor="ev-venue">Venue (optional, kept off the air by default)</label>
+        <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
+      </div>
+    </div>
+  );
+}

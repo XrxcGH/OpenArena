@@ -1,0 +1,307 @@
+/* Fieldside operator UI: app-level variables and the few layouts the kit does not have.
+   Colors come from the brand tokens only. */
+
+:root {
+  --css-zoom: 1;
+  --titlebar-reserve-left: 0px;
+  --titlebar-reserve-right: 0px;
+  /* Checkbox mark: Graphite on the dark accent fill. */
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%231c2126' stroke-width='2.2' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E");
+}
+:root[data-theme='light'] {
+  /* Paper on the light accent fill. */
+  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23f7f4ef' stroke-width='2.2' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E");
+}
+/* Windows draws its own window buttons over the title bar's right end. */
+.desktop-win {
+  --titlebar-reserve-right: 138px;
+}
+
+/* ---------------------------------------------------------------- beta chip in the title bar */
+.tb-beta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--titlebar-text-dim);
+  border: 1px solid var(--titlebar-divider);
+  padding: 1px 6px;
+  -webkit-app-region: no-drag;
+}
+
+/* ---------------------------------------------------------------- event bar extras */
+.connbar .sep {
+  width: 1px;
+  height: 24px;
+  background: var(--border);
+  flex: none;
+}
+.connbar .mode-badge {
+  white-space: nowrap;
+}
+.connbar-clock {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 5ch;
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- emergency banner in the operator UI */
+.desk-emergency {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: var(--warn-btn);
+  color: var(--on-warn);
+  border-bottom: 1px solid var(--border-strong);
+  font-weight: 700;
+}
+.desk-emergency .kind {
+  font-family: var(--font-mono);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.desk-emergency .btn {
+  margin-left: auto;
+}
+.desk-status-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 6px var(--space-4);
+  background: var(--info-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--t-body);
+}
+
+/* ---------------------------------------------------------------- standby (core unreachable) */
+.standby {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-8);
+  text-align: center;
+  color: var(--text-2);
+}
+.standby h1 {
+  font-family: var(--font-head);
+  font-size: var(--t-h2);
+  color: var(--text);
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- wizard */
+.wizard {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 760px);
+  gap: var(--space-6);
+  align-items: start;
+}
+.wizard-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wizard-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  color: var(--text-2);
+  border-left: 3px solid transparent;
+}
+.wizard-steps li.current {
+  background: var(--accent-soft);
+  color: var(--text);
+  border-left-color: var(--accent);
+  font-weight: 600;
+}
+.wizard-steps li.done {
+  color: var(--text);
+}
+.wizard-steps .num {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  width: 2ch;
+  color: var(--muted);
+}
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-input);
+  background: var(--bg-2);
+  cursor: pointer;
+}
+.choice:hover {
+  background: var(--panel-hover);
+}
+.choice.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.choice.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.choice input {
+  margin-top: 3px;
+}
+.choice .why {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-hint);
+}
+
+/* ---------------------------------------------------------------- forms */
+.field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-4);
+}
+.field-row > label,
+.field-row > .label {
+  font-weight: 500;
+  font-size: var(--t-body);
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 var(--space-4);
+}
+.problems {
+  margin: 0 0 var(--space-4);
+  padding: 10px 12px 10px 28px;
+  border: 1px solid var(--stop);
+  background: var(--stop-soft);
+  color: var(--text);
+}
+.problems li + li {
+  margin-top: 4px;
+}
+.notice {
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  margin-bottom: var(--space-4);
+}
+.notice.warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.notice.stop {
+  border-color: var(--stop);
+  background: var(--stop-soft);
+}
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* ---------------------------------------------------------------- cards in a grid */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.card-body {
+  padding: var(--widget-pad) var(--panel-pad) var(--panel-pad);
+}
+
+/* ---------------------------------------------------------------- open on tablets */
+.lan-endpoint {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: center;
+}
+.qr {
+  width: 176px;
+  height: 176px;
+  background: var(--paper);
+  color: var(--graphite);
+  flex: none;
+}
+.qr path {
+  fill: currentColor;
+}
+.big-url {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  word-break: break-all;
+  color: var(--text);
+}
+.fingerprint {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+  color: var(--text-2);
+}
+
+/* ---------------------------------------------------------------- about */
+.about-head {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+.about-tile {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  background: var(--card-head-bg);
+  color: var(--card-head-text);
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 30px;
+}
+.about-name {
+  font-family: var(--font-head);
+  font-weight: 800;
+  font-size: 24px;
+  letter-spacing: var(--track-head);
+}
+.about-foot {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) 0 var(--space-2);
+}
+
+/* ---------------------------------------------------------------- toast lane
+   The operator UI has no lane-height animation: the lane is as tall as its toasts, and empty when there are none. */
+.toast-lane,
+.toast-lane.open {
+  grid-template-rows: auto;
+  transition: none;
+}
+.toast-lane:not(.open) .toast-stack {
+  padding: 0;
+}
+.kv > dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* macOS keeps its window buttons at the bar's left end. */
+.desktop-mac .tb-left {
+  padding-left: 84px;
+}

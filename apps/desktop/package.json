@@ -37,11 +37,13 @@
       { "from": "../../surfaces", "to": "surfaces", "filter": ["**/*", "!**/*.test.*", "!package.json", "!tsconfig.json", "!node_modules/**"] },
       { "from": "../../LICENSE", "to": "LICENSE" },
       { "from": "../../NOTICE", "to": "NOTICE" },
-      { "from": "../../TRADEMARKS.md", "to": "TRADEMARKS.md" }
+      { "from": "../../TRADEMARKS.md", "to": "TRADEMARKS.md" },
+      { "from": "../../THIRD-PARTY-NOTICES.md", "to": "THIRD-PARTY-NOTICES.md" }
     ],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "artifactName": "Fieldside-${version}-win-${arch}.${ext}"
+      "artifactName": "Fieldside-${version}-win-${arch}.${ext}",
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,

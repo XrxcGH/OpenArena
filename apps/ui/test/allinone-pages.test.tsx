@@ -15,10 +15,14 @@ function eventState(): FieldsideState {
   return s;
 }
 
+/** The scoring pages read state only; the setup pages read the desk context and are tested with it. */
+const SCORING_PAGES = PAGES.filter((p) => ['schedule', 'matches', 'results', 'reports'].includes(p.id));
+
 describe('all-in-one pages', () => {
   it('render for a new event and for an event in progress', () => {
+    expect(SCORING_PAGES).toHaveLength(4);
     for (const state of [initialState(), eventState()]) {
-      for (const p of PAGES) {
+      for (const p of SCORING_PAGES) {
         const Page = p.component;
         expect(() => renderToString(<Page state={state} />), p.id).not.toThrow();
       }

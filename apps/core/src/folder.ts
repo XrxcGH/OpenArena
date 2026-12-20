@@ -34,18 +34,28 @@ export class EventFolder {
     return JSON.parse(readFileSync(file, 'utf8')) as T;
   }
 
+  /** Like readJson, but a damaged file reads as missing instead of stopping the core. */
+  readJsonSafe<T>(name: string): T | null {
+    try {
+      return this.readJson<T>(name);
+    } catch {
+      return null;
+    }
+  }
+
   writeJson(name: string, value: unknown): void {
     atomicWrite(this.path(name), `${JSON.stringify(value, null, 2)}\n`);
   }
 }
 
 /** Writes a file so a crash leaves either the old or the new content, never half of one. */
-export function atomicWrite(file: string, content: string): void {
+export function atomicWrite(file: string, content: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   const fd = openSync(tmp, 'w');
   try {
-    writeSync(fd, content);
+    if (typeof content === 'string') writeSync(fd, content);
+    else writeSync(fd, content);
     fsyncSync(fd);
   } finally {
     closeSync(fd);

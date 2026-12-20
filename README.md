@@ -16,8 +16,10 @@ This first build is the foundation the beta features are built on:
 - **Domain model.** Events, teams, matches, alliances, score breakdowns, results, corrections, rankings, roles, and the match state machine, shared by every part of the app.
 - **Programs as data.** Program profiles (FTC, FRC, table play, and a fictional test program) and season packs with validators. A fictional demo game is included.
 - **Never-blank screens.** Every surface shows the last picture or a line that says why, and the emergency banner shows everywhere until it is cleared.
+- **Setup and the operator UI.** A first-run wizard (admin code, whose event, program and field system mode, name and dates, network, and teams) with no defaults where a person must choose. Pages for the event, teams (CSV import that refuses unknown columns), schedule, roles and codes, sources and health, settings, and About. The field system mode badge is always on screen, and Switch mode works only between matches, with the admin code and a reason.
+- **Open on tablets.** Fieldside serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen.
 
-Coming in this beta: schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, backup and restore, roles and codes, the field system mode badge, and the 2026-27 FTC season pack.
+Coming in this beta: schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, backup and restore, and the 2026-27 FTC season pack.
 
 ## Robot control: experimental and unverified
 
@@ -53,6 +55,8 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 ```
 
 `npm run dev` opens the app with live reload for the operator UI.
+
+`node scripts/make-icon.mjs` redraws the temporary beta icon; `npm run dist:win` runs it when the icon is missing. Codes, sessions, network choices, and the local certificate are machine settings, kept in the app's user data folder (`FIELDSIDE_SETTINGS_DIR` when the core runs on its own), never in an event folder or an export.
 
 ## What is in this repository
 

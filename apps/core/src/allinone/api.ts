@@ -10,9 +10,10 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@fieldside/event-log';
-import { CODED_ROLES, ROLE_LABELS, message, says, type Role } from '@fieldside/domain';
+import type { TLSSocket } from 'node:tls';
+import { ROLE_LABELS, message, says, type Role } from '@fieldside/domain';
 import type { EventFolder } from '../folder.js';
-import { isCodedRole, type CodeStore, type Lockouts, type Sessions, MISS_DELAY_MS } from './auth.js';
+import { rolesOf, type AccessStore } from '../desk/access.js';
 import { BACKUP_AMBER_MS, backupProblems, type BackupStore } from './backup.js';
 import type { Actor, CommandResult, Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
@@ -22,9 +23,10 @@ import type { PackRegistry } from './packs.js';
 export interface ApiDeps {
   engine: Engine;
   packs: PackRegistry;
-  codes: CodeStore;
-  sessions: Sessions;
-  lockouts: Lockouts;
+  /** Codes, sessions, and lockouts, shared with the setup dashboard (desk/access.ts). */
+  access: AccessStore;
+  /** Plain HTTP from this computer counts as the desk role (see desk/api.ts). */
+  loopbackIsDesk: boolean;
   backups: BackupStore;
   folder: EventFolder;
   events: () => AnyEnvelope[];
@@ -35,8 +37,6 @@ export interface ApiDeps {
   /** Logs that a setting section changed (never values). */
   configChanged: (section: string, byRole: string) => void;
   now: () => number;
-  /** Waits; tests pass a no-op. */
-  sleep?: (ms: number) => Promise<void>;
 }
 
 interface Ctx {
@@ -83,47 +83,7 @@ const ANY: Role[] = [];
 
 /** Every all-in-one route. The core's route table includes these. */
 export const API_ROUTES: readonly ApiRoute[] = [
-  {
-    method: 'GET',
-    path: '/api/session',
-    roles: ANY,
-    loopbackOnly: false,
-    says: 'Which roles this device is signed in with, and whether codes are set.',
-    handle: (d, c) =>
-      ok({
-        roles: c.actor.roles,
-        firstRun: !d.codes.has('admin'),
-        codesSet: Object.fromEntries(CODED_ROLES.map((r) => [r, d.codes.has(r)])),
-        loopback: c.loopback,
-        firstRunSays: says('auth.firstRun'),
-      }),
-  },
-  { method: 'POST', path: '/api/session/sign-in', roles: ANY, loopbackOnly: false, says: 'Signs in with a role code.', handle: signIn },
-  {
-    method: 'POST',
-    path: '/api/session/sign-out',
-    roles: ANY,
-    loopbackOnly: false,
-    says: 'Signs this device out.',
-    handle: (d, c) => {
-      d.sessions.end(c.sessionToken);
-      return { status: 200, body: { ok: true }, headers: { 'Set-Cookie': cookie('fs_session', '', 0) } };
-    },
-  },
-  { method: 'POST', path: '/api/codes/set', roles: ANY, loopbackOnly: false, says: 'Sets a role code (the admin code first, on this computer).', handle: setCode },
-  { method: 'GET', path: '/api/codes/lockouts', roles: ADMIN, loopbackOnly: false, says: 'Devices locked out after wrong codes.', handle: (d) => ok({ lockouts: d.lockouts.list() }) },
-  {
-    method: 'POST',
-    path: '/api/codes/lockouts/clear',
-    roles: ADMIN,
-    loopbackOnly: false,
-    says: 'Clears one lockout.',
-    handle: (d, c) => (d.lockouts.clear(String(c.body.device ?? ''), String(c.body.door ?? '')) ? ok() : fail(404, 'That lockout is not on the list.')),
-  },
-
-  { method: 'POST', path: '/api/event/settings', roles: ADMIN, loopbackOnly: false, says: 'Saves the event settings.', handle: (d, c) => fromCommand(d.engine.setEvent(c.actor, c.body as never)) },
-  { method: 'POST', path: '/api/event/mode', roles: ADMIN, loopbackOnly: false, says: 'Sets the field system mode between matches.', handle: (d, c) => fromCommand(d.engine.setMode(c.actor, c.body)) },
-  { method: 'POST', path: '/api/teams/import', roles: ADMIN, loopbackOnly: false, says: 'Imports the team list from CSV.', handle: (d, c) => fromCommand(d.engine.importTeams(c.actor, c.body.csv)) },
+  // Sign-in, codes, lockouts, event settings, the mode switch, and teams are the setup dashboard's (desk/api.ts).
   {
     method: 'GET',
     path: '/api/packs',
@@ -218,53 +178,6 @@ export const API_ROUTES: readonly ApiRoute[] = [
     },
   },
 ];
-
-function cookie(name: string, value: string, maxAgeSec: number): string {
-  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`;
-}
-
-async function signIn(d: ApiDeps, c: Ctx): Promise<Reply> {
-  const role = c.body.role;
-  const code = c.body.code;
-  if (!isCodedRole(role)) return fail(422, 'Choose a role to sign in as.');
-  if (!d.codes.has(role)) return fail(409, says('auth.noCodeForRole'));
-  const locked = d.lockouts.lockedFor(c.device, role);
-  if (locked > 0) return fail(423, `${message('auth.locked').what} Try again in ${Math.ceil(locked / 1000)} seconds, or ask the admin to clear it.`);
-  if (typeof code !== 'string' || !d.codes.verify(role, code)) {
-    await (d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(MISS_DELAY_MS);
-    const lock = d.lockouts.miss(c.device, role);
-    return fail(401, lock > 0 ? `${message('auth.wrongCode').what} This device is locked at this door for ${Math.round(lock / 1000)} seconds.` : says('auth.wrongCode'));
-  }
-  d.lockouts.succeed(c.device, role);
-  const session = d.sessions.grant(c.sessionToken, role);
-  const maxAge = Math.max(1, Math.floor((session.expiresAt - d.now()) / 1000));
-  return { status: 200, body: { ok: true, roles: session.roles }, headers: { 'Set-Cookie': cookie('fs_session', session.token, maxAge) } };
-}
-
-function setCode(d: ApiDeps, c: Ctx): Reply {
-  const role = c.body.role;
-  const code = c.body.code;
-  if (!isCodedRole(role)) return fail(422, 'Choose a role.');
-  if (typeof code !== 'string') return fail(422, 'Type the new code.');
-  const firstRun = !d.codes.has('admin');
-  if (firstRun) {
-    if (role !== 'admin') return fail(409, says('auth.firstRun'));
-    if (!c.loopback) return fail(403, 'The first admin code is set on the Fieldside computer itself.');
-  } else if (!c.actor.roles.includes('admin')) {
-    return fail(403, 'Setting a code needs the admin code.');
-  }
-  const problems = d.codes.set(role, code, new Date(d.now()));
-  if (problems.length > 0) return fail(422, `The ${ROLE_LABELS[role]} code was not set.`, problems);
-  // Changing a code signs out every session that used it.
-  d.sessions.revokeRole(role);
-  d.configChanged('codes', 'admin');
-  if (firstRun) {
-    const session = d.sessions.grant(c.sessionToken, 'admin');
-    const maxAge = Math.max(1, Math.floor((session.expiresAt - d.now()) / 1000));
-    return { status: 200, body: { ok: true, roles: session.roles }, headers: { 'Set-Cookie': cookie('fs_session', session.token, maxAge) } };
-  }
-  return ok();
-}
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {
   const e = d.engine;
@@ -435,10 +348,13 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       device = (await import('node:crypto')).randomBytes(18).toString('base64url');
       setCookies.push(`fs_device=${device}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
     }
-    const session = d.sessions.get(cookies.fs_session);
-    const actor: Actor = { roles: session?.roles ?? [] };
+    const session = d.access.session(cookies.fs_session);
     const addr = req.socket.remoteAddress;
-    const loopback = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+    // Only the plain loopback server is this computer; a LAN endpoint (HTTPS) is never trusted that way.
+    const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
+    const roles: Role[] = session ? rolesOf(session) : [];
+    if (loopback && d.loopbackIsDesk && !roles.includes('desk')) roles.push('desk');
+    const actor: Actor = { roles };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
         const existing = reply.headers?.['Set-Cookie'];
@@ -469,7 +385,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       }
     }
     try {
-      finish(await route.handle(d, { req, url, body, actor, sessionToken: session?.token ?? cookies.fs_session, device, loopback }));
+      finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
       finish(fail(500, 'Fieldside could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
