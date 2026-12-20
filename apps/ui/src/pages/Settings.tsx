@@ -93,12 +93,13 @@ function RobotControlTest({ state }: PageProps) {
   const [code, setCode] = useState('');
   const [reason, setReason] = useState('');
   const [ack, setAck] = useState(false);
+  const [fieldLead, setFieldLead] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const turnOn = async () => {
     setBusy(true);
-    const says = await robotAction('setting', { value: 'test', transport, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, byRole: 'admin' });
+    const says = await robotAction('setting', { value: 'test', transport, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
     setBusy(false);
     setCode('');
     if (says) return setProblems([says]);
@@ -108,7 +109,7 @@ function RobotControlTest({ state }: PageProps) {
   };
   const turnOff = async () => {
     setBusy(true);
-    const says = await robotAction('setting', { value: 'off', reason: 'Turned off in Settings.', byRole: 'admin' });
+    const says = await robotAction('setting', { value: 'off', reason: 'Turned off in Settings.' });
     setBusy(false);
     if (says) return setProblems([says]);
     setProblems([]);
@@ -155,7 +156,10 @@ function RobotControlTest({ state }: PageProps) {
             <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand robot control is unverified: bench tests B0 to B16 have not
             passed.
           </label>
-          <button type="submit" className="btn warn" disabled={busy || !ack || !code || !reason.trim()}>
+          <label className="row" style={{ marginBottom: 12 }}>
+            <input type="checkbox" className="checkbox" checked={fieldLead} onChange={(e) => setFieldLead(e.target.checked)} />A named adult field lead with a current certificate is at this field.
+          </label>
+          <button type="submit" className="btn warn" disabled={busy || !ack || !fieldLead || !code || !reason.trim()}>
             Turn on robot control test
           </button>
         </form>

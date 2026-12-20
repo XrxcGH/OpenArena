@@ -495,6 +495,8 @@ export interface DeskRobotSetting {
   reason: string;
   /** The admin acknowledged that bench tests B0 to B16 have not passed. */
   acknowledgedUnverified: boolean;
+  /** Turning on: the admin confirmed a named adult field lead is at the field. Absent in older logs. */
+  fieldLeadConfirmed?: boolean;
 }
 
 export interface DeskRobotFtcTeamStop {

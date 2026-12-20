@@ -9,17 +9,28 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@fieldside/event-log';
-import { says, type FieldsideState } from '@fieldside/domain';
+import { says, type FieldsideState, type Role } from '@fieldside/domain';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
+/** Who sent a request, as the server resolved it from the session cookie and the socket. */
+export interface RequestActor {
+  roles: Role[];
+  /** The log's role: the session's highest role, or `loopback`. */
+  label: string;
+}
+
 /** The robot-control service as the server sees it (see robot.ts). */
 export interface RobotApi {
   view(): unknown;
-  act(action: string, body: Record<string, unknown>): Promise<{ ok: true; view: unknown } | { ok: false; status: number; says: string }>;
+  act(
+    action: string,
+    body: Record<string, unknown>,
+    actor: RequestActor,
+  ): Promise<{ ok: true; view: unknown; stops?: unknown } | { ok: false; status: number; says: string; signIn?: string }>;
 }
 
 const MAX_POST_BYTES = 16 * 1024;
@@ -42,6 +53,8 @@ export interface ServerDeps {
   clients?: Set<object>;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
+  /** Resolves who sent a request (the session cookie); robot actions log this role, never one from the body. */
+  actorOf?: (req: IncomingMessage) => RequestActor;
 }
 
 export const CSP = [
@@ -228,10 +241,11 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       return sendJson(res, 400, { ok: false, says: 'That request is not valid JSON.' });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return sendJson(res, 400, { ok: false, says: 'That request is not a JSON object.' });
+    const actor = deps.actorOf ? deps.actorOf(req) : { roles: [], label: 'loopback' };
     try {
-      const r = await deps.robot.act(action, body as Record<string, unknown>);
+      const r = await deps.robot.act(action, body as Record<string, unknown>, actor);
       if (r.ok) return sendJson(res, 200, r);
-      return sendJson(res, r.status, { ok: false, says: r.says });
+      return sendJson(res, r.status, { ok: false, says: r.says, ...(r.signIn ? { signIn: r.signIn } : {}) });
     } catch {
       return sendJson(res, 500, { ok: false, says: 'Fieldside hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
     }

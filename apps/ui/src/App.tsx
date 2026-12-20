@@ -17,7 +17,7 @@ import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { fieldSystemLabel } from './lib/labels.js';
 import { PAGES, PAGE_SECTIONS } from './pages/index.js';
-import { robotAction } from './pages/robotApi.js';
+import { stopAll } from './pages/robotApi.js';
 import { GroundworkMark } from './shell/brand.js';
 import { Icon } from './shell/icons.js';
 import { Modal, Problems } from './shell/Modal.js';
@@ -272,7 +272,16 @@ function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: Fi
       {/* Stop All sits beside the emergency control whenever robot control could be live. It never asks to confirm. */}
       <div className="connbar-group" data-slot="stop-all">
         {robotLive ? (
-          <button type="button" className="btn stop" onClick={() => void robotAction('stop-all', { byRole: 'fieldLead' }).then((why) => (why ? toast(why, 'err') : toast('Stop All sent. Every robot is stopped for this match.', 'ok')))}>
+          <button
+            type="button"
+            className="btn stop"
+            onClick={() =>
+              void stopAll().then((r) => {
+                if (r.refused.length > 0) for (const why of r.refused) toast(why, 'err');
+                else toast(r.says, 'info');
+              })
+            }
+          >
             Stop All
           </button>
         ) : null}

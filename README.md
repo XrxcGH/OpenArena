@@ -27,7 +27,8 @@ Fieldside includes the rules for FTC robot control (one relay per robot, or a si
 
 - It is **off by default**.
 - It cannot be turned on until an admin sets a Settings switch labeled unverified, with the admin code.
-- Even then, it works only at a Groundwork in-house event, in all-in-one mode, never at an official event, and with a named adult field lead.
+- Even then, Fieldside turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
+- Starting a robot (a new match, INIT, or GO) needs the field lead's sign-in. Stop All, a per-robot disable, and the team STOP never need a sign-in.
 - Every Driver Station STOP is passed on at once, never delayed or changed.
 
 Do not rely on it to keep anyone safe. Keep a person at every robot's power switch.
