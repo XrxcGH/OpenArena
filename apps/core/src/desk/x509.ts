@@ -7,6 +7,10 @@
  * tablet or screen installs once, and a server certificate signed by it for
  * the addresses Fieldside serves on. When an address changes, only the
  * server certificate is remade, so devices keep their trust.
+ *
+ * The authority is name-constrained: it can vouch only for private, link-local,
+ * and loopback IPv4 addresses and for localhost, never for a public site, and
+ * it lasts about one season. A device that installs it trusts nothing else.
  */
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
@@ -83,6 +87,7 @@ const OID = {
   subjectAltName: '2.5.29.17',
   subjectKeyId: '2.5.29.14',
   authorityKeyId: '2.5.29.35',
+  nameConstraints: '2.5.29.30',
   serverAuth: '1.3.6.1.5.5.7.3.1',
 };
 
@@ -126,6 +131,30 @@ export interface CertOptions {
   dnsNames?: string[];
 }
 
+/** The only names the local authority may vouch for. */
+export const PERMITTED_RANGES: ReadonlyArray<readonly [string, string]> = [
+  ['10.0.0.0', '255.0.0.0'],
+  ['172.16.0.0', '255.240.0.0'],
+  ['192.168.0.0', '255.255.0.0'],
+  ['169.254.0.0', '255.255.0.0'],
+  ['127.0.0.0', '255.0.0.0'],
+];
+export const PERMITTED_DNS = 'localhost';
+
+/** NameConstraints: permitted subtrees only. DNS names must sit under localhost, and IP names in the ranges above. */
+function nameConstraints(): Buffer {
+  const subtrees = [
+    seq(tlv(0x82, Buffer.from(PERMITTED_DNS, 'ascii'))),
+    ...PERMITTED_RANGES.map(([address, mask]) => seq(tlv(0x87, Buffer.concat([ipBytes(address)!, ipBytes(mask)!])))),
+  ];
+  return seq(tlv(0xa0, Buffer.concat(subtrees)));
+}
+
+/** True when a certificate carries the name constraints extension. */
+export function hasNameConstraints(der: Buffer): boolean {
+  return der.includes(oid(OID.nameConstraints));
+}
+
 export function makeCertificateDer(o: CertOptions): Buffer {
   const serial = randomBytes(16);
   serial[0] = serial[0]! & 0x7f;
@@ -135,6 +164,7 @@ export function makeCertificateDer(o: CertOptions): Buffer {
     exts.push(extension(OID.basicConstraints, true, seq(bool(true), smallInt(0))));
     // digitalSignature, keyCertSign, cRLSign
     exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x86]), 1)));
+    exts.push(extension(OID.nameConstraints, true, nameConstraints()));
   } else {
     exts.push(extension(OID.basicConstraints, true, seq()));
     exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x80]), 7)));
@@ -185,14 +215,18 @@ export interface Authority {
   commonName: string;
   publicKey: KeyObject;
   privateKey: KeyObject;
+  notAfter: Date;
 }
 
 const DAY = 86_400_000;
+/** About one season. */
+export const AUTHORITY_DAYS = 400;
 
-/** A new local certificate authority, valid for 10 years. */
+/** A new local certificate authority, valid for about one season. */
 export function makeAuthority(now: Date, label: string): Authority {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const commonName = `Fieldside local authority (${label})`;
+  const notAfter = new Date(now.getTime() + AUTHORITY_DAYS * DAY);
   const certDer = makeCertificateDer({
     commonName,
     publicKey,
@@ -200,10 +234,10 @@ export function makeAuthority(now: Date, label: string): Authority {
     issuerName: commonName,
     issuerPublicKey: publicKey,
     notBefore: new Date(now.getTime() - DAY),
-    notAfter: new Date(now.getTime() + 3650 * DAY),
+    notAfter,
     ca: true,
   });
-  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), commonName, publicKey, privateKey };
+  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), commonName, publicKey, privateKey, notAfter };
 }
 
 export interface ServerCert {
@@ -215,11 +249,11 @@ export interface ServerCert {
 /**
  * A server certificate for the given addresses, signed by the authority.
  * Valid for 397 days, inside the limit Apple devices enforce for TLS server
- * certificates.
+ * certificates, and never past the authority's own end.
  */
 export function makeServerCert(authority: Authority, ips: string[], now: Date): ServerCert {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const notAfter = new Date(now.getTime() + 397 * DAY);
+  const notAfter = new Date(Math.min(now.getTime() + 397 * DAY, authority.notAfter.getTime()));
   const certDer = makeCertificateDer({
     commonName: ips[0] ?? 'localhost',
     publicKey,
