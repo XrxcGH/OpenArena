@@ -92,7 +92,7 @@ body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
 .btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn.primary { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
-.btn.primary:hover { background: var(--btn-primary-hover); }
+.btn.primary:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-border-hover); }
 .btn.go { background: var(--go-btn); color: var(--on-go); border-color: var(--go-btn); }
 .btn.warn { background: var(--warn-btn); color: var(--on-warn); border-color: var(--warn-btn); }
 .btn.stop { background: var(--stop-btn); color: var(--on-stop); border-color: var(--stop-btn); }

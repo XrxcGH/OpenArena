@@ -9,6 +9,8 @@ import { contrast, over, parseColor, read, rules, rulesFor, stripComments, theme
 
 const TOKENS = read('shared/brand/tokens.css');
 const SURFACES = ['--bg', '--bg-2', '--panel', '--panel-2', '--panel-hover'] as const;
+/** The surfaces a soft fill sits on. Not --panel-hover: text on a hovered tint uses --text. */
+const TINTED = ['--bg', '--bg-2', '--panel', '--panel-2'] as const;
 
 /** The lowest ratio of `fg` across every operator surface. */
 const lowest = (t: Record<string, string>, fg: string) => Math.min(...SURFACES.map((s) => contrast(t[fg]!, t[s]!)));
@@ -22,13 +24,16 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
     }
   });
 
-  it('keeps control edges and the focus ring at 3:1 on every surface', () => {
-    for (const fg of ['--border-input', '--focus']) expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(3);
+  it('keeps control edges and the focus ring at 3:1 on every surface and on the field', () => {
+    for (const fg of ['--border-input', '--focus']) {
+      expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(3);
+      for (const bg of ['--field-bg', '--field-tile']) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
   });
 
-  it('keeps status text at 4.5:1 on its own soft fill over a card', () => {
+  it('keeps status text at 4.5:1 on its own soft fill over every surface it sits on', () => {
     for (const s of ['go', 'stop', 'warn', 'info']) {
-      expect(contrast(t[`--${s}`]!, over(t[`--${s}-soft`]!, t['--panel']!)), s).toBeGreaterThanOrEqual(4.5);
+      for (const base of TINTED) expect(contrast(t[`--${s}`]!, over(t[`--${s}-soft`]!, t[base]!)), `${s} over ${base}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -40,10 +45,12 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
     }
   });
 
-  it('keeps accent text and control edges readable on the accent tint over a card', () => {
-    const tint = over(t['--accent-soft']!, t[theme === 'dark' ? '--panel' : '--bg-2']!);
-    expect(contrast(t['--accent']!, tint)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(t['--border-input']!, tint)).toBeGreaterThanOrEqual(3);
+  it('keeps accent text and control edges readable on the accent tint over every surface it sits on', () => {
+    for (const base of TINTED) {
+      const tint = over(t['--accent-soft']!, t[base]!);
+      expect(contrast(t['--accent']!, tint), base).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--border-input']!, tint), base).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('keeps button, card head, and tab labels at 4.5:1 on their fills', () => {
@@ -72,10 +79,24 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
     expect(contrast(t['--titlebar-mark']!, t['--titlebar-bg']!)).toBeGreaterThanOrEqual(3);
   });
 
-  it('gives the dark primary button an edge that shows on Graphite', () => {
-    if (theme === 'light') return;
-    expect(contrast(t['--btn-primary-bg']!, t['--bg']!)).toBeLessThan(3);
-    expect(contrast(t['--btn-primary-border']!, t['--bg']!)).toBeGreaterThanOrEqual(3);
+  it('gives Iris Deep fills an edge that shows on every surface', () => {
+    for (const fg of ['--btn-primary-border', '--btn-primary-border-hover']) expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(3);
+    // Iris Deep alone is under 3:1 on the dark surfaces, so the edge is Iris Light there, not the fill.
+    if (theme === 'dark') expect(Math.max(...SURFACES.map((s) => contrast(t['--btn-primary-bg']!, t[s]!)))).toBeLessThan(3);
+  });
+
+  it('keeps the flat shadows valid inside a comma box-shadow list', () => {
+    for (const name of ['--shadow-1', '--shadow-2']) expect(t[name], name).toBe('0 0 0 0 transparent');
+  });
+});
+
+describe('selected Iris Deep fills', () => {
+  const kit = read('../apps/ui/src/styles/kit.css');
+
+  it('draw the primary button edge inside, so the selection shows on the dark surfaces', () => {
+    for (const selector of ['.seg button.active', '.tab.active']) expect(rulesFor(kit, selector), selector).toMatch(/inset 0 0 0 1px var\(--btn-primary-border\)/);
+    expect(rulesFor(kit, '.btn.primary')).toMatch(/border-color:\s*var\(--btn-primary-border\)/);
+    expect(rulesFor(kit, '.btn.primary:where(:hover:not(:disabled))')).toMatch(/border-color:\s*var\(--btn-primary-border-hover\)/);
   });
 });
 
@@ -86,9 +107,12 @@ describe('measured contrast pairs, pinned', () => {
     ['dark text, lowest', lowest(dark, '--text'), 10.68],
     ['dark text-2, lowest', lowest(dark, '--text-2'), 7.71],
     ['dark muted, lowest', lowest(dark, '--muted'), 5.26],
-    ['dark accent on the accent tint over a card', contrast(dark['--accent']!, over(dark['--accent-soft']!, dark['--panel']!)), 4.63],
-    ['dark control edge on the accent tint over a card', contrast(dark['--border-input']!, over(dark['--accent-soft']!, dark['--panel']!)), 3.64],
+    ['dark accent on the accent tint over a raised panel', contrast(dark['--accent']!, over(dark['--accent-soft']!, dark['--panel-2']!)), 4.61],
+    ['dark stop on its tint over a raised panel', contrast(dark['--stop']!, over(dark['--stop-soft']!, dark['--panel-2']!)), 4.59],
+    ['dark control edge on the accent tint over a raised panel', contrast(dark['--border-input']!, over(dark['--accent-soft']!, dark['--panel-2']!)), 3.63],
+    ['dark control edge, lowest', lowest(dark, '--border-input'), 3.88],
     ['dark focus ring, lowest', lowest(dark, '--focus'), 4.11],
+    ['dark primary button edge, lowest', lowest(dark, '--btn-primary-border'), 4.11],
     ['dark go, lowest', lowest(dark, '--go'), 5.8],
     ['dark stop, lowest', lowest(dark, '--stop'), 4.93],
     ['dark red ink, lowest', lowest(dark, '--red-ink'), 4.65],
@@ -107,6 +131,9 @@ describe('measured contrast pairs, pinned', () => {
     ['light muted, lowest', lowest(light, '--muted'), 5.21],
     ['light accent on the accent tint over the well', contrast(light['--accent']!, over(light['--accent-soft']!, light['--bg-2']!)), 4.99],
     ['light control edge, lowest', lowest(light, '--border-input'), 3.58],
+    ['light control edge on the field tile', contrast(light['--border-input']!, light['--field-tile']!), 3.44],
+    ['light focus ring, lowest', lowest(light, '--focus'), 5.42],
+    ['light primary button edge, lowest', lowest(light, '--btn-primary-border'), 7.98],
     ['light go, lowest', lowest(light, '--go'), 5.16],
     ['light stop, lowest', lowest(light, '--stop'), 5.84],
     ['light warn, lowest', lowest(light, '--warn'), 5.41],
