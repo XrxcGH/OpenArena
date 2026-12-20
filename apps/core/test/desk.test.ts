@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
+import { publicState } from '../src/http.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
 
@@ -143,6 +144,18 @@ describe('first-run wizard', () => {
     expect((await call('/api/event/settings', { settings: { fieldSystemMode: 'linked' } })).json.says).toMatch(/Switch mode/);
     expect((await call('/api/event/settings', { settings: { shortName: 'Way too long a name' } })).json.says).toMatch(/at most 12 characters/);
     expect((await call('/api/event/settings', { settings: { robotControl: 'on' } })).json.says).toMatch(/Settings page/);
+  });
+
+  it("lets the host turn the screens' software credit off and on", async () => {
+    expect(publicState(core.state()).display).toEqual({ credit: true });
+    expect((await call('/api/event/settings', { settings: { groundworkCredit: 'no' } })).json.says).toBe('The credit on screens is on or off.');
+    expect((await call('/api/event/settings', { settings: { groundworkCredit: false } })).status).toBe(200);
+    expect(core.events.event?.groundworkCredit).toBe(false);
+    // The setting reaches the log the screens read, and the public state they load.
+    expect(core.state().event.settings?.groundworkCredit).toBe(false);
+    expect(publicState(core.state()).display).toEqual({ credit: false });
+    expect((await call('/api/event/settings', { settings: { groundworkCredit: true } })).status).toBe(200);
+    expect(publicState(core.state()).display).toEqual({ credit: true });
   });
 });
 

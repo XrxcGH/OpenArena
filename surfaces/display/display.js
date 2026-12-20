@@ -5,13 +5,16 @@
  * matches. Team numbers and team names only. It always says why: a line
  * under the match, or the standby sentence when there is nothing to show.
  *
+ * The software credit shows in the footer and on the standby plate unless
+ * the host turned it off on the Displays page.
+ *
  * URL settings: `field=<id>` picks a field, `reversed=1` swaps the sides,
- * `credit=off` hides the software credit, `motion=none` removes fades,
+ * `credit=off` hides the software credit on this screen, `motion=none` removes fades,
  * `dwell=<seconds>` sets how long each panel stays up.
  */
 
 import { clockView } from '../shared/clock.js';
-import { groundworkCredit, setText, wallClock } from '../shared/dom.js';
+import { creditOn, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { idlePlan, matchOnField, matchStatusLine, matchTitle, pages, plainSides, rankingsView, returnLine, scoreView, upcomingWithTimes } from '../shared/model.js';
 import { STATUS_CARD_LABELS } from '../shared/says.js';
@@ -29,7 +32,6 @@ const panels = {
   card: byId('card-view'),
 };
 const rotator = new Rotator(DWELL_MS);
-let creditShown = false;
 
 /** @param {boolean} on */
 function showVenue(on) {
@@ -41,11 +43,8 @@ function showVenue(on) {
 function render(ctx) {
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
-  if (!creditShown) {
-    const credit = groundworkCredit(params);
-    if (credit) byId('credit').replaceWith(credit);
-    creditShown = true;
-  }
+  const credit = creditOn(state, params);
+  syncCredit(byId('credit'), credit);
 
   const record = matchOnField(state, params.get('field'));
   if (record) {
@@ -79,7 +78,7 @@ function render(ctx) {
   const active = rotator.current(list, ctx.now());
   if (!active) {
     showVenue(false);
-    showStandby(byId('standby'), plan.standby);
+    showStandby(byId('standby'), plan.standby, credit);
     return;
   }
   showVenue(true);

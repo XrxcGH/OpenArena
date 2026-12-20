@@ -116,6 +116,7 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
 
 /** State a viewer may see: no scorer entries, corrections, or robot state. */
 export function publicState(state: OpenArenaState) {
+  const settings = state.event.settings;
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
@@ -128,6 +129,8 @@ export function publicState(state: OpenArenaState) {
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
+    // Screen settings the host chose. The software credit is on unless the host turned it off.
+    display: { credit: settings?.groundworkCredit !== false },
   };
 }
 
@@ -320,6 +323,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     const unsubscribe = deps.bus.subscribe((event) => {
       if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
+      // Setup changes are private, but screens show some of what they set (names, the credit): ask them to reload public state.
+      else if (live && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });
     ws.on('message', (raw) => {
       let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };

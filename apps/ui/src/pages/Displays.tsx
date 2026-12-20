@@ -68,7 +68,46 @@ export function DisplaysPage(_props: PageProps) {
           <NetworkPicker />
         </section>
       </AdminGate>
+      {desk.event ? (
+        <>
+          <h2 style={{ margin: '24px 0 12px' }}>Screens</h2>
+          <AdminGate what="change what the screens show">
+            <ScreenCredit />
+          </AdminGate>
+        </>
+      ) : null}
     </>
+  );
+}
+
+/** The host's off switch for the software credit on the audience and pit screens. On by default. */
+function ScreenCredit() {
+  const { desk, refresh, toast } = useDesk();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const on = desk.event?.groundworkCredit !== false;
+  const set = async (next: boolean) => {
+    setBusy(true);
+    const r = await post('/api/event/settings', { settings: { groundworkCredit: next } });
+    setBusy(false);
+    if (!r.ok) return setProblem(r.says);
+    setProblem(null);
+    toast(next ? 'The credit is on. Screens show it in the footer and on the standby plate.' : 'The credit is off. Screens no longer show the Groundwork mark or name.');
+    await refresh();
+  };
+  return (
+    <section className="panel" style={{ maxWidth: 820 }}>
+      <label className="switch">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => void set(e.target.checked)} />
+        <span className="switch-track" aria-hidden="true" />
+        <span>Software credit on screens: {on ? 'On' : 'Off'}</span>
+      </label>
+      <p className="hint">
+        The audience and pit screens show OPENARENA · A GROUNDWORK ROBOTICS PROJECT with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency
+        plates, station plates, or the field timer. Turn it off and no screen shows the Groundwork mark or name.
+      </p>
+      {problem ? <p className="text-stop">{problem}</p> : null}
+    </section>
   );
 }
 

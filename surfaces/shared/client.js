@@ -5,6 +5,7 @@
  * blank: it always shows the last picture or a line that says why.
  */
 
+import { groundworkCredit } from './dom.js';
 import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS } from './says.js';
 
 export { SAYS };
@@ -122,12 +123,17 @@ export function connect(options) {
 }
 
 /**
- * Shows a says-why line in a standby element.
+ * Shows a says-why line in a standby element. A full-screen standby plate
+ * carries the software credit at the bottom right when `credit` is on.
  * @param {HTMLElement} el
  * @param {{ what: string, todo: string }} line
+ * @param {boolean} [credit]
  */
-export function showStandby(el, line) {
+export function showStandby(el, line, credit = false) {
   el.classList.remove('fs-hidden');
+  const key = JSON.stringify([line.what, line.todo, credit]);
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
   el.replaceChildren();
   const h = document.createElement('h1');
   h.textContent = line.what;
@@ -137,6 +143,7 @@ export function showStandby(el, line) {
     p.textContent = line.todo;
     el.append(p);
   }
+  if (credit) el.append(groundworkCredit());
 }
 
 /**

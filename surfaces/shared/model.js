@@ -26,6 +26,7 @@ import { ESTIMATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, un
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
+ *   display?: { credit?: boolean },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores

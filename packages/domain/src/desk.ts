@@ -197,6 +197,7 @@ export function blankEvent(): StoredEvent {
     robotControl: 'off',
     fieldLeadRefs: {},
     safetyTestRecords: [],
+    groundworkCredit: true,
     wizardCompletedAt: null,
   };
 }

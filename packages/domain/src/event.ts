@@ -86,6 +86,12 @@ export interface EventSettings {
   fieldLeadRefs: Record<string, string>;
   /** Robot control safety test passes recorded for this release, by stage. */
   safetyTestRecords: SafetyTestRecord[];
+  /**
+   * The software credit on display surfaces ("OpenArena · A Groundwork
+   * Robotics project" with the Groundwork mark). On unless the host turns it
+   * off on the Displays page; absent counts as on.
+   */
+  groundworkCredit?: boolean;
 }
 
 export interface SafetyTestRecord {

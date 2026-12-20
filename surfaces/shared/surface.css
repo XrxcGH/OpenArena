@@ -218,8 +218,11 @@ body {
 }
 .card-band .label { color: var(--theme-accent-ink); }
 
-/* The software credit: footer far right, one color, never in a container. */
+/* The software credit: footer far right, one color, never in a container.
+   The mark is twice the line's cap height and never under 16 px. */
 .gw-credit { display: inline-flex; align-items: center; white-space: nowrap; flex: none; gap: calc(16 * var(--px)); color: var(--theme-ink-muted); margin-left: auto; }
-.gw-mark { width: calc(40 * var(--px)); height: calc(40 * var(--px)); min-width: 16px; min-height: 16px; color: var(--theme-ink); flex: none; }
+.gw-mark { width: calc(40 * var(--px)); height: calc(40 * var(--px)); min-width: 16px; min-height: 16px; color: var(--theme-ink); flex: none; forced-color-adjust: none; }
+/* On a full-screen standby plate: bottom right, at the venue margin. */
+.fs-standby .gw-credit { position: absolute; right: var(--d-margin); bottom: var(--d-margin); }
 .gw-credit-line { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-fine); letter-spacing: 0.15em; text-transform: uppercase; }
 .record-line { font-size: var(--d-label); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

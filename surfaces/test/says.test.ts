@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMERGENCY_LABELS as DOMAIN_EMERGENCY, MESSAGES, RECORD_LINE as DOMAIN_RECORD, copiedLabel as domainCopied, unofficialLabel as domainUnofficial } from '@openarena/domain';
 import { EMERGENCY_LABELS, LINKED_STANDBY, RECORD_LINE, SAYS, copiedLabel, oneLine, unofficialLabel } from '../shared/says.js';
+import { CREDIT_LINE, creditOn } from '../shared/dom.js';
 
 describe('surface sentences', () => {
   it('match the message catalog word for word', () => {
@@ -26,5 +28,31 @@ describe('surface sentences', () => {
 
   it('never leave a line empty', () => {
     for (const line of Object.values(SAYS)) expect(oneLine(line).trim().length).toBeGreaterThan(0);
+  });
+});
+
+describe('the software credit', () => {
+  it('names the product first, then the Groundwork line from the domain names', async () => {
+    const { GROUNDWORK_LINE, PRODUCT_NAME } = await import('@openarena/domain');
+    expect(CREDIT_LINE).toBe(`${PRODUCT_NAME.toUpperCase()} \u00b7 ${GROUNDWORK_LINE}`);
+  });
+
+  it('shows unless the host or this screen turns it off, and never before the screen knows', () => {
+    const none = new URLSearchParams('');
+    expect(creditOn(null, none)).toBe(false);
+    expect(creditOn({}, none)).toBe(true);
+    expect(creditOn({ display: { credit: true } }, none)).toBe(true);
+    expect(creditOn({ display: { credit: false } }, none)).toBe(false);
+    expect(creditOn({ display: { credit: true } }, new URLSearchParams('credit=off'))).toBe(false);
+  });
+
+  it('appears only on the audience and pit screens, never on the timer, tablets, or test card', () => {
+    const uses = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').includes('syncCredit(');
+    expect(uses('display/display.js')).toBe(true);
+    expect(uses('pit/pit.js')).toBe(true);
+    for (const file of ['timer/timer.js', 'score/score.js', 'score/scorer.js', 'ref/ref.js', 'ref/referee.js', 'testcard/testcard.js', 'shared/tablet.js']) {
+      const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+      expect(text, file).not.toMatch(/groundworkCredit|syncCredit|showStandby\([^)]*,[^)]*,/);
+    }
   });
 });
