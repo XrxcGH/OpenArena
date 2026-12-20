@@ -89,7 +89,8 @@ function render(ctx) {
     if (!up) return;
     setText(byId('title'), matchTitle(up.record.match));
     setText(byId('head-note'), 'Up next');
-    setText(byId('next-time'), up.atMs !== null ? `${up.label} ${wallClock(up.atMs)}` : '');
+    setText(byId('next-time-label'), up.atMs !== null ? up.label : '');
+    setText(byId('next-time-clock'), up.atMs !== null ? wallClock(up.atMs) : '');
     const [a, b] = plainSides(state, up.record, labels);
     if (a) renderPlate(byId('next-a'), a, { showScore: false });
     if (b) renderPlate(byId('next-b'), b, { showScore: false });
