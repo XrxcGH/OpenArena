@@ -13,7 +13,7 @@ interface SurfaceClock {
 
 describe('surface clock', () => {
   it('reads the same clock and cues as the core', async () => {
-    const path = '../../../surfaces/shared/clock.js';
+    const path = '../../../surfaces/shared/match-clock.js';
     const js = (await import(/* @vite-ignore */ path)) as SurfaceClock;
     for (let ms = 0; ms <= 160_000; ms += 250) {
       const a = readClock(pack, ms);
@@ -28,7 +28,7 @@ describe('surface clock', () => {
   });
 
   it('says the offline line on the scorer tablet word for word', () => {
-    const score = readFileSync(new URL('../../../surfaces/score/score.js', import.meta.url), 'utf8');
+    const score = readFileSync(new URL('../../../surfaces/score/scorer.js', import.meta.url), 'utf8');
     expect(score).toContain(MESSAGES['aio.scoreOffline'].what);
   });
 });

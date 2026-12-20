@@ -34,8 +34,8 @@ const device = load('device', null) ?? (() => {
   return id;
 })();
 
-/** @type {string | null} */
-let station = load('station', null);
+/** @type {string | null} A ?station= link wins when it names a station; refresh() checks it. */
+let station = new URLSearchParams(location.search).get('station') ?? load('station', null);
 /** @type {Array<{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string }>} */
 let queue = load('queue', []);
 /** @type {Record<string, Record<string, unknown>>} values by match key */
@@ -114,6 +114,10 @@ async function refresh() {
   }
   offline = false;
   context = r;
+  if (station && !(r.stations ?? []).some((/** @type {any} */ s) => s.stationId === station)) {
+    station = null;
+    save('station', null);
+  }
   render();
 }
 
