@@ -1,4 +1,4 @@
-// Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+// Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
 // The title bar's narrow-width ladder: one pure function decides which form the bar shows,
 // from intrinsic widths that TitleBar.tsx measures on an off-screen copy (so the result never depends on the form on
 // screen and cannot oscillate).  No imports, no DOM: `node --test` loads it.

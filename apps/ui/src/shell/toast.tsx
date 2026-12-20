@@ -4,7 +4,7 @@
  * content. At most 4 show (2 in a window under 720 px high). 5 s by default,
  * 12 s for errors; the countdown pauses while the pointer or the focus is on a
  * toast, and Escape closes the focused toast.
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+ * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
  */
 
 import { useEffect, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';

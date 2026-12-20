@@ -1,5 +1,5 @@
 /**
- * The shared status words (the Groundwork product UI guide, section 5): a noun,
+ * The status words Groundwork products share: a noun,
  * a colon, and a lowercase state, always with a glyph, so color is never the
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */

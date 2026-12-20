@@ -79,7 +79,7 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
   });
 });
 
-describe('measured pairs from the product UI guide', () => {
+describe('measured contrast pairs, pinned', () => {
   const dark = themeTokens(TOKENS, 'dark');
   const light = themeTokens(TOKENS, 'light');
   const cases: Array<[string, number, number]> = [

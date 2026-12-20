@@ -93,7 +93,7 @@ describe('status words', () => {
 });
 
 describe('side menu', () => {
-  it('follows the guide: Setup, Run, Reports, Help, and opens on the Overview', () => {
+  it('orders the menu Setup, Run, Reports, Help, and opens on the Overview', () => {
     expect([...PAGE_SECTIONS]).toEqual(['Setup', 'Run', 'Reports', 'Help']);
     for (const s of PAGE_SECTIONS) expect(PAGES.some((p) => p.section === s)).toBe(true);
     expect(PAGES.some((p) => p.id === HOME_PAGE)).toBe(true);

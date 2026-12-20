@@ -1,5 +1,5 @@
-/* Groundwork product tokens, operator UI.
-   Source of truth: the Groundwork product UI guide, section 1.
+/* Groundwork product tokens.
+   The one token source for the operator UI, the screens, and the tablets.
    Token names follow Kinetic's brand.css (Apache-2.0, Copyright 2026 Eric Dean).
    Page CSS must use these variables, never hex. */
 
@@ -42,8 +42,7 @@
   --track-head: -0.02em;
   --track-label: 0.15em;
 
-  /* Shape: Kinetic's radii (the user's decision of 2026-12-20, over the brand's sharp corners).
-     Kept as tokens so a theme or a later setting can change them. */
+  /* Shape: Kinetic's radii. Kept as tokens so a theme or a later setting can change them. */
   --radius-xs: 6px;
   --radius-sm: 8px;
   --radius-md: 10px;

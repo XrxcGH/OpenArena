@@ -2,7 +2,7 @@
  * Popup menu (title bar menus, dropdowns). Arrows move, Enter and Space
  * activate, Escape closes, a letter jumps to the next item that starts with it.
  * x and y are viewport coordinates; the menu converts them for the UI scale.
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+ * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
  */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';

@@ -1,5 +1,5 @@
 /* OpenArena operator UI kit: app shell and shared components.
-   Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+   Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
    Class names are Kinetic's, so the two apps diff cleanly. Use the tokens in surfaces/shared/brand/tokens.css,
    never hard-coded colors. Kinetic's corner radii and the flat surfaces come from the tokens. */
 

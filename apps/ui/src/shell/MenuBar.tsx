@@ -3,7 +3,7 @@
  * Tab order; Left and Right (Home and End) move between menus, also while one
  * is open; Down, Enter, and Space open one; Escape closes it. The owner can
  * open a menu by id (Alt+letter, F10) with `openId`.
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+ * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';

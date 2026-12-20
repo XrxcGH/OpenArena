@@ -1,5 +1,5 @@
 /* Shared page pieces: card header (.pg-head), compact empty state, and callout (.cd-callout).
-   Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+   Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
    Tokens only; the shared classes (.btn, .input, .panel, .badge) are styled in kit.css. */
 
 /* ---------------------------------------------------------------- card */

@@ -2,7 +2,7 @@
  * Shared page pieces: a card header with an icon tile (CardHead), an empty
  * state (EmptyState), a callout with an icon (Callout), an on and off switch
  * that always says On or Off (Switch), and a segmented choice (Segmented).
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+ * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
  */
 
 import type { ReactNode } from 'react';

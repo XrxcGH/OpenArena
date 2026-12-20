@@ -1,5 +1,5 @@
 /* OpenArena title bar. Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean).
-   Values follow the Groundwork product UI guide: neutral bar, never accent-colored. */
+   Groundwork brand: neutral bar, never accent-colored. */
 
 .titlebar {
   /* The bar's own focus ring: 2 px of the bar, then 2 px of the team-derived mark color (3:1 on the bar and hover). */

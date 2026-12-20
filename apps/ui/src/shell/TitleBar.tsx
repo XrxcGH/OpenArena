@@ -8,7 +8,7 @@
  * Narrow windows drop center segments, then label text, then the center, and
  * last fold the menus into one Menu button (titlebarLayout.ts).
  * Alt or F10 moves to the menus; Alt plus a menu's underlined letter opens it.
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+ * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';

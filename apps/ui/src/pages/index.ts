@@ -25,7 +25,7 @@ export interface PageProps {
   state: OpenArenaState;
 }
 
-/** Menu sections, in order (the Groundwork product UI guide's nav). A page with no section goes in the first. */
+/** Menu sections, in order (the Groundwork product nav). A page with no section goes in the first. */
 export const PAGE_SECTIONS = ['Setup', 'Run', 'Reports', 'Help'] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 

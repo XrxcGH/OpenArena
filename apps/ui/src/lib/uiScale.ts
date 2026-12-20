@@ -1,7 +1,7 @@
 /**
  * UI scale: 90, 100, 110, 125, and 150 percent by CSS zoom on <html>, with
  * Ctrl+=, Ctrl+-, and Ctrl+0. Ported from Kinetic (Apache-2.0, Copyright 2026
- * Eric Dean). Values follow the Groundwork product UI guide.
+ * Eric Dean). Values follow the Groundwork brand.
  */
 
 import { createStore, readLS, useStore, writeLS } from './store.js';
