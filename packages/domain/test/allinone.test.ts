@@ -107,6 +107,18 @@ describe('schedule generator', () => {
     expect(r.draft.matches[1]!.fieldId).toBe('2');
   });
 
+  it('fails the turnaround check when the gap asked for does not fit, so publishing needs the explicit accept', () => {
+    // 12 teams, 4 per match: at most 2 matches fit between a team's own matches, short of the 3 asked for.
+    const r = generateSchedule(request(12, { minGapMatches: 3 }), shape);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const q = Object.fromEntries(r.draft.quality.map((x) => [x.rule, x]));
+    expect(q.minTurnaround!.passed).toBe(false);
+    expect(q.minTurnaround!.says).toMatch(/2 is the most that fits, not the 3 the turnaround rule needs\. Lengthen the cycle time or use one field/);
+    const ok = generateSchedule(request(12, { minGapMatches: 2 }), shape);
+    expect(ok.ok && Object.fromEntries(ok.draft.quality.map((x) => [x.rule, x])).minTurnaround!.passed).toBe(true);
+  });
+
   it('is reproducible from its seed', () => {
     const a = generateSchedule(request(16), shape);
     const b = generateSchedule(request(16), shape);

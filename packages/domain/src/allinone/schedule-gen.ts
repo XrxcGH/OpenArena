@@ -525,15 +525,18 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
   const perMatch = shape.sideIds.length * shape.teamsPerSide;
   const reachable = Math.max(0, Math.floor(n / Math.max(1, perMatch)) - 1);
   const gapGoal = Math.min(req.minGapMatches, reachable);
+  // The turnaround rule is met only at the gap asked for. When fewer teams than that allow, the best
+  // that fits is still a failed check, so publishing needs the admin's explicit accept.
   checks.push({
     rule: 'minTurnaround',
-    passed: worstGap >= gapGoal,
+    passed: worstGap >= req.minGapMatches,
     worst: worstGap,
     says:
-      worstGap >= gapGoal
-        ? `Every team has at least ${worstGap} ${worstGap === 1 ? 'match' : 'matches'} between its own matches.` +
-          (gapGoal < req.minGapMatches ? ` With ${n} teams, ${gapGoal} is the most that fits, not ${req.minGapMatches}.` : '')
-        : `Only ${worstGap} ${worstGap === 1 ? 'match' : 'matches'} for ${worstAt}; the minimum is ${gapGoal}.`,
+      worstGap >= req.minGapMatches
+        ? `Every team has at least ${worstGap} ${worstGap === 1 ? 'match' : 'matches'} between its own matches.`
+        : worstGap >= gapGoal
+          ? `Every team has at least ${worstGap} ${worstGap === 1 ? 'match' : 'matches'} between its own matches. With ${n} teams, ${gapGoal} is the most that fits, not the ${req.minGapMatches} the turnaround rule needs. Lengthen the cycle time or use one field, or accept this check when publishing.`
+          : `Only ${worstGap} ${worstGap === 1 ? 'match' : 'matches'} for ${worstAt}; the minimum is ${req.minGapMatches}.`,
   });
 
   if (shape.teamsPerSide > 1) {
