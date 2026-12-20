@@ -297,6 +297,13 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(s.scoring.corrections[0]).toMatchObject({ beforeScores: { red: 20, blue: 15 }, afterScores: { red: 15, blue: 23 }, secondConfirmation: true, byRole: 'official' });
     const corrected = core.log.events.find((e) => e.type === 'score.corrected')!;
     expect((corrected.data as { supersedes: string }).supersedes).toBe(core.log.events.find((e) => e.type === 'score.final')!.id);
+    // Viewers get the corrected score but never the Official's reason, which stays in the log.
+    expect((corrected.data as { reason: string }).reason).toMatch(/Video showed no pin/);
+    const feed = (await (await fetch(`http://127.0.0.1:${core.port}/api/feed?afterSeq=0`)).json()) as { events: Array<{ type: string; data: Record<string, unknown> }> };
+    const shown = feed.events.find((e) => e.type === 'score.corrected')!;
+    expect(shown.data).toMatchObject({ matchKey: 'qm1', supersedes: (corrected.data as { supersedes: string }).supersedes });
+    expect(shown.data).not.toHaveProperty('reason');
+    expect(JSON.stringify(feed.events)).not.toContain('Video showed no pin');
     // Rankings re-derive: blue's teams now lead.
     const blueTeams = s.scoring.results.qm1!.sides.find((x) => x.id === 'blue')!.teams;
     expect(blueTeams).toContain(s.rankings.standings!.rows[0]!.team);

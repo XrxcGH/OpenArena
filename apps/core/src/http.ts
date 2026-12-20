@@ -131,11 +131,21 @@ export function publicState(state: FieldsideState) {
   };
 }
 
+/**
+ * A public event as viewers get it. A correction's reason is the Official's
+ * own words and may name a person, so it stays in the log and off the feed.
+ */
+export function forViewers(e: AnyEnvelope): AnyEnvelope {
+  if (e.type !== 'score.corrected') return e;
+  const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
+  return { ...e, data } as unknown as AnyEnvelope;
+}
+
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
 function feed(bus: EventBus, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public') };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public').map(forViewers) };
 }
 
 function sameHost(origin: string, host: string): boolean {
@@ -309,7 +319,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (live && event.visibility === 'public') send({ t: 'event', event });
+      if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
     });
     ws.on('message', (raw) => {
       let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };
