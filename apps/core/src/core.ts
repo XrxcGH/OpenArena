@@ -20,7 +20,7 @@ import { EventFolder, atomicWrite } from './folder.js';
 import { createFieldsideServer } from './http.js';
 import { EventLog, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
-import { RobotService } from './robot.js';
+import { RobotService, matchTimingFromPack } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { AccessStore } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
@@ -184,13 +184,19 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey });
 
   // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.
-  const profile = BUILTIN_PROFILES.find((p) => p.programId === program);
   const robot = new RobotService({
-    program,
-    eventKey,
+    program: () => engine.program(),
+    eventKey: () => engine.eventKey(),
+    matchTiming: () => {
+      const pack = engine.pack();
+      return pack ? matchTimingFromPack(pack) : null;
+    },
     append,
     getState: () => state,
-    programAllowsFtcDs: Boolean(profile?.robotControl.allowed && (profile.robotControl.links as string[]).includes('ftcDs')),
+    programAllowsFtcDs: () => {
+      const profile = BUILTIN_PROFILES.find((p) => p.programId === engine.program());
+      return Boolean(profile?.robotControl.allowed && (profile.robotControl.links as string[]).includes('ftcDs'));
+    },
     ...(options.verifyAdminCode
       ? { verifyAdminCode: options.verifyAdminCode }
       : { verifyAdminCode: async (code: string) => (await access.check('robot-control-panel', 'admin', code)).ok, adminCodeSet: () => access.hasCode('admin') }),

@@ -160,3 +160,12 @@ describe('robot control gates', () => {
     rmSync(d, { recursive: true, force: true });
   });
 });
+
+describe('robot timing from the season pack', () => {
+  it('reads AUTO, transition, and TELEOP lengths from the pack periods', async () => {
+    const { BUILTIN } = await import('../src/packs.js');
+    const { matchTimingFromPack } = await import('../src/robot.js');
+    expect(matchTimingFromPack(BUILTIN.packs['demo-fictional-ftc']!)).toEqual({ autoLengthMs: 30_000, transitionMs: 8_000, teleopLengthMs: 120_000 });
+    expect(matchTimingFromPack({ periods: [{ id: 'play', label: 'Play', startSec: 0, endSec: 60, robotPhase: null }] } as never)).toBeNull();
+  });
+});

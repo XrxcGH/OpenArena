@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { LOCAL_EVENT_KEY_PATTERN, formatAt, type AnyEnvelope, type Confidence, type EnvelopeInput, type FieldMode, type Visibility } from '@fieldside/event-log';
+import { formatAt, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@fieldside/event-log';
 import {
   STATE_WORDS,
   buildCommit,
@@ -19,7 +19,6 @@ import {
   flattenBreakdown,
   generateSchedule,
   breakdownFromFlat,
-  importTeamsCsv,
   isInProgress,
   mergeEntries,
   nextMatchState,
@@ -35,7 +34,6 @@ import {
   type ScheduleRequest,
   type ScorerStationDefinition,
   type Standings,
-  type HostKind,
   type MergedEntries,
 } from '@fieldside/domain';
 import type { MatchLevel, ProgramProfile, SeasonPack } from '@fieldside/schemas';
@@ -67,8 +65,6 @@ const refuse = (says: string, status = 409, problems?: string[]): CommandResult<
 
 /** Seconds a scorer station counts as signed in after its last heartbeat. */
 export const PRESENCE_WINDOW_MS = 20_000;
-
-const HOST_KINDS: readonly HostKind[] = ['groundworkInHouse', 'groundworkPublic', 'teamHostedPractice', 'otherHost'];
 
 function has(actor: Actor, ...roles: Role[]): boolean {
   return roles.some((r) => actor.roles.includes(r));
@@ -210,133 +206,6 @@ export class Engine {
     const scheduled = new Set(this.state.matches.order.flatMap((k) => this.state.matches.byKey[k]!.match.sides.flatMap((x) => x.teams)));
     const dropped = [...scheduled].filter((t) => !keep.has(t));
     return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list.`] : [];
-  }
-
-  /** Saves the event settings. Robot-control fields keep their saved values; the robot lane owns them. */
-  setEvent(actor: Actor, input: Partial<EventSettings>): CommandResult {
-    if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
-    const prev = this.settings();
-    const problems: string[] = [];
-    const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v.trim() : fallback);
-    const eventKey = str(input.eventKey, prev?.eventKey ?? this.d.eventKey);
-    if (!LOCAL_EVENT_KEY_PATTERN.test(eventKey)) problems.push('The event key is 3 to 64 lowercase letters, digits, and dashes, such as shop-scrimmage-1.');
-    const name = str(input.name, prev?.name);
-    if (name.length < 1 || name.length > 80) problems.push('The event name is 1 to 80 characters.');
-    const shortName = str(input.shortName, prev?.shortName) || name.slice(0, 12);
-    if (shortName.length > 12) problems.push('The short name is at most 12 characters.');
-    const programId = str(input.programId, prev?.programId ?? this.d.program);
-    const profile = this.d.packs.profile(programId);
-    if (!profile) problems.push(`Fieldside has no program profile called "${programId}".`);
-    const seasonPackId = str(input.seasonPackId, prev?.seasonPackId);
-    const pack = this.d.packs.pack(seasonPackId);
-    if (!pack) problems.push('Choose a season pack Fieldside has.');
-    else if (profile && pack.programId !== programId) problems.push(`The season pack "${pack.gameName}" is for a different program.`);
-    const hostKind = (input.hostKind ?? prev?.hostKind ?? 'groundworkInHouse') as HostKind;
-    if (!HOST_KINDS.includes(hostKind)) problems.push('Choose who hosts the event.');
-    const fields = Array.isArray(input.fields) ? input.fields : (prev?.fields ?? [{ fieldId: '1', label: 'Field 1' }]);
-    if (fields.length === 0 || fields.some((f) => typeof f?.fieldId !== 'string' || !/^[A-Za-z0-9-]{1,16}$/.test(f.fieldId) || typeof f.label !== 'string')) {
-      problems.push('Each field needs a short id (letters, digits, dashes) and a label.');
-    }
-    if (new Set(fields.map((f) => f.fieldId)).size !== fields.length) problems.push('Two fields share an id.');
-    const tables = Array.isArray(input.tables) ? input.tables : (prev?.tables ?? []);
-    const stations = Array.isArray(input.scorerStations) ? input.scorerStations : (prev?.scorerStations ?? []);
-    const sideIds = profile ? shapeFromProfile(profile, tables.map((t) => t.tableId)).sideIds : [];
-    for (const st of stations) {
-      if (typeof st?.stationId !== 'string' || !/^[A-Za-z0-9-]{1,16}$/.test(st.stationId) || st.stationId === HEAD_REFEREE_STATION) {
-        problems.push('Each scorer station needs a short id (letters, digits, dashes).');
-      } else if (st.side !== FIELD_STATION_SIDE && !sideIds.includes(st.side)) {
-        problems.push(`Scorer station ${st.stationId} scores "${st.side}", which is not a side here. Use ${[...sideIds, FIELD_STATION_SIDE].join(', ')}.`);
-      }
-    }
-    if (new Set(stations.map((s) => s.stationId)).size !== stations.length) problems.push('Two scorer stations share an id.');
-    const official = input.official === undefined ? (prev?.official ?? false) : input.official === true;
-    if (official && this.state.mode.fieldMode === 'allInOne') problems.push(says('mode.officialLinkedOnly'));
-    const eventTier = str(input.eventTier, prev?.eventTier ?? 'standard');
-    if (pack && !pack.eventTiers.includes(eventTier)) problems.push(`The event tier must be one of ${pack.eventTiers.join(', ')}.`);
-    const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
-    const startDate = str(input.startDate, prev?.startDate ?? '');
-    const endDate = str(input.endDate, prev?.endDate ?? startDate);
-    if (startDate && !isDate(startDate)) problems.push('The start date is a date such as 2027-02-06.');
-    if (endDate && !isDate(endDate)) problems.push('The end date is a date such as 2027-02-06.');
-    if (problems.length > 0) return refuse('The event settings were not saved.', 422, problems);
-
-    const settings: EventSettings = {
-      eventKey,
-      name,
-      shortName,
-      startDate,
-      endDate,
-      timeZone: str(input.timeZone, prev?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone),
-      programId,
-      seasonPackId,
-      eventTier,
-      fieldSystemMode: this.state.mode.fieldMode,
-      fieldSystemSource: this.state.mode.fieldSystem,
-      official,
-      hostKind,
-      hostName: str(input.hostName, prev?.hostName ?? ''),
-      venueName: input.venueName === undefined ? (prev?.venueName ?? null) : str(input.venueName) || null,
-      playoffFormat: input.playoffFormat === undefined ? (prev?.playoffFormat ?? null) : input.playoffFormat,
-      allianceCount: input.allianceCount === undefined ? (prev?.allianceCount ?? null) : input.allianceCount,
-      fields: fields.map((f) => ({ fieldId: f.fieldId, label: f.label.trim().slice(0, 40) })),
-      tables: tables.map((t) => ({ tableId: t.tableId, label: t.label })),
-      language: 'en',
-      scorerStations: stations.map((s) => ({ stationId: s.stationId, label: String(s.label ?? s.stationId).slice(0, 40), side: s.side, fields: Array.isArray(s.fields) ? s.fields.map(String) : [] })),
-      backupLocationLabel: prev?.backupLocationLabel ?? null,
-      robotControl: prev?.robotControl ?? 'off',
-      fieldLeadRefs: prev?.fieldLeadRefs ?? {},
-      safetyTestRecords: prev?.safetyTestRecords ?? [],
-    };
-    const ev = this.#write('desk.event.set', { settings, byRole: byOf(actor, ['admin']) }, { visibility: 'private', by: 'admin' });
-    return { ok: true, events: [ev] };
-  }
-
-  /** Sets the field system mode, only between matches, with a typed reason. */
-  setMode(actor: Actor, input: { fieldMode?: unknown; fieldSystem?: unknown; reason?: unknown }): CommandResult {
-    if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
-    const s = this.settings();
-    if (!s) return refuse(says('aio.eventNotSetUp'));
-    const fieldMode = input.fieldMode;
-    if (fieldMode !== 'linked' && fieldMode !== 'allInOne') return refuse('Choose linked or all-in-one.', 422);
-    if (fieldMode === 'allInOne' && s.official) return refuse(says('mode.officialLinkedOnly'));
-    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
-    if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the change (3 to 200 characters).', 422);
-    const busy = this.state.matches.order.map((k) => this.state.matches.byKey[k]!).find((m) => isInProgress(m.state));
-    if (busy) {
-      return refuse(`The mode cannot change while match ${busy.match.matchKey} is ${STATE_WORDS[busy.state]}. Post, abort, or unload it first.`);
-    }
-    let fieldSystem: string | undefined;
-    if (fieldMode === 'linked') {
-      const options = this.profile()?.fieldSystems ?? [];
-      fieldSystem = typeof input.fieldSystem === 'string' ? input.fieldSystem : options[0]?.source;
-      if (!fieldSystem || !options.some((o) => o.source === fieldSystem)) {
-        return refuse(options.length === 0 ? 'This program has no field system Fieldside can link to.' : `Choose the field system: ${options.map((o) => o.label).join(', ')}.`, 422);
-      }
-    }
-    const previous = this.state.mode.fieldMode;
-    if (previous === fieldMode && (fieldMode === 'allInOne' || this.state.mode.fieldSystem === fieldSystem)) return refuse('The event is already in that mode.');
-    const lastPosted = [...this.state.matches.order].reverse().find((k) => this.state.matches.byKey[k]!.state === 'posted') ?? null;
-    const events = [
-      this.#write('event.mode.set', { fieldMode, previous, ...(fieldSystem ? { fieldSystem } : {}), official: s.official, reason }, { visibility: 'public', by: 'admin' }),
-      this.#write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, { visibility: 'private', by: 'admin' }),
-      this.#write('desk.event.set', { settings: { ...s, fieldSystemMode: fieldMode as FieldMode, fieldSystemSource: fieldSystem ?? null }, byRole: 'admin' }, { visibility: 'private', by: 'admin' }),
-    ];
-    return { ok: true, events };
-  }
-
-  importTeams(actor: Actor, csv: unknown): CommandResult<{ count: number; notes: string[] }> {
-    if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
-    const profile = this.profile();
-    if (!this.settings() || !profile) return refuse(says('aio.eventNotSetUp'));
-    if (typeof csv !== 'string' || csv.length > 512 * 1024) return refuse('Paste or choose a CSV file of at most 512 KB.', 422);
-    const r = importTeamsCsv(csv, profile);
-    if (r.problems.length > 0) return refuse('The team list was not imported.', 422, r.problems);
-    const numbers = new Set(r.teams.map((t) => t.number));
-    const scheduled = new Set(this.state.matches.order.flatMap((k) => this.state.matches.byKey[k]!.match.sides.flatMap((s) => s.teams)));
-    const dropped = [...scheduled].filter((t) => !numbers.has(t));
-    if (dropped.length > 0) return refuse(`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list.`, 422);
-    const ev = this.#write('desk.teams.set', { teams: r.teams, byRole: 'admin' }, { visibility: 'private', by: 'admin' });
-    return { ok: true, events: [ev], body: { count: r.teams.length, notes: r.notes } };
   }
 
   // -------------------------------------------------------------------------

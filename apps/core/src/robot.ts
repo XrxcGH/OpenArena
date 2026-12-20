@@ -17,7 +17,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { DeskRobotSetting, EnvelopeInput } from '@fieldside/event-log';
 import { FTC_BENCH_TESTS, ROLES, UNVERIFIED_LABEL, robotControlBadge, type FieldsideState, type Role } from '@fieldside/domain';
-import { MODE_D_TEST2_NOTE, ModeDController, ModeDWorld, openUdpTransport, systemClock, type RobotLogEvent, type StationView, type Transport } from '@fieldside/robocol';
+import { MODE_D_TEST2_NOTE, ModeDController, ModeDWorld, openUdpTransport, systemClock, type MatchTiming, type RobotLogEvent, type StationView, type Transport } from '@fieldside/robocol';
+import { robotPhaseTimes, type SeasonPack } from '@fieldside/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
@@ -25,12 +26,15 @@ const EXPERIMENTAL_OFF = 'The experimental robot control switch in Settings is o
 export type RobotTransportKind = 'sim' | 'udp';
 
 export interface RobotServiceDeps {
-  program: string;
-  eventKey: string;
+  /** The event's program and key, read at each log write so a setup change applies at once. */
+  program: () => string;
+  eventKey: () => string;
+  /** AUTO, transition, and TELEOP lengths from the event's season pack; absent: the FTC game manual timing. */
+  matchTiming?: () => Partial<MatchTiming> | null;
   append: (input: EnvelopeInput) => unknown;
   getState: () => FieldsideState;
   /** True when this program's profile lists the FTC Driver Station link. */
-  programAllowsFtcDs: boolean;
+  programAllowsFtcDs: () => boolean;
   /** Checks the admin code. Absent: no admin code is set on this computer, so the switch stays off. */
   verifyAdminCode?: ((code: string) => boolean | Promise<boolean>) | null;
   /** Whether an admin code is set; when absent, having a verifier counts as set. */
@@ -93,8 +97,8 @@ export class RobotService {
   private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): void => {
     try {
       this.deps.append({
-        program: this.deps.program,
-        eventKey: this.deps.eventKey,
+        program: this.deps.program(),
+        eventKey: this.deps.eventKey(),
         source: 'fieldside',
         confidence: 'authoritative',
         visibility: 'private',
@@ -208,7 +212,7 @@ export class RobotService {
     for (const [key, record] of Object.entries(matches)) {
       if (record.state !== 'running') continue;
       try {
-        this.deps.append({ program: this.deps.program, eventKey: this.deps.eventKey, source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
       } catch {
         this.logFailures += 1;
       }
@@ -229,7 +233,7 @@ export class RobotService {
     }
 
     const state = this.deps.getState();
-    if (!this.deps.programAllowsFtcDs) return this.no('Robot control is not available for this program. Teams start their own robots on the timer.');
+    if (!this.deps.programAllowsFtcDs()) return this.no('Robot control is not available for this program. Teams start their own robots on the timer.');
     if (state.mode.official) return this.no("Robot control is off at official events. The event's own field system controls robots there.");
     if (state.mode.fieldMode === 'linked') return this.no('Robot control needs all-in-one mode. In linked mode the field system controls robots.');
     if (value === 'on') {
@@ -257,13 +261,14 @@ export class RobotService {
   }
 
   private async startEngine(transport: RobotTransportKind, team: string | null): Promise<Engine> {
+    const match = this.deps.matchTiming?.() ?? null;
     if (transport === 'sim') {
-      const world = new ModeDWorld({ station: STATION_ID, team: team ?? '1001', onLog: this.log, stepMs: 2 });
+      const world = new ModeDWorld({ station: STATION_ID, team: team ?? '1001', onLog: this.log, stepMs: 2, ...(match ? { match } : {}) });
       world.ds.start();
       return { transport, controller: world.ds, world, socket: null, lastPumpAt: systemClock.now() };
     }
     const socket = await (this.deps.openUdp ?? openUdpTransport)({ address: '0.0.0.0', port: 20884 });
-    const controller = new ModeDController({ transport: socket, clock: systemClock, station: STATION_ID, team, log: this.log });
+    const controller = new ModeDController({ transport: socket, clock: systemClock, station: STATION_ID, team, log: this.log, ...(match ? { match } : {}) });
     controller.start();
     return { transport, controller, world: null, socket, lastPumpAt: systemClock.now() };
   }
@@ -325,6 +330,17 @@ export class RobotService {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
+}
+
+/**
+ * The robot's AUTO, transition, and TELEOP lengths from a season pack's
+ * periods, so robot control carries no game timing of its own. Null when the
+ * game has no AUTO or no TELEOP, which leaves the FTC game manual timing.
+ */
+export function matchTimingFromPack(pack: Pick<SeasonPack, 'periods'>): MatchTiming | null {
+  const t = robotPhaseTimes(pack);
+  if (t.autoEndSec === null || t.teleopStartSec === null) return null;
+  return { autoLengthMs: t.autoEndSec * 1000, transitionMs: (t.teleopStartSec - t.autoEndSec) * 1000, teleopLengthMs: (t.matchEndSec - t.teleopStartSec) * 1000 };
 }
 
 /** A fixed verifier for tests. */
