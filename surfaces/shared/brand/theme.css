@@ -3,8 +3,10 @@
 
    A theme sets only the contract tokens below (--theme-*). Every display
    surface reads them, so an event theme swaps colors and type without
-   touching surface code. Dark surfaces by default: projectors wash out pale
-   backgrounds and a pale field glares in a dark venue.
+   touching surface code. groundwork.theme.json is the same theme in the
+   theme token format; a test keeps the two equal. Dark surfaces by
+   default: projectors wash out pale backgrounds and a pale field glares in
+   a dark venue.
 
    Pure black and pure white never appear as visible UI. The one pure black
    here is the luma key signal, used only as a key background. */
@@ -18,15 +20,14 @@
   --theme-accent: #a98cd1;       /* Iris Light; the accent on dark surfaces */
   --theme-accent-ink: #f7f4ef;
   --theme-accent-fill: #4e356e;  /* Iris Deep; large fills */
-  --theme-rule: rgba(122, 117, 108, 0.35);
+  --theme-rule: rgba(122, 117, 108, 0.35); /* Stone at 35% */
   --theme-positive: #3f7355;     /* Moss */
   --theme-font-display: 'Archivo', 'Inter', 'Segoe UI', system-ui, sans-serif;
   --theme-font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --theme-font-mono: 'Spline Sans Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
-  --theme-corner: 0px;
+  /* Kinetic's card radius; plates use it, controls use two thirds of it. */
+  --theme-corner: 12px;
   --theme-motion: low;
-  /* The drafting grid on standby backdrops, drawn in Stone at low weight. */
-  --grid-line: rgba(122, 117, 108, 0.1);
 
   /* Fixed. Alliance colors mean an alliance and nothing else, and always
      come with a word or a fixed position. */

@@ -25,6 +25,21 @@
   --d-bar: calc(16 * var(--px));
   --d-rule: max(1px, calc(2 * var(--px)));
   --d-fade: 260ms;
+
+  /* Program tier (broadcast, inside title safe), for full-screen program plates */
+  --p-score: calc(96 * var(--px));
+  --p-title: calc(56 * var(--px));
+  --p-team: calc(44 * var(--px));
+  --p-name: calc(36 * var(--px));
+  --p-label: calc(24 * var(--px));
+  --p-safe-x: calc(96 * var(--px));
+  --p-safe-y: calc(54 * var(--px));
+
+  /* Corners: the theme's radius (Kinetic's values in the Groundwork theme).
+     Plates and bands take the full radius, controls two thirds of it, as
+     Kinetic's cards and buttons do. Full-screen plates stay square. */
+  --d-corner: var(--theme-corner);
+  --d-corner-sm: calc(var(--theme-corner) * 2 / 3);
 }
 :root[data-motion='none'] { --d-fade: 0ms; }
 @media (prefers-reduced-motion: reduce) { :root { --d-fade: 0ms; } }
@@ -49,11 +64,11 @@ body {
   padding: var(--d-margin) calc(2 * var(--d-margin));
   text-align: center;
   background-color: var(--theme-surface);
-  /* The drafting grid, allowed on standby backdrops only. */
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  /* The drafting grid (Stone lines and registration crosses, the website's
+     motif), allowed on standby backdrops only. */
+  background-image: url('/s/shared/brand/drafting-grid.svg');
   background-size: calc(200 * var(--px)) calc(200 * var(--px));
+  background-position: center;
   z-index: 5;
 }
 .fs-standby h1 {
@@ -146,15 +161,16 @@ body {
   position: relative;
   background: var(--theme-surface-alt);
   border: var(--d-rule) solid var(--theme-rule);
-  border-radius: var(--theme-corner);
+  border-radius: var(--d-corner);
   padding: calc(24 * var(--px)) calc(32 * var(--px));
   min-width: 0;
 }
 .side-plate::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
 .side-plate[data-edge='left'] { padding-left: calc(32 * var(--px) + var(--d-bar)); }
-.side-plate[data-edge='left']::before { left: 0; }
+/* The bar follows the plate's rounded outer corners, inside its edge. */
+.side-plate[data-edge='left']::before { left: 0; border-radius: max(0px, calc(var(--d-corner) - var(--d-rule))) 0 0 max(0px, calc(var(--d-corner) - var(--d-rule))); }
 .side-plate[data-edge='right'] { padding-right: calc(32 * var(--px) + var(--d-bar)); text-align: right; }
-.side-plate[data-edge='right']::before { right: 0; }
+.side-plate[data-edge='right']::before { right: 0; border-radius: 0 max(0px, calc(var(--d-corner) - var(--d-rule))) max(0px, calc(var(--d-corner) - var(--d-rule))) 0; }
 [data-side='red'] { --side-color: var(--alliance-red); }
 [data-side='blue'] { --side-color: var(--alliance-blue); }
 .side-word { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; }
@@ -169,7 +185,7 @@ body {
 .team-sub { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); }
 
 /* Tables for rankings and schedules. */
-.board { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.board { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .board th {
   font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label);
   letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted);
@@ -185,6 +201,8 @@ body {
 .board td.num, .board th.num { text-align: right; }
 .board td.name { font-size: var(--d-secondary); color: var(--theme-ink-muted); }
 .board tr[data-on-field] td { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+.board tr[data-on-field] td:first-child { border-radius: var(--d-corner-sm) 0 0 var(--d-corner-sm); }
+.board tr[data-on-field] td:last-child { border-radius: 0 var(--d-corner-sm) var(--d-corner-sm) 0; }
 
 /* Rotating panels fade; nothing slides or flashes. */
 .panel { position: absolute; inset: 0; opacity: 0; transition: opacity var(--d-fade) ease; pointer-events: none; }
@@ -194,6 +212,7 @@ body {
 .card-band {
   display: flex; align-items: baseline; gap: var(--d-gap);
   background: var(--theme-accent-fill); color: var(--theme-accent-ink);
+  border-radius: var(--d-corner);
   padding: calc(16 * var(--px)) calc(32 * var(--px));
   font-size: var(--d-primary); font-weight: 700;
 }
