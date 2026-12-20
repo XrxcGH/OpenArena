@@ -9,6 +9,7 @@ const LIFECYCLE: Record<string, MatchAction> = {
   'match.posted': 'post',
   'match.unloaded': 'unload',
   'score.review.started': 'beginReview',
+  'desk.match.resumed': 'resume',
 };
 
 const REVIEW: Record<ScoreReviewDecided['decision'], MatchAction> = { approved: 'approve', returned: 'return', replay: 'replay' };

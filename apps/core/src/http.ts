@@ -22,6 +22,8 @@ export interface ServerDeps {
   getState: () => FieldsideState;
   getStream: () => string;
   now?: () => Date;
+  /** Handles an all-in-one API route; returns false when the path is not one. */
+  api?: (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
 }
 
 export const CSP = [
@@ -70,6 +72,11 @@ export function publicState(state: FieldsideState) {
     results: state.scoring.results,
     rankings: state.rankings,
     alerts: state.alerts,
+    event: state.event.settings
+      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, fields: state.event.settings.fields }
+      : null,
+    // Team numbers and team names only.
+    teams: Object.fromEntries(state.teams.order.map((n) => [n, { number: n, displayName: state.teams.byNumber[n]!.displayName, shortName: state.teams.byNumber[n]!.shortName }])),
   };
 }
 
@@ -111,6 +118,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     if (rule.loopbackOnly && !isLoopback(req.socket.remoteAddress)) {
       return sendText(res, 403, 'This page opens only on the Fieldside computer.');
     }
+    if (deps.api?.(req, res, url)) return;
 
     if (path === '/api/health') return sendJson(res, 200, { ok: true, version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     if (path === '/api/time') {

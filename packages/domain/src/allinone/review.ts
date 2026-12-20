@@ -1,0 +1,273 @@
+/**
+ * Scorer stations, their entries, and what the head referee panel commits.
+ *
+ * A breakdown is addressed by flat paths so a station's entry, a difference
+ * between two stations, and a head referee adjustment all name the same
+ * thing:
+ *
+ *   s.<side>.<field>             side-scope values
+ *   r.<side>.<station>.<field>   robot-scope values (station from the pack, such as red1)
+ *   f.<field>.<instance>         shared field elements
+ *
+ * Head referee values override every station's and settle any difference.
+ */
+
+import type { MatchResultFlag, SideScore, TeamNumber } from '@fieldside/event-log';
+import type { ScoringField, SeasonPack } from '@fieldside/schemas';
+import type { ScorerStationDefinition } from '../event.js';
+import type { Side } from '../match.js';
+import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown, type StationEntry } from '../scoring.js';
+
+export type FlatValues = Record<string, EntryValue>;
+
+/** The station id the head referee panel enters under. */
+export const HEAD_REFEREE_STATION = 'headReferee';
+/** The side value for a station that scores shared field elements. */
+export const FIELD_STATION_SIDE = 'field';
+
+export interface PathInfo {
+  field: ScoringField;
+  /** Side id for side and robot scope; null for field scope. */
+  side: string | null;
+  /** Pack station id for robot scope. */
+  station: string | null;
+  instance: number | null;
+  /** Plain label, such as "Red: Gears scored in AUTO" or "Planter owner 2". */
+  label: string;
+}
+
+function sideLabel(id: string): string {
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+/** Every path a breakdown for these sides has. */
+export function allPaths(pack: SeasonPack, sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>): Map<string, PathInfo> {
+  const out = new Map<string, PathInfo>();
+  for (const f of pack.scoringSchema.fields) {
+    if (f.scope === 'field') {
+      const count = f.instances ?? 1;
+      for (let i = 0; i < count; i += 1) {
+        out.set(`f.${f.id}.${i}`, { field: f, side: null, station: null, instance: i, label: count > 1 ? `${f.label} ${i + 1}` : f.label });
+      }
+      continue;
+    }
+    for (const side of sides) {
+      if (f.scope === 'side') out.set(`s.${side.id}.${f.id}`, { field: f, side: side.id, station: null, instance: null, label: `${sideLabel(side.id)}: ${f.label}` });
+      else {
+        pack.stations
+          .filter((st) => st.startsWith(side.id))
+          .forEach((st, i) => {
+            const team = side.teams[i];
+            out.set(`r.${side.id}.${st}.${f.id}`, {
+              field: f,
+              side: side.id,
+              station: st,
+              instance: null,
+              label: `${sideLabel(side.id)} ${team ? `team ${team}` : st}: ${f.label}`,
+            });
+          });
+      }
+    }
+  }
+  return out;
+}
+
+/** Paths one scorer station may enter. The head referee may enter every path. */
+export function pathsForStation(
+  pack: SeasonPack,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
+): Map<string, PathInfo> {
+  const all = allPaths(pack, sides);
+  if (station.stationId === HEAD_REFEREE_STATION) return all;
+  const out = new Map<string, PathInfo>();
+  for (const [path, info] of all) {
+    if (info.field.entry === 'headReferee') continue;
+    if (station.fields.length > 0 && !station.fields.includes(info.field.id)) continue;
+    if (station.side === FIELD_STATION_SIDE ? info.side !== null : info.side !== station.side) continue;
+    out.set(path, info);
+  }
+  return out;
+}
+
+/** One scorer station per side, plus a field station when the pack has shared elements. */
+export function defaultStations(pack: SeasonPack, sideIds: string[]): ScorerStationDefinition[] {
+  const stations: ScorerStationDefinition[] = sideIds.map((id) => ({ stationId: id, label: `${sideLabel(id)} scorer`, side: id, fields: [] }));
+  if (pack.scoringSchema.fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee')) {
+    stations.push({ stationId: FIELD_STATION_SIDE, label: 'Field scorer', side: FIELD_STATION_SIDE, fields: [] });
+  }
+  return stations;
+}
+
+/** A plain sentence when the value does not fit the field, else null. */
+export function valueProblem(info: PathInfo, value: unknown): string | null {
+  const f = info.field;
+  if (f.kind === 'boolean') return typeof value === 'boolean' ? null : `${info.label} is yes or no.`;
+  if (f.kind === 'count') {
+    if (typeof value !== 'number' || !Number.isInteger(value)) return `${info.label} is a whole number.`;
+    if ((f.min !== undefined && value < f.min) || (f.max !== undefined && value > f.max)) return `${info.label} must be from ${f.min ?? 0} to ${f.max ?? 'any'}.`;
+    return null;
+  }
+  return (f.choices ?? []).includes(String(value)) ? null : `${info.label} must be one of ${(f.choices ?? []).join(', ')}.`;
+}
+
+/** Sentences for every value a station may not enter or that does not fit; empty when the entry is good. */
+export function entryProblems(
+  pack: SeasonPack,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
+  values: Record<string, unknown>,
+): string[] {
+  const allowed = pathsForStation(pack, station, sides);
+  const problems: string[] = [];
+  for (const [path, value] of Object.entries(values)) {
+    const info = allowed.get(path);
+    if (!info) {
+      problems.push(`This station does not score "${path}".`);
+      continue;
+    }
+    const p = valueProblem(info, value);
+    if (p) problems.push(p);
+  }
+  return problems;
+}
+
+/** A breakdown from flat values, starting from zeros. */
+export function breakdownFromFlat(pack: SeasonPack, sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>, flat: FlatValues): MatchBreakdown {
+  const b = emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: s.teams })));
+  for (const [path, value] of Object.entries(flat)) {
+    const parts = path.split('.');
+    if (parts[0] === 's' && parts.length === 3) {
+      const side = b.sides[parts[1]!];
+      if (side) side.values[parts[2]!] = value;
+    } else if (parts[0] === 'r' && parts.length === 4) {
+      const robot = b.sides[parts[1]!]?.robots.find((r) => r.station === parts[2]);
+      if (robot) robot.values[parts[3]!] = value;
+    } else if (parts[0] === 'f' && parts.length === 3) {
+      const arr = b.field[parts[1]!];
+      const i = Number(parts[2]);
+      if (arr && Number.isInteger(i) && i >= 0 && i < arr.length) arr[i] = value;
+    }
+  }
+  return b;
+}
+
+/** Flat values from a breakdown. */
+export function flattenBreakdown(b: MatchBreakdown): FlatValues {
+  const out: FlatValues = {};
+  for (const [sideId, side] of Object.entries(b.sides)) {
+    for (const [f, v] of Object.entries(side.values)) out[`s.${sideId}.${f}`] = v;
+    for (const r of side.robots) for (const [f, v] of Object.entries(r.values)) out[`r.${sideId}.${r.station}.${f}`] = v;
+  }
+  for (const [f, arr] of Object.entries(b.field)) arr.forEach((v, i) => (out[`f.${f}.${i}`] = v));
+  return out;
+}
+
+export interface EntryDifference {
+  path: string;
+  label: string;
+  values: Array<{ stationId: string; value: EntryValue }>;
+  /** True when a head referee value settles it. */
+  settled: boolean;
+}
+
+export interface MergedEntries {
+  flat: FlatValues;
+  breakdown: MatchBreakdown;
+  differences: EntryDifference[];
+  /** Station ids with no entry and not marked lost. */
+  missing: string[];
+  /** Paths the head referee set. */
+  adjusted: string[];
+}
+
+/** Station entries combined into one breakdown, with differences between stations that scored the same thing. */
+export function mergeEntries(
+  pack: SeasonPack,
+  sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
+  stations: ReadonlyArray<Pick<ScorerStationDefinition, 'stationId'>>,
+  entries: Record<string, StationEntry>,
+  lost: Record<string, string> = {},
+): MergedEntries {
+  const labels = allPaths(pack, sides);
+  const byPath = new Map<string, Array<{ stationId: string; value: EntryValue }>>();
+  for (const [stationId, entry] of Object.entries(entries)) {
+    if (stationId === HEAD_REFEREE_STATION) continue;
+    for (const [path, value] of Object.entries(entry.flat ?? {})) {
+      if (!labels.has(path)) continue;
+      const list = byPath.get(path) ?? [];
+      list.push({ stationId, value });
+      byPath.set(path, list);
+    }
+  }
+  const hr = entries[HEAD_REFEREE_STATION]?.flat ?? {};
+  const flat: FlatValues = {};
+  const differences: EntryDifference[] = [];
+  for (const [path, list] of byPath) {
+    flat[path] = list[0]!.value;
+    if (new Set(list.map((x) => JSON.stringify(x.value))).size > 1) {
+      differences.push({ path, label: labels.get(path)!.label, values: list, settled: path in hr });
+    }
+  }
+  const adjusted: string[] = [];
+  for (const [path, value] of Object.entries(hr)) {
+    if (!labels.has(path)) continue;
+    flat[path] = value;
+    adjusted.push(path);
+  }
+  const missing = stations.map((s) => s.stationId).filter((id) => !entries[id] && !(id in lost));
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted };
+}
+
+/** Plain sentences for why a match cannot be committed yet; empty when it can. */
+export function commitBlockers(merged: MergedEntries): string[] {
+  const out: string[] = [];
+  if (merged.missing.length > 0) {
+    out.push(`Waiting for ${merged.missing.join(', ')}. Wait for the entry to sync, or mark the station lost with a reason.`);
+  }
+  for (const d of merged.differences.filter((x) => !x.settled)) {
+    out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${v.stationId}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);
+  }
+  return out;
+}
+
+/** The pack-defined object written with a committed score. */
+export interface CommitPack {
+  [key: string]: unknown;
+  breakdown: MatchBreakdown;
+  aggregates: Record<string, Record<string, number>>;
+  rp: Record<string, Record<string, number>>;
+  dq: Record<string, TeamNumber[]>;
+  surrogates: Record<string, TeamNumber[]>;
+  tier: string;
+}
+
+export interface CommitPayload {
+  sides: SideScore[];
+  result?: MatchResultFlag;
+  pack: CommitPack;
+}
+
+/** Scores, result, ranking points, and breakdown for `score.final` or `score.corrected`. */
+export function buildCommit(
+  pack: SeasonPack,
+  sides: ReadonlyArray<Side>,
+  breakdown: MatchBreakdown,
+  options: { dq?: TeamNumber[]; tier?: string; headToHead: boolean },
+): CommitPayload {
+  const tier = options.tier ?? 'standard';
+  const scores = computeSideScores(pack, sides.map((s) => s.id), breakdown);
+  const dqSet = new Set(options.dq ?? []);
+  const out: CommitPayload = {
+    sides: sides.map((s) => ({ id: s.id, teams: [...s.teams], score: scores[s.id]?.score ?? 0 })),
+    pack: { breakdown, aggregates: {}, rp: {}, dq: {}, surrogates: {}, tier },
+  };
+  for (const s of sides) {
+    out.pack.aggregates[s.id] = scores[s.id]?.aggregates ?? {};
+    out.pack.rp[s.id] = rankingPointsFor(pack.ranking.rankingPointRules, s.id, scores, tier).byRule;
+    out.pack.dq[s.id] = s.teams.filter((t) => dqSet.has(t));
+    out.pack.surrogates[s.id] = [...(s.surrogates ?? [])];
+  }
+  if (options.headToHead) out.result = resultFlag(scores);
+  return out;
+}

@@ -15,6 +15,10 @@ import { modeSlice } from './slices/mode.js';
 import { rankingsSlice } from './slices/rankings.js';
 import { robotSlice } from './slices/robot.js';
 import { scoringSlice } from './slices/scoring.js';
+import { eventSlice } from './slices/event.js';
+import { teamsSlice } from './slices/teams.js';
+import { scheduleSlice } from './slices/schedule.js';
+import { opsSlice } from './slices/ops.js';
 
 type Slices = { [K in keyof FieldsideState]: (slice: FieldsideState[K], ev: AnyEnvelope) => FieldsideState[K] };
 
@@ -26,6 +30,10 @@ export const SLICES: Slices = {
   rankings: rankingsSlice,
   alerts: alertsSlice,
   robot: robotSlice,
+  event: eventSlice,
+  teams: teamsSlice,
+  schedule: scheduleSlice,
+  ops: opsSlice,
 };
 
 export function reduce(state: FieldsideState, ev: AnyEnvelope): FieldsideState {

@@ -1,0 +1,80 @@
+/**
+ * The Reports menu: schedule, results with breakdowns, rankings, the
+ * corrections report, held entries, and a JSON bundle with the log segment
+ * that produced them. Written to the event folder's exports/ and served for
+ * download. Never carries codes or machine settings.
+ */
+
+import type { AnyEnvelope } from '@fieldside/event-log';
+import { RECORD_LINE, correctionsCsv, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@fieldside/domain';
+import { atomicWrite, type EventFolder } from '../folder.js';
+import type { Engine } from './engine.js';
+
+export interface ExportFile {
+  name: string;
+  contentType: string;
+  body: string;
+}
+
+export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'bundle.json'] as const;
+export type ExportName = (typeof EXPORT_NAMES)[number];
+
+export function buildExport(engine: Engine, name: ExportName, events: () => AnyEnvelope[]): ExportFile | null {
+  const state = engine.state;
+  const pack = engine.pack();
+  const profile = engine.profile();
+  const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body });
+  const matches = state.matches.order.map((k) => state.matches.byKey[k]!.match);
+  const results = state.matches.order.map((k) => state.scoring.results[k]).filter((r) => r !== undefined);
+  const shape = profile ? shapeFromProfile(profile, (state.event.settings?.tables ?? []).map((t) => t.tableId)) : { sideIds: [], teamsPerSide: 0 };
+  const teams = state.teams.order.map((n) => state.teams.byNumber[n]!);
+  switch (name) {
+    case 'teams.csv':
+      return csv(teamsCsv(teams));
+    case 'schedule.csv':
+      return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide));
+    case 'results.csv':
+      return pack ? csv(resultsCsv(pack, results, shape.sideIds)) : null;
+    case 'rankings.csv':
+      return pack ? csv(rankingsCsv(pack, state.rankings.standings)) : null;
+    case 'corrections.csv':
+      return csv(correctionsCsv(state.scoring.corrections, state.scoring.disputes));
+    case 'held.csv':
+      return csv(heldEntriesCsv(state.scoring.held));
+    case 'bundle.json':
+      return {
+        name,
+        contentType: 'application/json; charset=utf-8',
+        body: `${JSON.stringify(
+          {
+            recordLine: RECORD_LINE,
+            event: state.event.settings,
+            mode: state.mode,
+            packId: pack?.packId ?? null,
+            teams,
+            schedule: matches,
+            results,
+            rankings: state.rankings.standings,
+            corrections: state.scoring.corrections,
+            disputes: state.scoring.disputes,
+            held: state.scoring.held,
+            log: events(),
+          },
+          null,
+          2,
+        )}\n`,
+      };
+  }
+}
+
+/** Writes every export to exports/; returns the names written. */
+export function writeExports(engine: Engine, folder: EventFolder, events: () => AnyEnvelope[]): string[] {
+  const written: string[] = [];
+  for (const name of EXPORT_NAMES) {
+    const f = buildExport(engine, name, events);
+    if (!f) continue;
+    atomicWrite(folder.path('exports', name), f.body);
+    written.push(name);
+  }
+  return written;
+}

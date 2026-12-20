@@ -21,6 +21,8 @@ export interface CoreConfig {
   eventKey: string;
   program: string;
   version: string;
+  /** Machine-only files (role code hashes, the backup location). Never inside the event folder. Defaults to "<dataDir>-machine". */
+  machineDir?: string;
 }
 
 /** Reads the core's settings from the environment the desktop app passes. */
@@ -35,5 +37,6 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig 
     eventKey: env.FIELDSIDE_EVENT_KEY ?? 'unconfigured',
     program: env.FIELDSIDE_PROGRAM ?? 'ftc',
     version: FIELDSIDE_VERSION,
+    ...(env.FIELDSIDE_MACHINE_DIR ? { machineDir: resolve(env.FIELDSIDE_MACHINE_DIR) } : {}),
   };
 }

@@ -6,7 +6,7 @@
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput } from '@fieldside/event-log';
+import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type FieldMode } from '@fieldside/event-log';
 import { initialState, message, type FieldsideState } from '@fieldside/domain';
 import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
 import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
@@ -19,6 +19,17 @@ import { createFieldsideServer } from './http.js';
 import { EventLog } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { Snapshotter } from './snapshots.js';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { EventModeSet } from '@fieldside/event-log';
+import { handleApi } from './allinone/api.js';
+import { CodeStore, Lockouts, Sessions } from './allinone/auth.js';
+import { BACKUP_EVERY_MS, BackupStore, restoreFromBackup, takeRestoreMarker } from './allinone/backup.js';
+import { Engine } from './allinone/engine.js';
+import { MatchTimer } from './allinone/match-timer.js';
+import { PackRegistry } from './allinone/packs.js';
+import { atomicWrite } from './folder.js';
+import { readStreamFile, streamFileName } from './log.js';
 
 export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
 
@@ -43,11 +54,40 @@ export interface RunningCore {
   state: () => FieldsideState;
   append: (input: EnvelopeInput) => AnyEnvelope;
   close: (reason?: string) => Promise<void>;
+  /** The all-in-one engine (scoring, schedule, match control). */
+  engine: Engine;
+  timer: MatchTimer;
+  packs: PackRegistry;
+  machineDir: string;
 }
 
-export async function startCore(config: CoreConfig, options: { now?: () => Date } = {}): Promise<RunningCore> {
-  const folder = new EventFolder(config.dataDir);
+/** Applies a restore the admin staged before this start. */
+function applyStagedRestore(machineDir: string, dataDir: string): void {
+  const pending = join(machineDir, 'restore-pending.json');
+  if (!existsSync(pending)) return;
   try {
+    const { path } = JSON.parse(readFileSync(pending, 'utf8')) as { path: string };
+    restoreFromBackup(path, dataDir, { moveAside: true });
+  } finally {
+    rmSync(pending, { force: true });
+  }
+}
+
+/** The field system mode the log last recorded, so `log.opened` carries it. */
+function lastFieldMode(folder: EventFolder, stream: string): FieldMode | null {
+  const read = readStreamFile(folder.path('logs', streamFileName(stream)), stream);
+  for (let i = read.events.length - 1; i >= 0; i -= 1) {
+    const ev = read.events[i]!;
+    if (ev.type === 'event.mode.set') return (ev.data as unknown as EventModeSet).fieldMode;
+  }
+  return null;
+}
+
+export async function startCore(config: CoreConfig, options: { now?: () => Date; packs?: PackRegistry; scryptN?: number } = {}): Promise<RunningCore> {
+  const folder = new EventFolder(config.dataDir);
+  const machineDir = config.machineDir ?? `${config.dataDir}-machine`;
+  try {
+    applyStagedRestore(machineDir, config.dataDir);
     folder.ensure();
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
@@ -61,7 +101,7 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     eventKey: config.eventKey,
     writerVersion: config.version,
     mode: 'live',
-    fieldMode: null,
+    fieldMode: lastFieldMode(folder, `fieldside:${config.eventKey}`),
     programs,
     ...(options.now ? { now: options.now } : {}),
   });
@@ -87,7 +127,54 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     return ev;
   };
 
+  const nowFn = options.now ?? (() => new Date());
+  const packs = options.packs ?? new PackRegistry();
+  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program: config.program, eventKey: config.eventKey });
+
+  const restored = takeRestoreMarker(config.dataDir);
+  if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
+
+  const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
+  bus.subscribe(timer.onEvent);
+  timer.resume(state);
+
+  const codes = new CodeStore(join(machineDir, 'codes.json'), options.scryptN);
+  const sessions = new Sessions(() => nowFn().getTime());
+  const lockouts = new Lockouts(() => nowFn().getTime());
+  const backups = new BackupStore(machineDir);
+  let backedThroughSeq = -1;
+  const backupNow = (why: 'commit' | 'manual' | 'interval') => {
+    if (!backups.target()) return null;
+    if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
+    const r = backups.write(config.dataDir, engine.eventKey());
+    const prev = state.ops.lastBackup;
+    // A repeated failure on the timer is logged once, not every 5 minutes.
+    if (r.ok || why !== 'interval' || !prev || prev.ok || prev.reason !== r.reason) {
+      engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: state.meta.lastSeq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
+    }
+    backedThroughSeq = state.meta.lastSeq;
+    return { ok: r.ok, reason: r.reason };
+  };
+  const apiDeps = {
+    engine,
+    packs,
+    codes,
+    sessions,
+    lockouts,
+    backups,
+    folder,
+    events: () => [...log.previous, ...log.events],
+    backupNow,
+    stageRestore: (path: string) => {
+      atomicWrite(join(machineDir, 'restore-pending.json'), `${JSON.stringify({ path })}\n`);
+      return [];
+    },
+    configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
+    now: () => nowFn().getTime(),
+  };
+
   const server = createFieldsideServer({
+    api: (req, res, url) => handleApi(apiDeps, req, res, url),
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
@@ -111,8 +198,16 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     throw err;
   }
 
-  const timer = setInterval(() => snapshotter.maybeWrite(state), 60_000);
-  timer.unref();
+  const snapTimer = setInterval(() => snapshotter.maybeWrite(state), 60_000);
+  snapTimer.unref();
+  const backupTimer = setInterval(() => {
+    try {
+      backupNow('interval');
+    } catch {
+      // A failed backup shows on the console through the log; the show keeps running.
+    }
+  }, BACKUP_EVERY_MS);
+  backupTimer.unref();
 
   const port = (server.address() as AddressInfo).port;
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
@@ -127,10 +222,16 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     server,
     state: () => state,
     append,
+    engine,
+    timer,
+    packs,
+    machineDir,
     async close(reason = 'Fieldside stopped normally.') {
       if (closed) return;
       closed = true;
-      clearInterval(timer);
+      clearInterval(snapTimer);
+      clearInterval(backupTimer);
+      timer.stopAll();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();

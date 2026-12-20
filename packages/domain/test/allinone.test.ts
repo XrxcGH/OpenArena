@@ -1,0 +1,347 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { ProgramProfile, SeasonPack } from '@fieldside/schemas';
+import {
+  buildCommit,
+  checkScheduleQuality,
+  commitBlockers,
+  computeStandings,
+  defaultStations,
+  entryProblems,
+  flattenBreakdown,
+  breakdownFromFlat,
+  formatClock,
+  generateSchedule,
+  importTeamsCsv,
+  mergeEntries,
+  parseCsv,
+  pathsForStation,
+  readClock,
+  resultsCsv,
+  scheduleTimes,
+  shapeFromProfile,
+  soundCuesBetween,
+  toCsv,
+  liveComparisonWord,
+  HEAD_REFEREE_STATION,
+  type MatchResult,
+  type ScheduleRequest,
+  type StationEntry,
+} from '../src/index.js';
+
+const pack = JSON.parse(readFileSync(new URL('../../schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
+const ftc = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/ftc.json', import.meta.url), 'utf8')) as ProgramProfile;
+const frc = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/frc.json', import.meta.url), 'utf8')) as ProgramProfile;
+const tablePlay = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/table-play.json', import.meta.url), 'utf8')) as ProgramProfile;
+
+const teams = (n: number, from = 99901) => Array.from({ length: n }, (_, i) => String(from + i));
+
+function request(n: number, extra: Partial<ScheduleRequest> = {}): ScheduleRequest {
+  return {
+    level: 'qualification',
+    teams: teams(n),
+    matchesPerTeam: 5,
+    fieldIds: ['1', '2'],
+    cycleTimeSec: 420,
+    startAt: '2027-02-06T09:00:00.000-08:00',
+    breaks: [],
+    minGapMatches: 3,
+    seed: 'test-seed',
+    ...extra,
+  };
+}
+
+describe('CSV', () => {
+  it('reads quotes, doubled quotes, CRLF, and a byte order mark', () => {
+    const rows = parseCsv('\ufeffnumber,displayName\r\n99901,"Gear, Inc."\r\n99902,"Say ""hi"""\n');
+    expect(rows).toEqual([
+      ['number', 'displayName'],
+      ['99901', 'Gear, Inc.'],
+      ['99902', 'Say "hi"'],
+    ]);
+  });
+
+  it('writes CSV a spreadsheet will not run as a formula', () => {
+    const text = toCsv([['=1+1', '-5', '-x', 'a,b', 3, true, null]]);
+    expect(text).toBe(`'=1+1,-5,'-x,"a,b",3,yes,\r\n`);
+    expect(parseCsv(text)[0]).toEqual(["'=1+1", '-5', "'-x", 'a,b', '3', 'yes', '']);
+  });
+});
+
+describe('team import', () => {
+  it('imports team-level fields, sorts by number, and fills short names', () => {
+    const r = importTeamsCsv('number,displayName,city\n99903,Cogs,Springfield\n99901,The Gearheads,Riverton\n', ftc);
+    expect(r.problems).toEqual([]);
+    expect(r.teams.map((t) => t.number)).toEqual(['99901', '99903']);
+    expect(r.teams[0]!.shortName).toBe('The Gearhead');
+  });
+
+  it('refuses unknown columns, bad numbers, and duplicates with sentences', () => {
+    expect(importTeamsCsv('number,email\n1,a@b\n', ftc).problems[0]).toMatch(/column "email"/);
+    const r = importTeamsCsv('number\n012\n99901\n99901\n', ftc);
+    expect(r.teams).toEqual([]);
+    expect(r.problems.join(' ')).toMatch(/not a team number/);
+    expect(r.problems.join(' ')).toMatch(/already in the list/);
+  });
+
+  it('skips the free-text notes column and says so', () => {
+    const r = importTeamsCsv('number,notes\n99901,anything\n', ftc);
+    expect(r.problems).toEqual([]);
+    expect(r.notes[0]).toMatch(/notes column was skipped/);
+    expect(Object.keys(r.teams[0]!)).not.toContain('notes');
+  });
+});
+
+describe('schedule generator', () => {
+  const shape = shapeFromProfile(ftc);
+
+  it('passes every quality rule for 40 FTC teams, 5 matches each, well within 60 seconds', () => {
+    const t0 = Date.now();
+    const r = generateSchedule(request(40), shape, { surrogateMatchIndex: 3 });
+    expect(Date.now() - t0).toBeLessThan(60_000);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.draft.matches).toHaveLength(50);
+    for (const q of r.draft.quality) expect({ rule: q.rule, passed: q.passed, says: q.says }).toMatchObject({ passed: true });
+    expect(r.draft.matches[0]!.matchKey).toBe('qm1');
+    expect(r.draft.matches[1]!.fieldId).toBe('2');
+  });
+
+  it('is reproducible from its seed', () => {
+    const a = generateSchedule(request(16), shape);
+    const b = generateSchedule(request(16), shape);
+    const c = generateSchedule(request(16, { seed: 'other' }), shape);
+    expect(a.ok && b.ok && c.ok).toBe(true);
+    if (!a.ok || !b.ok || !c.ok) return;
+    expect(JSON.stringify(a.draft.matches)).toBe(JSON.stringify(b.draft.matches));
+    expect(a.draft.draftId).toBe(b.draft.draftId);
+    expect(JSON.stringify(a.draft.matches)).not.toBe(JSON.stringify(c.draft.matches));
+  });
+
+  it('marks surrogate appearances when the count does not divide evenly', () => {
+    const r = generateSchedule(request(10, { matchesPerTeam: 5, minGapMatches: 1 }), shape, { surrogateMatchIndex: 3 });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // 10 teams x 5 = 50 appearances; 13 matches x 4 = 52, so 2 surrogate appearances.
+    expect(r.draft.matches).toHaveLength(13);
+    const surrogates = r.draft.matches.flatMap((m) => m.sides.flatMap((s) => s.surrogates ?? []));
+    expect(surrogates).toHaveLength(2);
+    const q = Object.fromEntries(r.draft.quality.map((x) => [x.rule, x]));
+    expect(q.equalMatches!.passed).toBe(true);
+    expect(q.surrogates!.says).toMatch(/2 teams play one extra match as a surrogate/);
+    // Never the same team twice in one match.
+    for (const m of r.draft.matches) {
+      const all = m.sides.flatMap((s) => s.teams);
+      expect(new Set(all).size).toBe(all.length);
+    }
+  });
+
+  it('handles FRC 3 vs 3 with 40 teams and 12 matches each', () => {
+    const r = generateSchedule(request(40, { matchesPerTeam: 12, minGapMatches: 3, fieldIds: ['1'] }), shapeFromProfile(frc));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.draft.matches).toHaveLength(80);
+    expect(r.draft.quality.filter((q) => !q.passed).map((q) => q.says)).toEqual([]);
+  }, 60_000);
+
+  it('handles table play: one team per table', () => {
+    const shape = shapeFromProfile(tablePlay, ['A', 'B', 'C', 'D']);
+    const r = generateSchedule(request(12, { matchesPerTeam: 3, minGapMatches: 1, fieldIds: ['tables'] }), shape);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.draft.matches[0]!.sides.map((s) => s.id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(r.draft.quality.find((q) => q.rule === 'partnerRepeats')!.says).toMatch(/no partners/);
+  });
+
+  it('refuses an impossible request with sentences', () => {
+    const r = generateSchedule(request(3), shape);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.problems[0]).toMatch(/at least 4 teams/);
+  });
+
+  it('flags a hand-made schedule that breaks the rules', () => {
+    const m = (n: number, red: string[], blue: string[]) => ({ matchKey: `qm${n}`, level: 'qualification' as const, number: n, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: red }, { id: 'blue', teams: blue }] });
+    // Team 1 plays back to back, on red both times, with the same partner.
+    const matches = [m(1, ['1', '2'], ['3', '4']), m(2, ['1', '2'], ['5', '6']), m(3, ['7', '8'], ['3', '4']), m(4, ['5', '6'], ['7', '8'])];
+    const q = Object.fromEntries(checkScheduleQuality(matches, { teams: ['1', '2', '3', '4', '5', '6', '7', '8'], matchesPerTeam: 2, minGapMatches: 1 }, shape).map((x) => [x.rule, x]));
+    expect(q.minTurnaround!.passed).toBe(false);
+    expect(q.minTurnaround!.says).toMatch(/Only 0 matches/);
+    expect(q.partnerRepeats!.passed).toBe(false);
+    const lopsided = [m(1, ['1', '2'], ['3', '4']), m(2, ['1', '3'], ['2', '4']), m(3, ['1', '4'], ['2', '3'])];
+    const q2 = Object.fromEntries(checkScheduleQuality(lopsided, { teams: ['1', '2', '3', '4'], matchesPerTeam: 3, minGapMatches: 0 }, shape).map((x) => [x.rule, x]));
+    expect(q2.sideBalance!.passed).toBe(false);
+    expect(q2.sideBalance!.says).toMatch(/team 1/);
+    expect(q.partnerRepeats!.says).toMatch(/partner 2 times/);
+  });
+
+  it('moves start times past a break', () => {
+    const times = scheduleTimes(4, {
+      startAt: '2027-02-06T09:00:00.000-08:00',
+      cycleTimeSec: 600,
+      fieldIds: ['1'],
+      breaks: [{ kind: 'lunch', startsAt: '2027-02-06T09:15:00.000-08:00', endsAt: '2027-02-06T10:00:00.000-08:00', label: 'Lunch' }],
+    });
+    expect(times).toEqual(['2027-02-06T09:00:00.000-08:00', '2027-02-06T09:10:00.000-08:00', '2027-02-06T10:00:00.000-08:00', '2027-02-06T10:10:00.000-08:00']);
+  });
+});
+
+describe('match clock', () => {
+  it('counts down through AUTO, holds through the transition, and ends at 0:00', () => {
+    expect(formatClock(readClock(pack, 0).displaySec)).toBe('2:30');
+    expect(readClock(pack, 10_000).period!.id).toBe('auto');
+    const t = readClock(pack, 33_000);
+    expect(t.period!.id).toBe('transition');
+    expect(t.held).toBe(true);
+    expect(formatClock(t.displaySec)).toBe('2:00');
+    expect(formatClock(readClock(pack, 39_000).displaySec)).toBe('1:59');
+    const end = readClock(pack, 158_000);
+    expect(end.ended).toBe(true);
+    expect(end.displaySec).toBe(0);
+  });
+
+  it('lists the timed sound cues between two moments', () => {
+    expect(soundCuesBetween(pack, -10, 0).map((s) => s.id)).toEqual(['countdown', 'start']);
+    expect(soundCuesBetween(pack, 29.9, 38).map((s) => s.id)).toEqual(['autoEnd', 'teleopStart']);
+    expect(soundCuesBetween(pack, 0, 1000).some((s) => s.id === 'abort')).toBe(false);
+  });
+});
+
+describe('scorer stations and head referee review', () => {
+  const sides = [
+    { id: 'red', teams: ['99901', '99902'] },
+    { id: 'blue', teams: ['99903', '99904'] },
+  ];
+  const stations = defaultStations(pack, ['red', 'blue']);
+  const entry = (stationId: string, flat: Record<string, number | boolean | string>, rev = 1): StationEntry => ({ matchKey: 'qm1', stationId, side: stationId, rev, seq: rev, values: {}, flat, enteredAt: '' });
+
+  it('gives each station only its own side, and fouls only to the head referee', () => {
+    expect(stations.map((s) => s.stationId)).toEqual(['red', 'blue', 'field']);
+    const red = [...pathsForStation(pack, stations[0]!, sides).keys()];
+    expect(red).toContain('s.red.autoGears');
+    expect(red).toContain('r.red.red1.park');
+    expect(red.some((p) => p.includes('blue'))).toBe(false);
+    expect(red.some((p) => p.includes('Fouls'))).toBe(false);
+    const field = [...pathsForStation(pack, stations[2]!, sides).keys()];
+    expect(field).toEqual(['f.planterOwner.0', 'f.planterOwner.1', 'f.planterOwner.2', 'f.planterGears.0', 'f.planterGears.1', 'f.planterGears.2']);
+    expect(entryProblems(pack, stations[0]!, sides, { 's.red.minorFouls': 1 })[0]).toMatch(/does not score/);
+    expect(entryProblems(pack, stations[0]!, sides, { 's.red.autoGears': 99 })[0]).toMatch(/from 0 to 60/);
+    expect(entryProblems(pack, { stationId: HEAD_REFEREE_STATION, side: 'field', fields: [] }, sides, { 's.red.minorFouls': 1 })).toEqual([]);
+  });
+
+  it('merges entries, finds differences, and lets the head referee settle them', () => {
+    const entries = {
+      red: entry('red', { 's.red.autoGears': 3, 'r.red.red1.park': true }),
+      blue: entry('blue', { 's.blue.teleopGears': 5 }),
+    };
+    let merged = mergeEntries(pack, sides, stations, entries);
+    expect(merged.missing).toEqual(['field']);
+    expect(commitBlockers(merged)[0]).toMatch(/Waiting for field/);
+    merged = mergeEntries(pack, sides, stations, entries, { field: 'Tablet battery died.' });
+    expect(commitBlockers(merged)).toEqual([]);
+
+    const twoRed = [...stations, { stationId: 'red-b', label: 'Red second', side: 'red', fields: [] }];
+    const diff = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }) }, { field: 'lost' });
+    expect(diff.differences).toHaveLength(1);
+    expect(commitBlockers(diff)[0]).toMatch(/Stations differ on Red: Gears scored in AUTO/);
+    const settled = mergeEntries(pack, sides, twoRed, { ...entries, 'red-b': entry('red-b', { 's.red.autoGears': 4 }), [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { 's.red.autoGears': 4, 's.blue.majorFouls': 1 }) }, { field: 'lost' });
+    expect(commitBlockers(settled)).toEqual([]);
+    expect(settled.flat['s.red.autoGears']).toBe(4);
+    expect(settled.adjusted).toContain('s.blue.majorFouls');
+  });
+
+  it('builds the committed score with ranking points, and says Leading or Level before commit', () => {
+    const flat = { 's.red.autoGears': 3, 'r.red.red1.autoLeave': true, 's.blue.teleopGears': 4, 's.blue.majorFouls': 1, 'f.planterOwner.0': 'blue', 'f.planterGears.0': 2 };
+    const b = breakdownFromFlat(pack, sides, flat);
+    expect(flattenBreakdown(b)['s.red.autoGears']).toBe(3);
+    const c = buildCommit(pack, sides, b, { headToHead: true });
+    // Red: 3 gears x 4 + leave 3 + blue's major foul 15 = 30. Blue: 4 x 2 + planter 2 x 3 = 14.
+    expect(c.sides.map((s) => s.score)).toEqual([30, 14]);
+    expect(c.result).toEqual({ winner: 'red', tie: false });
+    expect(c.pack.rp.red).toEqual({ win: 3 });
+    expect(c.pack.aggregates.red!.totalNoFouls).toBe(15);
+    expect(liveComparisonWord([30, 14])).toBe('Leading');
+    expect(liveComparisonWord([14, 14])).toBe('Level');
+  });
+});
+
+describe('rankings', () => {
+  const result = (key: string, red: [string, string, number, Record<string, number>, Record<string, number>], blue: [string, string, number, Record<string, number>, Record<string, number>], opts: { dq?: string[]; surrogate?: string[] } = {}): MatchResult => {
+    const side = (id: string, [a, b, score, rp, agg]: [string, string, number, Record<string, number>, Record<string, number>]) => ({
+      id,
+      teams: [a, b],
+      score,
+      disqualified: (opts.dq ?? []).filter((t) => t === a || t === b),
+      surrogates: (opts.surrogate ?? []).filter((t) => t === a || t === b),
+      rankingPoints: rp,
+      aggregates: agg,
+    });
+    return {
+      matchKey: key,
+      eventId: key,
+      official: true,
+      source: 'fieldside',
+      sides: [side('red', red), side('blue', blue)],
+      result: red[2] === blue[2] ? { winner: null, tie: true } : { winner: red[2] > blue[2] ? 'red' : 'blue', tie: false },
+      breakdown: { sides: {}, field: {} },
+      committedAt: '',
+    };
+  };
+  const agg = (totalNoFouls: number, gears: number, autoPoints: number) => ({ total: 0, totalNoFouls, gears, autoPoints, mobility: 0 });
+
+  it('ranks by average RP, then each pack tiebreaker in order, matching a hand-worked table', () => {
+    // Team A and B tie on RP; A wins on average points without fouls.
+    // Teams C and D tie on RP and points without fouls; D wins on average gears.
+    // Teams E and F tie on everything but the random draw.
+    const results = [
+      result('qm1', ['A', 'C', 50, { win: 3 }, agg(40, 6, 10)], ['B', 'D', 40, {}, agg(40, 8, 10)]),
+      result('qm2', ['B', 'D', 50, { win: 3 }, agg(30, 9, 10)], ['A', 'C', 40, {}, agg(40, 5, 12)]),
+      result('qm3', ['E', 'F', 20, { tie: 1 }, agg(20, 2, 4)], ['G', 'H', 20, { tie: 1 }, agg(20, 2, 4)], { surrogate: ['H'] }),
+      result('qm4', ['F', 'E', 10, { tie: 1 }, agg(20, 2, 4)], ['G', 'H', 10, { tie: 1 }, agg(10, 1, 1)], { dq: ['G'] }),
+    ];
+    const st = computeStandings(pack, results, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], { seed: 'ev', asOfMatch: 'qm4', official: true });
+    const row = (t: string) => st.rows.find((r) => r.team === t)!;
+    // A: RP 3 over 2 = 1.5, avg no-fouls 40. B: 1.5, avg 35. C: 1.5, avg 40, gears 5.5. D: 1.5, avg 35, gears 8.5.
+    expect(row('A').rankingScore).toBe(1.5);
+    expect(row('A').tiebreakers.avgNoFouls).toBe(40);
+    expect(row('D').tiebreakers.avgGears).toBe(8.5);
+    const order = st.rows.map((r) => r.team);
+    expect(order.slice(0, 4)).toEqual(['C', 'A', 'D', 'B']);
+    // H's surrogate match does not count; G is disqualified in qm4 (0 for every key, and a loss).
+    expect(row('H').matchesCounted).toBe(1);
+    expect(row('G').matchesCounted).toBe(2);
+    expect(row('G').rankingScore).toBe(0.5);
+    expect(row('G').losses).toBe(1);
+    // E and F are level on every key but the random draw, which the seed fixes.
+    expect(row('E').rankingScore).toBe(row('F').rankingScore);
+    expect(row('E').tiebreakers.random).not.toBe(row('F').tiebreakers.random);
+    const again = computeStandings(pack, results, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], { seed: 'ev', asOfMatch: 'qm4', official: true });
+    expect(again.rows.map((r) => r.team)).toEqual(order);
+    expect(st.rows.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('exports results with the record line and every breakdown value', () => {
+    const sides = [
+      { id: 'red', teams: ['1', '2'] },
+      { id: 'blue', teams: ['3', '4'] },
+    ];
+    const b = breakdownFromFlat(pack, sides, { 's.red.autoGears': 2 });
+    const c = buildCommit(pack, sides, b, { headToHead: true });
+    const r: MatchResult = {
+      matchKey: 'qm1',
+      eventId: 'x',
+      official: true,
+      source: 'fieldside',
+      sides: c.sides.map((s) => ({ ...s, disqualified: [], surrogates: [], rankingPoints: c.pack.rp[s.id]!, aggregates: c.pack.aggregates[s.id]! })),
+      result: c.result!,
+      breakdown: b,
+      committedAt: '2027-02-06T09:00:00.000-08:00',
+    };
+    const rows = parseCsv(resultsCsv(pack, [r], ['red', 'blue']));
+    expect(rows[1]![0]).toBe('Results recorded by Fieldside for this event');
+    const header = rows[2]!;
+    const values = rows[3]!;
+    expect(values[header.indexOf('redScore')]).toBe('8');
+    expect(values[header.indexOf('s.red.autoGears')]).toBe('2');
+  });
+});
