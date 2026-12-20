@@ -1,5 +1,5 @@
 import type { AnyEnvelope, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@fieldside/event-log';
-import type { CommitPack, EntryValue, MatchBreakdown, MatchResult, ScoringSlice, StationEntry } from '@fieldside/domain';
+import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@fieldside/domain';
 
 /** The private `pack` of `score.scorer.committed` as Fieldside writes it. */
 export interface StationPack {
@@ -99,6 +99,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
             at: ev.at,
             beforeScores: Object.fromEntries((before?.sides ?? []).map((s) => [s.id, s.score])),
             afterScores: Object.fromEntries(after.sides.map((s) => [s.id, s.score])),
+            changes: correctionChanges(before, after),
             secondConfirmation: data.secondConfirmation === true,
           },
         ],

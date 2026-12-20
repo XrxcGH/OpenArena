@@ -6,6 +6,8 @@ import {
   checkScheduleQuality,
   commitBlockers,
   computeStandings,
+  correctionChanges,
+  correctionsCsv,
   defaultStations,
   entryProblems,
   flattenBreakdown,
@@ -65,6 +67,27 @@ describe('CSV', () => {
     const text = toCsv([['=1+1', '-5', '-x', 'a,b', 3, true, null]]);
     expect(text).toBe(`'=1+1,-5,'-x,"a,b",3,yes,\r\n`);
     expect(parseCsv(text)[0]).toEqual(["'=1+1", '-5', "'-x", 'a,b', '3', 'yes', '']);
+  });
+});
+
+describe('corrections report', () => {
+  const result = (gears: number, dq: number[]) => ({
+    breakdown: { sides: { red: { values: { autoGears: gears }, robots: [] }, blue: { values: { autoGears: 2 }, robots: [] } }, field: {} },
+    sides: [
+      { id: 'red', disqualified: dq },
+      { id: 'blue', disqualified: [] },
+    ],
+  }) as unknown as MatchResult;
+
+  it('names each changed value and a disqualification that changes no total', () => {
+    expect(correctionChanges(result(3, []), result(5, []))).toEqual([{ path: 's.red.autoGears', before: 3, after: 5 }]);
+    const dqOnly = correctionChanges(result(3, []), result(3, [99901]));
+    expect(dqOnly).toEqual([{ path: 'red.disqualified', before: '', after: '99901' }]);
+    const csv = correctionsCsv(
+      [{ matchKey: 'qm1', eventId: 'e2', supersedes: 'e1', reason: 'Video review.', byRole: 'official', at: '2027-01-16T10:00:00.000-08:00', beforeScores: { red: 10 }, afterScores: { red: 10 }, changes: dqOnly, secondConfirmation: false }],
+      [],
+    );
+    expect(csv).toContain('red.disqualified: none to 99901');
   });
 });
 

@@ -16,6 +16,7 @@ import type { MatchResultFlag, SideScore, TeamNumber } from '@fieldside/event-lo
 import type { ScoringField, SeasonPack } from '@fieldside/schemas';
 import type { ScorerStationDefinition } from '../event.js';
 import type { Side } from '../match.js';
+import type { CorrectionChange, MatchResult } from '../results.js';
 import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown, type StationEntry } from '../scoring.js';
 
 export type FlatValues = Record<string, EntryValue>;
@@ -160,6 +161,27 @@ export function flattenBreakdown(b: MatchBreakdown): FlatValues {
     for (const r of side.robots) for (const [f, v] of Object.entries(r.values)) out[`r.${sideId}.${r.station}.${f}`] = v;
   }
   for (const [f, arr] of Object.entries(b.field)) arr.forEach((v, i) => (out[`f.${f}.${i}`] = v));
+  return out;
+}
+
+/**
+ * What a correction changed: each flat value that differs, then each side
+ * whose disqualified teams differ (as space-separated team numbers, or empty).
+ */
+export function correctionChanges(before: Pick<MatchResult, 'breakdown' | 'sides'> | undefined, after: Pick<MatchResult, 'breakdown' | 'sides'>): CorrectionChange[] {
+  const a = before ? flattenBreakdown(before.breakdown) : {};
+  const b = flattenBreakdown(after.breakdown);
+  const out: CorrectionChange[] = [];
+  for (const path of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const was = a[path] ?? null;
+    const now = b[path] ?? null;
+    if (JSON.stringify(was) !== JSON.stringify(now)) out.push({ path, before: was as CorrectionChange['before'], after: now as CorrectionChange['after'] });
+  }
+  for (const side of after.sides) {
+    const was = (before?.sides.find((s) => s.id === side.id)?.disqualified ?? []).join(' ');
+    const now = side.disqualified.join(' ');
+    if (was !== now) out.push({ path: `${side.id}.disqualified`, before: was, after: now });
+  }
   return out;
 }
 

@@ -318,6 +318,9 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(results.text).toContain('s.red.autoGears');
     const corrections = await d.desk.get('/api/export/corrections.csv');
     expect(corrections.text).toContain('Video showed no pin');
+    // The report names each value the correction changed, not only the totals.
+    expect(corrections.text).toMatch(/s\.blue\.teleopGears: \d+ to 9/);
+    expect(corrections.text).toMatch(/s\.blue\.minorFouls: \d+ to 0/);
     expect(corrections.text).toContain('dispute');
     const bundle = await d.desk.get('/api/export/bundle.json');
     expect(bundle.body.recordLine).toBe('Results recorded by Fieldside for this event');

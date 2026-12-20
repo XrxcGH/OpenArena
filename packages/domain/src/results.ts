@@ -39,6 +39,13 @@ export interface MatchResult {
 }
 
 /** A correction to a committed score. Official role, a written reason, before and after. */
+/** One value a correction changed: a flat breakdown path, or `<side>.disqualified`. */
+export interface CorrectionChange {
+  path: string;
+  before: string | number | boolean | null;
+  after: string | number | boolean | null;
+}
+
 export interface Correction {
   matchKey: string;
   eventId: string;
@@ -48,6 +55,8 @@ export interface Correction {
   at: string;
   beforeScores: Record<string, number>;
   afterScores: Record<string, number>;
+  /** Every value the correction changed, and any change to a side's disqualified teams. Absent in states reduced before this field. */
+  changes?: CorrectionChange[];
   /** True when the second confirmation was needed and given (after the next match started, or after alliance selection). */
   secondConfirmation: boolean;
 }
