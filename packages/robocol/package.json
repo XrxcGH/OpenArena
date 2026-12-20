@@ -1,0 +1,27 @@
+{
+  "name": "@fieldside/robocol",
+  "version": "0.0.1",
+  "private": true,
+  "description": "EXPERIMENTAL and UNVERIFIED FTC robot control (Level 2F): a Robocol client, the stop state machine, Mode D and Mode R coordination, and a fake Robot Controller simulator. Not verified on hardware; makes no safety claim.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "fieldside-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@fieldside/domain": "0.0.1",
+    "@fieldside/event-log": "0.0.1"
+  }
+}

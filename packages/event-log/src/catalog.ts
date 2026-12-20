@@ -429,6 +429,8 @@ export interface DeskRobotFtcCommand {
   opModeName: string;
   acked: boolean;
   notifyMs: number | null;
+  /** Why Fieldside sent it: auto, transition, resend, go, teleop, or the stop origin. */
+  why?: string;
 }
 
 export interface DeskRobotFtcState {
@@ -436,6 +438,8 @@ export interface DeskRobotFtcState {
   team: TeamNumber | null;
   opModeName: string;
   state: 'init' | 'running' | 'stopped' | 'unknown';
+  /** The Robot Controller's event loop state (RUNNING, NOT_STARTED, and the rest), when that changed. */
+  robotState?: string;
 }
 
 export interface DeskRobotFtcTeamStop {
