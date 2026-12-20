@@ -52,7 +52,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: string; dataDir?: string } = {}): Promise<RunningCore> {
+async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: string; dataDir?: string; eventKey?: string } = {}): Promise<RunningCore> {
   return startCore(
     {
       dataDir: extra.dataDir ?? join(root, name, 'data'),
@@ -62,7 +62,7 @@ async function boot(name: string, extra: { packs?: PackRegistry; settingsDir?: s
       uiDir: null,
       host: '127.0.0.1',
       port: 0,
-      eventKey: 'shop-scrimmage',
+      eventKey: extra.eventKey ?? 'shop-scrimmage',
       program: 'ftc',
       version: 'test',
     },
@@ -353,8 +353,13 @@ describe('backup and restore drill', () => {
     const restoredDir = join(root, 'drill2', 'data');
     const r = restoreFromBackup(join(usb, backupFolderName('shop-scrimmage')), restoredDir);
     expect(r.ok).toBe(true);
-    const second = await boot('drill2', { dataDir: restoredDir });
+    // Booted as the desktop app boots: no event key in its config, so the restored event.json names the stream.
+    const second = await boot('drill2', { dataDir: restoredDir, eventKey: 'unconfigured' });
     expect(Date.now() - t0).toBeLessThan(5 * 60_000);
+    expect(second.log.stream).toBe('fieldside:shop-scrimmage');
+    expect(second.events.setupComplete).toBe(true);
+    expect(second.events.event?.eventKey).toBe('shop-scrimmage');
+    expect(second.events.teams).toHaveLength(8);
     const s = second.state();
     for (const key of ['matches', 'scoring', 'rankings', 'teams', 'event', 'mode', 'schedule'] as const) {
       expect(canonicalize(s[key]), key).toBe(canonicalize(atCommit[key]));

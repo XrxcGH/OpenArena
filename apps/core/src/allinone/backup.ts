@@ -1,9 +1,10 @@
 /**
  * Backup and restore. Because Fieldside is the event's only record in
- * all-in-one mode, it copies the event folder's log and snapshots to a second
- * location the admin chose (for example a USB drive) after every commit and
- * every 5 minutes. Codes and other machine secrets live outside the event
- * folder and are never copied.
+ * all-in-one mode, it copies the event folder's log, snapshots, and setup
+ * files (event.json and teams.json, which name the event the log belongs to)
+ * to a second location the admin chose (for example a USB drive) after every
+ * commit and every 5 minutes. Codes and other machine secrets live outside
+ * the event folder and are never copied.
  *
  * Restore runs on a clean event folder: it copies the backup in and leaves a
  * marker, so the next core start writes `desk.backup.restored` and nothing
@@ -19,6 +20,12 @@ export const BACKUP_AMBER_MS = 10 * 60_000;
 export const RESTORE_MARKER = 'restored-from.json';
 /** Folder parts a backup carries. Exports are rebuilt from the log; audit files stay local. */
 export const BACKUP_PARTS = ['logs', 'snapshots'] as const;
+/**
+ * The event folder's setup files. A restore needs them: the core opens the
+ * stream event.json names, and without them it would open an empty one and
+ * ask for the first-run wizard again.
+ */
+export const BACKUP_FILES = ['event.json', 'teams.json'] as const;
 
 export interface BackupTarget {
   /** Folder chosen by the admin. Kept in the machine folder, never in the event folder or the log. */
@@ -31,6 +38,14 @@ export function backupFolderName(eventKey: string): string {
   return `fieldside-backup-${eventKey.replace(/[^a-z0-9-]/gi, '-')}`;
 }
 
+function copyFile(from: string, to: string): number {
+  if (!existsSync(from)) return 0;
+  const tmp = `${to}.${process.pid}.tmp`;
+  copyFileSync(from, tmp);
+  renameSync(tmp, to);
+  return 1;
+}
+
 function copyTree(src: string, dest: string): number {
   let files = 0;
   if (!existsSync(src)) return 0;
@@ -39,12 +54,7 @@ function copyTree(src: string, dest: string): number {
     const from = join(src, name);
     const to = join(dest, name);
     if (statSync(from).isDirectory()) files += copyTree(from, to);
-    else if (!name.endsWith('.tmp')) {
-      const tmp = `${to}.${process.pid}.tmp`;
-      copyFileSync(from, tmp);
-      renameSync(tmp, to);
-      files += 1;
-    }
+    else if (!name.endsWith('.tmp')) files += copyFile(from, to);
   }
   return files;
 }
@@ -81,7 +91,7 @@ export class BackupStore {
     return [];
   }
 
-  /** Copies the event folder's log and snapshots to the target. */
+  /** Copies the event folder's log, snapshots, and setup files to the target. */
   write(eventDir: string, eventKey: string): { ok: boolean; reason: string | null; label: string; files: number } {
     const target = this.target();
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
@@ -89,6 +99,8 @@ export class BackupStore {
       const dest = join(target.path, backupFolderName(eventKey));
       let files = 0;
       for (const part of BACKUP_PARTS) files += copyTree(join(eventDir, part), join(dest, part));
+      mkdirSync(dest, { recursive: true });
+      for (const name of BACKUP_FILES) files += copyFile(join(eventDir, name), join(dest, name));
       atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files }, null, 2)}\n`);
       return { ok: true, reason: null, label: target.label, files };
     } catch {
@@ -124,6 +136,10 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
   for (const part of BACKUP_PARTS) {
     rmSync(join(eventDir, part), { recursive: true, force: true });
     copyTree(join(backupDir, part), join(eventDir, part));
+  }
+  for (const name of BACKUP_FILES) {
+    rmSync(join(eventDir, name), { force: true });
+    copyFile(join(backupDir, name), join(eventDir, name));
   }
   atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   return { ok: true, problems: [], movedTo };
