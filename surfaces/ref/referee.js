@@ -1,0 +1,217 @@
+// @ts-check
+/**
+ * Head referee panel. Shows every station's entry for the match in review,
+ * where they differ, and what is missing. The head referee sets fouls and
+ * settles differences with a reason, marks a station lost, sends the match
+ * back, or commits it. Before commit, scores say Leading or Level.
+ */
+import { restartOnError } from '../shared/client.js';
+import { get, h, post, signInForm } from '../shared/act.js';
+
+restartOnError();
+
+const app = /** @type {HTMLElement} */ (document.getElementById('app'));
+/** @type {string | null} */
+let chosen = null;
+/** @type {Record<string, unknown>} */
+let pending = {};
+let reason = '';
+/** @type {Set<string>} */
+const dq = new Set();
+let line = '';
+let lineBad = false;
+let signingIn = false;
+/** @type {any} */
+let last = null;
+/** @type {string} */
+let lastShape = '';
+
+/** @param {string} id */
+const sideWord = (id) => id.charAt(0).toUpperCase() + id.slice(1);
+
+async function refresh() {
+  if (signingIn) return;
+  const r = await get(`/api/review${chosen ? `?match=${encodeURIComponent(chosen)}` : ''}`);
+  if (r.status === 401 || r.status === 403) {
+    signingIn = true;
+    signInForm(app, [['official', 'Official (head referee)'], ['desk', 'Desk']], () => {
+      signingIn = false;
+      void refresh();
+    });
+    return;
+  }
+  if (!r.ok) {
+    app.replaceChildren(h('p', { class: 'fs-line bad' }, [r.says ?? 'Fieldside did not answer.']));
+    return;
+  }
+  // Redraw only when something changed, so a half-typed reason is not lost.
+  const shape = JSON.stringify([r.matchKey, r.view?.flat, r.view?.blockers, r.view?.entries, r.view?.lost, r.view?.record?.state, r.stations?.map((/** @type {any} */ s) => s.lastSeenMsAgo !== null && s.lastSeenMsAgo < 20000), r.candidates]);
+  last = r;
+  if (shape !== lastShape) {
+    lastShape = shape;
+    render();
+  }
+}
+
+/** @param {string} path @param {unknown} value */
+function stage(path, value) {
+  pending = { ...pending, [path]: value };
+  lastShape = '';
+  render();
+}
+
+/** @param {string} what @param {Promise<import('../shared/act.js').Reply>} p */
+async function act(what, p) {
+  const r = await p;
+  line = r.ok ? what : [r.says, ...(r.problems ?? [])].filter(Boolean).join(' ');
+  lineBad = !r.ok;
+  if (r.ok) pending = {};
+  lastShape = '';
+  await refresh();
+  render();
+}
+
+/**
+ * @param {string} path
+ * @param {any} info
+ * @param {unknown} value
+ */
+function control(path, info, value) {
+  if (info.kind === 'boolean') {
+    const b = h('button', { type: 'button', class: 'fs-toggle', 'aria-pressed': value === true ? 'true' : 'false' }, [value === true ? 'Yes' : 'No']);
+    b.addEventListener('click', () => stage(path, value !== true));
+    return b;
+  }
+  if (info.kind === 'choice') {
+    const s = h('select', {}, [h('option', { value: '' }, ['None']), ...(info.choices ?? []).map((/** @type {string} */ c) => h('option', { value: c }, [c]))]);
+    s.value = typeof value === 'string' ? value : '';
+    s.addEventListener('change', () => stage(path, s.value === '' ? null : s.value));
+    return s;
+  }
+  const n = typeof value === 'number' ? value : 0;
+  const minus = h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['-']);
+  const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
+  minus.disabled = n <= (info.min ?? 0);
+  plus.disabled = info.max !== null && n >= info.max;
+  minus.addEventListener('click', () => stage(path, n - 1));
+  plus.addEventListener('click', () => stage(path, n + 1));
+  return h('span', { class: 'fs-count' }, [minus, h('output', {}, [String(n)]), plus]);
+}
+
+function render() {
+  const r = last;
+  if (!r) return;
+  app.replaceChildren();
+  const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
+  for (const c of r.candidates ?? []) pick.append(h('option', { value: c.matchKey }, [`${c.matchKey}, ${c.state}`]));
+  pick.value = chosen ?? '';
+  pick.addEventListener('change', () => {
+    chosen = pick.value || null;
+    pending = {};
+    dq.clear();
+    lastShape = '';
+    void refresh();
+  });
+  app.append(h('div', { class: 'fs-bar' }, [h('strong', { class: 'grow' }, ['Head referee']), pick]));
+  if (r.restoredAwaitingConfirm) {
+    const b = h('button', { type: 'button', class: 'primary' }, [`Confirm the next match is ${r.nextUnplayed ?? 'the first unplayed match'}`]);
+    b.addEventListener('click', () => void act('Next match confirmed.', post('/api/review/confirm-restore', { nextMatch: r.nextUnplayed })));
+    app.append(h('p', { class: 'fs-line bad', role: 'alert' }, ['This event was rebuilt from a backup. Confirm the next match before anything starts. ', b]));
+  }
+  if (line) app.append(h('p', { class: `fs-line ${lineBad ? 'bad' : 'ok'}`, role: lineBad ? 'alert' : 'status' }, [line]));
+  const v = r.view;
+  if (!v) {
+    app.append(h('p', { class: 'fs-line' }, ['No match is waiting for review.']));
+    return;
+  }
+  const state = v.record.state;
+  const committed = v.result;
+  const open = state === 'scoring' || state === 'underReview';
+
+  app.append(h('h1', {}, [`Match ${r.matchKey}, ${state}`]));
+  const totals = committed ? Object.fromEntries(committed.sides.map((/** @type {any} */ s) => [s.id, s.score])) : v.totals;
+  const scores = Object.values(totals).map(Number);
+  const sorted = [...scores].sort((a, b) => b - a);
+  const word = committed ? 'Committed' : sorted.length > 1 && sorted[0] === sorted[1] ? 'Level' : 'Leading';
+  app.append(
+    h('div', { class: 'fs-bar' }, [
+      ...Object.entries(totals).map(([side, score]) => h('span', { class: `fs-big fs-side-${side}` }, [`${sideWord(side)} ${score}`])),
+      h('span', { class: 'grow' }, [word]),
+    ]),
+  );
+
+  app.append(h('h2', {}, ['Stations']));
+  for (const s of r.stations) {
+    const entry = v.entries[s.stationId];
+    const lost = v.lost[s.stationId];
+    const here = s.lastSeenMsAgo !== null && s.lastSeenMsAgo < 20000;
+    const status = entry ? `entry received, revision ${entry.rev}` : lost ? `marked lost: ${lost}` : 'waiting';
+    const row = h('div', { class: 'fs-row' }, [h('span', {}, [`${s.label ?? s.stationId}: ${status}${here ? '' : ', tablet not seen'}`])]);
+    if (open && !entry && !lost) {
+      const b = h('button', { type: 'button' }, ['Mark lost']);
+      b.addEventListener('click', () => {
+        const why = reason.trim();
+        if (!why) {
+          line = 'Type a reason below first, such as "Tablet battery died."';
+          lineBad = true;
+          render();
+          return;
+        }
+        void act(`${s.stationId} marked lost.`, post('/api/review/lost', { matchKey: r.matchKey, stationId: s.stationId, reason: why }));
+      });
+      row.append(b);
+    }
+    app.append(row);
+  }
+
+  if (v.differences.length > 0) {
+    app.append(h('h2', {}, ['Differences']));
+    for (const d of v.differences) {
+      app.append(h('p', { class: `fs-line ${d.settled ? 'ok' : 'bad'}` }, [`${d.label}: ${d.values.map((/** @type {any} */ x) => `${x.stationId} says ${String(x.value)}`).join(', ')}${d.settled ? ' (settled by the head referee)' : ''}`]));
+    }
+  }
+
+  app.append(h('h2', {}, [open ? 'Breakdown (set a value to override it, then save with a reason)' : 'Breakdown']));
+  const diffPaths = new Set(v.differences.filter((/** @type {any} */ d) => !d.settled).map((/** @type {any} */ d) => d.path));
+  for (const [path, info] of Object.entries(/** @type {Record<string, any>} */ (v.paths))) {
+    const value = path in pending ? pending[path] : v.flat[path];
+    const cells = [h('span', {}, [`${info.label}${v.adjusted.includes(path) ? ' (set by the head referee)' : ''}${path in pending ? ' (not saved)' : ''}`])];
+    cells.push(open ? control(path, info, value) : h('span', {}, [String(value ?? '')]));
+    app.append(h('div', { class: `fs-row fs-side-${info.side ?? 'field'}${diffPaths.has(path) ? ' diff' : ''}` }, cells));
+  }
+
+  if (!open) return;
+  const reasonInput = h('input', { type: 'text', placeholder: 'Reason, kept in the log', size: '40' });
+  reasonInput.value = reason;
+  reasonInput.addEventListener('input', () => {
+    reason = reasonInput.value;
+  });
+  const saveBtn = h('button', { type: 'button' }, ['Save changes']);
+  saveBtn.disabled = Object.keys(pending).length === 0;
+  saveBtn.addEventListener('click', () => void act('Changes saved.', post('/api/review/adjust', { matchKey: r.matchKey, values: pending, reason })));
+  app.append(h('div', { class: 'fs-bar' }, [reasonInput, saveBtn]));
+
+  app.append(h('h2', {}, ['Disqualified at commit']));
+  for (const side of v.record.match.sides) {
+    for (const t of side.teams) {
+      const b = h('button', { type: 'button', class: 'fs-toggle', 'aria-pressed': dq.has(t) ? 'true' : 'false' }, [`${t} ${dq.has(t) ? 'disqualified' : ''}`.trim()]);
+      b.addEventListener('click', () => {
+        if (dq.has(t)) dq.delete(t);
+        else dq.add(t);
+        render();
+      });
+      app.append(b, ' ');
+    }
+  }
+
+  for (const b of v.blockers) app.append(h('p', { class: 'fs-line bad' }, [b]));
+  const back = h('button', { type: 'button' }, ['Send back to scorers']);
+  back.addEventListener('click', () => void act('Sent back to scorers.', post('/api/review/return', { matchKey: r.matchKey })));
+  const commit = h('button', { type: 'button', class: 'primary' }, ['Commit result']);
+  commit.disabled = v.blockers.length > 0 || Object.keys(pending).length > 0;
+  commit.addEventListener('click', () => void act('Committed. This result is now the event record.', post('/api/review/commit', { matchKey: r.matchKey, dq: [...dq] })));
+  app.append(h('div', { class: 'fs-bar' }, [h('span', { class: 'grow' }, []), back, commit]));
+}
+
+void refresh();
+setInterval(() => void refresh(), 1000);

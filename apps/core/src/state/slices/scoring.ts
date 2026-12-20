@@ -1,14 +1,34 @@
-import type { AnyEnvelope, ScoreCorrected, ScoreFinal } from '@fieldside/event-log';
-import type { MatchBreakdown, MatchResult, ScoringSlice } from '@fieldside/domain';
+import type { AnyEnvelope, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@fieldside/event-log';
+import type { CommitPack, EntryValue, MatchBreakdown, MatchResult, ScoringSlice, StationEntry } from '@fieldside/domain';
+
+/** The private `pack` of `score.scorer.committed` as Fieldside writes it. */
+export interface StationPack {
+  stationId: string;
+  /** The tablet's own id, so a tablet whose storage was cleared starts a fresh sequence. */
+  device: string;
+  seq: number;
+  flat: Record<string, EntryValue>;
+  enteredAt: string;
+}
+
+export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
 
 function toResult(ev: AnyEnvelope, data: ScoreFinal, supersedes?: string): MatchResult {
-  const pack = (data.pack ?? {}) as { breakdown?: MatchBreakdown };
+  const pack = (data.pack ?? {}) as Partial<CommitPack> & { breakdown?: MatchBreakdown };
   return {
     matchKey: data.matchKey,
     eventId: ev.id,
     official: data.official,
     source: ev.source,
-    sides: data.sides.map((s) => ({ id: s.id, teams: s.teams, score: s.score, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} })),
+    sides: data.sides.map((s) => ({
+      id: s.id,
+      teams: s.teams,
+      score: s.score,
+      disqualified: [...(pack.dq?.[s.id] ?? [])],
+      surrogates: [...(pack.surrogates?.[s.id] ?? [])],
+      rankingPoints: { ...(pack.rp?.[s.id] ?? {}) },
+      aggregates: { ...(pack.aggregates?.[s.id] ?? {}) },
+    })),
     ...(data.result ? { result: data.result } : {}),
     breakdown: pack.breakdown ?? { sides: {}, field: {} },
     committedAt: ev.at,
@@ -16,34 +36,79 @@ function toResult(ev: AnyEnvelope, data: ScoreFinal, supersedes?: string): Match
   };
 }
 
-/** Results and corrections. Scorer entries, disputes, and cards are filled in by the scoring lane. */
+function withoutMatch<T>(map: Record<string, T>, matchKey: string): Record<string, T> {
+  if (!(matchKey in map)) return map;
+  const next = { ...map };
+  delete next[matchKey];
+  return next;
+}
+
+/** Scorer entries, committed results, corrections, disputes, and held entries. */
 export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice {
-  if (ev.type === 'score.final') {
-    const data = ev.data as unknown as ScoreFinal;
-    return { ...slice, results: { ...slice.results, [data.matchKey]: toResult(ev, data) } };
+  switch (ev.type) {
+    case 'score.scorer.committed': {
+      const data = ev.data as unknown as ScoreScorerCommitted;
+      const p = data.pack as unknown as StationPack;
+      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt };
+      const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
+      // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
+      if (typeof p.device !== 'string' || typeof p.seq !== 'number' || !Number.isFinite(p.seq)) return { ...slice, entries };
+      const key = seqKey(p.stationId, p.device);
+      return { ...slice, entries, stationSeq: { ...slice.stationSeq, [key]: Math.max(slice.stationSeq[key] ?? 0, p.seq) } };
+    }
+    case 'desk.score.stationLost': {
+      const d = ev.data as unknown as DeskScoreStationLost;
+      return { ...slice, lost: { ...slice.lost, [d.matchKey]: { ...(slice.lost[d.matchKey] ?? {}), [d.stationId]: d.reason } } };
+    }
+    case 'match.loaded': {
+      // A replay is scored fresh.
+      const d = ev.data as unknown as MatchLoaded;
+      if (!d.isReplay) return slice;
+      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
+    }
+    case 'event.mode.set': {
+      const d = ev.data as unknown as EventModeSet;
+      if (d.fieldMode !== 'linked') return slice;
+      const held = [...slice.held];
+      const entries: ScoringSlice['entries'] = {};
+      for (const [matchKey, byStation] of Object.entries(slice.entries)) {
+        if (slice.results[matchKey]) entries[matchKey] = byStation;
+        else held.push(...Object.values(byStation));
+      }
+      return { ...slice, entries, held };
+    }
+    case 'score.final': {
+      const data = ev.data as unknown as ScoreFinal;
+      return { ...slice, results: { ...slice.results, [data.matchKey]: toResult(ev, data) } };
+    }
+    case 'score.corrected': {
+      const data = ev.data as unknown as ScoreCorrected & { secondConfirmation?: boolean };
+      const before = slice.results[data.matchKey];
+      const after = toResult(ev, data, data.supersedes);
+      return {
+        ...slice,
+        results: { ...slice.results, [data.matchKey]: after },
+        corrections: [
+          ...slice.corrections,
+          {
+            matchKey: data.matchKey,
+            eventId: ev.id,
+            supersedes: data.supersedes,
+            reason: data.reason,
+            byRole: ev.by ?? 'unknown',
+            at: ev.at,
+            beforeScores: Object.fromEntries((before?.sides ?? []).map((s) => [s.id, s.score])),
+            afterScores: Object.fromEntries(after.sides.map((s) => [s.id, s.score])),
+            secondConfirmation: data.secondConfirmation === true,
+          },
+        ],
+      };
+    }
+    case 'desk.score.dispute': {
+      const d = ev.data as unknown as DeskScoreDispute;
+      return { ...slice, disputes: [...slice.disputes, { matchKey: d.matchKey, team: d.team, state: d.state, at: ev.at }] };
+    }
+    default:
+      return slice;
   }
-  if (ev.type === 'score.corrected') {
-    const data = ev.data as unknown as ScoreCorrected;
-    const before = slice.results[data.matchKey];
-    const after = toResult(ev, data, data.supersedes);
-    return {
-      ...slice,
-      results: { ...slice.results, [data.matchKey]: after },
-      corrections: [
-        ...slice.corrections,
-        {
-          matchKey: data.matchKey,
-          eventId: ev.id,
-          supersedes: data.supersedes,
-          reason: data.reason,
-          byRole: ev.by ?? 'unknown',
-          at: ev.at,
-          beforeScores: Object.fromEntries((before?.sides ?? []).map((s) => [s.id, s.score])),
-          afterScores: Object.fromEntries(after.sides.map((s) => [s.id, s.score])),
-          secondConfirmation: false,
-        },
-      ],
-    };
-  }
-  return slice;
 }

@@ -12,7 +12,7 @@
  */
 
 import { SCHEMA_VERSION, formatAt, type AnyEnvelope, type Confidence, type Visibility } from './envelope.js';
-import { TYPE_VISIBILITY, isCatalogType, type MatchResultFlag, type MatchScheduled, type PackData, type SideTeams, type TeamNumber } from './catalog.js';
+import { TYPE_VISIBILITY, isCatalogType, type MatchResultFlag, type MatchScheduled, type PackData, type RankingsUpdated, type SideTeams, type TeamNumber } from './catalog.js';
 import { formatMatchKey } from './keys.js';
 import { toNdjsonLine } from './ndjson.js';
 import { createUlidFactory } from './ulid.js';
@@ -93,6 +93,18 @@ export interface DemoOptions {
   /** Match number (1-based) that gets one audited correction after it posts; 0 for none. */
   correctMatch?: number;
   correct?: (match: DemoMatch, score: DemoMatchScore, random: () => number) => DemoCorrection;
+  /**
+   * Standings after each commit and correction, from every result so far (the
+   * latest payload per match). Omit to write no `rankings.updated`.
+   */
+  rank?: (results: DemoCommitted[]) => RankingsUpdated;
+}
+
+/** A committed result as the writer logged it, for the `rank` callback. */
+export interface DemoCommitted {
+  match: DemoMatch;
+  eventId: string;
+  payload: Record<string, unknown>;
 }
 
 /** The stream name Fieldside writes for an event. */
@@ -148,6 +160,7 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
   const correctMatch = options.correctMatch ?? Math.min(2, scenario.matchCount);
   const stream = demoStreamName(scenario.eventKey);
   const events: AnyEnvelope[] = [];
+  const committed = new Map<string, DemoCommitted>();
 
   const emit = (
     atMs: number,
@@ -234,8 +247,11 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
     const score = scoreMatch(match, random);
     if (score.entries.length > 100 || (score.fouls ?? []).length > 100) throw new Error('A demo match takes at most 100 scorer entries and 100 foul entries.');
     score.entries.forEach((entry, n) => {
+      // Delivered as a scorer tablet would: station id, tablet id, and a per-station sequence number.
       const role = `scorer:${entry.side}`;
-      emit(end + 10_000 + n * 100, 'score.scorer.committed', { matchKey: match.matchKey, side: entry.side, scorerRole: role, rev: 1, pack: entry.pack }, { ...key, by: role });
+      const atMs = end + 10_000 + n * 100;
+      const pack = { stationId: entry.side, device: 'demo-tablet', seq: match.number, enteredAt: formatAt(new Date(atMs), scenario.offsetMinutes), ...entry.pack };
+      emit(atMs, 'score.scorer.committed', { matchKey: match.matchKey, side: entry.side, scorerRole: role, rev: 1, pack }, { ...key, by: role });
     });
     (score.fouls ?? []).forEach((foul, n) => {
       emit(end + 20_000 + n * 100, 'foul.entered', { matchKey: match.matchKey, side: foul.side, foul: foul.foul, count: foul.count, refereeRole: 'headReferee', matchClock: null }, { ...key, by: 'headReferee' });
@@ -244,6 +260,8 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
     emit(end + 40_000, 'score.review.decided', { matchKey: match.matchKey, decision: 'approved', reviewerRole: 'headReferee' }, { ...key, by: 'headReferee' });
     const final = emit(end + 40_001, 'score.final', finalPayload(scenario, match, score), { ...key, by: 'headReferee' });
     emit(end + 40_002, 'match.committed', key, { ...key, by: 'headReferee' });
+    committed.set(match.matchKey, { match, eventId: final.id, payload: final.data });
+    if (options.rank) emit(end + 40_003, 'rankings.updated', { ...options.rank([...committed.values()]) }, { visibility: 'public' });
     emit(end + 45_000, 'match.posted', key, { ...key, by: 'desk' });
 
     if (match.number === correctMatch) {
@@ -251,8 +269,10 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
       const side = match.sides[0]!;
       const team = side.teams[0]!;
       emit(end + 50_000, 'desk.score.dispute', { matchKey: match.matchKey, team, state: 'disputed' }, { ...key, by: 'headReferee' });
-      emit(end + 55_000, 'score.corrected', { ...finalPayload(scenario, match, fix.score), reason: fix.reason, supersedes: final.id }, { ...key, by: 'official' });
-      emit(end + 55_001, 'desk.score.dispute', { matchKey: match.matchKey, team, state: 'corrected' }, { ...key, by: 'headReferee' });
+      const fixed = emit(end + 55_000, 'score.corrected', { ...finalPayload(scenario, match, fix.score), reason: fix.reason, supersedes: final.id }, { ...key, by: 'official' });
+      committed.set(match.matchKey, { match, eventId: fixed.id, payload: fixed.data });
+      if (options.rank) emit(end + 55_001, 'rankings.updated', { ...options.rank([...committed.values()]) }, { visibility: 'public' });
+      emit(end + 55_002, 'desk.score.dispute', { matchKey: match.matchKey, team, state: 'corrected' }, { ...key, by: 'headReferee' });
     }
   }
 

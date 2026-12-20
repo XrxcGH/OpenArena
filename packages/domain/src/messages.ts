@@ -46,7 +46,28 @@ export const MESSAGES = {
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
   // Backup.
+  'backup.failed': m('backup.failed', 'The last backup could not be written.', 'Check that the backup drive is plugged in and not full, then press Back up now.'),
+  'backup.noLocation': m('backup.noLocation', 'No backup location is set, so this event has no second copy.', 'An admin sets a backup folder, such as a USB drive, on the Reports page.'),
+  'backup.restoredConfirm': m('backup.restoredConfirm', 'This event was rebuilt from a backup.', 'The head referee confirms the next match before anything starts.'),
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
+
+  // All-in-one scoring.
+  'aio.eventNotSetUp': m('aio.eventNotSetUp', 'This event is not set up yet.', 'An admin saves the event settings on the Event page first.'),
+  'aio.matchNotFound': m('aio.matchNotFound', 'There is no match with that key in the schedule.', 'Check the match number, or publish a schedule first.'),
+  'aio.noSchedule': m('aio.noSchedule', 'No schedule is published yet.', 'An admin generates a schedule, checks its quality lines, and publishes it.'),
+  'aio.noTeams': m('aio.noTeams', 'No teams are in the list yet.', 'An admin imports the team list from a CSV file on the Event page.'),
+  'aio.notAllInOne': m('aio.notAllInOne', 'Fieldside does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
+  'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack Fieldside has on the Event page.'),
+  'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
+  'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
+  'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
+
+  // Sign-in and codes.
+  'auth.firstRun': m('auth.firstRun', 'Fieldside has no codes yet.', 'Set the admin code on the Fieldside computer first. Fieldside never ships with a code.'),
+  'auth.locked': m('auth.locked', 'Too many wrong codes from this device.', 'Wait for the lock to end, or ask the admin to clear it on the Roles page.'),
+  'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in with the code for that role.'),
+  'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
+  'auth.wrongCode': m('auth.wrongCode', 'That code is not right for this role.', 'Check the code and try again.'),
 } as const satisfies Record<string, Message>;
 
 export type MessageId = keyof typeof MESSAGES;

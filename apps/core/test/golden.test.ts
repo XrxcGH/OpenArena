@@ -35,5 +35,11 @@ describe('golden logs through the reducer', () => {
     const corrected = events.find((e) => e.type === 'score.corrected')!;
     expect(state.scoring.corrections).toHaveLength(1);
     expect(state.scoring.results[corrected.data.matchKey as string]?.supersedes).toBe(corrected.data.supersedes);
+    const rankings = events.filter((e) => e.type === 'rankings.updated');
+    if (rankings.length > 0) {
+      const last = rankings.at(-1)!;
+      expect(state.rankings.standings?.asOfMatch).toBe(last.data.asOfMatch);
+      expect(state.rankings.standings?.rows.length).toBeGreaterThan(0);
+    }
   });
 });

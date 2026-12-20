@@ -1,0 +1,39 @@
+/* All-in-one pages. Theme variables only, so every theme carries over. */
+.aio-section { margin: 0 0 1.5rem; max-width: 64rem; }
+.aio-section h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.aio-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: flex-end; margin: 0.5rem 0; }
+.aio-field { display: grid; gap: 0.2rem; font-size: 0.85rem; color: var(--fs-ink-muted); }
+.aio-field input, .aio-field select, .aio-field textarea {
+  font: inherit; font-size: 0.95rem; color: var(--fs-ink); background: var(--fs-surface);
+  border: 1px solid var(--fs-line); border-radius: var(--fs-radius); padding: 0.35rem 0.5rem;
+}
+.aio-field textarea { font-family: var(--fs-mono); min-height: 8rem; width: min(48rem, 100%); }
+.aio-section button, .aio-actions button {
+  font: inherit; padding: 0.35rem 0.8rem; border-radius: var(--fs-radius); border: 1px solid var(--fs-line);
+  background: var(--fs-surface); color: var(--fs-ink); cursor: pointer;
+}
+.aio-section button.primary, .aio-actions button.primary { background: var(--fs-accent); border-color: var(--fs-accent); color: var(--fs-surface); }
+.aio-section button.danger, .aio-actions button.danger { border-color: var(--fs-alert); color: var(--fs-alert); }
+.aio-section button:disabled, .aio-actions button:disabled { opacity: 0.5; cursor: default; }
+.aio-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+.aio-reply { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border-radius: var(--fs-radius); max-width: 48rem; }
+.aio-reply p { margin: 0; }
+.aio-reply ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+.aio-reply.ok { border: 1px solid var(--fs-ok); color: var(--fs-ok); }
+.aio-reply.bad { border: 1px solid var(--fs-alert); color: var(--fs-alert); }
+table.aio { border-collapse: collapse; font-size: 0.9rem; }
+table.aio th, table.aio td { border-bottom: 1px solid var(--fs-line); padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
+table.aio th { color: var(--fs-ink-muted); font-weight: 600; }
+table.aio td.num { font-family: var(--fs-mono); text-align: right; }
+table.aio tr.current td { background: var(--fs-surface); font-weight: 700; }
+.aio-side { font-family: var(--fs-mono); padding: 0 0.3rem; border-left: 3px solid var(--fs-line); }
+.aio-side.side-red { border-left-color: var(--fs-red-side); }
+.aio-side.side-blue { border-left-color: var(--fs-blue-side); }
+.aio-clock { font-family: var(--fs-mono); font-size: 3rem; font-weight: 700; line-height: 1; }
+.aio-period { font-size: 1.1rem; color: var(--fs-ink-muted); }
+.aio-check { margin: 0.2rem 0; }
+.aio-check.pass::before { content: 'Passes: '; color: var(--fs-ok); font-weight: 700; }
+.aio-check.fail::before { content: 'Check: '; color: var(--fs-warn); font-weight: 700; }
+.aio-record { font-weight: 700; }
+.aio-muted { color: var(--fs-ink-muted); }
+.aio-amber { color: var(--fs-warn); font-weight: 700; }

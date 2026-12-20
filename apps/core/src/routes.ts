@@ -6,6 +6,7 @@
  */
 
 import type { Role } from '@fieldside/domain';
+import { API_ROUTES } from './allinone/api.js';
 
 export interface RouteRule {
   method: 'GET' | 'POST';
@@ -29,6 +30,8 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'GET', path: '/app/*', role: 'desk', loopbackOnly: true, says: 'The operator UI.' },
   { method: 'GET', path: '/api/state', role: 'desk', loopbackOnly: true, says: 'Full state for the operator UI.' },
   { method: 'GET', path: '/api/interfaces', role: 'admin', loopbackOnly: true, says: 'Network interfaces the wizard can bind.' },
+  // All-in-one scoring, sign-in, codes, exports, and backups. Each names its roles in allinone/api.ts and checks the session itself.
+  ...API_ROUTES.map((r) => ({ method: r.method, path: r.path, role: r.roles[0] ?? ('viewer' as const), loopbackOnly: r.loopbackOnly, says: r.says })),
 ];
 
 export function matchRoute(method: string, path: string): RouteRule | null {

@@ -376,6 +376,50 @@ export interface DeskScoreDispute {
   state: 'disputed' | 'upheld' | 'corrected';
 }
 
+/** The event's settings as the admin saved them. Never carries a secret or a person's name. */
+export interface DeskEventSet {
+  settings: Record<string, unknown>;
+  byRole: string;
+}
+
+/** The team list: team-level fields only, never people. */
+export interface DeskTeamsSet {
+  teams: Array<{ number: TeamNumber; displayName: string; shortName: string; pronunciation: string; city: string; region: string; pitLocation: string }>;
+  byRole: string;
+}
+
+/** The head referee marks a scorer station lost for one match, so commit can go ahead without it. */
+export interface DeskScoreStationLost {
+  matchKey: string;
+  stationId: string;
+  reason: string;
+  byRole: string;
+}
+
+/** An Official starts a match while some scorer stations are not signed in. */
+export interface DeskMatchStartOverride {
+  matchKey: string;
+  missing: string[];
+  byRole: string;
+}
+
+/** The event was rebuilt from a backup; nothing starts until the head referee confirms the next match. */
+export interface DeskBackupRestored {
+  fromLabel: string;
+  throughSeq: number;
+}
+
+/** An Official decides a stopped match is scored from what was played. */
+export interface DeskMatchResumed {
+  matchKey: string;
+  byRole: string;
+}
+
+export interface DeskRestoreConfirmed {
+  nextMatch: string | null;
+  byRole: string;
+}
+
 export interface DeskConfigChanged {
   section: string;
   byRole: string;
@@ -513,6 +557,13 @@ export interface EventPayloads {
 
   'desk.mode.changed': DeskModeChanged;
   'desk.score.dispute': DeskScoreDispute;
+  'desk.event.set': DeskEventSet;
+  'desk.teams.set': DeskTeamsSet;
+  'desk.score.stationLost': DeskScoreStationLost;
+  'desk.match.startOverride': DeskMatchStartOverride;
+  'desk.backup.restored': DeskBackupRestored;
+  'desk.restore.confirmed': DeskRestoreConfirmed;
+  'desk.match.resumed': DeskMatchResumed;
   'desk.config.changed': DeskConfigChanged;
   'desk.status.card': DeskStatusCard;
   'desk.ladder.tier': DeskLadderTier;
@@ -585,6 +636,13 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'card.cleared': 'public',
   'desk.mode.changed': 'private',
   'desk.score.dispute': 'private',
+  'desk.event.set': 'private',
+  'desk.teams.set': 'private',
+  'desk.score.stationLost': 'private',
+  'desk.match.startOverride': 'private',
+  'desk.backup.restored': 'private',
+  'desk.restore.confirmed': 'private',
+  'desk.match.resumed': 'private',
   'desk.config.changed': 'private',
   'desk.status.card': 'public',
   'desk.ladder.tier': 'private',
@@ -649,6 +707,13 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'card.cleared': ['team', 'card', 'ref', 'refereeRole'],
   'desk.mode.changed': ['byRole', 'afterMatch'],
   'desk.score.dispute': ['matchKey', 'team', 'state'],
+  'desk.event.set': ['settings', 'byRole'],
+  'desk.teams.set': ['teams', 'byRole'],
+  'desk.score.stationLost': ['matchKey', 'stationId', 'reason', 'byRole'],
+  'desk.match.startOverride': ['matchKey', 'missing', 'byRole'],
+  'desk.backup.restored': ['fromLabel', 'throughSeq'],
+  'desk.restore.confirmed': ['nextMatch', 'byRole'],
+  'desk.match.resumed': ['matchKey', 'byRole'],
   'desk.config.changed': ['section', 'byRole'],
   'desk.status.card': ['kind', 'message', 'returnAt'],
   'desk.ladder.tier': ['domain', 'tier', 'reason'],

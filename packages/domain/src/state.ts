@@ -13,6 +13,9 @@ import type { MatchState, ScheduledMatch } from './match.js';
 import type { CardRecord, Correction, Dispute, MatchResult, Standings } from './results.js';
 import type { LatchScope } from './robot.js';
 import type { StationEntry } from './scoring.js';
+import type { EventSettings } from './event.js';
+import type { ScheduleDraft } from './schedule.js';
+import type { TeamRecord } from './allinone/teams.js';
 
 export interface MetaSlice {
   stream: string | null;
@@ -58,6 +61,48 @@ export interface ScoringSlice {
   corrections: Correction[];
   disputes: Dispute[];
   cards: CardRecord[];
+  /** Highest delivery sequence number accepted per scorer station; the core drops anything at or below it. */
+  stationSeq: Record<string, number>;
+  /** Stations the head referee marked lost, by match and station, with the reason. */
+  lost: Record<string, Record<string, string>>;
+  /** Uncommitted entries closed when the event switched to linked mode. Kept for export, never aired. */
+  held: StationEntry[];
+}
+
+/** The event's settings (event.json), as last saved through the log. */
+export interface EventSlice {
+  settings: EventSettings | null;
+}
+
+export interface TeamsSlice {
+  byNumber: Record<string, TeamRecord>;
+  /** Team numbers in number order. */
+  order: string[];
+}
+
+export interface ScheduleSlice {
+  /** Generated drafts by id (private until published). The newest few are kept. */
+  drafts: Record<string, ScheduleDraft>;
+  latestDraftId: string | null;
+  /** Levels that have a published schedule. */
+  publishedLevels: string[];
+}
+
+export interface BackupStatus {
+  at: string;
+  throughSeq: number;
+  ok: boolean;
+  locationLabel: string;
+  reason: string | null;
+}
+
+/** Operations: backups, restore, and logged overrides. */
+export interface OpsSlice {
+  lastBackup: BackupStatus | null;
+  lastGoodBackup: BackupStatus | null;
+  /** After a restore nothing starts until the head referee confirms the next match. */
+  restoredAwaitingConfirm: boolean;
+  startOverrides: Array<{ matchKey: string; missing: string[]; at: string }>;
 }
 
 export interface RankingsSlice {
@@ -91,6 +136,10 @@ export interface FieldsideState {
   rankings: RankingsSlice;
   alerts: AlertsSlice;
   robot: RobotSlice;
+  event: EventSlice;
+  teams: TeamsSlice;
+  schedule: ScheduleSlice;
+  ops: OpsSlice;
 }
 
 export function initialState(): FieldsideState {
@@ -98,9 +147,13 @@ export function initialState(): FieldsideState {
     meta: { stream: null, lastSeq: 0, lastEventId: null, lastAt: null, logMode: null, writerVersion: null, program: null, eventKey: null },
     mode: { fieldMode: null, fieldSystem: null, official: false, changedAt: null },
     matches: { byKey: {}, order: [], onField: {} },
-    scoring: { entries: {}, results: {}, corrections: [], disputes: [], cards: [] },
+    scoring: { entries: {}, results: {}, corrections: [], disputes: [], cards: [], stationSeq: {}, lost: {}, held: [] },
     rankings: { standings: null },
     alerts: { emergency: null, statusCard: null },
     robot: { stations: {}, lastStopAllAt: null },
+    event: { settings: null },
+    teams: { byNumber: {}, order: [] },
+    schedule: { drafts: {}, latestDraftId: null, publishedLevels: [] },
+    ops: { lastBackup: null, lastGoodBackup: null, restoredAwaitingConfirm: false, startOverrides: [] },
   };
 }

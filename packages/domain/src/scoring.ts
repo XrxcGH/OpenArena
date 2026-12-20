@@ -57,6 +57,8 @@ export interface StationEntry {
   /** Per-station delivery sequence number; the core drops duplicates by station and seq. */
   seq: number;
   values: Partial<MatchBreakdown>;
+  /** The same entry as flat paths (see allinone/review.ts); what the head referee panel merges. */
+  flat?: Record<string, EntryValue>;
   enteredAt: string;
 }
 

@@ -38,7 +38,7 @@ function generate(g: Golden): string {
   const profile = data(`profiles/${g.profile}`) as ProgramProfile;
   const pack = g.pack ? (data(`packs/${g.pack}`) as SeasonPack) : null;
   const scenario = demoScenarioFor(profile, pack, { ...common, ...g.options });
-  const options: DemoOptions = pack ? packDemoOptions(pack) : {};
+  const options: DemoOptions = pack ? packDemoOptions(pack, scenario) : {};
   return demoEventNdjson(scenario, options);
 }
 

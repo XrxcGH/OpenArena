@@ -5,9 +5,12 @@
  * from the profile and the pack.
  */
 
-import type { DemoCorrection, DemoMatch, DemoMatchScore, DemoOptions, DemoScenario, PackData } from '@fieldside/event-log';
+import type { DemoCommitted, DemoCorrection, DemoMatch, DemoMatchScore, DemoOptions, DemoScenario, MatchResultFlag, RankingsUpdated } from '@fieldside/event-log';
 import { matchLengthSec, type ProgramProfile, type ScoringField, type SeasonPack } from '@fieldside/schemas';
-import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown } from './scoring.js';
+import { emptyBreakdown, type EntryValue, type MatchBreakdown } from './scoring.js';
+import type { MatchResult } from './results.js';
+import { buildCommit, FIELD_STATION_SIDE, flattenBreakdown, type CommitPack } from './allinone/review.js';
+import { computeStandings } from './allinone/rankings.js';
 
 export interface DemoScenarioOptions {
   eventKey: string;
@@ -85,43 +88,81 @@ export function randomBreakdown(pack: SeasonPack, sides: DemoMatch['sides'], ran
   return b;
 }
 
-/** Scores a breakdown into what the demo writer commits. */
+/** Scores a breakdown into what the demo writer commits, in the shapes the scorer tablets and the head referee write. */
 export function scoreBreakdown(pack: SeasonPack, sides: DemoMatch['sides'], breakdown: MatchBreakdown, tier = 'standard'): DemoMatchScore {
   const sideIds = sides.map((s) => s.id);
-  const scores = computeSideScores(pack, sideIds, breakdown);
-  const headReferee = pack.scoringSchema.fields.filter((f) => f.entry === 'headReferee');
-  const entries: DemoMatchScore['entries'] = sideIds.map((id) => {
-    const side = breakdown.sides[id]!;
-    const values = Object.fromEntries(Object.entries(side.values).filter(([k]) => !headReferee.some((f) => f.id === k)));
-    return { side: id, pack: { packId: pack.packId, sides: { [id]: { values, robots: side.robots } } } };
-  });
-  if (Object.keys(breakdown.field).length > 0) entries.push({ side: 'field', pack: { packId: pack.packId, field: breakdown.field } });
+  const headReferee = new Set(pack.scoringSchema.fields.filter((f) => f.entry === 'headReferee').map((f) => f.id));
+  const flat = flattenBreakdown(breakdown);
+  const stationFlat = (keep: (path: string) => boolean) =>
+    Object.fromEntries(Object.entries(flat).filter(([path]) => keep(path) && !headReferee.has(path.split('.').pop()!)));
+  const entries: DemoMatchScore['entries'] = sideIds.map((id) => ({
+    side: id,
+    pack: { flat: stationFlat((path) => path.startsWith(`s.${id}.`) || path.startsWith(`r.${id}.`)) },
+  }));
+  if (Object.keys(breakdown.field).length > 0) entries.push({ side: FIELD_STATION_SIDE, pack: { flat: stationFlat((path) => path.startsWith('f.')) } });
   const fouls: NonNullable<DemoMatchScore['fouls']> = [];
-  for (const f of headReferee) {
-    if (f.scope !== 'side') continue;
+  for (const f of pack.scoringSchema.fields) {
+    if (!headReferee.has(f.id) || f.scope !== 'side') continue;
     for (const id of sideIds) {
       const count = breakdown.sides[id]?.values[f.id];
       if (typeof count === 'number' && count > 0) fouls.push({ side: id, foul: f.id, count });
     }
   }
-  const aggregates: PackData = {};
-  const rankingPoints: PackData = {};
-  for (const id of sideIds) {
-    aggregates[id] = scores[id]!.aggregates;
-    rankingPoints[id] = rankingPointsFor(pack.ranking.rankingPointRules, id, scores, tier).byRule;
-  }
+  const commit = buildCommit(pack, sides, breakdown, { tier, headToHead: sideIds.length > 1 });
   return {
-    sides: sideIds.map((id) => ({ id, score: scores[id]!.score })),
-    ...(sideIds.length > 1 ? { result: resultFlag(scores) } : {}),
+    sides: commit.sides.map((s) => ({ id: s.id, score: s.score })),
+    ...(commit.result ? { result: commit.result } : {}),
     entries,
     fouls,
-    pack: { packId: pack.packId, breakdown, aggregates, rankingPoints },
+    pack: commit.pack,
+  };
+}
+
+/** A committed demo payload as the reducer reads it, for standings. */
+function demoResult(c: DemoCommitted): MatchResult {
+  const data = c.payload as { matchKey: string; official: boolean; sides: Array<{ id: string; teams: string[]; score: number }>; result?: MatchResultFlag; pack?: Partial<CommitPack> };
+  const p = data.pack ?? {};
+  return {
+    matchKey: data.matchKey,
+    eventId: c.eventId,
+    official: data.official,
+    source: 'fieldside',
+    sides: data.sides.map((s) => ({
+      id: s.id,
+      teams: s.teams,
+      score: s.score,
+      disqualified: [...(p.dq?.[s.id] ?? [])],
+      surrogates: [...(p.surrogates?.[s.id] ?? [])],
+      rankingPoints: { ...(p.rp?.[s.id] ?? {}) },
+      aggregates: { ...(p.aggregates?.[s.id] ?? {}) },
+    })),
+    ...(data.result ? { result: data.result } : {}),
+    breakdown: p.breakdown ?? { sides: {}, field: {} },
+    committedAt: '',
+  };
+}
+
+/** Standings for `rankings.updated`, written as the core writes them after a commit or correction. */
+export function demoRankings(pack: SeasonPack, eventKey: string, teams: readonly string[], committed: DemoCommitted[]): RankingsUpdated {
+  const results = committed.map(demoResult);
+  const last = committed.length > 0 ? committed.reduce((a, b) => (b.match.number > a.match.number ? b : a)).match.matchKey : null;
+  const st = computeStandings(pack, results, teams, { seed: eventKey, asOfMatch: last, official: true });
+  return {
+    asOfMatch: st.asOfMatch,
+    official: true,
+    rows: st.rows.map((r) => ({
+      team: r.team,
+      rank: r.rank,
+      record: { wins: r.wins, losses: r.losses, ties: r.ties },
+      pack: { rankingScore: r.rankingScore, matchesCounted: r.matchesCounted, tiebreakers: r.tiebreakers },
+    })),
   };
 }
 
 /** Demo scoring options for a pack: seeded breakdowns, and a correction that adds one missed scorer count. */
-export function packDemoOptions(pack: SeasonPack): Pick<DemoOptions, 'scoreMatch' | 'correct'> {
+export function packDemoOptions(pack: SeasonPack, scenario?: Pick<DemoScenario, 'eventKey' | 'teams'>): Pick<DemoOptions, 'scoreMatch' | 'correct' | 'rank'> {
   return {
+    ...(scenario ? { rank: (committed: DemoCommitted[]) => demoRankings(pack, scenario.eventKey, scenario.teams, committed) } : {}),
     scoreMatch: (match, random) => scoreBreakdown(pack, match.sides, randomBreakdown(pack, match.sides, random)),
     correct: (match, score): DemoCorrection => {
       const before = (score.pack as { breakdown: MatchBreakdown }).breakdown;
