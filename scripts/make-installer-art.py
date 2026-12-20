@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Writes the Windows installer art into apps/desktop/build:
+
+  installerSidebar.bmp   164 x 314, the welcome and finish pages: a Graphite field,
+                         "OpenArena" in Archivo 800 on Paper, and the Groundwork
+                         endorsement line (the mark and A GROUNDWORK ROBOTICS PROJECT).
+  uninstallerSidebar.bmp the same picture for the uninstaller.
+  installerHeader.bmp    150 x 57, the inner pages: the beta icon's "O" on Paper.
+
+It reads the bundled fonts (surfaces/shared/brand/fonts, SIL OFL 1.1), so the
+art matches the app. Needs Python 3 with Pillow, fontTools, and brotli:
+  pip install pillow fonttools brotli
+Run it again only when the art changes; the BMPs are committed.
+"""
+import io
+import os
+import sys
+
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+FONTS = os.path.join(ROOT, 'surfaces', 'shared', 'brand', 'fonts')
+OUT = os.path.join(ROOT, 'apps', 'desktop', 'build')
+
+GRAPHITE = (0x1C, 0x21, 0x26)
+PAPER = (0xF7, 0xF4, 0xEF)
+MUTED = (0xB3, 0xAD, 0xA4)
+IRIS_DEEP = (0x4E, 0x35, 0x6E)
+IRIS_LIGHT = (0xA9, 0x8C, 0xD1)
+
+
+def font(name, size, weight=None):
+    """Loads a bundled WOFF2 font through fontTools (Pillow does not read WOFF2),
+    pinning a variable font's weight axis when one is given."""
+    tt = TTFont(os.path.join(FONTS, name))
+    if weight is not None and 'fvar' in tt:
+        from fontTools.varLib import instancer
+        tt = instancer.instantiateVariableFont(tt, {'wght': weight})
+    tt.flavor = None
+    buf = io.BytesIO()
+    tt.save(buf)
+    buf.seek(0)
+    return ImageFont.truetype(buf, size)
+
+
+def mark(draw, x, y, size, color):
+    """The Groundwork mark on its 100-unit grid: a stem and three bars, square ends."""
+    s = size / 100
+    w = max(1, round(10 * s))
+    def bar(x1, y1, x2, y2):
+        if x1 == x2:
+            draw.rectangle([x + (x1 * s) - w / 2, y + y1 * s, x + (x1 * s) + w / 2 - 1, y + y2 * s - 1], fill=color)
+        else:
+            draw.rectangle([x + x1 * s, y + (y1 * s) - w / 2, x + x2 * s - 1, y + (y1 * s) + w / 2 - 1], fill=color)
+    bar(50, 18, 50, 46)
+    bar(5, 46, 95, 46)
+    bar(20, 64, 80, 64)
+    bar(35, 82, 65, 82)
+
+
+def sidebar():
+    w, h = 164, 314
+    img = Image.new('RGB', (w, h), GRAPHITE)
+    d = ImageDraw.Draw(img)
+    # Iris accent rule at the top, the brand's one accent per surface.
+    d.rectangle([0, 0, w - 1, 3], fill=IRIS_LIGHT)
+    title = font('archivo-800-latin.woff2', 23, 800)
+    d.text((14, 28), 'OpenArena', font=title, fill=PAPER)
+    sub = font('inter-400-latin.woff2', 11)
+    d.text((14, 62), 'Event software for', font=sub, fill=MUTED)
+    d.text((14, 77), 'robotics competitions', font=sub, fill=MUTED)
+    # The endorsement sits at the foot: the mark, then the line in mono caps.
+    mark(d, 14, h - 62, 24, PAPER)
+    mono = font('spline-sans-mono-400-latin.woff2', 8)
+    d.text((14, h - 32), 'A GROUNDWORK', font=mono, fill=MUTED)
+    d.text((14, h - 21), 'ROBOTICS PROJECT', font=mono, fill=MUTED)
+    return img
+
+
+def header():
+    w, h = 150, 57
+    img = Image.new('RGB', (w, h), PAPER)
+    d = ImageDraw.Draw(img)
+    # The beta icon: an Iris Deep square with the "O" from square blocks (scripts/make-icon.mjs).
+    size, x0, y0 = 40, w - 40 - 10, (h - 40) // 2
+    d.rectangle([x0, y0, x0 + size - 1, y0 + size - 1], fill=IRIS_DEEP)
+    u = size / 16
+    for rx, ry, rw, rh in [(4, 3, 3, 10), (9, 3, 3, 10), (4, 3, 8, 3), (4, 10, 8, 3)]:
+        d.rectangle([x0 + rx * u, y0 + ry * u, x0 + (rx + rw) * u - 1, y0 + (ry + rh) * u - 1], fill=PAPER)
+    return img
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    side = sidebar()
+    side.save(os.path.join(OUT, 'installerSidebar.bmp'))
+    side.save(os.path.join(OUT, 'uninstallerSidebar.bmp'))
+    header().save(os.path.join(OUT, 'installerHeader.bmp'))
+    print('Wrote installerSidebar.bmp, uninstallerSidebar.bmp, and installerHeader.bmp in apps/desktop/build.')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

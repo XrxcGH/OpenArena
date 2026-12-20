@@ -5,8 +5,9 @@
  * supervisor, and opens the operator UI the core serves on this computer.
  */
 
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BrowserWindow, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell, utilityProcess } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell, utilityProcess } from 'electron';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { TITLEBAR_COLORS, WINDOW_BACKGROUND, standbyHtml, type Theme } from './titlebar.js';
 
@@ -21,6 +22,24 @@ let win: BrowserWindow | null = null;
 let coreOrigin: string | null = null;
 let quitting = false;
 let theme: Theme = 'dark';
+
+/** The theme is mirrored to a small file, so the window opens in the operator's theme before the UI loads. */
+const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
+function readSavedTheme(): Theme {
+  try {
+    const t = (JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { theme?: unknown }).theme;
+    return t === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+function saveTheme(next: Theme): void {
+  try {
+    writeFileSync(uiSettingsPath(), JSON.stringify({ theme: next }));
+  } catch {
+    // The UI keeps its own copy; the next start opens dark at worst.
+  }
+}
 /** Set when the operator picks another port after a port conflict; saved to machine settings by the core. */
 let portOverride: number | null = null;
 
@@ -55,6 +74,7 @@ function showStandby(title: string, body: string): void {
 }
 
 function applyTheme(next: Theme): void {
+  if (next !== theme) saveTheme(next);
   theme = next;
   nativeTheme.themeSource = next;
   if (!win) return;
@@ -72,7 +92,7 @@ async function offerOtherPort(says: string, suggestedPort: number): Promise<void
     cancelId: 1,
     title: 'Port in use',
     message: says,
-    detail: `Port ${suggestedPort} is free. OpenArena remembers it, and tablets use the new address shown on Open on tablets.`,
+    detail: `Port ${suggestedPort} is free. OpenArena remembers it, and tablets use the new address shown on the Displays page.`,
   });
   if (r.response === 0) {
     portOverride = suggestedPort;
@@ -183,6 +203,10 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     // Keep the screen awake during an event.
     powerSaveBlocker.start('prevent-display-sleep');
+    // The operator UI draws its own menus and owns Ctrl+= and Ctrl+- (UI scale), so Windows gets no native menu.
+    if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
+    theme = readSavedTheme();
+    nativeTheme.themeSource = theme;
     createWindow();
     supervisor.start();
   });

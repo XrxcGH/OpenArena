@@ -1,32 +1,66 @@
-/* Field lead panel. Uses the shared theme variables only. */
+/* Field lead panel. Kinetic's components from kit.css; tokens only. Stop All is the largest control on the page. */
 .robot-panel .stop-all {
-  display: block;
+  display: flex;
   width: 100%;
   max-width: 32rem;
-  margin: 0.75rem 0 1rem;
-  padding: 1rem 1.25rem;
-  font: 700 1.4rem/1.2 var(--oa-font);
+  min-height: var(--target-stop-all);
+  margin: 0 0 var(--space-4);
+  justify-content: center;
+  gap: var(--space-3);
+  font-family: var(--font-ui);
+  font-size: 22px;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  color: var(--oa-alert-ink);
-  background: var(--oa-alert);
-  border: 0;
-  border-radius: var(--oa-radius);
-  cursor: pointer;
+  border-radius: var(--radius);
 }
-.robot-panel .stop-all:focus-visible { outline: 3px solid var(--oa-ink); outline-offset: 3px; }
-.robot-panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1rem; }
-.robot-panel .tile { border: 1px solid var(--oa-line); border-radius: var(--oa-radius); background: var(--oa-surface); padding: 0.75rem 1rem; }
-.robot-panel .tile h3 { margin: 0 0 0.5rem; font-size: 1.1rem; }
-.robot-panel .tile.latched { border-color: var(--oa-alert); }
-.robot-panel .tile .says { margin: 0.5rem 0; padding-left: 1.1rem; }
-.robot-panel .tile .says li:first-child { font-weight: 700; }
-.robot-panel .marks { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
-.robot-panel .mark { border: 1px solid var(--oa-line); border-radius: var(--oa-radius); padding: 0 0.4rem; font-size: 0.85rem; color: var(--oa-ink-muted); }
-.robot-panel .mark.on { border-color: var(--oa-ok); color: var(--oa-ok); font-weight: 700; }
-.robot-panel .link-fresh { color: var(--oa-ok); }
-.robot-panel .link-stale, .robot-panel .link-lost, .robot-panel .link-never { color: var(--oa-alert); font-weight: 700; }
-.robot-panel .bench { margin-top: 1.5rem; border-top: 1px solid var(--oa-line); padding-top: 0.75rem; }
-.robot-panel .bench .row, .robot-panel > .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
-.robot-panel .refused { color: var(--oa-alert); font-weight: 700; }
-.robot-setting label { display: block; margin: 0.5rem 0; }
-.robot-setting .refused { color: var(--oa-alert); font-weight: 700; }
+.robot-panel .robot-reply {
+  margin: 0 0 var(--space-3);
+  max-width: 48rem;
+}
+.robot-panel .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+.robot-panel .tile.latched {
+  border-color: var(--stop);
+}
+.robot-panel .tile .says {
+  margin: var(--space-2) 0 var(--space-3);
+  padding-left: 1.1rem;
+}
+.robot-panel .tile .says li:first-child {
+  font-weight: 700;
+}
+.robot-panel .marks {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: var(--space-3) 0 0;
+}
+.robot-panel .link-fresh {
+  color: var(--go);
+}
+.robot-panel :is(.link-stale, .link-lost, .link-never) {
+  color: var(--stop);
+  font-weight: 700;
+}
+.robot-panel .bench {
+  margin-top: var(--space-4);
+  max-width: 64rem;
+}
+.robot-panel .bench .row,
+.robot-panel .robot-row {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  margin: var(--space-2) 0;
+}
+.robot-panel .bench label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}

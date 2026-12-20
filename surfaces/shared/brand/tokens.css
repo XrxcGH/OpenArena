@@ -42,13 +42,14 @@
   --track-head: -0.02em;
   --track-label: 0.15em;
 
-  /* Shape: sharp everywhere. Kept as tokens so a theme or a later setting can change them. */
-  --radius-xs: 0;
-  --radius-sm: 0;
-  --radius-md: 0;
-  --radius: 0;
-  --radius-lg: 0;
-  --radius-pill: 0;
+  /* Shape: Kinetic's radii (the user's decision of 2026-12-20, over the brand's sharp corners).
+     Kept as tokens so a theme or a later setting can change them. */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
   --radius-dot: 50%; /* status dots and the radio dot only */
 
   /* Space (Kinetic's steps) */
@@ -311,13 +312,14 @@ html, body {
 /* Focus: box-shadow ring plus a transparent outline so forced-colors mode still shows focus */
 :focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--focus-ring); }
 
-/* Scrollbars (Kinetic's pattern, square thumb) */
+/* Scrollbars (Kinetic's pattern and thumb radius) */
 ::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
   border: 3px solid transparent;
   background-clip: padding-box;
+  border-radius: var(--radius-pill);
   min-height: 36px;
 }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }

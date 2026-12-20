@@ -25,8 +25,8 @@ export interface PageProps {
   state: OpenArenaState;
 }
 
-/** Menu sections, in order. A page with no section goes in the first. */
-export const PAGE_SECTIONS = ['Event day', 'Setup', 'OpenArena'] as const;
+/** Menu sections, in order (the Groundwork product UI guide's nav). A page with no section goes in the first. */
+export const PAGE_SECTIONS = ['Setup', 'Run', 'Reports', 'Help'] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 
 export interface PageEntry {
@@ -39,17 +39,20 @@ export interface PageEntry {
 }
 
 export const PAGES: readonly PageEntry[] = [
-  { id: 'overview', label: 'Overview', component: OverviewPage, section: 'Event day' },
-  { id: 'matches', label: 'Matches', component: MatchesPage, section: 'Event day' },
-  { id: 'results', label: 'Results and rankings', component: ResultsPage, section: 'Event day' },
-  { id: 'reports', label: 'Reports and backup', component: ReportsPage, section: 'Event day' },
-  { id: 'sources', label: 'Sources and health', component: SourcesPage, section: 'Event day' },
-  { id: 'robot', label: 'Robot control', component: RobotPage, section: 'Event day' },
   { id: 'event', label: 'Event', component: EventPage, section: 'Setup' },
   { id: 'teams', label: 'Teams', component: TeamsPage, section: 'Setup' },
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },
-  { id: 'displays', label: 'Open on tablets', component: DisplaysPage, section: 'Setup' },
+  { id: 'displays', label: 'Displays', component: DisplaysPage, section: 'Setup' },
   { id: 'roles', label: 'Roles and access', component: RolesPage, section: 'Setup' },
-  { id: 'settings', label: 'Settings', component: SettingsPage, section: 'OpenArena' },
-  { id: 'about', label: 'About', component: AboutPage, section: 'OpenArena' },
+  { id: 'settings', label: 'Settings', component: SettingsPage, section: 'Setup', icon: 'gear' },
+  { id: 'overview', label: 'Overview', component: OverviewPage, section: 'Run' },
+  { id: 'matches', label: 'Matches', component: MatchesPage, section: 'Run' },
+  { id: 'robot', label: 'Robot control', component: RobotPage, section: 'Run' },
+  { id: 'sources', label: 'Sources and health', component: SourcesPage, section: 'Run' },
+  { id: 'results', label: 'Results and rankings', component: ResultsPage, section: 'Reports' },
+  { id: 'reports', label: 'Reports and backup', component: ReportsPage, section: 'Reports' },
+  { id: 'about', label: 'About', component: AboutPage, section: 'Help' },
 ];
+
+/** The page the shell opens on. */
+export const HOME_PAGE = 'overview';

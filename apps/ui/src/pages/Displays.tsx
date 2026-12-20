@@ -3,6 +3,7 @@ import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFiel
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { Callout } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
 import type { PageProps } from './index.js';
 
@@ -24,7 +25,7 @@ export function DisplaysPage(_props: PageProps) {
   const listening = lan.endpoints.filter((e) => e.listening);
   return (
     <>
-      <PageHeader title="Open on tablets" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
+      <PageHeader title="Displays" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
       {lan.restartNeeded ? (
         <div className="notice warn">
           {says('setup.restartNeeded')}{' '}
@@ -40,14 +41,14 @@ export function DisplaysPage(_props: PageProps) {
             <div className="card-head">
               {NETWORK_CATEGORY_LABELS[e.category].split(' (')[0]}
               <span className="spacer" />
-              <span className={`badge ${e.listening ? 'ok' : 'err'}`}>{e.listening ? 'Serving' : 'Not serving'}</span>
+              <span className={`badge ${e.listening ? 'ok' : 'err'}`}>{e.listening ? '✓ Serving' : '✕ Not serving'}</span>
             </div>
             <div className="card-body">
               {e.listening ? (
                 <div className="lan-endpoint">
                   <QrCode text={e.url} label={`QR code for ${e.url}`} />
                   <div className="col">
-                    <span className="hint">Open on tablets at</span>
+                    <span className="label">Open on tablets and screens at</span>
                     <span className="big-url">{e.url}</span>
                     <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => void navigator.clipboard?.writeText(e.url)}>
                       Copy address
@@ -55,14 +56,14 @@ export function DisplaysPage(_props: PageProps) {
                   </div>
                 </div>
               ) : (
-                <p className="text-stop">{e.problem}</p>
+                <Callout kind="err">{e.problem}</Callout>
               )}
             </div>
           </section>
         ))}
       </div>
       {listening.length > 0 ? <CertificateSteps /> : null}
-      <h2 style={{ margin: '24px 0 12px' }}>Networks</h2>
+      <h2 className="section-title">Networks</h2>
       <AdminGate what="pick the networks OpenArena serves">
         <section className="panel" style={{ maxWidth: 820 }}>
           <NetworkPicker />
@@ -105,6 +106,7 @@ function CertificateSteps() {
   const tls = desk.lan.tls;
   const first = desk.lan.endpoints.find((e) => e.listening)!;
   const certUrl = `${first.url}cert/openarena-local-ca.cer`;
+  const [device, setDevice] = useState(DEVICE_STEPS[0]!.device);
   return (
     <section className="panel" style={{ marginTop: 16 }}>
       <div className="panel-head">Set up each device once</div>
@@ -125,17 +127,19 @@ function CertificateSteps() {
       </dl>
       <div className="lan-endpoint" style={{ marginTop: 12 }}>
         <QrCode text={certUrl} label={`QR code for ${certUrl}`} />
-        <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
-          {DEVICE_STEPS.map((d) => (
-            <div key={d.device}>
-              <strong>{d.device}</strong>
-              <ol style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                {d.steps.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ol>
-            </div>
-          ))}
+        <div className="col device-steps">
+          <div className="tabs" role="tablist" aria-label="Device">
+            {DEVICE_STEPS.map((d) => (
+              <button key={d.device} type="button" role="tab" id={`dev-tab-${d.device}`} aria-selected={d.device === device} aria-controls="dev-steps" className={`tab${d.device === device ? ' active' : ''}`} onClick={() => setDevice(d.device)}>
+                {d.device}
+              </button>
+            ))}
+          </div>
+          <ol id="dev-steps" role="tabpanel" aria-labelledby={`dev-tab-${device}`}>
+            {(DEVICE_STEPS.find((d) => d.device === device) ?? DEVICE_STEPS[0]!).steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
         </div>
       </div>
       <p className="hint">If OpenArena ever says it made a new certificate, set each device up again. Only install a certificate whose fingerprint matches this screen.</p>

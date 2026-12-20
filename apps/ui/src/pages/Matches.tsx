@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { STATE_WORDS, formatClock, liveComparisonWord, message, readClock, type MatchRecord } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { PageHeader } from '../shell/AdminGate.js';
+import { EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
@@ -31,7 +33,7 @@ export function MatchesPage({ state }: PageProps) {
 
   return (
     <>
-      <h2>Matches</h2>
+      <PageHeader title="Matches" sub="The match console: load, start, and end each field's match, watch the clock, and commit results." />
       {!allInOne ? <p className="notice">{message('aio.notAllInOne').what}</p> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
       {(fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f)).map((fieldId) => {
@@ -41,7 +43,13 @@ export function MatchesPage({ state }: PageProps) {
         return <FieldConsole key={fieldId} label={label} fieldId={fieldId} record={record} pack={pack} state={state} />;
       })}
       <Section title="All matches">
-        <table className="aio">
+        {state.matches.order.length === 0 ? (
+          <EmptyState compact icon="schedule" title="No matches yet">
+            Publish a schedule on the Schedule page.
+          </EmptyState>
+        ) : (
+        <div className="table-box">
+        <table className="table aio">
           <thead>
             <tr>
               <th>Match</th>
@@ -71,6 +79,8 @@ export function MatchesPage({ state }: PageProps) {
             })}
           </tbody>
         </table>
+        </div>
+        )}
       </Section>
     </>
   );
@@ -80,12 +90,12 @@ function RestoreConfirm() {
   const confirm = useAction();
   const review = usePoll('/api/review', 3000) as ReviewReply | null;
   return (
-    <div className="notice" role="alert">
+    <div className="notice warn" role="alert">
       <p>
         {message('backup.restoredConfirm').what} {message('backup.restoredConfirm').todo}
       </p>
       <div className="aio-actions">
-        <button type="button" className="primary" disabled={confirm.busy} onClick={() => void confirm.run('/api/review/confirm-restore', { nextMatch: review?.nextUnplayed ?? null })}>
+        <button type="button" className="btn primary" disabled={confirm.busy} onClick={() => void confirm.run('/api/review/confirm-restore', { nextMatch: review?.nextUnplayed ?? null })}>
           Confirm the next match is {review?.nextUnplayed ?? 'the first unplayed match'}
         </button>
       </div>
@@ -134,7 +144,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
       <div className="aio-actions">
         {!record || record.state === 'posted' || record.state === 'scheduled' ? (
           <>
-            <select value={loadKey} onChange={(e) => setChoice(e.target.value)} aria-label="Match to load">
+            <select className="select" value={loadKey} onChange={(e) => setChoice(e.target.value)} aria-label="Match to load">
               {state.matches.order
                 .filter((k) => state.matches.byKey[k]!.match.fieldId === fieldId && ['scheduled', 'replayPending'].includes(state.matches.byKey[k]!.state))
                 .map((k) => (
@@ -144,46 +154,46 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
                   </option>
                 ))}
             </select>
-            <button type="button" className="primary" disabled={act.busy || !loadKey} onClick={() => void act.run('/api/match/load', { matchKey: loadKey, fieldId })}>
+            <button type="button" className="btn primary" disabled={act.busy || !loadKey} onClick={() => void act.run('/api/match/load', { matchKey: loadKey, fieldId })}>
               Load
             </button>
           </>
         ) : null}
         {record?.state === 'loaded' ? (
           <>
-            <button type="button" className="primary" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
+            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
               Start match
             </button>
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key, override: true })}>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key, override: true })}>
               Start without every station (Official)
             </button>
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/match/unload', { matchKey: key })}>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/unload', { matchKey: key })}>
               Unload
             </button>
           </>
         ) : null}
         {record?.state === 'running' ? (
           <>
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/match/end', { matchKey: key })}>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/end', { matchKey: key })}>
               End early
             </button>
-            <button type="button" className="danger" disabled={act.busy} onClick={() => void act.run('/api/match/abort', { matchKey: key })}>
+            <button type="button" className="btn stop" disabled={act.busy} onClick={() => void act.run('/api/match/abort', { matchKey: key })}>
               Abort (Official)
             </button>
           </>
         ) : null}
         {record?.state === 'aborted' ? (
           <>
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/match/replay', { matchKey: key })}>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/replay', { matchKey: key })}>
               Set for replay
             </button>
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/match/resume', { matchKey: key })}>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/resume', { matchKey: key })}>
               Score what was played
             </button>
           </>
         ) : null}
         {record?.state === 'committed' ? (
-          <button type="button" className="primary" disabled={act.busy} onClick={() => void act.run('/api/match/post', { matchKey: key })}>
+          <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/match/post', { matchKey: key })}>
             Post to screens
           </button>
         ) : null}
@@ -193,8 +203,8 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
         <>
           <div className="aio-row">
             {Object.entries(committed ? Object.fromEntries(committed.sides.map((s) => [s.id, s.score])) : (totals ?? {})).map(([side, score]) => (
-              <span key={side} className={`aio-side side-${side}`}>
-                {sideLabel(side)} {score}
+              <span key={side} className={`chip aio-side${side === 'red' || side === 'blue' ? ` ${side}` : ''}`}>
+                <strong>{sideLabel(side)}</strong> <span className="mono">{score}</span>
               </span>
             ))}
             <span className="aio-record">
@@ -208,7 +218,8 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </span>
           </div>
           {!committed ? <p className="aio-muted">{message('aio.reviewWaiting').what}</p> : null}
-          <table className="aio">
+          <div className="table-box">
+        <table className="table aio">
             <thead>
               <tr>
                 <th>Station</th>
@@ -234,6 +245,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
               ))}
             </tbody>
           </table>
+        </div>
           {!committed && (record.state === 'scoring' || record.state === 'underReview') ? (
             <>
               {(review.view?.blockers ?? []).map((b) => (
@@ -244,10 +256,11 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
               {missing.length > 0 ? (
                 <div className="aio-row">
                   <Labeled label={`Reason ${missing.join(' and ')} cannot sync`}>
-                    <input size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
+                    <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
                   </Labeled>
                   <button
                     type="button"
+                    className="btn"
                     disabled={act.busy || !lostReason.trim()}
                     onClick={() => void Promise.all(missing.map((stationId) => act.run('/api/review/lost', { matchKey: key, stationId, reason: lostReason })))}
                   >
@@ -256,13 +269,13 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
                 </div>
               ) : null}
               <div className="aio-actions">
-                <a href="/s/ref/" target="_blank" rel="noreferrer">
+                <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
                   Open the head referee panel
                 </a>
-                <button type="button" disabled={act.busy} onClick={() => void act.run('/api/review/return', { matchKey: key })}>
+                <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/review/return', { matchKey: key })}>
                   Send back to scorers
                 </button>
-                <button type="button" className="primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void act.run('/api/review/commit', { matchKey: key })}>
+                <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void act.run('/api/review/commit', { matchKey: key })}>
                   Commit result
                 </button>
               </div>
