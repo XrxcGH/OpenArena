@@ -81,6 +81,7 @@
   --bar-h: 48px;
   --status-h: 28px;
   --titlebar-h: 40px;
+  --titlebar-offset: var(--titlebar-h); /* where overlays start: below the title bar */
   --target-min: 24px;       /* WCAG 2.2 2.5.8, desktop */
   --target-touch: 44px;     /* touch pages */
   --target-stop-all: 88px;  /* tablet Stop All height */
