@@ -6,7 +6,11 @@
  * {t:'fatal', says}. From the parent: {t:'stop'}.
  */
 
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { configFromEnv } from './config.js';
+import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
 import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
@@ -30,6 +34,16 @@ function onParent(listener: (message: unknown) => void): void {
 
 async function main(): Promise<void> {
   const config = configFromEnv();
+  // Demo mode (FIELDSIDE_DEMO=1): a fictional scrimmage in its own fresh folder, with its own codes.
+  // It never opens a real event or this computer's real codes.
+  const demo = process.env.FIELDSIDE_DEMO === '1';
+  if (demo) {
+    const dir = mkdtempSync(join(tmpdir(), 'fieldside-demo-'));
+    config.dataDir = join(dir, 'event');
+    config.settingsDir = join(dir, 'machine');
+    config.eventKey = DEMO_EVENT_KEY;
+    config.program = 'ftc';
+  }
   const monitor = new LoopLagMonitor();
   monitor.start();
   let core: RunningCore;
@@ -68,6 +82,16 @@ async function main(): Promise<void> {
   });
   process.on('SIGINT', () => void stop());
   process.on('SIGTERM', () => void stop());
+
+  if (demo) {
+    try {
+      const d = await runDemo(core);
+      console.log(`Demo scrimmage ready: ${d.teams.length} fictional teams, ${d.matchKeys.length} matches, ${d.played.length} already played.`);
+      console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Head referee: ${d.codes.official}  Scorer: ${d.codes.scorer}`);
+    } catch (err) {
+      console.error(`Demo setup stopped: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
   toParent({ t: 'ready', port: core.port, url: core.url });
   console.log(`Fieldside core ${config.version} is serving ${core.url} (stream ${core.log.stream}, seq ${core.log.lastSeq}).`);

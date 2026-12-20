@@ -28,6 +28,7 @@
     "test:watch": "vitest",
     "build": "npm run build -w packages/event-log && npm run build -w packages/schemas && npm run build -w packages/domain && npm run build -w packages/robocol && npm run build -w apps/core && npm run build -w apps/ui && npm run build -w apps/desktop",
     "dev": "node scripts/dev.mjs",
+    "demo": "node scripts/demo.mjs",
     "start": "npm run build && npm run start -w apps/desktop",
     "core": "npm run build -w apps/core && npm run start -w apps/core",
     "dist:win": "npm run build && node scripts/dist-win.mjs",

@@ -56,6 +56,8 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 
 `npm run dev` opens the app with live reload for the operator UI.
 
+`npm run demo` runs a fictional FTC scrimmage in a fresh folder of its own: fictional teams, a published schedule, and the first matches already played, scored, and posted. It prints the address of the operator UI and codes for this run only. Run the next match from the desk, score it on the scorer and head referee pages, and watch the timer, display, and rankings follow. Demo mode never opens a real event or this computer's real codes; set `FIELDSIDE_DEMO=1` to start the core in demo mode on its own.
+
 `node scripts/make-icon.mjs` redraws the temporary beta icon; `npm run dist:win` runs it when the icon is missing. Codes, sessions, network choices, and the local certificate are machine settings, kept in the app's user data folder (`FIELDSIDE_SETTINGS_DIR` when the core runs on its own), never in an event folder or an export.
 
 ## What is in this repository
@@ -68,6 +70,7 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 | `packages/event-log` | The shared event-log envelope (draft, `schemaVersion` 0): types, validator, canonical JSON, and ids. |
 | `packages/schemas` | Program profile and season pack types, validators, and the built-in data. |
 | `packages/domain` | The shared domain model, the match state machine, scoring, robot-control rules, and the message catalog. |
+| `packages/robocol` | Experimental FTC robot control (off by default, unverified until bench tests B0 to B16 pass): the link, Mode D, and a simulator. |
 | `surfaces` | Web surfaces for screens and tablets: the front page and the display. |
 | `scripts` | Dev, Windows packaging, and the name check run in CI. |
 
