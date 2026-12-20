@@ -281,3 +281,26 @@ export function matchLengthSec(pack: Pick<SeasonPack, 'periods'>): number {
 export function periodAt(pack: Pick<SeasonPack, 'periods'>, elapsedSec: number): Period | null {
   return pack.periods.find((p) => elapsedSec >= p.startSec && elapsedSec < p.endSec) ?? null;
 }
+
+export interface RobotPhaseTimes {
+  /** End of the last AUTO period, in seconds from match start; null when the game has no AUTO. */
+  autoEndSec: number | null;
+  /** Start of the first TELEOP period; null when the game has no TELEOP. */
+  teleopStartSec: number | null;
+  matchEndSec: number;
+}
+
+/**
+ * Where robot phases change, read from the periods' `robotPhase`, so robot
+ * control and cues never carry a game's timing of their own. With an 8 s
+ * transition after a 30 s AUTO this gives 30 and 38.
+ */
+export function robotPhaseTimes(pack: Pick<SeasonPack, 'periods'>): RobotPhaseTimes {
+  const auto = pack.periods.filter((p) => p.robotPhase === 'auto');
+  const teleop = pack.periods.find((p) => p.robotPhase === 'teleop');
+  return {
+    autoEndSec: auto.length > 0 ? Math.max(...auto.map((p) => p.endSec)) : null,
+    teleopStartSec: teleop ? teleop.startSec : null,
+    matchEndSec: matchLengthSec(pack),
+  };
+}

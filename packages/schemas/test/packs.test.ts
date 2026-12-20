@@ -6,6 +6,7 @@ import {
   matchLengthSec,
   packDigest,
   periodAt,
+  robotPhaseTimes,
   validatePack,
   validatePackForProfile,
   type ProgramProfile,
@@ -90,6 +91,16 @@ describe('the FTC 2026-27 pack', () => {
     expect(periodAt(pack(), 158)).toBeNull();
     const phases = pack().periods.map((p) => p.robotPhase);
     expect(phases).toEqual(['auto', null, 'teleop', 'teleop']);
+  });
+
+  it('gives robot control its phase times from the periods', () => {
+    expect(robotPhaseTimes(pack())).toEqual({ autoEndSec: 30, teleopStartSec: 38, matchEndSec: 158 });
+    expect(robotPhaseTimes(packs['fictional-demo']!)).toEqual({ autoEndSec: 15, teleopStartSec: 15, matchEndSec: 150 });
+    expect(robotPhaseTimes({ periods: [{ id: 'play', label: 'Play', startSec: 0, endSec: 60, robotPhase: null }] })).toEqual({
+      autoEndSec: null,
+      teleopStartSec: null,
+      matchEndSec: 60,
+    });
   });
 
   it('counts the displayed clock down over 2:30 of play, skipping the transition', () => {
