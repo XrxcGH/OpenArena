@@ -4,7 +4,7 @@ OpenArena is licensed under the Apache License 2.0 (see [LICENSE](LICENSE) and [
 
 ## Fonts
 
-The operator UI, the screens, and the tablet pages use three typefaces, bundled so OpenArena loads nothing from the internet. They are redistributed under the SIL Open Font License 1.1. The copyright lines and the full license text are in [surfaces/shared/brand/fonts/OFL.txt](surfaces/shared/brand/fonts/OFL.txt), which ships with the app.
+The operator UI, the screens, and the tablet pages use three typefaces, bundled so OpenArena loads nothing from the internet. They are redistributed under the SIL Open Font License 1.1. The copyright lines and the full license text are in [surfaces/shared/brand/fonts/OFL.txt](surfaces/shared/brand/fonts/OFL.txt), which ships with the app as resources/licenses/OFL.txt in the install folder.
 
 | Typeface | Use | License |
 | --- | --- | --- |
