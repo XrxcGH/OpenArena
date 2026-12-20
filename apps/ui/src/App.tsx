@@ -476,7 +476,7 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn stop" onClick={() => void submit()} disabled={busy}>
+          <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
             Raise banner
           </button>
         </>
