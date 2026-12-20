@@ -9,7 +9,9 @@
     <style>
       html { background: #1c2126 linear-gradient(#111418, #111418) top / 100% 40px no-repeat; }
       html[data-theme='light'] { background: #f7f4ef linear-gradient(#eae5dc, #eae5dc) top / 100% 40px no-repeat; }
-      #boot { position: fixed; inset: 40px 0 0 0; display: grid; place-content: center; justify-items: center; gap: 20px; font-family: 'Archivo', 'Segoe UI', system-ui, sans-serif; }
+      /* The startup screen: the OpenArena wordmark and the Groundwork endorsement. Not interactive; it fades out when the shell mounts. */
+      #boot { position: fixed; inset: 40px 0 0 0; z-index: 1000; pointer-events: none; display: grid; place-content: center; justify-items: center; gap: 20px; font-family: 'Archivo', 'Segoe UI', system-ui, sans-serif; background: inherit; transition: opacity 260ms cubic-bezier(.22, .8, .36, 1); }
+      #boot.gone { opacity: 0; }
       #boot .wordmark { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; color: #f7f4ef; }
       #boot .line { font-family: 'Spline Sans Mono', Consolas, monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.15em; color: #b3ada4; display: flex; align-items: center; gap: 10px; }
       #boot svg { width: 20px; height: 20px; color: #f7f4ef; }

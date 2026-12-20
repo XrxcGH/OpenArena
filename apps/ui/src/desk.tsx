@@ -39,7 +39,7 @@ export interface DeskContextValue {
   desk: DeskInfo;
   /** Polls /api/desk again now (after a save). */
   refresh: () => Promise<void>;
-  toast: (text: string, kind?: 'ok' | 'err' | 'info') => void;
+  toast: (text: string, kind?: 'ok' | 'err' | 'info' | 'warn') => void;
   /** Asks the desktop app to restart the core; in a browser, says how. */
   restartCore: () => Promise<void>;
   /** Moves to another page. */

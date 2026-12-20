@@ -1,20 +1,37 @@
-/** Line icons for the menu, 18 px, drawn in currentColor with square ends (the brand has no round corners). */
+/**
+ * Line icons, 18 px in a 20 px box, stroke 1.6, round caps and joins, drawn in
+ * currentColor (Kinetic's style). The generic ones (check, x, plus, chevron,
+ * folder, info, alert, search, download) follow Kinetic's (Apache-2.0,
+ * Copyright 2026 Eric Dean), redrawn on this 18-unit grid.
+ */
 const P: Record<string, string> = {
   overview: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
-  event: 'M3 4h12v11H3zM3 7h12M6 2v3M12 2v3',
-  teams: 'M3 15v-2h5v2M10 15v-2h5v2M5.5 7.5a2 2 0 1 0 0.01 0M12.5 7.5a2 2 0 1 0 0.01 0',
-  schedule: 'M3 4h12M3 9h12M3 14h12M6 2v4M6 7v4M6 12v4',
+  event: 'M3 4.5h12v10.5H3zM3 7.5h12M6 2.5v3M12 2.5v3',
+  teams: 'M2.5 15v-1.5a3 3 0 0 1 6 0V15M9.5 15v-1.5a3 3 0 0 1 6 0V15M5.5 6a2 2 0 1 0 0.01 0M12.5 6a2 2 0 1 0 0.01 0',
+  schedule: 'M3 4h12M3 9h12M3 14h12M6 2.5v3M6 7.5v3M6 12.5v3',
   displays: 'M2 3h14v9H2zM6 15h6M9 12v3',
-  roles: 'M9 2l6 3v4c0 3.5-2.6 6-6 7-3.4-1-6-3.5-6-7V5z',
-  sources: 'M3 9h3l2-5 2 10 2-5h3',
-  matches: 'M9 2a7 7 0 1 0 0.01 0M9 5v4l3 2',
-  results: 'M3 15V9h3v6M8 15V4h3v11M13 15v-4h3v4',
-  reports: 'M4 2h7l3 3v11H4zM11 2v3h3M6 9h6M6 12h6',
-  robot: 'M4 6h10v8H4zM9 3v3M7 9h.01M11 9h.01M7 12h4M2 9v3M16 9v3',
+  roles: 'M9 2l6 2.5v4c0 3.5-2.6 6-6 7.5-3.4-1.5-6-4-6-7.5v-4z',
+  sources: 'M2.5 9h3l2-5 3 10 2-5h3',
+  matches: 'M9 2.5a6.5 6.5 0 1 0 0.01 0M9 5.5V9l2.5 2',
+  results: 'M3 15V9h3v6M7.5 15V4h3v11M12 15v-4h3v4',
+  reports: 'M4 2h6.5L14 5.5V16H4zM10.5 2v3.5H14M6.5 9h5M6.5 12h5',
+  robot: 'M4.5 6h9a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 13.5v-6A1.5 1.5 0 0 1 4.5 6zM9 3v3M7 9.5h.01M11 9.5h.01M7 12h4M1.5 9v3M16.5 9v3',
   settings: 'M3 5h12M3 9h12M3 13h12M6 3v4M12 7v4M8 11v4',
-  about: 'M9 2a7 7 0 1 0 0.01 0M9 8v5M9 5.5v0.5',
-  sun: 'M9 6a3 3 0 1 0 0.01 0M9 1v2M9 15v2M1 9h2M15 9h2M3.3 3.3l1.4 1.4M13.3 13.3l1.4 1.4M3.3 14.7l1.4-1.4M13.3 4.7l1.4-1.4',
-  moon: 'M14 11.5A6 6 0 0 1 6.5 4a6 6 0 1 0 7.5 7.5z',
+  about: 'M9 2.5a6.5 6.5 0 1 0 0.01 0M9 8.5v4M9 5.75h.01',
+  sun: 'M9 6a3 3 0 1 0 0.01 0M9 1.5v1.5M9 15v1.5M1.5 9H3M15 9h1.5M3.7 3.7l1 1M13.3 13.3l1 1M3.7 14.3l1-1M13.3 4.7l1-1',
+  moon: 'M14.5 11A6.3 6.3 0 0 1 7 3.5a6.3 6.3 0 1 0 7.5 7.5z',
+  gear: 'M9 6.5a2.5 2.5 0 1 0 0.01 0M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4',
+  menu: 'M2.5 4.5h13M2.5 9h13M2.5 13.5h13',
+  check: 'M3.5 9.5l3.5 3.5 7.5-8',
+  x: 'M4.5 4.5l9 9M13.5 4.5l-9 9',
+  plus: 'M9 3.5v11M3.5 9h11',
+  chevron: 'M7 4.5l4.5 4.5L7 13.5',
+  folder: 'M2.5 5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 2h5.5A1.5 1.5 0 0 1 15.5 7v6.5A1.5 1.5 0 0 1 14 15H4a1.5 1.5 0 0 1-1.5-1.5z',
+  info: 'M9 2.5a6.5 6.5 0 1 0 0.01 0M9 8.5v4M9 5.75h.01',
+  alert: 'M9 3L2 15h14zM9 7.5v3.5M9 13h.01',
+  search: 'M8 3a5 5 0 1 0 0.01 0M15 15l-3.5-3.5',
+  download: 'M9 3v8.5M5.5 8L9 11.5 12.5 8M3.5 15h11',
+  clipboard: 'M6 3h6v2.5H6zM6 4H4.5v12h9V4H12M6.5 9h5M6.5 12h5',
 };
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
@@ -22,7 +39,9 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   if (!d) return <span aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>;
   return (
     <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden="true" focusable="false">
-      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" strokeLinejoin="miter" />
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
+
+export const ICON_NAMES = Object.keys(P);

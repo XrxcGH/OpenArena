@@ -1,37 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  BETA_LABEL,
-  EMERGENCY_DEFAULT_TEXT,
-  EMERGENCY_LABELS,
-  PRODUCT_NAME,
-  ROLE_LABELS,
-  message,
-  modeBadge,
-  robotControlBadge,
-  says,
-  type DeskInfo,
-  type EmergencyKind,
-  type OpenArenaState,
-} from '@openarena/domain';
+import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
-import { fieldSystemLabel } from './lib/labels.js';
-import { PAGES, PAGE_SECTIONS } from './pages/index.js';
-import { stopAll } from './pages/robotApi.js';
-import { GroundworkMark } from './shell/brand.js';
+import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
+import { HOME_PAGE, PAGES, PAGE_SECTIONS } from './pages/index.js';
+import { EventBar, type Theme } from './shell/EventBar.js';
 import { Icon } from './shell/icons.js';
+import type { MenuEntry } from './shell/Menu.js';
 import { Modal, Problems } from './shell/Modal.js';
+import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
+import { StatusBar } from './shell/StatusBar.js';
+import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
+import { notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
 
 const POLL_MS = 1000;
 const DESK_POLL_MS = 3000;
-
-type Theme = 'dark' | 'light';
-interface ToastItem {
-  id: number;
-  text: string;
-  kind: 'ok' | 'err' | 'info';
-}
 
 function readTheme(): Theme {
   return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
@@ -51,18 +35,29 @@ function applyTheme(theme: Theme): void {
 export function App() {
   const [status, setStatus] = useState<CoreStatus>({ kind: 'connecting' });
   const [desk, setDesk] = useState<DeskInfo | null>(null);
-  const [pageId, setPageId] = useState(PAGES[0]!.id);
+  const [pageId, setPageId] = useState(HOME_PAGE);
   const [theme, setTheme] = useState<Theme>(readTheme);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
   const [now, setNow] = useState(() => new Date());
-  const toastId = useRef(0);
+  const scale = useUiScale();
+  const collapsedPref = useNavCollapsed();
+  const narrow = useNarrowWindow();
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  const collapsed = narrow ? !narrowOpen : collapsedPref;
+  const overlay = narrow && narrowOpen;
+  const navRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const [navMore, setNavMore] = useState(false);
 
   useEffect(() => {
     const bridge = window.openarena?.desktop;
     if (bridge) document.documentElement.classList.add(bridge.platform === 'darwin' ? 'desktop-mac' : 'desktop-win');
     void bridge?.setTheme?.(readTheme());
   }, []);
+
+  useEffect(() => {
+    if (!narrow) setNarrowOpen(false);
+  }, [narrow]);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,10 +92,8 @@ export function App() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const toast = useCallback((text: string, kind: 'ok' | 'err' | 'info' = 'ok') => {
-    const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-3), { id, text, kind }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 9000 : 5000);
+  const toast = useCallback((text: string, kind: 'ok' | 'err' | 'info' | 'warn' = 'ok') => {
+    notify(text, kind);
   }, []);
 
   const restartCore = useCallback(async () => {
@@ -113,9 +106,78 @@ export function App() {
     }
   }, [toast]);
 
-  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go: setPageId } : null), [desk, refresh, toast, restartCore]);
+  const go = useCallback(
+    (id: string) => {
+      setPageId(id);
+      if (narrow) setNarrowOpen(false);
+    },
+    [narrow],
+  );
+
+  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go } : null), [desk, refresh, toast, restartCore, go]);
 
   const state = status.kind === 'up' ? status.state : null;
+  const inShell = Boolean(state && desk && !desk.wizard.needed);
+  const page = PAGES.find((p) => p.id === pageId) ?? PAGES.find((p) => p.id === HOME_PAGE)!;
+
+  const switchTheme = useCallback(
+    (next: Theme) => {
+      applyTheme(next);
+      setTheme(next);
+    },
+    [],
+  );
+
+  // UI scale keys: Ctrl+=, Ctrl+-, Ctrl+0.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') setUiScale(stepUiScale(scale, 1));
+      else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setUiScale(stepUiScale(scale, -1));
+      else if (e.key === '0' || e.code === 'Numpad0') setUiScale(1);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scale]);
+
+  // The window title (taskbar and Alt+Tab).
+  useEffect(() => {
+    document.title = inShell ? `${page.label} · ${PRODUCT_NAME}` : PRODUCT_NAME;
+  }, [inShell, page.label]);
+
+  // The open page's item scrolls into view; the foot fades the items above it while more are below.
+  useEffect(() => {
+    navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest' });
+  }, [page.id]);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const update = () => setNavMore(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener('scroll', update);
+      ro?.disconnect();
+    };
+  }, [inShell]);
+
+  const menus = buildMenus({
+    inShell,
+    theme,
+    collapsed: collapsedPref,
+    scale,
+    emergencyUp: Boolean(state?.alerts.emergency),
+    go,
+    setTheme: switchTheme,
+    restartCore,
+    openEmergency: (mode) => setEmergencyOpen(mode),
+  });
+  const modeWord = state?.mode.fieldMode === 'linked' ? 'Linked' : state?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
+  const segments = inShell ? [page.label, desk?.event?.shortName || desk?.event?.name || '', modeWord] : [desk?.wizard.needed ? 'Setup' : ''];
 
   let body;
   if (status.kind === 'down') {
@@ -130,64 +192,90 @@ export function App() {
     body = (
       <div className="standby" role="status">
         <h1>{message('surface.connecting').what}</h1>
-        <div className="spinner" aria-hidden="true" />
+        <div className="spinner lg show" aria-hidden="true" />
       </div>
     );
   } else if (desk.wizard.needed) {
     body = (
       <div className="page-wrap">
-        <main className="page" tabIndex={-1}>
+        <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
           <Wizard />
         </main>
       </div>
     );
   } else {
-    const page = PAGES.find((p) => p.id === pageId) ?? PAGES[0]!;
     const Page = page.component;
     body = (
-      <div className="app app-body">
-        <nav className="nav" aria-label="Pages">
+      <div className={`app app-body${collapsed ? ' nav-collapsed' : ''}${overlay ? ' nav-overlay' : ''}`}>
+        <nav
+          ref={navRef}
+          className="nav"
+          aria-label="Pages"
+          onKeyDown={(e) => {
+            if (overlay && e.key === 'Escape') {
+              setNarrowOpen(false);
+              toggleRef.current?.focus();
+            }
+          }}
+          onBlur={(e) => {
+            const to = e.relatedTarget as Node | null;
+            if (overlay && to && !e.currentTarget.contains(to)) setNarrowOpen(false);
+          }}
+        >
           {PAGE_SECTIONS.map((section) => (
-            <div className="nav-section" key={section}>
-              <div className="nav-section-title">{section}</div>
+            <div className="nav-section" key={section} role="group" aria-label={section}>
+              <div className="nav-section-title" aria-hidden="true">
+                {section}
+              </div>
               {PAGES.filter((p) => (p.section ?? PAGE_SECTIONS[0]) === section).map((p) => (
-                <button key={p.id} type="button" className={`nav-item${p.id === page.id ? ' active' : ''}`} aria-current={p.id === page.id ? 'page' : undefined} onClick={() => setPageId(p.id)}>
-                  <span className="nav-icon">
+                <button key={p.id} type="button" className={`nav-item${p.id === page.id ? ' active' : ''}`} aria-current={p.id === page.id ? 'page' : undefined} title={collapsed ? p.label : undefined} onClick={() => go(p.id)}>
+                  <span className="nav-icon" aria-hidden="true">
                     <Icon name={p.icon ?? p.id} />
                   </span>
-                  <span className="nav-label">{p.label}</span>
+                  <span className="nav-label truncate">{p.label}</span>
                 </button>
               ))}
             </div>
           ))}
+          <div className={`nav-foot${navMore ? ' has-more' : ''}`}>
+            <button
+              ref={toggleRef}
+              type="button"
+              className="nav-collapse-btn"
+              onClick={() => (narrow ? setNarrowOpen((v) => !v) : setNavCollapsed(!collapsedPref))}
+              title={collapsed ? 'Expand the side menu' : 'Collapse the side menu'}
+              aria-label={collapsed ? 'Expand the side menu' : 'Collapse the side menu'}
+              aria-expanded={!collapsed}
+            >
+              <span className="nav-collapse-icon" aria-hidden="true">
+                {collapsed ? '»' : '«'}
+              </span>
+              <span className="nav-collapse-text" aria-hidden="true">
+                Collapse
+              </span>
+            </button>
+          </div>
         </nav>
+        {overlay ? <div className="nav-scrim fade-in" onClick={() => setNarrowOpen(false)} aria-hidden="true" /> : null}
         <div className="main">
-          <EventBar
-            state={state}
-            desk={desk}
-            now={now}
-            theme={theme}
-            onTheme={() => {
-              const next = theme === 'dark' ? 'light' : 'dark';
-              applyTheme(next);
-              setTheme(next);
-            }}
-            onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')}
-          />
+          <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => switchTheme(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} />
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
+              <span className="badge info">i</span>
               <span>{says('setup.restartNeeded')}</span>
-              <button type="button" className="btn" onClick={() => void restartCore()}>
+              <button type="button" className="btn small" onClick={() => void restartCore()}>
                 Restart the core now
               </button>
             </div>
           ) : null}
           <div className="page-wrap">
-            <main className="page page-anim" key={page.id} tabIndex={-1}>
+            <main className="page page-anim" key={page.id} tabIndex={-1} aria-label={page.label}>
               <Page state={state} />
             </main>
           </div>
+          <ToastHost />
+          <StatusBar status={status} desk={desk} />
         </div>
       </div>
     );
@@ -195,7 +283,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <TitleBar />
+      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null} />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
@@ -204,100 +292,109 @@ export function App() {
       ) : (
         body
       )}
-      <div className={`toast-lane${toasts.length ? ' open' : ''}`} aria-live="polite">
-        <div className="toast-lane-clip">
-          <div className="toast-stack">
-            {toasts.map((t) => (
-              <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}>
-                <span className="toast-icon" aria-hidden="true">
-                  {t.kind === 'ok' ? '✓' : t.kind === 'err' ? '!' : 'i'}
-                </span>
-                <div className="toast-body">{t.text}</div>
-                <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      <StatusBar status={status} desk={desk} />
+      {inShell ? null : (
+        <>
+          <ToastHost />
+          <StatusBar status={status} desk={desk} />
+        </>
+      )}
     </div>
   );
 }
 
-function TitleBar() {
-  return (
-    <header className="titlebar">
-      <div className="tb-left">
-        <GroundworkMark className="tb-mark" />
-        <span className="tb-app">{PRODUCT_NAME}</span>
-        <span className="tb-beta">{BETA_LABEL}</span>
-      </div>
-      <div className="spacer" />
-    </header>
-  );
-}
-
-function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: OpenArenaState; desk: DeskInfo; now: Date; theme: Theme; onTheme: () => void; onEmergency: () => void }) {
-  const event = desk.event;
-  const mode = state.mode.fieldMode ?? event?.fieldSystemMode ?? null;
-  const tz = event?.timeZone || undefined;
-  const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }).format(now);
-  const emergencyUp = Boolean(state.alerts.emergency);
-  const robotSetting = state.robot.setting?.value ?? 'off';
-  const robotBadge = robotControlBadge(robotSetting);
-  const robotLive = robotSetting !== 'off' || desk.app.experimental.ftcRobotControlUnverified;
-  const { toast } = useDesk();
-  return (
-    <div className="connbar">
-      <div className="connbar-group">
-        <strong className="truncate" style={{ maxWidth: 280 }}>
-          {event?.name || 'No event yet'}
-        </strong>
-        {event?.eventKey ? <span className="chip">{event.eventKey}</span> : null}
-      </div>
-      <span className="sep" />
-      <span className={`badge mode-badge ${mode === 'allInOne' ? 'info' : mode === 'linked' ? 'ok' : 'warn'}`} title="Field system mode">
-        {modeBadge(mode, fieldSystemLabel(desk, state.mode.fieldSystem ?? event?.fieldSystemSource))}
-      </span>
-      {robotBadge ? (
-        <span className="badge warn" title="FTC robot control is experimental and unverified">
-          {robotBadge}
-        </span>
-      ) : desk.app.experimental.ftcRobotControlUnverified ? (
-        <span className="badge warn">Robot control switch: experimental</span>
-      ) : null}
-      <div className="spacer" />
-      {/* Stop All sits beside the emergency control whenever robot control could be live. It never asks to confirm. */}
-      <div className="connbar-group" data-slot="stop-all">
-        {robotLive ? (
-          <button
-            type="button"
-            className="btn stop"
-            onClick={() =>
-              void stopAll().then((r) => {
-                if (r.refused.length > 0) for (const why of r.refused) toast(why, 'err');
-                else toast(r.says, 'info');
-              })
-            }
-          >
-            Stop All
-          </button>
-        ) : null}
-      </div>
-      <button type="button" className={`btn ${emergencyUp ? 'warn' : 'stop'}`} onClick={onEmergency}>
-        {emergencyUp ? 'Clear emergency' : 'Emergency'}
-      </button>
-      <span className="sep" />
-      <span className="connbar-clock" title={tz ? `Event time (${tz})` : "This computer's time"}>
-        {clock}
-      </span>
-      <button type="button" className="btn ghost" aria-label={theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'} title={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={onTheme}>
-        <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
-      </button>
-    </div>
-  );
+/** The title bar's menus: File, Edit, View, Event, and Help. Items are built when a menu opens. */
+function buildMenus(c: {
+  inShell: boolean;
+  theme: Theme;
+  collapsed: boolean;
+  scale: number;
+  emergencyUp: boolean;
+  go: (id: string) => void;
+  setTheme: (t: Theme) => void;
+  restartCore: () => Promise<void>;
+  openEmergency: (mode: 'raise' | 'clear') => void;
+}): TitleMenu[] {
+  const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
+  const page = (label: string, id: string): MenuEntry => ({ label, onSelect: () => c.go(id), disabled: !c.inShell });
+  return [
+    {
+      id: 'file',
+      label: 'File',
+      access: 0,
+      items: () => [
+        page('Make a backup', 'reports'),
+        page('Export teams', 'teams'),
+        { kind: 'sep' },
+        { label: 'Restart the core', onSelect: () => void c.restartCore() },
+        ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
+      ],
+    },
+    {
+      id: 'edit',
+      label: 'Edit',
+      access: 0,
+      items: () => {
+        // Read the field that had the focus before the menu took it.
+        const el = document.activeElement;
+        const editable = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (!el.disabled && !el.readOnly ? el : null) : null;
+        const run = (cmd: string) => () => {
+          editable?.focus();
+          document.execCommand(cmd);
+        };
+        const text = (label: string, cmd: string, shortcut: string): MenuEntry => ({ label, onSelect: run(cmd), disabled: !editable, shortcut });
+        return [
+          ...(editable ? [] : [{ kind: 'title' as const, label: 'Click in a text field to edit its text' }]),
+          text('Undo', 'undo', 'Ctrl+Z'),
+          text('Redo', 'redo', 'Ctrl+Y'),
+          { kind: 'sep' },
+          text('Cut', 'cut', 'Ctrl+X'),
+          text('Copy', 'copy', 'Ctrl+C'),
+          text('Paste', 'paste', 'Ctrl+V'),
+          text('Select all', 'selectAll', 'Ctrl+A'),
+        ];
+      },
+    },
+    {
+      id: 'view',
+      label: 'View',
+      access: 0,
+      items: () => [
+        { label: 'Dark theme', checked: c.theme === 'dark', onSelect: () => c.setTheme('dark') },
+        { label: 'Light theme', checked: c.theme === 'light', onSelect: () => c.setTheme('light') },
+        { kind: 'sep' },
+        { label: 'Collapse the side menu', checked: c.collapsed, onSelect: () => setNavCollapsed(!c.collapsed) },
+        { kind: 'sep' },
+        { label: 'Zoom in', shortcut: 'Ctrl+=', disabled: c.scale >= UI_SCALES[4], onSelect: () => setUiScale(stepUiScale(c.scale, 1)) },
+        { label: 'Zoom out', shortcut: 'Ctrl+-', disabled: c.scale <= UI_SCALES[0], onSelect: () => setUiScale(stepUiScale(c.scale, -1)) },
+        { label: `Actual size (now ${Math.round(c.scale * 100)}%)`, shortcut: 'Ctrl+0', disabled: c.scale === 1, onSelect: () => setUiScale(1) },
+      ],
+    },
+    {
+      id: 'event',
+      label: 'Event',
+      access: 3,
+      items: () => [
+        page('Event', 'event'),
+        page('Teams', 'teams'),
+        page('Schedule', 'schedule'),
+        page('Matches', 'matches'),
+        page('Results and rankings', 'results'),
+        { kind: 'sep' },
+        c.emergencyUp
+          ? { label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }
+          : { label: 'Raise the emergency banner', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+      ],
+    },
+    {
+      id: 'help',
+      label: 'Help',
+      access: 0,
+      items: () => [
+        page(`About ${PRODUCT_NAME}`, 'about'),
+        { label: 'Groundwork Robotics website', desc: 'Opens in your browser', onSelect: () => void window.open(GROUNDWORK_URL, '_blank', 'noopener') },
+      ],
+    },
+  ];
 }
 
 function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
@@ -405,29 +502,5 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
         </div>
       ) : null}
     </Modal>
-  );
-}
-
-function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo | null }) {
-  const up = status.kind === 'up';
-  const tone = up ? 'ok' : status.kind === 'down' ? 'err' : 'warn';
-  const listening = desk?.lan.endpoints.filter((e) => e.listening) ?? [];
-  const role = desk?.session ? ROLE_LABELS[desk.session.role] : null;
-  return (
-    <footer className="statusbar">
-      <div className="statusbar-cell">
-        <span className={`dot ${tone}`} aria-hidden="true" />
-        <span className={`statusbar-conn ${tone}`}>{up ? 'Core running' : status.kind === 'down' ? 'Core unreachable' : 'Connecting'}</span>
-        {desk?.health.restarts ? <span className="statusbar-text">Restarted {desk.health.restarts} times in 10 minutes</span> : null}
-      </div>
-      <div className="statusbar-cell statusbar-center">
-        <span className="statusbar-text">{listening.length > 0 ? `Tablets: ${listening.map((e) => e.url).join(', ')}` : 'Serving this computer only'}</span>
-      </div>
-      <div className="statusbar-cell statusbar-right" style={{ justifyContent: 'flex-end', gap: 16 }}>
-        {up && status.state.meta.lastSeq ? <span className="statusbar-text mono">Log {status.state.meta.lastSeq}</span> : null}
-        {role ? <span className="statusbar-text">Signed in: {role}</span> : null}
-        <span className="statusbar-text mono">{desk?.version ?? ''}</span>
-      </div>
-    </footer>
   );
 }
