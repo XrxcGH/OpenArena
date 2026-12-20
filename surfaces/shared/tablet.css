@@ -120,7 +120,7 @@ body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
   font: 600 15px/1 var(--font-ui); color: var(--text-2);
   background: transparent; border: 0; border-radius: var(--radius-xs); cursor: pointer;
 }
-.seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
+.seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); outline: 1px solid var(--btn-primary-border); outline-offset: -1px; }
 
 /* Chips and badges, always with a word. */
 .chip { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 28px; padding: 0 var(--space-2); font: 500 13px/1 var(--font-mono); background: var(--accent-soft); color: var(--text); border-radius: var(--radius-xs); }

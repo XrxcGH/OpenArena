@@ -4,6 +4,8 @@
   position: fixed; inset: 0;
   display: grid; grid-template-rows: auto 1fr auto auto;
   padding: var(--d-margin); gap: var(--d-gap);
+  /* Room at the bottom for the sound button, so it never covers the says-why line or a plate. */
+  padding-bottom: calc(2 * var(--d-margin) + 64 * var(--px));
   background: var(--theme-surface); color: var(--theme-ink);
 }
 .timer-plate[data-state='stop'] { background: var(--plate-stop); }
