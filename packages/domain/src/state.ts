@@ -78,9 +78,18 @@ export interface RobotStationState {
   opModeName: string | null;
 }
 
+/** The experimental FTC robot-control switch, as the log last set it. Off by default. */
+export interface RobotControlSettingState {
+  value: 'off' | 'test' | 'on';
+  transport: 'sim' | 'udp' | null;
+  acknowledgedUnverified: boolean;
+  changedAt: string | null;
+}
+
 export interface RobotSlice {
   stations: Record<string, RobotStationState>;
   lastStopAllAt: string | null;
+  setting: RobotControlSettingState;
 }
 
 export interface FieldsideState {
@@ -101,6 +110,6 @@ export function initialState(): FieldsideState {
     scoring: { entries: {}, results: {}, corrections: [], disputes: [], cards: [] },
     rankings: { standings: null },
     alerts: { emergency: null, statusCard: null },
-    robot: { stations: {}, lastStopAllAt: null },
+    robot: { stations: {}, lastStopAllAt: null, setting: { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null } },
   };
 }

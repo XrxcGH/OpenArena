@@ -49,7 +49,7 @@ export function App() {
   const { state, version } = status;
   const page = PAGES.find((p) => p.id === pageId) ?? PAGES[0]!;
   const Page = page.component;
-  const robot = robotControlBadge('off');
+  const robot = robotControlBadge(state.robot.setting?.value ?? 'off');
   const emergency = state.alerts.emergency;
 
   return (

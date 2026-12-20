@@ -442,6 +442,17 @@ export interface DeskRobotFtcState {
   robotState?: string;
 }
 
+/** The experimental FTC robot-control switch. Never carries the admin code. */
+export interface DeskRobotSetting {
+  value: 'off' | 'test' | 'on';
+  /** How Fieldside reaches the robot: the in-app simulator, or the laptop's own Wi-Fi (Mode D). Null when off. */
+  transport: 'sim' | 'udp' | null;
+  byRole: string;
+  reason: string;
+  /** The admin acknowledged that bench tests B0 to B16 have not passed. */
+  acknowledgedUnverified: boolean;
+}
+
 export interface DeskRobotFtcTeamStop {
   matchKey: string | null;
   station: string;
@@ -527,6 +538,7 @@ export interface EventPayloads {
   'desk.robot.ftc.command': DeskRobotFtcCommand;
   'desk.robot.ftc.state': DeskRobotFtcState;
   'desk.robot.ftc.teamStop': DeskRobotFtcTeamStop;
+  'desk.robot.setting': DeskRobotSetting;
 }
 
 export type EventType = keyof EventPayloads;
@@ -599,6 +611,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.robot.ftc.command': 'private',
   'desk.robot.ftc.state': 'private',
   'desk.robot.ftc.teamStop': 'private',
+  'desk.robot.setting': 'private',
 };
 
 /** Every catalog type name. */
@@ -663,6 +676,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.robot.ftc.command': ['matchKey', 'station', 'team', 'command', 'opModeName', 'acked', 'notifyMs'],
   'desk.robot.ftc.state': ['station', 'team', 'opModeName', 'state'],
   'desk.robot.ftc.teamStop': ['matchKey', 'station', 'team', 'period', 'atMs', 'kind', 'basis'],
+  'desk.robot.setting': ['value', 'transport', 'byRole', 'reason', 'acknowledgedUnverified'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

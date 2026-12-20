@@ -6,7 +6,7 @@
 
 import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@fieldside/domain';
 import { FakeClock } from '../io.js';
-import { MemoryLog } from '../log.js';
+import { MemoryLog, type RobotLogSink } from '../log.js';
 import { ModeDController } from '../modeD.js';
 import type { MatchTiming, StationPolicy } from '../station.js';
 import { SimNet } from './bus.js';
@@ -24,6 +24,9 @@ export interface ModeDWorldOptions {
   stepMs?: number;
   latencyMs?: number;
   testOnlyNoFlush?: boolean;
+  /** Also sends every robot log event here (the in-app simulator logs to the event log). */
+  onLog?: RobotLogSink;
+  onAlarm?: (says: string) => void;
 }
 
 export class ModeDWorld {
@@ -44,7 +47,13 @@ export class ModeDWorld {
       clock: this.clock,
       station: opts.station ?? 'S1',
       team: opts.team === undefined ? '1001' : opts.team,
-      log: this.log.sink,
+      log: opts.onLog
+        ? (e) => {
+            this.log.sink(e);
+            opts.onLog!(e);
+          }
+        : this.log.sink,
+      ...(opts.onAlarm ? { onAlarm: opts.onAlarm } : {}),
       ...(opts.timing ? { timing: opts.timing } : {}),
       ...(opts.match ? { match: opts.match } : {}),
       ...(opts.policy ? { policy: opts.policy } : {}),

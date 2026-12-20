@@ -6,6 +6,7 @@
 import type { ComponentType } from 'react';
 import type { FieldsideState } from '@fieldside/domain';
 import { OverviewPage } from './Overview.js';
+import { RobotPage } from './Robot.js';
 import { SettingsPage } from './Settings.js';
 
 export interface PageProps {
@@ -20,5 +21,6 @@ export interface PageEntry {
 
 export const PAGES: readonly PageEntry[] = [
   { id: 'overview', label: 'Overview', component: OverviewPage },
+  { id: 'robot', label: 'Robot control', component: RobotPage },
   { id: 'settings', label: 'Settings', component: SettingsPage },
 ];

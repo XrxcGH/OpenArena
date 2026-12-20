@@ -8,6 +8,7 @@
 
 import { configFromEnv } from './config.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
+import { adminCodeVerifierFromEnv } from './robot.js';
 import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
@@ -31,7 +32,7 @@ async function main(): Promise<void> {
   const config = configFromEnv();
   let core: RunningCore;
   try {
-    core = await startCore(config);
+    core = await startCore(config, { verifyAdminCode: adminCodeVerifierFromEnv() });
   } catch (err) {
     const says = err instanceof CoreStartError ? err.message : 'The Fieldside core could not start. Make a diagnostics bundle and tell the maintainers.';
     toParent({ t: 'fatal', says });

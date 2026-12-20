@@ -18,9 +18,11 @@ import { EventFolder } from './folder.js';
 import { createFieldsideServer } from './http.js';
 import { EventLog } from './log.js';
 import { reduce, replay } from './state/reduce.js';
+import { RobotService } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 
-export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
+const BUILTIN_PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile];
+export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 
 export class CoreStartError extends Error {
   constructor(
@@ -42,10 +44,19 @@ export interface RunningCore {
   server: Server;
   state: () => FieldsideState;
   append: (input: EnvelopeInput) => AnyEnvelope;
+  robot: RobotService;
   close: (reason?: string) => Promise<void>;
 }
 
-export async function startCore(config: CoreConfig, options: { now?: () => Date } = {}): Promise<RunningCore> {
+export interface CoreOptions {
+  now?: () => Date;
+  /** Checks the admin code for the experimental robot-control switch. Absent: the switch stays off. */
+  verifyAdminCode?: ((code: string) => boolean) | null;
+  /** Tests drive the robot loop by hand. */
+  robotManualLoop?: boolean;
+}
+
+export async function startCore(config: CoreConfig, options: CoreOptions = {}): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
   try {
     folder.ensure();
@@ -87,7 +98,19 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     return ev;
   };
 
+  const profile = BUILTIN_PROFILES.find((p) => p.programId === config.program);
+  const robot = new RobotService({
+    program: config.program,
+    eventKey: config.eventKey,
+    append,
+    getState: () => state,
+    programAllowsFtcDs: Boolean(profile?.robotControl.allowed && (profile.robotControl.links as string[]).includes('ftcDs')),
+    verifyAdminCode: options.verifyAdminCode ?? null,
+    ...(options.robotManualLoop ? { manualLoop: true } : {}),
+  });
+
   const server = createFieldsideServer({
+    robot,
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
@@ -106,6 +129,7 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
       });
     });
   } catch (err) {
+    robot.shutdown();
     log.close();
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new CoreStartError('boot.portInUse', err);
     throw err;
@@ -127,10 +151,12 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     server,
     state: () => state,
     append,
+    robot,
     async close(reason = 'Fieldside stopped normally.') {
       if (closed) return;
       closed = true;
       clearInterval(timer);
+      robot.shutdown();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
