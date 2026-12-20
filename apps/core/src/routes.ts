@@ -30,6 +30,8 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'GET', path: '/ws', role: 'viewer', loopbackOnly: false, says: 'Live public events.' },
   { method: 'GET', path: '/app/*', role: 'desk', loopbackOnly: true, says: 'The operator UI.' },
   { method: 'GET', path: '/api/state', role: 'desk', loopbackOnly: true, says: 'Full state for the operator UI.' },
+  { method: 'GET', path: '/api/robot', role: 'fieldLead', loopbackOnly: true, says: 'Experimental robot control: the field lead panel.' },
+  { method: 'POST', path: '/api/robot/*', role: 'fieldLead', loopbackOnly: true, says: 'Experimental robot control actions, Stop All first.' },
   { method: 'GET', path: '/api/interfaces', role: 'admin', loopbackOnly: true, says: 'Network interfaces the wizard can bind.' },
 
   // Setup dashboard (apps/core/src/desk/api.ts). Admin routes also need an admin session; changes that

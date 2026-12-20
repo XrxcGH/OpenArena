@@ -305,3 +305,24 @@
 .desktop-mac .tb-left {
   padding-left: 84px;
 }
+
+/* The scoring pages (pages/allinone) and the robot panel name their colors
+   with the bootstrap --fs-* names. They map onto the Groundwork tokens here,
+   so every page follows the brand and the light and dark themes. */
+:root {
+  --fs-bg: var(--bg);
+  --fs-surface: var(--panel);
+  --fs-ink: var(--text);
+  --fs-ink-muted: var(--muted);
+  --fs-line: var(--border);
+  --fs-accent: var(--accent);
+  --fs-ok: var(--go);
+  --fs-warn: var(--warn);
+  --fs-alert: var(--stop-btn);
+  --fs-alert-ink: var(--on-stop);
+  --fs-red-side: var(--alliance-red);
+  --fs-blue-side: var(--alliance-blue);
+  --fs-radius: var(--radius);
+  --fs-font: var(--font-ui);
+  --fs-mono: var(--font-mono);
+}

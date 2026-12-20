@@ -67,6 +67,8 @@ export interface DeskDeps {
   loopbackIsDesk?: boolean;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange?: () => void;
+  /** Called after the experimental robot control switch changes. */
+  onExperimentalChange?: (on: boolean) => void;
   /** Problems a change to the team list would cause, such as dropping a scheduled team. */
   teamListProblems?: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
@@ -491,6 +493,7 @@ export function createDeskApi(deps: DeskDeps) {
     }
     deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
     configChanged('experimental', 'admin');
+    deps.onExperimentalChange?.(on);
     json(ctx, 200, { ok: true, experimental: deps.machine.settings.experimental });
   });
 

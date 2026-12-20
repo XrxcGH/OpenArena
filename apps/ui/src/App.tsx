@@ -7,6 +7,7 @@ import {
   ROLE_LABELS,
   message,
   modeBadge,
+  robotControlBadge,
   says,
   type DeskInfo,
   type EmergencyKind,
@@ -16,6 +17,7 @@ import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { fieldSystemLabel } from './lib/labels.js';
 import { PAGES, PAGE_SECTIONS } from './pages/index.js';
+import { robotAction } from './pages/robotApi.js';
 import { GroundworkMark } from './shell/brand.js';
 import { Icon } from './shell/icons.js';
 import { Modal, Problems } from './shell/Modal.js';
@@ -243,6 +245,10 @@ function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: Fi
   const tz = event?.timeZone || undefined;
   const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }).format(now);
   const emergencyUp = Boolean(state.alerts.emergency);
+  const robotSetting = state.robot.setting?.value ?? 'off';
+  const robotBadge = robotControlBadge(robotSetting);
+  const robotLive = robotSetting !== 'off' || desk.app.experimental.ftcRobotControlUnverified;
+  const { toast } = useDesk();
   return (
     <div className="connbar">
       <div className="connbar-group">
@@ -255,10 +261,22 @@ function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: Fi
       <span className={`badge mode-badge ${mode === 'allInOne' ? 'info' : mode === 'linked' ? 'ok' : 'warn'}`} title="Field system mode">
         {modeBadge(mode, fieldSystemLabel(desk, state.mode.fieldSystem ?? event?.fieldSystemSource))}
       </span>
-      {desk.app.experimental.ftcRobotControlUnverified ? <span className="badge warn">Robot control switch: experimental</span> : null}
+      {robotBadge ? (
+        <span className="badge warn" title="FTC robot control is experimental and unverified">
+          {robotBadge}
+        </span>
+      ) : desk.app.experimental.ftcRobotControlUnverified ? (
+        <span className="badge warn">Robot control switch: experimental</span>
+      ) : null}
       <div className="spacer" />
-      {/* The robot control lane adds Stop All here, beside the emergency control. */}
-      <div className="connbar-group" data-slot="stop-all" />
+      {/* Stop All sits beside the emergency control whenever robot control could be live. It never asks to confirm. */}
+      <div className="connbar-group" data-slot="stop-all">
+        {robotLive ? (
+          <button type="button" className="btn stop" onClick={() => void robotAction('stop-all', { byRole: 'fieldLead' }).then((why) => (why ? toast(why, 'err') : toast('Stop All sent. Every robot is stopped for this match.', 'ok')))}>
+            Stop All
+          </button>
+        ) : null}
+      </div>
       <button type="button" className={`btn ${emergencyUp ? 'warn' : 'stop'}`} onClick={onEmergency}>
         {emergencyUp ? 'Clear emergency' : 'Emergency'}
       </button>

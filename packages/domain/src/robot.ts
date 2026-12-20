@@ -94,7 +94,16 @@ export type FtcDsMode = 'R' | 'D';
 
 export type LatchScope = 'none' | 'untilTeleop' | 'match';
 
-export type LatchCause = 'teamStopAuto' | 'teamStopTeleop' | 'stopAll' | 'operatorDisable' | 'escalation';
+export type LatchCause =
+  | 'teamStopAuto'
+  | 'teamStopTeleop'
+  | 'stopAll'
+  | 'operatorDisable'
+  | 'escalation'
+  /** PROPOSED (R13): the relay lost Fieldside's heartbeat. A Fieldside stop. */
+  | 'fieldsideWatchdog'
+  /** PROPOSED (R14, scope not decided; match latch recommended): the team's Driver Station went silent in Mode R. */
+  | 'dsSilence';
 
 export type StopPhase = 'beforeGo' | 'auto' | 'autoEndWindow' | 'transition' | 'teleop' | 'afterMatch';
 

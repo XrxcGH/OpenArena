@@ -11,6 +11,7 @@ export default defineConfig({
       { find: /^@fieldside\/event-log$/, replacement: here('./packages/event-log/src/index.ts') },
       { find: /^@fieldside\/schemas$/, replacement: here('./packages/schemas/src/index.ts') },
       { find: /^@fieldside\/domain$/, replacement: here('./packages/domain/src/index.ts') },
+      { find: /^@fieldside\/robocol$/, replacement: here('./packages/robocol/src/index.ts') },
     ],
   },
   test: {

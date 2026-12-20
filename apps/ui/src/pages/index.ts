@@ -13,6 +13,7 @@ import { EventPage } from './Event.js';
 import { OverviewPage } from './Overview.js';
 import { RolesPage } from './Roles.js';
 import { SchedulePage } from './Schedule.js';
+import { RobotPage } from './Robot.js';
 import { SettingsPage } from './Settings.js';
 import { MatchesPage } from './Matches.js';
 import { ResultsPage } from './Results.js';
@@ -43,6 +44,7 @@ export const PAGES: readonly PageEntry[] = [
   { id: 'results', label: 'Results and rankings', component: ResultsPage, section: 'Event day' },
   { id: 'reports', label: 'Reports and backup', component: ReportsPage, section: 'Event day' },
   { id: 'sources', label: 'Sources and health', component: SourcesPage, section: 'Event day' },
+  { id: 'robot', label: 'Robot control', component: RobotPage, section: 'Event day' },
   { id: 'event', label: 'Event', component: EventPage, section: 'Setup' },
   { id: 'teams', label: 'Teams', component: TeamsPage, section: 'Setup' },
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },

@@ -20,6 +20,7 @@ import { EventFolder, atomicWrite } from './folder.js';
 import { createFieldsideServer } from './http.js';
 import { EventLog, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
+import { RobotService } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { AccessStore } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
@@ -34,7 +35,8 @@ import { MatchTimer } from './allinone/match-timer.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
 
-export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
+const BUILTIN_PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile];
+export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 
 export class CoreStartError extends Error {
   constructor(
@@ -56,6 +58,7 @@ export interface RunningCore {
   server: Server;
   state: () => FieldsideState;
   append: (input: EnvelopeInput) => AnyEnvelope;
+  robot: RobotService;
   close: (reason?: string) => Promise<void>;
   /** Machine settings (network, codes, TLS, the backup location), outside the event folder. */
   machine: MachineStore;
@@ -82,6 +85,10 @@ export interface StartOptions {
    * Tests that stand in for tablets on loopback turn it off.
    */
   loopbackIsDesk?: boolean;
+  /** Checks the admin code for robot control. Absent: the admin code in the code store. */
+  verifyAdminCode?: ((code: string) => boolean | Promise<boolean>) | null;
+  /** Tests drive the robot loop by hand. */
+  robotManualLoop?: boolean;
 }
 
 /** Applies a restore the admin staged before this start. */
@@ -176,6 +183,21 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const packs = options.packs ?? new PackRegistry();
   const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey });
 
+  // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.
+  const profile = BUILTIN_PROFILES.find((p) => p.programId === program);
+  const robot = new RobotService({
+    program,
+    eventKey,
+    append,
+    getState: () => state,
+    programAllowsFtcDs: Boolean(profile?.robotControl.allowed && (profile.robotControl.links as string[]).includes('ftcDs')),
+    ...(options.verifyAdminCode
+      ? { verifyAdminCode: options.verifyAdminCode }
+      : { verifyAdminCode: async (code: string) => (await access.check('robot-control-panel', 'admin', code)).ok, adminCodeSet: () => access.hasCode('admin') }),
+    experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
+    ...(options.robotManualLoop ? { manualLoop: true } : {}),
+  });
+
   /**
    * Brings the log up to date with the setup files. event.json and teams.json
    * are what the setup pages edit; the log is what scoring, rankings, and the
@@ -266,6 +288,10 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     lanEnabled: config.lan !== false,
     loopbackIsDesk,
     afterSetupChange: syncSetup,
+    // Turning the experimental switch off turns robot control off with it.
+    onExperimentalChange: (on) => {
+      if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.', byRole: 'admin' });
+    },
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
     now: nowFn,
@@ -279,6 +305,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
   };
   const serverDeps = {
+    robot,
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
@@ -306,6 +333,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     timer.stopAll();
     if (!options.monitor) monitor.stop();
+    robot.shutdown();
     log.close();
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new CoreStartError('boot.portInUse', err);
     throw err;
@@ -353,12 +381,14 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     engine,
     timer,
     packs,
+    robot,
     async close(reason = 'Fieldside stopped normally.') {
       if (closed) return;
       closed = true;
       clearInterval(snapTimer);
       clearInterval(backupTimer);
       timer.stopAll();
+      robot.shutdown();
       if (!options.monitor) monitor.stop();
       await stopLan(lanState);
       await new Promise<void>((resolve) => {

@@ -1,0 +1,32 @@
+/* Field lead panel. Uses the shared theme variables only. */
+.robot-panel .stop-all {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  margin: 0.75rem 0 1rem;
+  padding: 1rem 1.25rem;
+  font: 700 1.4rem/1.2 var(--fs-font);
+  letter-spacing: 0.04em;
+  color: var(--fs-alert-ink);
+  background: var(--fs-alert);
+  border: 0;
+  border-radius: var(--fs-radius);
+  cursor: pointer;
+}
+.robot-panel .stop-all:focus-visible { outline: 3px solid var(--fs-ink); outline-offset: 3px; }
+.robot-panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1rem; }
+.robot-panel .tile { border: 1px solid var(--fs-line); border-radius: var(--fs-radius); background: var(--fs-surface); padding: 0.75rem 1rem; }
+.robot-panel .tile h3 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+.robot-panel .tile.latched { border-color: var(--fs-alert); }
+.robot-panel .tile .says { margin: 0.5rem 0; padding-left: 1.1rem; }
+.robot-panel .tile .says li:first-child { font-weight: 700; }
+.robot-panel .marks { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.5rem 0; }
+.robot-panel .mark { border: 1px solid var(--fs-line); border-radius: var(--fs-radius); padding: 0 0.4rem; font-size: 0.85rem; color: var(--fs-ink-muted); }
+.robot-panel .mark.on { border-color: var(--fs-ok); color: var(--fs-ok); font-weight: 700; }
+.robot-panel .link-fresh { color: var(--fs-ok); }
+.robot-panel .link-stale, .robot-panel .link-lost, .robot-panel .link-never { color: var(--fs-alert); font-weight: 700; }
+.robot-panel .bench { margin-top: 1.5rem; border-top: 1px solid var(--fs-line); padding-top: 0.75rem; }
+.robot-panel .bench .row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0; }
+.robot-panel .refused { color: var(--fs-alert); font-weight: 700; }
+.robot-setting label { display: block; margin: 0.5rem 0; }
+.robot-setting .refused { color: var(--fs-alert); font-weight: 700; }

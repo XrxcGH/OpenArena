@@ -10,6 +10,7 @@ const P: Record<string, string> = {
   matches: 'M9 2a7 7 0 1 0 0.01 0M9 5v4l3 2',
   results: 'M3 15V9h3v6M8 15V4h3v11M13 15v-4h3v4',
   reports: 'M4 2h7l3 3v11H4zM11 2v3h3M6 9h6M6 12h6',
+  robot: 'M4 6h10v8H4zM9 3v3M7 9h.01M11 9h.01M7 12h4M2 9v3M16 9v3',
   settings: 'M3 5h12M3 9h12M3 13h12M6 3v4M12 7v4M8 11v4',
   about: 'M9 2a7 7 0 1 0 0.01 0M9 8v5M9 5.5v0.5',
   sun: 'M9 6a3 3 0 1 0 0.01 0M9 1v2M9 15v2M1 9h2M15 9h2M3.3 3.3l1.4 1.4M13.3 13.3l1.4 1.4M3.3 14.7l1.4-1.4M13.3 4.7l1.4-1.4',

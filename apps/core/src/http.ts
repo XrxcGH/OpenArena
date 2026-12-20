@@ -16,6 +16,14 @@ import { isLoopback, matchRoute } from './routes.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
+/** The robot-control service as the server sees it (see robot.ts). */
+export interface RobotApi {
+  view(): unknown;
+  act(action: string, body: Record<string, unknown>): Promise<{ ok: true; view: unknown } | { ok: false; status: number; says: string }>;
+}
+
+const MAX_POST_BYTES = 16 * 1024;
+
 export interface ServerDeps {
   version: string;
   surfacesDir: string | null;
@@ -32,6 +40,8 @@ export interface ServerDeps {
   api?: { handles(method: string, path: string): boolean; handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> };
   /** Counts live feed sockets, for the Screens count on the status bar. */
   clients?: Set<object>;
+  /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
+  robot?: RobotApi;
 }
 
 export const CSP = [
@@ -165,6 +175,11 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState()));
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
+    if (path === '/api/robot') {
+      if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
+      return sendJson(res, 200, deps.robot.view());
+    }
+    if (method === 'POST' && path.startsWith('/api/robot/')) return void robotAction(req, res, path.slice('/api/robot/'.length));
     if (path === '/api/feed') {
       const stream = url.searchParams.get('stream') ?? deps.getStream();
       const afterSeq = Number.parseInt(url.searchParams.get('afterSeq') ?? '0', 10);
@@ -190,6 +205,36 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       return serveFrom(res, deps.uiDir, target, 'The operator UI is not built yet. Run npm run build.');
     }
     return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+  }
+
+  async function robotAction(req: IncomingMessage, res: ServerResponse, action: string): Promise<void> {
+    if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
+    // A page from another site may not post here: JSON only, and the same origin when the browser says one.
+    const origin = req.headers.origin;
+    if ((origin !== undefined && !(req.headers.host !== undefined && sameHost(origin, req.headers.host))) || !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
+      return sendJson(res, 403, { ok: false, says: 'Robot actions come only from the Fieldside operator UI on this computer.' });
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_POST_BYTES) return sendJson(res, 413, { ok: false, says: 'That request is too large.' });
+      chunks.push(chunk);
+    }
+    let body: unknown;
+    try {
+      body = chunks.length === 0 ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      return sendJson(res, 400, { ok: false, says: 'That request is not valid JSON.' });
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return sendJson(res, 400, { ok: false, says: 'That request is not a JSON object.' });
+    try {
+      const r = await deps.robot.act(action, body as Record<string, unknown>);
+      if (r.ok) return sendJson(res, 200, r);
+      return sendJson(res, r.status, { ok: false, says: r.says });
+    } catch {
+      return sendJson(res, 500, { ok: false, says: 'Fieldside hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
+    }
   }
 
   function serveFrom(res: ServerResponse, root: string | null, urlPath: string, missing = 'There is nothing at this address on Fieldside.'): void {

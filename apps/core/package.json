@@ -14,6 +14,7 @@
   "dependencies": {
     "@fieldside/domain": "0.0.1",
     "@fieldside/event-log": "0.0.1",
+    "@fieldside/robocol": "0.0.1",
     "@fieldside/schemas": "0.0.1",
     "ws": "^8.18.0"
   },
