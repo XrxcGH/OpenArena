@@ -1,0 +1,43 @@
+{
+  "name": "fieldside-monorepo",
+  "private": true,
+  "version": "0.1.0-beta.1",
+  "description": "Fieldside: event production for robotics events. Beta for in-house testing.",
+  "author": "Eric Dean",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/XrxcGH/Fieldside.git"
+  },
+  "engines": {
+    "node": ">=20.18"
+  },
+  "workspaces": [
+    "packages/event-log",
+    "packages/schemas",
+    "packages/domain",
+    "apps/core",
+    "apps/ui",
+    "apps/desktop",
+    "surfaces"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck -w packages/event-log -w packages/schemas -w packages/domain -w apps/core -w apps/ui -w apps/desktop -w surfaces",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "npm run build -w packages/event-log && npm run build -w packages/schemas && npm run build -w packages/domain && npm run build -w apps/core && npm run build -w apps/ui && npm run build -w apps/desktop",
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run build && npm run start -w apps/desktop",
+    "core": "npm run build -w apps/core && npm run start -w apps/core",
+    "dist:win": "npm run build && node scripts/dist-win.mjs",
+    "check:names": "node scripts/check-banned-names.mjs",
+    "check": "npm run check:names && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "vite": "^5.4.21"
+  }
+}

@@ -1,0 +1,169 @@
+/**
+ * Matches, sides, and the match state machine.
+ *
+ * The machine is the one source of truth for what may happen next to a
+ * match. The timer, the scorer pages, the head referee panel, the console,
+ * and robot control all ask it, so they cannot disagree.
+ *
+ *   scheduled --load--> loaded --start--> running --end--> scoring
+ *   scoring --beginReview--> underReview --approve--> committed --post--> posted
+ *   underReview --return--> scoring
+ *   underReview --replay--> replayPending --load--> loaded (isReplay)
+ *   loaded --unload--> scheduled
+ *   running --abort--> aborted   (Stop All, or an Official's abort)
+ *   aborted --replay--> replayPending        (Official decides)
+ *   aborted --resume--> scoring             (Official decides a result from what was played)
+ *   aborted --unload--> scheduled           (Official decides to drop it for now)
+ *   committed --post--> posted
+ *
+ * Corrections to a committed or posted match do not move the machine; they
+ * are audited `score.corrected` events (see results.ts).
+ */
+
+import type { MatchLevel } from '@fieldside/schemas';
+import type { SideTeams, TeamNumber } from '@fieldside/event-log';
+
+export type { MatchLevel, SideTeams };
+
+export interface Side extends SideTeams {
+  /** Teams on this side playing as surrogates in this match. */
+  surrogates?: TeamNumber[];
+}
+
+export interface ScheduledMatch {
+  matchKey: string;
+  level: MatchLevel;
+  number: number;
+  set?: number;
+  fieldId: string;
+  /** ISO 8601 with offset. Imported times are editable estimates. */
+  scheduledStart: string;
+  sides: Side[];
+}
+
+export type MatchState =
+  | 'scheduled'
+  | 'loaded'
+  | 'running'
+  | 'scoring'
+  | 'underReview'
+  | 'committed'
+  | 'posted'
+  | 'aborted'
+  | 'replayPending';
+
+export const MATCH_STATES: readonly MatchState[] = [
+  'scheduled',
+  'loaded',
+  'running',
+  'scoring',
+  'underReview',
+  'committed',
+  'posted',
+  'aborted',
+  'replayPending',
+];
+
+export type MatchAction =
+  | 'load'
+  | 'unload'
+  | 'start'
+  | 'end'
+  | 'abort'
+  | 'beginReview'
+  | 'approve'
+  | 'return'
+  | 'replay'
+  | 'resume'
+  | 'post';
+
+/** Roles that may take an action. Safety stops (Stop All) are separate and always allowed. */
+export type ActionAuthority = 'desk' | 'official' | 'reviewer';
+
+interface Transition {
+  from: MatchState[];
+  to: MatchState;
+  /** Who decides. `reviewer` is the desk role or the Official role on the head referee panel. */
+  authority: ActionAuthority;
+}
+
+export const MATCH_TRANSITIONS: Record<MatchAction, Transition> = {
+  load: { from: ['scheduled', 'replayPending'], to: 'loaded', authority: 'desk' },
+  unload: { from: ['loaded', 'aborted'], to: 'scheduled', authority: 'desk' },
+  start: { from: ['loaded'], to: 'running', authority: 'desk' },
+  end: { from: ['running'], to: 'scoring', authority: 'desk' },
+  abort: { from: ['running', 'loaded'], to: 'aborted', authority: 'official' },
+  beginReview: { from: ['scoring'], to: 'underReview', authority: 'reviewer' },
+  approve: { from: ['underReview'], to: 'committed', authority: 'reviewer' },
+  return: { from: ['underReview'], to: 'scoring', authority: 'reviewer' },
+  replay: { from: ['underReview', 'aborted'], to: 'replayPending', authority: 'official' },
+  resume: { from: ['aborted'], to: 'scoring', authority: 'official' },
+  post: { from: ['committed'], to: 'posted', authority: 'desk' },
+};
+
+export type TransitionResult = { ok: true; to: MatchState } | { ok: false; reason: string };
+
+/** The state after an action, or a plain sentence saying why it cannot happen. */
+export function nextMatchState(state: MatchState, action: MatchAction): TransitionResult {
+  const t = MATCH_TRANSITIONS[action];
+  if (t.from.includes(state)) return { ok: true, to: t.to };
+  return {
+    ok: false,
+    reason: `A match that is ${STATE_WORDS[state]} cannot be ${ACTION_WORDS[action]}. It can be ${ACTION_WORDS[action]} only when it is ${t.from
+      .map((s) => STATE_WORDS[s])
+      .join(' or ')}.`,
+  };
+}
+
+/** Actions allowed from a state. */
+export function allowedActions(state: MatchState): MatchAction[] {
+  return (Object.keys(MATCH_TRANSITIONS) as MatchAction[]).filter((a) => MATCH_TRANSITIONS[a].from.includes(state));
+}
+
+/** A match is "in progress" from load until it is posted, unloaded, or aborted and decided. The mode cannot switch then. */
+export function isInProgress(state: MatchState): boolean {
+  return state !== 'scheduled' && state !== 'posted';
+}
+
+/** True while a robot could be enabled: only while the match clock runs. */
+export function robotsMayRun(state: MatchState): boolean {
+  return state === 'running';
+}
+
+export const STATE_WORDS: Record<MatchState, string> = {
+  scheduled: 'scheduled',
+  loaded: 'loaded on the field',
+  running: 'running',
+  scoring: 'waiting for scorers',
+  underReview: 'under head referee review',
+  committed: 'committed',
+  posted: 'posted',
+  aborted: 'stopped',
+  replayPending: 'waiting for a replay',
+};
+
+export const ACTION_WORDS: Record<MatchAction, string> = {
+  load: 'loaded',
+  unload: 'unloaded',
+  start: 'started',
+  end: 'ended',
+  abort: 'aborted',
+  beginReview: 'sent to review',
+  approve: 'approved',
+  return: 'returned to the scorers',
+  replay: 'set for a replay',
+  resume: 'scored from what was played',
+  post: 'posted',
+};
+
+/** Live clock state for the match on a field. */
+export interface MatchClockState {
+  matchKey: string;
+  fieldId: string;
+  /** Wall time the match started, ms since epoch; null before start. */
+  startedAtMs: number | null;
+  /** Current period id from the pack, or null outside play. */
+  period: string | null;
+  /** Whether the clock is running. Stop All and abort stop it. */
+  running: boolean;
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/XrxcGH/Fieldside/packages/event-log/schema/envelope.schema.json",
+  "title": "Event envelope (draft, schemaVersion 0)",
+  "description": "One JSON object per NDJSON line. Every draft writes schemaVersion 0; only the frozen contract writes 1. The TypeScript validator in src/validate.ts is the reference; this file documents the same shape.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "stream",
+    "seq",
+    "id",
+    "at",
+    "program",
+    "eventKey",
+    "source",
+    "confidence",
+    "visibility",
+    "type",
+    "data"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "enum": [0] },
+    "stream": { "type": "string", "minLength": 1 },
+    "seq": { "type": "integer", "minimum": 1 },
+    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "matchClock": { "type": ["number", "null"] },
+    "program": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+    "eventKey": { "type": "string", "minLength": 1 },
+    "matchKey": { "type": ["string", "null"] },
+    "source": { "type": "string", "minLength": 1 },
+    "confidence": { "enum": ["authoritative", "derived", "estimated"] },
+    "by": { "type": "string" },
+    "visibility": { "enum": ["public", "team", "private"] },
+    "type": { "type": "string" },
+    "data": { "type": "object" },
+    "sig": {
+      "type": "object",
+      "required": ["alg", "keyId", "value"],
+      "properties": {
+        "alg": { "const": "Ed25519" },
+        "keyId": { "type": "string" },
+        "value": { "type": "string" }
+      }
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,667 @@
+/**
+ * Event type catalog (draft).
+ *
+ * Shared types are program-neutral. A match has `sides[]`, each `{id, teams[]}`:
+ * alliance play names the sides from the program profile (`red`, `blue`), and
+ * table play makes each table a side. Alliance colors, ranking points, and
+ * breakdowns never appear as catalog-level fields; they live in the optional
+ * pack-defined `pack` object.
+ *
+ * `desk.*` types are Fieldside's private namespace and never duplicate a
+ * shared type.
+ */
+
+import type { Envelope, Visibility } from './envelope.js';
+
+// ---------------------------------------------------------------------------
+// Shared building blocks
+// ---------------------------------------------------------------------------
+
+/** Team numbers are strings so labels such as "100B" work. */
+export type TeamNumber = string;
+
+export interface SideTeams {
+  /** Side id from the program profile (`red`, `blue`) or a table id. */
+  id: string;
+  teams: TeamNumber[];
+}
+
+export interface SideScore extends SideTeams {
+  score: number;
+}
+
+export interface MatchResultFlag {
+  /** The winning side id, or null for a tie. */
+  winner: string | null;
+  tie: boolean;
+}
+
+/** A pack-defined object: breakdowns, ranking points, bonus objectives. */
+export type PackData = Record<string, unknown>;
+
+export type FieldMode = 'linked' | 'allInOne';
+export type LogMode = 'live' | 'rehearsal' | 'replay' | 'demo';
+
+// ---------------------------------------------------------------------------
+// Log and source health
+// ---------------------------------------------------------------------------
+
+export interface LogOpened {
+  writer: string;
+  writerVersion: string;
+  mode: LogMode;
+  previousStream?: string;
+  /** Measured offset to the reference clock in ms; null when the writer has none. */
+  clockOffsetMs?: number | null;
+  /** Written by Fieldside on every stream; absent from Kinetic's streams. */
+  fieldMode?: FieldMode | null;
+}
+
+export interface EventModeSet {
+  fieldMode: FieldMode;
+  previous?: FieldMode | null;
+  /** The field system's `source` value in linked mode. */
+  fieldSystem?: string;
+  official: boolean;
+  reason: string;
+}
+
+export interface LogClosed {
+  reason: string;
+}
+
+export interface SourceStatus {
+  source: string;
+  state: 'ok' | 'stale' | 'down' | 'disabled';
+  lastGoodAt: string | null;
+  detail?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Match lifecycle
+// ---------------------------------------------------------------------------
+
+export interface MatchScheduled {
+  matchKey: string;
+  level: string;
+  number: number;
+  set?: number;
+  fieldId: string;
+  scheduledStart: string;
+  sides: SideTeams[];
+}
+
+export interface MatchLoaded {
+  matchKey: string;
+  fieldId: string;
+  sides: SideTeams[];
+  isReplay: boolean;
+}
+
+export interface MatchKeyOnly {
+  matchKey: string;
+}
+
+export interface MatchStarted {
+  matchKey: string;
+  fieldId: string;
+}
+
+export interface MatchPeriod {
+  matchKey: string;
+  /** Period id from the season pack. */
+  period: string;
+  startsAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// Scores
+// ---------------------------------------------------------------------------
+
+export interface ScoreRealtime {
+  matchKey: string;
+  sides: Array<{ id: string; score: number }>;
+}
+
+export interface ScoreFinal {
+  matchKey: string;
+  /** True only when the result comes from the event's scoring record. */
+  official: boolean;
+  sides: SideScore[];
+  /** Present for head-to-head play; omitted for table play. */
+  result?: MatchResultFlag;
+  pack?: PackData;
+}
+
+export interface ScoreCorrected extends ScoreFinal {
+  reason: string;
+  /** Id of the score.final or earlier score.corrected this replaces. */
+  supersedes: string;
+}
+
+// ---------------------------------------------------------------------------
+// Schedule
+// ---------------------------------------------------------------------------
+
+export interface SchedulePublished {
+  level: string;
+  matches: MatchScheduled[];
+}
+
+export interface ScheduleChanged {
+  matchKey: string;
+  scheduledStart: string;
+  previousStart: string;
+}
+
+export type BreakKind = 'break' | 'lunch' | 'endOfDay' | 'allianceSelection' | 'awards';
+
+export interface ScheduleBreak {
+  kind: BreakKind;
+  startsAt: string;
+  endsAt: string;
+  label: string;
+}
+
+export interface ScheduleEstimate {
+  matchKey: string;
+  estimatedStart: string;
+  method: string;
+}
+
+export interface ScheduleGenerated {
+  level: string;
+  method: string;
+  seed: string;
+  matchesPerTeam: number;
+  draftId: string;
+}
+
+// ---------------------------------------------------------------------------
+// Rankings and alliances
+// ---------------------------------------------------------------------------
+
+export interface RankingRowPayload {
+  team: TeamNumber;
+  rank: number;
+  record?: { wins: number; losses: number; ties: number };
+  pack?: PackData;
+}
+
+export interface RankingsUpdated {
+  asOfMatch: string | null;
+  official: boolean;
+  rows: RankingRowPayload[];
+}
+
+export interface AlliancePayload {
+  alliance: number;
+  teams: TeamNumber[];
+}
+
+export interface AlliancesSelectionUpdated {
+  alliances: AlliancePayload[];
+  available: TeamNumber[];
+  onClock: number | null;
+}
+
+export interface AlliancesFinal {
+  alliances: AlliancePayload[];
+}
+
+// ---------------------------------------------------------------------------
+// Queue, announcements, robot status
+// ---------------------------------------------------------------------------
+
+export interface QueueStatus {
+  matchKey: string;
+  state: 'queuingSoon' | 'nowQueuing' | 'onDeck' | 'onField';
+  team?: TeamNumber;
+}
+
+export interface QueueCall {
+  matchKeys: string[];
+  message: string;
+}
+
+export interface Announcement {
+  text: string;
+  audience: 'all' | 'teams' | 'volunteers';
+}
+
+export interface RobotStatus {
+  team: TeamNumber;
+  state: 'ready' | 'repairing' | 'needsParts' | 'needsHelp' | 'notCompeting';
+  batteriesReady?: number;
+  expiresAt: string;
+}
+
+export interface RobotStatusReceived {
+  team: TeamNumber;
+  ref: string;
+  shown: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Emergency banner
+// ---------------------------------------------------------------------------
+
+export type EmergencyKind = 'evacuate' | 'shelter' | 'medical' | 'hold' | 'custom';
+export const EMERGENCY_KINDS: readonly EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
+
+export interface EmergencyRaised {
+  kind: EmergencyKind;
+  /** One line, at most 80 characters for `custom`. */
+  message: string;
+  raisedBy: string;
+}
+
+export interface EmergencyCleared {
+  kind: EmergencyKind;
+  clearedBy: string;
+}
+
+// ---------------------------------------------------------------------------
+// Awards (after reveal only)
+// ---------------------------------------------------------------------------
+
+export interface AwardsRevealStarted {
+  award: string;
+}
+
+export interface AwardsRevealed {
+  award: string;
+  winners: Array<{ team: TeamNumber; series: number }>;
+}
+
+// ---------------------------------------------------------------------------
+// All-in-one scoring (written only by Fieldside in all-in-one mode)
+// ---------------------------------------------------------------------------
+
+export interface ScoreScorerCommitted {
+  matchKey: string;
+  side: string;
+  scorerRole: string;
+  /** Counts that station's revisions for this match, from 1. */
+  rev: number;
+  pack: PackData;
+}
+
+export interface ScoreReviewStarted {
+  matchKey: string;
+  reviewerRole: string;
+}
+
+export type ReviewDecision = 'approved' | 'returned' | 'replay';
+
+export interface ScoreReviewDecided {
+  matchKey: string;
+  decision: ReviewDecision;
+  reviewerRole: string;
+}
+
+export interface FoulEntered {
+  matchKey: string;
+  side: string;
+  team?: TeamNumber;
+  /** Foul id from the season pack. */
+  foul: string;
+  count: number;
+  refereeRole: string;
+  matchClock: number | null;
+}
+
+export interface FoulRemoved {
+  matchKey: string;
+  ref: string;
+  refereeRole: string;
+}
+
+export interface CardIssued {
+  team: TeamNumber;
+  /** Card id from the season pack. */
+  card: string;
+  matchKey?: string;
+  refereeRole: string;
+}
+
+export interface CardCleared {
+  team: TeamNumber;
+  card: string;
+  ref: string;
+  refereeRole: string;
+}
+
+export interface AlliancesSelectionStarted {
+  allianceCount: number;
+  picksPerAlliance: number;
+  rules: string;
+}
+
+export interface AlliancesSelectionPick {
+  alliance: number;
+  team: TeamNumber;
+  pickNumber: number;
+  response: 'accepted' | 'declined';
+}
+
+export interface AlliancesSelectionUndone {
+  supersedes: string;
+}
+
+export interface PlayoffBracketPublished {
+  format: string;
+  series: Array<{ seriesId: string; sides: Array<{ id: string; alliance: number }> }>;
+}
+
+export interface PlayoffBracketAdvanced {
+  seriesId: string;
+  winner: number;
+  winnerTo?: string;
+  loserTo?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Desk-only types (Fieldside private namespace)
+// ---------------------------------------------------------------------------
+
+export interface DeskModeChanged {
+  byRole: string;
+  afterMatch: string | null;
+}
+
+export interface DeskScoreDispute {
+  matchKey: string;
+  team: TeamNumber;
+  state: 'disputed' | 'upheld' | 'corrected';
+}
+
+export interface DeskConfigChanged {
+  section: string;
+  byRole: string;
+}
+
+export interface DeskStatusCard {
+  /** Status card kind, such as `fieldReset`, `technicalDelay`, `lunch`, or `cleared`. */
+  kind: string;
+  message: string;
+  returnAt: string | null;
+}
+
+export interface DeskLadderTier {
+  domain: string;
+  tier: 1 | 2 | 3;
+  reason: string;
+}
+
+export interface DeskBackupWritten {
+  /** Where the backup went, as a label the admin chose, never a full path with a user name. */
+  locationLabel: string;
+  throughSeq: number;
+  ok: boolean;
+  reason?: string;
+}
+
+export interface DeskRobotLink {
+  station: string;
+  team: TeamNumber | null;
+  state: 'linked' | 'notLinked' | 'lost' | 'refused';
+}
+
+export interface DeskRobotEnable {
+  matchKey: string;
+  station: string;
+  team: TeamNumber | null;
+  enabled: boolean;
+  reason: string;
+}
+
+export interface DeskRobotStopAll {
+  matchKey: string | null;
+  byRole: string;
+}
+
+export interface DeskRobotFtcCommand {
+  matchKey: string | null;
+  station: string;
+  team: TeamNumber | null;
+  command: 'init' | 'run' | 'stop';
+  opModeName: string;
+  acked: boolean;
+  notifyMs: number | null;
+}
+
+export interface DeskRobotFtcState {
+  station: string;
+  team: TeamNumber | null;
+  opModeName: string;
+  state: 'init' | 'running' | 'stopped' | 'unknown';
+}
+
+export interface DeskRobotFtcTeamStop {
+  matchKey: string | null;
+  station: string;
+  team: TeamNumber | null;
+  /** The period the STOP fell in, as the classifier saw it. */
+  period: string;
+  /** Milliseconds from the station's AUTO START, or null before GO. */
+  atMs: number | null;
+  kind: 'autoEnd' | 'eStop' | 'noLatch';
+  basis: 'flag' | 'timer';
+}
+
+// ---------------------------------------------------------------------------
+// The map from type name to payload and default visibility
+// ---------------------------------------------------------------------------
+
+export interface EventPayloads {
+  'log.opened': LogOpened;
+  'log.closed': LogClosed;
+  'event.mode.set': EventModeSet;
+  'source.status': SourceStatus;
+
+  'match.scheduled': MatchScheduled;
+  'match.loaded': MatchLoaded;
+  'match.started': MatchStarted;
+  'match.period': MatchPeriod;
+  'match.ended': MatchKeyOnly;
+  'match.aborted': MatchKeyOnly;
+  'match.committed': MatchKeyOnly;
+  'match.posted': MatchKeyOnly;
+  'match.unloaded': MatchKeyOnly;
+
+  'score.realtime': ScoreRealtime;
+  'score.final': ScoreFinal;
+  'score.corrected': ScoreCorrected;
+
+  'schedule.published': SchedulePublished;
+  'schedule.changed': ScheduleChanged;
+  'schedule.break': ScheduleBreak;
+  'schedule.estimate': ScheduleEstimate;
+  'schedule.generated': ScheduleGenerated;
+
+  'rankings.updated': RankingsUpdated;
+
+  'alliances.selection.updated': AlliancesSelectionUpdated;
+  'alliances.final': AlliancesFinal;
+  'alliances.selection.started': AlliancesSelectionStarted;
+  'alliances.selection.pick': AlliancesSelectionPick;
+  'alliances.selection.undone': AlliancesSelectionUndone;
+  'playoff.bracket.published': PlayoffBracketPublished;
+  'playoff.bracket.advanced': PlayoffBracketAdvanced;
+
+  'queue.status': QueueStatus;
+  'queue.call': QueueCall;
+  announcement: Announcement;
+
+  'robot.status': RobotStatus;
+  'robot.status.received': RobotStatusReceived;
+
+  'emergency.raised': EmergencyRaised;
+  'emergency.cleared': EmergencyCleared;
+
+  'awards.reveal.started': AwardsRevealStarted;
+  'awards.revealed': AwardsRevealed;
+
+  'score.scorer.committed': ScoreScorerCommitted;
+  'score.review.started': ScoreReviewStarted;
+  'score.review.decided': ScoreReviewDecided;
+  'foul.entered': FoulEntered;
+  'foul.removed': FoulRemoved;
+  'card.issued': CardIssued;
+  'card.cleared': CardCleared;
+
+  'desk.mode.changed': DeskModeChanged;
+  'desk.score.dispute': DeskScoreDispute;
+  'desk.config.changed': DeskConfigChanged;
+  'desk.status.card': DeskStatusCard;
+  'desk.ladder.tier': DeskLadderTier;
+  'desk.backup.written': DeskBackupWritten;
+  'desk.robot.link': DeskRobotLink;
+  'desk.robot.enable': DeskRobotEnable;
+  'desk.robot.stopAll': DeskRobotStopAll;
+  'desk.robot.ftc.command': DeskRobotFtcCommand;
+  'desk.robot.ftc.state': DeskRobotFtcState;
+  'desk.robot.ftc.teamStop': DeskRobotFtcTeamStop;
+}
+
+export type EventType = keyof EventPayloads;
+
+/** A fully typed envelope for one catalog type. */
+export type EventOf<T extends EventType> = Envelope<T, EventPayloads[T]>;
+
+/** Any envelope in the catalog, as a discriminated union on `type`. */
+export type CatalogEvent = { [T in EventType]: EventOf<T> }[EventType];
+
+/**
+ * Visibility each type must be written with. `null` means the writer chooses
+ * (Kinetic writes `team` for its own banners; Fieldside writes `public`).
+ */
+export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
+  'log.opened': null,
+  'log.closed': null,
+  'event.mode.set': 'public',
+  'source.status': null,
+  'match.scheduled': null,
+  'match.loaded': null,
+  'match.started': null,
+  'match.period': null,
+  'match.ended': null,
+  'match.aborted': null,
+  'match.committed': null,
+  'match.posted': null,
+  'match.unloaded': null,
+  'score.realtime': null,
+  'score.final': null,
+  'score.corrected': null,
+  'schedule.published': null,
+  'schedule.changed': null,
+  'schedule.break': null,
+  'schedule.estimate': null,
+  'schedule.generated': 'private',
+  'rankings.updated': null,
+  'alliances.selection.updated': null,
+  'alliances.final': null,
+  'alliances.selection.started': 'public',
+  'alliances.selection.pick': 'public',
+  'alliances.selection.undone': 'public',
+  'playoff.bracket.published': 'public',
+  'playoff.bracket.advanced': 'public',
+  'queue.status': null,
+  'queue.call': null,
+  announcement: null,
+  'robot.status': null,
+  'robot.status.received': null,
+  'emergency.raised': null,
+  'emergency.cleared': null,
+  'awards.reveal.started': null,
+  'awards.revealed': null,
+  'score.scorer.committed': 'private',
+  'score.review.started': 'public',
+  'score.review.decided': 'public',
+  'foul.entered': 'private',
+  'foul.removed': 'private',
+  'card.issued': 'public',
+  'card.cleared': 'public',
+  'desk.mode.changed': 'private',
+  'desk.score.dispute': 'private',
+  'desk.config.changed': 'private',
+  'desk.status.card': 'public',
+  'desk.ladder.tier': 'private',
+  'desk.backup.written': 'private',
+  'desk.robot.link': 'private',
+  'desk.robot.enable': 'private',
+  'desk.robot.stopAll': 'private',
+  'desk.robot.ftc.command': 'private',
+  'desk.robot.ftc.state': 'private',
+  'desk.robot.ftc.teamStop': 'private',
+};
+
+/** Every catalog type name. */
+export const EVENT_TYPES = Object.keys(TYPE_VISIBILITY) as EventType[];
+
+/** Required payload keys per catalog type, for the validator. */
+export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
+  'log.opened': ['writer', 'writerVersion', 'mode'],
+  'log.closed': ['reason'],
+  'event.mode.set': ['fieldMode', 'official', 'reason'],
+  'source.status': ['source', 'state', 'lastGoodAt'],
+  'match.scheduled': ['matchKey', 'level', 'number', 'fieldId', 'scheduledStart', 'sides'],
+  'match.loaded': ['matchKey', 'fieldId', 'sides', 'isReplay'],
+  'match.started': ['matchKey', 'fieldId'],
+  'match.period': ['matchKey', 'period', 'startsAt'],
+  'match.ended': ['matchKey'],
+  'match.aborted': ['matchKey'],
+  'match.committed': ['matchKey'],
+  'match.posted': ['matchKey'],
+  'match.unloaded': ['matchKey'],
+  'score.realtime': ['matchKey', 'sides'],
+  'score.final': ['matchKey', 'official', 'sides'],
+  'score.corrected': ['matchKey', 'official', 'sides', 'reason', 'supersedes'],
+  'schedule.published': ['level', 'matches'],
+  'schedule.changed': ['matchKey', 'scheduledStart', 'previousStart'],
+  'schedule.break': ['kind', 'startsAt', 'endsAt', 'label'],
+  'schedule.estimate': ['matchKey', 'estimatedStart', 'method'],
+  'schedule.generated': ['level', 'method', 'seed', 'matchesPerTeam', 'draftId'],
+  'rankings.updated': ['asOfMatch', 'official', 'rows'],
+  'alliances.selection.updated': ['alliances', 'available', 'onClock'],
+  'alliances.final': ['alliances'],
+  'alliances.selection.started': ['allianceCount', 'picksPerAlliance', 'rules'],
+  'alliances.selection.pick': ['alliance', 'team', 'pickNumber', 'response'],
+  'alliances.selection.undone': ['supersedes'],
+  'playoff.bracket.published': ['format', 'series'],
+  'playoff.bracket.advanced': ['seriesId', 'winner'],
+  'queue.status': ['matchKey', 'state'],
+  'queue.call': ['matchKeys', 'message'],
+  announcement: ['text', 'audience'],
+  'robot.status': ['team', 'state', 'expiresAt'],
+  'robot.status.received': ['team', 'ref', 'shown'],
+  'emergency.raised': ['kind', 'message', 'raisedBy'],
+  'emergency.cleared': ['kind', 'clearedBy'],
+  'awards.reveal.started': ['award'],
+  'awards.revealed': ['award', 'winners'],
+  'score.scorer.committed': ['matchKey', 'side', 'scorerRole', 'rev', 'pack'],
+  'score.review.started': ['matchKey', 'reviewerRole'],
+  'score.review.decided': ['matchKey', 'decision', 'reviewerRole'],
+  'foul.entered': ['matchKey', 'side', 'foul', 'count', 'refereeRole', 'matchClock'],
+  'foul.removed': ['matchKey', 'ref', 'refereeRole'],
+  'card.issued': ['team', 'card', 'refereeRole'],
+  'card.cleared': ['team', 'card', 'ref', 'refereeRole'],
+  'desk.mode.changed': ['byRole', 'afterMatch'],
+  'desk.score.dispute': ['matchKey', 'team', 'state'],
+  'desk.config.changed': ['section', 'byRole'],
+  'desk.status.card': ['kind', 'message', 'returnAt'],
+  'desk.ladder.tier': ['domain', 'tier', 'reason'],
+  'desk.backup.written': ['locationLabel', 'throughSeq', 'ok'],
+  'desk.robot.link': ['station', 'team', 'state'],
+  'desk.robot.enable': ['matchKey', 'station', 'team', 'enabled', 'reason'],
+  'desk.robot.stopAll': ['matchKey', 'byRole'],
+  'desk.robot.ftc.command': ['matchKey', 'station', 'team', 'command', 'opModeName', 'acked', 'notifyMs'],
+  'desk.robot.ftc.state': ['station', 'team', 'opModeName', 'state'],
+  'desk.robot.ftc.teamStop': ['matchKey', 'station', 'team', 'period', 'atMs', 'kind', 'basis'],
+};
+
+/** True when `type` is in this catalog (shared or desk). */
+export function isCatalogType(type: string): type is EventType {
+  return Object.prototype.hasOwnProperty.call(TYPE_VISIBILITY, type);
+}

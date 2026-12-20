@@ -1,0 +1,134 @@
+{
+  "packId": "demo-fictional-ftc",
+  "programId": "ftc",
+  "seasonLabel": "Demo",
+  "seasonNumbers": { "startYear": 2026, "endYear": 2027 },
+  "gameName": "Gear Garden (fictional demo game)",
+  "fictional": true,
+  "manualVersion": null,
+  "periods": [
+    { "id": "auto", "label": "AUTO", "startSec": 0, "endSec": 30, "robotPhase": "auto" },
+    { "id": "transition", "label": "Transition", "startSec": 30, "endSec": 38, "robotPhase": null, "poweredMovement": false },
+    { "id": "teleop", "label": "TELEOP", "startSec": 38, "endSec": 158, "robotPhase": "teleop" }
+  ],
+  "clockAxis": { "direction": "down", "zeroAt": "matchEnd", "playSeconds": 150, "skipsPeriods": ["transition"] },
+  "sounds": [
+    { "id": "countdown", "atSec": -3, "label": "Countdown to start", "assetRef": null, "optional": true },
+    { "id": "start", "atSec": 0, "label": "Match start", "assetRef": null },
+    { "id": "autoEnd", "atSec": 30, "label": "AUTO ends", "assetRef": null },
+    { "id": "teleopStart", "atSec": 38, "label": "TELEOP starts", "assetRef": null },
+    { "id": "final20", "atSec": 138, "label": "Final 20 seconds", "assetRef": null },
+    { "id": "end", "atSec": 158, "label": "Match end", "assetRef": null },
+    { "id": "abort", "atSec": null, "label": "Match stopped", "assetRef": null }
+  ],
+  "stations": ["red1", "red2", "blue1", "blue2"],
+  "scoringSchema": {
+    "fields": [
+      { "id": "autoLeave", "label": "Left the start zone in AUTO", "scope": "robot", "kind": "boolean", "points": 3, "credit": { "to": "self" }, "period": "auto", "tags": ["mobility"], "entry": "endOfAuto" },
+      { "id": "autoGears", "label": "Gears scored in AUTO", "scope": "side", "kind": "count", "min": 0, "max": 60, "points": 4, "credit": { "to": "self" }, "period": "auto", "tags": ["gears"], "entry": "endOfAuto" },
+      { "id": "teleopGears", "label": "Gears scored in TELEOP", "scope": "side", "kind": "count", "min": 0, "max": 60, "points": 2, "credit": { "to": "self" }, "period": "teleop", "tags": ["gears"], "entry": "endOfMatch" },
+      { "id": "planterOwner", "label": "Planter owner", "scope": "field", "kind": "choice", "instances": 3, "choices": ["red", "blue", "none"], "points": 0, "credit": { "to": "choice" }, "period": "teleop", "entry": "endOfMatch" },
+      { "id": "planterGears", "label": "Gears in the planter", "scope": "field", "kind": "count", "instances": 3, "min": 0, "max": 20, "points": 3, "credit": { "to": "owner", "ownerField": "planterOwner" }, "period": "teleop", "entry": "endOfMatch" },
+      { "id": "park", "label": "Parked at the end", "scope": "robot", "kind": "boolean", "points": 5, "credit": { "to": "self" }, "period": "teleop", "tags": ["mobility"], "entry": "endOfMatch" },
+      { "id": "minorFouls", "label": "Minor fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 5, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee" },
+      { "id": "majorFouls", "label": "Major fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 15, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee" }
+    ],
+    "aggregates": [
+      { "id": "total", "label": "Match points", "measure": "points", "select": [] },
+      { "id": "totalNoFouls", "label": "Match points without fouls", "measure": "points", "select": [{ "excludeTag": "foul" }] },
+      { "id": "autoPoints", "label": "AUTO points", "measure": "points", "select": [{ "period": "auto" }] },
+      { "id": "gears", "label": "Gears scored", "measure": "count", "select": [{ "tag": "gears" }] },
+      { "id": "mobility", "label": "Leave and park points", "measure": "points", "select": [{ "tag": "mobility" }] }
+    ]
+  },
+  "ranking": {
+    "method": "averageRp",
+    "rankingPointRules": [
+      { "id": "win", "label": "Win", "rp": 3, "when": "win", "phrase": "More match points than the other alliance." },
+      { "id": "tie", "label": "Tie", "rp": 1, "when": "tie", "phrase": "Same match points." },
+      { "id": "gearRush", "label": "Gear rush", "rp": 1, "when": "threshold", "aggregate": "gears", "atLeast": { "standard": 12 }, "phrase": "The alliance scores 12 or more gears." },
+      { "id": "roundTrip", "label": "Round trip", "rp": 1, "when": "threshold", "aggregate": "mobility", "atLeast": { "standard": 16 }, "phrase": "Robots leave and park for 16 or more points." }
+    ],
+    "tiebreakers": [
+      { "id": "rankingScore", "label": "Ranking score (average RP)", "key": { "kind": "rankingScore" }, "order": "desc" },
+      { "id": "avgNoFouls", "label": "Average match points without fouls", "key": { "kind": "average", "aggregate": "totalNoFouls" }, "order": "desc" },
+      { "id": "avgGears", "label": "Average gears", "key": { "kind": "average", "aggregate": "gears" }, "order": "desc" },
+      { "id": "avgAuto", "label": "Average AUTO points", "key": { "kind": "average", "aggregate": "autoPoints" }, "order": "desc" },
+      { "id": "random", "label": "Random draw", "key": { "kind": "random" }, "order": "random" }
+    ],
+    "excludeSurrogate": true,
+    "dqCountsZero": true
+  },
+  "cardRules": {
+    "cards": [
+      { "id": "yellow", "label": "Yellow card" },
+      { "id": "red", "label": "Red card" }
+    ],
+    "escalateCount": 2,
+    "carryForward": true,
+    "clearAfter": ["practice", "qualification", "playoff"],
+    "playoffAppliesToAlliance": true
+  },
+  "schedule": {
+    "matchesPerTeamDefault": 5,
+    "matchesPerTeamOptions": [5, 6],
+    "minTurnaroundMin": 5,
+    "surrogateMatchIndex": 3,
+    "priorities": [
+      "Keep the minimum time between a team's matches.",
+      "Avoid repeat partners.",
+      "Avoid repeat opponents.",
+      "Use as few surrogate appearances as possible.",
+      "Balance red and blue."
+    ]
+  },
+  "alliances": {
+    "size": 2,
+    "picksPerAlliance": 1,
+    "captainPromotion": true,
+    "declinedCannotBePicked": true,
+    "backups": false,
+    "allianceCountByTeams": [
+      [4, 10, 2],
+      [11, 20, 4],
+      [21, 40, 6],
+      [41, 64, 8]
+    ]
+  },
+  "playoffFormats": [
+    {
+      "id": "final-2",
+      "label": "Two alliances, first to two wins",
+      "alliances": 2,
+      "kind": "bestOf",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "double-4",
+      "label": "Four alliances, double elimination",
+      "alliances": 4,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
+        { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+      ]
+    }
+  ],
+  "eventTiers": ["standard"],
+  "fieldResetSec": 120,
+  "explainerSlides": [
+    { "id": "how", "title": "How Gear Garden works", "body": "A made-up game for demos and tests. Alliances score gears, own planters, and park." }
+  ],
+  "triviaBankRef": null
+}

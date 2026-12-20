@@ -1,0 +1,28 @@
+{
+  "name": "@fieldside/schemas",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Program profile and season pack types, validators, and digests, plus the built-in profiles and packs (data).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "fieldside-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./data/*": "./data/*"
+  },
+  "files": [
+    "dist",
+    "data"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@fieldside/event-log": "0.0.1"
+  }
+}

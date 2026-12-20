@@ -1,0 +1,23 @@
+{
+  "name": "@fieldside/core",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Fieldside core: the event log, state, and the LAN server for surfaces and tablets.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/core.cjs",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node build.mjs",
+    "start": "node dist/core.cjs"
+  },
+  "dependencies": {
+    "@fieldside/domain": "0.0.1",
+    "@fieldside/event-log": "0.0.1",
+    "@fieldside/schemas": "0.0.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13"
+  }
+}

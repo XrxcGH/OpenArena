@@ -1,0 +1,54 @@
+/**
+ * The emergency banner and status cards. Both are latched: they survive a
+ * restart and show on every surface until cleared.
+ */
+
+import type { EmergencyKind } from '@fieldside/event-log';
+
+export type { EmergencyKind };
+
+export interface EmergencyState {
+  kind: EmergencyKind;
+  message: string;
+  raisedBy: string;
+  raisedAt: string;
+  /** Id of the emergency.raised event. */
+  eventId: string;
+}
+
+export const EMERGENCY_LABELS: Record<EmergencyKind, string> = {
+  evacuate: 'Evacuate',
+  shelter: 'Shelter in place',
+  medical: 'Medical',
+  hold: 'Hold',
+  custom: 'Message',
+};
+
+/** Default plate text per kind. A host edits these as templates. */
+export const EMERGENCY_DEFAULT_TEXT: Record<Exclude<EmergencyKind, 'custom'>, string> = {
+  evacuate: 'Leave the building now by the nearest exit. Follow staff directions.',
+  shelter: 'Stay where you are. Follow staff directions.',
+  medical: 'Medical response in progress. Keep the area clear.',
+  hold: 'Matches are on hold. Please stay where you are.',
+};
+
+export const CUSTOM_EMERGENCY_MAX = 80;
+
+export function emergencyMessageProblem(kind: EmergencyKind, message: string): string | null {
+  if (kind === 'custom') {
+    if (message.trim().length === 0) return 'A custom message needs text.';
+    if (message.length > CUSTOM_EMERGENCY_MAX) return `A custom message is one line of at most ${CUSTOM_EMERGENCY_MAX} characters.`;
+    if (/[\r\n]/.test(message)) return 'A custom message is one line.';
+  }
+  return null;
+}
+
+export type StatusCardKind = 'fieldReset' | 'technicalDelay' | 'lunch' | 'break' | 'custom';
+
+export interface StatusCardState {
+  kind: StatusCardKind;
+  message: string;
+  /** Return time, ISO 8601; the card counts down to it. */
+  returnAt: string | null;
+  raisedAt: string;
+}

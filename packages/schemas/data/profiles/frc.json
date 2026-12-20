@@ -1,0 +1,31 @@
+{
+  "programId": "frc",
+  "displayName": "FIRST Robotics Competition",
+  "shape": {
+    "kind": "alliance",
+    "sides": [
+      { "id": "red", "label": "Red" },
+      { "id": "blue", "label": "Blue" }
+    ],
+    "teamsPerSide": 3,
+    "playoffBackup": true
+  },
+  "matchLevels": ["practice", "qualification", "playoff", "final", "test", "scrimmage"],
+  "matchKeyFormat": "fieldside-v0",
+  "teamNumber": {
+    "pattern": "[1-9][0-9]{0,4}",
+    "max": 25599,
+    "rule": "An FRC team number is 1 to 5 digits, no leading zero, and at most 25599."
+  },
+  "fixtureTeamRange": { "min": 25500, "max": 25599 },
+  "fieldSystems": [
+    { "source": "cheesy", "label": "Cheesy Arena" },
+    { "source": "cheesylite", "label": "Cheesy Arena Lite" }
+  ],
+  "queueLeadMatches": 3,
+  "robotControl": { "allowed": true, "links": ["cue", "presence", "frcDs"] },
+  "ruleNotes": [
+    "At an official event the event's own field system scores every match, and Fieldside runs linked and read only.",
+    "Fieldside never connects to a robot or a Driver Station at an official event."
+  ]
+}

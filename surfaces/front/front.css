@@ -1,0 +1,4 @@
+.front { max-width: 40rem; margin: 0 auto; padding: 2rem 1.5rem; }
+.front a { color: var(--fs-ink); }
+.front .note { color: var(--fs-ink-muted); }
+.screens { line-height: 2; }

@@ -1,0 +1,79 @@
+import type { AnyEnvelope, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@fieldside/event-log';
+import { nextMatchState, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@fieldside/domain';
+
+const LIFECYCLE: Record<string, MatchAction> = {
+  'match.started': 'start',
+  'match.ended': 'end',
+  'match.aborted': 'abort',
+  'match.committed': 'approve',
+  'match.posted': 'post',
+  'match.unloaded': 'unload',
+  'score.review.started': 'beginReview',
+};
+
+const REVIEW: Record<ScoreReviewDecided['decision'], MatchAction> = { approved: 'approve', returned: 'return', replay: 'replay' };
+
+function schedule(slice: MatchesSlice, m: MatchScheduled): MatchesSlice {
+  const existing = slice.byKey[m.matchKey];
+  const record: MatchRecord = {
+    match: { matchKey: m.matchKey, level: m.level as MatchLevel, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: m.sides },
+    state: existing?.state ?? 'scheduled',
+    isReplay: existing?.isReplay ?? false,
+    period: existing?.period ?? null,
+    startedAt: existing?.startedAt ?? null,
+  };
+  return {
+    ...slice,
+    byKey: { ...slice.byKey, [m.matchKey]: record },
+    order: existing ? slice.order : [...slice.order, m.matchKey],
+  };
+}
+
+function move(slice: MatchesSlice, matchKey: string, action: MatchAction, patch: Partial<MatchRecord> = {}): MatchesSlice {
+  const record = slice.byKey[matchKey];
+  if (!record) return slice;
+  const r = nextMatchState(record.state, action);
+  // An event the machine refuses changes nothing; the writer refuses it before logging.
+  if (!r.ok) return slice;
+  const next: MatchRecord = { ...record, ...patch, state: r.to };
+  let onField = slice.onField;
+  if (r.to === 'scheduled' || r.to === 'posted') {
+    onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === matchKey ? null : k]));
+  }
+  return { ...slice, byKey: { ...slice.byKey, [matchKey]: next }, onField };
+}
+
+export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice {
+  switch (ev.type) {
+    case 'match.scheduled':
+      return schedule(slice, ev.data as unknown as MatchScheduled);
+    case 'schedule.published':
+      return (ev.data as unknown as SchedulePublished).matches.reduce(schedule, slice);
+    case 'match.loaded': {
+      const data = ev.data as unknown as MatchLoaded;
+      const moved = move(slice, data.matchKey, 'load', { isReplay: data.isReplay, period: null, startedAt: null });
+      if (moved === slice) return slice;
+      const record = moved.byKey[data.matchKey]!;
+      const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
+      return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
+    }
+    case 'match.period': {
+      const data = ev.data as unknown as MatchPeriod;
+      const record = slice.byKey[data.matchKey];
+      if (!record || record.state !== 'running') return slice;
+      return { ...slice, byKey: { ...slice.byKey, [data.matchKey]: { ...record, period: data.period } } };
+    }
+    case 'score.review.decided': {
+      const data = ev.data as unknown as ScoreReviewDecided;
+      return move(slice, data.matchKey, REVIEW[data.decision]);
+    }
+    default: {
+      const action = LIFECYCLE[ev.type];
+      if (!action) return slice;
+      const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
+      if (typeof matchKey !== 'string') return slice;
+      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'end' || action === 'abort' ? { period: null } : {};
+      return move(slice, matchKey, action, patch);
+    }
+  }
+}

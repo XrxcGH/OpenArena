@@ -1,0 +1,99 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { startCore, type RunningCore } from '../src/core.js';
+import { resolveInside } from '../src/static.js';
+import { matchRoute } from '../src/routes.js';
+
+let dir: string;
+let core: RunningCore;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'fieldside-core-'));
+  const surfaces = join(dir, 'surfaces');
+  mkdirSync(join(surfaces, 'front'), { recursive: true });
+  mkdirSync(join(surfaces, 'shared'), { recursive: true });
+  writeFileSync(join(surfaces, 'front', 'index.html'), '<!doctype html><title>front</title>');
+  writeFileSync(join(surfaces, 'shared', 'client.js'), '// client');
+  writeFileSync(join(dir, 'secret.txt'), 'outside');
+  core = await startCore({
+    dataDir: join(dir, 'data'),
+    surfacesDir: surfaces,
+    uiDir: null,
+    host: '127.0.0.1',
+    port: 0,
+    eventKey: 'demo-event',
+    program: 'ftc',
+    version: 'test',
+  });
+});
+
+afterAll(async () => {
+  await core.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const get = (path: string) => fetch(`http://127.0.0.1:${core.port}${path}`);
+
+describe('core server', () => {
+  it('answers health and time', async () => {
+    const health = await (await get('/api/health')).json();
+    expect(health).toMatchObject({ ok: true, version: 'test', stream: 'fieldside:demo-event' });
+    const time = (await (await get('/api/time')).json()) as { now: unknown };
+    expect(typeof time.now).toBe('number');
+  });
+
+  it('serves the front page with a strict CSP', async () => {
+    const res = await get('/');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(await res.text()).toContain('front');
+  });
+
+  it('answers only allowlisted routes, with a sentence', async () => {
+    const res = await get('/etc/passwd');
+    expect(res.status).toBe(404);
+    expect(await res.text()).toMatch(/nothing at this address/);
+    expect(matchRoute('POST', '/api/state')).toBeNull();
+  });
+
+  it('never serves a file outside its folder', async () => {
+    expect((await get('/s/shared/..%2f..%2fsecret.txt')).status).toBe(404);
+    expect(resolveInside(join(dir, 'surfaces'), '/../secret.txt')).toBeNull();
+    expect(resolveInside(join(dir, 'surfaces'), '/shared/client.js')).not.toBeNull();
+  });
+
+  it('feeds public events only, and resumes over WebSocket', async () => {
+    core.append({ program: 'ftc', eventKey: 'demo-event', source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: 'hold', message: 'Matches are on hold.', raisedBy: 'desk' } });
+    const feed = (await (await get('/api/feed?afterSeq=0')).json()) as { ok: boolean; events: Array<{ type: string }> };
+    expect(feed.ok).toBe(true);
+    expect(feed.events.map((e) => e.type)).toEqual(['emergency.raised']);
+
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`);
+    const messages: Array<{ t: string; events?: unknown[]; event?: { type: string } }> = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.on('error', reject);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        messages.push(msg);
+        if (msg.t === 'hello') ws.send(JSON.stringify({ t: 'resume', stream: msg.stream, afterSeq: msg.lastSeq }));
+        if (msg.t === 'events') {
+          core.append({ program: 'ftc', eventKey: 'demo-event', source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: 'hold', clearedBy: 'desk' } });
+        }
+        if (msg.t === 'event') resolve();
+      });
+    });
+    ws.close();
+    expect(messages.map((m) => m.t)).toEqual(['hello', 'events', 'event']);
+    expect(messages[2]!.event!.type).toBe('emergency.cleared');
+    expect(core.state().alerts.emergency).toBeNull();
+  });
+
+  it('refuses a WebSocket from another site', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`, { headers: { Origin: 'http://elsewhere.example' } });
+    const error = await new Promise<Error>((resolve) => ws.on('error', resolve));
+    expect(error.message).toMatch(/403/);
+  });
+});

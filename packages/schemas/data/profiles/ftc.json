@@ -1,0 +1,28 @@
+{
+  "programId": "ftc",
+  "displayName": "FIRST Tech Challenge",
+  "shape": {
+    "kind": "alliance",
+    "sides": [
+      { "id": "red", "label": "Red" },
+      { "id": "blue", "label": "Blue" }
+    ],
+    "teamsPerSide": 2,
+    "playoffBackup": false
+  },
+  "matchLevels": ["practice", "qualification", "playoff", "final", "test", "scrimmage"],
+  "matchKeyFormat": "fieldside-v0",
+  "teamNumber": {
+    "pattern": "[1-9][0-9]{0,4}",
+    "max": 99999,
+    "rule": "An FTC team number is 1 to 5 digits with no leading zero."
+  },
+  "fixtureTeamRange": { "min": 99900, "max": 99999 },
+  "fieldSystems": [{ "source": "ftclive", "label": "FTC Live" }],
+  "queueLeadMatches": 3,
+  "robotControl": { "allowed": true, "links": ["cue", "presence", "ftcDs", "hook"] },
+  "ruleNotes": [
+    "At an official event the event's own field system scores every match, and Fieldside runs linked and read only.",
+    "Fieldside never connects to a robot or a Driver Station at an official event."
+  ]
+}

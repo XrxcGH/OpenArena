@@ -1,0 +1,25 @@
+{
+  "programId": "fictional",
+  "displayName": "Fictional League (test program)",
+  "shape": {
+    "kind": "alliance",
+    "sides": [
+      { "id": "red", "label": "Red" },
+      { "id": "blue", "label": "Blue" }
+    ],
+    "teamsPerSide": 2,
+    "playoffBackup": false
+  },
+  "matchLevels": ["practice", "qualification", "playoff", "final", "test", "scrimmage"],
+  "matchKeyFormat": "fieldside-v0",
+  "teamNumber": {
+    "pattern": "[1-9][0-9]{0,3}",
+    "max": 9999,
+    "rule": "A Fictional League team number is 1 to 4 digits with no leading zero."
+  },
+  "fixtureTeamRange": { "min": 900, "max": 999 },
+  "fieldSystems": [],
+  "queueLeadMatches": 3,
+  "robotControl": { "allowed": false, "links": [] },
+  "ruleNotes": ["A made-up program that proves a new program needs only a profile and a pack."]
+}

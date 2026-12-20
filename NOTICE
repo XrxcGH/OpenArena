@@ -1,0 +1,18 @@
+Fieldside
+Copyright 2026 Eric Dean
+
+A Groundwork Robotics project.
+
+Fieldside is licensed under the Apache License, Version 2.0. The full text is in
+the LICENSE file that comes with this NOTICE.
+
+Third-party software that ships with the Fieldside app keeps its own license:
+
+- The Electron runtime (MIT), with the Chromium and Node.js notices Electron
+  includes. An installed Fieldside app carries them as LICENSE.electron.txt and
+  LICENSES.chromium.html in its install folder.
+- React and React DOM (MIT), bundled into the operator UI.
+- ws (MIT), bundled into the Fieldside core.
+
+FIRST, FIRST Robotics Competition, FRC, FIRST Tech Challenge, FTC, and LEGO are
+trademarks of their owners. See TRADEMARKS.md.

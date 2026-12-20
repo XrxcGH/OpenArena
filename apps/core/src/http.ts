@@ -1,0 +1,210 @@
+/**
+ * The LAN server: static surfaces, the operator UI, a small JSON API, and a
+ * WebSocket feed of public events. No third-party loads; a strict CSP on
+ * every page.
+ */
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { formatAt, type AnyEnvelope } from '@fieldside/event-log';
+import { says, type FieldsideState } from '@fieldside/domain';
+import type { EventBus } from './bus.js';
+import { listInterfaces } from './net.js';
+import { isLoopback, matchRoute } from './routes.js';
+import { contentType, readStatic, resolveInside } from './static.js';
+
+export interface ServerDeps {
+  version: string;
+  surfacesDir: string | null;
+  uiDir: string | null;
+  bus: EventBus;
+  getState: () => FieldsideState;
+  getStream: () => string;
+  now?: () => Date;
+}
+
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "media-src 'self'",
+  "connect-src 'self' ws: wss:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function securityHeaders(res: ServerResponse): void {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function sendText(res: ServerResponse, status: number, text: string): void {
+  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(`${text}\n`);
+}
+
+function sendFile(res: ServerResponse, file: string): void {
+  res.writeHead(200, { 'Content-Type': contentType(file), 'Cache-Control': 'no-cache' });
+  res.end(readStatic(file));
+}
+
+/** State a viewer may see: no scorer entries, corrections, or robot state. */
+export function publicState(state: FieldsideState) {
+  return {
+    meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
+    mode: state.mode,
+    matches: state.matches,
+    results: state.scoring.results,
+    rankings: state.rankings,
+    alerts: state.alerts,
+  };
+}
+
+/** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
+function feed(bus: EventBus, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
+  const r = bus.since(stream, afterSeq);
+  if (!r.ok) return { ok: false, reason: r.reason };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public') };
+}
+
+function sameHost(origin: string, host: string): boolean {
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export function createFieldsideServer(deps: ServerDeps): Server {
+  const now = deps.now ?? (() => new Date());
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+  const server = createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch {
+      if (!res.headersSent) sendText(res, 500, 'Fieldside hit an error answering this request. Try again.');
+      else res.end();
+    }
+  });
+
+  function handle(req: IncomingMessage, res: ServerResponse): void {
+    securityHeaders(res);
+    const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
+    const path = url.pathname;
+    const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
+    const rule = matchRoute(method, path);
+    if (!rule) return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+    if (rule.loopbackOnly && !isLoopback(req.socket.remoteAddress)) {
+      return sendText(res, 403, 'This page opens only on the Fieldside computer.');
+    }
+
+    if (path === '/api/health') return sendJson(res, 200, { ok: true, version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
+    if (path === '/api/time') {
+      const t = now();
+      return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
+    }
+    if (path === '/api/state') return sendJson(res, 200, deps.getState());
+    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState()));
+    if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
+    if (path === '/api/feed') {
+      const stream = url.searchParams.get('stream') ?? deps.getStream();
+      const afterSeq = Number.parseInt(url.searchParams.get('afterSeq') ?? '0', 10);
+      if (!Number.isFinite(afterSeq) || afterSeq < 0) return sendJson(res, 400, { ok: false, says: 'afterSeq must be a whole number of 0 or more.' });
+      return sendJson(res, 200, feed(deps.bus, stream, afterSeq));
+    }
+    if (path === '/ws') return sendText(res, 426, 'This address is for live updates. Screens connect to it on their own.');
+
+    if (path === '/') return serveFrom(res, deps.surfacesDir, '/front/', says('surface.noEvent'));
+    if (path.startsWith('/s/')) {
+      const rest = path.slice('/s/'.length);
+      if (rest.startsWith('_')) return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+      return serveFrom(res, deps.surfacesDir, `/${rest}`);
+    }
+    if (path === '/app' || path.startsWith('/app/')) {
+      if (path === '/app') {
+        res.writeHead(302, { Location: '/app/' });
+        return void res.end();
+      }
+      const rest = path.slice('/app/'.length);
+      // The operator UI is a single page: unknown paths without an extension get index.html.
+      const target = rest === '' || !rest.split('/').pop()!.includes('.') ? '/index.html' : `/${rest}`;
+      return serveFrom(res, deps.uiDir, target, 'The operator UI is not built yet. Run npm run build.');
+    }
+    return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+  }
+
+  function serveFrom(res: ServerResponse, root: string | null, urlPath: string, missing = 'There is nothing at this address on Fieldside.'): void {
+    if (!root) return sendText(res, 404, missing);
+    const file = resolveInside(root, urlPath);
+    if (!file) return sendText(res, 404, missing);
+    sendFile(res, file);
+  }
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
+    const origin = req.headers.origin;
+    const host = req.headers.host;
+    // A page from another site may not open a feed to this one.
+    const originOk = !origin || (host !== undefined && sameHost(origin, host));
+    if (url.pathname !== '/ws' || !originOk) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws));
+  });
+
+  function onSocket(ws: WebSocket): void {
+    let live = false;
+    const send = (msg: unknown) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+    };
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
+    const unsubscribe = deps.bus.subscribe((event) => {
+      if (live && event.visibility === 'public') send({ t: 'event', event });
+    });
+    ws.on('message', (raw) => {
+      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (msg.t === 'resume') {
+        const stream = typeof msg.stream === 'string' ? msg.stream : deps.getStream();
+        const afterSeq = typeof msg.afterSeq === 'number' && msg.afterSeq >= 0 ? msg.afterSeq : 0;
+        const r = stream === deps.getStream() ? feed(deps.bus, stream, afterSeq) : { ok: false as const, reason: 'otherStream' };
+        if (r.ok) send({ t: 'events', stream, events: r.events });
+        else send({ t: 'reload', reason: r.reason });
+        live = true;
+      }
+    });
+    const ping = setInterval(() => {
+      if (ws.readyState === ws.OPEN) ws.ping();
+    }, 10_000);
+    ws.on('close', () => {
+      clearInterval(ping);
+      unsubscribe();
+    });
+  }
+
+  server.on('close', () => {
+    for (const client of wss.clients) client.terminate();
+    wss.close();
+  });
+  return server;
+}

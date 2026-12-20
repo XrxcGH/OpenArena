@@ -1,0 +1,55 @@
+{
+  "name": "fieldside",
+  "productName": "Fieldside",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Fieldside: event production for robotics events. Beta for in-house testing.",
+  "author": "Groundwork Robotics",
+  "license": "Apache-2.0",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "node build.mjs",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "org.groundworkrobotics.fieldside",
+    "productName": "Fieldside",
+    "copyright": "Copyright 2026 Groundwork Robotics",
+    "electronVersion": "33.4.11",
+    "npmRebuild": false,
+    "asar": true,
+    "directories": {
+      "output": "../../release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "../core/dist", "to": "core", "filter": ["**/*"] },
+      { "from": "../ui/dist", "to": "ui", "filter": ["**/*"] },
+      { "from": "../../surfaces", "to": "surfaces", "filter": ["**/*", "!**/*.test.*", "!package.json", "!tsconfig.json", "!node_modules/**"] },
+      { "from": "../../LICENSE", "to": "LICENSE" },
+      { "from": "../../NOTICE", "to": "NOTICE" },
+      { "from": "../../TRADEMARKS.md", "to": "TRADEMARKS.md" }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "artifactName": "Fieldside-${version}-win-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Fieldside"
+    },
+    "publish": null
+  }
+}

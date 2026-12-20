@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fieldside Display</title>
+    <link rel="stylesheet" href="/s/shared/surface.css" />
+    <link rel="stylesheet" href="/s/display/display.css" />
+  </head>
+  <body>
+    <div id="emergency" class="fs-emergency fs-hidden" role="alert"></div>
+    <div id="standby" class="fs-standby"><h1>Connecting to Fieldside.</h1></div>
+    <main id="match" class="display fs-hidden">
+      <p id="match-key" class="match-key"></p>
+      <div class="sides" id="sides"></div>
+    </main>
+    <script type="module" src="/s/display/display.js"></script>
+  </body>
+</html>

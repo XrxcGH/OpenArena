@@ -1,0 +1,272 @@
+/**
+ * Season packs: versioned game rules as data. Every value comes from published
+ * game materials, in Groundwork's own words with rule numbers; nothing is
+ * guessed before a game is published.
+ *
+ * The scoring schema is declarative so one evaluator (in @fieldside/domain)
+ * scores every game: fields say what scorers enter, how many points each unit
+ * is worth, and which side the points go to; aggregates name the sums that
+ * ranking points and tiebreakers read.
+ */
+
+import type { MatchLevel } from './profile.js';
+
+// ---------------------------------------------------------------------------
+// Timing
+// ---------------------------------------------------------------------------
+
+export interface Period {
+  /** Unique within the pack; written as `match.period`. */
+  id: string;
+  label: string;
+  /** Elapsed seconds from match start. */
+  startSec: number;
+  endSec: number;
+  /** Which robot phase this period belongs to, for robot control and cues. Null when robots must be still. */
+  robotPhase: 'auto' | 'teleop' | null;
+  /** False when robots may not move under power in this period (a transition). */
+  poweredMovement?: boolean;
+}
+
+export interface ClockAxis {
+  direction: 'down' | 'up';
+  /** Where the displayed clock reads 0. */
+  zeroAt: 'matchEnd' | 'matchStart';
+  /** Seconds the displayed clock covers (for example 150 when a transition is skipped). */
+  playSeconds: number;
+  /** Periods the main clock does not count through; they show their own countdown. */
+  skipsPeriods?: string[];
+}
+
+export interface SoundCue {
+  id: string;
+  /** Elapsed seconds from match start; negative for a pre-start countdown; null for event-driven cues (abort). */
+  atSec: number | null;
+  /** What the cue is, in words, such as "Match start". */
+  label: string;
+  /** Bundled sound asset id, or null when no sound file ships yet. */
+  assetRef: string | null;
+  optional?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Scoring
+// ---------------------------------------------------------------------------
+
+/** Where a scoring field is entered: once per robot station, once per side, or once per shared field element. */
+export type FieldScope = 'robot' | 'side' | 'field';
+
+export type FieldKind = 'boolean' | 'count' | 'choice';
+
+/**
+ * Who the points go to.
+ * - `self`: the side the value was entered for (robot and side scope).
+ * - `opponent`: every other side (fouls credited to the opponent).
+ * - `choice`: the side named by this field's own choice value (field scope).
+ * - `owner`: the side named by another choice field at the same instance (field scope).
+ */
+export type Credit =
+  | { to: 'self' }
+  | { to: 'opponent' }
+  | { to: 'choice' }
+  | { to: 'owner'; ownerField: string };
+
+export interface ScoringField {
+  id: string;
+  label: string;
+  scope: FieldScope;
+  kind: FieldKind;
+  /** For `field` scope: how many instances (for example 4 shared goals). */
+  instances?: number;
+  min?: number;
+  max?: number;
+  /** For `choice`: allowed values. Side ids from the profile plus `none`. */
+  choices?: string[];
+  /** Points per unit: per count, per true boolean, or per choice award. Zero for fields that only name an owner. */
+  points: number;
+  credit: Credit;
+  /** Period id the points belong to, or `any`. Aggregates can sum by period. */
+  period: string;
+  /** Free tags aggregates select by, such as `foul`. */
+  tags?: string[];
+  /** When scorers enter it. */
+  entry: 'endOfAuto' | 'endOfMatch' | 'live' | 'headReferee';
+  ruleRef?: string;
+}
+
+/** Selects scoring fields for an aggregate. All present conditions must hold. */
+export interface FieldSelector {
+  field?: string;
+  tag?: string;
+  period?: string;
+  excludeTag?: string;
+}
+
+export interface Aggregate {
+  id: string;
+  label: string;
+  /** `points` sums credited points; `count` sums entered units credited to the side. */
+  measure: 'points' | 'count';
+  /** Union of selectors; empty means every field. */
+  select: FieldSelector[];
+}
+
+export interface ScoringSchema {
+  fields: ScoringField[];
+  /** Must include `total`. Common ids: `totalNoFouls`, `autoPoints`. */
+  aggregates: Aggregate[];
+}
+
+// ---------------------------------------------------------------------------
+// Ranking
+// ---------------------------------------------------------------------------
+
+export type RankingPointRule =
+  | { id: string; label: string; rp: number; when: 'win' | 'tie' | 'loss'; phrase: string; ruleRef?: string }
+  | {
+      id: string;
+      label: string;
+      rp: number;
+      when: 'threshold';
+      aggregate: string;
+      /** Thresholds by event tier; `standard` is required. Null means "not published yet". */
+      atLeast: Record<string, number | null> & { standard: number };
+      phrase: string;
+      ruleRef?: string;
+    };
+
+export type TiebreakerKey =
+  | { kind: 'rankingScore' }
+  | { kind: 'average'; aggregate: string }
+  | { kind: 'total'; aggregate: string }
+  | { kind: 'max'; aggregate: string }
+  | { kind: 'random' };
+
+export interface Tiebreaker {
+  id: string;
+  label: string;
+  key: TiebreakerKey;
+  order: 'desc' | 'asc' | 'random';
+  ruleRef?: string;
+}
+
+export interface RankingRules {
+  /** `averageRp`: ranking score is average RP per counted match; `totalRp`: the sum. */
+  method: 'averageRp' | 'totalRp';
+  rankingPointRules: RankingPointRule[];
+  /** Ordered sort keys after the ranking score. The first is normally `rankingScore`. */
+  tiebreakers: Tiebreaker[];
+  /** Surrogate appearances do not count toward the team's ranking. */
+  excludeSurrogate: boolean;
+  /** A disqualified team counts 0 for every key in that match. */
+  dqCountsZero: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Cards, schedule, alliances, playoffs
+// ---------------------------------------------------------------------------
+
+export interface CardRules {
+  cards: Array<{ id: string; label: string }>;
+  /** This many of the first card in one phase become the second (two yellows make a red). */
+  escalateCount: number;
+  carryForward: boolean;
+  /** Levels at whose end warnings and cards clear. */
+  clearAfter: MatchLevel[];
+  /** In playoffs a card applies to the whole alliance. */
+  playoffAppliesToAlliance: boolean;
+  ruleRef?: string;
+}
+
+export interface ScheduleRules {
+  matchesPerTeamDefault: number;
+  matchesPerTeamOptions: number[];
+  /** Minimum minutes from one result to the same team's next expected start. */
+  minTurnaroundMin: number;
+  /** Which of a surrogate team's matches is the surrogate appearance (1-based). */
+  surrogateMatchIndex: number | null;
+  /** Generator priorities, highest first, in plain words. */
+  priorities: string[];
+  ruleRef?: string;
+}
+
+export interface AllianceRules {
+  /** Teams on an alliance, including the captain. */
+  size: number;
+  picksPerAlliance: number;
+  captainPromotion: boolean;
+  /** A team that declines cannot be picked later. */
+  declinedCannotBePicked: boolean;
+  backups: boolean;
+  /** [minTeams, maxTeams, allianceCount] rows. */
+  allianceCountByTeams: Array<[number, number, number]>;
+}
+
+export type SlotRef = { seed: number } | { winnerOf: string } | { loserOf: string };
+
+export interface BracketMatch {
+  id: string;
+  label: string;
+  red: SlotRef;
+  blue: SlotRef;
+  /** True for a final match played only if needed. */
+  ifNeeded?: boolean;
+  /** Place awarded to the loser, when the loser is out (for example 3). */
+  loserPlace?: number;
+}
+
+export interface PlayoffFormat {
+  id: string;
+  label: string;
+  alliances: number;
+  kind: 'doubleElimination' | 'singleElimination' | 'bestOf';
+  /** Ties replay until there is a winner when true. */
+  tiesReplay: boolean;
+  matches: BracketMatch[];
+  ruleRef?: string;
+}
+
+// ---------------------------------------------------------------------------
+// The pack
+// ---------------------------------------------------------------------------
+
+export interface SeasonPack {
+  packId: string;
+  programId: string;
+  /** For example "2026-27". */
+  seasonLabel: string;
+  /** Both numbers stored explicitly; adapters never derive one from the other. */
+  seasonNumbers: { startYear: number; endYear: number; bySource?: Record<string, number> };
+  gameName: string;
+  /** True for a made-up game used for demos and tests. */
+  fictional: boolean;
+  /** The game manual revision the values were read from. */
+  manualVersion: string | null;
+  periods: Period[];
+  clockAxis: ClockAxis;
+  sounds: SoundCue[];
+  /** Station ids in order, such as red1, red2, blue1, blue2. */
+  stations: string[];
+  scoringSchema: ScoringSchema;
+  ranking: RankingRules;
+  cardRules: CardRules;
+  schedule: ScheduleRules;
+  alliances: AllianceRules | null;
+  playoffFormats: PlayoffFormat[];
+  /** Event tiers the thresholds know, `standard` first. */
+  eventTiers: string[];
+  fieldResetSec: number;
+  explainerSlides?: Array<{ id: string; title: string; body: string }>;
+  triviaBankRef?: string | null;
+  sourceMappings?: Record<string, unknown>;
+}
+
+/** Match length in seconds, from the last period's end. */
+export function matchLengthSec(pack: Pick<SeasonPack, 'periods'>): number {
+  return pack.periods.reduce((max, p) => Math.max(max, p.endSec), 0);
+}
+
+/** The period at an elapsed time, or null outside the match. */
+export function periodAt(pack: Pick<SeasonPack, 'periods'>, elapsedSec: number): Period | null {
+  return pack.periods.find((p) => elapsedSec >= p.startSec && elapsedSec < p.endSec) ?? null;
+}

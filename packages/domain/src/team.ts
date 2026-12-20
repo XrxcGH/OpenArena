@@ -1,0 +1,41 @@
+/**
+ * Teams hold team-level fields only. No student names, contacts, school
+ * details, or photos of people. In this beta, surfaces show team numbers and
+ * team names only.
+ */
+
+import type { TeamNumber } from '@fieldside/event-log';
+
+export type { TeamNumber };
+
+export interface Team {
+  /** A string, so labels such as "100B" work. */
+  number: TeamNumber;
+  programId: string;
+  /** The team's name, as the team registered it. */
+  displayName: string;
+  shortName: string;
+  /** How to say the team name, for the announcer. */
+  pronunciation: string;
+  city: string;
+  region: string;
+  pitLocation: string;
+  /** Private notes for the desk; never shown on an audience surface. */
+  notes: string;
+}
+
+/** The CSV columns the team importer knows. Any other column is refused by name. */
+export const TEAM_CSV_COLUMNS: readonly (keyof Team)[] = [
+  'number',
+  'displayName',
+  'shortName',
+  'pronunciation',
+  'city',
+  'region',
+  'pitLocation',
+  'notes',
+];
+
+export function emptyTeam(number: TeamNumber, programId: string): Team {
+  return { number, programId, displayName: '', shortName: '', pronunciation: '', city: '', region: '', pitLocation: '', notes: '' };
+}

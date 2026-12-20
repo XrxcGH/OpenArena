@@ -1,0 +1,34 @@
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+const core = process.env.FIELDSIDE_CORE_URL ?? 'http://127.0.0.1:8720';
+
+export default defineConfig({
+  base: '/app/',
+  plugins: [react()],
+  resolve: {
+    alias: [
+      { find: /^@fieldside\/event-log$/, replacement: here('../../packages/event-log/src/index.ts') },
+      { find: /^@fieldside\/schemas$/, replacement: here('../../packages/schemas/src/index.ts') },
+      { find: /^@fieldside\/domain$/, replacement: here('../../packages/domain/src/index.ts') },
+    ],
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': core,
+      '/ws': { target: core.replace(/^http/, 'ws'), ws: true },
+    },
+  },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    sourcemap: true,
+    // No inline scripts or third-party loads: the core serves a strict CSP.
+    assetsInlineLimit: 0,
+  },
+});

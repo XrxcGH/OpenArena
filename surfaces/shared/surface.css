@@ -1,0 +1,20 @@
+/* Shared surface styles. Plain theme; no pure black or pure white. */
+:root {
+  --fs-bg: #10141c;
+  --fs-panel: #1a202b;
+  --fs-ink: #eef1f6;
+  --fs-ink-muted: #a9b2c3;
+  --fs-alert: #b3261e;
+  --fs-red-side: #c8372d;
+  --fs-blue-side: #2f63c4;
+  --fs-font: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--fs-bg); color: var(--fs-ink); font-family: var(--fs-font); }
+.fs-standby { display: grid; place-content: center; min-height: 100vh; padding: 4vh 4vw; text-align: center; }
+.fs-standby h1 { font-size: clamp(1.5rem, 4vw, 3.5rem); margin: 0 0 1rem; }
+.fs-standby p { font-size: clamp(1rem, 2vw, 1.6rem); color: var(--fs-ink-muted); margin: 0; }
+.fs-emergency { position: fixed; inset: 0 0 auto 0; background: var(--fs-alert); color: var(--fs-ink); padding: 2vh 3vw; font-size: clamp(1.5rem, 4vw, 3.5rem); font-weight: 700; text-align: center; z-index: 10; }
+.fs-hidden { display: none !important; }

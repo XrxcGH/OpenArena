@@ -1,0 +1,7 @@
+.display { min-height: 100vh; display: grid; align-content: center; gap: 4vh; padding: 4vh 4vw; }
+.match-key { font-size: clamp(2rem, 6vw, 5rem); font-weight: 700; text-align: center; margin: 0; }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 3vw; }
+.side { border-radius: 1vw; padding: 3vh 2vw; text-align: center; font-size: clamp(1.5rem, 4vw, 3.5rem); background: var(--fs-panel); }
+.side.red { border-top: 1vh solid var(--fs-red-side); }
+.side.blue { border-top: 1vh solid var(--fs-blue-side); }
+.side .team { display: block; }
