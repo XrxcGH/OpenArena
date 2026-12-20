@@ -8,8 +8,6 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 
 ## What works in this beta
 
-This first build is the foundation the beta features are built on:
-
 - **Desktop app.** Starts the OpenArena core, restarts it if it stops (at most 3 times in 10 minutes), keeps the screen awake, and asks before it stops.
 - **Event log.** Every change is validated, written, and flushed to disk before it takes effect. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
 - **LAN server.** Serves the front page, audience surfaces, the operator UI, and a live feed with resume. It answers only the routes it lists, binds to this computer until an operator picks a network, and loads nothing from the internet.
@@ -17,16 +15,16 @@ This first build is the foundation the beta features are built on:
 - **Programs as data.** Program profiles (FTC, FRC, table play, and a fictional test program) and season packs with validators. A fictional demo game is included.
 - **Never-blank screens.** Every surface shows the last picture or a line that says why, and the emergency banner shows everywhere until it is cleared.
 - **Setup and the operator UI.** A first-run wizard (admin code, whose event, program and field system mode, name and dates, network, and teams) with no defaults where a person must choose. Pages for the event, teams (CSV import that refuses unknown columns), schedule, roles and codes, sources and health, settings, and About. The field system mode badge is always on screen, and Switch mode works only between matches, with the admin code and a reason.
-- **Open on tablets.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen.
-
-Coming in this beta: schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, backup and restore, and the 2026-27 FTC season pack.
+- **Displays.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen. The Displays page also has the host's switch for the software credit on the audience and pit screens (on by default).
+- **All-in-one scoring.** Schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, and backup and restore, for events with no field system.
+- **Season pack.** The 2026-27 FTC season pack.
 
 ## Robot control: experimental and unverified
 
 OpenArena includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in OpenArena claims it is safe.
 
 - It is **off by default**.
-- It cannot be turned on until an admin sets a Settings switch labeled unverified, with the admin code.
+- It cannot be turned on until an admin checks the acknowledgment that it is experimental and unverified and sets the Settings switch, with the admin code.
 - Even then, OpenArena turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
 - Starting a robot (a new match, INIT, or GO) needs the field lead's sign-in. Stop All, a per-robot disable, and the team STOP never need a sign-in.
 - Every Driver Station STOP is passed on at once, never delayed or changed.
@@ -72,7 +70,7 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 | `packages/schemas` | Program profile and season pack types, validators, and the built-in data. |
 | `packages/domain` | The shared domain model, the match state machine, scoring, robot-control rules, and the message catalog. |
 | `packages/robocol` | Experimental FTC robot control (off by default, unverified until bench tests B0 to B16 pass): the link, Mode D, and a simulator. |
-| `surfaces` | Web surfaces for screens and tablets: the front page and the display. |
+| `surfaces` | Web surfaces for screens and tablets: the front page, the audience display, the field timer, the pit display, the scorer and head referee pages, and the test card. |
 | `scripts` | Dev, Windows packaging, and the name check run in CI. |
 
 ## Privacy

@@ -19,7 +19,7 @@
   "build": {
     "appId": "org.groundworkrobotics.openarena",
     "productName": "OpenArena",
-    "copyright": "Copyright 2026 Groundwork Robotics",
+    "copyright": "Copyright 2026 Eric Dean",
     "electronVersion": "33.4.11",
     "npmRebuild": false,
     "asar": true,

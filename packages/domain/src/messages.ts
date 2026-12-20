@@ -96,7 +96,7 @@ export const MESSAGES = {
 
   // Backup.
   'backup.failed': m('backup.failed', 'The last backup could not be written.', 'Check that the backup drive is plugged in and not full, then press Back up now.'),
-  'backup.noLocation': m('backup.noLocation', 'No backup location is set, so this event has no second copy.', 'An admin sets a backup folder, such as a USB drive, on the Reports page.'),
+  'backup.noLocation': m('backup.noLocation', 'No backup location is set, so this event has no second copy.', 'An admin sets a backup folder, such as a USB drive, on the Reports and backup page.'),
   'backup.restoredConfirm': m('backup.restoredConfirm', 'This event was rebuilt from a backup.', 'The head referee confirms the next match before anything starts.'),
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
 

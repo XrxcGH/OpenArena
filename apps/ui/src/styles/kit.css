@@ -19,6 +19,44 @@ body {
   font-family: inherit;
 }
 
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-head);
+  font-weight: 800;
+  letter-spacing: var(--track-head);
+  line-height: 1.15;
+  margin: 0;
+}
+h1 {
+  font-size: var(--t-h1);
+}
+h2 {
+  font-size: var(--t-h2);
+}
+h3 {
+  font-size: var(--t-h3);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+h4 {
+  font-size: var(--t-h4);
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  border-radius: var(--radius-xs);
+  transition: color var(--dur-fast) var(--ease);
+}
+a:hover {
+  color: var(--accent-strong);
+}
+
 /* ====================================================================================================
    APP SHELL
    ==================================================================================================== */

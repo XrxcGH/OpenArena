@@ -34,6 +34,16 @@
 }
 
 /* ---------------------------------------------------------------- event bar extras */
+/* The fitted part (field link, event, mode, robot badge, matches, clock) takes the room the right cluster leaves and
+   is the only part that clips, so no fit level and no UI scale can push Emergency or Stop All out of the bar. */
+.connbar-fit {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  overflow: hidden;
+}
 .connbar .mode-badge {
   white-space: nowrap;
 }
@@ -57,10 +67,13 @@
   white-space: nowrap;
 }
 .connbar-stop-slot {
+  --stop-all-w: 112px;
   flex: none;
+  /* The slot keeps its width (rule, gap, and button) while robot control is off, so Emergency never moves. */
+  min-width: calc(1px + var(--space-2) + var(--stop-all-w));
 }
 .connbar-stop-all {
-  min-width: 112px;
+  min-width: var(--stop-all-w);
 }
 .connbar .connbar-status {
   font-weight: 600;

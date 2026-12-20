@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Writes the Windows installer art into apps/desktop/build:
 
-  installerSidebar.bmp   164 x 314, the welcome and finish pages: a Graphite field,
-                         "OpenArena" in Archivo 800 on Paper, and the Groundwork
-                         endorsement line (the mark and A GROUNDWORK ROBOTICS PROJECT).
+  installerSidebar.bmp   164 x 314, the welcome and finish pages: a plain Graphite
+                         field, "OpenArena" in Archivo 800 Paper, the product
+                         tagline, and the Groundwork endorsement (the mark and
+                         A GROUNDWORK ROBOTICS PROJECT in mono caps at 0.15em).
   uninstallerSidebar.bmp the same picture for the uninstaller.
   installerHeader.bmp    150 x 57, the inner pages: the beta icon's "O" on Paper.
 
@@ -27,7 +28,6 @@ GRAPHITE = (0x1C, 0x21, 0x26)
 PAPER = (0xF7, 0xF4, 0xEF)
 MUTED = (0xB3, 0xAD, 0xA4)
 IRIS_DEEP = (0x4E, 0x35, 0x6E)
-IRIS_LIGHT = (0xA9, 0x8C, 0xD1)
 
 
 def font(name, size, weight=None):
@@ -59,22 +59,38 @@ def mark(draw, x, y, size, color):
     bar(35, 82, 65, 82)
 
 
+def tracked(img, x, y, text, name, size, color, em=0.15, scale=8):
+    """Draws text with letter spacing (em of the font size). Pillow has no
+    tracking, so each character is placed by hand on an 8x mask, which is then
+    scaled down, so the spacing stays even at small sizes."""
+    big = font(name, size * scale)
+    step = em * size * scale
+    width = int(sum(big.getlength(ch) + step for ch in text)) + scale
+    height = int(size * scale * 1.6)
+    mask = Image.new('L', (width, height), 0)
+    md = ImageDraw.Draw(mask)
+    cx = 0.0
+    for ch in text:
+        md.text((cx, 0), ch, font=big, fill=255)
+        cx += big.getlength(ch) + step
+    small = mask.resize((-(-width // scale), -(-height // scale)), Image.LANCZOS)
+    img.paste(Image.new('RGB', small.size, color), (x, y), small)
+
+
 def sidebar():
     w, h = 164, 314
     img = Image.new('RGB', (w, h), GRAPHITE)
     d = ImageDraw.Draw(img)
-    # Iris accent rule at the top, the brand's one accent per surface.
-    d.rectangle([0, 0, w - 1, 3], fill=IRIS_LIGHT)
     title = font('archivo-800-latin.woff2', 23, 800)
     d.text((14, 28), 'OpenArena', font=title, fill=PAPER)
     sub = font('inter-400-latin.woff2', 11)
-    d.text((14, 62), 'Event software for', font=sub, fill=MUTED)
-    d.text((14, 77), 'robotics competitions', font=sub, fill=MUTED)
+    # PRODUCT_TAGLINE in packages/domain/src/names.ts, on two lines.
+    d.text((14, 62), 'Event production for', font=sub, fill=MUTED)
+    d.text((14, 77), 'robotics events.', font=sub, fill=MUTED)
     # The endorsement sits at the foot: the mark, then the line in mono caps.
     mark(d, 14, h - 62, 24, PAPER)
-    mono = font('spline-sans-mono-400-latin.woff2', 8)
-    d.text((14, h - 32), 'A GROUNDWORK', font=mono, fill=MUTED)
-    d.text((14, h - 21), 'ROBOTICS PROJECT', font=mono, fill=MUTED)
+    tracked(img, 14, h - 32, 'A GROUNDWORK', 'spline-sans-mono-400-latin.woff2', 8, MUTED)
+    tracked(img, 14, h - 21, 'ROBOTICS PROJECT', 'spline-sans-mono-400-latin.woff2', 8, MUTED)
     return img
 
 
