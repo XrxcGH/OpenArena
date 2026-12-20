@@ -3,12 +3,29 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fieldside scoring</title>
-    <link rel="stylesheet" href="/s/shared/surface.css" />
+    <title>Fieldside Scorer</title>
+    <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
+    <link rel="stylesheet" href="/s/shared/brand/tokens.css" />
+    <link rel="stylesheet" href="/s/shared/tablet.css" />
     <link rel="stylesheet" href="/s/shared/work.css" />
   </head>
-  <body>
-    <main id="app" class="fs-work"><p>Connecting to Fieldside.</p></main>
-    <script type="module" src="/s/score/scorer.js"></script>
+  <body class="tablet">
+    <header class="tb-bar">
+      <span class="tb-product">Fieldside</span>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <span class="label">Scorer</span>
+      <span id="tb-station" class="chip fs-hidden"></span>
+      <span id="tb-match" class="chip fs-hidden"></span>
+      <span id="tb-status" class="tb-status" data-state="connecting" role="status" aria-live="polite">&#8230; Desk: connecting</span>
+    </header>
+    <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
+    <main id="app" class="tb-page fs-work">
+      <div class="empty" role="status"><p class="empty-title">Connecting to Fieldside.</p></div>
+    </main>
+    <footer id="actions" class="tb-actions fs-hidden">
+      <span id="hint" class="tb-hint"></span>
+      <button id="send" class="btn primary" type="button" disabled>Send to the head referee</button>
+    </footer>
+    <script type="module" src="/s/score/score.js"></script>
   </body>
 </html>

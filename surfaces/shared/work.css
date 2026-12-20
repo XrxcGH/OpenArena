@@ -1,26 +1,32 @@
-/* Working surfaces (scorer tablet, head referee panel): large touch targets. */
-.fs-work { max-width: 56rem; margin: 0 auto; padding: 1rem; font-size: 1.1rem; }
-.fs-work h1 { font-size: 1.4rem; margin: 0 0 0.5rem; }
-.fs-work h2 { font-size: 1.15rem; margin: 1.2rem 0 0.5rem; color: var(--fs-ink-muted); }
-.fs-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--fs-panel); }
+/* Working pages (scorer tablet, head referee panel) inside the tablet shell.
+   Needs brand/fonts.css, brand/tokens.css, and tablet.css first. Tokens only,
+   never hex; controls at least 44 px, the same family as the desk. */
+.fs-work { font-size: 16px; }
+.fs-work h1 { font-family: var(--font-head); font-size: 24px; font-weight: 800; margin: 0; }
+.fs-work h2 { font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); margin: var(--space-3) 0 0; }
+.fs-bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .fs-bar .grow { flex: 1; }
-.fs-line { margin: 0.5rem 0; padding: 0.6rem 0.8rem; border-radius: 6px; background: var(--fs-panel); }
-.fs-line.bad { border-left: 4px solid var(--fs-alert); }
-.fs-line.ok { border-left: 4px solid var(--fs-ink-muted); }
-.fs-signin { display: grid; gap: 0.75rem; max-width: 22rem; margin: 15vh auto; }
+.fs-line { margin: 0; padding: var(--space-3) var(--space-4); background: var(--info-soft); border: 1px solid var(--border); }
+.fs-line.bad { background: var(--stop-soft); border-left: 4px solid var(--stop); }
+.fs-line.ok { border-left: 4px solid var(--muted); }
+.fs-signin { display: grid; gap: var(--space-3); max-width: 24rem; margin: 10vh auto; }
 .fs-work button, .fs-signin button, .fs-work select, .fs-signin select, .fs-work input, .fs-signin input {
-  font: inherit; min-height: 2.75rem; padding: 0.3rem 0.8rem; border-radius: 6px; border: 1px solid var(--fs-ink-muted);
-  background: var(--fs-panel); color: var(--fs-ink);
+  font: 600 15px/1.2 var(--font-ui); min-height: var(--target-touch); padding: 0 var(--space-4);
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--panel-2); color: var(--text);
 }
-.fs-work button.primary, .fs-signin button { background: var(--fs-ink); color: var(--fs-bg); border-color: var(--fs-ink); font-weight: 700; }
-.fs-work button:disabled { opacity: 0.5; }
-.fs-row { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--fs-panel); }
-.fs-row.diff { background: var(--fs-panel); }
-.fs-count { display: flex; align-items: center; gap: 0.5rem; }
-.fs-count output { min-width: 2.5rem; text-align: center; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-.fs-count button { min-width: 3.25rem; font-size: 1.4rem; }
-.fs-toggle[aria-pressed='true'] { background: var(--fs-ink); color: var(--fs-bg); }
-.fs-side-red { border-left: 6px solid var(--fs-red-side); padding-left: 0.6rem; }
-.fs-side-blue { border-left: 6px solid var(--fs-blue-side); padding-left: 0.6rem; }
-.fs-muted { color: var(--fs-ink-muted); }
-.fs-big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fs-work input, .fs-signin input, .fs-work select, .fs-signin select { border-color: var(--border-input); background: var(--bg-2); font-weight: 400; }
+.fs-work button:hover, .fs-signin button:hover { background: var(--panel-hover); }
+.fs-work button.primary, .fs-signin button { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
+.fs-work button.primary:hover, .fs-signin button:hover { background: var(--btn-primary-hover); }
+.fs-work button:disabled { opacity: 0.5; cursor: not-allowed; }
+.fs-row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: center; min-height: var(--target-touch); padding: var(--space-1) var(--space-3); background: var(--panel); border-bottom: 1px solid var(--border); }
+.fs-row.diff { background: var(--warn-soft); }
+.fs-count { display: inline-flex; align-items: stretch; }
+.fs-count output { min-width: 4ch; display: grid; place-items: center; font: 700 24px/1 var(--font-mono); font-variant-numeric: tabular-nums; background: var(--bg-2); border-top: 1px solid var(--border-input); border-bottom: 1px solid var(--border-input); }
+.fs-count button { min-width: 56px; font-size: 22px; padding: 0; }
+.fs-toggle[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
+.fs-side-red { border-left: 6px solid var(--alliance-red); }
+.fs-side-blue { border-left: 6px solid var(--alliance-blue); }
+.fs-muted { color: var(--muted); }
+.fs-big { font: 700 32px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }

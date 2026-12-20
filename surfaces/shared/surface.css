@@ -1,20 +1,206 @@
-/* Shared surface styles. Plain theme; no pure black or pure white. */
+/* Shared styles for the display surfaces (audience, field timer, pit).
+   Needs brand/fonts.css and brand/theme.css first. Colors come only from the
+   theme and fixed tokens; no pure black or pure white as visible UI.
+
+   Sizes are given at 1920 by 1080 and scale with the screen through --px, so
+   a 1280 by 720 TV and a 4K projector keep the same layout. Venue type keeps
+   primary text at 64 px at 1080 or larger. Nothing blinks or flashes: a
+   state change is a new word, a color, and a glyph. */
+
 :root {
-  --fs-bg: #10141c;
-  --fs-panel: #1a202b;
-  --fs-ink: #eef1f6;
-  --fs-ink-muted: #a9b2c3;
-  --fs-alert: #b3261e;
-  --fs-red-side: #c8372d;
-  --fs-blue-side: #2f63c4;
-  --fs-font: system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color-scheme: dark;
+  --px: min(calc(100vw / 1920), calc(100vh / 1080));
+
+  /* Venue tier */
+  --d-score: calc(240 * var(--px));
+  --d-clock: calc(200 * var(--px));
+  --d-hero: calc(120 * var(--px));
+  --d-title: calc(88 * var(--px));
+  --d-primary: calc(64 * var(--px));
+  --d-secondary: calc(48 * var(--px));
+  --d-label: calc(36 * var(--px));
+  --d-fine: calc(28 * var(--px));
+  --d-margin: calc(48 * var(--px));
+  --d-gap: calc(32 * var(--px));
+  --d-bar: calc(16 * var(--px));
+  --d-rule: max(1px, calc(2 * var(--px)));
+  --d-fade: 260ms;
 }
+:root[data-motion='none'] { --d-fade: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --d-fade: 0ms; } }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--fs-bg); color: var(--fs-ink); font-family: var(--fs-font); }
-.fs-standby { display: grid; place-content: center; min-height: 100vh; padding: 4vh 4vw; text-align: center; }
-.fs-standby h1 { font-size: clamp(1.5rem, 4vw, 3.5rem); margin: 0 0 1rem; }
-.fs-standby p { font-size: clamp(1rem, 2vw, 1.6rem); color: var(--fs-ink-muted); margin: 0; }
-.fs-emergency { position: fixed; inset: 0 0 auto 0; background: var(--fs-alert); color: var(--fs-ink); padding: 2vh 3vw; font-size: clamp(1.5rem, 4vw, 3.5rem); font-weight: 700; text-align: center; z-index: 10; }
+body {
+  background: var(--theme-surface);
+  color: var(--theme-ink);
+  font-family: var(--theme-font-body);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  /* Venue screens have no operator: no pointer parked on the picture. */
+  cursor: none;
+  user-select: none;
+}
+
+/* Says-why standby: never a blank screen. */
+.fs-standby {
+  position: fixed; inset: 0;
+  display: grid; place-content: center; gap: var(--d-gap);
+  padding: var(--d-margin) calc(2 * var(--d-margin));
+  text-align: center;
+  background-color: var(--theme-surface);
+  /* The drafting grid, allowed on standby backdrops only. */
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: calc(200 * var(--px)) calc(200 * var(--px));
+  z-index: 5;
+}
+.fs-standby h1 {
+  font-family: var(--theme-font-display); font-weight: 800;
+  font-size: var(--d-title); line-height: 1.1; letter-spacing: -0.02em;
+  margin: 0; max-width: 24ch; justify-self: center;
+}
+.fs-standby p {
+  font-size: var(--d-primary); line-height: 1.2; color: var(--theme-ink-muted);
+  margin: 0; max-width: 30ch; justify-self: center;
+}
+
+/* The emergency plate: full screen, steady, on top of everything. */
+.fs-emergency {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; align-content: center; gap: var(--d-gap);
+  padding: var(--d-margin) calc(2 * var(--d-margin));
+  background: var(--emergency-fill); color: var(--emergency-ink);
+  text-align: center;
+}
+.fs-emergency p { margin: 0; }
+.fs-emergency-from {
+  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label);
+  letter-spacing: 0.15em; text-transform: uppercase;
+}
+.fs-emergency-kind {
+  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero);
+  line-height: 1; text-transform: uppercase;
+}
+.fs-emergency-message { font-size: var(--d-primary); font-weight: 700; line-height: 1.2; }
+
+/* Shown while the socket is down; the last picture stays up behind it. */
+.fs-reconnect {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  padding: calc(12 * var(--px)) var(--d-margin);
+  background: var(--plate-warn); color: var(--plate-warn-ink);
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label);
+  letter-spacing: 0.15em; text-transform: uppercase;
+}
+.fs-reconnect::before { content: '\27F2  '; }
+
 .fs-hidden { display: none !important; }
+
+/* Venue frame: header, content, footer. */
+.venue {
+  position: fixed; inset: 0;
+  display: grid; grid-template-rows: auto 1fr auto;
+  padding: var(--d-margin);
+  gap: var(--d-gap);
+}
+.venue-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--d-gap);
+  min-height: calc(120 * var(--px));
+  border-bottom: var(--d-rule) solid var(--theme-rule);
+  padding-bottom: calc(16 * var(--px));
+}
+.venue-title {
+  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-title);
+  line-height: 1; letter-spacing: -0.02em; margin: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.venue-side { display: flex; align-items: baseline; gap: var(--d-gap); white-space: nowrap; }
+.venue-body { min-height: 0; position: relative; }
+.venue-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: calc(40 * var(--px));
+  min-height: calc(72 * var(--px));
+  border-top: var(--d-rule) solid var(--theme-rule);
+  padding-top: calc(16 * var(--px));
+}
+
+/* Mono caps labels. */
+.label {
+  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label);
+  letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted);
+}
+.num { font-family: var(--theme-font-mono); font-weight: 700; font-variant-numeric: tabular-nums; }
+.muted { color: var(--theme-ink-muted); }
+
+/* The match clock. A fixed-width slot so nothing shifts as it counts. */
+.clock { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); line-height: 1; min-width: 4.2ch; text-align: center; }
+.period { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); letter-spacing: 0.15em; text-transform: uppercase; }
+
+/* Says-why line under the content. Never empty. */
+.says { margin: 0; font-size: var(--d-primary); line-height: 1.15; }
+.says .todo { color: var(--theme-ink-muted); font-size: var(--d-secondary); display: block; margin-top: calc(8 * var(--px)); }
+
+/* Alliance plates: a solid bar on the outer edge, the side word, and a fixed
+   position. Text never sits directly on an alliance color. */
+.side-plate {
+  position: relative;
+  background: var(--theme-surface-alt);
+  border: var(--d-rule) solid var(--theme-rule);
+  border-radius: var(--theme-corner);
+  padding: calc(24 * var(--px)) calc(32 * var(--px));
+  min-width: 0;
+}
+.side-plate::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
+.side-plate[data-edge='left'] { padding-left: calc(32 * var(--px) + var(--d-bar)); }
+.side-plate[data-edge='left']::before { left: 0; }
+.side-plate[data-edge='right'] { padding-right: calc(32 * var(--px) + var(--d-bar)); text-align: right; }
+.side-plate[data-edge='right']::before { right: 0; }
+[data-side='red'] { --side-color: var(--alliance-red); }
+[data-side='blue'] { --side-color: var(--alliance-blue); }
+.side-word { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; }
+.side-plate[data-word='Winner'], .side-plate[data-word='Tie'] { outline: calc(6 * var(--px)) solid var(--theme-ink); outline-offset: calc(-6 * var(--px)); }
+
+/* Team rows: the number is primary; the name supports it. */
+.team { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; margin-top: calc(8 * var(--px)); }
+.side-plate[data-edge='right'] .team { align-items: flex-end; }
+.team-name { max-width: 100%; }
+.team-number { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-hero); line-height: 1.05; flex: none; }
+.team-name { font-size: var(--d-secondary); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.team-sub { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); }
+
+/* Tables for rankings and schedules. */
+.board { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.board th {
+  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label);
+  letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted);
+  text-align: left; padding: 0 calc(16 * var(--px)) calc(12 * var(--px));
+  border-bottom: var(--d-rule) solid var(--theme-rule);
+}
+.board td {
+  font-size: var(--d-primary); line-height: 1.1;
+  padding: calc(10 * var(--px)) calc(16 * var(--px));
+  border-bottom: var(--d-rule) solid var(--theme-rule);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.board td.num, .board th.num { text-align: right; }
+.board td.name { font-size: var(--d-secondary); color: var(--theme-ink-muted); }
+.board tr[data-on-field] td { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+
+/* Rotating panels fade; nothing slides or flashes. */
+.panel { position: absolute; inset: 0; opacity: 0; transition: opacity var(--d-fade) ease; pointer-events: none; }
+.panel[data-active] { opacity: 1; }
+
+/* Status card band and plate. */
+.card-band {
+  display: flex; align-items: baseline; gap: var(--d-gap);
+  background: var(--theme-accent-fill); color: var(--theme-accent-ink);
+  padding: calc(16 * var(--px)) calc(32 * var(--px));
+  font-size: var(--d-primary); font-weight: 700;
+}
+.card-band .label { color: var(--theme-accent-ink); }
+
+/* The software credit: footer far right, one color, never in a container. */
+.gw-credit { display: inline-flex; align-items: center; white-space: nowrap; flex: none; gap: calc(16 * var(--px)); color: var(--theme-ink-muted); margin-left: auto; }
+.gw-mark { width: calc(40 * var(--px)); height: calc(40 * var(--px)); min-width: 16px; min-height: 16px; color: var(--theme-ink); flex: none; }
+.gw-credit-line { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-fine); letter-spacing: 0.15em; text-transform: uppercase; }
+.record-line { font-size: var(--d-label); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }

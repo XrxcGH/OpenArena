@@ -20,6 +20,8 @@ export interface CoreConfig {
   /** Event key for the default stream until an event is set up. */
   eventKey: string;
   program: string;
+  /** Built-in season pack to use; absent picks the program's first built-in pack. */
+  packId?: string | null;
   version: string;
   /** Machine settings folder (network, codes, TLS); outside every event folder. Defaults beside the data folder. */
   settingsDir?: string;
@@ -44,6 +46,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig 
     port: Number.isFinite(port) ? port : DEFAULT_PORT,
     eventKey: env.FIELDSIDE_EVENT_KEY ?? 'unconfigured',
     program: env.FIELDSIDE_PROGRAM ?? 'ftc',
+    packId: env.FIELDSIDE_PACK_ID ?? null,
     version: FIELDSIDE_VERSION,
     ...(env.FIELDSIDE_SETTINGS_DIR ? { settingsDir: resolve(env.FIELDSIDE_SETTINGS_DIR) } : {}),
     lan: env.FIELDSIDE_LAN !== '0',

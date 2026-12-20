@@ -3,20 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fieldside match timer</title>
+    <title>Fieldside Field Timer</title>
+    <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
+    <link rel="stylesheet" href="/s/shared/brand/theme.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
-    <link rel="stylesheet" href="/s/timer/cue-timer.css" />
+    <link rel="stylesheet" href="/s/timer/timer.css" />
   </head>
   <body>
-    <div id="emergency" class="fs-emergency fs-hidden" role="alert"></div>
+    <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to Fieldside.</h1></div>
-    <main id="timer" class="timer fs-hidden">
-      <p id="match-key" class="match-key"></p>
-      <p id="clock" class="clock">0:00</p>
-      <p id="period" class="period"></p>
-      <p id="sub" class="sub"></p>
+    <main id="plate" class="timer-plate fs-hidden" data-state="waiting">
+      <div class="timer-top">
+        <span id="match" class="label"></span>
+        <span id="station" class="label station"></span>
+      </div>
+      <div class="timer-mid">
+        <div id="word" class="timer-word"></div>
+        <div id="clock" class="timer-clock">0:00</div>
+        <div id="main-clock" class="timer-main label"></div>
+      </div>
+      <p id="sub" class="timer-sub" aria-live="polite"></p>
+      <div id="teams" class="timer-teams"></div>
     </main>
-    <button id="sound" type="button" class="sound">Turn on sound</button>
-    <script type="module" src="/s/timer/cue-timer.js"></script>
+    <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
+    <button id="sound" type="button" class="timer-sound">Turn on sound</button>
+    <script type="module" src="/s/timer/timer.js"></script>
   </body>
 </html>

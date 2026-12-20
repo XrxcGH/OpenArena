@@ -5,21 +5,9 @@
  * blank: it always shows the last picture or a line that says why.
  */
 
-/** Plain lines, matching the message catalog in @fieldside/domain. */
-export const SAYS = {
-  connecting: { what: 'Connecting to Fieldside.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
-  reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
-  restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
-  noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
-};
+import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS } from './says.js';
 
-const EMERGENCY_LABELS = /** @type {Record<string, string>} */ ({
-  evacuate: 'Evacuate',
-  shelter: 'Shelter in place',
-  medical: 'Medical',
-  hold: 'Hold',
-  custom: 'Message',
-});
+export { SAYS };
 
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string }} Hello
@@ -36,6 +24,26 @@ export async function fetchPublicState() {
   const res = await fetch('/api/public-state', { cache: 'no-store' });
   if (!res.ok) throw new Error(`public-state ${res.status}`);
   return res.json();
+}
+
+/** Reads the season's public timing and the program's side labels. */
+export async function fetchSeason() {
+  const res = await fetch('/api/public-season', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`public-season ${res.status}`);
+  return res.json();
+}
+
+/**
+ * The difference between the core's clock and this device's, in ms, so every
+ * screen counts the match clock off the same time.
+ */
+export async function measureClockOffset() {
+  const sent = Date.now();
+  const res = await fetch('/api/time', { cache: 'no-store' });
+  if (!res.ok) throw new Error(`time ${res.status}`);
+  const body = /** @type {{ now: number }} */ (await res.json());
+  const back = Date.now();
+  return body.now - (sent + back) / 2;
 }
 
 /**
@@ -123,24 +131,41 @@ export function showStandby(el, line) {
   el.replaceChildren();
   const h = document.createElement('h1');
   h.textContent = line.what;
-  const p = document.createElement('p');
-  p.textContent = line.todo;
-  el.append(h, p);
+  el.append(h);
+  if (line.todo) {
+    const p = document.createElement('p');
+    p.textContent = line.todo;
+    el.append(p);
+  }
 }
 
 /**
- * Shows or hides the latched emergency banner.
+ * Shows or hides the latched emergency plate: who raised it, the kind word,
+ * and the message. It covers the whole screen and never flashes.
  * @param {HTMLElement} el
  * @param {{ kind: string, message: string } | null} emergency
  */
 export function showEmergency(el, emergency) {
   if (!emergency) {
     el.classList.add('fs-hidden');
-    el.textContent = '';
+    el.replaceChildren();
+    delete el.dataset.key;
     return;
   }
+  const key = `${emergency.kind}|${emergency.message}`;
   el.classList.remove('fs-hidden');
-  el.textContent = `${EMERGENCY_LABELS[emergency.kind] ?? 'Message'}: ${emergency.message}`;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  const from = document.createElement('p');
+  from.className = 'fs-emergency-from';
+  from.textContent = FROM_THE_EVENT;
+  const kind = document.createElement('p');
+  kind.className = 'fs-emergency-kind';
+  kind.textContent = `! ${EMERGENCY_LABELS[emergency.kind] ?? 'Message'}`;
+  const message = document.createElement('p');
+  message.className = 'fs-emergency-message';
+  message.textContent = emergency.message;
+  el.replaceChildren(from, kind, message);
 }
 
 /** A surface that throws shows a sentence and reloads itself, at most once a minute. */

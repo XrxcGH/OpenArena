@@ -7,6 +7,7 @@
  */
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
+import { setBar } from '../shared/tablet.js';
 
 restartOnError();
 
@@ -166,6 +167,7 @@ function render() {
   const shape = JSON.stringify([context, offline, queue.length, lastProblem, station, drafts]);
   if (shape === drawn) return;
   drawn = shape;
+  setBar({ station });
   app.replaceChildren();
   const bar = h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), h('span', { class: 'grow' }, [context.packName ?? ''])]);
   const pick = h('select', { 'aria-label': 'Station' }, [h('option', { value: '' }, ['Choose this tablet\'s station'])]);

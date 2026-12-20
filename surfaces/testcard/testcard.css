@@ -1,0 +1,30 @@
+/* The screen test card for setting up any display: crop, stretch, safe
+   areas, gray steps, colors, and a live clock. Pure black and pure white
+   appear here on purpose: this card is a technical signal, not UI. */
+html, body { margin: 0; height: 100%; }
+body {
+  position: relative; overflow: hidden; cursor: none;
+  background: #000000; color: #ffffff;
+  font-family: var(--theme-font-mono);
+}
+#frame { position: absolute; inset: 0; border: 4px solid var(--theme-accent); pointer-events: none; }
+.wedge { position: absolute; width: 56px; height: 56px; border: 4px solid #ffffff; }
+.wedge.tl { top: 12px; left: 12px; border-right: 0; border-bottom: 0; }
+.wedge.tr { top: 12px; right: 12px; border-left: 0; border-bottom: 0; }
+.wedge.bl { bottom: 12px; left: 12px; border-right: 0; border-top: 0; }
+.wedge.br { bottom: 12px; right: 12px; border-left: 0; border-top: 0; }
+.safe { position: absolute; pointer-events: none; }
+#action { inset: 3.5%; border: 2px dashed var(--theme-ink-muted); }
+#title { inset: 5%; border: 2px dashed var(--theme-accent); }
+.safe-label { position: absolute; top: -1.6em; left: 0; font-size: 14px; letter-spacing: 0.15em; text-transform: uppercase; }
+#circle { position: absolute; left: 50%; top: 50%; width: 60vmin; height: 60vmin; transform: translate(-50%, -50%); border: 3px solid #ffffff; border-radius: 50%; }
+.center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; width: 50vmin; }
+.center h1 { font-family: var(--theme-font-display); font-weight: 800; font-size: 4vmin; margin: 0 0 2vmin; }
+.readout { font-size: 3vmin; font-weight: 700; margin: 1vmin 0; font-variant-numeric: tabular-nums; }
+.clock { font-size: 6vmin; }
+.note { font-family: var(--theme-font-body); font-size: 1.8vmin; margin: 2vmin 0 0; }
+.ramp { position: absolute; left: 8%; right: 8%; bottom: 14%; height: 6vh; display: grid; grid-template-columns: repeat(11, 1fr); }
+.swatches { position: absolute; left: 8%; right: 8%; top: 9%; height: 6vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.swatches span, .ramp span { display: grid; place-items: end center; font-size: 1.2vmin; padding-bottom: 0.4vmin; }
+#sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }
+@media (prefers-reduced-motion: reduce) { #sweep { display: none; } }

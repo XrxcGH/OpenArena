@@ -1,0 +1,44 @@
+/* The Groundwork theme for display surfaces, and the fixed tokens no theme
+   may change.
+
+   A theme sets only the contract tokens below (--theme-*). Every display
+   surface reads them, so an event theme swaps colors and type without
+   touching surface code. Dark surfaces by default: projectors wash out pale
+   backgrounds and a pale field glares in a dark venue.
+
+   Pure black and pure white never appear as visible UI. The one pure black
+   here is the luma key signal, used only as a key background. */
+
+:root {
+  /* Theme contract: Groundwork. */
+  --theme-surface: #1c2126;      /* Graphite */
+  --theme-surface-alt: #222830;  /* plates */
+  --theme-ink: #f7f4ef;          /* Paper */
+  --theme-ink-muted: #b3ada4;
+  --theme-accent: #a98cd1;       /* Iris Light; the accent on dark surfaces */
+  --theme-accent-ink: #f7f4ef;
+  --theme-accent-fill: #4e356e;  /* Iris Deep; large fills */
+  --theme-rule: rgba(122, 117, 108, 0.35);
+  --theme-positive: #3f7355;     /* Moss */
+  --theme-font-display: 'Archivo', 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --theme-font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --theme-font-mono: 'Spline Sans Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --theme-corner: 0px;
+  --theme-motion: low;
+  /* The drafting grid on standby backdrops, drawn in Stone at low weight. */
+  --grid-line: rgba(122, 117, 108, 0.1);
+
+  /* Fixed. Alliance colors mean an alliance and nothing else, and always
+     come with a word or a fixed position. */
+  --alliance-red: #ed1c24;
+  --alliance-blue: #0066b3;
+  /* Station and emergency plates. Steady, never flashing. */
+  --plate-ready: #3f7355;
+  --plate-stop: #b8452a;
+  --plate-warn: #ffb81c;
+  --plate-warn-ink: #1c2126;
+  --emergency-fill: #ffb81c;
+  --emergency-ink: #1c2126;
+  /* Technical signal only: the luma key background. Never visible UI. */
+  --luma-key: #000000;
+}

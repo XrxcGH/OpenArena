@@ -32,6 +32,7 @@ import { BACKUP_EVERY_MS, BackupStore, restoreFromBackup, takeRestoreMarker } fr
 import { Engine } from './allinone/engine.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { PackRegistry } from './allinone/packs.js';
+import { publicSeason } from './season.js';
 
 export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
 
@@ -286,6 +287,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     getStream: () => log.stream,
     clients,
     api,
+    // The event's own pack once the event is set up; before that, FIELDSIDE_PACK_ID or the program's default pack.
+    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
     ...(options.now ? { now: options.now } : {}),
   };
   const server = createFieldsideServer(serverDeps);

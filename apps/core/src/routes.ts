@@ -26,6 +26,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'GET', path: '/api/time', role: 'viewer', loopbackOnly: false, says: 'The core clock, for tablets to sync to.' },
   { method: 'GET', path: '/api/public-state', role: 'viewer', loopbackOnly: false, says: 'Public state for surfaces.' },
   { method: 'GET', path: '/api/feed', role: 'viewer', loopbackOnly: false, says: 'Public events after a sequence number.' },
+  { method: 'GET', path: '/api/public-season', role: 'viewer', loopbackOnly: false, says: 'Side labels, periods, clock, and scoring fields of the season, for screens and tablets.' },
   { method: 'GET', path: '/ws', role: 'viewer', loopbackOnly: false, says: 'Live public events.' },
   { method: 'GET', path: '/app/*', role: 'desk', loopbackOnly: true, says: 'The operator UI.' },
   { method: 'GET', path: '/api/state', role: 'desk', loopbackOnly: true, says: 'Full state for the operator UI.' },

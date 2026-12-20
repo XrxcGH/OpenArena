@@ -1,0 +1,46 @@
+/* Field timer: one big steady clock for drive teams and referees. A state
+   change is a new word, a fill, and a glyph; nothing flashes. */
+.timer-plate {
+  position: fixed; inset: 0;
+  display: grid; grid-template-rows: auto 1fr auto auto;
+  padding: var(--d-margin); gap: var(--d-gap);
+  background: var(--theme-surface); color: var(--theme-ink);
+}
+.timer-plate[data-state='stop'] { background: var(--plate-stop); }
+.timer-plate[data-state='stop'] .label { color: var(--theme-ink); }
+.timer-plate[data-state='lost'] {
+  border-top: calc(48 * var(--px)) solid var(--plate-warn);
+  border-bottom: calc(48 * var(--px)) solid var(--plate-warn);
+}
+.timer-top { display: flex; justify-content: space-between; gap: var(--d-gap); }
+.station { font-size: var(--d-primary); font-weight: 700; color: var(--theme-ink); }
+.timer-mid { display: grid; justify-items: center; align-content: center; gap: calc(12 * var(--px)); }
+.timer-word {
+  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero);
+  line-height: 1; text-transform: uppercase; letter-spacing: 0.02em; text-align: center;
+}
+.timer-clock { font-family: var(--theme-font-mono); font-weight: 700; font-size: calc(400 * var(--px)); line-height: 0.95; min-width: 4.2ch; text-align: center; }
+.timer-main { min-height: 1.2em; }
+.timer-sub { margin: 0; text-align: center; font-size: var(--d-primary); line-height: 1.15; }
+.timer-sub .todo { display: block; color: var(--theme-ink-muted); font-size: var(--d-secondary); margin-top: calc(8 * var(--px)); }
+.timer-plate[data-state='stop'] .timer-sub .todo { color: var(--theme-ink); }
+.timer-teams { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); }
+:root[data-reversed] .timer-teams { direction: rtl; }
+:root[data-reversed] .timer-teams > * { direction: ltr; }
+.timer-teams .side-plate { padding-top: calc(12 * var(--px)); padding-bottom: calc(12 * var(--px)); }
+.timer-teams .team-number { font-size: var(--d-primary); }
+.timer-teams .team-name { font-size: var(--d-label); }
+.timer-teams .team { flex-direction: row; align-items: baseline; gap: calc(16 * var(--px)); margin: 0; }
+.timer-teams .side-plate[data-edge='right'] .team { flex-direction: row-reverse; }
+.timer-teams .side-plate { display: flex; align-items: baseline; gap: var(--d-gap); flex-wrap: wrap; }
+.timer-teams .side-plate[data-edge='right'] { flex-direction: row-reverse; }
+.timer-teams .side-head { margin: 0; }
+
+/* Sound: browsers play only after a tap, so the timer asks once. */
+.timer-sound {
+  position: fixed; right: var(--d-margin); bottom: var(--d-margin); z-index: 5;
+  min-height: calc(64 * var(--px)); padding: 0 calc(24 * var(--px));
+  font-family: var(--theme-font-body); font-size: var(--d-secondary); font-weight: 600;
+  background: var(--theme-surface-alt); color: var(--theme-ink); border: 1px solid var(--theme-rule); border-radius: var(--theme-corner);
+}
+.timer-sound[aria-pressed='true'] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
