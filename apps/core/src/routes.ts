@@ -29,6 +29,28 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'GET', path: '/app/*', role: 'desk', loopbackOnly: true, says: 'The operator UI.' },
   { method: 'GET', path: '/api/state', role: 'desk', loopbackOnly: true, says: 'Full state for the operator UI.' },
   { method: 'GET', path: '/api/interfaces', role: 'admin', loopbackOnly: true, says: 'Network interfaces the wizard can bind.' },
+
+  // Setup dashboard (apps/core/src/desk/api.ts). Admin routes also need an admin session; changes that
+  // matter most (codes, the mode switch, the experimental switch) need the admin code typed again.
+  { method: 'GET', path: '/api/desk', role: 'desk', loopbackOnly: true, says: 'Setup, roles, network, and health for the operator UI.' },
+  { method: 'GET', path: '/api/session', role: 'viewer', loopbackOnly: false, says: 'Which role this device is signed in as.' },
+  { method: 'POST', path: '/api/session', role: 'viewer', loopbackOnly: false, says: 'Sign in with a role code (POST body only).' },
+  { method: 'POST', path: '/api/session/end', role: 'viewer', loopbackOnly: false, says: 'Sign out.' },
+  { method: 'POST', path: '/api/wizard/admin-code', role: 'admin', loopbackOnly: true, says: 'Wizard step 1: set the admin code, only while none is set.' },
+  { method: 'POST', path: '/api/wizard/finish', role: 'admin', loopbackOnly: true, says: 'Finish the first-run wizard.' },
+  { method: 'POST', path: '/api/event/settings', role: 'admin', loopbackOnly: true, says: 'Save event settings.' },
+  { method: 'POST', path: '/api/event/mode', role: 'admin', loopbackOnly: true, says: 'Switch the field system mode between matches.' },
+  { method: 'POST', path: '/api/teams/import', role: 'admin', loopbackOnly: true, says: 'Import teams from CSV.' },
+  { method: 'POST', path: '/api/teams/save', role: 'admin', loopbackOnly: true, says: 'Save the team list.' },
+  { method: 'POST', path: '/api/codes/set', role: 'admin', loopbackOnly: true, says: 'Set or change a role code.' },
+  { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
+  { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },
+  { method: 'POST', path: '/api/settings/network', role: 'admin', loopbackOnly: true, says: 'Pick the networks and port to serve on.' },
+  { method: 'POST', path: '/api/settings/experimental', role: 'admin', loopbackOnly: true, says: 'The experimental, unverified FTC robot control switch.' },
+  { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (this computer, or a desk session).' },
+  { method: 'POST', path: '/api/emergency/clear', role: 'desk', loopbackOnly: false, says: 'Clear the emergency banner.' },
+  { method: 'POST', path: '/api/status-card', role: 'desk', loopbackOnly: false, says: 'Show or clear a status card.' },
+  { method: 'GET', path: '/cert/fieldside-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'Fieldside\'s local certificate authority, for devices to install.' },
 ];
 
 export function matchRoute(method: string, path: string): RouteRule | null {

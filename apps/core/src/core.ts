@@ -6,8 +6,9 @@
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput } from '@fieldside/event-log';
-import { initialState, message, type FieldsideState } from '@fieldside/domain';
+import { DEFAULT_PORT, initialState, message, type FieldsideState } from '@fieldside/domain';
 import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
 import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@fieldside/schemas/data/profiles/table-play.json';
@@ -19,6 +20,12 @@ import { createFieldsideServer } from './http.js';
 import { EventLog } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { Snapshotter } from './snapshots.js';
+import { AccessStore } from './desk/access.js';
+import { createDeskApi } from './desk/api.js';
+import { EventStore } from './desk/eventStore.js';
+import { startLan, stopLan, type LanState } from './desk/lan.js';
+import { MachineStore } from './desk/machine.js';
+import { LoopLagMonitor } from './watchdog.js';
 
 export const BUILTIN_PROGRAM_IDS = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile].map((p) => p.programId);
 
@@ -43,25 +50,49 @@ export interface RunningCore {
   state: () => FieldsideState;
   append: (input: EnvelopeInput) => AnyEnvelope;
   close: (reason?: string) => Promise<void>;
+  /** Machine settings (network, codes, TLS), outside the event folder. */
+  machine: MachineStore;
+  /** event.json and teams.json. */
+  events: EventStore;
+  /** The LAN endpoints this core serves, and why any is not serving. */
+  lan: () => LanState;
 }
 
-export async function startCore(config: CoreConfig, options: { now?: () => Date } = {}): Promise<RunningCore> {
+export interface StartOptions {
+  now?: () => Date;
+  /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
+  monitor?: LoopLagMonitor;
+  /** Test hooks for LAN serving. */
+  lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
+}
+
+export async function startCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
+  let machine: MachineStore;
   try {
     folder.ensure();
+    machine = new MachineStore(config.settingsDir ?? join(dirname(config.dataDir), 'machine'));
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
+  const events = new EventStore(folder);
+  const access = new AccessStore(machine, options.now);
+  // Once the wizard is done, the event folder names the stream and the program.
+  const setup = events.setupComplete ? events.event : null;
+  const eventKey = setup?.eventKey || config.eventKey;
+  const program = setup?.programId || config.program;
+  const monitor = options.monitor ?? new LoopLagMonitor();
+  if (!options.monitor) monitor.start();
 
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
   const log = EventLog.open({
     folder,
-    stream: `fieldside:${config.eventKey}`,
-    program: config.program,
-    eventKey: config.eventKey,
+    stream: `fieldside:${eventKey}`,
+    program,
+    eventKey,
     writerVersion: config.version,
     mode: 'live',
-    fieldMode: null,
+    fieldMode: setup?.fieldSystemMode ?? null,
     programs,
     ...(options.now ? { now: options.now } : {}),
   });
@@ -87,20 +118,54 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     return ev;
   };
 
-  const server = createFieldsideServer({
+  // The wizard chose the mode; the log records it once, at the first start of this event's stream.
+  if (setup?.fieldSystemMode && state.mode.fieldMode === null) {
+    const base = { program, eventKey, source: 'fieldside', confidence: 'authoritative' as const, by: 'admin' };
+    append({ ...base, visibility: 'public', type: 'event.mode.set', data: { fieldMode: setup.fieldSystemMode, previous: null, ...(setup.fieldSystemSource ? { fieldSystem: setup.fieldSystemSource } : {}), official: setup.official, reason: 'Set in the first-run wizard.' } });
+    append({ ...base, visibility: 'private', type: 'desk.mode.changed', data: { byRole: 'admin', afterMatch: null } });
+  }
+
+  const clients = new Set<object>();
+  const startedAt = (options.now?.() ?? new Date()).toISOString();
+  let lanState: LanState = { endpoints: [], tls: null, servers: [] };
+  let servingPort = 0;
+  const serverDeps = {
     version: config.version,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
     bus,
     getState: () => state,
     getStream: () => log.stream,
+    clients,
+    api: createDeskApi({
+      version: config.version,
+      dataDir: config.dataDir,
+      program: () => program,
+      eventKey: () => eventKey,
+      machine,
+      access,
+      events,
+      state: () => state,
+      recent: () => log.events,
+      append: (input) => append(input),
+      lan: () => lanState,
+      port: () => servingPort,
+      clients,
+      loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
+      startedAt,
+      restarts: config.restarts ?? null,
+      now: options.now ?? (() => new Date()),
+    }),
     ...(options.now ? { now: options.now } : {}),
-  });
+  };
+  const server = createFieldsideServer(serverDeps);
+  // An explicit port (the environment, or 0 in tests) wins over machine settings.
+  const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
-      server.listen(config.port, config.host, () => {
+      server.listen(wantPort, config.host, () => {
         server.off('error', reject);
         resolve();
       });
@@ -115,6 +180,18 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
   timer.unref();
 
   const port = (server.address() as AddressInfo).port;
+  servingPort = port;
+  if (config.savePort && config.portExplicit && machine.settings.port !== port) machine.update({ port });
+  if (config.lan !== false) {
+    lanState = await startLan({
+      machineDir: machine.dir,
+      port,
+      bindings: machine.settings.bindings,
+      createServer: (tls) => createFieldsideServer({ ...serverDeps, tls }),
+      ...(options.lanHooks ?? {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
+  }
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
   let closed = false;
 
@@ -127,17 +204,22 @@ export async function startCore(config: CoreConfig, options: { now?: () => Date 
     server,
     state: () => state,
     append,
+    machine,
+    events,
+    lan: () => lanState,
     async close(reason = 'Fieldside stopped normally.') {
       if (closed) return;
       closed = true;
       clearInterval(timer);
+      if (!options.monitor) monitor.stop();
+      await stopLan(lanState);
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();
       });
       append({
-        program: config.program,
-        eventKey: config.eventKey,
+        program,
+        eventKey,
         source: 'fieldside',
         confidence: 'authoritative',
         visibility: 'private',

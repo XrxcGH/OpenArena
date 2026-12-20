@@ -1,0 +1,570 @@
+/**
+ * The setup dashboard's API: the first-run wizard, event settings, teams,
+ * roles and codes, sign-in, network settings, the experimental switch, the
+ * field system mode switch, and the emergency banner and status cards.
+ *
+ * Every route is listed in routes.ts. Codes arrive only in POST bodies; a
+ * POST from another site is refused; every refusal is one plain sentence.
+ * Settings changes write `desk.config.changed` (never a code value).
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { TLSSocket } from 'node:tls';
+import { randomBytes } from 'node:crypto';
+import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInput, type EventType, type FieldMode, type Visibility } from '@fieldside/event-log';
+import {
+  CODED_ROLES,
+  EMERGENCY_DEFAULT_TEXT,
+  ROLES,
+  blankEvent,
+  emergencyMessageProblem,
+  eventSettingsProblems,
+  modeSwitchRefusal,
+  networkProblems,
+  parseTeamsCsv,
+  says,
+  teamProblems,
+  duplicateNumbers,
+  wizardMissing,
+  type DeskInfo,
+  type FieldsideState,
+  type NetworkBinding,
+  type NetworkCategory,
+  type Role,
+  type StoredEvent,
+  type Team,
+} from '@fieldside/domain';
+import type { AccessStore } from './access.js';
+import { packChoices, profileFor, programChoices } from './catalog.js';
+import type { EventStore } from './eventStore.js';
+import { diskSpace, lastBackupAt, sourceRows } from './health.js';
+import { interfaceInfo, type LanState } from './lan.js';
+import type { MachineStore } from './machine.js';
+
+export interface DeskDeps {
+  version: string;
+  dataDir: string;
+  program: () => string;
+  eventKey: () => string;
+  machine: MachineStore;
+  access: AccessStore;
+  events: EventStore;
+  state: () => FieldsideState;
+  recent: () => readonly AnyEnvelope[];
+  append: (input: EnvelopeInput) => AnyEnvelope;
+  lan: () => LanState;
+  /** The port this core is serving on now. */
+  port: () => number;
+  clients: Set<object>;
+  loop: () => { lagMs: number; maxLagMs: number };
+  startedAt: string;
+  restarts: number | null;
+  now: () => Date;
+}
+
+type CodedRole = Exclude<Role, 'viewer'>;
+
+interface Ctx {
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  body: Record<string, unknown>;
+  device: string;
+  loopback: boolean;
+  secure: boolean;
+  session: { role: Role; expiresAt: string } | null;
+  token: string | undefined;
+}
+
+type Handler = (ctx: Ctx) => Promise<void> | void;
+
+const MAX_BODY = 1024 * 1024;
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (header ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function readBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        resolve(null);
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+      } catch {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+function json(ctx: Ctx, status: number, body: unknown): void {
+  ctx.res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  ctx.res.end(JSON.stringify(body));
+}
+
+const refuse = (ctx: Ctx, status: number, sentence: string, extra: Record<string, unknown> = {}) => json(ctx, status, { ok: false, says: sentence, ...extra });
+const str = (v: unknown, max = 500): string => (typeof v === 'string' ? v.slice(0, max) : '');
+
+function isLoopbackAddr(a: string | undefined): boolean {
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+function sameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+export function createDeskApi(deps: DeskDeps) {
+  const routes = new Map<string, Handler>();
+  const on = (method: 'GET' | 'POST', path: string, h: Handler) => routes.set(`${method} ${path}`, h);
+
+  const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string) =>
+    deps.append({ program: deps.program(), eventKey: deps.eventKey(), source: 'fieldside', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
+  const configChanged = (section: string, byRole: Role) => write('desk.config.changed', { section, byRole }, 'private', byRole);
+
+  /** The admin's session, or a refusal. */
+  const needAdmin = (ctx: Ctx): boolean => {
+    if (ctx.session?.role === 'admin') return true;
+    refuse(ctx, deps.access.hasCode('admin') ? 401 : 409, deps.access.hasCode('admin') ? 'Sign in with the admin code first.' : says('access.adminCodeFirst'), { signIn: 'admin' });
+    return false;
+  };
+
+  /** The desk role: this computer, or a desk session. */
+  const needDesk = (ctx: Ctx): boolean => {
+    if (ctx.loopback || ctx.session?.role === 'desk') return true;
+    refuse(ctx, 401, 'This needs the desk code. Sign in as Desk first.', { signIn: 'desk' });
+    return false;
+  };
+
+  /** Step-up: the admin code typed again for changes that need it. */
+  const stepUp = async (ctx: Ctx): Promise<boolean> => {
+    const code = ctx.body.adminCode;
+    if (typeof code !== 'string' || code.length === 0) {
+      refuse(ctx, 403, says('access.adminCodeNeeded'));
+      return false;
+    }
+    const r = await deps.access.check(ctx.device, 'admin', code);
+    if (!r.ok) {
+      refuse(ctx, 403, r.says);
+      return false;
+    }
+    return true;
+  };
+
+  const sessionCookie = (ctx: Ctx, token: string, expiresAt: Date) => {
+    const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - deps.now().getTime()) / 1000));
+    return `fs_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${ctx.secure ? '; Secure' : ''}`;
+  };
+
+  // -------------------------------------------------------------------------
+  // Desk info
+  // -------------------------------------------------------------------------
+
+  const deskInfo = (ctx: Ctx): DeskInfo => {
+    const state = deps.state();
+    const event = deps.events.event;
+    const lan = deps.lan();
+    const port = deps.port();
+    const programs = programChoices();
+    const fieldSystemLabel = event?.fieldSystemSource ? (programs.find((p) => p.programId === event.programId)?.fieldSystems.find((f) => f.source === event.fieldSystemSource)?.label ?? event.fieldSystemSource) : null;
+    const recent = deps.recent();
+    const disk = diskSpace(deps.dataDir);
+    const ms = deps.machine.settings;
+    const servedAddresses = lan.endpoints.filter((e) => e.listening).map((e) => e.address).sort().join(',');
+    const wantAddresses = ms.bindings.filter((b) => b.address !== '127.0.0.1').map((b) => b.address).sort().join(',');
+    return {
+      version: deps.version,
+      dataDir: deps.dataDir,
+      event,
+      teams: deps.events.teams,
+      programs,
+      packs: packChoices(),
+      app: { port: ms.port, bindings: ms.bindings, experimental: ms.experimental },
+      roles: deps.access.roleStatus(),
+      session: ctx.session,
+      sessions: deps.access.sessions(),
+      lockouts: deps.access.lockouts(),
+      lan: {
+        port,
+        loopbackUrl: `http://127.0.0.1:${port}/`,
+        endpoints: lan.endpoints,
+        interfaces: interfaceInfo(),
+        tls: lan.tls
+          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt }
+          : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
+        restartNeeded: ms.port !== port || servedAddresses !== wantAddresses,
+      },
+      sources: sourceRows(state, event, recent, fieldSystemLabel, deps.now().getTime()),
+      health: {
+        startedAt: deps.startedAt,
+        lastSeq: state.meta.lastSeq,
+        logOk: true,
+        loopLagMs: Math.round(deps.loop().lagMs),
+        maxLoopLagMs: Math.round(deps.loop().maxLagMs),
+        diskFreeBytes: disk.free,
+        diskTotalBytes: disk.total,
+        screensConnected: deps.clients.size,
+        lastBackupAt: lastBackupAt(recent),
+        restarts: deps.restarts,
+      },
+      wizard: { needed: !deps.events.setupComplete || !deps.access.hasCode('admin'), missing: wizardMissing(event, deps.access.hasCode('admin')) },
+    };
+  };
+
+  on('GET', '/api/desk', (ctx) => json(ctx, 200, deskInfo(ctx)));
+
+  // -------------------------------------------------------------------------
+  // Sign-in
+  // -------------------------------------------------------------------------
+
+  on('GET', '/api/session', (ctx) => json(ctx, 200, { ok: true, session: ctx.session, adminCodeSet: deps.access.hasCode('admin') }));
+
+  on('POST', '/api/session', async (ctx) => {
+    const role = ctx.body.role;
+    if (typeof role !== 'string' || !CODED_ROLES.includes(role as CodedRole)) return refuse(ctx, 400, 'Choose a role to sign in as.');
+    if (ctx.body.viaQr === true && (role === 'admin' || role === 'fieldLead')) return refuse(ctx, 403, says('access.noQrForRole'));
+    const r = await deps.access.check(ctx.device, role as CodedRole, str(ctx.body.code, 256));
+    if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
+    deps.access.endSession(ctx.token);
+    const s = deps.access.startSession(role as Role, ctx.device, ctx.req.socket.remoteAddress ?? '');
+    ctx.res.setHeader('Set-Cookie', [sessionCookie(ctx, s.token, s.expiresAt), deviceCookie(ctx)]);
+    json(ctx, 200, { ok: true, session: { role, expiresAt: s.expiresAt.toISOString() } });
+  });
+
+  on('POST', '/api/session/end', (ctx) => {
+    deps.access.endSession(ctx.token);
+    ctx.res.setHeader('Set-Cookie', `fs_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${ctx.secure ? '; Secure' : ''}`);
+    json(ctx, 200, { ok: true });
+  });
+
+  // -------------------------------------------------------------------------
+  // First-run wizard
+  // -------------------------------------------------------------------------
+
+  on('POST', '/api/wizard/admin-code', async (ctx) => {
+    if (deps.access.hasCode('admin')) return refuse(ctx, 409, says('access.adminCodeExists'));
+    const code = str(ctx.body.code, 256);
+    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    const r = await deps.access.setCode('admin', code);
+    if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
+    const s = deps.access.startSession('admin', ctx.device, ctx.req.socket.remoteAddress ?? '');
+    ctx.res.setHeader('Set-Cookie', [sessionCookie(ctx, s.token, s.expiresAt), deviceCookie(ctx)]);
+    configChanged('codes', 'admin');
+    json(ctx, 200, { ok: true });
+  });
+
+  on('POST', '/api/wizard/finish', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const event = deps.events.event;
+    const missing = wizardMissing(event, deps.access.hasCode('admin'));
+    if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
+    if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+    configChanged('wizard', 'admin');
+    json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. Fieldside restarts its core to open the event log for this event.' });
+  });
+
+  // -------------------------------------------------------------------------
+  // Event settings
+  // -------------------------------------------------------------------------
+
+  /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
+  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel'] as const;
+
+  on('POST', '/api/event/settings', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const patch = (ctx.body.settings ?? {}) as Partial<StoredEvent>;
+    if (typeof patch !== 'object' || patch === null) return refuse(ctx, 400, 'Send the settings to save.');
+    const current = deps.events.event ?? blankEvent();
+    const next: StoredEvent = { ...current };
+    for (const k of EVENT_FIELDS) if (k in patch) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
+    for (const k of Object.keys(patch)) {
+      if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `Fieldside does not know the setting "${k}".`);
+    }
+    if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
+    if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
+    if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
+    if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
+    if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');
+    if (current.wizardCompletedAt) {
+      if (next.eventKey !== current.eventKey) return refuse(ctx, 400, says('setup.eventKeyLocked'));
+      if (next.programId !== current.programId) return refuse(ctx, 400, 'The program cannot change after the wizard, because the event log is written for it.');
+      if (next.fieldSystemMode !== current.fieldSystemMode || next.fieldSystemSource !== current.fieldSystemSource) return refuse(ctx, 400, says('setup.modeUseSwitch'));
+      const problems = eventSettingsProblems(next);
+      if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    }
+    deps.events.saveEvent(next);
+    configChanged('event', 'admin');
+    json(ctx, 200, { ok: true, event: next });
+  });
+
+  on('POST', '/api/event/mode', async (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const event = deps.events.event;
+    if (!event?.wizardCompletedAt) return refuse(ctx, 409, 'Finish the first-run wizard first. It sets the mode.');
+    const target = ctx.body.mode as FieldMode;
+    if (target !== 'linked' && target !== 'allInOne') return refuse(ctx, 400, 'Choose linked or all-in-one.');
+    const fieldSystem = target === 'linked' ? str(ctx.body.fieldSystem, 40) || null : null;
+    if (fieldSystem && !profileFor(event.programId)?.fieldSystems.some((f) => f.source === fieldSystem)) return refuse(ctx, 400, 'Choose a field system this program lists.');
+    const reason = str(ctx.body.reason, 400);
+    const refusal = modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason);
+    if (refusal) return refuse(ctx, 409, refusal);
+    if (!(await stepUp(ctx))) return;
+    const state = deps.state();
+    const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
+    write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
+    write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    json(ctx, 200, { ok: true, event: next });
+  });
+
+  // -------------------------------------------------------------------------
+  // Teams
+  // -------------------------------------------------------------------------
+
+  const teamRule = () => {
+    const profile = profileFor(deps.events.event?.programId ?? '');
+    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
+  };
+
+  on('POST', '/api/teams/import', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const rule = teamRule();
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so Fieldside knows the team number rule.');
+    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
+    if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
+    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
+    const saved = deps.events.saveTeams(merged);
+    configChanged('teams', 'admin');
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length });
+  });
+
+  on('POST', '/api/teams/save', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const rule = teamRule();
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so Fieldside knows the team number rule.');
+    if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
+    const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
+    const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
+    const dup = duplicateNumbers(teams);
+    if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
+    if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    const saved = deps.events.saveTeams(teams);
+    configChanged('teams', 'admin');
+    json(ctx, 200, { ok: true, teams: saved });
+  });
+
+  // -------------------------------------------------------------------------
+  // Roles and codes
+  // -------------------------------------------------------------------------
+
+  on('POST', '/api/codes/set', async (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const role = ctx.body.role as CodedRole;
+    if (!CODED_ROLES.includes(role)) return refuse(ctx, 400, 'Choose a role.');
+    const code = str(ctx.body.code, 256);
+    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    if (!(await stepUp(ctx))) return;
+    const r = await deps.access.setCode(role, code);
+    if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
+    if (role === 'admin') {
+      const s = deps.access.startSession('admin', ctx.device, ctx.req.socket.remoteAddress ?? '');
+      ctx.res.setHeader('Set-Cookie', sessionCookie(ctx, s.token, s.expiresAt));
+    }
+    configChanged('codes', 'admin');
+    json(ctx, 200, { ok: true, says: `The ${role === 'admin' ? 'admin' : 'new'} code is set. Every session that used the old code is signed out.` });
+  });
+
+  on('POST', '/api/codes/sign-out', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    if (typeof ctx.body.ref === 'string') return json(ctx, 200, { ok: deps.access.endSessionByRef(ctx.body.ref) });
+    const role = ctx.body.role;
+    if (typeof role !== 'string' || !ROLES.includes(role as Role)) return refuse(ctx, 400, 'Choose a session or a role.');
+    json(ctx, 200, { ok: true, ended: deps.access.endSessionsOf(role as Role) });
+  });
+
+  on('POST', '/api/codes/clear-lockouts', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const n = deps.access.clearLockouts(typeof ctx.body.device === 'string' ? ctx.body.device : undefined);
+    configChanged('lockouts', 'admin');
+    json(ctx, 200, { ok: true, cleared: n });
+  });
+
+  // -------------------------------------------------------------------------
+  // Machine settings: network and the experimental switch
+  // -------------------------------------------------------------------------
+
+  on('POST', '/api/settings/network', (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const raw = ctx.body.bindings;
+    if (!Array.isArray(raw)) return refuse(ctx, 400, 'Send the networks to serve on.');
+    const bindings: NetworkBinding[] = [{ address: '127.0.0.1', category: 'production' }];
+    for (const b of raw as Array<Record<string, unknown>>) {
+      const address = str(b.address, 45);
+      const category = str(b.category, 20) as NetworkCategory;
+      if (address === '127.0.0.1') continue;
+      if (!['production', 'venue', 'teamFacing', 'field'].includes(category)) return refuse(ctx, 400, `Choose what kind of network ${address} is.`);
+      bindings.push({ address, category });
+    }
+    const port = typeof ctx.body.port === 'number' ? ctx.body.port : deps.machine.settings.port;
+    const problems = networkProblems(bindings, interfaceInfo().map((i) => i.address), port, ctx.body.acknowledgeField === true);
+    if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    deps.machine.update({ bindings, port, networkChangedAt: deps.now().toISOString() });
+    configChanged('network', 'admin');
+    json(ctx, 200, { ok: true, restartNeeded: true, says: says('setup.restartNeeded') });
+  });
+
+  on('POST', '/api/settings/experimental', async (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const on = ctx.body.ftcRobotControlUnverified;
+    if (typeof on !== 'boolean') return refuse(ctx, 400, 'Choose on or off.');
+    if (on) {
+      if (ctx.body.acknowledgeUnverified !== true) return refuse(ctx, 400, `${says('robot.unverified')} Tick the box that says you read this.`);
+      if (!(await stepUp(ctx))) return;
+    }
+    deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
+    configChanged('experimental', 'admin');
+    json(ctx, 200, { ok: true, experimental: deps.machine.settings.experimental });
+  });
+
+  // -------------------------------------------------------------------------
+  // Emergency banner and status cards (desk role)
+  // -------------------------------------------------------------------------
+
+  on('POST', '/api/emergency/raise', (ctx) => {
+    if (!needDesk(ctx)) return;
+    if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmRaise'));
+    const kind = ctx.body.kind as EmergencyKind;
+    if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
+    let message = str(ctx.body.message, 200).trim();
+    if (!message && kind !== 'custom') message = EMERGENCY_DEFAULT_TEXT[kind];
+    const problem = emergencyMessageProblem(kind, message);
+    if (problem) return refuse(ctx, 400, problem);
+    if (message.length > 200 || /[\r\n]/.test(message)) return refuse(ctx, 400, 'The banner is one line of at most 200 characters.');
+    const role = ctx.session?.role ?? 'desk';
+    const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role);
+    json(ctx, 200, { ok: true, id: ev.id });
+  });
+
+  on('POST', '/api/emergency/clear', (ctx) => {
+    if (!needDesk(ctx)) return;
+    if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmClear'));
+    const current = deps.state().alerts.emergency;
+    if (!current) return refuse(ctx, 409, says('emergency.noneUp'));
+    const role = ctx.session?.role ?? 'desk';
+    write('emergency.cleared', { kind: current.kind, clearedBy: role }, 'public', role);
+    json(ctx, 200, { ok: true });
+  });
+
+  on('POST', '/api/status-card', (ctx) => {
+    if (!needDesk(ctx)) return;
+    const kind = str(ctx.body.kind, 30);
+    if (!['fieldReset', 'technicalDelay', 'lunch', 'break', 'custom', 'cleared'].includes(kind)) return refuse(ctx, 400, 'Choose a status card.');
+    const message = str(ctx.body.message, 200).trim();
+    if (kind === 'custom' && !message) return refuse(ctx, 400, 'A custom card needs text.');
+    if (message.length > 80) return refuse(ctx, 400, 'A status card is one line of at most 80 characters.');
+    const returnAt = typeof ctx.body.returnAt === 'string' && !Number.isNaN(Date.parse(ctx.body.returnAt)) ? new Date(ctx.body.returnAt).toISOString() : null;
+    const role = ctx.session?.role ?? 'desk';
+    write('desk.status.card', { kind, message, returnAt: kind === 'cleared' ? null : returnAt }, 'public', role);
+    json(ctx, 200, { ok: true });
+  });
+
+  // -------------------------------------------------------------------------
+  // The local certificate authority, for devices to install
+  // -------------------------------------------------------------------------
+
+  on('GET', '/cert/fieldside-local-ca.cer', (ctx) => {
+    const tls = deps.lan().tls;
+    if (!tls) {
+      ctx.res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return void ctx.res.end('Fieldside is not serving the network yet, so there is no certificate to set up.\n');
+    }
+    ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="fieldside-local-ca.cer"', 'Cache-Control': 'no-store' });
+    ctx.res.end(tls.caDer);
+  });
+
+  // -------------------------------------------------------------------------
+
+  const deviceCookie = (ctx: Ctx) => `fs_device=${ctx.device}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${ctx.secure ? '; Secure' : ''}`;
+
+  return {
+    handles(method: string, path: string): boolean {
+      return routes.has(`${method} ${path}`);
+    },
+    async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+      const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
+      const handler = routes.get(`${method} ${url.pathname}`)!;
+      const cookies = parseCookies(req.headers.cookie);
+      const device = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '') ? cookies.fs_device! : randomBytes(18).toString('base64url');
+      const token = cookies.fs_session;
+      const s = deps.access.session(token);
+      const ctx: Ctx = {
+        req,
+        res,
+        url,
+        body: {},
+        device,
+        // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
+        loopback: isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted,
+        secure: Boolean((req.socket as TLSSocket).encrypted),
+        session: s ? { role: s.role, expiresAt: s.expiresAt } : null,
+        token,
+      };
+      if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
+      // Codes never travel in an address or a header.
+      if ([...url.searchParams.keys()].some((k) => /code|pin|pass/i.test(k)) || Object.keys(req.headers).some((h) => h === 'authorization' || /^x-.*(code|pin|pass)/i.test(h))) {
+        console.warn(`Refused a request to ${url.pathname} that carried a code in its address or headers (the value was not logged).`);
+        return refuse(ctx, 400, says('access.codeInUrl'));
+      }
+      if (method === 'POST') {
+        if (!sameOrigin(req)) return refuse(ctx, 403, says('access.wrongOrigin'));
+        const body = await readBody(req);
+        if (body === null) return refuse(ctx, 400, 'Fieldside could not read that request. Reload the page and try again.');
+        ctx.body = body;
+      }
+      await handler(ctx);
+    },
+  };
+}
+
+function cleanTeam(t: Partial<Team>, programId: string): Team {
+  const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return {
+    number: s(t.number),
+    programId,
+    displayName: s(t.displayName),
+    shortName: s(t.shortName),
+    pronunciation: s(t.pronunciation),
+    city: s(t.city),
+    region: s(t.region),
+    pitLocation: s(t.pitLocation),
+    notes: s(t.notes),
+  };
+}
+
+/** Imported rows replace teams with the same number and add the rest. */
+export function mergeTeams(existing: Team[], incoming: Team[]): Team[] {
+  const byNumber = new Map(existing.map((t) => [t.number, t]));
+  for (const t of incoming) byNumber.set(t.number, t);
+  return [...byNumber.values()];
+}

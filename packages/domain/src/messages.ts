@@ -45,6 +45,41 @@ export const MESSAGES = {
   'robot.unverified': m('robot.unverified', 'FTC robot control is experimental and unverified. It has not passed bench tests B0 to B16.', 'Do not rely on it to keep anyone safe. Keep a hand on Stop All and a person at each robot\'s power switch.'),
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
+  // Setup and the first-run wizard.
+  'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the first-run wizard. Every other page opens after it.'),
+  'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the Fieldside core restarts.', 'Press Restart the core now, between matches.'),
+  'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
+  'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
+  'setup.saved': m('setup.saved', 'Saved.', ''),
+
+  // Access: roles, codes, and sessions.
+  'access.adminCodeFirst': m('access.adminCodeFirst', 'Set the admin code first.', 'The admin code is step 1 of the first-run wizard.'),
+  'access.adminCodeExists': m('access.adminCodeExists', 'The admin code is already set.', 'Change it on the Roles and access page, with the current admin code.'),
+  'access.signInNeeded': m('access.signInNeeded', 'This needs a signed-in role.', 'Sign in with the code for that role.'),
+  'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
+  'access.lockedOut': m('access.lockedOut', 'This device is locked out of that door for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
+  'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
+  'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so Fieldside refused it.', 'Use Fieldside\'s own pages.'),
+  'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
+  'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for the Admin or Field lead codes.', 'Type the code on the device.'),
+
+  // Network and TLS.
+  'net.loopbackOnly': m('net.loopbackOnly', 'Fieldside serves only this computer until a network is picked.', 'Pick the event network on the Displays page or in the wizard.'),
+  'net.fieldNetwork': m('net.fieldNetwork', 'This looks like a field or robot network.', 'Serve on it only with the field technical advisor\'s OK, and never scan it.'),
+  'net.teamFacingLater': m('net.teamFacingLater', 'Team connections come in a later beta, so Fieldside does not serve on a team-facing network yet.', 'Pick a production or venue network.'),
+  'net.addressGone': m('net.addressGone', 'The network Fieldside was set to serve on is not on this computer now.', 'Plug the network back in, or pick another one. Fieldside serves this computer only until then.'),
+  'net.portReserved': m('net.portReserved', 'That port belongs to a system Fieldside meets at events.', 'Pick another port, such as 8720.'),
+  'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so Fieldside does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The Fieldside computer runs no team tools.'),
+  'net.certNew': m('net.certNew', 'Fieldside made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
+
+  // Emergency banner and status cards.
+  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
+  'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
+  'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
+
+  // Not built yet in this beta.
+  'beta.notBuilt': m('beta.notBuilt', 'This part of Fieldside is not built yet in this beta.', 'Use the paper fallback for now and tell the maintainers what you needed.'),
+
   // Backup.
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
 } as const satisfies Record<string, Message>;

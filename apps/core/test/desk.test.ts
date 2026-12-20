@@ -1,0 +1,335 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { request } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DeskInfo } from '@fieldside/domain';
+import { startCore, type RunningCore } from '../src/core.js';
+import { toPem } from '../src/desk/x509.js';
+import { matchRoute, ROUTES } from '../src/routes.js';
+
+const ADMIN = 'Kestrel-Harbor-42';
+
+let dir: string;
+let core: RunningCore;
+let cookie = '';
+
+const config = () => ({
+  dataDir: join(dir, 'events', 'default'),
+  settingsDir: join(dir, 'machine'),
+  surfacesDir: null,
+  uiDir: null,
+  host: '127.0.0.1',
+  port: 0,
+  eventKey: 'unconfigured',
+  program: 'ftc',
+  version: 'test',
+  lan: false,
+});
+
+async function call(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: any; setCookie: string | null }> {
+  const res = await fetch(`http://127.0.0.1:${core.port}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const setCookie = res.headers.get('set-cookie');
+  return { status: res.status, json: await res.json().catch(() => null), setCookie };
+}
+
+function keepSession(setCookie: string | null): void {
+  const m = /fs_session=([^;]+)/.exec(setCookie ?? '');
+  if (m) cookie = `fs_session=${m[1]}`;
+}
+
+const desk = async (): Promise<DeskInfo> => (await call('/api/desk')).json as DeskInfo;
+
+const SETTINGS = {
+  hostKind: 'groundworkInHouse',
+  official: false,
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  fieldSystemMode: 'allInOne',
+  name: 'Shop Scrimmage 1',
+  eventKey: 'shop-scrimmage-1',
+  shortName: 'Scrimmage 1',
+  startDate: '2027-01-16',
+  endDate: '2027-01-16',
+  timeZone: 'America/Los_Angeles',
+};
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'fieldside-desk-'));
+  core = await startCore(config());
+});
+
+afterAll(async () => {
+  await core.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('route allowlist', () => {
+  it('lists every desk route with a role', () => {
+    for (const path of ['/api/desk', '/api/session', '/api/event/mode', '/api/emergency/raise', '/api/settings/experimental']) {
+      expect(ROUTES.some((r) => r.path === path)).toBe(true);
+    }
+    expect(matchRoute('POST', '/api/event/mode')?.loopbackOnly).toBe(true);
+    expect(matchRoute('POST', '/api/session')?.role).toBe('viewer');
+  });
+});
+
+describe('first-run wizard', () => {
+  it('ships with no codes and asks for the wizard', async () => {
+    const d = await desk();
+    expect(d.wizard.needed).toBe(true);
+    expect(d.wizard.missing).toContain('Set the admin code.');
+    expect(d.roles.every((r) => !r.codeSet)).toBe(true);
+    const r = await call('/api/event/settings', { settings: { name: 'x' } });
+    expect(r.status).toBe(409);
+    expect(r.json.says).toBe('Set the admin code first. The admin code is step 1 of the first-run wizard.');
+  });
+
+  it('refuses weak or mismatched admin codes', async () => {
+    expect((await call('/api/wizard/admin-code', { code: 'short', confirm: 'short' })).json.says).toMatch(/at least 8 characters/);
+    expect((await call('/api/wizard/admin-code', { code: '12345678', confirm: '12345678' })).json.says).toMatch(/straight run/);
+    expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: 'other' })).json.says).toMatch(/do not match/);
+  });
+
+  it('sets the admin code once and signs this computer in as admin', async () => {
+    const r = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
+    expect(r.status).toBe(200);
+    keepSession(r.setCookie);
+    expect(r.setCookie).toMatch(/HttpOnly/);
+    expect(r.setCookie).toMatch(/SameSite=Lax/);
+    expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).status).toBe(409);
+    const d = await desk();
+    expect(d.session?.role).toBe('admin');
+    // No code value is ever stored in the clear.
+    expect(readFileSync(join(dir, 'machine', 'codes.json'), 'utf8')).not.toContain(ADMIN);
+  });
+
+  it('refuses all-in-one at an official event with the catalog sentence', async () => {
+    const r = await call('/api/event/settings', { settings: { official: true, fieldSystemMode: 'allInOne' } });
+    expect(r.status).toBe(400);
+    expect(r.json.says).toBe('All-in-one mode is off at official events, because the official field system is the scorer there. Use linked mode.');
+  });
+
+  it('cannot finish until every step is done, then finishes', async () => {
+    expect((await call('/api/wizard/finish', {})).status).toBe(400);
+    const saved = await call('/api/event/settings', { settings: SETTINGS });
+    expect(saved.status).toBe(200);
+    const d = await desk();
+    expect(d.wizard.missing).toEqual([]);
+    const fin = await call('/api/wizard/finish', {});
+    expect(fin.status).toBe(200);
+    expect(fin.json.restartNeeded).toBe(true);
+    expect((await desk()).wizard.needed).toBe(false);
+  });
+
+  it('opens the event stream and records the mode after the restart', async () => {
+    await core.close();
+    core = await startCore(config());
+    expect(core.log.stream).toBe('fieldside:shop-scrimmage-1');
+    expect(core.state().mode.fieldMode).toBe('allInOne');
+    const types = core.log.events.map((e) => e.type);
+    expect(types).toContain('event.mode.set');
+    expect(types).toContain('desk.mode.changed');
+    // The admin session survives the restart.
+    expect((await desk()).session?.role).toBe('admin');
+  });
+
+  it('locks the event key and the mode against plain edits after the wizard', async () => {
+    expect((await call('/api/event/settings', { settings: { eventKey: 'other' } })).json.says).toMatch(/event key cannot change/);
+    expect((await call('/api/event/settings', { settings: { fieldSystemMode: 'linked' } })).json.says).toMatch(/Switch mode/);
+    expect((await call('/api/event/settings', { settings: { shortName: 'Way too long a name' } })).json.says).toMatch(/at most 12 characters/);
+    expect((await call('/api/event/settings', { settings: { robotControl: 'on' } })).json.says).toMatch(/Settings page/);
+  });
+});
+
+describe('field system mode switch', () => {
+  const base = { program: 'ftc', eventKey: 'shop-scrimmage-1', source: 'fieldside', confidence: 'authoritative' as const, visibility: 'public' as const };
+  const sides = [
+    { id: 'red', teams: ['99901', '99902'] },
+    { id: 'blue', teams: ['99903', '99904'] },
+  ];
+
+  it('needs the admin code typed again', async () => {
+    const r = await call('/api/event/mode', { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived' });
+    expect(r.status).toBe(403);
+    expect(r.json.says).toBe('This change needs the admin code. Type the admin code and try again.');
+  });
+
+  it('is refused while a match is loaded, naming the match', async () => {
+    core.append({ ...base, type: 'match.scheduled', data: { matchKey: 'Q1', level: 'qualification', number: 1, fieldId: 'field1', scheduledStart: '2027-01-16T10:00:00.000-08:00', sides } });
+    core.append({ ...base, type: 'match.loaded', data: { matchKey: 'Q1', fieldId: 'field1', sides, isReplay: false } });
+    const r = await call('/api/event/mode', { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN });
+    expect(r.status).toBe(409);
+    expect(r.json.says).toMatch(/match Q1 is loaded/);
+    core.append({ ...base, type: 'match.unloaded', data: { matchKey: 'Q1' } });
+  });
+
+  it('switches between matches and writes the shared and audit events', async () => {
+    const before = core.log.lastSeq;
+    const r = await call('/api/event/mode', { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN });
+    expect(r.status).toBe(200);
+    const added = core.log.events.filter((e) => e.seq > before);
+    expect(added.map((e) => e.type)).toEqual(['event.mode.set', 'desk.mode.changed']);
+    expect(added[0]!.data).toMatchObject({ fieldMode: 'linked', previous: 'allInOne', fieldSystem: 'ftclive', reason: 'Field system arrived' });
+    expect(added[1]!.visibility).toBe('private');
+    expect(core.state().mode.fieldMode).toBe('linked');
+    expect(core.events.event?.fieldSystemMode).toBe('linked');
+    const back = await call('/api/event/mode', { mode: 'allInOne', reason: 'Back to scrimmage', adminCode: ADMIN });
+    expect(back.status).toBe(200);
+  });
+});
+
+describe('teams', () => {
+  it('refuses unknown CSV columns by name', async () => {
+    const r = await call('/api/teams/import', { csv: 'number,displayName,coachEmail\n99901,Gear Heads,x' });
+    expect(r.status).toBe(400);
+    expect(r.json.says).toMatch(/"coachEmail"/);
+  });
+
+  it('checks team numbers against the program rule', async () => {
+    const r = await call('/api/teams/import', { csv: 'number,displayName\n012,Bad\n99901,Gear Heads' });
+    expect(r.json.says).toMatch(/Line 2: An FTC team number is 1 to 5 digits/);
+  });
+
+  it('imports and saves teams with team-level fields only', async () => {
+    const r = await call('/api/teams/import', { csv: 'number,displayName,shortName,city\n99902,"Sprocket, Inc.",Sprocket,Springfield\n99901,Gear Heads,Gears,Shelbyville' });
+    expect(r.status).toBe(200);
+    expect(r.json.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902']);
+    expect(r.json.teams[1].displayName).toBe('Sprocket, Inc.');
+    const dup = await call('/api/teams/save', { teams: [{ number: '99901' }, { number: '99901' }] });
+    expect(dup.json.says).toMatch(/more than once/);
+  });
+});
+
+describe('roles and codes', () => {
+  it('sets a desk code with the admin code, and refuses reusing the admin code', async () => {
+    expect((await call('/api/codes/set', { role: 'desk', code: 'Marigold-77', confirm: 'Marigold-77' })).status).toBe(403);
+    const same = await call('/api/codes/set', { role: 'desk', code: ADMIN, confirm: ADMIN, adminCode: ADMIN });
+    expect(same.json.says).toMatch(/already the Admin code/);
+    const ok = await call('/api/codes/set', { role: 'desk', code: 'Marigold-77', confirm: 'Marigold-77', adminCode: ADMIN });
+    expect(ok.status).toBe(200);
+    expect((await desk()).roles.find((r) => r.role === 'desk')?.codeSet).toBe(true);
+  });
+
+  it('refuses a code in the address and a cross-site POST', async () => {
+    expect((await call('/api/session?code=Marigold-77', { role: 'desk' })).json.says).toBe('Codes are never accepted in an address or a header. Sign in on the sign-in page.');
+    expect((await call('/api/session', { role: 'desk', code: 'Marigold-77' }, { Origin: 'http://evil.example' })).status).toBe(403);
+  });
+
+  it('refuses QR sign-in for the admin code', async () => {
+    expect((await call('/api/session', { role: 'admin', code: ADMIN, viaQr: true })).json.says).toMatch(/never offered for the Admin or Field lead/);
+  });
+});
+
+describe('emergency banner', () => {
+  it('needs a confirm, then latches on every surface until cleared', async () => {
+    expect((await call('/api/emergency/raise', { kind: 'hold' })).status).toBe(400);
+    const r = await call('/api/emergency/raise', { kind: 'hold', confirm: true });
+    expect(r.status).toBe(200);
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'hold', message: 'Matches are on hold. Please stay where you are.' });
+    const last = core.log.events.at(-1)!;
+    expect(last.type).toBe('emergency.raised');
+    expect(last.visibility).toBe('public');
+    expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(81), confirm: true })).json.says).toMatch(/at most 80 characters/);
+    expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect(core.state().alerts.emergency).toBeNull();
+    expect((await call('/api/emergency/clear', { confirm: true })).json.says).toBe('No emergency banner is up.');
+  });
+
+  it('shows and clears a status card', async () => {
+    expect((await call('/api/status-card', { kind: 'fieldReset', message: 'Field reset', returnAt: '2027-01-16T10:05:00-08:00' })).status).toBe(200);
+    expect(core.state().alerts.statusCard?.kind).toBe('fieldReset');
+    await call('/api/status-card', { kind: 'cleared' });
+    expect(core.state().alerts.statusCard).toBeNull();
+  });
+});
+
+describe('network settings', () => {
+  it('refuses reserved ports and addresses not on this computer', async () => {
+    expect((await call('/api/settings/network', { bindings: [], port: 8080 })).json.says).toMatch(/belongs to a system Fieldside meets/);
+    expect((await call('/api/settings/network', { bindings: [{ address: '203.0.113.9', category: 'production' }], port: 8720 })).json.says).toMatch(/not a network on this computer/);
+  });
+
+  it('saves this-computer-only and says a restart is needed', async () => {
+    const r = await call('/api/settings/network', { bindings: [], port: 8722 });
+    expect(r.status).toBe(200);
+    expect(r.json.restartNeeded).toBe(true);
+    expect((await desk()).lan.restartNeeded).toBe(true);
+  });
+});
+
+describe('experimental FTC robot control switch', () => {
+  it('is off by default and turns on only with the acknowledgement and the admin code', async () => {
+    expect((await desk()).app.experimental.ftcRobotControlUnverified).toBe(false);
+    expect((await call('/api/settings/experimental', { ftcRobotControlUnverified: true, adminCode: ADMIN })).json.says).toMatch(/unverified/);
+    expect((await call('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true })).status).toBe(403);
+    expect((await call('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: ADMIN })).status).toBe(200);
+    expect((await desk()).app.experimental.ftcRobotControlUnverified).toBe(true);
+    expect((await call('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
+  });
+});
+
+describe('LAN serving over local TLS', () => {
+  it('serves a picked address over HTTPS that a device trusting the local authority can open', async () => {
+    const lanDir = mkdtempSync(join(tmpdir(), 'fieldside-lan-'));
+    const lanCore = await startCore(
+      { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
+      { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
+    );
+    try {
+      lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
+      await lanCore.close();
+      const again = await startCore(
+        { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
+        { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
+      );
+      try {
+        const lan = again.lan();
+        expect(lan.endpoints[0]).toMatchObject({ address: '127.0.0.2', listening: true, problem: null });
+        const body = await new Promise<string>((resolve, reject) => {
+          const req = request({ host: '127.0.0.2', port: again.port, path: '/api/health', ca: toPem(lan.tls!.caDer) }, (res) => {
+            let s = '';
+            res.on('data', (d) => (s += d));
+            res.on('end', () => resolve(s));
+          });
+          req.on('error', reject);
+          req.end();
+        });
+        expect(JSON.parse(body)).toMatchObject({ ok: true });
+        // The operator UI and setup routes never answer on the LAN.
+        const status = await new Promise<number>((resolve, reject) => {
+          const req = request({ host: '127.0.0.2', port: again.port, path: '/api/desk', ca: toPem(lan.tls!.caDer) }, (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          });
+          req.on('error', reject);
+          req.end();
+        });
+        expect(status).toBe(403);
+      } finally {
+        await again.close();
+      }
+    } finally {
+      rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not serve the network while a team tool runs on this computer', async () => {
+    const lanDir = mkdtempSync(join(tmpdir(), 'fieldside-lan-'));
+    try {
+      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
+      c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
+      await c1.close();
+      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }], teamTools: () => ['driverstation.exe'] } });
+      expect(c2.lan().endpoints[0]).toMatchObject({ listening: false });
+      expect(c2.lan().endpoints[0]!.problem).toMatch(/team tool is running/);
+      await c2.close();
+    } finally {
+      rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+});

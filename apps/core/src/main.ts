@@ -7,6 +7,7 @@
  */
 
 import { configFromEnv } from './config.js';
+import { nextFreePort } from './ports.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
 import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
 
@@ -29,18 +30,27 @@ function onParent(listener: (message: unknown) => void): void {
 
 async function main(): Promise<void> {
   const config = configFromEnv();
+  const monitor = new LoopLagMonitor();
+  monitor.start();
   let core: RunningCore;
   try {
-    core = await startCore(config);
+    core = await startCore(config, { monitor });
   } catch (err) {
     const says = err instanceof CoreStartError ? err.message : 'The Fieldside core could not start. Make a diagnostics bundle and tell the maintainers.';
-    toParent({ t: 'fatal', says });
+    const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
+    toParent({ t: 'fatal', says, ...(suggestedPort ? { suggestedPort } : {}) });
     console.error(says);
     process.exit(1);
   }
 
-  const monitor = new LoopLagMonitor();
-  monitor.start();
+  // After boot, an uncaught error is logged and the show keeps running.
+  process.on('uncaughtException', (err) => {
+    console.error(`Fieldside core caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
+  });
+  process.on('unhandledRejection', (reason) => {
+    console.error(`Fieldside core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
+  });
+
   const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
 
   let stopping = false;

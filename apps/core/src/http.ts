@@ -5,6 +5,7 @@
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@fieldside/event-log';
@@ -22,6 +23,12 @@ export interface ServerDeps {
   getState: () => FieldsideState;
   getStream: () => string;
   now?: () => Date;
+  /** Serve HTTPS with this certificate (LAN endpoints); plain HTTP when absent (this computer). */
+  tls?: { cert: string; key: string };
+  /** POST and desk routes (apps/core/src/desk/api.ts). */
+  api?: { handles(method: string, path: string): boolean; handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> };
+  /** Counts live feed sockets, for the Screens count on the status bar. */
+  clients?: Set<object>;
 }
 
 export const CSP = [
@@ -92,14 +99,15 @@ export function createFieldsideServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
-  const server = createServer((req, res) => {
+  const listener = (req: IncomingMessage, res: ServerResponse) => {
     try {
       handle(req, res);
     } catch {
       if (!res.headersSent) sendText(res, 500, 'Fieldside hit an error answering this request. Try again.');
       else res.end();
     }
-  });
+  };
+  const server: Server = deps.tls ? (createTlsServer({ cert: deps.tls.cert, key: deps.tls.key }, listener) as unknown as Server) : createServer(listener);
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
     securityHeaders(res);
@@ -108,8 +116,17 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
     const rule = matchRoute(method, path);
     if (!rule) return sendText(res, 404, 'There is nothing at this address on Fieldside.');
-    if (rule.loopbackOnly && !isLoopback(req.socket.remoteAddress)) {
+    // LAN endpoints (HTTPS) never answer this-computer-only routes, whoever asks.
+    if (rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress))) {
       return sendText(res, 403, 'This page opens only on the Fieldside computer.');
+    }
+
+    if (deps.api?.handles(method, path)) {
+      deps.api.handle(req, res, url).catch(() => {
+        if (!res.headersSent) sendText(res, 500, 'Fieldside hit an error answering this request. Try again.');
+        else res.end();
+      });
+      return;
     }
 
     if (path === '/api/health') return sendJson(res, 200, { ok: true, version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
@@ -170,6 +187,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
 
   function onSocket(ws: WebSocket): void {
     let live = false;
+    deps.clients?.add(ws);
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
@@ -197,6 +215,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       if (ws.readyState === ws.OPEN) ws.ping();
     }, 10_000);
     ws.on('close', () => {
+      deps.clients?.delete(ws);
       clearInterval(ping);
       unsubscribe();
     });

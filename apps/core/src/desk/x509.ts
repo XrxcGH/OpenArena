@@ -1,0 +1,236 @@
+/**
+ * A small X.509 writer for Fieldside's self-signed local TLS. No third-party
+ * code: DER by hand, keys and signatures from node:crypto (ECDSA P-256 with
+ * SHA-256).
+ *
+ * Fieldside makes one local certificate authority per computer, which each
+ * tablet or screen installs once, and a server certificate signed by it for
+ * the addresses Fieldside serves on. When an address changes, only the
+ * server certificate is remade, so devices keep their trust.
+ */
+
+import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+
+// ---------------------------------------------------------------------------
+// DER
+// ---------------------------------------------------------------------------
+
+function len(n: number): Buffer {
+  if (n < 0x80) return Buffer.from([n]);
+  const bytes: number[] = [];
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n = Math.floor(n / 256);
+  }
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+export function tlv(tag: number, value: Buffer): Buffer {
+  return Buffer.concat([Buffer.from([tag]), len(value.length), value]);
+}
+
+const seq = (...items: Buffer[]) => tlv(0x30, Buffer.concat(items));
+const set = (...items: Buffer[]) => tlv(0x31, Buffer.concat(items));
+const octets = (b: Buffer) => tlv(0x04, b);
+const utf8 = (s: string) => tlv(0x0c, Buffer.from(s, 'utf8'));
+const bool = (v: boolean) => tlv(0x01, Buffer.from([v ? 0xff : 0x00]));
+const explicit = (n: number, inner: Buffer) => tlv(0xa0 + n, inner);
+
+function integer(b: Buffer): Buffer {
+  let i = 0;
+  while (i < b.length - 1 && b[i] === 0) i += 1;
+  let v = b.subarray(i);
+  if (v[0]! & 0x80) v = Buffer.concat([Buffer.from([0]), v]);
+  return tlv(0x02, v);
+}
+
+const smallInt = (n: number) => integer(Buffer.from([n]));
+
+function bitString(b: Buffer, unusedBits = 0): Buffer {
+  return tlv(0x03, Buffer.concat([Buffer.from([unusedBits]), b]));
+}
+
+export function oid(dotted: string): Buffer {
+  const parts = dotted.split('.').map(Number);
+  const out: number[] = [parts[0]! * 40 + parts[1]!];
+  for (const p of parts.slice(2)) {
+    const chunk: number[] = [p & 0x7f];
+    let v = Math.floor(p / 128);
+    while (v > 0) {
+      chunk.unshift((v & 0x7f) | 0x80);
+      v = Math.floor(v / 128);
+    }
+    out.push(...chunk);
+  }
+  return tlv(0x06, Buffer.from(out));
+}
+
+function time(d: Date): Buffer {
+  const iso = d.toISOString(); // 2026-12-20T12:00:00.000Z
+  const y = d.getUTCFullYear();
+  const compact = iso.slice(2, 4) + iso.slice(5, 7) + iso.slice(8, 10) + iso.slice(11, 13) + iso.slice(14, 16) + iso.slice(17, 19) + 'Z';
+  if (y < 2050) return tlv(0x17, Buffer.from(compact, 'ascii'));
+  return tlv(0x18, Buffer.from(String(y) + compact.slice(2), 'ascii'));
+}
+
+const OID = {
+  ecdsaWithSha256: '1.2.840.10045.4.3.2',
+  commonName: '2.5.4.3',
+  organization: '2.5.4.10',
+  basicConstraints: '2.5.29.19',
+  keyUsage: '2.5.29.15',
+  extKeyUsage: '2.5.29.37',
+  subjectAltName: '2.5.29.17',
+  subjectKeyId: '2.5.29.14',
+  authorityKeyId: '2.5.29.35',
+  serverAuth: '1.3.6.1.5.5.7.3.1',
+};
+
+function name(commonName: string): Buffer {
+  return seq(set(seq(oid(OID.organization), utf8('Fieldside'))), set(seq(oid(OID.commonName), utf8(commonName))));
+}
+
+function extension(id: string, critical: boolean, value: Buffer): Buffer {
+  return critical ? seq(oid(id), bool(true), octets(value)) : seq(oid(id), octets(value));
+}
+
+function ipBytes(address: string): Buffer | null {
+  const parts = address.split('.');
+  if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return null;
+  return Buffer.from(parts.map(Number));
+}
+
+/** The key identifier: SHA-1 of the public key bits, as RFC 5280 method 1 suggests. */
+function keyId(publicKey: KeyObject): Buffer {
+  const spki = publicKey.export({ type: 'spki', format: 'der' });
+  // For P-256 the last 65 bytes of the SPKI are the uncompressed point (the BIT STRING contents after the unused-bits byte).
+  return createHash('sha1').update(spki.subarray(spki.length - 65)).digest();
+}
+
+// ---------------------------------------------------------------------------
+// Certificates
+// ---------------------------------------------------------------------------
+
+export interface CertOptions {
+  commonName: string;
+  publicKey: KeyObject;
+  signingKey: KeyObject;
+  issuerName: string;
+  issuerPublicKey: KeyObject;
+  notBefore: Date;
+  notAfter: Date;
+  ca: boolean;
+  /** IPv4 addresses for the server certificate. */
+  ips?: string[];
+  /** DNS names for the server certificate. */
+  dnsNames?: string[];
+}
+
+export function makeCertificateDer(o: CertOptions): Buffer {
+  const serial = randomBytes(16);
+  serial[0] = serial[0]! & 0x7f;
+  const algorithm = seq(oid(OID.ecdsaWithSha256));
+  const exts: Buffer[] = [];
+  if (o.ca) {
+    exts.push(extension(OID.basicConstraints, true, seq(bool(true), smallInt(0))));
+    // digitalSignature, keyCertSign, cRLSign
+    exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x86]), 1)));
+  } else {
+    exts.push(extension(OID.basicConstraints, true, seq()));
+    exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x80]), 7)));
+    exts.push(extension(OID.extKeyUsage, false, seq(oid(OID.serverAuth))));
+    const names: Buffer[] = [];
+    for (const dns of o.dnsNames ?? []) names.push(tlv(0x82, Buffer.from(dns, 'ascii')));
+    for (const ip of o.ips ?? []) {
+      const b = ipBytes(ip);
+      if (b) names.push(tlv(0x87, b));
+    }
+    exts.push(extension(OID.subjectAltName, false, seq(...names)));
+    exts.push(extension(OID.authorityKeyId, false, seq(tlv(0x80, keyId(o.issuerPublicKey)))));
+  }
+  exts.push(extension(OID.subjectKeyId, false, octets(keyId(o.publicKey))));
+
+  const spki = o.publicKey.export({ type: 'spki', format: 'der' });
+  const tbs = seq(
+    explicit(0, smallInt(2)),
+    integer(serial),
+    algorithm,
+    name(o.issuerName),
+    seq(time(o.notBefore), time(o.notAfter)),
+    name(o.commonName),
+    spki,
+    explicit(3, seq(...exts)),
+  );
+  const signature = sign('sha256', tbs, o.signingKey);
+  return seq(tbs, algorithm, bitString(signature));
+}
+
+export function toPem(der: Buffer, label = 'CERTIFICATE'): string {
+  const b64 = der.toString('base64').replace(/(.{64})/g, '$1\n').replace(/\n$/, '');
+  return `-----BEGIN ${label}-----\n${b64}\n-----END ${label}-----\n`;
+}
+
+/** SHA-256 fingerprint as colon-separated uppercase hex, the way browsers show it. */
+export function fingerprint256(der: Buffer): string {
+  return createHash('sha256')
+    .update(der)
+    .digest('hex')
+    .toUpperCase()
+    .replace(/(..)(?!$)/g, '$1:');
+}
+
+export interface Authority {
+  certDer: Buffer;
+  keyPem: string;
+  commonName: string;
+  publicKey: KeyObject;
+  privateKey: KeyObject;
+}
+
+const DAY = 86_400_000;
+
+/** A new local certificate authority, valid for 10 years. */
+export function makeAuthority(now: Date, label: string): Authority {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const commonName = `Fieldside local authority (${label})`;
+  const certDer = makeCertificateDer({
+    commonName,
+    publicKey,
+    signingKey: privateKey,
+    issuerName: commonName,
+    issuerPublicKey: publicKey,
+    notBefore: new Date(now.getTime() - DAY),
+    notAfter: new Date(now.getTime() + 3650 * DAY),
+    ca: true,
+  });
+  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), commonName, publicKey, privateKey };
+}
+
+export interface ServerCert {
+  certDer: Buffer;
+  keyPem: string;
+  notAfter: Date;
+}
+
+/**
+ * A server certificate for the given addresses, signed by the authority.
+ * Valid for 397 days, inside the limit Apple devices enforce for TLS server
+ * certificates.
+ */
+export function makeServerCert(authority: Authority, ips: string[], now: Date): ServerCert {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const notAfter = new Date(now.getTime() + 397 * DAY);
+  const certDer = makeCertificateDer({
+    commonName: ips[0] ?? 'localhost',
+    publicKey,
+    signingKey: authority.privateKey,
+    issuerName: authority.commonName,
+    issuerPublicKey: authority.publicKey,
+    notBefore: new Date(now.getTime() - DAY),
+    notAfter,
+    ca: false,
+    ips,
+    dnsNames: ['localhost'],
+  });
+  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), notAfter };
+}
