@@ -47,6 +47,8 @@ export interface SoundCue {
   /** Bundled sound asset id, or null when no sound file ships yet. */
   assetRef: string | null;
   optional?: boolean;
+  /** The sound the program's own field software plays here, described in words, for matching a bundled asset. */
+  cue?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +185,8 @@ export interface ScheduleRules {
   matchesPerTeamOptions: number[];
   /** Minimum minutes from one result to the same team's next expected start. */
   minTurnaroundMin: number;
+  /** The same minimum for playoff matches, when the rules give a different one. */
+  playoffMinTurnaroundMin?: number;
   /** Which of a surrogate team's matches is the surrogate appearance (1-based). */
   surrogateMatchIndex: number | null;
   /** Generator priorities, highest first, in plain words. */
@@ -259,6 +263,13 @@ export interface SeasonPack {
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;
   sourceMappings?: Record<string, unknown>;
+  /**
+   * Readings of the rules that no official ruling has confirmed yet, in plain
+   * sentences. Shown on the approval sheet so an admin sees them before an event.
+   */
+  openItems?: string[];
+  /** SHA-256 of the pack's canonical JSON without this member (see packDigest). */
+  digest?: string;
 }
 
 /** Match length in seconds, from the last period's end. */
@@ -269,4 +280,27 @@ export function matchLengthSec(pack: Pick<SeasonPack, 'periods'>): number {
 /** The period at an elapsed time, or null outside the match. */
 export function periodAt(pack: Pick<SeasonPack, 'periods'>, elapsedSec: number): Period | null {
   return pack.periods.find((p) => elapsedSec >= p.startSec && elapsedSec < p.endSec) ?? null;
+}
+
+export interface RobotPhaseTimes {
+  /** End of the last AUTO period, in seconds from match start; null when the game has no AUTO. */
+  autoEndSec: number | null;
+  /** Start of the first TELEOP period; null when the game has no TELEOP. */
+  teleopStartSec: number | null;
+  matchEndSec: number;
+}
+
+/**
+ * Where robot phases change, read from the periods' `robotPhase`, so robot
+ * control and cues never carry a game's timing of their own. With an 8 s
+ * transition after a 30 s AUTO this gives 30 and 38.
+ */
+export function robotPhaseTimes(pack: Pick<SeasonPack, 'periods'>): RobotPhaseTimes {
+  const auto = pack.periods.filter((p) => p.robotPhase === 'auto');
+  const teleop = pack.periods.find((p) => p.robotPhase === 'teleop');
+  return {
+    autoEndSec: auto.length > 0 ? Math.max(...auto.map((p) => p.endSec)) : null,
+    teleopStartSec: teleop ? teleop.startSec : null,
+    matchEndSec: matchLengthSec(pack),
+  };
 }

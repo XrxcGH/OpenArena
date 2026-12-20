@@ -9,3 +9,4 @@ export * from './emergency.js';
 export * from './robot.js';
 export * from './messages.js';
 export * from './state.js';
+export * from './demo.js';

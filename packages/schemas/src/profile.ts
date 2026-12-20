@@ -72,4 +72,6 @@ export interface ProgramProfile {
   };
   /** Rule citations shown on approval sheets, in Groundwork's own words. */
   ruleNotes: string[];
+  /** The season pack a new event of this program starts with, when the program has one. */
+  defaultPackId?: string;
 }

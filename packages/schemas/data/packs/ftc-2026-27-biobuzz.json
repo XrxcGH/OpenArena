@@ -1,0 +1,204 @@
+{
+  "packId": "ftc-2026-27-biobuzz",
+  "programId": "ftc",
+  "seasonLabel": "2026-27",
+  "seasonNumbers": { "startYear": 2026, "endYear": 2027, "bySource": { "ftcevents": 2026, "ftclive": 2027 } },
+  "gameName": "BIOBUZZ",
+  "fictional": false,
+  "manualVersion": "Competition Manual, Team Update 14 (2026-12-17)",
+  "periods": [
+    { "id": "auto", "label": "AUTO", "startSec": 0, "endSec": 30, "robotPhase": "auto" },
+    { "id": "transition", "label": "Transition", "startSec": 30, "endSec": 38, "robotPhase": null, "poweredMovement": false },
+    { "id": "teleop", "label": "TELEOP", "startSec": 38, "endSec": 98, "robotPhase": "teleop" },
+    { "id": "flowers", "label": "TELEOP, FLOWERS open", "startSec": 98, "endSec": 158, "robotPhase": "teleop" }
+  ],
+  "clockAxis": { "direction": "down", "zeroAt": "matchEnd", "playSeconds": 150, "skipsPeriods": ["transition"] },
+  "sounds": [
+    { "id": "countdown", "atSec": -3, "label": "Countdown to start", "assetRef": null, "optional": true, "cue": "Spoken count of 3, 2, 1, then go" },
+    { "id": "start", "atSec": 0, "label": "Match start", "assetRef": null, "cue": "Charge fanfare" },
+    { "id": "autoEnd", "atSec": 30, "label": "AUTO ends", "assetRef": null, "cue": "Three buzzes" },
+    { "id": "pickUp", "atSec": 30, "label": "Drivers pick up controllers", "assetRef": null, "cue": "Spoken call to pick up controllers, with a 3, 2, 1 count" },
+    { "id": "teleopStart", "atSec": 38, "label": "TELEOP starts", "assetRef": null, "cue": "Three bells" },
+    { "id": "flowersOpen", "atSec": 98, "label": "FLOWERS open with 1:00 left", "assetRef": null, "cue": "Chime" },
+    { "id": "final20", "atSec": 138, "label": "Final 20 seconds", "assetRef": null, "cue": "Train whistle" },
+    { "id": "end", "atSec": 158, "label": "Match end", "assetRef": null, "cue": "Three-second buzzer" },
+    { "id": "abort", "atSec": null, "label": "Match stopped", "assetRef": null, "cue": "Foghorn" }
+  ],
+  "stations": ["red1", "red2", "blue1", "blue2"],
+  "scoringSchema": {
+    "fields": [
+      { "id": "autoLeave", "label": "LEAVE in AUTO", "scope": "robot", "kind": "boolean", "points": 3, "credit": { "to": "self" }, "period": "auto", "tags": ["swarm"], "entry": "endOfAuto", "ruleRef": "Competition Manual 10.5.4" },
+      { "id": "autoPark", "label": "PARK at the end of AUTO", "scope": "robot", "kind": "boolean", "points": 5, "credit": { "to": "self" }, "period": "auto", "tags": ["swarm"], "entry": "endOfAuto", "ruleRef": "Competition Manual 10.5.4" },
+      { "id": "autoTips", "label": "HIVE TIPS in AUTO (finished before TELEOP starts)", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 20, "credit": { "to": "self" }, "period": "auto", "tags": ["tips"], "entry": "endOfAuto", "ruleRef": "Competition Manual 10.5.1" },
+      { "id": "teleopTips", "label": "HIVE TIPS in TELEOP", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 20, "credit": { "to": "self" }, "period": "teleop", "tags": ["tips"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.1" },
+      { "id": "cellElements", "label": "POLLEN and NECTAR left in the up CELL", "scope": "side", "kind": "count", "min": 0, "max": 56, "points": 2, "credit": { "to": "self" }, "period": "teleop", "tags": ["hive"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.1" },
+      { "id": "flowerOwner", "label": "FLOWER owner (top-most own NECTAR)", "scope": "field", "kind": "choice", "instances": 4, "choices": ["red", "blue", "none"], "points": 0, "credit": { "to": "choice" }, "period": "teleop", "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.2" },
+      { "id": "flowerElements", "label": "POLLEN and NECTAR in the FLOWER", "scope": "field", "kind": "count", "instances": 4, "min": 0, "max": 56, "points": 2, "credit": { "to": "owner", "ownerField": "flowerOwner" }, "period": "teleop", "tags": ["flower"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.2" },
+      { "id": "flowerBottomNectar", "label": "Bottom NECTAR bonus (bottom-most own NECTAR)", "scope": "field", "kind": "choice", "instances": 4, "choices": ["red", "blue", "none"], "points": 5, "credit": { "to": "choice" }, "period": "teleop", "tags": ["flower"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.2" },
+      { "id": "gardenElements", "label": "POLLEN and NECTAR in this alliance's GARDEN", "scope": "side", "kind": "count", "min": 0, "max": 56, "points": 1, "credit": { "to": "self" }, "period": "teleop", "tags": ["garden"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.3" },
+      { "id": "teleopPark", "label": "PARK at the end of the match", "scope": "robot", "kind": "boolean", "points": 5, "credit": { "to": "self" }, "period": "teleop", "tags": ["swarm"], "entry": "endOfMatch", "ruleRef": "Competition Manual 10.5.4" },
+      { "id": "minorFouls", "label": "MINOR FOULS committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 5, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee", "ruleRef": "Competition Manual Table 10-4" },
+      { "id": "majorFouls", "label": "MAJOR FOULS committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 20, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee", "ruleRef": "Competition Manual Table 10-4" }
+    ],
+    "aggregates": [
+      { "id": "total", "label": "Match points", "measure": "points", "select": [] },
+      { "id": "totalNoFouls", "label": "Match points without fouls", "measure": "points", "select": [{ "excludeTag": "foul" }] },
+      { "id": "autoPoints", "label": "AUTO points", "measure": "points", "select": [{ "period": "auto" }] },
+      { "id": "teleopPoints", "label": "TELEOP points", "measure": "points", "select": [{ "period": "teleop" }] },
+      { "id": "foulPoints", "label": "Points from the other alliance's fouls", "measure": "points", "select": [{ "tag": "foul" }] },
+      { "id": "tips", "label": "HIVE TIPS", "measure": "count", "select": [{ "tag": "tips" }] },
+      { "id": "swarm", "label": "LEAVE and PARK points", "measure": "points", "select": [{ "tag": "swarm" }] }
+    ]
+  },
+  "ranking": {
+    "method": "averageRp",
+    "rankingPointRules": [
+      { "id": "win", "label": "Win", "rp": 3, "when": "win", "phrase": "More match points than the other alliance.", "ruleRef": "Competition Manual Table 10-2" },
+      { "id": "tie", "label": "Tie", "rp": 1, "when": "tie", "phrase": "Same match points.", "ruleRef": "Competition Manual Table 10-2" },
+      { "id": "swarm", "label": "SWARM", "rp": 1, "when": "threshold", "aggregate": "swarm", "atLeast": { "standard": 16, "regionalChampionship": 16, "firstChampionship": null }, "phrase": "Robots leave and park for 16 or more points.", "ruleRef": "Competition Manual Tables 10-2 and 10-3" },
+      { "id": "pollinator1", "label": "POLLINATOR 1", "rp": 1, "when": "threshold", "aggregate": "tips", "atLeast": { "standard": 4, "regionalChampionship": 4, "firstChampionship": null }, "phrase": "The alliance tips its HIVE 4 or more times.", "ruleRef": "Competition Manual Tables 10-2 and 10-3" },
+      { "id": "pollinator2", "label": "POLLINATOR 2", "rp": 1, "when": "threshold", "aggregate": "tips", "atLeast": { "standard": 7, "regionalChampionship": 7, "firstChampionship": null }, "phrase": "The alliance tips its HIVE 7 or more times.", "ruleRef": "Competition Manual Tables 10-2 and 10-3" }
+    ],
+    "tiebreakers": [
+      { "id": "rankingScore", "label": "Ranking score (average RP)", "key": { "kind": "rankingScore" }, "order": "desc", "ruleRef": "Competition Manual Table 13-1, first key" },
+      { "id": "avgNoFouls", "label": "Average match points without fouls", "key": { "kind": "average", "aggregate": "totalNoFouls" }, "order": "desc", "ruleRef": "Competition Manual Table 13-1, second key" },
+      { "id": "avgTips", "label": "Average HIVE TIPS", "key": { "kind": "average", "aggregate": "tips" }, "order": "desc", "ruleRef": "Competition Manual Table 13-1, third key" },
+      { "id": "avgAuto", "label": "Average AUTO points", "key": { "kind": "average", "aggregate": "autoPoints" }, "order": "desc", "ruleRef": "Competition Manual Table 13-1, fourth key" },
+      { "id": "random", "label": "Random draw", "key": { "kind": "random" }, "order": "random", "ruleRef": "Competition Manual Table 13-1, fifth key" }
+    ],
+    "excludeSurrogate": true,
+    "dqCountsZero": true
+  },
+  "cardRules": {
+    "cards": [
+      { "id": "yellow", "label": "Yellow card" },
+      { "id": "red", "label": "Red card" }
+    ],
+    "escalateCount": 2,
+    "carryForward": true,
+    "clearAfter": ["practice", "qualification", "playoff"],
+    "playoffAppliesToAlliance": true,
+    "ruleRef": "Competition Manual 10.6.1 to 10.6.3 and 13.6.2"
+  },
+  "schedule": {
+    "matchesPerTeamDefault": 5,
+    "matchesPerTeamOptions": [5, 6],
+    "minTurnaroundMin": 5,
+    "playoffMinTurnaroundMin": 8,
+    "surrogateMatchIndex": 3,
+    "priorities": [
+      "Keep the minimum time between a team's matches.",
+      "Use as few repeat partners as possible.",
+      "Use as few repeat opponents as possible.",
+      "Use as few surrogate appearances as possible.",
+      "Balance red and blue for each team."
+    ],
+    "ruleRef": "Competition Manual 13.6.1, 13.6.2, and T406"
+  },
+  "alliances": {
+    "size": 2,
+    "picksPerAlliance": 1,
+    "captainPromotion": true,
+    "declinedCannotBePicked": true,
+    "backups": false,
+    "allianceCountByTeams": [
+      [4, 10, 2],
+      [11, 20, 4],
+      [21, 40, 6],
+      [41, 64, 8]
+    ]
+  },
+  "playoffFormats": [
+    {
+      "id": "final-2",
+      "label": "Two alliances, first to two wins",
+      "alliances": 2,
+      "kind": "bestOf",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+      ],
+      "ruleRef": "Competition Manual 13.7 and Table 13-3"
+    },
+    {
+      "id": "double-4",
+      "label": "Four alliances, double elimination",
+      "alliances": 4,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
+        { "id": "M6", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+      ],
+      "ruleRef": "Competition Manual 13.7 and Table 13-4"
+    },
+    {
+      "id": "double-6",
+      "label": "Six alliances, double elimination",
+      "alliances": 6,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 4 }, "blue": { "seed": 5 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 3 }, "blue": { "seed": 6 } },
+        { "id": "M3", "label": "Match 3 (upper)", "red": { "seed": 1 }, "blue": { "winnerOf": "M1" } },
+        { "id": "M4", "label": "Match 4 (upper)", "red": { "seed": 2 }, "blue": { "winnerOf": "M2" } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M3" }, "blue": { "loserOf": "M2" }, "loserPlace": 5 },
+        { "id": "M6", "label": "Match 6 (lower)", "red": { "loserOf": "M4" }, "blue": { "loserOf": "M1" }, "loserPlace": 5 },
+        { "id": "M7", "label": "Match 7 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
+        { "id": "M8", "label": "Match 8 (lower)", "red": { "winnerOf": "M6" }, "blue": { "winnerOf": "M5" }, "loserPlace": 4 },
+        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M8" }, "loserPlace": 3 },
+        { "id": "M10", "label": "Final 1", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
+        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
+      ],
+      "ruleRef": "Competition Manual 13.7 and Table 13-5"
+    },
+    {
+      "id": "double-8",
+      "label": "Eight alliances, double elimination",
+      "alliances": 8,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 8 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 4 }, "blue": { "seed": 5 } },
+        { "id": "M3", "label": "Match 3", "red": { "seed": 2 }, "blue": { "seed": 7 } },
+        { "id": "M4", "label": "Match 4", "red": { "seed": 3 }, "blue": { "seed": 6 } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 7 },
+        { "id": "M6", "label": "Match 6 (lower)", "red": { "loserOf": "M3" }, "blue": { "loserOf": "M4" }, "loserPlace": 7 },
+        { "id": "M7", "label": "Match 7 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M8", "label": "Match 8 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
+        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M6" }, "loserPlace": 5 },
+        { "id": "M10", "label": "Match 10 (lower)", "red": { "loserOf": "M8" }, "blue": { "winnerOf": "M5" }, "loserPlace": 5 },
+        { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" } },
+        { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
+        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
+        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+      ],
+      "ruleRef": "Competition Manual 13.7 and Table 13-6"
+    }
+  ],
+  "eventTiers": ["standard", "regionalChampionship", "firstChampionship"],
+  "fieldResetSec": 120,
+  "triviaBankRef": null,
+  "openItems": [
+    "POLLINATOR 1 and POLLINATOR 2 are read as stacking, so 7 or more HIVE TIPS earn both. The manual lists them as separate rows; no ruling says so outright.",
+    "HIVE TIPS for POLLINATOR and the third ranking key are read as the alliance's own HIVE, AUTO plus TELEOP.",
+    "The Bottom NECTAR bonus is read as one bonus per FLOWER, to one alliance.",
+    "FIRST Championship thresholds are not published yet, so that tier earns no threshold RP until they are. Premier events may set their own.",
+    "A disqualified team's match counts 0 for every ranking key and stays in its average.",
+    "The 56-element limits are the game's total element count, a sanity bound rather than a rule.",
+    "Field reset time is a pace estimate for scheduling, not a game rule.",
+    "Bracket places for lower-bracket losers in the 8-alliance format follow from the two-loss rule; only third place is printed in the manual's table.",
+    "No match sound files ship yet: the source and license of the program's sound files are still to be checked."
+  ],
+  "digest": "62611ed8837342d773bc2bc959f66b7c593d684787ff45a085209ea9610486b7"
+}

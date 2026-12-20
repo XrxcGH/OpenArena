@@ -20,6 +20,7 @@
   "fixtureTeamRange": { "min": 99900, "max": 99999 },
   "fieldSystems": [{ "source": "ftclive", "label": "FTC Live" }],
   "queueLeadMatches": 3,
+  "defaultPackId": "ftc-2026-27-biobuzz",
   "robotControl": { "allowed": true, "links": ["cue", "presence", "ftcDs", "hook"] },
   "ruleNotes": [
     "At an official event the event's own field system scores every match, and Fieldside runs linked and read only.",

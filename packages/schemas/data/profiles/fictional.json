@@ -20,6 +20,7 @@
   "fixtureTeamRange": { "min": 900, "max": 999 },
   "fieldSystems": [],
   "queueLeadMatches": 3,
+  "defaultPackId": "fictional-demo",
   "robotControl": { "allowed": false, "links": [] },
   "ruleNotes": ["A made-up program that proves a new program needs only a profile and a pack."]
 }

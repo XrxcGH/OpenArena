@@ -6,3 +6,4 @@ export * from './ulid.js';
 export * from './programs.js';
 export * from './keys.js';
 export * from './ndjson.js';
+export * from './demo.js';

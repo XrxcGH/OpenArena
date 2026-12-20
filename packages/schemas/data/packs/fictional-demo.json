@@ -1,0 +1,124 @@
+{
+  "packId": "fictional-demo",
+  "programId": "fictional",
+  "seasonLabel": "Demo",
+  "seasonNumbers": { "startYear": 2026, "endYear": 2027 },
+  "gameName": "Orbit Orchard (fictional demo game)",
+  "fictional": true,
+  "manualVersion": null,
+  "periods": [
+    { "id": "launch", "label": "Launch", "startSec": 0, "endSec": 15, "robotPhase": "auto" },
+    { "id": "cruise", "label": "Cruise", "startSec": 15, "endSec": 135, "robotPhase": "teleop" },
+    { "id": "docking", "label": "Docking", "startSec": 135, "endSec": 150, "robotPhase": "teleop" }
+  ],
+  "clockAxis": { "direction": "up", "zeroAt": "matchStart", "playSeconds": 150 },
+  "sounds": [
+    { "id": "start", "atSec": 0, "label": "Match start", "assetRef": null },
+    { "id": "launchEnd", "atSec": 15, "label": "Launch ends, drivers take over", "assetRef": null },
+    { "id": "docking", "atSec": 135, "label": "Docking opens", "assetRef": null },
+    { "id": "end", "atSec": 150, "label": "Match end", "assetRef": null },
+    { "id": "abort", "atSec": null, "label": "Match stopped", "assetRef": null }
+  ],
+  "stations": ["red1", "red2", "blue1", "blue2"],
+  "scoringSchema": {
+    "fields": [
+      { "id": "launchClear", "label": "Cleared the pad in Launch", "scope": "robot", "kind": "boolean", "points": 4, "credit": { "to": "self" }, "period": "launch", "tags": ["launch"], "entry": "endOfAuto" },
+      { "id": "launchSeeds", "label": "Seeds planted in Launch", "scope": "side", "kind": "count", "min": 0, "max": 40, "points": 3, "credit": { "to": "self" }, "period": "launch", "tags": ["seeds"], "entry": "endOfAuto" },
+      { "id": "seeds", "label": "Seeds planted after Launch", "scope": "side", "kind": "count", "min": 0, "max": 80, "points": 1, "credit": { "to": "self" }, "period": "cruise", "tags": ["seeds"], "entry": "endOfMatch" },
+      { "id": "beaconOwner", "label": "Beacon lit for", "scope": "field", "kind": "choice", "instances": 2, "choices": ["red", "blue", "none"], "points": 10, "credit": { "to": "choice" }, "period": "docking", "tags": ["beacon"], "entry": "endOfMatch" },
+      { "id": "docked", "label": "Docked at the end", "scope": "robot", "kind": "boolean", "points": 6, "credit": { "to": "self" }, "period": "docking", "tags": ["dock"], "entry": "endOfMatch" },
+      { "id": "penalties", "label": "Penalties committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 6, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee" }
+    ],
+    "aggregates": [
+      { "id": "total", "label": "Match points", "measure": "points", "select": [] },
+      { "id": "totalNoFouls", "label": "Match points without penalties", "measure": "points", "select": [{ "excludeTag": "foul" }] },
+      { "id": "launchPoints", "label": "Launch points", "measure": "points", "select": [{ "period": "launch" }] },
+      { "id": "seedCount", "label": "Seeds planted", "measure": "count", "select": [{ "tag": "seeds" }] },
+      { "id": "dockPoints", "label": "Docking points", "measure": "points", "select": [{ "tag": "dock" }, { "tag": "beacon" }] }
+    ]
+  },
+  "ranking": {
+    "method": "totalRp",
+    "rankingPointRules": [
+      { "id": "win", "label": "Win", "rp": 2, "when": "win", "phrase": "More match points than the other alliance." },
+      { "id": "tie", "label": "Tie", "rp": 1, "when": "tie", "phrase": "Same match points." },
+      { "id": "harvest", "label": "Harvest", "rp": 1, "when": "threshold", "aggregate": "seedCount", "atLeast": { "standard": 30 }, "phrase": "The alliance plants 30 or more seeds." }
+    ],
+    "tiebreakers": [
+      { "id": "rankingScore", "label": "Ranking score (total RP)", "key": { "kind": "rankingScore" }, "order": "desc" },
+      { "id": "sumNoFouls", "label": "Total match points without penalties", "key": { "kind": "total", "aggregate": "totalNoFouls" }, "order": "desc" },
+      { "id": "bestMatch", "label": "Best single match", "key": { "kind": "max", "aggregate": "total" }, "order": "desc" },
+      { "id": "avgLaunch", "label": "Average Launch points", "key": { "kind": "average", "aggregate": "launchPoints" }, "order": "desc" },
+      { "id": "random", "label": "Random draw", "key": { "kind": "random" }, "order": "random" }
+    ],
+    "excludeSurrogate": true,
+    "dqCountsZero": true
+  },
+  "cardRules": {
+    "cards": [
+      { "id": "yellow", "label": "Yellow card" },
+      { "id": "red", "label": "Red card" }
+    ],
+    "escalateCount": 2,
+    "carryForward": false,
+    "clearAfter": ["qualification"],
+    "playoffAppliesToAlliance": false
+  },
+  "schedule": {
+    "matchesPerTeamDefault": 4,
+    "matchesPerTeamOptions": [3, 4, 5],
+    "minTurnaroundMin": 4,
+    "surrogateMatchIndex": 2,
+    "priorities": [
+      "Keep the minimum time between a team's matches.",
+      "Use as few repeat partners as possible.",
+      "Use as few repeat opponents as possible.",
+      "Use as few surrogate appearances as possible.",
+      "Balance red and blue for each team."
+    ]
+  },
+  "alliances": {
+    "size": 2,
+    "picksPerAlliance": 1,
+    "captainPromotion": false,
+    "declinedCannotBePicked": false,
+    "backups": false,
+    "allianceCountByTeams": [
+      [4, 7, 2],
+      [8, 64, 4]
+    ]
+  },
+  "playoffFormats": [
+    {
+      "id": "final-2",
+      "label": "Two alliances, first to two wins",
+      "alliances": 2,
+      "kind": "bestOf",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "single-4",
+      "label": "Four alliances, single elimination",
+      "alliances": 4,
+      "kind": "singleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "S1", "label": "Semifinal 1", "red": { "seed": 1 }, "blue": { "seed": 4 }, "loserPlace": 3 },
+        { "id": "S2", "label": "Semifinal 2", "red": { "seed": 2 }, "blue": { "seed": 3 }, "loserPlace": 3 },
+        { "id": "F1", "label": "Final", "red": { "winnerOf": "S1" }, "blue": { "winnerOf": "S2" }, "loserPlace": 2 }
+      ]
+    }
+  ],
+  "eventTiers": ["standard"],
+  "fieldResetSec": 90,
+  "explainerSlides": [
+    { "id": "how", "title": "How Orbit Orchard works", "body": "A made-up game for demos and tests. Robots clear the pad, plant seeds, light beacons, and dock before time runs out." }
+  ],
+  "triviaBankRef": null,
+  "digest": "01260fdefe68da9396cf9e21ebd3b861eb81042a9b3e74b9a298723a78e974b5"
+}

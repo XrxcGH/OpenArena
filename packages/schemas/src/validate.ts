@@ -92,6 +92,9 @@ export function validateProfile(value: unknown): SchemaProblem[] {
     add('robotControl', 'robotControl needs allowed (true or false) and a links list.');
   }
   arr(add, p, 'ruleNotes', '');
+  if (p.defaultPackId !== undefined && (typeof p.defaultPackId !== 'string' || p.defaultPackId.length === 0)) {
+    add('defaultPackId', 'defaultPackId must be a pack id when present.');
+  }
   if (problems.length === 0) {
     // Fixture numbers must pass the program's own validator.
     const profile = p as unknown as ProgramProfile;
@@ -115,7 +118,13 @@ export function checkTeamNumber(profile: ProgramProfile, team: string): { ok: bo
 export interface PackContext {
   /** Side ids from the program profile, for choice and credit checks. */
   sideIds?: string[];
+  /** Teams per side from the program profile, for the station count. */
+  teamsPerSide?: number;
 }
+
+const ENTRY_TIMES = ['endOfAuto', 'endOfMatch', 'live', 'headReferee'];
+const TIEBREAKER_KINDS = ['rankingScore', 'average', 'total', 'max', 'random'];
+const PLAYOFF_KINDS = ['doubleElimination', 'singleElimination', 'bestOf'];
 
 export function validatePack(value: unknown, context: PackContext = {}): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
@@ -133,6 +142,7 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
   // Periods: unique ids, ordered, no overlaps or gaps.
   const periods = arr(add, p, 'periods', '');
   const periodIds = new Set<string>();
+  const periodLengths = new Map<string, number>();
   let lastEnd = 0;
   periods.forEach((raw, i) => {
     if (!isObject(raw)) return add(`periods[${i}]`, 'Each period must be an object.');
@@ -150,13 +160,34 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     if (!['auto', 'teleop', null].includes(raw.robotPhase as never)) {
       add(`periods[${i}].robotPhase`, 'robotPhase must be auto, teleop, or null.');
     }
+    if (raw.poweredMovement !== undefined && typeof raw.poweredMovement !== 'boolean') {
+      add(`periods[${i}].poweredMovement`, 'poweredMovement must be true or false when present.');
+    }
+    if (typeof raw.startSec === 'number' && typeof raw.endSec === 'number') periodLengths.set(raw.id, raw.endSec - raw.startSec);
   });
   if (periods.length === 0) add('periods', 'A pack needs at least one period.');
+  const matchLength = lastEnd;
 
   if (!isObject(p.clockAxis)) add('clockAxis', 'clockAxis is required.');
   else {
     if (!['down', 'up'].includes(p.clockAxis.direction as string)) add('clockAxis.direction', 'direction must be down or up.');
+    if (!['matchEnd', 'matchStart'].includes(p.clockAxis.zeroAt as string)) add('clockAxis.zeroAt', 'zeroAt must be matchEnd or matchStart.');
     num(add, p.clockAxis, 'playSeconds', 'clockAxis.', 1);
+    let skipped = 0;
+    if (p.clockAxis.skipsPeriods !== undefined) {
+      if (!Array.isArray(p.clockAxis.skipsPeriods)) add('clockAxis.skipsPeriods', 'skipsPeriods must be a list of period ids.');
+      else
+        p.clockAxis.skipsPeriods.forEach((id, i) => {
+          if (typeof id !== 'string' || !periodIds.has(id)) add(`clockAxis.skipsPeriods[${i}]`, `"${String(id)}" is not a period in this pack.`);
+          else skipped += periodLengths.get(id) ?? 0;
+        });
+    }
+    if (typeof p.clockAxis.playSeconds === 'number' && periods.length > 0 && p.clockAxis.playSeconds !== matchLength - skipped) {
+      add(
+        'clockAxis.playSeconds',
+        `playSeconds is ${p.clockAxis.playSeconds}, but the periods the clock counts add up to ${matchLength - skipped} s.`,
+      );
+    }
   }
 
   const soundIds = new Set<string>();
@@ -164,9 +195,32 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     if (!isObject(s) || typeof s.id !== 'string') return add(`sounds[${i}]`, 'Each sound needs an id.');
     if (soundIds.has(s.id)) add(`sounds[${i}].id`, `Sound id "${s.id}" is used twice.`);
     soundIds.add(s.id);
+    str(add, s, 'label', `sounds[${i}].`);
+    if (s.atSec !== null && (typeof s.atSec !== 'number' || !Number.isFinite(s.atSec))) {
+      add(`sounds[${i}].atSec`, 'atSec must be seconds from match start, or null for a cue with no fixed time.');
+    } else if (typeof s.atSec === 'number' && periods.length > 0 && (s.atSec < -10 || s.atSec > matchLength)) {
+      add(`sounds[${i}].atSec`, `Sound "${s.id}" at ${s.atSec} s falls outside the match (-10 s to ${matchLength} s).`);
+    }
+    if (s.assetRef !== null && typeof s.assetRef !== 'string') add(`sounds[${i}].assetRef`, 'assetRef must be an asset id or null.');
   });
   const stations = arr(add, p, 'stations', '');
   if (new Set(stations).size !== stations.length) add('stations', 'Station ids must be unique.');
+  if (stations.length === 0) add('stations', 'A pack needs at least one station.');
+  if (context.sideIds) {
+    for (const station of stations) {
+      if (typeof station !== 'string' || !context.sideIds.some((side) => station.startsWith(side))) {
+        add('stations', `Station "${String(station)}" does not start with a side id (${context.sideIds.join(', ')}).`);
+      }
+    }
+    if (context.teamsPerSide !== undefined) {
+      for (const side of context.sideIds) {
+        const count = stations.filter((s) => typeof s === 'string' && s.startsWith(side)).length;
+        if (count !== context.teamsPerSide) {
+          add('stations', `Side "${side}" has ${count} stations, but the program puts ${context.teamsPerSide} teams on a side.`);
+        }
+      }
+    }
+  }
 
   // Scoring schema.
   const sideIds = context.sideIds;
@@ -185,8 +239,16 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
       num(add, raw, 'points', `${path}.`);
       if (raw.period !== 'any' && !periodIds.has(raw.period as string)) add(`${path}.period`, `period "${String(raw.period)}" is not a period in this pack.`);
       if (raw.scope === 'field' && (typeof raw.instances !== 'number' || raw.instances < 1)) add(`${path}.instances`, 'Field-scope entries need a number of instances.');
+      if (!ENTRY_TIMES.includes(raw.entry as string)) add(`${path}.entry`, 'entry must be endOfAuto, endOfMatch, live, or headReferee.');
+      if (raw.kind === 'count') {
+        if (raw.min !== undefined) num(add, raw, 'min', `${path}.`, 0);
+        if (raw.max !== undefined) num(add, raw, 'max', `${path}.`, 0);
+        if (typeof raw.min === 'number' && typeof raw.max === 'number' && raw.max < raw.min) add(`${path}.max`, 'max must be at least min.');
+      }
+      if (raw.tags !== undefined && (!Array.isArray(raw.tags) || raw.tags.some((t) => typeof t !== 'string'))) add(`${path}.tags`, 'tags must be a list of words.');
       if (raw.kind === 'choice') {
         if (!Array.isArray(raw.choices) || raw.choices.length < 2) add(`${path}.choices`, 'A choice field needs at least two choices.');
+        else if (new Set(raw.choices).size !== raw.choices.length) add(`${path}.choices`, 'Each choice may appear once.');
         else if (sideIds) {
           for (const c of raw.choices) if (c !== 'none' && !sideIds.includes(c as string)) add(`${path}.choices`, `Choice "${String(c)}" is not a side id or none.`);
         }
@@ -209,6 +271,8 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
         }
       }
     }
+    const allTags = new Set<string>();
+    for (const f of fieldIds.values()) if (Array.isArray(f.tags)) for (const t of f.tags) allTags.add(t);
     const aggregates = arr(add, p.scoringSchema, 'aggregates', 'scoringSchema.');
     const aggIds = new Set<string>();
     aggregates.forEach((raw, i) => {
@@ -218,7 +282,14 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
       aggIds.add(raw.id);
       if (!['points', 'count'].includes(raw.measure as string)) add(`${path}.measure`, 'measure must be points or count.');
       arr(add, raw, 'select', `${path}.`).forEach((sel, j) => {
-        if (isObject(sel) && typeof sel.field === 'string' && !fieldIds.has(sel.field)) add(`${path}.select[${j}].field`, `"${sel.field}" is not a scoring field.`);
+        if (!isObject(sel)) return add(`${path}.select[${j}]`, 'Each selector must be an object.');
+        if (typeof sel.field === 'string' && !fieldIds.has(sel.field)) add(`${path}.select[${j}].field`, `"${sel.field}" is not a scoring field.`);
+        for (const key of ['tag', 'excludeTag'] as const) {
+          if (typeof sel[key] === 'string' && !allTags.has(sel[key] as string)) add(`${path}.select[${j}].${key}`, `No scoring field has the tag "${sel[key] as string}".`);
+        }
+        if (typeof sel.period === 'string' && sel.period !== 'any' && !periodIds.has(sel.period)) {
+          add(`${path}.select[${j}].period`, `"${sel.period}" is not a period in this pack.`);
+        }
       });
     });
     if (!aggIds.has('total')) add('scoringSchema.aggregates', 'The scoring schema needs a "total" aggregate.');
@@ -227,33 +298,144 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     if (!isObject(p.ranking)) add('ranking', 'ranking is required.');
     else {
       if (!['averageRp', 'totalRp'].includes(p.ranking.method as string)) add('ranking.method', 'method must be averageRp or totalRp.');
+      const tiers = Array.isArray(p.eventTiers) ? (p.eventTiers as unknown[]) : [];
+      const ruleIds = new Set<string>();
       arr(add, p.ranking, 'rankingPointRules', 'ranking.').forEach((r, i) => {
-        if (!isObject(r)) return;
+        const path = `ranking.rankingPointRules[${i}]`;
+        if (!isObject(r)) return add(path, 'Each ranking point rule must be an object.');
+        if (typeof r.id !== 'string' || r.id.length === 0) add(`${path}.id`, 'Each ranking point rule needs an id.');
+        else if (ruleIds.has(r.id)) add(`${path}.id`, `Ranking point rule "${r.id}" is used twice.`);
+        else ruleIds.add(r.id);
+        num(add, r, 'rp', `${path}.`, 0);
         if (r.when === 'threshold') {
-          if (!aggIds.has(r.aggregate as string)) add(`ranking.rankingPointRules[${i}].aggregate`, `"${String(r.aggregate)}" is not an aggregate.`);
-          if (!isObject(r.atLeast) || typeof r.atLeast.standard !== 'number') add(`ranking.rankingPointRules[${i}].atLeast`, 'A threshold rule needs atLeast.standard.');
-        } else if (!['win', 'tie', 'loss'].includes(r.when as string)) add(`ranking.rankingPointRules[${i}].when`, 'when must be win, tie, loss, or threshold.');
-        str(add, r, 'phrase', `ranking.rankingPointRules[${i}].`);
+          if (!aggIds.has(r.aggregate as string)) add(`${path}.aggregate`, `"${String(r.aggregate)}" is not an aggregate.`);
+          if (!isObject(r.atLeast) || typeof r.atLeast.standard !== 'number') add(`${path}.atLeast`, 'A threshold rule needs atLeast.standard.');
+          else
+            for (const [tier, v] of Object.entries(r.atLeast)) {
+              if (!tiers.includes(tier)) add(`${path}.atLeast.${tier}`, `"${tier}" is not one of this pack's event tiers.`);
+              if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) add(`${path}.atLeast.${tier}`, 'A threshold is a number of at least 0, or null when not published yet.');
+            }
+        } else if (!['win', 'tie', 'loss'].includes(r.when as string)) add(`${path}.when`, 'when must be win, tie, loss, or threshold.');
+        str(add, r, 'phrase', `${path}.`);
       });
-      arr(add, p.ranking, 'tiebreakers', 'ranking.').forEach((t, i) => {
-        if (!isObject(t) || !isObject(t.key)) return add(`ranking.tiebreakers[${i}]`, 'Each tiebreaker needs a key.');
+      const breakerIds = new Set<string>();
+      const breakers = arr(add, p.ranking, 'tiebreakers', 'ranking.');
+      breakers.forEach((t, i) => {
+        const path = `ranking.tiebreakers[${i}]`;
+        if (!isObject(t) || !isObject(t.key)) return add(path, 'Each tiebreaker needs a key.');
+        if (typeof t.id !== 'string' || t.id.length === 0) add(`${path}.id`, 'Each tiebreaker needs an id.');
+        else if (breakerIds.has(t.id)) add(`${path}.id`, `Tiebreaker "${t.id}" is used twice.`);
+        else breakerIds.add(t.id);
         const k = t.key;
-        if (['average', 'total', 'max'].includes(k.kind as string) && !aggIds.has(k.aggregate as string)) {
-          add(`ranking.tiebreakers[${i}].key.aggregate`, `"${String(k.aggregate)}" is not an aggregate.`);
-        } else if (!['rankingScore', 'average', 'total', 'max', 'random'].includes(k.kind as string)) {
-          add(`ranking.tiebreakers[${i}].key.kind`, 'Unknown tiebreaker kind.');
+        if (!TIEBREAKER_KINDS.includes(k.kind as string)) {
+          add(`${path}.key.kind`, 'Unknown tiebreaker kind.');
+        } else if (['average', 'total', 'max'].includes(k.kind as string) && !aggIds.has(k.aggregate as string)) {
+          add(`${path}.key.aggregate`, `"${String(k.aggregate)}" is not an aggregate.`);
         }
+        if ((k.kind === 'random') !== (t.order === 'random')) add(`${path}.order`, 'A random key, and only a random key, sorts in random order.');
+        else if (k.kind !== 'random' && !['asc', 'desc'].includes(t.order as string)) add(`${path}.order`, 'order must be asc or desc.');
+        if (k.kind === 'random' && i !== breakers.length - 1) add(path, 'The random draw must be the last tiebreaker.');
+        if (k.kind === 'rankingScore' && i !== 0) add(path, 'The ranking score must be the first sort key.');
+      });
+      if (breakers.length > 0 && isObject(breakers[0]) && isObject(breakers[0].key) && breakers[0].key.kind !== 'rankingScore') {
+        add('ranking.tiebreakers[0]', 'The first sort key must be the ranking score.');
+      }
+      if (typeof p.ranking.excludeSurrogate !== 'boolean') add('ranking.excludeSurrogate', 'excludeSurrogate must be true or false.');
+      if (typeof p.ranking.dqCountsZero !== 'boolean') add('ranking.dqCountsZero', 'dqCountsZero must be true or false.');
+    }
+  }
+
+  // Cards.
+  if (!isObject(p.cardRules)) add('cardRules', 'cardRules is required.');
+  else {
+    const cards = arr(add, p.cardRules, 'cards', 'cardRules.');
+    if (cards.length === 0) add('cardRules.cards', 'cardRules needs at least one card.');
+    const cardIds = new Set<string>();
+    cards.forEach((c, i) => {
+      if (!isObject(c) || typeof c.id !== 'string' || typeof c.label !== 'string') return add(`cardRules.cards[${i}]`, 'Each card needs an id and a label.');
+      if (cardIds.has(c.id)) add(`cardRules.cards[${i}].id`, `Card "${c.id}" is used twice.`);
+      cardIds.add(c.id);
+    });
+    num(add, p.cardRules, 'escalateCount', 'cardRules.', 1);
+    if (typeof p.cardRules.carryForward !== 'boolean') add('cardRules.carryForward', 'carryForward must be true or false.');
+    if (typeof p.cardRules.playoffAppliesToAlliance !== 'boolean') add('cardRules.playoffAppliesToAlliance', 'playoffAppliesToAlliance must be true or false.');
+    arr(add, p.cardRules, 'clearAfter', 'cardRules.').forEach((l, i) => {
+      if (!MATCH_LEVELS.includes(l as never)) add(`cardRules.clearAfter[${i}]`, `"${String(l)}" is not a match level.`);
+    });
+  }
+
+  // Schedule.
+  if (!isObject(p.schedule)) add('schedule', 'schedule is required.');
+  else {
+    const s = p.schedule;
+    num(add, s, 'matchesPerTeamDefault', 'schedule.', 1);
+    const options = arr(add, s, 'matchesPerTeamOptions', 'schedule.');
+    if (typeof s.matchesPerTeamDefault === 'number' && !options.includes(s.matchesPerTeamDefault)) {
+      add('schedule.matchesPerTeamDefault', 'The default matches per team must be one of the options.');
+    }
+    num(add, s, 'minTurnaroundMin', 'schedule.', 0);
+    if (s.playoffMinTurnaroundMin !== undefined) num(add, s, 'playoffMinTurnaroundMin', 'schedule.', 0);
+    if (s.surrogateMatchIndex !== null) {
+      const min = Math.min(...options.filter((o): o is number => typeof o === 'number'));
+      if (typeof s.surrogateMatchIndex !== 'number' || !Number.isInteger(s.surrogateMatchIndex) || s.surrogateMatchIndex < 1 || s.surrogateMatchIndex > min) {
+        add('schedule.surrogateMatchIndex', `surrogateMatchIndex must be null or a match number from 1 to ${Number.isFinite(min) ? min : 'the fewest matches per team'}.`);
+      }
+    }
+    if (arr(add, s, 'priorities', 'schedule.').length === 0) add('schedule.priorities', 'Say the generator priorities in plain words.');
+  }
+
+  // Alliances: count rows in order with no gaps or overlaps, each with a playoff format.
+  const formatSizes = new Set<number>();
+  if (Array.isArray(p.playoffFormats)) for (const f of p.playoffFormats) if (isObject(f) && typeof f.alliances === 'number') formatSizes.add(f.alliances);
+  if (p.alliances !== null) {
+    if (!isObject(p.alliances)) add('alliances', 'alliances must be an object, or null when the program has no alliance play.');
+    else {
+      const a = p.alliances;
+      num(add, a, 'size', 'alliances.', 1);
+      num(add, a, 'picksPerAlliance', 'alliances.', 0);
+      if (typeof a.size === 'number' && typeof a.picksPerAlliance === 'number' && a.picksPerAlliance !== a.size - 1) {
+        add('alliances.picksPerAlliance', `An alliance of ${a.size} is a captain and ${a.size - 1} pick${a.size - 1 === 1 ? '' : 's'}.`);
+      }
+      for (const key of ['captainPromotion', 'declinedCannotBePicked', 'backups']) {
+        if (typeof a[key] !== 'boolean') add(`alliances.${key}`, `${key} must be true or false.`);
+      }
+      let lastMax = 0;
+      arr(add, a, 'allianceCountByTeams', 'alliances.').forEach((row, i) => {
+        const path = `alliances.allianceCountByTeams[${i}]`;
+        if (!Array.isArray(row) || row.length !== 3 || row.some((n) => typeof n !== 'number' || !Number.isInteger(n) || n < 1)) {
+          return add(path, 'Each row is [fewest teams, most teams, alliances], all whole numbers.');
+        }
+        const [lo, hi, count] = row as [number, number, number];
+        if (hi < lo) add(path, 'The most teams must be at least the fewest.');
+        if (i > 0 && lo !== lastMax + 1) add(path, `This row must start at ${lastMax + 1} teams, right after the row before it.`);
+        lastMax = hi;
+        if (typeof a.size === 'number' && count * a.size > lo) add(path, `${count} alliances of ${a.size} need at least ${count * a.size} teams.`);
+        if (!formatSizes.has(count)) add(path, `No playoff format is for ${count} alliances.`);
       });
     }
   }
 
   // Playoff brackets reference only earlier matches and seeds within range.
+  const formatIds = new Set<string>();
   arr(add, p, 'playoffFormats', '').forEach((raw, i) => {
     if (!isObject(raw)) return;
+    if (typeof raw.id !== 'string' || raw.id.length === 0) add(`playoffFormats[${i}].id`, 'Each playoff format needs an id.');
+    else if (formatIds.has(raw.id)) add(`playoffFormats[${i}].id`, `Playoff format "${raw.id}" is used twice.`);
+    else formatIds.add(raw.id);
+    if (!PLAYOFF_KINDS.includes(raw.kind as string)) add(`playoffFormats[${i}].kind`, 'kind must be doubleElimination, singleElimination, or bestOf.');
+    num(add, raw, 'alliances', `playoffFormats[${i}].`, 2);
     const seen = new Set<string>();
+    const seeds = new Set<number>();
     const alliances = typeof raw.alliances === 'number' ? raw.alliances : 0;
-    arr(add, raw, 'matches', `playoffFormats[${i}].`).forEach((m, j) => {
-      if (!isObject(m) || typeof m.id !== 'string') return;
+    const bracket = arr(add, raw, 'matches', `playoffFormats[${i}].`);
+    bracket.forEach((m, j) => {
+      if (!isObject(m) || typeof m.id !== 'string') return add(`playoffFormats[${i}].matches[${j}]`, 'Each bracket match needs an id.');
+      if (seen.has(m.id)) add(`playoffFormats[${i}].matches[${j}].id`, `Bracket match "${m.id}" is used twice.`);
+      if (m.ifNeeded === true && j !== bracket.length - 1) add(`playoffFormats[${i}].matches[${j}].ifNeeded`, 'Only the last match of a bracket is played if needed.');
+      for (const side of ['red', 'blue'] as const) {
+        const ref = m[side];
+        if (isObject(ref) && typeof ref.seed === 'number') seeds.add(ref.seed);
+      }
       for (const side of ['red', 'blue'] as const) {
         const ref = m[side] as SlotRef | undefined;
         const path = `playoffFormats[${i}].matches[${j}].${side}`;
@@ -264,11 +446,34 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
       }
       seen.add(m.id);
     });
+    for (let seed = 1; seed <= alliances; seed += 1) {
+      if (!seeds.has(seed)) add(`playoffFormats[${i}].matches`, `Alliance ${seed} never enters the bracket.`);
+    }
   });
 
   arr(add, p, 'eventTiers', '');
   if (Array.isArray(p.eventTiers) && p.eventTiers[0] !== 'standard') add('eventTiers', 'The first event tier must be "standard".');
   num(add, p, 'fieldResetSec', '', 0);
+  if (p.openItems !== undefined && (!Array.isArray(p.openItems) || p.openItems.some((t) => typeof t !== 'string' || t.length === 0))) {
+    add('openItems', 'openItems must be a list of sentences.');
+  }
+  if (p.digest !== undefined) {
+    if (typeof p.digest !== 'string' || !/^[0-9a-f]{64}$/.test(p.digest)) add('digest', 'digest must be 64 lowercase hex characters.');
+    else if (problems.length === 0 && p.digest !== packDigest(p)) {
+      add('digest', 'digest does not match the pack. Recompute it after every edit (npm run packs:digest).');
+    }
+  }
+  return problems;
+}
+
+/** Validates a pack against the program profile it names: the program, the sides, and the stations. */
+export function validatePackForProfile(pack: unknown, profile: ProgramProfile): SchemaProblem[] {
+  const context: PackContext =
+    profile.shape.kind === 'alliance' ? { sideIds: profile.shape.sides.map((s) => s.id), teamsPerSide: profile.shape.teamsPerSide } : {};
+  const problems = validatePack(pack, context);
+  if (isObject(pack) && pack.programId !== profile.programId) {
+    problems.push({ path: 'programId', message: `This pack is for "${String(pack.programId)}", not "${profile.programId}".` });
+  }
   return problems;
 }
 
