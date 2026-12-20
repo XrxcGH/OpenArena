@@ -6,7 +6,9 @@ The Apache License 2.0 in [LICENSE](LICENSE) covers OpenArena's code and docs. I
 
 ## OpenArena and Groundwork Robotics
 
-The name OpenArena, the OpenArena icon, and the Groundwork Robotics name, mark, and lockups are not licensed. If you fork OpenArena and distribute your fork, give it a different name and icon, and do not say or suggest that Groundwork Robotics made, endorses, or supports it. You may say truthfully that your fork is based on OpenArena.
+The license does not cover the OpenArena name and icon as used for this project, or the Groundwork Robotics name, mark, and lockups. Groundwork Robotics claims no exclusive right to the word "OpenArena": other projects also use that name, and this project is not connected with them.
+
+If you fork OpenArena and distribute your fork, give it a different name and icon, so people can tell it apart from this project, and do not say or suggest that Groundwork Robotics made, endorses, or supports it. You may say truthfully that your fork is based on OpenArena.
 
 ## FIRST and program names
 
