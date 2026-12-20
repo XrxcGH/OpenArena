@@ -4,7 +4,7 @@
  * robot action. Used by Mode D directly and by each Mode R relay.
  */
 
-import type { DeskRobotLink } from '@fieldside/event-log';
+import type { DeskRobotLink } from '@openarena/event-log';
 import type { Clock } from './io.js';
 import { autoTransitionFor, selectableOpModes, type CommandHandle, type LinkEvent, type LinkState, type RcLink } from './link.js';
 import type { RobotLogEvent, RobotLogSink } from './log.js';
@@ -78,11 +78,11 @@ export function linkSays(link: RcLink): string | null {
     case 'pairing':
       return 'Looking for the Robot Controller. Check that this computer is on the robot\'s network.';
     case 'rejected':
-      return 'NOT under Fieldside control: another Driver Station holds this robot.';
+      return 'NOT under OpenArena control: another Driver Station holds this robot.';
     case 'versionMismatch':
-      return `Version refused: Robocol ${link.peerVersion ?? 'unknown'}. Fieldside supports Robocol 124 (SDK 12.0) only.`;
+      return `Version refused: Robocol ${link.peerVersion ?? 'unknown'}. OpenArena supports Robocol 124 (SDK 12.0) only.`;
     case 'silent':
-      return 'Fieldside is silent toward this robot. The FTC software stops it within about 2 s.';
+      return 'OpenArena is silent toward this robot. The FTC software stops it within about 2 s.';
     case 'halted':
       return 'This link stopped sending for good (bench B1 probe).';
     default: {

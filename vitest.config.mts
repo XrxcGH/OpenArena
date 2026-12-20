@@ -6,12 +6,12 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   resolve: {
     // Workspace packages resolve to their TypeScript source, so tests need no prebuild.
-    // Exact-match patterns keep subpaths such as @fieldside/schemas/data/* on the package exports.
+    // Exact-match patterns keep subpaths such as @openarena/schemas/data/* on the package exports.
     alias: [
-      { find: /^@fieldside\/event-log$/, replacement: here('./packages/event-log/src/index.ts') },
-      { find: /^@fieldside\/schemas$/, replacement: here('./packages/schemas/src/index.ts') },
-      { find: /^@fieldside\/domain$/, replacement: here('./packages/domain/src/index.ts') },
-      { find: /^@fieldside\/robocol$/, replacement: here('./packages/robocol/src/index.ts') },
+      { find: /^@openarena\/event-log$/, replacement: here('./packages/event-log/src/index.ts') },
+      { find: /^@openarena\/schemas$/, replacement: here('./packages/schemas/src/index.ts') },
+      { find: /^@openarena\/domain$/, replacement: here('./packages/domain/src/index.ts') },
+      { find: /^@openarena\/robocol$/, replacement: here('./packages/robocol/src/index.ts') },
     ],
   },
   test: {

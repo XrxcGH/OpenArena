@@ -1,7 +1,7 @@
 /**
  * A fake FTC Robot Controller (Control Hub) for tests and the simulator.
- * It models the Robot Controller behavior Fieldside depends on, so the
- * client can be exercised without hardware. It proves only that Fieldside
+ * It models the Robot Controller behavior OpenArena depends on, so the
+ * client can be exercised without hardware. It proves only that OpenArena
  * does what the bench will check; it never stands in for bench B0 to B16.
  *
  * Modeled:
@@ -23,7 +23,7 @@
  *   taken from the first sane heartbeat per connection.
  */
 
-import { ROBOCOL_UDP_PORT, ROBOCOL_VERSION } from '@fieldside/domain';
+import { ROBOCOL_UDP_PORT, ROBOCOL_VERSION } from '@openarena/domain';
 import { endpointKey, type Clock, type Endpoint, type Transport } from '../io.js';
 import {
   Cmd,

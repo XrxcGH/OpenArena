@@ -19,7 +19,7 @@ describe('local TLS certificates', () => {
   it('makes a certificate authority that node can parse and that signs itself', () => {
     const cert = new X509Certificate(ca.certDer);
     expect(cert.ca).toBe(true);
-    expect(cert.subject).toContain('CN=Fieldside local authority (test)');
+    expect(cert.subject).toContain('CN=OpenArena local authority (test)');
     expect(cert.verify(ca.publicKey)).toBe(true);
     // About one season, not a decade.
     expect((new Date(cert.validTo).getTime() - now.getTime()) / 86_400_000).toBeCloseTo(AUTHORITY_DAYS, 0);
@@ -92,7 +92,7 @@ describe('local TLS certificates', () => {
       makeCertificateDer({ commonName: dnsNames[0] ?? ips[0]!, publicKey, signingKey: authority.privateKey, issuerName: authority.commonName, issuerPublicKey: authority.publicKey, notBefore: new Date(t - 86_400_000), notAfter: new Date(t + 86_400_000), ca: false, dnsNames, ips });
     expect(await handshake(forged(['bank.example'], []), 'bank.example')).toMatch(/SUBTREE|NAME_CONSTRAINTS|PERMITTED/i);
     expect(await handshake(forged([], ['8.8.8.8']), 'localhost')).toMatch(/SUBTREE|NAME_CONSTRAINTS|PERMITTED/i);
-    // The certificate Fieldside itself makes still passes.
+    // The certificate OpenArena itself makes still passes.
     expect(await handshake(forged(['localhost'], ['127.0.0.1', '192.168.1.20']), 'localhost')).toBe('ok');
   });
 });

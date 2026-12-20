@@ -4,7 +4,7 @@
  * written about a person can reach the event log.
  */
 
-import type { ProgramProfile } from '@fieldside/schemas';
+import type { ProgramProfile } from '@openarena/schemas';
 import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from '../team.js';
 import { parseCsv } from './csv.js';
 
@@ -78,7 +78,7 @@ export function importTeamsCsv(text: string, profile: Pick<ProgramProfile, 'team
       columns.push(null);
     } else if (known.has(h)) columns.push(h as (typeof LOGGED_TEAM_FIELDS)[number]);
     else {
-      problems.push(`The column "${h}" is not one Fieldside knows. Use: ${TEAM_CSV_COLUMNS.join(', ')}.`);
+      problems.push(`The column "${h}" is not one OpenArena knows. Use: ${TEAM_CSV_COLUMNS.join(', ')}.`);
       columns.push(null);
     }
   }

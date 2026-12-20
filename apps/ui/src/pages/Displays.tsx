@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type NetworkBinding, type NetworkCategory } from '@fieldside/domain';
+import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
@@ -24,7 +24,7 @@ export function DisplaysPage(_props: PageProps) {
   const listening = lan.endpoints.filter((e) => e.listening);
   return (
     <>
-      <PageHeader title="Open on tablets" sub="Screens and tablets on the event network open Fieldside at one of these addresses. This computer keeps the operator view." />
+      <PageHeader title="Open on tablets" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
       {lan.restartNeeded ? (
         <div className="notice warn">
           {says('setup.restartNeeded')}{' '}
@@ -63,7 +63,7 @@ export function DisplaysPage(_props: PageProps) {
       </div>
       {listening.length > 0 ? <CertificateSteps /> : null}
       <h2 style={{ margin: '24px 0 12px' }}>Networks</h2>
-      <AdminGate what="pick the networks Fieldside serves">
+      <AdminGate what="pick the networks OpenArena serves">
         <section className="panel" style={{ maxWidth: 820 }}>
           <NetworkPicker />
         </section>
@@ -77,8 +77,8 @@ const DEVICE_STEPS: Array<{ device: string; steps: string[] }> = [
     device: 'iPad or iPhone',
     steps: [
       'Open the certificate address below in Safari and allow the download.',
-      'Settings, General, VPN and Device Management: install the Fieldside profile.',
-      'Settings, General, About, Certificate Trust Settings: turn on full trust for the Fieldside local certificate authority.',
+      'Settings, General, VPN and Device Management: install the OpenArena profile.',
+      'Settings, General, About, Certificate Trust Settings: turn on full trust for the OpenArena local certificate authority.',
     ],
   },
   {
@@ -95,22 +95,22 @@ const DEVICE_STEPS: Array<{ device: string; steps: string[] }> = [
   },
   {
     device: 'Mac',
-    steps: ['Open the certificate address below and open the file in Keychain Access.', 'Open the Fieldside certificate, Trust, When using this certificate: Always Trust.'],
+    steps: ['Open the certificate address below and open the file in Keychain Access.', 'Open the OpenArena certificate, Trust, When using this certificate: Always Trust.'],
   },
 ];
 
-/** Per-device certificate setup: each device trusts Fieldside's own local authority once, then every address opens without a warning. */
+/** Per-device certificate setup: each device trusts OpenArena's own local authority once, then every address opens without a warning. */
 function CertificateSteps() {
   const { desk } = useDesk();
   const tls = desk.lan.tls;
   const first = desk.lan.endpoints.find((e) => e.listening)!;
-  const certUrl = `${first.url}cert/fieldside-local-ca.cer`;
+  const certUrl = `${first.url}cert/openarena-local-ca.cer`;
   return (
     <section className="panel" style={{ marginTop: 16 }}>
       <div className="panel-head">Set up each device once</div>
       <p>
-        Fieldside serves the event network over HTTPS with its own certificate, made on this computer. The first time a device opens the address, the browser warns that it does not
-        know the certificate. Check that the fingerprint it shows matches the one here, then continue and install Fieldside's local certificate authority, so the warning does not
+        OpenArena serves the event network over HTTPS with its own certificate, made on this computer. The first time a device opens the address, the browser warns that it does not
+        know the certificate. Check that the fingerprint it shows matches the one here, then continue and install OpenArena's local certificate authority, so the warning does not
         come back.
       </p>
       <dl className="kv">
@@ -138,7 +138,7 @@ function CertificateSteps() {
           ))}
         </div>
       </div>
-      <p className="hint">If Fieldside ever says it made a new certificate, set each device up again. Only install a certificate whose fingerprint matches this screen.</p>
+      <p className="hint">If OpenArena ever says it made a new certificate, set each device up again. Only install a certificate whose fingerprint matches this screen.</p>
     </section>
   );
 }
@@ -215,7 +215,7 @@ export function NetworkPicker({ onSaved }: { onSaved?: () => void }) {
       {needsAck ? (
         <label className="row" style={{ marginBottom: 12 }}>
           <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
-          The field technical advisor said yes to serving on this network. Fieldside never scans it.
+          The field technical advisor said yes to serving on this network. OpenArena never scans it.
         </label>
       ) : null}
       <div className="actions">

@@ -3,7 +3,7 @@
   "displayName": "Table play (generic)",
   "shape": { "kind": "tables", "tableLabel": "Table", "teamsPerTable": 1 },
   "matchLevels": ["practice", "qualification", "test", "scrimmage"],
-  "matchKeyFormat": "fieldside-v0",
+  "matchKeyFormat": "openarena-v0",
   "teamNumber": {
     "pattern": "[1-9][0-9]{0,4}",
     "max": 99999,
@@ -13,5 +13,5 @@
   "fieldSystems": [],
   "queueLeadMatches": 2,
   "robotControl": { "allowed": false, "links": [] },
-  "ruleNotes": ["Students start their own robots at the table. Fieldside never controls robots in table play."]
+  "ruleNotes": ["Students start their own robots at the table. OpenArena never controls robots in table play."]
 }

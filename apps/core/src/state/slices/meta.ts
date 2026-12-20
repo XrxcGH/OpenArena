@@ -1,5 +1,5 @@
-import type { AnyEnvelope, LogOpened } from '@fieldside/event-log';
-import type { MetaSlice } from '@fieldside/domain';
+import type { AnyEnvelope, LogOpened } from '@openarena/event-log';
+import type { MetaSlice } from '@openarena/domain';
 
 export function metaSlice(slice: MetaSlice, ev: AnyEnvelope): MetaSlice {
   const next: MetaSlice = { ...slice, stream: ev.stream, lastSeq: ev.seq, lastEventId: ev.id, lastAt: ev.at, program: ev.program, eventKey: ev.eventKey };

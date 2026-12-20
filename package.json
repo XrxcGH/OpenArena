@@ -1,13 +1,13 @@
 {
-  "name": "fieldside-monorepo",
+  "name": "openarena-monorepo",
   "private": true,
   "version": "0.1.0-beta.1",
-  "description": "Fieldside: event production for robotics events. Beta for in-house testing.",
+  "description": "OpenArena: event production for robotics events. Beta for in-house testing.",
   "author": "Eric Dean",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/XrxcGH/Fieldside.git"
+    "url": "https://github.com/XrxcGH/OpenArena.git"
   },
   "engines": {
     "node": ">=20.18"

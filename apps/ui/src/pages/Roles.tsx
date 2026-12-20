@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, ROLE_LABELS, codeProblems, minimumCodeLength, type Role, type RoleStatus } from '@fieldside/domain';
+import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, ROLE_LABELS, codeProblems, minimumCodeLength, type Role, type RoleStatus } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
@@ -8,7 +8,7 @@ import type { PageProps } from './index.js';
 export function RolesPage(_props: PageProps) {
   return (
     <>
-      <PageHeader title="Roles and access" sub="Each role has its own code. Fieldside ships with none: a role without a code cannot sign in. This computer always has the desk view." />
+      <PageHeader title="Roles and access" sub="Each role has its own code. OpenArena ships with none: a role without a code cannot sign in. This computer always has the desk view." />
       <AdminGate what="set role codes and sign out devices">
         <RolesBody />
       </AdminGate>

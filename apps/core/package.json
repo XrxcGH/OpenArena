@@ -1,8 +1,8 @@
 {
-  "name": "@fieldside/core",
+  "name": "@openarena/core",
   "version": "0.1.0-beta.1",
   "private": true,
-  "description": "Fieldside core: the event log, state, and the LAN server for surfaces and tablets.",
+  "description": "OpenArena core: the event log, state, and the LAN server for surfaces and tablets.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "dist/core.cjs",
@@ -12,10 +12,10 @@
     "start": "node dist/core.cjs"
   },
   "dependencies": {
-    "@fieldside/domain": "0.0.1",
-    "@fieldside/event-log": "0.0.1",
-    "@fieldside/robocol": "0.0.1",
-    "@fieldside/schemas": "0.0.1",
+    "@openarena/domain": "0.0.1",
+    "@openarena/event-log": "0.0.1",
+    "@openarena/robocol": "0.0.1",
+    "@openarena/schemas": "0.0.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

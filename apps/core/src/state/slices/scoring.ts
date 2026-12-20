@@ -1,7 +1,7 @@
-import type { AnyEnvelope, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@fieldside/event-log';
-import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@fieldside/domain';
+import type { AnyEnvelope, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@openarena/event-log';
+import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
-/** The private `pack` of `score.scorer.committed` as Fieldside writes it. */
+/** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
 export interface StationPack {
   stationId: string;
   /** The tablet's own id, so a tablet whose storage was cleared starts a fresh sequence. */

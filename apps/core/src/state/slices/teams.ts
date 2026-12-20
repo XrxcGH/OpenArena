@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskTeamsSet } from '@fieldside/event-log';
-import { compareTeamNumbers, type TeamRecord, type TeamsSlice } from '@fieldside/domain';
+import type { AnyEnvelope, DeskTeamsSet } from '@openarena/event-log';
+import { compareTeamNumbers, type TeamRecord, type TeamsSlice } from '@openarena/domain';
 
 /** The team list. Each `desk.teams.set` replaces it whole. */
 export function teamsSlice(slice: TeamsSlice, ev: AnyEnvelope): TeamsSlice {

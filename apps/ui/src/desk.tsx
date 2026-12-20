@@ -5,8 +5,8 @@
  */
 
 import { createContext, useContext } from 'react';
-import type { DeskInfo } from '@fieldside/domain';
-import { says } from '@fieldside/domain';
+import type { DeskInfo } from '@openarena/domain';
+import { says } from '@openarena/domain';
 
 export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
   const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
@@ -27,11 +27,11 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
     });
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok === false) {
-      return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `Fieldside refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}) };
+      return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}) };
     }
     return { ...(data as T), ok: true } as PostResult<T>;
   } catch {
-    return { ok: false, status: 0, says: 'Fieldside cannot reach its core right now. Try again in a moment.' };
+    return { ok: false, status: 0, says: 'OpenArena cannot reach its core right now. Try again in a moment.' };
   }
 }
 

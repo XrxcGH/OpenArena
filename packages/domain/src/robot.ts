@@ -16,9 +16,9 @@
  *   length (30 s) from the station's AUTO START is the normal AUTO end.
  * - A team STOP in the transition (after the window, before the TELEOP cue),
  *   before GO, or after the match sets no latch. It is always forwarded.
- *   After a transition STOP, Fieldside re-sends its own TeleOp INIT once,
+ *   After a transition STOP, OpenArena re-sends its own TeleOp INIT once,
  *   never to a station disabled in this match or latched for the match.
- * - Fieldside's own stops (Stop All, a field lead or operator disable, and the
+ * - OpenArena's own stops (Stop All, a field lead or operator disable, and the
  *   escalation to silence) last the whole match.
  * - Stop All re-sends STOP every 50 ms and escalates to silence when no ack
  *   arrives within 500 ms (or no notify within 1.5 s).
@@ -42,14 +42,14 @@ export interface FtcDsTiming {
   stopAckEscalateMs: number;
   /** No "OpMode ended" notify within this long: the relay goes silent too. */
   stopNotifyEscalateMs: number;
-  /** Discovery is sent this often by every Fieldside sender, for the whole session. */
+  /** Discovery is sent this often by every OpenArena sender, for the whole session. */
   discoveryIntervalMs: number;
   /** After a gap longer than this, a sender sends only discovery until a normal reply. */
   rediscoveryGapMs: number;
   /** Relay stops a robot when the team's Driver Station is silent this long (Mode R). */
   driverStationSilenceMs: number;
-  /** Relay stops its robot when Fieldside's heartbeat is missing this long. */
-  fieldsideWatchdogMs: number;
+  /** Relay stops its robot when OpenArena's heartbeat is missing this long. */
+  openArenaWatchdogMs: number;
 }
 
 export const DEFAULT_FTC_DS_TIMING: Readonly<FtcDsTiming> = Object.freeze({
@@ -60,12 +60,12 @@ export const DEFAULT_FTC_DS_TIMING: Readonly<FtcDsTiming> = Object.freeze({
   discoveryIntervalMs: 1000,
   rediscoveryGapMs: 1500,
   driverStationSilenceMs: 500,
-  fieldsideWatchdogMs: 300,
+  openArenaWatchdogMs: 300,
 });
 
 /** Safety test 2 limits, measured at the robot. */
 export const LINK_DROP_LIMIT_MS = {
-  /** Fieldside-side failures, and the team's Driver Station going silent in relay mode. */
+  /** OpenArena-side failures, and the team's Driver Station going silent in relay mode. */
   general: 1000,
   /** Relay or hub-link loss only (the FTC SDK's silence stop is fixed at 2.0 s). */
   relayOrHubLink: 3000,
@@ -85,9 +85,9 @@ export const UNVERIFIED_LABEL =
   'Experimental and unverified. FTC robot control has not passed bench tests B0 to B16. Do not rely on it to keep anyone safe.';
 
 /**
- * Mode R: one relay per robot, BSSID-pinned; Fieldside coordinates many
+ * Mode R: one relay per robot, BSSID-pinned; OpenArena coordinates many
  * teams and an operator supervises; each team keeps its own Driver Station
- * and STOP. Mode D: a single team only; the Fieldside laptop is that team's
+ * and STOP. Mode D: a single team only; the OpenArena laptop is that team's
  * Driver Station and its STOP control is the team's STOP.
  */
 export type FtcDsMode = 'R' | 'D';
@@ -100,8 +100,8 @@ export type LatchCause =
   | 'stopAll'
   | 'operatorDisable'
   | 'escalation'
-  /** PROPOSED (R13): the relay lost Fieldside's heartbeat. A Fieldside stop. */
-  | 'fieldsideWatchdog'
+  /** PROPOSED (R13): the relay lost OpenArena's heartbeat. An OpenArena stop. */
+  | 'openArenaWatchdog'
   /** PROPOSED (R14, scope not decided; match latch recommended): the team's Driver Station went silent in Mode R. */
   | 'dsSilence';
 
@@ -149,8 +149,8 @@ export function classifyTeamStop(input: TeamStopInput): TeamStopClassification {
   return { kind: 'eStop', basis, phase: 'teleop', latch: 'match' };
 }
 
-/** Fieldside's own stops always last the whole match. */
-export function fieldsideStopLatch(_cause: Exclude<LatchCause, 'teamStopAuto' | 'teamStopTeleop'>): LatchScope {
+/** OpenArena's own stops always last the whole match. */
+export function openArenaStopLatch(_cause: Exclude<LatchCause, 'teamStopAuto' | 'teamStopTeleop'>): LatchScope {
   return 'match';
 }
 
@@ -178,24 +178,24 @@ export interface StationStopState {
 }
 
 /**
- * PROPOSED, pending bench B16: Fieldside does not originate the TeleOp INIT
+ * PROPOSED, pending bench B16: OpenArena does not originate the TeleOp INIT
  * for a station whose team STOP latched AUTO before the window. On by
  * default; the team INITs its own TeleOp.
  */
 export const NO_TELEOP_INIT_AFTER_AUTO_ESTOP = true;
 
-/** Whether Fieldside sends its normal TeleOp INIT to a station at the transition. */
+/** Whether OpenArena sends its normal TeleOp INIT to a station at the transition. */
 export function sendsTransitionInit(station: StationStopState, noInitAfterAutoEStop = NO_TELEOP_INIT_AFTER_AUTO_ESTOP): { send: boolean; reason: string } {
   if (station.disabledThisMatch) return { send: false, reason: 'This station is disabled for the rest of the match.' };
   if (station.latchedForMatch) return { send: false, reason: 'The team stopped this robot in TELEOP, so it stays stopped for the match.' };
   if (station.autoLatched && noInitAfterAutoEStop) {
     return { send: false, reason: 'The team stopped this robot in AUTO. The team starts its own TELEOP from its Driver Station.' };
   }
-  return { send: true, reason: 'Fieldside sends the TeleOp INIT at the transition.' };
+  return { send: true, reason: 'OpenArena sends the TeleOp INIT at the transition.' };
 }
 
 export interface TransitionStopContext extends StationStopState {
-  /** Fieldside had already sent its transition INIT to this station before this STOP. */
+  /** OpenArena had already sent its transition INIT to this station before this STOP. */
   transitionInitSent: boolean;
   /** Team STOPs in this transition, counting this one. */
   transitionStopCount: number;
@@ -208,7 +208,7 @@ export type ResendDecision =
   | { resend: 'now'; reason: string }
   | { resend: 'none'; reason: string };
 
-/** After a team STOP in the transition: whether and when Fieldside re-sends its own TeleOp INIT (once). */
+/** After a team STOP in the transition: whether and when OpenArena re-sends its own TeleOp INIT (once). */
 export function decideTeleopInitResend(ctx: TransitionStopContext, noInitAfterAutoEStop = NO_TELEOP_INIT_AFTER_AUTO_ESTOP): ResendDecision {
   if (ctx.disabledThisMatch) return { resend: 'none', reason: 'Never to a station disabled in this match.' };
   if (ctx.latchedForMatch) return { resend: 'none', reason: 'Never to a station latched for the match.' };
@@ -216,11 +216,11 @@ export function decideTeleopInitResend(ctx: TransitionStopContext, noInitAfterAu
     return { resend: 'none', reason: 'The team stopped this robot in AUTO, so the team starts its own TELEOP.' };
   }
   // PROPOSED: no further re-send after a second team STOP in the same transition.
-  if (ctx.transitionStopCount > 1) return { resend: 'none', reason: 'Fieldside re-sends the TeleOp INIT only once per transition.' };
+  if (ctx.transitionStopCount > 1) return { resend: 'none', reason: 'OpenArena re-sends the TeleOp INIT only once per transition.' };
   // PROPOSED: none if the team already INITed on its own Driver Station.
   if (ctx.teamInitedSinceStop) return { resend: 'none', reason: 'The team already started an INIT from its own Driver Station.' };
   if (!ctx.transitionInitSent) return { resend: 'atTransitionInit', reason: 'The scheduled transition INIT is the re-send.' };
-  return { resend: 'now', reason: 'The STOP came after the transition INIT, so Fieldside sends the INIT once, now.' };
+  return { resend: 'now', reason: 'The STOP came after the transition INIT, so OpenArena sends the INIT once, now.' };
 }
 
 /** Everything the robot-control setting depends on. */

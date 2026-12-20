@@ -97,7 +97,7 @@ export class CoreSupervisor {
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
         fatal = true;
-        this.emit({ t: 'fatal', says: msg.says ?? 'The Fieldside core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}) });
+        this.emit({ t: 'fatal', says: msg.says ?? 'The OpenArena core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}) });
       }
     });
     proc.onExit((code) => {

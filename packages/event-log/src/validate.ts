@@ -36,7 +36,7 @@ export interface ValidateOptions {
   programs?: ProgramRegistry;
   /**
    * When true, a type outside the catalog is a problem. Readers leave this
-   * off (they ignore unknown types); Fieldside's own writer turns it on.
+   * off (they ignore unknown types); OpenArena's own writer turns it on.
    */
   requireKnownType?: boolean;
 }

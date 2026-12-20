@@ -5,8 +5,8 @@
  * from the profile and the pack.
  */
 
-import type { DemoCommitted, DemoCorrection, DemoMatch, DemoMatchScore, DemoOptions, DemoScenario, MatchResultFlag, RankingsUpdated } from '@fieldside/event-log';
-import { matchLengthSec, type ProgramProfile, type ScoringField, type SeasonPack } from '@fieldside/schemas';
+import type { DemoCommitted, DemoCorrection, DemoMatch, DemoMatchScore, DemoOptions, DemoScenario, MatchResultFlag, RankingsUpdated } from '@openarena/event-log';
+import { matchLengthSec, type ProgramProfile, type ScoringField, type SeasonPack } from '@openarena/schemas';
 import { emptyBreakdown, type EntryValue, type MatchBreakdown } from './scoring.js';
 import type { MatchResult } from './results.js';
 import { buildCommit, FIELD_STATION_SIDE, flattenBreakdown, type CommitPack } from './allinone/review.js';
@@ -126,7 +126,7 @@ function demoResult(c: DemoCommitted): MatchResult {
     matchKey: data.matchKey,
     eventId: c.eventId,
     official: data.official,
-    source: 'fieldside',
+    source: 'openarena',
     sides: data.sides.map((s) => ({
       id: s.id,
       teams: s.teams,

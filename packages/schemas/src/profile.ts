@@ -33,7 +33,7 @@ export interface TableShape {
 
 export type PlayShape = AllianceShape | TableShape;
 
-/** How Fieldside can reach robots in this program. FLL-style programs list none. */
+/** How OpenArena can reach robots in this program. FLL-style programs list none. */
 export type RobotLink = 'cue' | 'presence' | 'frcDs' | 'ftcDs' | 'hook';
 
 export interface FieldSystemOption {
@@ -49,7 +49,7 @@ export interface ProgramProfile {
   displayName: string;
   shape: PlayShape;
   matchLevels: MatchLevel[];
-  /** The match key adapter id. `fieldside-v0` is the draft form in @fieldside/event-log. */
+  /** The match key adapter id. `openarena-v0` is the draft form in @openarena/event-log. */
   matchKeyFormat: string;
   teamNumber: {
     /** Regular expression source a team number must match. */

@@ -28,7 +28,7 @@ function sample(overrides: Partial<AnyEnvelope> = {}): AnyEnvelope {
     at: '2026-12-20T09:30:00.000-08:00',
     program: 'ftc',
     eventKey: 'demo-scrimmage',
-    source: 'fieldside',
+    source: 'openarena',
     confidence: 'authoritative',
     visibility: 'public',
     type: 'match.started',

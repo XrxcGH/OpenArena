@@ -1,10 +1,10 @@
 /**
- * The Fieldside control channel to each Mode R relay (PROPOSED design,
+ * The OpenArena control channel to each Mode R relay (PROPOSED design,
  * UNCONFIRMED). JSON datagrams on the wired robot-control switch, each
  * signed with HMAC-SHA256 under a per-event key, with a per-sender sequence
  * number so a replayed frame is refused.
  *
- * Fieldside sends a heartbeat every 100 ms and commands; a relay answers
+ * OpenArena sends a heartbeat every 100 ms and commands; a relay answers
  * with acks, station reports, log events, and alarms.
  */
 

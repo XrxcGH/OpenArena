@@ -170,7 +170,7 @@ export function showEmergency(el, emergency) {
 
 /** A surface that throws shows a sentence and reloads itself, at most once a minute. */
 export function restartOnError() {
-  const key = 'fieldside.lastRestart';
+  const key = 'openarena.lastRestart';
   const fail = () => {
     const last = Number(sessionStorage.getItem(key) ?? '0');
     const body = document.body;

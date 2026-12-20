@@ -1,5 +1,5 @@
 /**
- * @fieldside/robocol: FTC robot control (Level 2F). EXPERIMENTAL and
+ * @openarena/robocol: FTC robot control (Level 2F). EXPERIMENTAL and
  * UNVERIFIED: nothing here has passed bench tests B0 to B16, and nothing
  * here may claim to keep a robot or a person safe.
  */

@@ -52,13 +52,13 @@ export async function robotAction(action: string, body: Record<string, unknown> 
   try {
     const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const json = (await res.json()) as { ok: boolean; says?: string };
-    return json.ok ? null : (json.says ?? 'Fieldside refused that robot action.');
+    return json.ok ? null : (json.says ?? 'OpenArena refused that robot action.');
   } catch {
     return CORE_UNREACHABLE;
   }
 }
 
-const CORE_UNREACHABLE = 'Fieldside could not reach the core. If a robot is moving, call for the team STOP and a staff power cut.';
+const CORE_UNREACHABLE = 'OpenArena could not reach the core. If a robot is moving, call for the team STOP and a staff power cut.';
 
 /** What one Stop All press did, station by station. Never says a robot stopped: the tiles show that. */
 export interface StopAllOutcome {
@@ -72,10 +72,10 @@ export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }> };
-    if (!json.ok) return { refused: [json.says ?? 'Fieldside refused Stop All.'], says: '' };
+    if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    if (stops.length === 0) return { refused, says: 'Stop All logged. No robot is connected to Fieldside.' };
+    if (stops.length === 0) return { refused, says: 'Stop All logged. No robot is connected to OpenArena.' };
     return { refused, says: 'Stop All sent. Watch each tile for STOP received and OpMode ended.' };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

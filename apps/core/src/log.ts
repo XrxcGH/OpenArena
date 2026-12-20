@@ -24,7 +24,7 @@ import {
   type FieldMode,
   type LogMode,
   type ProgramRegistry,
-} from '@fieldside/event-log';
+} from '@openarena/event-log';
 import type { EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
@@ -39,7 +39,7 @@ export class LogAppendError extends Error {
 
 export interface LogOpenOptions {
   folder: EventFolder;
-  /** Base stream name, such as `fieldside:<eventKey>`. */
+  /** Base stream name, such as `openarena:<eventKey>`. */
   stream: string;
   program: string;
   eventKey: string;
@@ -138,12 +138,12 @@ export class EventLog {
         log.append({
           program: opts.program,
           eventKey: opts.eventKey,
-          source: 'fieldside',
+          source: 'openarena',
           confidence: 'authoritative',
           visibility: 'private',
           type: 'log.opened',
           data: {
-            writer: 'fieldside',
+            writer: 'openarena',
             writerVersion: opts.writerVersion,
             mode: opts.mode,
             ...(previousStream ? { previousStream } : {}),
@@ -180,7 +180,7 @@ export class EventLog {
       if (key !== 'at' && value !== undefined) (event as unknown as Record<string, unknown>)[key] = value;
     }
     const check = validateEnvelope(event, { requireKnownType: true, programs: this.#opts.programs });
-    if (!check.ok) throw new LogAppendError(`Fieldside refused to log a ${String(input.type)} event.`, check.problems);
+    if (!check.ok) throw new LogAppendError(`OpenArena refused to log a ${String(input.type)} event.`, check.problems);
     writeSync(this.#fd, toNdjsonLine(event));
     fsyncSync(this.#fd);
     this.events.push(event);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@fieldside/domain';
+import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@openarena/domain';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';

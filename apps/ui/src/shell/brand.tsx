@@ -1,4 +1,4 @@
-import { GROUNDWORK_LINE, GROUNDWORK_URL } from '@fieldside/domain';
+import { GROUNDWORK_LINE, GROUNDWORK_URL } from '@openarena/domain';
 
 /** The Groundwork mark: four bars, one color, never in a container. */
 export const GROUNDWORK_MARK_PATHS = ['M50,18 V46', 'M5,46 H95', 'M20,64 H80', 'M35,82 H65'] as const;

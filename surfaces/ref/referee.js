@@ -41,7 +41,7 @@ async function refresh() {
     return;
   }
   if (!r.ok) {
-    app.replaceChildren(h('p', { class: 'fs-line bad' }, [r.says ?? 'Fieldside did not answer.']));
+    app.replaceChildren(h('p', { class: 'fs-line bad' }, [r.says ?? 'OpenArena did not answer.']));
     return;
   }
   // Redraw only when something changed, so a half-typed reason is not lost.

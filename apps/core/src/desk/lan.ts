@@ -1,15 +1,15 @@
 /**
  * LAN serving. The operator UI is served on this computer only (loopback,
- * plain HTTP). Tablets and screens reach Fieldside only on the networks an
- * operator picked, over HTTPS with Fieldside's own local certificate. Nothing
- * listens on 0.0.0.0, nothing opens a router port, and Fieldside never
+ * plain HTTP). Tablets and screens reach OpenArena only on the networks an
+ * operator picked, over HTTPS with OpenArena's own local certificate. Nothing
+ * listens on 0.0.0.0, nothing opens a router port, and OpenArena never
  * changes firewall settings.
  */
 
 import { execFileSync } from 'node:child_process';
 import type { Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
-import { isLoopbackAddress, looksLikeFieldNetwork, says, type InterfaceInfo, type LanEndpoint, type NetworkBinding } from '@fieldside/domain';
+import { isLoopbackAddress, looksLikeFieldNetwork, says, type InterfaceInfo, type LanEndpoint, type NetworkBinding } from '@openarena/domain';
 import { ensureTls, type TlsMaterial } from './tls.js';
 
 /** IPv4 interfaces on this computer, loopback first. */
@@ -24,7 +24,7 @@ export function interfaceInfo(): InterfaceInfo[] {
 }
 
 /**
- * Team tools the Fieldside computer must not run while it serves (the
+ * Team tools the OpenArena computer must not run while it serves (the
  * current FRC Driver Station and Kinetic Dashboard). Process names are to be
  * verified on each operating system before relying on them.
  */
@@ -59,7 +59,7 @@ export interface LanDeps {
   machineDir: string;
   port: number;
   bindings: NetworkBinding[];
-  /** Makes one HTTPS Fieldside server with this TLS material. */
+  /** Makes one HTTPS OpenArena server with this TLS material. */
   createServer: (tls: { cert: string; key: string }) => Server;
   interfaces?: () => InterfaceInfo[];
   teamTools?: () => string[];
@@ -120,7 +120,7 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
           ? `Another program is using port ${deps.port} on ${b.address}. Pick another port on the Displays page.`
           : code === 'EADDRNOTAVAIL'
             ? says('net.addressGone')
-            : `Fieldside could not serve on ${b.address}. Check the network and try again.`;
+            : `OpenArena could not serve on ${b.address}. Check the network and try again.`;
       server.close();
     }
   }

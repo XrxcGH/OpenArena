@@ -20,7 +20,7 @@ export function record(n: number, state: string, red: string[], blue: string[], 
 
 export function stateWith(records: MatchRecord[], patch: Partial<PublicState> = {}): PublicState {
   return {
-    meta: { stream: 'fieldside:demo', lastSeq: 10, eventKey: 'demo', program: 'ftc' },
+    meta: { stream: 'openarena:demo', lastSeq: 10, eventKey: 'demo', program: 'ftc' },
     mode: { fieldMode: 'allInOne', fieldSystem: null, official: false },
     matches: {
       byKey: Object.fromEntries(records.map((r) => [r.match.matchKey, r])),

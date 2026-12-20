@@ -8,8 +8,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { formatAt, type AnyEnvelope } from '@fieldside/event-log';
-import { says, type FieldsideState, type Role } from '@fieldside/domain';
+import { formatAt, type AnyEnvelope } from '@openarena/event-log';
+import { says, type OpenArenaState, type Role } from '@openarena/domain';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -40,7 +40,7 @@ export interface ServerDeps {
   surfacesDir: string | null;
   uiDir: string | null;
   bus: EventBus;
-  getState: () => FieldsideState;
+  getState: () => OpenArenaState;
   getStream: () => string;
   /** The public part of the season. Absent: screens count the clock up and use side ids as labels. */
   getSeason?: () => PublicSeason;
@@ -100,7 +100,7 @@ function sendFile(res: ServerResponse, file: string): void {
  * `{ byNumber: Record<number, Team> }` or `Record<number, Team>`. Names only:
  * never notes, places, or pronunciations.
  */
-export function publicTeams(state: FieldsideState): Record<string, string> {
+export function publicTeams(state: OpenArenaState): Record<string, string> {
   const slice = (state as unknown as { teams?: unknown }).teams;
   if (!slice || typeof slice !== 'object') return {};
   const byNumber = 'byNumber' in slice && slice.byNumber && typeof slice.byNumber === 'object' ? (slice.byNumber as Record<string, unknown>) : (slice as Record<string, unknown>);
@@ -115,7 +115,7 @@ export function publicTeams(state: FieldsideState): Record<string, string> {
 }
 
 /** State a viewer may see: no scorer entries, corrections, or robot state. */
-export function publicState(state: FieldsideState) {
+export function publicState(state: OpenArenaState) {
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
@@ -181,9 +181,9 @@ export function hostAllowed(host: string | undefined, localAddress: string | und
   return !tls && isLoopback(localAddress) && LOOPBACK_NAMES.includes(u.hostname);
 }
 
-const WRONG_HOST = "Fieldside answers only at this computer's own address. Open it by that address, not by another name.";
+const WRONG_HOST = "OpenArena answers only at this computer's own address. Open it by that address, not by another name.";
 
-export function createFieldsideServer(deps: ServerDeps): Server {
+export function createOpenArenaServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
@@ -191,7 +191,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     try {
       handle(req, res);
     } catch {
-      if (!res.headersSent) sendText(res, 500, 'Fieldside hit an error answering this request. Try again.');
+      if (!res.headersSent) sendText(res, 500, 'OpenArena hit an error answering this request. Try again.');
       else res.end();
     }
   };
@@ -200,18 +200,18 @@ export function createFieldsideServer(deps: ServerDeps): Server {
   function handle(req: IncomingMessage, res: ServerResponse): void {
     securityHeaders(res);
     if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
-    const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
+    const url = new URL(req.url ?? '/', 'http://openarena.invalid');
     const path = url.pathname;
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
     const rule = matchRoute(method, path);
-    if (!rule) return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+    if (!rule) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
     // LAN endpoints (HTTPS) never answer this-computer-only routes, whoever asks.
     if (rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress))) {
-      return sendText(res, 403, 'This page opens only on the Fieldside computer.');
+      return sendText(res, 403, 'This page opens only on the OpenArena computer.');
     }
     if (deps.api?.handles(method, path)) {
       deps.api.handle(req, res, url).catch(() => {
-        if (!res.headersSent) sendText(res, 500, 'Fieldside hit an error answering this request. Try again.');
+        if (!res.headersSent) sendText(res, 500, 'OpenArena hit an error answering this request. Try again.');
         else res.end();
       });
       return;
@@ -242,7 +242,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     if (path === '/') return serveFrom(res, deps.surfacesDir, '/front/', says('surface.noEvent'));
     if (path.startsWith('/s/')) {
       const rest = path.slice('/s/'.length);
-      if (rest.startsWith('_')) return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+      if (rest.startsWith('_')) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
       return serveFrom(res, deps.surfacesDir, `/${rest}`);
     }
     if (path === '/app' || path.startsWith('/app/')) {
@@ -255,7 +255,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       const target = rest === '' || !rest.split('/').pop()!.includes('.') ? '/index.html' : `/${rest}`;
       return serveFrom(res, deps.uiDir, target, 'The operator UI is not built yet. Run npm run build.');
     }
-    return sendText(res, 404, 'There is nothing at this address on Fieldside.');
+    return sendText(res, 404, 'There is nothing at this address on OpenArena.');
   }
 
   async function robotAction(req: IncomingMessage, res: ServerResponse, action: string): Promise<void> {
@@ -263,7 +263,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     // A page from another site may not post here: JSON only, and the same origin when the browser says one.
     const origin = req.headers.origin;
     if ((origin !== undefined && !(req.headers.host !== undefined && sameHost(origin, req.headers.host))) || !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
-      return sendJson(res, 403, { ok: false, says: 'Robot actions come only from the Fieldside operator UI on this computer.' });
+      return sendJson(res, 403, { ok: false, says: 'Robot actions come only from the OpenArena operator UI on this computer.' });
     }
     const chunks: Buffer[] = [];
     let size = 0;
@@ -285,11 +285,11 @@ export function createFieldsideServer(deps: ServerDeps): Server {
       if (r.ok) return sendJson(res, 200, r);
       return sendJson(res, r.status, { ok: false, says: r.says, ...(r.signIn ? { signIn: r.signIn } : {}) });
     } catch {
-      return sendJson(res, 500, { ok: false, says: 'Fieldside hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
+      return sendJson(res, 500, { ok: false, says: 'OpenArena hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
     }
   }
 
-  function serveFrom(res: ServerResponse, root: string | null, urlPath: string, missing = 'There is nothing at this address on Fieldside.'): void {
+  function serveFrom(res: ServerResponse, root: string | null, urlPath: string, missing = 'There is nothing at this address on OpenArena.'): void {
     if (!root) return sendText(res, 404, missing);
     const file = resolveInside(root, urlPath);
     if (!file) return sendText(res, 404, missing);
@@ -297,7 +297,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
   }
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
+    const url = new URL(req.url ?? '/', 'http://openarena.invalid');
     const origin = req.headers.origin;
     const host = req.headers.host;
     // A page from another site may not open a feed to this one, nor a page reached by another name.

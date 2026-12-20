@@ -1,5 +1,5 @@
 /**
- * Mode R end to end: Fieldside's coordinator, a relay per robot, the fake
+ * Mode R end to end: OpenArena's coordinator, a relay per robot, the fake
  * Robot Controller on the hub side, and the fake team Driver Station on the
  * access point side.
  */
@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Cmd,
   ControlCodec,
-  FIELDSIDE_CONTROL,
+  OPENARENA_CONTROL,
   FakeClock,
   FieldCoordinator,
   PeerType,
@@ -78,7 +78,7 @@ describe('Mode R: a full match through the relay', () => {
     expect(s.rc.liveStarts().filter((t) => t > stopAt)).toEqual([]);
     expect(s.hub.sentBy(RELAY_HUB_ADDRESS, (r) => r.at > stopAt + 50 && r.at < stopAt + 21_000 && r.msg?.kind === 'gamepad')).toEqual([]);
     expect(s.relay.drops.latch).toBeGreaterThan(0);
-    // The latch lifted at the transition; no Fieldside TeleOp INIT for this station (PROPOSED).
+    // The latch lifted at the transition; no OpenArena TeleOp INIT for this station (PROPOSED).
     expect(s.relay.runner.state.latch).toBe('none');
     s.ds.pressInit('Drive Main');
     w.run(200);
@@ -130,8 +130,8 @@ describe('Mode R: a full match through the relay', () => {
     w.run(300);
     s.ds.pressInit('Drive Main');
     w.runToMatchTime('R1', 37_500);
-    const fieldsideInits = s.hub.sentBy(RELAY_HUB_ADDRESS, (r) => isCmd(r, Cmd.InitOpMode, 'Drive Main') && (r.msg as { timestampNs: bigint }).timestampNs < 5_000_000_000n);
-    expect(fieldsideInits).toEqual([]);
+    const openArenaInits = s.hub.sentBy(RELAY_HUB_ADDRESS, (r) => isCmd(r, Cmd.InitOpMode, 'Drive Main') && (r.msg as { timestampNs: bigint }).timestampNs < 5_000_000_000n);
+    expect(openArenaInits).toEqual([]);
     w.runToMatchTime('R1', 38_100);
     expect(s.rc.active).toEqual({ name: 'Drive Main', state: 'running' });
   });
@@ -220,7 +220,7 @@ describe('B8b and B8c: exposure and the RUN-with-name race', () => {
 });
 
 describe('B9 and B9b: watchdogs and the freed seat', () => {
-  it('Fieldside heartbeat lost for 300 ms: the relay stops the robot and latches it for the match', () => {
+  it('OpenArena heartbeat lost for 300 ms: the relay stops the robot and latches it for the match', () => {
     const w = new RelayWorld();
     w.ready();
     const s = w.at('R1');
@@ -228,11 +228,11 @@ describe('B9 and B9b: watchdogs and the freed seat', () => {
     w.runToMatchTime('R1', 5000);
     const lostAt = w.clock.now();
     w.coordinator.stalled = true;
-    w.until(() => s.relay.runner.state.latchCause === 'fieldsideWatchdog', 1000);
+    w.until(() => s.relay.runner.state.latchCause === 'openArenaWatchdog', 1000);
     expect(w.clock.now() - lostAt).toBeLessThanOrEqual(420);
     w.until(() => !s.rc.actuatorsLive, 500);
     expect(w.clock.now() - lostAt).toBeLessThan(1000);
-    // Fieldside returns: no restart from any path in this match.
+    // OpenArena returns: no restart from any path in this match.
     w.coordinator.stalled = false;
     w.coordinator.go();
     s.ds.pressInit('Drive Main');
@@ -269,7 +269,7 @@ describe('B9 and B9b: watchdogs and the freed seat', () => {
     expect(s.relay.runner.state.latch).toBe('match');
   });
 
-  it('B9b: after escalation to silence a rival Driver Station takes the freed seat; the relay shows NOT under Fieldside control', () => {
+  it('B9b: after escalation to silence a rival Driver Station takes the freed seat; the relay shows NOT under OpenArena control', () => {
     const w = new RelayWorld();
     w.ready();
     const s = w.at('R1');
@@ -287,8 +287,8 @@ describe('B9 and B9b: watchdogs and the freed seat', () => {
       w.run(100);
     }
     expect(s.relay.link.state).toBe('rejected');
-    expect(s.relay.view().says[0]).toBe('NOT under Fieldside control: another Driver Station holds this robot.');
-    expect(w.alarms.some((a) => a.says.includes('NOT under Fieldside control'))).toBe(true);
+    expect(s.relay.view().says[0]).toBe('NOT under OpenArena control: another Driver Station holds this robot.');
+    expect(w.alarms.some((a) => a.says.includes('NOT under OpenArena control'))).toBe(true);
   });
 });
 
@@ -331,7 +331,7 @@ describe('B13 and Stop All in Mode R', () => {
     const clock = new FakeClock();
     const net = new SimNet(clock);
     const relays = [1, 2, 3, 4, 5].map((n) => ({ station: `S${n}`, team: `${n}`, endpoint: { address: `10.20.0.${n + 10}`, port: 5811 } }));
-    expect(() => new FieldCoordinator({ clock, transport: net.endpoint(FIELDSIDE_CONTROL.address, FIELDSIDE_CONTROL.port), key: TEST_CONTROL_KEY, relays, log: () => undefined })).toThrow(/At most 4 robots/);
+    expect(() => new FieldCoordinator({ clock, transport: net.endpoint(OPENARENA_CONTROL.address, OPENARENA_CONTROL.port), key: TEST_CONTROL_KEY, relays, log: () => undefined })).toThrow(/At most 4 robots/);
   });
 });
 
@@ -386,8 +386,8 @@ describe('Mode R: a late command never undoes a stop', () => {
     w.coordinator.stopAll('fieldLead');
     w.run(300);
     // A copy of that new match (its id is below the Stop All's), as an older coordinator would have re-sent it.
-    const late = new ControlCodec(TEST_CONTROL_KEY, 'fieldside', 1_000_000);
-    const ep = w.wired.endpoint(FIELDSIDE_CONTROL.address, 5899);
+    const late = new ControlCodec(TEST_CONTROL_KEY, 'openarena', 1_000_000);
+    const ep = w.wired.endpoint(OPENARENA_CONTROL.address, 5899);
     const relayEp = { address: '10.20.0.11', port: 5811 };
     const stopAllId = 5;
     ep.send(late.encode({ k: 'cmd', id: stopAllId - 1, cmd: { c: 'newMatch', matchKey: 'Q2' } }), relayEp);
@@ -398,25 +398,25 @@ describe('Mode R: a late command never undoes a stop', () => {
 
 describe('control channel', () => {
   it('refuses a forged MAC and a replayed frame', () => {
-    const a = new ControlCodec(TEST_CONTROL_KEY, 'fieldside');
+    const a = new ControlCodec(TEST_CONTROL_KEY, 'openarena');
     const b = new ControlCodec(TEST_CONTROL_KEY, 'relay:R1');
     const frame = a.encode({ k: 'cmd', id: 1, cmd: { c: 'go' } });
-    expect(b.decode(frame)).toEqual({ from: 'fieldside', body: { k: 'cmd', id: 1, cmd: { c: 'go' } } });
+    expect(b.decode(frame)).toEqual({ from: 'openarena', body: { k: 'cmd', id: 1, cmd: { c: 'go' } } });
     expect(b.decode(frame)).toBeNull();
     expect(b.counters.refusedReplay).toBe(1);
-    const forged = new ControlCodec(new TextEncoder().encode('not-the-event-key-at-all'), 'fieldside', 100);
+    const forged = new ControlCodec(new TextEncoder().encode('not-the-event-key-at-all'), 'openarena', 100);
     expect(b.decode(forged.encode({ k: 'cmd', id: 2, cmd: { c: 'stopAll', byRole: 'x' } }))).toBeNull();
     expect(b.counters.refusedMac).toBe(1);
     expect(b.decode(new TextEncoder().encode('{not json'))).toBeNull();
   });
 
-  it('carries no Kinetic or team-link traffic: the relay answers only the Fieldside address', () => {
+  it('carries no Kinetic or team-link traffic: the relay answers only the OpenArena address', () => {
     const w = new RelayWorld();
     w.ready();
     const s = w.at('R1');
     const stranger = w.wired.endpoint('10.20.0.99', 5810);
     stranger.onMessage(() => undefined);
-    const forged = new ControlCodec(TEST_CONTROL_KEY, 'fieldside', 1e12);
+    const forged = new ControlCodec(TEST_CONTROL_KEY, 'openarena', 1e12);
     stranger.send(forged.encode({ k: 'cmd', id: 999, cmd: { c: 'disable', byRole: 'x' } }), { address: '10.20.0.11', port: 5811 });
     w.run(100);
     expect(s.relay.runner.state.disabledThisMatch).toBe(false);

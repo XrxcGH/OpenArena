@@ -107,9 +107,9 @@ export interface DemoCommitted {
   payload: Record<string, unknown>;
 }
 
-/** The stream name Fieldside writes for an event. */
+/** The stream name OpenArena writes for an event. */
 export function demoStreamName(eventKey: string): string {
-  return `fieldside:${eventKey}`;
+  return `openarena:${eventKey}`;
 }
 
 /** Program-neutral default scores: a seeded whole number per side, no breakdown. */
@@ -179,7 +179,7 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
       program: scenario.program,
       eventKey: scenario.eventKey,
       matchKey: extra.matchKey ?? null,
-      source: 'fieldside',
+      source: 'openarena',
       confidence: extra.confidence ?? 'authoritative',
       ...(extra.by ? { by: extra.by } : {}),
       visibility: extra.visibility ?? fixed ?? 'public',
@@ -192,7 +192,7 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
 
   // Setup, ten minutes before the first match.
   const setupMs = scenario.startMs - 10 * 60_000;
-  emit(setupMs, 'log.opened', { writer: 'fieldside', writerVersion: scenario.writerVersion, mode: 'demo', clockOffsetMs: null, fieldMode: 'allInOne' }, { visibility: 'private' });
+  emit(setupMs, 'log.opened', { writer: 'openarena', writerVersion: scenario.writerVersion, mode: 'demo', clockOffsetMs: null, fieldMode: 'allInOne' }, { visibility: 'private' });
   emit(setupMs + 1000, 'event.mode.set', { fieldMode: 'allInOne', previous: null, official: false, reason: 'Demo event on fictional teams. No field system runs it.' }, { by: 'admin' });
   emit(setupMs + 1001, 'desk.mode.changed', { byRole: 'admin', afterMatch: null }, { by: 'admin' });
 

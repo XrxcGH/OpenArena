@@ -6,8 +6,8 @@
  * byte-identical canonical JSON.
  */
 
-import { canonicalize, type AnyEnvelope } from '@fieldside/event-log';
-import { initialState, type FieldsideState } from '@fieldside/domain';
+import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
+import { initialState, type OpenArenaState } from '@openarena/domain';
 import { alertsSlice } from './slices/alerts.js';
 import { matchesSlice } from './slices/matches.js';
 import { metaSlice } from './slices/meta.js';
@@ -20,7 +20,7 @@ import { teamsSlice } from './slices/teams.js';
 import { scheduleSlice } from './slices/schedule.js';
 import { opsSlice } from './slices/ops.js';
 
-type Slices = { [K in keyof FieldsideState]: (slice: FieldsideState[K], ev: AnyEnvelope) => FieldsideState[K] };
+type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope) => OpenArenaState[K] };
 
 export const SLICES: Slices = {
   meta: metaSlice,
@@ -36,21 +36,21 @@ export const SLICES: Slices = {
   ops: opsSlice,
 };
 
-export function reduce(state: FieldsideState, ev: AnyEnvelope): FieldsideState {
+export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   const next = { ...state };
-  for (const key of Object.keys(SLICES) as Array<keyof FieldsideState>) {
+  for (const key of Object.keys(SLICES) as Array<keyof OpenArenaState>) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope) => unknown)(state[key], ev);
   }
   return next;
 }
 
-export function replay(events: Iterable<AnyEnvelope>, from: FieldsideState = initialState()): FieldsideState {
+export function replay(events: Iterable<AnyEnvelope>, from: OpenArenaState = initialState()): OpenArenaState {
   let state = from;
   for (const ev of events) state = reduce(state, ev);
   return state;
 }
 
 /** Canonical JSON of the state, for replay checks and snapshots. */
-export function stateDigestInput(state: FieldsideState): string {
+export function stateDigestInput(state: OpenArenaState): string {
   return canonicalize(state);
 }

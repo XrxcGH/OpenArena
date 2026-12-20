@@ -1,5 +1,5 @@
-import type { AnyEnvelope, EventModeSet } from '@fieldside/event-log';
-import type { ModeSlice } from '@fieldside/domain';
+import type { AnyEnvelope, EventModeSet } from '@openarena/event-log';
+import type { ModeSlice } from '@openarena/domain';
 
 export function modeSlice(slice: ModeSlice, ev: AnyEnvelope): ModeSlice {
   if (ev.type !== 'event.mode.set') return slice;

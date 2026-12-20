@@ -246,7 +246,7 @@ export function matchStatusLine(record) {
   }
 }
 
-/** Who keeps the record when Fieldside does not: the field system's name, or a plain stand-in. @param {PublicState} state */
+/** Who keeps the record when OpenArena does not: the field system's name, or a plain stand-in. @param {PublicState} state */
 export function recordSystem(state) {
   return state.mode.fieldSystem ?? 'the field system';
 }
@@ -306,7 +306,7 @@ export function scoreView(state, record, live = {}, labels = []) {
         for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
       }
       // Table play has no result flag: the scores speak for themselves.
-      const label = state.mode.fieldMode === 'allInOne' || result.source === 'fieldside' ? RECORD_LINE : copiedLabel(recordSystem(state));
+      const label = state.mode.fieldMode === 'allInOne' || result.source === 'openarena' ? RECORD_LINE : copiedLabel(recordSystem(state));
       return { kind: 'final', sides, label };
     }
     compare();

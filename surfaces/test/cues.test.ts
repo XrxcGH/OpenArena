@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import demo from '@fieldside/schemas/data/packs/demo-fictional-ftc.json';
+import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import { CuePlayer, endedFrom } from '../shared/cues.js';
 import { matchLength } from '../shared/match-clock.js';
 

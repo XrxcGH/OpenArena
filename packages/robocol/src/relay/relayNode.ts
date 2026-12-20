@@ -10,7 +10,7 @@
  *   (always); a team INIT or gamepad packet under a latch; a team INIT during
  *   true AUTO or TELEOP (PROPOSED).
  * - Everything else is forwarded unchanged, parsed or not.
- * - Watchdogs: Fieldside's heartbeat missing for 300 ms, or (in a match)
+ * - Watchdogs: OpenArena's heartbeat missing for 300 ms, or (in a match)
  *   the team's Driver Station silent for 500 ms, sends STOP and latches the
  *   station for the match.
  *
@@ -19,7 +19,7 @@
  * process) is an open problem; no relay image ships.
  */
 
-import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@fieldside/domain';
+import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@openarena/domain';
 import type { Clock, Endpoint, Transport } from '../io.js';
 import { RcLink } from '../link.js';
 import type { RobotLogEvent } from '../log.js';
@@ -38,7 +38,7 @@ export interface RelayOptions {
   apTransport: Transport;
   /** The wired robot-control switch. */
   controlTransport: Transport;
-  fieldside: Endpoint;
+  openarena: Endpoint;
   key: Uint8Array;
   /** The team Driver Station's pinned address on the relay's access point. */
   dsAddress: string;
@@ -58,15 +58,15 @@ export class RelayNode {
   private readonly clock: Clock;
   private readonly ap: Transport;
   private readonly control: Transport;
-  private readonly fieldside: Endpoint;
+  private readonly openarena: Endpoint;
   private readonly dsAddress: string;
-  private readonly timing: { fieldsideWatchdogMs: number; driverStationSilenceMs: number };
+  private readonly timing: { openArenaWatchdogMs: number; driverStationSilenceMs: number };
   private dsEndpoint: Endpoint | null = null;
   private lastDsRxAt: number | null = null;
   private lastDsHeartbeatAt = Number.NEGATIVE_INFINITY;
   private dsSeenThisMatch = false;
-  private lastFieldsideHbAt: number | null = null;
-  private fieldsideWatchdogFired = false;
+  private lastOpenArenaHbAt: number | null = null;
+  private openArenaWatchdogFired = false;
   private dsWatchdogFired = false;
   private lastReportAt = Number.NEGATIVE_INFINITY;
   private readonly seenDsStops = new Set<string>();
@@ -89,11 +89,11 @@ export class RelayNode {
     this.clock = opts.clock;
     this.ap = opts.apTransport;
     this.control = opts.controlTransport;
-    this.fieldside = opts.fieldside;
+    this.openarena = opts.openarena;
     this.dsAddress = opts.dsAddress;
     this.codec = new ControlCodec(opts.key, `relay:${opts.station}`, opts.controlStartSeq ?? 0);
-    const base = { fieldsideWatchdogMs: 300, driverStationSilenceMs: 500, ...opts.timing };
-    this.timing = { fieldsideWatchdogMs: base.fieldsideWatchdogMs, driverStationSilenceMs: base.driverStationSilenceMs };
+    const base = { openArenaWatchdogMs: 300, driverStationSilenceMs: 500, ...opts.timing };
+    this.timing = { openArenaWatchdogMs: base.openArenaWatchdogMs, driverStationSilenceMs: base.driverStationSilenceMs };
     if (this.ap.local.address !== CONTROL_HUB_ADDRESS || this.ap.local.port !== ROBOCOL_UDP_PORT) {
       throw new Error(`The relay's access point side must own ${CONTROL_HUB_ADDRESS}:${ROBOCOL_UDP_PORT}.`);
     }
@@ -132,7 +132,7 @@ export class RelayNode {
   }
 
   private sendControl(body: ControlBody): void {
-    this.control.send(this.codec.encode(body), this.fieldside);
+    this.control.send(this.codec.encode(body), this.openarena);
   }
 
   private sendLog(event: RobotLogEvent): void {
@@ -222,25 +222,25 @@ export class RelayNode {
   }
 
   // -------------------------------------------------------------------------
-  // Fieldside control channel
+  // OpenArena control channel
   // -------------------------------------------------------------------------
 
   private onControl(buf: Uint8Array, from: Endpoint): void {
-    if (from.address !== this.fieldside.address) return;
+    if (from.address !== this.openarena.address) return;
     const got = this.codec.decode(buf);
-    if (!got || got.from !== 'fieldside') return;
+    if (!got || got.from !== 'openarena') return;
     const now = this.clock.now();
     const body = got.body;
     if (body.k === 'hb') {
-      this.lastFieldsideHbAt = now;
-      this.fieldsideWatchdogFired = false;
+      this.lastOpenArenaHbAt = now;
+      this.openArenaWatchdogFired = false;
       return;
     }
     if (body.k !== 'cmd') return;
     this.sendControl({ k: 'ack', id: body.id });
     if (this.doneCommands.has(body.id)) return;
     this.doneCommands.add(body.id);
-    // A late copy of a command Fieldside sent before the last Stop All or
+    // A late copy of a command OpenArena sent before the last Stop All or
     // disable never runs after it, so it cannot undo that stop.
     if (body.cmd.c !== 'stopAll' && body.cmd.c !== 'disable' && body.id < this.lastStopCommandId) return;
     if (body.cmd.c === 'stopAll' || body.cmd.c === 'disable') this.lastStopCommandId = Math.max(this.lastStopCommandId, body.id);
@@ -264,7 +264,7 @@ export class RelayNode {
         this.link.newMatch();
         this.dsSeenThisMatch = false;
         this.dsWatchdogFired = false;
-        this.fieldsideWatchdogFired = false;
+        this.openArenaWatchdogFired = false;
         this.seenDsInits.clear();
         this.runner.dispatch({
           t: 'newMatch',
@@ -295,10 +295,10 @@ export class RelayNode {
     this.runner.tick();
     const s = this.runner.state;
 
-    // R13 (PROPOSED): Fieldside's heartbeat missing for 300 ms.
-    if (this.lastFieldsideHbAt !== null && !this.fieldsideWatchdogFired && now - this.lastFieldsideHbAt > this.timing.fieldsideWatchdogMs) {
-      this.fieldsideWatchdogFired = true;
-      this.runner.dispatch({ t: 'watchdog', now, kind: 'fieldside' });
+    // R13 (PROPOSED): OpenArena's heartbeat missing for 300 ms.
+    if (this.lastOpenArenaHbAt !== null && !this.openArenaWatchdogFired && now - this.lastOpenArenaHbAt > this.timing.openArenaWatchdogMs) {
+      this.openArenaWatchdogFired = true;
+      this.runner.dispatch({ t: 'watchdog', now, kind: 'openarena' });
     }
 
     // R14 (PROPOSED; latch scope not decided, match latch recommended): the team's Driver Station silent in a match.

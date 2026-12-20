@@ -3,16 +3,16 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-const core = process.env.FIELDSIDE_CORE_URL ?? 'http://127.0.0.1:8720';
+const core = process.env.OPENARENA_CORE_URL ?? 'http://127.0.0.1:8720';
 
 export default defineConfig({
   base: '/app/',
   plugins: [react()],
   resolve: {
     alias: [
-      { find: /^@fieldside\/event-log$/, replacement: here('../../packages/event-log/src/index.ts') },
-      { find: /^@fieldside\/schemas$/, replacement: here('../../packages/schemas/src/index.ts') },
-      { find: /^@fieldside\/domain$/, replacement: here('../../packages/domain/src/index.ts') },
+      { find: /^@openarena\/event-log$/, replacement: here('../../packages/event-log/src/index.ts') },
+      { find: /^@openarena\/schemas$/, replacement: here('../../packages/schemas/src/index.ts') },
+      { find: /^@openarena\/domain$/, replacement: here('../../packages/domain/src/index.ts') },
       // Brand tokens and fonts live with the surfaces, so the desk and every screen load one copy.
       { find: /^@brand\//, replacement: `${here('../../surfaces/shared/brand')}/` },
     ],

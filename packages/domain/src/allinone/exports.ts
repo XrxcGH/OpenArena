@@ -3,7 +3,7 @@
  * reads as a FIRST official result.
  */
 
-import type { SeasonPack } from '@fieldside/schemas';
+import type { SeasonPack } from '@openarena/schemas';
 import type { ScheduledMatch } from '../match.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';

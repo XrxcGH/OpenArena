@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { HOST_KIND_LABELS, modeBadge, modeSwitchEffects, modeSwitchRefusal, says, type StoredEvent } from '@fieldside/domain';
-import type { FieldMode } from '@fieldside/event-log';
+import { HOST_KIND_LABELS, modeBadge, modeSwitchEffects, modeSwitchRefusal, says, type StoredEvent } from '@openarena/domain';
+import type { FieldMode } from '@openarena/event-log';
 import { post, useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
@@ -27,7 +27,7 @@ export function EventPage({ state }: PageProps) {
               <span className={`badge ${mode === 'allInOne' ? 'info' : 'ok'}`}>{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
             </p>
             <p className="hint">
-              {mode === 'linked' ? 'Fieldside reads the field system and never changes it. Scores come from it.' : 'Fieldside runs and scores the matches. Results commit on the head referee panel.'}
+              {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
             </p>
             <button type="button" className="btn" onClick={() => setSwitching(true)}>
               Switch mode
@@ -121,7 +121,7 @@ function SwitchModeDialog({ state, onClose }: PageProps & { onClose: () => void 
     >
       {blockedNow ? <div className="notice stop">{blockedNow}</div> : null}
       <Problems items={problems} />
-      <p>{target === 'linked' ? 'A field system runs and scores the matches. Fieldside links to it and never changes it.' : 'Fieldside runs and scores the matches from here on.'}</p>
+      <p>{target === 'linked' ? 'A field system runs and scores the matches. OpenArena links to it and never changes it.' : 'OpenArena runs and scores the matches from here on.'}</p>
       {target === 'linked' && program ? (
         <div className="field-row">
           <label htmlFor="sw-fs">Field system</label>

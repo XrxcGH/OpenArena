@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@fieldside/schemas';
-import { MESSAGES, formatClock, readClock, soundCuesBetween } from '@fieldside/domain';
+import type { SeasonPack } from '@openarena/schemas';
+import { MESSAGES, formatClock, readClock, soundCuesBetween } from '@openarena/domain';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 

@@ -1,5 +1,5 @@
 /**
- * Fieldside's own qualification schedule generator, written fresh.
+ * OpenArena's own qualification schedule generator, written fresh.
  *
  * 1. A greedy pass deals every team its matches in rounds, so each team plays
  *    the same number of matches and the spread between a team's matches is
@@ -14,8 +14,8 @@
  * separately (checkScheduleQuality) so an imported schedule can be checked too.
  */
 
-import { formatAt, formatMatchKey } from '@fieldside/event-log';
-import type { ProgramProfile } from '@fieldside/schemas';
+import { formatAt, formatMatchKey } from '@openarena/event-log';
+import type { ProgramProfile } from '@openarena/schemas';
 import type { ScheduledMatch, Side } from '../match.js';
 import type { QualityCheck, ScheduleDraft, ScheduleRequest } from '../schedule.js';
 import { hashString, randomInt, seededRandom, shuffled } from './random.js';
@@ -34,7 +34,7 @@ export interface GenerateOptions {
   surrogateMatchIndex?: number | null;
 }
 
-export const GENERATOR_METHOD = 'fieldside-swap-v1';
+export const GENERATOR_METHOD = 'openarena-swap-v1';
 
 export function shapeFromProfile(profile: Pick<ProgramProfile, 'shape'>, tableIds: string[] = []): ScheduleShape {
   if (profile.shape.kind === 'alliance') return { sideIds: profile.shape.sides.map((s) => s.id), teamsPerSide: profile.shape.teamsPerSide };

@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import { RESERVED_PORTS } from '@fieldside/domain';
+import { RESERVED_PORTS } from '@openarena/domain';
 
 /** The next free port after `from` that is not one of the ports systems at events use. */
 export async function nextFreePort(from: number, host: string, tries = 50): Promise<number | null> {

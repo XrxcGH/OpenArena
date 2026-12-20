@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskStatusCard, EmergencyCleared, EmergencyRaised } from '@fieldside/event-log';
-import type { AlertsSlice, StatusCardKind } from '@fieldside/domain';
+import type { AnyEnvelope, DeskStatusCard, EmergencyCleared, EmergencyRaised } from '@openarena/event-log';
+import type { AlertsSlice, StatusCardKind } from '@openarena/domain';
 
 /** The emergency banner and status card are latched: they hold until cleared, across restarts. */
 export function alertsSlice(slice: AlertsSlice, ev: AnyEnvelope): AlertsSlice {

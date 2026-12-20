@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MESSAGES, initialState } from '@fieldside/domain';
+import { MESSAGES, initialState } from '@openarena/domain';
 import { publicState, publicTeams } from '../src/http.js';
 import { publicSeason } from '../src/season.js';
 

@@ -1,4 +1,4 @@
-/* Fieldside title bar. Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean).
+/* OpenArena title bar. Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean).
    Values follow the Groundwork product UI guide: neutral bar, never accent-colored. */
 
 .titlebar {
@@ -157,7 +157,7 @@
   display: inline-block;
   padding: 0 6px;
 }
-/* "Fieldside │ Console": a 1 x 14 px rule before the first context segment. */
+/* "OpenArena │ Console": a 1 x 14 px rule before the first context segment. */
 .tb-seg-first .tb-seg-sep::before {
   content: '';
   width: 1px;

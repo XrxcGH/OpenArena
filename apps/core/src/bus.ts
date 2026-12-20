@@ -4,7 +4,7 @@
  * `afterSeq` instead of reloading everything.
  */
 
-import type { AnyEnvelope } from '@fieldside/event-log';
+import type { AnyEnvelope } from '@openarena/event-log';
 
 export const RING_SIZE = 5000;
 

@@ -7,8 +7,8 @@
  * places can add up a match differently.
  */
 
-import type { Aggregate, FieldSelector, RankingPointRule, ScoringField, SeasonPack } from '@fieldside/schemas';
-import type { MatchResultFlag, TeamNumber } from '@fieldside/event-log';
+import type { Aggregate, FieldSelector, RankingPointRule, ScoringField, SeasonPack } from '@openarena/schemas';
+import type { MatchResultFlag, TeamNumber } from '@openarena/event-log';
 
 export type EntryValue = number | boolean | string;
 

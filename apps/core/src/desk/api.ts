@@ -11,7 +11,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import { randomBytes } from 'node:crypto';
-import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInput, type EventType, type FieldMode, type Visibility } from '@fieldside/event-log';
+import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInput, type EventType, type FieldMode, type Visibility } from '@openarena/event-log';
 import {
   CODED_ROLES,
   EMERGENCY_DEFAULT_TEXT,
@@ -27,13 +27,13 @@ import {
   duplicateNumbers,
   wizardMissing,
   type DeskInfo,
-  type FieldsideState,
+  type OpenArenaState,
   type NetworkBinding,
   type NetworkCategory,
   type Role,
   type StoredEvent,
   type Team,
-} from '@fieldside/domain';
+} from '@openarena/domain';
 import { rolesOf, type AccessStore } from './access.js';
 import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
@@ -49,7 +49,7 @@ export interface DeskDeps {
   machine: MachineStore;
   access: AccessStore;
   events: EventStore;
-  state: () => FieldsideState;
+  state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];
   append: (input: EnvelopeInput) => AnyEnvelope;
   lan: () => LanState;
@@ -61,7 +61,7 @@ export interface DeskDeps {
   restarts: number | null;
   /** The port came from the environment (or a test), not machine settings. */
   portExplicit?: boolean;
-  /** False when LAN serving is turned off for this run (FIELDSIDE_LAN=0). */
+  /** False when LAN serving is turned off for this run (OPENARENA_LAN=0). */
   lanEnabled?: boolean;
   /** Plain HTTP from this computer counts as the desk role. Tests that stand in for tablets on loopback turn it off. */
   loopbackIsDesk?: boolean;
@@ -161,7 +161,7 @@ export function createDeskApi(deps: DeskDeps) {
   const on = (method: 'GET' | 'POST', path: string, h: Handler) => routes.set(`${method} ${path}`, h);
 
   const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string) =>
-    deps.append({ program: deps.program(), eventKey: deps.eventKey(), source: 'fieldside', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
+    deps.append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
   const configChanged = (section: string, byRole: Role) => write('desk.config.changed', { section, byRole }, 'private', byRole);
 
   /** The admin's session, or a refusal. */
@@ -328,7 +328,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
     configChanged('wizard', 'admin');
     deps.afterSetupChange?.();
-    json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. Fieldside restarts its core to open the event log for this event.' });
+    json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
   });
 
   // -------------------------------------------------------------------------
@@ -346,7 +346,7 @@ export function createDeskApi(deps: DeskDeps) {
     const next: StoredEvent = { ...current };
     for (const k of EVENT_FIELDS) if (k in patch) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
     for (const k of Object.keys(patch)) {
-      if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `Fieldside does not know the setting "${k}".`);
+      if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `OpenArena does not know the setting "${k}".`);
     }
     if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
@@ -401,7 +401,7 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/teams/import', (ctx) => {
     if (!needAdmin(ctx)) return;
     const rule = teamRule();
-    if (!rule) return refuse(ctx, 409, 'Choose the program first, so Fieldside knows the team number rule.');
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
     if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
@@ -416,7 +416,7 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/teams/save', (ctx) => {
     if (!needAdmin(ctx)) return;
     const rule = teamRule();
-    if (!rule) return refuse(ctx, 409, 'Choose the program first, so Fieldside knows the team number rule.');
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
     const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
@@ -550,13 +550,13 @@ export function createDeskApi(deps: DeskDeps) {
   // The local certificate authority, for devices to install
   // -------------------------------------------------------------------------
 
-  on('GET', '/cert/fieldside-local-ca.cer', (ctx) => {
+  on('GET', '/cert/openarena-local-ca.cer', (ctx) => {
     const tls = deps.lan().tls;
     if (!tls) {
       ctx.res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return void ctx.res.end('Fieldside is not serving the network yet, so there is no certificate to set up.\n');
+      return void ctx.res.end('OpenArena is not serving the network yet, so there is no certificate to set up.\n');
     }
-    ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="fieldside-local-ca.cer"', 'Cache-Control': 'no-store' });
+    ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="openarena-local-ca.cer"', 'Cache-Control': 'no-store' });
     ctx.res.end(tls.caDer);
   });
 
@@ -598,7 +598,7 @@ export function createDeskApi(deps: DeskDeps) {
       if (method === 'POST') {
         if (!sameOrigin(req)) return refuse(ctx, 403, says('access.wrongOrigin'));
         const body = await readBody(req);
-        if (body === null) return refuse(ctx, 400, 'Fieldside could not read that request. Reload the page and try again.');
+        if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
       }
       await handler(ctx);

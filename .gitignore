@@ -8,7 +8,7 @@ release/
 coverage/
 
 # Local event data and machine settings (code hashes, sessions, TLS keys) from running the core outside the desktop app
-fieldside-data/
+openarena-data/
 machine/
 
 # Logs and local files

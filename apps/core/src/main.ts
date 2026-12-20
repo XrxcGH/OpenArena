@@ -34,11 +34,11 @@ function onParent(listener: (message: unknown) => void): void {
 
 async function main(): Promise<void> {
   const config = configFromEnv();
-  // Demo mode (FIELDSIDE_DEMO=1): a fictional scrimmage in its own fresh folder, with its own codes.
+  // Demo mode (OPENARENA_DEMO=1): a fictional scrimmage in its own fresh folder, with its own codes.
   // It never opens a real event or this computer's real codes.
-  const demo = process.env.FIELDSIDE_DEMO === '1';
+  const demo = process.env.OPENARENA_DEMO === '1';
   if (demo) {
-    const dir = mkdtempSync(join(tmpdir(), 'fieldside-demo-'));
+    const dir = mkdtempSync(join(tmpdir(), 'openarena-demo-'));
     config.dataDir = join(dir, 'event');
     config.settingsDir = join(dir, 'machine');
     config.eventKey = DEMO_EVENT_KEY;
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   try {
     core = await startCore(config, { monitor });
   } catch (err) {
-    const says = err instanceof CoreStartError ? err.message : 'The Fieldside core could not start. Make a diagnostics bundle and tell the maintainers.';
+    const says = err instanceof CoreStartError ? err.message : 'The OpenArena core could not start. Make a diagnostics bundle and tell the maintainers.';
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
     toParent({ t: 'fatal', says, ...(suggestedPort ? { suggestedPort } : {}) });
     console.error(says);
@@ -59,10 +59,10 @@ async function main(): Promise<void> {
 
   // After boot, an uncaught error is logged and the show keeps running.
   process.on('uncaughtException', (err) => {
-    console.error(`Fieldside core caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`OpenArena core caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
   });
   process.on('unhandledRejection', (reason) => {
-    console.error(`Fieldside core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
+    console.error(`OpenArena core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
   const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
   }
 
   toParent({ t: 'ready', port: core.port, url: core.url });
-  console.log(`Fieldside core ${config.version} is serving ${core.url} (stream ${core.log.stream}, seq ${core.log.lastSeq}).`);
+  console.log(`OpenArena core ${config.version} is serving ${core.url} (stream ${core.log.stream}, seq ${core.log.lastSeq}).`);
 }
 
 void main();

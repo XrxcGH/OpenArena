@@ -6,7 +6,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseNdjson, type AnyEnvelope } from '@fieldside/event-log';
+import { parseNdjson, type AnyEnvelope } from '@openarena/event-log';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 
 const dir = new URL('../../../packages/event-log/fixtures/golden/', import.meta.url);
@@ -30,7 +30,7 @@ describe('golden logs through the reducer', () => {
     expect(Object.keys(state.scoring.results).sort()).toEqual(finals.map((e) => e.data.matchKey as string).sort());
     for (const result of Object.values(state.scoring.results)) {
       expect(result.official).toBe(true);
-      expect(result.source).toBe('fieldside');
+      expect(result.source).toBe('openarena');
     }
     const corrected = events.find((e) => e.type === 'score.corrected')!;
     expect(state.scoring.corrections).toHaveLength(1);

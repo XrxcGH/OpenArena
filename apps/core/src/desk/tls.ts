@@ -1,7 +1,7 @@
 /**
  * Self-signed local TLS for the LAN pages. One local certificate authority per
  * computer (installed once on each tablet or screen), and a server
- * certificate for the addresses Fieldside serves on, remade when an address
+ * certificate for the addresses OpenArena serves on, remade when an address
  * changes or within 30 days of expiry. Keys stay in the machine folder.
  */
 
@@ -44,7 +44,7 @@ function loadAuthority(dir: string, now: Date): Authority | null {
     if (!cert.verify(publicKey) || !hasNameConstraints(certDer)) return null;
     const notAfter = new Date(cert.validTo);
     if (notAfter.getTime() - now.getTime() <= RENEW_BEFORE_MS) return null;
-    const cn = /CN=([^\n]+)/.exec(cert.subject)?.[1] ?? 'Fieldside local authority';
+    const cn = /CN=([^\n]+)/.exec(cert.subject)?.[1] ?? 'OpenArena local authority';
     return { certDer, keyPem, commonName: cn, publicKey, privateKey, notAfter };
   } catch {
     return null;

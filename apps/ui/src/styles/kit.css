@@ -1,4 +1,4 @@
-/* Fieldside operator UI kit: app shell and shared components.
+/* OpenArena operator UI kit: app shell and shared components.
    Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
    Class names are Kinetic's, so the two apps diff cleanly. Use the tokens in surfaces/shared/brand/tokens.css,
    never hard-coded colors. Square corners and flat surfaces come from the tokens. */
@@ -1926,7 +1926,7 @@ input[type='range']:focus-visible {
   transform: translateX(-100%);
   animation: kf-shimmer 1.4s var(--ease-in-out) infinite;
 }
-/* The Fieldside loader: a 2 px bar, 24 px wide (.lg 48 px), sweeping across a --border track. No product mark. */
+/* The OpenArena loader: a 2 px bar, 24 px wide (.lg 48 px), sweeping across a --border track. No product mark. */
 .spinner {
   display: inline-block;
   width: 24px;

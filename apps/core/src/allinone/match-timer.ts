@@ -6,10 +6,10 @@
  * restarts mid-match picks up where the clock is.
  */
 
-import { formatAt, type AnyEnvelope, type MatchStarted } from '@fieldside/event-log';
-import type { FieldsideState } from '@fieldside/domain';
-import { periodBoundaries } from '@fieldside/domain';
-import type { SeasonPack } from '@fieldside/schemas';
+import { formatAt, type AnyEnvelope, type MatchStarted } from '@openarena/event-log';
+import type { OpenArenaState } from '@openarena/domain';
+import { periodBoundaries } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import type { Engine } from './engine.js';
 
 export class MatchTimer {
@@ -66,7 +66,7 @@ export class MatchTimer {
   }
 
   /** At boot: picks up every running match from the state. */
-  resume(state: FieldsideState): void {
+  resume(state: OpenArenaState): void {
     for (const key of state.matches.order) {
       const m = state.matches.byKey[key]!;
       if (m.state === 'running' && m.startedAt) this.schedule(key, Date.parse(m.startedAt));

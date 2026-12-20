@@ -1,10 +1,10 @@
 /**
- * A deterministic Mode R world: Fieldside's coordinator on a wired control
+ * A deterministic Mode R world: OpenArena's coordinator on a wired control
  * network, and per station a relay with its own hub network (fake Robot
  * Controller) and access point network (fake team Driver Station).
  */
 
-import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@fieldside/domain';
+import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@openarena/domain';
 import { FakeClock } from '../io.js';
 import { MemoryLog } from '../log.js';
 import { FieldCoordinator } from '../relay/coordinator.js';
@@ -16,7 +16,7 @@ import { FakeRc, type FakeRcOptions } from './fakeRc.js';
 
 export const RELAY_HUB_ADDRESS = '192.168.43.50';
 export const TEAM_DS_ADDRESS = '192.168.43.20';
-export const FIELDSIDE_CONTROL = { address: '10.20.0.1', port: 5810 };
+export const OPENARENA_CONTROL = { address: '10.20.0.1', port: 5810 };
 export const CONTROL_PORT = 5811;
 
 export interface RelayStation {
@@ -39,7 +39,7 @@ export interface RelayWorldOptions {
   stepMs?: number;
 }
 
-export const TEST_CONTROL_KEY = new TextEncoder().encode('fieldside-sim-control-key-0001');
+export const TEST_CONTROL_KEY = new TextEncoder().encode('openarena-sim-control-key-0001');
 
 export class RelayWorld {
   readonly clock = new FakeClock();
@@ -61,7 +61,7 @@ export class RelayWorld {
     const relays = list.map((s, i) => ({ station: s.station, team: s.team, endpoint: { address: `10.20.0.${11 + i}`, port: CONTROL_PORT } }));
     this.coordinator = new FieldCoordinator({
       clock: this.clock,
-      transport: this.wired.endpoint(FIELDSIDE_CONTROL.address, FIELDSIDE_CONTROL.port),
+      transport: this.wired.endpoint(OPENARENA_CONTROL.address, OPENARENA_CONTROL.port),
       key: TEST_CONTROL_KEY,
       relays,
       log: this.log.sink,
@@ -79,7 +79,7 @@ export class RelayWorld {
         hubTransport: hub.endpoint(RELAY_HUB_ADDRESS, ROBOCOL_UDP_PORT),
         apTransport: ap.endpoint(CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT),
         controlTransport: this.wired.endpoint(relays[i]!.endpoint.address, CONTROL_PORT),
-        fieldside: FIELDSIDE_CONTROL,
+        openarena: OPENARENA_CONTROL,
         key: TEST_CONTROL_KEY,
         dsAddress: TEAM_DS_ADDRESS,
         ...(opts.timing ? { timing: opts.timing } : {}),

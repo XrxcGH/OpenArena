@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { ProgramProfile, SeasonPack } from '@fieldside/schemas';
+import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
 import {
   buildCommit,
   checkScheduleQuality,
@@ -328,7 +328,7 @@ describe('rankings', () => {
       matchKey: key,
       eventId: key,
       official: true,
-      source: 'fieldside',
+      source: 'openarena',
       sides: [side('red', red), side('blue', blue)],
       result: red[2] === blue[2] ? { winner: null, tie: true } : { winner: red[2] > blue[2] ? 'red' : 'blue', tie: false },
       breakdown: { sides: {}, field: {} },
@@ -379,14 +379,14 @@ describe('rankings', () => {
       matchKey: 'qm1',
       eventId: 'x',
       official: true,
-      source: 'fieldside',
+      source: 'openarena',
       sides: c.sides.map((s) => ({ ...s, disqualified: [], surrogates: [], rankingPoints: c.pack.rp[s.id]!, aggregates: c.pack.aggregates[s.id]! })),
       result: c.result!,
       breakdown: b,
       committedAt: '2027-02-06T09:00:00.000-08:00',
     };
     const rows = parseCsv(resultsCsv(pack, [r], ['red', 'blue']));
-    expect(rows[1]![0]).toBe('Results recorded by Fieldside for this event');
+    expect(rows[1]![0]).toBe('Results recorded by OpenArena for this event');
     const header = rows[2]!;
     const values = rows[3]!;
     expect(values[header.indexOf('redScore')]).toBe('8');

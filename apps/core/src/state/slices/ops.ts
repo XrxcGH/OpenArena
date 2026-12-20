@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskBackupWritten, DeskMatchStartOverride } from '@fieldside/event-log';
-import type { OpsSlice } from '@fieldside/domain';
+import type { AnyEnvelope, DeskBackupWritten, DeskMatchStartOverride } from '@openarena/event-log';
+import type { OpsSlice } from '@openarena/domain';
 
 /** Backups, restore confirmation, and logged start overrides. */
 export function opsSlice(slice: OpsSlice, ev: AnyEnvelope): OpsSlice {

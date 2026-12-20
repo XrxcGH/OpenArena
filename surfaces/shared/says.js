@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Every sentence a screen can show, copied word for word from the message
- * catalog in @fieldside/domain (a test holds them equal). Surfaces are plain
+ * catalog in @openarena/domain (a test holds them equal). Surfaces are plain
  * files served as they are, so they cannot import the TypeScript catalog.
  */
 
@@ -9,7 +9,7 @@
 
 /** Lines that say what is happening and what to do. Keys are catalog ids without `surface.`. */
 export const SAYS = {
-  connecting: { what: 'Connecting to Fieldside.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
+  connecting: { what: 'Connecting to OpenArena.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
   reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
@@ -34,7 +34,7 @@ export const SAYS = {
 export const LINKED_STANDBY = { what: 'This event is scored by its field system.', todo: 'Score entry is off in linked mode.' };
 
 /** The record line every standings and results surface carries in all-in-one mode. */
-export const RECORD_LINE = 'Results recorded by Fieldside for this event';
+export const RECORD_LINE = 'Results recorded by OpenArena for this event';
 
 /** @param {string} recordSystem */
 export const unofficialLabel = (recordSystem) => `Unofficial, entered at the desk; see ${recordSystem}`;

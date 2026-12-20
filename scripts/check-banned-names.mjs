@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fails when the repository, or a commit message, names an event, organization,
-// or venue Fieldside must not name, or uses a palette value Fieldside must not
+// or venue OpenArena must not name, or uses a palette value OpenArena must not
 // use. The list holds only truncated SHA-256 hashes, so the names never appear
 // here. Also refuses code that branches on a program-name literal outside the
 // profile loader and tests: programs are data, never code branches.
@@ -74,10 +74,10 @@ function checkFiles() {
       continue;
     }
     // Check the path too.
-    if (bannedNameHits(file).length) problems.push(`${file}: the file path uses a name Fieldside must not use.`);
+    if (bannedNameHits(file).length) problems.push(`${file}: the file path uses a name OpenArena must not use.`);
     text.split('\n').forEach((line, i) => {
-      if (bannedNameHits(line).length) problems.push(`${file}:${i + 1}: names an event, organization, or venue Fieldside must not name.`);
-      for (const hex of bannedPaletteHits(line)) problems.push(`${file}:${i + 1}: uses palette value ${hex}, which Fieldside must not use.`);
+      if (bannedNameHits(line).length) problems.push(`${file}:${i + 1}: names an event, organization, or venue OpenArena must not name.`);
+      for (const hex of bannedPaletteHits(line)) problems.push(`${file}:${i + 1}: uses palette value ${hex}, which OpenArena must not use.`);
       if (/\.(?:[cm]?[jt]sx?)$/.test(file) && PROGRAM_BRANCH.test(line) && !PROGRAM_BRANCH_ALLOWED.some((r) => r.test(file))) {
         problems.push(`${file}:${i + 1}: branches on a program name. Read the program profile instead.`);
       }
@@ -93,7 +93,7 @@ function checkCommits(range) {
     const [sha, ...body] = block.trim().split('\n');
     if (!sha) continue;
     const text = body.join('\n');
-    if (bannedNameHits(text).length || bannedPaletteHits(text).length) problems.push(`commit ${sha.slice(0, 12)}: the message names something Fieldside must not name.`);
+    if (bannedNameHits(text).length || bannedPaletteHits(text).length) problems.push(`commit ${sha.slice(0, 12)}: the message names something OpenArena must not name.`);
   }
   return problems;
 }

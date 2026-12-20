@@ -166,7 +166,7 @@ describe('surface files', () => {
       }
       if (dir !== 'testcard' && dir !== 'front') {
         expect(html, dir).toMatch(/id="emergency"[^>]*role="alert"/);
-        expect(html, dir).toMatch(/Connecting to Fieldside\./);
+        expect(html, dir).toMatch(/Connecting to OpenArena\./);
       }
     }
   });

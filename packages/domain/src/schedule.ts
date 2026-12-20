@@ -3,8 +3,8 @@
  * draft until the admin publishes it.
  */
 
-import type { BreakKind, TeamNumber } from '@fieldside/event-log';
-import type { MatchLevel } from '@fieldside/schemas';
+import type { BreakKind, TeamNumber } from '@openarena/event-log';
+import type { MatchLevel } from '@openarena/schemas';
 import type { ScheduledMatch } from './match.js';
 
 export interface ScheduleBreakDefinition {

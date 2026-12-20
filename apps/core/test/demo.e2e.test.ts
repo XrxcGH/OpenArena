@@ -11,9 +11,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@fieldside/schemas';
-import { initialState } from '@fieldside/domain';
-import { canonicalize } from '@fieldside/event-log';
+import type { SeasonPack } from '@openarena/schemas';
+import { initialState } from '@openarena/domain';
+import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, DEMO_PACK_ID, runDemo, type DemoCodes, type DemoSetup } from '../src/demo.js';
 import { BUILTIN_PACKS, PackRegistry } from '../src/allinone/packs.js';
@@ -40,7 +40,7 @@ let demo: DemoSetup;
 const base = () => `http://127.0.0.1:${core.port}`;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'fieldside-demo-e2e-'));
+  dir = mkdtempSync(join(tmpdir(), 'openarena-demo-e2e-'));
   core = await startCore(
     { dataDir: join(dir, 'event'), settingsDir: join(dir, 'machine'), lan: false, surfacesDir: SURFACES, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' },
     { packs: new PackRegistry([quickPack]), loopbackIsDesk: false },

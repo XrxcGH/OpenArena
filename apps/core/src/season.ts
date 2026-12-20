@@ -5,7 +5,7 @@
  * a team, or a person.
  */
 
-import type { ProgramProfile, ScoringField, SeasonPack } from '@fieldside/schemas';
+import type { ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
 import { BUILTIN, defaultPackFor } from './packs.js';
 
 export interface PublicSeason {

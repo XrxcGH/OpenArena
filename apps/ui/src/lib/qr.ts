@@ -1,7 +1,7 @@
 /**
  * A small QR code encoder for the "open on tablets" screen: byte mode,
  * error correction level M, versions 1 to 10 (up to 213 bytes, plenty for
- * an address). Written for Fieldside from the QR code standard (ISO/IEC
+ * an address). Written for OpenArena from the QR code standard (ISO/IEC
  * 18004); no third-party code, nothing loads from the internet.
  */
 

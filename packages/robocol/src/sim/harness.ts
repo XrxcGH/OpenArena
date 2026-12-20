@@ -4,7 +4,7 @@
  * simulator drive it with `run(ms)`.
  */
 
-import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@fieldside/domain';
+import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT, type FtcDsTiming } from '@openarena/domain';
 import { FakeClock } from '../io.js';
 import { MemoryLog, type RobotLogSink } from '../log.js';
 import { ModeDController } from '../modeD.js';
@@ -12,7 +12,7 @@ import type { MatchTiming, StationPolicy } from '../station.js';
 import { SimNet } from './bus.js';
 import { FakeRc, type FakeRcOptions } from './fakeRc.js';
 
-export const FIELDSIDE_HUB_ADDRESS = '192.168.43.5';
+export const OPENARENA_HUB_ADDRESS = '192.168.43.5';
 
 export interface ModeDWorldOptions {
   station?: string;
@@ -43,7 +43,7 @@ export class ModeDWorld {
     this.stepMs = opts.stepMs ?? 2;
     this.rc = new FakeRc({ transport: this.net.endpoint(CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT), clock: this.clock, ...opts.rc });
     this.ds = new ModeDController({
-      transport: this.net.endpoint(FIELDSIDE_HUB_ADDRESS, ROBOCOL_UDP_PORT),
+      transport: this.net.endpoint(OPENARENA_HUB_ADDRESS, ROBOCOL_UDP_PORT),
       clock: this.clock,
       station: opts.station ?? 'S1',
       team: opts.team === undefined ? '1001' : opts.team,
@@ -61,15 +61,15 @@ export class ModeDWorld {
     });
   }
 
-  /** A stalled or crashed Fieldside: its timers stop and it reads nothing until it resumes. */
-  get fieldsideStalled(): boolean {
+  /** A stalled or crashed OpenArena: its timers stop and it reads nothing until it resumes. */
+  get openArenaStalled(): boolean {
     return this.stalled;
   }
 
-  set fieldsideStalled(on: boolean) {
+  set openArenaStalled(on: boolean) {
     this.stalled = on;
-    if (on) this.net.pause(FIELDSIDE_HUB_ADDRESS);
-    else this.net.resume(FIELDSIDE_HUB_ADDRESS);
+    if (on) this.net.pause(OPENARENA_HUB_ADDRESS);
+    else this.net.resume(OPENARENA_HUB_ADDRESS);
   }
 
   step(): void {

@@ -1,5 +1,5 @@
-import type { AnyEnvelope, ScheduleGenerated, SchedulePublished } from '@fieldside/event-log';
-import type { QualityCheck, ScheduleDraft, ScheduleRequest, ScheduleSlice, ScheduledMatch } from '@fieldside/domain';
+import type { AnyEnvelope, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
+import type { QualityCheck, ScheduleDraft, ScheduleRequest, ScheduleSlice, ScheduledMatch } from '@openarena/domain';
 
 /** Drafts kept in state; older ones stay in the log. */
 export const DRAFTS_KEPT = 5;

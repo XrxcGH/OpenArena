@@ -7,7 +7,7 @@
  * breakdowns never appear as catalog-level fields; they live in the optional
  * pack-defined `pack` object.
  *
- * `desk.*` types are Fieldside's private namespace and never duplicate a
+ * `desk.*` types are OpenArena's private namespace and never duplicate a
  * shared type.
  */
 
@@ -53,7 +53,7 @@ export interface LogOpened {
   previousStream?: string;
   /** Measured offset to the reference clock in ms; null when the writer has none. */
   clockOffsetMs?: number | null;
-  /** Written by Fieldside on every stream; absent from Kinetic's streams. */
+  /** Written by OpenArena on every stream; absent from Kinetic's streams. */
   fieldMode?: FieldMode | null;
 }
 
@@ -275,7 +275,7 @@ export interface AwardsRevealed {
 }
 
 // ---------------------------------------------------------------------------
-// All-in-one scoring (written only by Fieldside in all-in-one mode)
+// All-in-one scoring (written only by OpenArena in all-in-one mode)
 // ---------------------------------------------------------------------------
 
 export interface ScoreScorerCommitted {
@@ -362,7 +362,7 @@ export interface PlayoffBracketAdvanced {
 }
 
 // ---------------------------------------------------------------------------
-// Desk-only types (Fieldside private namespace)
+// Desk-only types (OpenArena private namespace)
 // ---------------------------------------------------------------------------
 
 export interface DeskModeChanged {
@@ -473,7 +473,7 @@ export interface DeskRobotFtcCommand {
   opModeName: string;
   acked: boolean;
   notifyMs: number | null;
-  /** Why Fieldside sent it: auto, transition, resend, go, teleop, or the stop origin. */
+  /** Why OpenArena sent it: auto, transition, resend, go, teleop, or the stop origin. */
   why?: string;
 }
 
@@ -489,7 +489,7 @@ export interface DeskRobotFtcState {
 /** The experimental FTC robot-control switch. Never carries the admin code. */
 export interface DeskRobotSetting {
   value: 'off' | 'test' | 'on';
-  /** How Fieldside reaches the robot: the in-app simulator, or the laptop's own Wi-Fi (Mode D). Null when off. */
+  /** How OpenArena reaches the robot: the in-app simulator, or the laptop's own Wi-Fi (Mode D). Null when off. */
   transport: 'sim' | 'udp' | null;
   byRole: string;
   reason: string;
@@ -604,7 +604,7 @@ export type CatalogEvent = { [T in EventType]: EventOf<T> }[EventType];
 
 /**
  * Visibility each type must be written with. `null` means the writer chooses
- * (Kinetic writes `team` for its own banners; Fieldside writes `public`).
+ * (Kinetic writes `team` for its own banners; OpenArena writes `public`).
  */
 export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'log.opened': null,

@@ -2,7 +2,7 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { canonicalize, ProgramRegistry, type EnvelopeInput } from '@fieldside/event-log';
+import { canonicalize, ProgramRegistry, type EnvelopeInput } from '@openarena/event-log';
 import { EventFolder } from '../src/folder.js';
 import { EventLog, LogAppendError, readStreamFile, streamFileName } from '../src/log.js';
 import { replay } from '../src/state/reduce.js';
@@ -11,7 +11,7 @@ import { LoopLagMonitor } from '../src/watchdog.js';
 
 const dirs: string[] = [];
 function folder(): EventFolder {
-  const dir = mkdtempSync(join(tmpdir(), 'fieldside-log-'));
+  const dir = mkdtempSync(join(tmpdir(), 'openarena-log-'));
   dirs.push(dir);
   return new EventFolder(dir);
 }
@@ -22,7 +22,7 @@ afterEach(() => {
 const open = (f: EventFolder) =>
   EventLog.open({
     folder: f,
-    stream: 'fieldside:demo-event',
+    stream: 'openarena:demo-event',
     program: 'ftc',
     eventKey: 'demo-event',
     writerVersion: 'test',
@@ -31,7 +31,7 @@ const open = (f: EventFolder) =>
     programs: new ProgramRegistry(['ftc']),
   });
 
-const base = { program: 'ftc', eventKey: 'demo-event', source: 'fieldside', confidence: 'authoritative' } as const;
+const base = { program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative' } as const;
 const scheduled = (n: number): EnvelopeInput => ({
   ...base,
   visibility: 'public',
@@ -48,7 +48,7 @@ describe('event log', () => {
     a.append(scheduled(2));
     a.close();
     const b = open(f);
-    expect(b.stream).toBe('fieldside:demo-event');
+    expect(b.stream).toBe('openarena:demo-event');
     expect(b.events.map((e) => e.seq)).toEqual([1, 2, 3, 4]);
     expect(b.events[3]!.type).toBe('log.opened');
     b.close();
@@ -68,10 +68,10 @@ describe('event log', () => {
     const a = open(f);
     a.append(scheduled(1));
     a.close();
-    appendFileSync(a.file, '{"schemaVersion":0,"stream":"fieldside:demo-event","seq":3,');
+    appendFileSync(a.file, '{"schemaVersion":0,"stream":"openarena:demo-event","seq":3,');
     const b = open(f);
     expect(b.tornTailCut).toBe(true);
-    expect(b.stream).toBe('fieldside:demo-event');
+    expect(b.stream).toBe('openarena:demo-event');
     expect(b.events.map((e) => e.seq)).toEqual([1, 2, 3]);
     b.close();
     expect(readStreamFile(b.file, b.stream).events).toHaveLength(3);
@@ -86,16 +86,16 @@ describe('event log', () => {
     text.splice(1, 0, 'not json');
     writeFileSync(a.file, text.join('\n'));
     const b = open(f);
-    expect(b.stream).toBe('fieldside:demo-event:2');
-    expect(b.previousStream).toBe('fieldside:demo-event');
+    expect(b.stream).toBe('openarena:demo-event:2');
+    expect(b.previousStream).toBe('openarena:demo-event');
     expect(b.previous).toHaveLength(1);
-    expect(b.events[0]!.data).toMatchObject({ previousStream: 'fieldside:demo-event' });
+    expect(b.events[0]!.data).toMatchObject({ previousStream: 'openarena:demo-event' });
     expect(readFileSync(a.file, 'utf8')).toBe(text.join('\n'));
     b.close();
   });
 
   it('names files safely on Windows', () => {
-    expect(streamFileName('fieldside:demo-event')).toBe('fieldside%3Ademo-event.ndjson');
+    expect(streamFileName('openarena:demo-event')).toBe('openarena%3Ademo-event.ndjson');
   });
 });
 

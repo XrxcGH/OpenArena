@@ -55,9 +55,9 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: fieldside-windows
+          name: openarena-windows
           path: |
-            release/Fieldside-*-win-*.exe
+            release/OpenArena-*-win-*.exe
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

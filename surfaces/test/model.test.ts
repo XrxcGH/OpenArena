@@ -105,7 +105,7 @@ describe('scores never say Winner before an official final', () => {
   it('reads Winner or Tie only on an official committed result', () => {
     const committed = { ...r, state: 'committed' };
     const s = stateWith([committed], {
-      results: { 'demo:qm3': { matchKey: 'demo:qm3', official: true, source: 'fieldside', sides: [{ id: 'red', teams: [], score: 60 }, { id: 'blue', teams: [], score: 45 }], result: { winner: 'red', tie: false } } },
+      results: { 'demo:qm3': { matchKey: 'demo:qm3', official: true, source: 'openarena', sides: [{ id: 'red', teams: [], score: 60 }, { id: 'blue', teams: [], score: 45 }], result: { winner: 'red', tie: false } } },
     });
     const v = scoreView(s, committed, {}, labels);
     expect(v.kind).toBe('final');
@@ -115,7 +115,7 @@ describe('scores never say Winner before an official final', () => {
     ]);
     expect(v.label).toBe(RECORD_LINE);
     const tie = stateWith([committed], {
-      results: { 'demo:qm3': { matchKey: 'demo:qm3', official: true, source: 'fieldside', sides: [{ id: 'red', teams: [], score: 45 }, { id: 'blue', teams: [], score: 45 }], result: { winner: null, tie: true } } },
+      results: { 'demo:qm3': { matchKey: 'demo:qm3', official: true, source: 'openarena', sides: [{ id: 'red', teams: [], score: 45 }, { id: 'blue', teams: [], score: 45 }], result: { winner: null, tie: true } } },
     });
     expect(scoreView(tie, committed).sides.map((x) => x.word)).toEqual(['Tie', 'Tie']);
   });

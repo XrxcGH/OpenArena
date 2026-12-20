@@ -84,7 +84,7 @@ export function ReportsPage(_props: PageProps) {
           <ReplyLine reply={backupReply} />
         )}
         <p className="aio-muted">
-          Fieldside backs up after every commit and every 5 minutes. Choose a folder on another drive, such as a USB drive. Admin, on
+          OpenArena backs up after every commit and every 5 minutes. Choose a folder on another drive, such as a USB drive. Admin, on
           this computer only.
         </p>
         <div className="aio-row">
@@ -103,7 +103,7 @@ export function ReportsPage(_props: PageProps) {
 
       <Section title="Restore from a backup">
         <p className="aio-muted">
-          Use this when the desk computer is replaced. Type the backup folder, then restart Fieldside. The current event folder is kept
+          Use this when the desk computer is replaced. Type the backup folder, then restart OpenArena. The current event folder is kept
           beside the restored one, and the head referee confirms the next match before anything starts.
         </p>
         <div className="aio-row">

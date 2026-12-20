@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@fieldside/schemas';
+import type { SeasonPack } from '@openarena/schemas';
 import {
   DEFAULT_FTC_DS_TIMING,
   MATCH_STATES,
@@ -218,8 +218,8 @@ describe('roles, badges, settings, and state', () => {
 
   it('words the badges exactly', () => {
     expect(modeBadge('linked', 'FTC Live')).toBe('Linked: FTC Live runs the field');
-    expect(modeBadge('allInOne')).toBe('All-in-one: Fieldside scores this event');
-    expect(robotControlBadge('on')).toBe('Robot control on: Fieldside enables robots');
+    expect(modeBadge('allInOne')).toBe('All-in-one: OpenArena scores this event');
+    expect(robotControlBadge('on')).toBe('Robot control on: OpenArena enables robots');
     expect(robotControlBadge('test')).toBe('Robot control test: adults only');
     expect(robotControlBadge('off')).toBeNull();
   });

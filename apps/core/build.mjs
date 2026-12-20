@@ -12,10 +12,10 @@ await build({
   target: 'node20',
   format: 'cjs',
   sourcemap: true,
-  conditions: ['fieldside-source'],
+  conditions: ['openarena-source'],
   // Optional native speedups for ws; ws works without them.
   external: ['bufferutil', 'utf-8-validate'],
-  define: { __FIELDSIDE_VERSION__: JSON.stringify(pkg.version) },
+  define: { __OPENARENA_VERSION__: JSON.stringify(pkg.version) },
   logLevel: 'warning',
 });
 console.log('core: dist/core.cjs');

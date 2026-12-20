@@ -5,7 +5,7 @@
  * to this computer (loopback), so nothing privileged is reachable on the LAN.
  */
 
-import type { Role } from '@fieldside/domain';
+import type { Role } from '@openarena/domain';
 import { API_ROUTES } from './allinone/api.js';
 
 export interface RouteRule {
@@ -56,7 +56,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (this computer, or a desk session).' },
   { method: 'POST', path: '/api/emergency/clear', role: 'desk', loopbackOnly: false, says: 'Clear the emergency banner.' },
   { method: 'POST', path: '/api/status-card', role: 'desk', loopbackOnly: false, says: 'Show or clear a status card.' },
-  { method: 'GET', path: '/cert/fieldside-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'Fieldside\'s local certificate authority, for devices to install.' },
+  { method: 'GET', path: '/cert/openarena-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'OpenArena\'s local certificate authority, for devices to install.' },
 
   // All-in-one scoring, sign-in, codes, exports, and backups. Each names its roles in allinone/api.ts and checks the session itself.
   ...API_ROUTES.map((r) => ({ method: r.method, path: r.path, role: r.roles[0] ?? ('viewer' as const), loopbackOnly: r.loopbackOnly, says: r.says })),

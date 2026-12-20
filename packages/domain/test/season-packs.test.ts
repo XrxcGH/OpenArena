@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PACK_FILES, type BracketMatch, type PlayoffFormat, type SeasonPack } from '@fieldside/schemas';
+import { BUILTIN_PACK_FILES, type BracketMatch, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
 import { computeSideScores, emptyBreakdown, checkBreakdown, rankingPointsFor, resultFlag, type MatchBreakdown } from '../src/index.js';
 
 const loadPack = (file: string) =>

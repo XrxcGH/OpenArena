@@ -5,9 +5,9 @@
  * cannot finish while one is null.
  */
 
-import type { FieldMode } from '@fieldside/event-log';
+import type { FieldMode } from '@openarena/event-log';
 
-/** Linked: a field system runs the field and Fieldside only reads it. All-in-one: Fieldside schedules, times, and scores. */
+/** Linked: a field system runs the field and OpenArena only reads it. All-in-one: OpenArena schedules, times, and scores. */
 export type FieldSystemMode = FieldMode;
 
 /**
@@ -30,7 +30,7 @@ export interface TableDefinition {
   label: string;
 }
 
-/** Where Fieldside listens. Nothing is served beyond these interfaces. */
+/** Where OpenArena listens. Nothing is served beyond these interfaces. */
 export type NetworkCategory = 'production' | 'venue' | 'teamFacing' | 'field';
 
 export interface NetworkBinding {
@@ -115,7 +115,7 @@ export interface ExperimentalSettings {
 
 export const DEFAULT_PORT = 8720;
 
-/** Ports Fieldside never defaults to, because systems it meets use them. */
+/** Ports OpenArena never defaults to, because systems it meets use them. */
 export const RESERVED_PORTS: readonly number[] = [8080, 8000, 4455, 8088, 8099, 9910, 5800, 5810, 5811, 5812];
 
 export function defaultAppSettings(): AppSettings {

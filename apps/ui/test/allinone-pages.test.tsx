@@ -1,9 +1,9 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { initialState, RECORD_LINE, type FieldsideState } from '@fieldside/domain';
+import { initialState, RECORD_LINE, type OpenArenaState } from '@openarena/domain';
 import { PAGES } from '../src/pages/index.js';
 
-function eventState(): FieldsideState {
+function eventState(): OpenArenaState {
   const s = initialState();
   s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
   s.teams = { byNumber: { '99901': { number: '99901', displayName: 'Fixture Team', shortName: 'Fixture', pronunciation: '', city: '', region: '', pitLocation: '' } }, order: ['99901'] };

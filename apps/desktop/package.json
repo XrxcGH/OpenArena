@@ -1,9 +1,9 @@
 {
-  "name": "fieldside",
-  "productName": "Fieldside",
+  "name": "openarena",
+  "productName": "OpenArena",
   "version": "0.1.0-beta.1",
   "private": true,
-  "description": "Fieldside: event production for robotics events. Beta for in-house testing.",
+  "description": "OpenArena: event production for robotics events. Beta for in-house testing.",
   "author": "Groundwork Robotics",
   "license": "Apache-2.0",
   "main": "dist/main.cjs",
@@ -17,8 +17,8 @@
     "electron-builder": "25.1.8"
   },
   "build": {
-    "appId": "org.groundworkrobotics.fieldside",
-    "productName": "Fieldside",
+    "appId": "org.groundworkrobotics.openarena",
+    "productName": "OpenArena",
     "copyright": "Copyright 2026 Groundwork Robotics",
     "electronVersion": "33.4.11",
     "npmRebuild": false,
@@ -42,7 +42,7 @@
     ],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "artifactName": "Fieldside-${version}-win-${arch}.${ext}",
+      "artifactName": "OpenArena-${version}-win-${arch}.${ext}",
       "icon": "build/icon.ico"
     },
     "nsis": {
@@ -50,7 +50,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Fieldside"
+      "shortcutName": "OpenArena"
     },
     "publish": null
   }

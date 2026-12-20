@@ -5,13 +5,13 @@
  * categories, and the team importer). Every refusal is one plain sentence.
  */
 
-import type { FieldMode } from '@fieldside/event-log';
+import type { FieldMode } from '@openarena/event-log';
 import type { EventSettings, HostKind, NetworkBinding, NetworkCategory, RobotControlSetting } from './event.js';
 import { RESERVED_PORTS } from './event.js';
 import { isInProgress } from './match.js';
 import { says } from './messages.js';
 import type { Role } from './roles.js';
-import type { FieldsideState } from './state.js';
+import type { OpenArenaState } from './state.js';
 import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
 
 // ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ export interface LanEndpoint {
 export interface InterfaceInfo {
   name: string;
   address: string;
-  /** What Fieldside guesses this network is (rule 3 of the network categories). */
+  /** What OpenArena guesses this network is (rule 3 of the network categories). */
   looksLikeField: boolean;
 }
 
@@ -90,7 +90,7 @@ export interface LanInfo {
   tls: {
     /** SHA-256 fingerprint of the server certificate, colon-separated hex. */
     serverFingerprint: string | null;
-    /** SHA-256 fingerprint of Fieldside's local certificate authority, which devices install. */
+    /** SHA-256 fingerprint of OpenArena's local certificate authority, which devices install. */
     caFingerprint: string | null;
     createdAt: string | null;
     expiresAt: string | null;
@@ -276,12 +276,12 @@ export const HOST_KIND_LABELS: Record<HostKind, string> = {
 // ---------------------------------------------------------------------------
 
 export const MODE_CHOICES: Array<{ mode: FieldMode; answer: string }> = [
-  { mode: 'linked', answer: 'Yes: Fieldside links to it and never changes it' },
-  { mode: 'allInOne', answer: 'No: Fieldside runs and scores the matches' },
+  { mode: 'linked', answer: 'Yes: OpenArena links to it and never changes it' },
+  { mode: 'allInOne', answer: 'No: OpenArena runs and scores the matches' },
 ];
 
 /** The match that blocks a mode switch, if any: loaded, running, in scoring or review, or committed and not posted. */
-export function matchBlockingModeSwitch(state: FieldsideState): string | null {
+export function matchBlockingModeSwitch(state: OpenArenaState): string | null {
   for (const key of state.matches.order) {
     const r = state.matches.byKey[key];
     if (r && isInProgress(r.state)) return key;
@@ -291,7 +291,7 @@ export function matchBlockingModeSwitch(state: FieldsideState): string | null {
 }
 
 /** Why a mode switch is refused, or null when it may go ahead. */
-export function modeSwitchRefusal(state: FieldsideState, event: Pick<EventSettings, 'official' | 'fieldSystemMode'>, target: FieldMode, fieldSystem: string | null, reason: string): string | null {
+export function modeSwitchRefusal(state: OpenArenaState, event: Pick<EventSettings, 'official' | 'fieldSystemMode'>, target: FieldMode, fieldSystem: string | null, reason: string): string | null {
   if (target === 'allInOne' && event.official) return says('mode.officialLinkedOnly');
   if (event.fieldSystemMode === target) return `This event is already in ${target === 'linked' ? 'linked' : 'all-in-one'} mode.`;
   const blocking = matchBlockingModeSwitch(state);
@@ -306,15 +306,15 @@ export function modeSwitchRefusal(state: FieldsideState, event: Pick<EventSettin
 export function modeSwitchEffects(target: FieldMode, fieldSystemLabel: string | null): string[] {
   if (target === 'allInOne') {
     return [
-      'Fieldside becomes the scorer of record. Results commit on the head referee panel.',
+      'OpenArena becomes the scorer of record. Results commit on the head referee panel.',
       'Field adapters for match state, scores, schedule, rankings, and alliances are turned off.',
       'Results already read from the field system stay, each still marked with its source.',
-      `Operator screens show "All-in-one: Fieldside scores this event".`,
+      `Operator screens show "All-in-one: OpenArena scores this event".`,
     ];
   }
   const name = fieldSystemLabel ?? 'the field system';
   return [
-    `${name} becomes the scorer of record. Fieldside only reads it and never changes it.`,
+    `${name} becomes the scorer of record. OpenArena only reads it and never changes it.`,
     'Scorer tablets and the head referee panel stop taking scores.',
     'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never air.',
     'Committed results stay in the log unchanged.',
@@ -435,7 +435,7 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
   const known = new Set<string>(TEAM_CSV_COLUMNS);
   const unknown = header.filter((h) => !known.has(h));
   if (unknown.length > 0) {
-    return { teams: [], problems: [`Fieldside does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${TEAM_CSV_COLUMNS.join(', ')}.`] };
+    return { teams: [], problems: [`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${TEAM_CSV_COLUMNS.join(', ')}.`] };
   }
   if (!header.includes('number')) return { teams: [], problems: ['The first line must name the columns, and one must be "number".'] };
   const teams: Team[] = [];

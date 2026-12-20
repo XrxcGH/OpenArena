@@ -1,5 +1,5 @@
 /** What the Electron preload exposes. Absent when the UI is opened in a browser. */
-interface FieldsideDesktopBridge {
+interface OpenArenaDesktopBridge {
   version: string;
   platform: string;
   stop(): Promise<void>;
@@ -10,5 +10,5 @@ interface FieldsideDesktopBridge {
 }
 
 interface Window {
-  fieldside?: { desktop?: FieldsideDesktopBridge };
+  openarena?: { desktop?: OpenArenaDesktopBridge };
 }

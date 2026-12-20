@@ -65,7 +65,7 @@ describe('pairing and session sequence (B2)', () => {
     expect(w.net.sentBy('192.168.43.5', (r) => r.msg?.kind === 'command').length).toBe(0);
   });
 
-  it('shows NOT under Fieldside control when another Driver Station holds the robot', () => {
+  it('shows NOT under OpenArena control when another Driver Station holds the robot', () => {
     const w = new ModeDWorld();
     const rival = w.net.endpoint('192.168.43.9', 20884);
     rival.onMessage(() => undefined);
@@ -78,7 +78,7 @@ describe('pairing and session sequence (B2)', () => {
       w.run(100);
     }
     expect(w.ds.link.state).toBe('rejected');
-    expect(w.ds.view().says[0]).toBe('NOT under Fieldside control: another Driver Station holds this robot.');
+    expect(w.ds.view().says[0]).toBe('NOT under OpenArena control: another Driver Station holds this robot.');
     expect(w.log.ofType('desk.robot.link').map((e) => e.data.state)).toContain('refused');
     expect(w.net.sentBy('192.168.43.5').every((r) => r.msg?.kind === 'discovery')).toBe(true);
   });
@@ -107,7 +107,7 @@ describe('commands, acks, and de-duplication', () => {
     const w = new ModeDWorld();
     w.ds.start();
     w.until(() => w.ds.link.ready);
-    // Drop the first two acks from Fieldside so the Robot Controller retransmits its notify.
+    // Drop the first two acks from OpenArena so the Robot Controller retransmits its notify.
     let dropped = 0;
     w.net.addFilter(({ from, msg }) => (from.address === '192.168.43.5' && msg?.kind === 'command' && msg.ack && dropped++ < 2 ? { drop: true } : null));
     w.ds.newMatch('Q1');
@@ -150,7 +150,7 @@ describe('commands, acks, and de-duplication', () => {
     const w = new ModeDWorld();
     w.ds.start();
     w.until(() => w.ds.link.ready);
-    expect(w.ds.link.sendCommand(Cmd.InitOpMode, '$Manual$Control$')).toEqual({ refused: 'Fieldside never INITs or RUNs a system OpMode.' });
+    expect(w.ds.link.sendCommand(Cmd.InitOpMode, '$Manual$Control$')).toEqual({ refused: 'OpenArena never INITs or RUNs a system OpMode.' });
   });
 
   it('runs 50 INIT, START, STOP cycles with acks and notifies (B3)', () => {
@@ -174,14 +174,14 @@ describe('commands, acks, and de-duplication', () => {
 });
 
 describe('gap rule and silence (B6, B6b, B7)', () => {
-  it('a Fieldside stall stops the robot at 2.0 s plus one check (B6)', () => {
+  it('an OpenArena stall stops the robot at 2.0 s plus one check (B6)', () => {
     const w = new ModeDWorld();
     w.ready();
     w.ds.go();
     w.run(5000);
     expect(w.rc.actuatorsLive).toBe(true);
     const stallAt = w.clock.now();
-    w.fieldsideStalled = true;
+    w.openArenaStalled = true;
     w.until(() => !w.rc.actuatorsLive, 4000);
     const stoppedAfter = w.clock.now() - stallAt;
     expect(stoppedAfter).toBeGreaterThanOrEqual(2000);
@@ -194,11 +194,11 @@ describe('gap rule and silence (B6, B6b, B7)', () => {
       w.ready(`Q${trial}`);
       w.ds.go();
       w.run(3000);
-      w.fieldsideStalled = true;
+      w.openArenaStalled = true;
       w.run(2500);
       expect(w.rc.counters.silenceStops).toBe(1);
       const resumedAt = w.clock.now();
-      w.fieldsideStalled = false;
+      w.openArenaStalled = false;
       // Wake on the queued packets first (odd trials) or on the timer first (even trials).
       if (trial % 2 === 1) w.net.tick();
       w.ds.tick();
@@ -217,7 +217,7 @@ describe('gap rule and silence (B6, B6b, B7)', () => {
       w.until(() => w.ds.runner.state.opMode?.name === 'Auto Near', 1000);
       w.ds.go();
       w.until(() => w.rc.actuatorsLive && w.rc.active.state === 'running', 1000);
-      w.fieldsideStalled = true;
+      w.openArenaStalled = true;
       w.run(2200);
       expect(w.rc.counters.silenceStops).toBe(2);
       expect(w.rc.actuatorsLive).toBe(false);

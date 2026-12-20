@@ -19,7 +19,7 @@ const m = (id: string, what: string, todo: string): Message => ({ id, what, todo
 
 export const MESSAGES = {
   // Surfaces: waiting states. A surface is never blank; it always says why.
-  'surface.connecting': m('surface.connecting', 'Connecting to Fieldside.', 'This screen joins on its own. If it stays here, check that this device is on the event network.'),
+  'surface.connecting': m('surface.connecting', 'Connecting to OpenArena.', 'This screen joins on its own. If it stays here, check that this device is on the event network.'),
   'surface.reconnecting': m('surface.reconnecting', 'Reconnecting to the desk.', 'The last picture stays up while this screen reconnects on its own.'),
   'surface.restarted': m('surface.restarted', 'This screen hit an error and restarted.', 'Nothing to do. If it keeps happening, tell the desk.'),
   'surface.noMatch': m('surface.noMatch', 'No match is loaded yet.', 'The desk loads the next match from the console.'),
@@ -40,14 +40,14 @@ export const MESSAGES = {
   'surface.preview': m('surface.preview', 'Preview only. Nothing entered here is saved.', 'Use this page to check the layout on this tablet.'),
 
   // Operator UI.
-  'ui.coreUnreachable': m('ui.coreUnreachable', 'Fieldside cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop Fieldside and start it again.'),
-  'ui.coreRestarting': m('ui.coreRestarting', 'The Fieldside core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.'),
-  'ui.coreGaveUp': m('ui.coreGaveUp', 'The Fieldside core stopped 3 times in 10 minutes, so Fieldside stopped restarting it.', 'Press Stop Fieldside, start it again, and make a diagnostics bundle if it happens again.'),
+  'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
+  'ui.coreRestarting': m('ui.coreRestarting', 'The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.'),
+  'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Press Stop OpenArena, start it again, and make a diagnostics bundle if it happens again.'),
 
   // Boot.
-  'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'Fieldside offers the next free port. Choose it, or close the other program.'),
-  'boot.folderNotWritable': m('boot.folderNotWritable', 'Fieldside cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
-  'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'Fieldside started a new log that names the old one. Nothing was rewritten.'),
+  'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'OpenArena offers the next free port. Choose it, or close the other program.'),
+  'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
+  'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
   // Field system mode.
   'mode.notChosen': m('mode.notChosen', 'This event has no field system mode yet.', 'Choose linked or all-in-one in the event settings.'),
@@ -61,7 +61,7 @@ export const MESSAGES = {
 
   // Setup and the first-run wizard.
   'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the first-run wizard. Every other page opens after it.'),
-  'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the Fieldside core restarts.', 'Press Restart the core now, between matches.'),
+  'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
   'setup.saved': m('setup.saved', 'Saved.', ''),
@@ -73,18 +73,18 @@ export const MESSAGES = {
   'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
   'access.lockedOut': m('access.lockedOut', 'This device is locked out of that door for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
   'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
-  'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so Fieldside refused it.', 'Use Fieldside\'s own pages.'),
+  'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so OpenArena refused it.', 'Use OpenArena\'s own pages.'),
   'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
   'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for the Admin or Field lead codes.', 'Type the code on the device.'),
 
   // Network and TLS.
-  'net.loopbackOnly': m('net.loopbackOnly', 'Fieldside serves only this computer until a network is picked.', 'Pick the event network on the Open on tablets page.'),
+  'net.loopbackOnly': m('net.loopbackOnly', 'OpenArena serves only this computer until a network is picked.', 'Pick the event network on the Open on tablets page.'),
   'net.fieldNetwork': m('net.fieldNetwork', 'This looks like a field or robot network.', 'Serve on it only with the field technical advisor\'s OK, and never scan it.'),
-  'net.teamFacingLater': m('net.teamFacingLater', 'Team connections come in a later beta, so Fieldside does not serve on a team-facing network yet.', 'Pick a production or venue network.'),
-  'net.addressGone': m('net.addressGone', 'The network Fieldside was set to serve on is not on this computer now.', 'Plug the network back in, or pick another one. Fieldside serves this computer only until then.'),
-  'net.portReserved': m('net.portReserved', 'That port belongs to a system Fieldside meets at events.', 'Pick another port, such as 8720.'),
-  'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so Fieldside does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The Fieldside computer runs no team tools.'),
-  'net.certNew': m('net.certNew', 'Fieldside made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
+  'net.teamFacingLater': m('net.teamFacingLater', 'Team connections come in a later beta, so OpenArena does not serve on a team-facing network yet.', 'Pick a production or venue network.'),
+  'net.addressGone': m('net.addressGone', 'The network OpenArena was set to serve on is not on this computer now.', 'Plug the network back in, or pick another one. OpenArena serves this computer only until then.'),
+  'net.portReserved': m('net.portReserved', 'That port belongs to a system OpenArena meets at events.', 'Pick another port, such as 8720.'),
+  'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so OpenArena does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The OpenArena computer runs no team tools.'),
+  'net.certNew': m('net.certNew', 'OpenArena made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
@@ -92,7 +92,7 @@ export const MESSAGES = {
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Not built yet in this beta.
-  'beta.notBuilt': m('beta.notBuilt', 'This part of Fieldside is not built yet in this beta.', 'Use the paper fallback for now and tell the maintainers what you needed.'),
+  'beta.notBuilt': m('beta.notBuilt', 'This part of OpenArena is not built yet in this beta.', 'Use the paper fallback for now and tell the maintainers what you needed.'),
 
   // Backup.
   'backup.failed': m('backup.failed', 'The last backup could not be written.', 'Check that the backup drive is plugged in and not full, then press Back up now.'),
@@ -105,14 +105,14 @@ export const MESSAGES = {
   'aio.matchNotFound': m('aio.matchNotFound', 'There is no match with that key in the schedule.', 'Check the match number, or publish a schedule first.'),
   'aio.noSchedule': m('aio.noSchedule', 'No schedule is published yet.', 'An admin generates a schedule, checks its quality lines, and publishes it.'),
   'aio.noTeams': m('aio.noTeams', 'No teams are in the list yet.', 'An admin imports the team list from a CSV file on the Event page.'),
-  'aio.notAllInOne': m('aio.notAllInOne', 'Fieldside does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
-  'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack Fieldside has on the Event page.'),
+  'aio.notAllInOne': m('aio.notAllInOne', 'OpenArena does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
+  'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack OpenArena has on the Event page.'),
   'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
 
   // Sign-in and codes.
-  'auth.firstRun': m('auth.firstRun', 'Fieldside has no codes yet.', 'Set the admin code on the Fieldside computer first. Fieldside never ships with a code.'),
+  'auth.firstRun': m('auth.firstRun', 'OpenArena has no codes yet.', 'Set the admin code on the OpenArena computer first. OpenArena never ships with a code.'),
   'auth.locked': m('auth.locked', 'Too many wrong codes from this device.', 'Wait for the lock to end, or ask the admin to clear it on the Roles page.'),
   'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in with the code for that role.'),
   'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
@@ -137,12 +137,12 @@ export function says(id: MessageId): string {
 
 export function modeBadge(mode: 'linked' | 'allInOne' | null, fieldSystemLabel?: string | null): string {
   if (mode === 'linked') return `Linked: ${fieldSystemLabel ?? 'the field system'} runs the field`;
-  if (mode === 'allInOne') return 'All-in-one: Fieldside scores this event';
+  if (mode === 'allInOne') return 'All-in-one: OpenArena scores this event';
   return 'Field system mode not chosen';
 }
 
 export function robotControlBadge(setting: 'off' | 'test' | 'on'): string | null {
-  if (setting === 'on') return 'Robot control on: Fieldside enables robots';
+  if (setting === 'on') return 'Robot control on: OpenArena enables robots';
   if (setting === 'test') return 'Robot control test: adults only';
   return null;
 }

@@ -27,7 +27,7 @@ const run = (args, env = {}) => {
 };
 
 run(['run', 'dev', '-w', 'apps/ui']);
-run(['run', 'start', '-w', 'apps/desktop'], { FIELDSIDE_UI_DEV_URL: 'http://127.0.0.1:5173/app/', FIELDSIDE_DATA_DIR: join(root, 'fieldside-data') });
+run(['run', 'start', '-w', 'apps/desktop'], { OPENARENA_UI_DEV_URL: 'http://127.0.0.1:5173/app/', OPENARENA_DATA_DIR: join(root, 'openarena-data') });
 
 process.on('SIGINT', () => {
   for (const c of children) c.kill();

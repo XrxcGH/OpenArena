@@ -3,7 +3,7 @@
  *
  * A pure reducer: `reduceStation(state, event)` returns the next state and
  * the actions to take (send, flush, go silent, alarm, log). The same reducer
- * serves Mode D (the team's STOP is the Fieldside laptop's control) and
+ * serves Mode D (the team's STOP is the OpenArena laptop's control) and
  * Mode R (the relay parses the team's STOP from Driver Station packets).
  *
  * Decided rules (user decisions, 2026-12-20), with the row ids used in tests:
@@ -13,7 +13,7 @@
  * - R3  A team STOP within 30 s plus or minus `autoEndWindowMs` is the normal
  *       AUTO end: no latch.
  * - R4  A team STOP in true TELEOP latches for the rest of the match.
- * - R5  A team STOP in the transition sets no latch; Fieldside re-sends its
+ * - R5  A team STOP in the transition sets no latch; OpenArena re-sends its
  *       TeleOp INIT once (R7).
  * - R6  A team STOP before GO or after the match sets no latch.
  * - R7  The re-send is the scheduled transition INIT when the STOP came before
@@ -43,14 +43,14 @@ import {
   NO_TELEOP_INIT_AFTER_AUTO_ESTOP,
   classifyTeamStop,
   decideTeleopInitResend,
-  fieldsideStopLatch,
+  openArenaStopLatch,
   sendsTransitionInit,
   type FtcDsMode,
   type FtcDsTiming,
   type LatchCause,
   type LatchScope,
   type StopPhase,
-} from '@fieldside/domain';
+} from '@openarena/domain';
 import type { RobotLogEvent } from './log.js';
 import { ROBOT_STATE_NAMES, RobotState, STOP_OPMODE, isSystemOpMode } from './wire.js';
 
@@ -64,7 +64,7 @@ export interface MatchTiming {
 export const FTC_MATCH_TIMING: Readonly<MatchTiming> = Object.freeze({ autoLengthMs: 30_000, transitionMs: 8_000, teleopLengthMs: 120_000 });
 
 export interface StationPolicy {
-  /** PROPOSED, bench B16: no Fieldside TeleOp INIT for a station whose team STOP latched AUTO. */
+  /** PROPOSED, bench B16: no OpenArena TeleOp INIT for a station whose team STOP latched AUTO. */
   noTeleopInitAfterAutoEStop: boolean;
   /** PROPOSED, open question: drop a team INIT of a normal OpMode during true AUTO and TELEOP. */
   dropDsInitDuringPlay: boolean;
@@ -74,7 +74,7 @@ export interface StationPolicy {
    * the press flag overrides the window.
    */
   modeDWindowIsAutoEnd: boolean;
-  /** How long after the transition starts Fieldside sends its TeleOp INIT. */
+  /** How long after the transition starts OpenArena sends its TeleOp INIT. */
   transitionInitDelayMs: number;
 }
 
@@ -85,7 +85,7 @@ export const DEFAULT_STATION_POLICY: Readonly<StationPolicy> = Object.freeze({
   transitionInitDelayMs: 0,
 });
 
-export type StopOrigin = 'team' | 'stopAll' | 'disable' | 'escalation' | 'scheduledAutoEnd' | 'matchEnd' | 'fieldsideWatchdog' | 'dsSilence';
+export type StopOrigin = 'team' | 'stopAll' | 'disable' | 'escalation' | 'scheduledAutoEnd' | 'matchEnd' | 'openArenaWatchdog' | 'dsSilence';
 
 export interface OpModeNow {
   name: string;
@@ -97,11 +97,11 @@ export interface InitNotify {
   atMs: number;
   period: StopPhase;
   epoch: number;
-  /** The INIT came from the team's Driver Station, not from Fieldside. */
+  /** The INIT came from the team's Driver Station, not from OpenArena. */
   fromTeam: boolean;
 }
 
-export interface FieldsideStop {
+export interface OpenArenaStop {
   origin: StopOrigin;
   firstSentAtMs: number;
   ackedAtMs: number | null;
@@ -112,7 +112,7 @@ export interface FieldsideStop {
 }
 
 export interface TransitionState {
-  /** When Fieldside's transition INIT is due, set as the transition begins. */
+  /** When OpenArena's transition INIT is due, set as the transition begins. */
   initDueAtMs: number | null;
   /** The transition INIT moment has been handled (sent or skipped). */
   initHandled: boolean;
@@ -170,11 +170,11 @@ export interface StationState {
   awaitingStopNotify: boolean;
   initNotify: InitNotify | null;
   dsInitSinceNotify: boolean;
-  fieldsideInitPending: string | null;
+  openArenaInitPending: string | null;
   runSentAtMs: number | null;
   transition: TransitionState;
-  fsStop: FieldsideStop | null;
-  /** Tile marks for the latest Fieldside STOP. */
+  fsStop: OpenArenaStop | null;
+  /** Tile marks for the latest OpenArena STOP. */
   stopReceived: boolean;
   opModeEnded: boolean;
   /** Dropped to cue control for this match, with the reason. */
@@ -187,7 +187,7 @@ export type StationEvent =
   | { t: 'newMatch'; now: number; matchKey: string; autoOpMode?: string | null; teleopOpMode?: string | null }
   | { t: 'setOpModes'; autoOpMode?: string | null; teleopOpMode?: string | null }
   | { t: 'onFieldTap'; now: number }
-  | { t: 'fieldsideInit'; now: number; name: string }
+  | { t: 'openArenaInit'; now: number; name: string }
   | { t: 'go'; now: number }
   | { t: 'tick'; now: number }
   | { t: 'teamStop'; now: number }
@@ -197,7 +197,7 @@ export type StationEvent =
   | { t: 'stopAcked'; now: number }
   | { t: 'stopAll'; now: number; byRole: string }
   | { t: 'disable'; now: number; byRole: string }
-  | { t: 'watchdog'; now: number; kind: 'fieldside' | 'ds' }
+  | { t: 'watchdog'; now: number; kind: 'openarena' | 'ds' }
   | { t: 'dsInitForwarded'; now: number; name: string }
   /** Mode D only: the team uses the laptop's INIT control, as it would its own Driver Station. */
   | { t: 'teamInit'; now: number; name: string };
@@ -251,7 +251,7 @@ export function createStation(cfg: StationConfig): StationState {
     awaitingStopNotify: false,
     initNotify: null,
     dsInitSinceNotify: false,
-    fieldsideInitPending: null,
+    openArenaInitPending: null,
     runSentAtMs: null,
     transition: freshTransition(),
     fsStop: null,
@@ -333,7 +333,7 @@ class Step {
     });
   }
 
-  /** A4: every STOP Fieldside sends flushes the queue first. */
+  /** A4: every STOP OpenArena sends flushes the queue first. */
   stop(origin: StopOrigin, now: number): void {
     const s = this.s;
     this.push({ a: 'flushQueue' });
@@ -341,7 +341,7 @@ class Step {
     const alreadyStopped = s.opMode?.name === STOP_OPMODE;
     const pending = s.fsStop && !s.fsStop.escalated && (s.fsStop.ackedAtMs === null || (s.fsStop.expectNotify && s.fsStop.notifiedAtMs === null));
     // A second STOP while one is still unconfirmed keeps the first deadline, so escalation is never pushed back.
-    const fsStop: FieldsideStop = pending
+    const fsStop: OpenArenaStop = pending
       ? { ...s.fsStop!, origin, expectNotify: s.fsStop!.expectNotify || !alreadyStopped }
       : { origin, firstSentAtMs: now, ackedAtMs: null, notifiedAtMs: null, expectNotify: !alreadyStopped, escalated: false };
     this.set({ fsStop, stopReceived: false, opModeEnded: alreadyStopped, lastStopAtMs: now, runSentAtMs: null, stopSinceInit: true, awaitingStopNotify: !alreadyStopped || s.awaitingStopNotify });
@@ -359,7 +359,7 @@ function stopStateOf(s: StationState) {
 
 /** A1, A2, and A6 for a RUN of `name` now. Returns the reason it may not go, or null when it may. */
 export function runRefusal(s: StationState, openPeriod: StopPhase, expected: string | null): string | null {
-  if (s.silent) return 'Blocked: Fieldside went silent toward this robot after an escalation.';
+  if (s.silent) return 'Blocked: OpenArena went silent toward this robot after an escalation.';
   if (s.latch !== 'none') return latchSays(s);
   if (!s.onField) return 'Blocked: no on-field tap for this robot this match.';
   if (!s.linkReady) return 'Blocked: the link to the Robot Controller is not ready.';
@@ -374,16 +374,16 @@ export function runRefusal(s: StationState, openPeriod: StopPhase, expected: str
   return null;
 }
 
-/** A6 and the INIT gates for a Fieldside INIT now. */
+/** A6 and the INIT gates for an OpenArena INIT now. */
 function initRefusal(s: StationState, name: string | null): string | null {
-  if (s.silent) return 'Blocked: Fieldside went silent toward this robot after an escalation.';
+  if (s.silent) return 'Blocked: OpenArena went silent toward this robot after an escalation.';
   if (s.disabledThisMatch || s.latchedForMatch || s.latch !== 'none') return latchSays(s);
   if (!s.loaded) return 'No match is loaded for this robot.';
   if (!s.onField) return 'Waiting for this match\'s on-field tap before any INIT.';
   if (!s.linkReady) return 'Blocked: the link to the Robot Controller is not ready.';
   if (s.robotState !== RobotState.Running) return robotNotReady(s.robotState);
   if (name === null) return 'No TeleOp OpMode is known for this robot. Pick one on the station page.';
-  if (isSystemOpMode(name)) return 'Fieldside never INITs a system OpMode.';
+  if (isSystemOpMode(name)) return 'OpenArena never INITs a system OpMode.';
   return null;
 }
 
@@ -402,9 +402,9 @@ export function latchSays(s: StationState): string {
     case 'operatorDisable':
       return 'Latched until a new match: disabled by the field lead or operator.';
     case 'escalation':
-      return 'Latched until a new match: the robot did not confirm a STOP, so Fieldside went silent.';
-    case 'fieldsideWatchdog':
-      return 'Latched until a new match: the relay lost Fieldside\'s heartbeat.';
+      return 'Latched until a new match: the robot did not confirm a STOP, so OpenArena went silent.';
+    case 'openArenaWatchdog':
+      return 'Latched until a new match: the relay lost OpenArena\'s heartbeat.';
     case 'dsSilence':
       return 'Latched until a new match: the team\'s Driver Station went silent.';
     default:
@@ -459,7 +459,7 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
         latchedForMatch: false,
         autoLatched: false,
         dsInitSinceNotify: false,
-        fieldsideInitPending: null,
+        openArenaInitPending: null,
         runSentAtMs: null,
         transition: freshTransition(),
         fsStop: null,
@@ -487,14 +487,14 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
     case 'robotState':
       st.set({ robotState: ev.state });
       break;
-    case 'fieldsideInit': {
+    case 'openArenaInit': {
       const s = st.s;
-      const refusal = periodAt(s, ev.now) !== 'beforeGo' ? 'Fieldside INITs the AUTO OpMode only before GO.' : initRefusal(s, ev.name);
+      const refusal = periodAt(s, ev.now) !== 'beforeGo' ? 'OpenArena INITs the AUTO OpMode only before GO.' : initRefusal(s, ev.name);
       if (refusal) {
         st.alarm(refusal);
         break;
       }
-      st.set({ fieldsideInitPending: ev.name, autoOpMode: s.autoOpMode ?? ev.name });
+      st.set({ openArenaInitPending: ev.name, autoOpMode: s.autoOpMode ?? ev.name });
       st.push({ a: 'sendInit', name: ev.name, why: 'auto' });
       break;
     }
@@ -517,17 +517,17 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
     case 'disable': {
       const cause: LatchCause = ev.t === 'stopAll' ? 'stopAll' : 'operatorDisable';
       st.stop(ev.t === 'stopAll' ? 'stopAll' : 'disable', ev.now);
-      st.latch(fieldsideStopLatch(cause), cause, ev.t === 'stopAll' ? `Stop All by ${ev.byRole}.` : `Disabled for the match by ${ev.byRole}.`);
+      st.latch(openArenaStopLatch(cause), cause, ev.t === 'stopAll' ? `Stop All by ${ev.byRole}.` : `Disabled for the match by ${ev.byRole}.`);
       if (ev.t === 'stopAll') st.set({ aborted: st.s.loaded, period: st.s.loaded ? 'afterMatch' : st.s.period });
       break;
     }
     case 'watchdog': {
-      const cause: LatchCause = ev.kind === 'fieldside' ? 'fieldsideWatchdog' : 'dsSilence';
+      const cause: LatchCause = ev.kind === 'openarena' ? 'openArenaWatchdog' : 'dsSilence';
       st.stop(cause, ev.now);
       st.latch(
-        fieldsideStopLatch(cause),
+        openArenaStopLatch(cause),
         cause,
-        ev.kind === 'fieldside' ? 'The relay lost Fieldside\'s heartbeat and stopped the robot.' : 'The team\'s Driver Station went silent, so the relay stopped the robot.',
+        ev.kind === 'openarena' ? 'The relay lost OpenArena\'s heartbeat and stopped the robot.' : 'The team\'s Driver Station went silent, so the relay stopped the robot.',
       );
       break;
     }
@@ -554,7 +554,7 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
 function onGo(st: Step, now: number): void {
   const s = st.s;
   if (!s.loaded || s.aborted || s.matchEndDone || s.autoStartMs !== null) return;
-  // PROPOSED: AUTO START is Fieldside's first send of this station's RUN (or GO when no RUN goes).
+  // PROPOSED: AUTO START is OpenArena's first send of this station's RUN (or GO when no RUN goes).
   st.set({ autoStartMs: now });
   const refusal = runRefusal(s, 'beforeGo', s.autoOpMode);
   if (refusal) {
@@ -584,9 +584,9 @@ function onTick(st: Step, now: number): void {
       st.push({ a: 'flushQueue' });
       st.push({ a: 'goSilent', why: noAck ? 'no ack' : 'no stop notify' });
       st.latch(
-        fieldsideStopLatch('escalation'),
+        openArenaStopLatch('escalation'),
         'escalation',
-        noAck ? 'No STOP ack within 500 ms: Fieldside went silent toward this robot.' : 'No OpMode-ended notify within 1500 ms: Fieldside went silent toward this robot.',
+        noAck ? 'No STOP ack within 500 ms: OpenArena went silent toward this robot.' : 'No OpMode-ended notify within 1500 ms: OpenArena went silent toward this robot.',
       );
       st.alarm('This robot did not confirm STOP. Call for the team\'s STOP and a staff power cut now.');
       s = st.s;
@@ -596,7 +596,7 @@ function onTick(st: Step, now: number): void {
   if (s.autoStartMs === null) return;
   const t = now - s.autoStartMs;
 
-  // R11: Fieldside's scheduled AUTO end.
+  // R11: OpenArena's scheduled AUTO end.
   if (!s.autoEndStopDone && t >= s.match.autoLengthMs && !s.aborted && !s.matchEndDone) {
     st.set({ autoEndStopDone: true });
     const live = (s.opMode !== null && s.opMode.name !== STOP_OPMODE) || s.runSentAtMs !== null;
@@ -636,7 +636,7 @@ function onTick(st: Step, now: number): void {
       st.set({ transition: { ...tr, initHandled: true } });
       st.alarm(refusal);
     } else {
-      st.set({ transition: { ...tr, initHandled: true, initSent: true, resendSent: isResend || tr.resendSent }, fieldsideInitPending: s.teleopOpMode });
+      st.set({ transition: { ...tr, initHandled: true, initSent: true, resendSent: isResend || tr.resendSent }, openArenaInitPending: s.teleopOpMode });
       st.push({ a: 'sendInit', name: s.teleopOpMode!, why: isResend ? 'resend' : 'transition' });
     }
     s = st.s;
@@ -708,7 +708,7 @@ function onTeamStop(st: Step, now: number): void {
       const refusal = initRefusal(st.s, st.s.teleopOpMode);
       if (refusal) st.alarm(refusal);
       else {
-        st.set({ transition: { ...tr, resendSent: true }, fieldsideInitPending: st.s.teleopOpMode });
+        st.set({ transition: { ...tr, resendSent: true }, openArenaInitPending: st.s.teleopOpMode });
         st.push({ a: 'sendInit', name: st.s.teleopOpMode!, why: 'resend' });
       }
     }
@@ -742,14 +742,14 @@ function onNotify(st: Step, now: number, kind: 'init' | 'run', name: string): vo
     return;
   }
   const period = periodAt(s, now);
-  const fromTeam = s.fieldsideInitPending !== name || s.dsInitSinceNotify;
+  const fromTeam = s.openArenaInitPending !== name || s.dsInitSinceNotify;
   const transition =
     period === 'transition' && s.transition.stopCount > 0 && fromTeam ? { ...s.transition, teamInitedSinceStop: true } : s.transition;
   st.set({
     opMode: { name, state: 'init' },
     initNotify: { name, atMs: now, period, epoch: s.epoch, fromTeam },
     dsInitSinceNotify: false,
-    fieldsideInitPending: s.fieldsideInitPending === name ? null : s.fieldsideInitPending,
+    openArenaInitPending: s.openArenaInitPending === name ? null : s.openArenaInitPending,
     // An INIT notify that overtakes the confirmation of a STOP sent before it does not count as fresh.
     stopSinceInit: s.awaitingStopNotify,
     transition,
@@ -802,7 +802,7 @@ export function gateSays(s: StationState, rule: GateRule): string {
     case 'runOutsideWindow':
       return 'Dropped: START goes only at GO or the TELEOP cue, after a fresh INIT.';
     case 'silent':
-      return 'Dropped: Fieldside is silent toward this robot.';
+      return 'Dropped: OpenArena is silent toward this robot.';
     default:
       return 'Forwarded.';
   }
@@ -816,7 +816,7 @@ export function gateDsGamepad(s: StationState): GateDecision {
 
 /** The station's own "says why" line (the link adds its own lines in front). Never empty. */
 export function stationSays(s: StationState, now: number): string {
-  if (s.silent) return 'Fieldside went silent toward this robot after it did not confirm STOP. Call for the team\'s STOP and a staff power cut.';
+  if (s.silent) return 'OpenArena went silent toward this robot after it did not confirm STOP. Call for the team\'s STOP and a staff power cut.';
   if (s.latch !== 'none' || s.disabledThisMatch || s.latchedForMatch) return latchSays(s);
   if (!s.loaded) return 'No match is loaded for this robot.';
   if (s.cue) return `On cue control: ${s.cue}`;

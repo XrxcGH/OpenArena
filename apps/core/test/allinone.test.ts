@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@fieldside/schemas';
-import { initialState } from '@fieldside/domain';
-import { canonicalize } from '@fieldside/event-log';
+import type { SeasonPack } from '@openarena/schemas';
+import { initialState } from '@openarena/domain';
+import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay } from '../src/state/reduce.js';
 import { PackRegistry, BUILTIN_PACKS } from '../src/allinone/packs.js';
@@ -46,7 +46,7 @@ async function setCodes(admin: Device): Promise<void> {
 let root: string;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'fieldside-aio-'));
+  root = mkdtempSync(join(tmpdir(), 'openarena-aio-'));
 });
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
@@ -258,7 +258,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(result.sides.map((s) => s.score)).toEqual([20, 15]);
     expect(result.result).toEqual({ winner: 'red', tie: false });
     const final = core.log.events.find((e) => e.type === 'score.final')!;
-    expect(final).toMatchObject({ source: 'fieldside', confidence: 'authoritative', visibility: 'public', data: { official: true } });
+    expect(final).toMatchObject({ source: 'openarena', confidence: 'authoritative', visibility: 'public', data: { official: true } });
     expect(core.state().matches.byKey.qm1!.state).toBe('committed');
     expect(core.state().rankings.standings!.official).toBe(true);
     expect(core.state().rankings.standings!.rows[0]!.rankingScore).toBe(3);
@@ -314,7 +314,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
   it('exports results, rankings, the corrections report, and a JSON bundle with the log', async () => {
     const results = await d.desk.get('/api/export/results.csv');
     expect(results.status).toBe(200);
-    expect(results.text).toContain('Results recorded by Fieldside for this event');
+    expect(results.text).toContain('Results recorded by OpenArena for this event');
     expect(results.text).toContain('s.red.autoGears');
     const corrections = await d.desk.get('/api/export/corrections.csv');
     expect(corrections.text).toContain('Video showed no pin');
@@ -323,7 +323,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(corrections.text).toMatch(/s\.blue\.minorFouls: \d+ to 0/);
     expect(corrections.text).toContain('dispute');
     const bundle = await d.desk.get('/api/export/bundle.json');
-    expect(bundle.body.recordLine).toBe('Results recorded by Fieldside for this event');
+    expect(bundle.body.recordLine).toBe('Results recorded by OpenArena for this event');
     expect(bundle.body.log.some((e: { type: string }) => e.type === 'score.corrected')).toBe(true);
     expect(JSON.stringify(bundle.body)).not.toContain(CODES.admin);
     expect((await d.tablets.red.get('/api/export/results.csv')).status).toBe(403);
@@ -372,7 +372,7 @@ describe('backup and restore drill', () => {
     // Booted as the desktop app boots: no event key in its config, so the restored event.json names the stream.
     const second = await boot('drill2', { dataDir: restoredDir, eventKey: 'unconfigured' });
     expect(Date.now() - t0).toBeLessThan(5 * 60_000);
-    expect(second.log.stream).toBe('fieldside:shop-scrimmage');
+    expect(second.log.stream).toBe('openarena:shop-scrimmage');
     expect(second.events.setupComplete).toBe(true);
     expect(second.events.event?.eventKey).toBe('shop-scrimmage');
     expect(second.events.teams).toHaveLength(8);

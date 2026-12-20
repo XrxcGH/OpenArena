@@ -13,7 +13,7 @@ let dir: string;
 let core: RunningCore;
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'fieldside-core-'));
+  dir = mkdtempSync(join(tmpdir(), 'openarena-core-'));
   const surfaces = join(dir, 'surfaces');
   mkdirSync(join(surfaces, 'front'), { recursive: true });
   mkdirSync(join(surfaces, 'shared'), { recursive: true });
@@ -42,7 +42,7 @@ const get = (path: string) => fetch(`http://127.0.0.1:${core.port}${path}`);
 describe('core server', () => {
   it('answers health and time', async () => {
     const health = await (await get('/api/health')).json();
-    expect(health).toMatchObject({ ok: true, version: 'test', stream: 'fieldside:demo-event' });
+    expect(health).toMatchObject({ ok: true, version: 'test', stream: 'openarena:demo-event' });
     const time = (await (await get('/api/time')).json()) as { now: unknown };
     expect(typeof time.now).toBe('number');
   });
@@ -68,7 +68,7 @@ describe('core server', () => {
   });
 
   it('feeds public events only, and resumes over WebSocket', async () => {
-    core.append({ program: 'ftc', eventKey: 'demo-event', source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: 'hold', message: 'Matches are on hold.', raisedBy: 'desk' } });
+    core.append({ program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: 'hold', message: 'Matches are on hold.', raisedBy: 'desk' } });
     const feed = (await (await get('/api/feed?afterSeq=0')).json()) as { ok: boolean; events: Array<{ type: string }> };
     expect(feed.ok).toBe(true);
     expect(feed.events.map((e) => e.type)).toEqual(['emergency.raised']);
@@ -82,7 +82,7 @@ describe('core server', () => {
         messages.push(msg);
         if (msg.t === 'hello') ws.send(JSON.stringify({ t: 'resume', stream: msg.stream, afterSeq: msg.lastSeq }));
         if (msg.t === 'events') {
-          core.append({ program: 'ftc', eventKey: 'demo-event', source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: 'hold', clearedBy: 'desk' } });
+          core.append({ program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: 'hold', clearedBy: 'desk' } });
         }
         if (msg.t === 'event') resolve();
       });

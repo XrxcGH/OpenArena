@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@fieldside/domain';
+import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
@@ -15,7 +15,7 @@ export function SettingsPage({ state }: PageProps) {
         <section className="card">
           <div className="card-head">Core</div>
           <div className="card-body">
-            <p>Restart the Fieldside core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+            <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
             <button type="button" className="btn" onClick={() => void restartCore()}>
               Restart the core now
             </button>
