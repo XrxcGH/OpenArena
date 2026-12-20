@@ -169,7 +169,8 @@ describe('B8: no team STOP is ever dropped, delayed, or changed', () => {
         expect(fwd!.at - d.at).toBeLessThanOrEqual(w.stepMs + 1);
       }
     }
-  });
+    // 30 simulated matches take about 4 s alone, longer beside the other test files.
+  }, 60_000);
 });
 
 describe('B8b and B8c: exposure and the RUN-with-name race', () => {
