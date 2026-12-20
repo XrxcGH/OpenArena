@@ -1,6 +1,6 @@
 # Code of Conduct
 
-This code applies in every Fieldside project space: the repository, issues, pull requests, discussions, and any chat or event run for the project.
+This code applies in every OpenArena project space: the repository, issues, pull requests, discussions, and any chat or event run for the project.
 
 ## What we expect
 
@@ -23,4 +23,4 @@ Report a problem privately to the maintainers through the contact page at ground
 
 ## Credit
 
-This code is written for Fieldside, drawing on the ideas common to open-source codes of conduct such as the Contributor Covenant.
+This code is written for OpenArena, drawing on the ideas common to open-source codes of conduct such as the Contributor Covenant.

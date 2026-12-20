@@ -5,8 +5,8 @@
  * download. Never carries codes or machine settings.
  */
 
-import type { AnyEnvelope } from '@fieldside/event-log';
-import { RECORD_LINE, correctionsCsv, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@fieldside/domain';
+import type { AnyEnvelope } from '@openarena/event-log';
+import { RECORD_LINE, correctionsCsv, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@openarena/domain';
 import { atomicWrite, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 

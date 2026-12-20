@@ -1,4 +1,4 @@
-import type { DeskInfo } from '@fieldside/domain';
+import type { DeskInfo } from '@openarena/domain';
 
 /** The label for a field system source, from the program's list; the source itself when unknown. */
 export function fieldSystemLabel(desk: DeskInfo | null, source: string | null | undefined): string | null {

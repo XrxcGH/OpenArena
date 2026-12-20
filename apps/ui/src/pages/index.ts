@@ -6,7 +6,7 @@
  */
 
 import type { ComponentType } from 'react';
-import type { FieldsideState } from '@fieldside/domain';
+import type { OpenArenaState } from '@openarena/domain';
 import { AboutPage } from './About.js';
 import { DisplaysPage } from './Displays.js';
 import { EventPage } from './Event.js';
@@ -22,11 +22,11 @@ import { SourcesPage } from './Sources.js';
 import { TeamsPage } from './Teams.js';
 
 export interface PageProps {
-  state: FieldsideState;
+  state: OpenArenaState;
 }
 
 /** Menu sections, in order. A page with no section goes in the first. */
-export const PAGE_SECTIONS = ['Event day', 'Setup', 'Fieldside'] as const;
+export const PAGE_SECTIONS = ['Event day', 'Setup', 'OpenArena'] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 
 export interface PageEntry {
@@ -50,6 +50,6 @@ export const PAGES: readonly PageEntry[] = [
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },
   { id: 'displays', label: 'Open on tablets', component: DisplaysPage, section: 'Setup' },
   { id: 'roles', label: 'Roles and access', component: RolesPage, section: 'Setup' },
-  { id: 'settings', label: 'Settings', component: SettingsPage, section: 'Fieldside' },
-  { id: 'about', label: 'About', component: AboutPage, section: 'Fieldside' },
+  { id: 'settings', label: 'Settings', component: SettingsPage, section: 'OpenArena' },
+  { id: 'about', label: 'About', component: AboutPage, section: 'OpenArena' },
 ];

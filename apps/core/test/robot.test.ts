@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { blankEvent, type EventSettings } from '@fieldside/domain';
+import { blankEvent, type EventSettings } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { ROBOT_STOPPED_AT_RESTART, adminCodeVerifierFor, hubNetworkAddress, type RobotPanelView } from '../src/robot.js';
 import { Device } from './device.js';
@@ -17,14 +17,14 @@ function inHouseEvent(c: RunningCore, patch: Partial<EventSettings> = {}, fieldM
   const { wizardCompletedAt: _w, ...blank } = blankEvent();
   const program = c.state().meta.program ?? 'ftc';
   const eventKey = c.state().meta.eventKey ?? 'robot-bench';
-  const base = { program, eventKey, source: 'fieldside', confidence: 'authoritative' as const };
+  const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const };
   const settings: EventSettings = { ...blank, eventKey, name: 'Bench', shortName: 'Bench', programId: program, seasonPackId: 'demo-fictional-ftc', fieldSystemMode: fieldMode, ...patch };
   c.append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } } as never);
   if (fieldMode) c.append({ ...base, visibility: 'public', type: 'event.mode.set', data: { fieldMode, previous: null, official: settings.official, reason: 'Test setup.' } } as never);
 }
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'fieldside-robot-'));
+  dir = mkdtempSync(join(tmpdir(), 'openarena-robot-'));
   core = await startCore(
     { dataDir: join(dir, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'robot-bench', program: 'ftc', version: 'test' },
     { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true },
@@ -151,7 +151,7 @@ describe('experimental FTC robot control in the core', () => {
   });
 
   it('after a restart no robot runs, and the panel says why and how to reconnect', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'fieldside-robot-restart-'));
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-restart-'));
     const cfg = { dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'restart', program: 'ftc', version: 'test', lan: false };
     const first = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
     first.machine.update({ experimental: { ...first.machine.settings.experimental, ftcRobotControlUnverified: true } });
@@ -181,7 +181,7 @@ describe('experimental FTC robot control in the core', () => {
 
 describe('robot control gates', () => {
   it('is not available in a program without the FTC Driver Station link', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'fieldside-robot-tp-'));
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-tp-'));
     const c = await startCore(
       { dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'tp', program: 'table-play', version: 'test' },
       { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true },
@@ -194,7 +194,7 @@ describe('robot control gates', () => {
   });
 
   it('enforces the event gates: the wizard done, in-house, all-in-one, never official, and a named field lead', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'fieldside-robot-gates-'));
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-gates-'));
     const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'gates', program: 'ftc', version: 'test', lan: false }, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
     c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     const body = { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
@@ -227,8 +227,8 @@ describe('robot control gates', () => {
     expect(hubNetworkAddress({ eth: [{ address: '10.0.0.5', family: 'IPv4', internal: false } as never], wifi: [{ address: '192.168.43.7', family: 'IPv4', internal: false } as never] })).toBe('192.168.43.7');
     expect(hubNetworkAddress({ lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true } as never], eth: [{ address: '10.0.0.5', family: 'IPv4', internal: false } as never] })).toBeNull();
     const { RobotService } = await import('../src/robot.js');
-    const { initialState } = await import('@fieldside/domain');
-    const { FakeClock, SimNet } = await import('@fieldside/robocol');
+    const { initialState } = await import('@openarena/domain');
+    const { FakeClock, SimNet } = await import('@openarena/robocol');
     const { wizardCompletedAt: _w, ...blank } = blankEvent();
     const state = initialState();
     const ready = { ...state, event: { ...state.event, settings: { ...blank, programId: 'ftc' } as EventSettings }, mode: { ...state.mode, fieldMode: 'allInOne' as const, official: false } } as never;
@@ -261,14 +261,14 @@ describe('robot control gates', () => {
   });
 
   it('stays off while the machine experimental switch is off, and takes the admin code from the code store', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'fieldside-robot-sw-'));
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-sw-'));
     const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'sw', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
     inHouseEvent(c);
     const body = { value: 'test', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
     const off = await c.robot.act('setting', body);
     expect(!off.ok && off.says).toMatch(/experimental and unverified. An admin must turn on the unverified switch/);
     c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
-    // Fieldside ships with no codes, so nothing turns robot control on until the admin code is set.
+    // OpenArena ships with no codes, so nothing turns robot control on until the admin code is set.
     const noCode = await c.robot.act('setting', body);
     expect(!noCode.ok && noCode.says).toMatch(/No admin code is set/);
     expect(c.robot.view().adminCodeReady).toBe(false);
@@ -277,7 +277,7 @@ describe('robot control gates', () => {
   });
 
   it('takes the admin code from the code store, and goes off when the experimental switch goes off', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'fieldside-robot-store-'));
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-store-'));
     const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'store', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
     inHouseEvent(c);
     const admin = new Device(() => `http://127.0.0.1:${c.port}`);

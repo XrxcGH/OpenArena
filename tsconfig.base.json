@@ -12,6 +12,6 @@
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
-    "customConditions": ["fieldside-source"]
+    "customConditions": ["openarena-source"]
   }
 }

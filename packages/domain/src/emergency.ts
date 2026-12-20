@@ -3,7 +3,7 @@
  * restart and show on every surface until cleared.
  */
 
-import type { EmergencyKind } from '@fieldside/event-log';
+import type { EmergencyKind } from '@openarena/event-log';
 
 export type { EmergencyKind };
 

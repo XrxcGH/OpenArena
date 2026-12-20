@@ -1,5 +1,5 @@
 /**
- * One Robocol link to one Robot Controller, with Fieldside acting as its
+ * One Robocol link to one Robot Controller, with OpenArena acting as its
  * Driver Station: EXPERIMENTAL and UNVERIFIED on hardware.
  *
  * - Discovery every 1 s for the whole session; nothing else until a PEER reply.
@@ -15,7 +15,7 @@
  * The link sends only to 192.168.43.1:20884 and opens no TCP connection.
  */
 
-import { CONTROL_HUB_ADDRESS, DEFAULT_FTC_DS_TIMING, ROBOCOL_UDP_PORT, ROBOCOL_VERSION, type FtcDsTiming } from '@fieldside/domain';
+import { CONTROL_HUB_ADDRESS, DEFAULT_FTC_DS_TIMING, ROBOCOL_UDP_PORT, ROBOCOL_VERSION, type FtcDsTiming } from '@openarena/domain';
 import type { Clock, Endpoint, Transport } from './io.js';
 import {
   Cmd,
@@ -82,7 +82,7 @@ export interface LinkOptions {
   silentResumeMs?: number;
   /** Bench B1 probe: send only discovery; on any PEER reply, stop all sending for good. */
   probeOnly?: boolean;
-  /** Relay mode: skip Fieldside's own heartbeat while the team's Driver Station heartbeats are flowing. */
+  /** Relay mode: skip OpenArena's own heartbeat while the team's Driver Station heartbeats are flowing. */
   dsHeartbeatRecent?: () => boolean;
   /** TEST ONLY: turns off the retransmit-queue flush, to prove the stale-START test can fail. */
   testOnlyNoFlush?: boolean;
@@ -144,7 +144,7 @@ export class RcLink {
   constructor(opts: LinkOptions) {
     this.rc = opts.rc ?? { address: CONTROL_HUB_ADDRESS, port: ROBOCOL_UDP_PORT };
     if (this.rc.address !== CONTROL_HUB_ADDRESS || this.rc.port !== ROBOCOL_UDP_PORT) {
-      throw new Error(`Fieldside talks to a Control Hub only at ${CONTROL_HUB_ADDRESS}:${ROBOCOL_UDP_PORT}. Phone Robot Controllers are refused until bench B11.`);
+      throw new Error(`OpenArena talks to a Control Hub only at ${CONTROL_HUB_ADDRESS}:${ROBOCOL_UDP_PORT}. Phone Robot Controllers are refused until bench B11.`);
     }
     this.transport = opts.transport;
     this.clock = opts.clock;
@@ -247,7 +247,7 @@ export class RcLink {
     if (this._state === 'silent') {
       if (now < this.resumeAt) return;
       // PROPOSED: discovery only after silence; INIT and RUN stay refused until a new match.
-      this.setState('pairing', 'Fieldside was silent; looking for the Robot Controller again.');
+      this.setState('pairing', 'OpenArena was silent; looking for the Robot Controller again.');
       this.sendDiscovery();
       return;
     }
@@ -280,7 +280,7 @@ export class RcLink {
     this.counters.gapRediscoveries += 1;
     this.opModeList = null;
     this.robotState = null;
-    this.setState('pairing', 'Fieldside was silent for more than 1.5 s, so it pairs again before any command.');
+    this.setState('pairing', 'OpenArena was silent for more than 1.5 s, so it pairs again before any command.');
     return true;
   }
 
@@ -302,7 +302,7 @@ export class RcLink {
     if (this._state !== 'paired') return { refused: 'The link is not paired with the Robot Controller.' };
     const isOpModeCmd = name === Cmd.InitOpMode || name === Cmd.RunOpMode;
     if (isOpModeCmd) {
-      if (isSystemOpMode(extra)) return { refused: 'Fieldside never INITs or RUNs a system OpMode.' };
+      if (isSystemOpMode(extra)) return { refused: 'OpenArena never INITs or RUNs a system OpMode.' };
       if (this.commandsBlocked) return { refused: 'This link went silent this match; INIT and RUN wait for a new match.' };
       if (!this.ready) return { refused: 'The link has not read the OpMode list and robot state yet.' };
       if (this.robotState !== RobotState.Running) return { refused: 'The Robot Controller does not report RUNNING.' };
@@ -340,7 +340,7 @@ export class RcLink {
   stop(): CommandHandle | { refused: string } {
     this.flushQueue();
     if (this._state === 'silent' || this._state === 'halted') return { refused: 'The link is silent; the SDK silence stop applies.' };
-    if (this._state === 'rejected') return { refused: 'Another Driver Station holds this robot; Fieldside cannot stop it.' };
+    if (this._state === 'rejected') return { refused: 'Another Driver Station holds this robot; OpenArena cannot stop it.' };
     if (this._state === 'versionMismatch') return { refused: 'This robot speaks another Robocol version.' };
     if (this._state === 'idle') return { refused: 'The link has not started.' };
     return this.queue(Cmd.InitOpMode, STOP_OPMODE, this.timing.stopResendMs, Number.POSITIVE_INFINITY, true);
@@ -453,12 +453,12 @@ export class RcLink {
     this.peerSdk = { ...sdk };
     if (this._state === 'silent' || this._state === 'halted') return;
     if (version !== ROBOCOL_VERSION) {
-      this.setState('versionMismatch', `This robot's FTC software speaks Robocol ${version}; Fieldside supports ${ROBOCOL_VERSION} (SDK 12.0) only.`);
+      this.setState('versionMismatch', `This robot's FTC software speaks Robocol ${version}; OpenArena supports ${ROBOCOL_VERSION} (SDK 12.0) only.`);
       this.emit({ t: 'versionRefused', version });
       return;
     }
     if (peerType === PeerType.RejectedOtherDs) {
-      this.setState('rejected', 'NOT under Fieldside control: another Driver Station holds this robot.');
+      this.setState('rejected', 'NOT under OpenArena control: another Driver Station holds this robot.');
       return;
     }
     if (peerType !== PeerType.Peer) return;

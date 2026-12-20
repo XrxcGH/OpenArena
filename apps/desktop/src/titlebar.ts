@@ -28,7 +28,7 @@ export function standbyHtml(title: string, body: string, theme: Theme): string {
   const text = dark ? '#f7f4ef' : '#1c2126';
   const muted = dark ? '#b3ada4' : '#575d63';
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Fieldside</title>
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>OpenArena</title>
 <style>
 html,body{margin:0;height:100%;background:${bg};color:${text};font-family:'Segoe UI',system-ui,sans-serif}
 .bar{height:${TITLEBAR_HEIGHT}px;background:${bar};-webkit-app-region:drag;display:flex;align-items:center;padding-left:12px;gap:8px;font-size:13px;font-weight:600}
@@ -39,7 +39,7 @@ p{margin:0;max-width:640px;color:${muted};line-height:1.5}
 .line{margin-top:24px;font-family:Consolas,monospace;font-size:11px;letter-spacing:.15em;color:${muted};display:flex;gap:10px;align-items:center}
 .line svg{width:18px;height:18px;color:${text}}
 </style>
-<div class="bar">${MARK}Fieldside</div>
+<div class="bar">${MARK}OpenArena</div>
 <main><h1>${esc(title)}</h1><p>${esc(body)}</p><div class="line">${MARK}A GROUNDWORK ROBOTICS PROJECT</div></main></html>`;
 }
 

@@ -1,7 +1,7 @@
 /* Brand fonts, bundled. SIL Open Font License 1.1: see fonts/OFL.txt.
    Latin faces are variable (one file per family). Latin-ext faces are static
    subsets, loaded only when a page uses those characters.
-   Fieldside loads nothing from the internet. */
+   OpenArena loads nothing from the internet. */
 
 /* Latin, variable */
 @font-face {

@@ -3,7 +3,7 @@
  * never hold a secret or a person's name.
  */
 
-import { blankEvent, type StoredEvent, type Team } from '@fieldside/domain';
+import { blankEvent, type StoredEvent, type Team } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 
 export class EventStore {

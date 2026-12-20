@@ -1,5 +1,5 @@
 /**
- * Demo mode: a fictional FTC scrimmage for training and for trying Fieldside
+ * Demo mode: a fictional FTC scrimmage for training and for trying OpenArena
  * end to end. It sets the event up through the same API the operator UI and
  * the tablets use (codes, event, teams, schedule), then plays the first few
  * matches the way a crew would: the desk loads and starts each match, the
@@ -12,7 +12,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { randomBreakdown, scoreBreakdown, type EventSettings, type ScheduledMatch } from '@fieldside/domain';
+import { randomBreakdown, scoreBreakdown, type EventSettings, type ScheduledMatch } from '@openarena/domain';
 import type { RunningCore } from './core.js';
 
 export const DEMO_PACK_ID = 'demo-fictional-ftc';

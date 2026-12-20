@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Role } from '@fieldside/domain';
+import type { Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import type { PageProps } from './index.js';
 import { LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
@@ -102,7 +102,7 @@ export function RobotPage(_props: PageProps) {
           ) : null}
         </>
       ) : (
-        <p>Fieldside cannot read robot control right now. If a robot is moving, press Stop All, call for the team STOP and a staff power cut.</p>
+        <p>OpenArena cannot read robot control right now. If a robot is moving, press Stop All, call for the team STOP and a staff power cut.</p>
       )}
     </div>
   );
@@ -136,7 +136,7 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
       <div className="marks">
         <span className={`mark${s.stopReceived ? ' on' : ''}`}>STOP received</span>
         <span className={`mark${s.opModeEnded ? ' on' : ''}`}>OpMode ended</span>
-        {s.silent ? <span className="mark refused">Fieldside silent</span> : null}
+        {s.silent ? <span className="mark refused">OpenArena silent</span> : null}
       </div>
       <ul className="says">
         {s.says.map((line) => (

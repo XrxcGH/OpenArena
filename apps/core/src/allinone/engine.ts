@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@fieldside/event-log';
+import { formatAt, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@openarena/event-log';
 import {
   STATE_WORDS,
   buildCommit,
@@ -27,7 +27,7 @@ import {
   HEAD_REFEREE_STATION,
   FIELD_STATION_SIDE,
   type EventSettings,
-  type FieldsideState,
+  type OpenArenaState,
   type MatchAction,
   type MatchRecord,
   type Role,
@@ -35,9 +35,9 @@ import {
   type ScorerStationDefinition,
   type Standings,
   type MergedEntries,
-} from '@fieldside/domain';
-import type { MatchLevel, ProgramProfile, SeasonPack } from '@fieldside/schemas';
-import { matchLengthSec } from '@fieldside/schemas';
+} from '@openarena/domain';
+import type { MatchLevel, ProgramProfile, SeasonPack } from '@openarena/schemas';
+import { matchLengthSec } from '@openarena/schemas';
 import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
@@ -48,7 +48,7 @@ export type CommandResult<T = unknown> =
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
-  state: () => FieldsideState;
+  state: () => OpenArenaState;
   now: () => Date;
   packs: PackRegistry;
   /** Program and event key from the core's config, used until the event is saved. */
@@ -85,7 +85,7 @@ export class Engine {
   // Context
   // -------------------------------------------------------------------------
 
-  get state(): FieldsideState {
+  get state(): OpenArenaState {
     return this.d.state();
   }
 
@@ -131,7 +131,7 @@ export class Engine {
     return this.d.append({
       program: this.program(),
       eventKey: this.eventKey(),
-      source: opts.source ?? 'fieldside',
+      source: opts.source ?? 'openarena',
       confidence: opts.confidence ?? 'authoritative',
       visibility: opts.visibility,
       type,

@@ -1,4 +1,4 @@
-/* Fieldside operator UI: app-level variables and the few layouts the kit does not have.
+/* OpenArena operator UI: app-level variables and the few layouts the kit does not have.
    Colors come from the brand tokens only. */
 
 :root {
@@ -307,22 +307,22 @@
 }
 
 /* The scoring pages (pages/allinone) and the robot panel name their colors
-   with the bootstrap --fs-* names. They map onto the Groundwork tokens here,
+   with the bootstrap --oa-* names. They map onto the Groundwork tokens here,
    so every page follows the brand and the light and dark themes. */
 :root {
-  --fs-bg: var(--bg);
-  --fs-surface: var(--panel);
-  --fs-ink: var(--text);
-  --fs-ink-muted: var(--muted);
-  --fs-line: var(--border);
-  --fs-accent: var(--accent);
-  --fs-ok: var(--go);
-  --fs-warn: var(--warn);
-  --fs-alert: var(--stop-btn);
-  --fs-alert-ink: var(--on-stop);
-  --fs-red-side: var(--alliance-red);
-  --fs-blue-side: var(--alliance-blue);
-  --fs-radius: var(--radius);
-  --fs-font: var(--font-ui);
-  --fs-mono: var(--font-mono);
+  --oa-bg: var(--bg);
+  --oa-surface: var(--panel);
+  --oa-ink: var(--text);
+  --oa-ink-muted: var(--muted);
+  --oa-line: var(--border);
+  --oa-accent: var(--accent);
+  --oa-ok: var(--go);
+  --oa-warn: var(--warn);
+  --oa-alert: var(--stop-btn);
+  --oa-alert-ink: var(--on-stop);
+  --oa-red-side: var(--alliance-red);
+  --oa-blue-side: var(--alliance-blue);
+  --oa-radius: var(--radius);
+  --oa-font: var(--font-ui);
+  --oa-mono: var(--font-mono);
 }

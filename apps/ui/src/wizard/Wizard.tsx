@@ -13,7 +13,7 @@ import {
   type HostKind,
   type StoredEvent,
   type WizardStep,
-} from '@fieldside/domain';
+} from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { Endorsement } from '../shell/brand.js';
 import { Problems } from '../shell/Modal.js';
@@ -81,7 +81,7 @@ export function Wizard() {
     case 'host':
       content = (
         <>
-          <p>Whose event is this? It decides what Fieldside offers later, such as robot control, which is only ever for Groundwork in-house events.</p>
+          <p>Whose event is this? It decides what OpenArena offers later, such as robot control, which is only ever for Groundwork in-house events.</p>
           <div className="choice-list" role="radiogroup" aria-label="Whose event">
             {(Object.keys(HOST_KIND_LABELS) as HostKind[]).map((k) => (
               <label key={k} className={`choice${hostChosen && draft.hostKind === k ? ' selected' : ''}`}>
@@ -193,7 +193,7 @@ export function Wizard() {
     case 'network':
       content = (
         <>
-          <p>Pick the network tablets and screens join. Fieldside never listens on every network at once; until you pick one, it serves this computer only.</p>
+          <p>Pick the network tablets and screens join. OpenArena never listens on every network at once; until you pick one, it serves this computer only.</p>
           <NetworkPicker onSaved={next} />
           <div className="actions" style={{ marginTop: 16 }}>
             <button type="button" className="btn" onClick={back}>
@@ -296,7 +296,7 @@ function AdminCodeStep({ onDone }: { onDone: () => Promise<void> }) {
         void submit();
       }}
     >
-      <p>Fieldside ships with no codes. Choose the admin code now. It unlocks setup, role codes, and the mode switch. Keep it off paper that leaves the desk.</p>
+      <p>OpenArena ships with no codes. Choose the admin code now. It unlocks setup, role codes, and the mode switch. Keep it off paper that leaves the desk.</p>
       <Problems items={problems} />
       <div className="field-grid">
         <div className="field-row">

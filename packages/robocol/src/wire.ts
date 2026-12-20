@@ -9,7 +9,7 @@
  * Decoding never throws: it returns `{ ok: true, msg }` or `{ ok: false, reason, raw }`.
  */
 
-import { ROBOCOL_VERSION } from '@fieldside/domain';
+import { ROBOCOL_VERSION } from '@openarena/domain';
 
 export const MsgType = {
   Empty: 0,
@@ -64,7 +64,7 @@ export const Cmd = {
 /** The stop OpMode. Any command whose extra is this name stops the robot, whatever the command name. */
 export const STOP_OPMODE = '$Stop$Robot$';
 
-/** System OpModes start and end with `$`. Fieldside never INITs one except the stop OpMode. */
+/** System OpModes start and end with `$`. OpenArena never INITs one except the stop OpMode. */
 export function isSystemOpMode(name: string): boolean {
   return name.length >= 2 && name.startsWith('$') && name.endsWith('$');
 }
@@ -209,7 +209,7 @@ export function encodeAck(cmd: { seq: number; timestampNs: bigint; name: string 
   return encodeCommand({ seq: cmd.seq, timestampNs: cmd.timestampNs, ack: true, name: cmd.name });
 }
 
-/** A resting gamepad packet (simulators only; Fieldside's Mode D sends no gamepad packets in the beta). */
+/** A resting gamepad packet (simulators only; OpenArena's Mode D sends no gamepad packets in the beta). */
 export function encodeGamepad(seq: number, payload: Uint8Array = new Uint8Array(GAMEPAD_PAYLOAD_BYTES)): Uint8Array {
   const out = new Uint8Array(HEADER_BYTES + payload.length);
   const v = view(out);

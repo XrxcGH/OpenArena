@@ -72,11 +72,11 @@ describe('golden all-in-one logs', () => {
       expect(events.at(-1)!.type).toBe('log.closed');
     });
 
-    it('writes every committed result as the event record from Fieldside', () => {
+    it('writes every committed result as the event record from OpenArena', () => {
       const results = events.filter((e) => e.type === 'score.final' || e.type === 'score.corrected');
       expect(results.length).toBeGreaterThan(0);
       for (const ev of results) {
-        expect(ev.source).toBe('fieldside');
+        expect(ev.source).toBe('openarena');
         expect(ev.confidence).toBe('authoritative');
         expect(ev.visibility).toBe('public');
         expect(ev.data.official).toBe(true);

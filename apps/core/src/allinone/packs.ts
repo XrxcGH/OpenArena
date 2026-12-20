@@ -3,7 +3,7 @@
  * season adds a file and a line here, never a code path.
  */
 
-import type { ProgramProfile, SeasonPack } from '@fieldside/schemas';
+import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
 import { BUILTIN } from '../packs.js';
 
 /** Built-in packs and profiles, validated once by ../packs.ts; a pack that fails validation never loads. */

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * The match clock for surfaces, read from the season pack. Mirrors
- * readClock in @fieldside/domain; a core test checks the two agree.
+ * readClock in @openarena/domain; a core test checks the two agree.
  */
 
 /**

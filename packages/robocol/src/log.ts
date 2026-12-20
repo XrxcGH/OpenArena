@@ -14,7 +14,7 @@ import type {
   DeskRobotFtcTeamStop,
   DeskRobotLink,
   DeskRobotStopAll,
-} from '@fieldside/event-log';
+} from '@openarena/event-log';
 
 export type RobotLogEvent =
   | { type: 'desk.robot.link'; data: DeskRobotLink }

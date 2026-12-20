@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
-import { DEFAULT_PORT } from '@fieldside/domain';
+import { DEFAULT_PORT } from '@openarena/domain';
 
-declare const __FIELDSIDE_VERSION__: string | undefined;
+declare const __OPENARENA_VERSION__: string | undefined;
 
 /** The version baked in at build time; "dev" when run from source. */
-export const FIELDSIDE_VERSION = typeof __FIELDSIDE_VERSION__ === 'string' ? __FIELDSIDE_VERSION__ : 'dev';
+export const OPENARENA_VERSION = typeof __OPENARENA_VERSION__ === 'string' ? __OPENARENA_VERSION__ : 'dev';
 
 export interface CoreConfig {
   /** The event folder root (event.json, logs/, snapshots/, audit/, exports/). */
@@ -37,21 +37,21 @@ export interface CoreConfig {
 
 /** Reads the core's settings from the environment the desktop app passes. */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig {
-  const port = env.FIELDSIDE_PORT ? Number.parseInt(env.FIELDSIDE_PORT, 10) : DEFAULT_PORT;
+  const port = env.OPENARENA_PORT ? Number.parseInt(env.OPENARENA_PORT, 10) : DEFAULT_PORT;
   return {
-    dataDir: resolve(env.FIELDSIDE_DATA_DIR ?? 'fieldside-data'),
-    surfacesDir: env.FIELDSIDE_SURFACES_DIR ? resolve(env.FIELDSIDE_SURFACES_DIR) : null,
-    uiDir: env.FIELDSIDE_UI_DIR ? resolve(env.FIELDSIDE_UI_DIR) : null,
-    host: env.FIELDSIDE_HOST ?? '127.0.0.1',
+    dataDir: resolve(env.OPENARENA_DATA_DIR ?? 'openarena-data'),
+    surfacesDir: env.OPENARENA_SURFACES_DIR ? resolve(env.OPENARENA_SURFACES_DIR) : null,
+    uiDir: env.OPENARENA_UI_DIR ? resolve(env.OPENARENA_UI_DIR) : null,
+    host: env.OPENARENA_HOST ?? '127.0.0.1',
     port: Number.isFinite(port) ? port : DEFAULT_PORT,
-    eventKey: env.FIELDSIDE_EVENT_KEY ?? 'unconfigured',
-    program: env.FIELDSIDE_PROGRAM ?? 'ftc',
-    packId: env.FIELDSIDE_PACK_ID ?? null,
-    version: FIELDSIDE_VERSION,
-    ...(env.FIELDSIDE_SETTINGS_DIR ? { settingsDir: resolve(env.FIELDSIDE_SETTINGS_DIR) } : {}),
-    lan: env.FIELDSIDE_LAN !== '0',
-    portExplicit: Boolean(env.FIELDSIDE_PORT),
-    savePort: env.FIELDSIDE_PORT_SAVE === '1',
-    ...(env.FIELDSIDE_RESTARTS ? { restarts: Number.parseInt(env.FIELDSIDE_RESTARTS, 10) || 0 } : {}),
+    eventKey: env.OPENARENA_EVENT_KEY ?? 'unconfigured',
+    program: env.OPENARENA_PROGRAM ?? 'ftc',
+    packId: env.OPENARENA_PACK_ID ?? null,
+    version: OPENARENA_VERSION,
+    ...(env.OPENARENA_SETTINGS_DIR ? { settingsDir: resolve(env.OPENARENA_SETTINGS_DIR) } : {}),
+    lan: env.OPENARENA_LAN !== '0',
+    portExplicit: Boolean(env.OPENARENA_PORT),
+    savePort: env.OPENARENA_PORT_SAVE === '1',
+    ...(env.OPENARENA_RESTARTS ? { restarts: Number.parseInt(env.OPENARENA_RESTARTS, 10) || 0 } : {}),
   };
 }

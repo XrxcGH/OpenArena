@@ -1,4 +1,4 @@
-import type { SourceState } from '@fieldside/domain';
+import type { SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -33,7 +33,7 @@ export function SourcesPage({ state }: PageProps) {
   const diskLow = h.diskFreeBytes !== null && h.diskFreeBytes < 2 * 1024 ** 3;
   return (
     <>
-      <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the Fieldside core is doing." />
+      <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the OpenArena core is doing." />
       <section className="card">
         <div className="card-head">Sources</div>
         <div className="table-box">

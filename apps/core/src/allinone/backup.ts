@@ -1,5 +1,5 @@
 /**
- * Backup and restore. Because Fieldside is the event's only record in
+ * Backup and restore. Because OpenArena is the event's only record in
  * all-in-one mode, it copies the event folder's log, snapshots, and setup
  * files (event.json and teams.json, which name the event the log belongs to)
  * to a second location the admin chose (for example a USB drive) after every
@@ -35,7 +35,7 @@ export interface BackupTarget {
 }
 
 export function backupFolderName(eventKey: string): string {
-  return `fieldside-backup-${eventKey.replace(/[^a-z0-9-]/gi, '-')}`;
+  return `openarena-backup-${eventKey.replace(/[^a-z0-9-]/gi, '-')}`;
 }
 
 function copyFile(from: string, to: string): number {
@@ -85,7 +85,7 @@ export class BackupStore {
     try {
       mkdirSync(p, { recursive: true });
     } catch {
-      return ['Fieldside cannot create or write that folder. Check the drive is plugged in.'];
+      return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
     atomicWrite(this.#file(), `${JSON.stringify({ path: p, label: l }, null, 2)}\n`);
     return [];
@@ -113,7 +113,7 @@ export class BackupStore {
 export function backupProblems(backupDir: string): string[] {
   if (!existsSync(backupDir)) return ['That folder does not exist.'];
   const logs = join(backupDir, 'logs');
-  if (!existsSync(logs) || !readdirSync(logs).some((n) => n.endsWith('.ndjson'))) return ['That folder has no Fieldside event log. Choose the fieldside-backup folder for the event.'];
+  if (!existsSync(logs) || !readdirSync(logs).some((n) => n.endsWith('.ndjson'))) return ['That folder has no OpenArena event log. Choose the openarena-backup folder for the event.'];
   return [];
 }
 

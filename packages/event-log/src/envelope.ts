@@ -55,7 +55,7 @@ export const KNOWN_SOURCES = [
   'kinetic',
   'replay',
   'demo',
-  'fieldside',
+  'openarena',
 ] as const;
 export type KnownSource = (typeof KNOWN_SOURCES)[number];
 export type Source = KnownSource | (string & {});

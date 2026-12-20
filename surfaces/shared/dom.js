@@ -51,12 +51,12 @@ export function groundworkMark() {
 }
 
 /** The software credit for a venue footer. Hidden with `?credit=off`. */
-export const CREDIT_LINE = 'Fieldside \u00b7 A Groundwork Robotics project';
+export const CREDIT_LINE = 'OpenArena \u00b7 A Groundwork Robotics project';
 
 /** @param {URLSearchParams} params */
 export function groundworkCredit(params) {
   if (params.get('credit') === 'off') return null;
-  return h('div', { class: 'gw-credit', role: 'img', 'aria-label': 'Fieldside, a Groundwork Robotics project' }, groundworkMark(), h('span', { class: 'gw-credit-line' }, CREDIT_LINE));
+  return h('div', { class: 'gw-credit', role: 'img', 'aria-label': 'OpenArena, a Groundwork Robotics project' }, groundworkMark(), h('span', { class: 'gw-credit-line' }, CREDIT_LINE));
 }
 
 /** Wall time as "12:30 PM". @param {number} ms */

@@ -10,7 +10,7 @@ import {
   teamsToCsv,
   wizardMissing,
   blankEvent,
-  type FieldsideState,
+  type OpenArenaState,
 } from '../src/index.js';
 
 const FTC = { pattern: '[1-9][0-9]{0,4}', rule: 'An FTC team number is 1 to 5 digits with no leading zero.' };
@@ -35,7 +35,7 @@ describe('mode switch', () => {
     expect(modeSwitchRefusal(initialState(), { official: true, fieldSystemMode: 'linked' }, 'allInOne', null, 'reason')).toMatch(/off at official events/);
   });
   it('is refused while a match is in progress, naming it', () => {
-    const s: FieldsideState = initialState();
+    const s: OpenArenaState = initialState();
     s.matches.order = ['Q3'];
     s.matches.byKey.Q3 = { match: { matchKey: 'Q3', level: 'qualification', number: 3, fieldId: 'f', scheduledStart: '', sides: [] }, state: 'underReview', isReplay: false, period: null, startedAt: null };
     expect(modeSwitchRefusal(s, event, 'linked', 'ftclive', 'A good reason')).toMatch(/match Q3/);
@@ -46,7 +46,7 @@ describe('mode switch', () => {
     expect(modeSwitchRefusal(initialState(), event, 'linked', 'ftclive', 'Field system arrived')).toBeNull();
   });
   it('has the exact badge words', () => {
-    expect(modeBadge('allInOne')).toBe('All-in-one: Fieldside scores this event');
+    expect(modeBadge('allInOne')).toBe('All-in-one: OpenArena scores this event');
     expect(modeBadge('linked', 'FTC Live')).toBe('Linked: FTC Live runs the field');
   });
 });

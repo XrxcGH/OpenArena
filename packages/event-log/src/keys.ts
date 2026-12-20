@@ -4,7 +4,7 @@
  * one. Examples: `qm12`, `pm3`, `sf2m1`, `f1m2`.
  *
  * The frozen contract may replace this with per-program key adapters; until
- * then every Fieldside writer uses this form.
+ * then every OpenArena writer uses this form.
  */
 
 export const MATCH_LEVEL_CODES = {

@@ -52,7 +52,7 @@ describe('B4: a full match under Mode D', () => {
 });
 
 describe('team STOP rules in Mode D (the laptop STOP is the team STOP)', () => {
-  it('R2: STOP at 10 s stops the robot, latches AUTO, sends no Fieldside TeleOp INIT; the team INITs its own TeleOp', () => {
+  it('R2: STOP at 10 s stops the robot, latches AUTO, sends no OpenArena TeleOp INIT; the team INITs its own TeleOp', () => {
     const w = new ModeDWorld();
     w.ready();
     w.ds.go();
@@ -119,7 +119,7 @@ describe('team STOP rules in Mode D (the laptop STOP is the team STOP)', () => {
     expect(w.log.ofType('desk.robot.ftc.command').filter((e) => e.data.why === 'resend')).toHaveLength(1);
   });
 
-  it('R7: STOP in the transition before Fieldside\'s INIT: that INIT is the re-send and only one goes', () => {
+  it('R7: STOP in the transition before OpenArena\'s INIT: that INIT is the re-send and only one goes', () => {
     const w = new ModeDWorld({ policy: { transitionInitDelayMs: 3000 } });
     w.ready();
     w.ds.go();
@@ -192,7 +192,7 @@ describe('team STOP rules in Mode D (the laptop STOP is the team STOP)', () => {
   });
 });
 
-describe('Fieldside stops in Mode D', () => {
+describe('OpenArena stops in Mode D', () => {
   it('R8 Stop All: first STOP on the wire within 20 ms of the press, re-sent every 50 ms until acked, both tile marks, match latch', () => {
     const w = new ModeDWorld();
     w.ready();

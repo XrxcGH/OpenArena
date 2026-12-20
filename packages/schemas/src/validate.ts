@@ -3,7 +3,7 @@
  * plus a plain sentence. A pack that fails never loads.
  */
 
-import { PROGRAM_ID_PATTERN, canonicalize } from '@fieldside/event-log';
+import { PROGRAM_ID_PATTERN, canonicalize } from '@openarena/event-log';
 import { MATCH_LEVELS, type ProgramProfile } from './profile.js';
 import type { SeasonPack, ScoringField, SlotRef } from './pack.js';
 import { sha256Hex } from './sha256.js';

@@ -3,10 +3,10 @@
  *
  * In all-in-one mode a result becomes the event's record only when the head
  * referee panel commits it (`score.final`, `official: true`, source
- * `fieldside`). A committed score changes only through an audited correction.
+ * `openarena`). A committed score changes only through an audited correction.
  */
 
-import type { MatchResultFlag, TeamNumber } from '@fieldside/event-log';
+import type { MatchResultFlag, TeamNumber } from '@openarena/event-log';
 import type { MatchBreakdown } from './scoring.js';
 
 export interface SideResult {
@@ -109,7 +109,7 @@ export function copiedLabel(recordSystem: string): string {
 }
 
 /** The record line every standings, results, and bracket surface carries in all-in-one mode. */
-export const RECORD_LINE = 'Results recorded by Fieldside for this event';
+export const RECORD_LINE = 'Results recorded by OpenArena for this event';
 
 /** Words for a live comparison before an authoritative final. Never "Winner". */
 export function liveComparisonWord(scores: number[]): 'Leading' | 'Level' {

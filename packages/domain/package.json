@@ -1,14 +1,14 @@
 {
-  "name": "@fieldside/domain",
+  "name": "@openarena/domain",
   "version": "0.0.1",
   "private": true,
-  "description": "Fieldside's shared domain model: events, teams, matches, sides, breakdowns, results, rankings, roles, the match state machine, robot-control rules, and the message catalog.",
+  "description": "OpenArena's shared domain model: events, teams, matches, sides, breakdowns, results, rankings, roles, the match state machine, robot-control rules, and the message catalog.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": {
-      "fieldside-source": "./src/index.ts",
+      "openarena-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -21,7 +21,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@fieldside/event-log": "0.0.1",
-    "@fieldside/schemas": "0.0.1"
+    "@openarena/event-log": "0.0.1",
+    "@openarena/schemas": "0.0.1"
   }
 }

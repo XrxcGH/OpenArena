@@ -11,7 +11,7 @@
     "playoffBackup": false
   },
   "matchLevels": ["practice", "qualification", "playoff", "final", "test", "scrimmage"],
-  "matchKeyFormat": "fieldside-v0",
+  "matchKeyFormat": "openarena-v0",
   "teamNumber": {
     "pattern": "[1-9][0-9]{0,3}",
     "max": 9999,

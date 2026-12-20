@@ -12,8 +12,8 @@
  * Head referee values override every station's and settle any difference.
  */
 
-import type { MatchResultFlag, SideScore, TeamNumber } from '@fieldside/event-log';
-import type { ScoringField, SeasonPack } from '@fieldside/schemas';
+import type { MatchResultFlag, SideScore, TeamNumber } from '@openarena/event-log';
+import type { ScoringField, SeasonPack } from '@openarena/schemas';
 import type { ScorerStationDefinition } from '../event.js';
 import type { Side } from '../match.js';
 import type { CorrectionChange, MatchResult } from '../results.js';

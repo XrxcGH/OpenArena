@@ -3,7 +3,7 @@ import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { DeskInfo } from '@fieldside/domain';
+import type { DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
@@ -59,7 +59,7 @@ const SETTINGS = {
 };
 
 beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'fieldside-desk-'));
+  dir = mkdtempSync(join(tmpdir(), 'openarena-desk-'));
   core = await startCore(config());
 });
 
@@ -129,7 +129,7 @@ describe('first-run wizard', () => {
   it('opens the event stream and records the mode after the restart', async () => {
     await core.close();
     core = await startCore(config());
-    expect(core.log.stream).toBe('fieldside:shop-scrimmage-1');
+    expect(core.log.stream).toBe('openarena:shop-scrimmage-1');
     expect(core.state().mode.fieldMode).toBe('allInOne');
     const types = core.log.events.map((e) => e.type);
     expect(types).toContain('event.mode.set');
@@ -147,7 +147,7 @@ describe('first-run wizard', () => {
 });
 
 describe('field system mode switch', () => {
-  const base = { program: 'ftc', eventKey: 'shop-scrimmage-1', source: 'fieldside', confidence: 'authoritative' as const, visibility: 'public' as const };
+  const base = { program: 'ftc', eventKey: 'shop-scrimmage-1', source: 'openarena', confidence: 'authoritative' as const, visibility: 'public' as const };
   const sides = [
     { id: 'red', teams: ['99901', '99902'] },
     { id: 'blue', teams: ['99903', '99904'] },
@@ -255,7 +255,7 @@ describe('emergency banner', () => {
 
 describe('network settings', () => {
   it('refuses reserved ports and addresses not on this computer', async () => {
-    expect((await call('/api/settings/network', { bindings: [], port: 8080 })).json.says).toMatch(/belongs to a system Fieldside meets/);
+    expect((await call('/api/settings/network', { bindings: [], port: 8080 })).json.says).toMatch(/belongs to a system OpenArena meets/);
     expect((await call('/api/settings/network', { bindings: [{ address: '203.0.113.9', category: 'production' }], port: 8720 })).json.says).toMatch(/not a network on this computer/);
   });
 
@@ -280,7 +280,7 @@ describe('experimental FTC robot control switch', () => {
 
 describe('LAN serving over local TLS', () => {
   it('serves a picked address over HTTPS that a device trusting the local authority can open', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'fieldside-lan-'));
+    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     const lanCore = await startCore(
       { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
       { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
@@ -324,7 +324,7 @@ describe('LAN serving over local TLS', () => {
   });
 
   it('does not serve the network while a team tool runs on this computer', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'fieldside-lan-'));
+    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
       c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });

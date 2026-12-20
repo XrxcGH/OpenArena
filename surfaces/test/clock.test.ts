@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import demo from '@fieldside/schemas/data/packs/demo-fictional-ftc.json';
+import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import { clockView, formatClock, matchLengthSec, type Timing } from '../shared/clock.js';
 
 const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;

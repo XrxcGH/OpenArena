@@ -7,7 +7,7 @@
  * (apps/core/src/state/slices). Add new keys rather than reshaping others.
  */
 
-import type { FieldMode, LogMode } from '@fieldside/event-log';
+import type { FieldMode, LogMode } from '@openarena/event-log';
 import type { EmergencyState, StatusCardState } from './emergency.js';
 import type { MatchState, ScheduledMatch } from './match.js';
 import type { CardRecord, Correction, Dispute, MatchResult, Standings } from './results.js';
@@ -137,7 +137,7 @@ export interface RobotSlice {
   setting: RobotControlSettingState;
 }
 
-export interface FieldsideState {
+export interface OpenArenaState {
   meta: MetaSlice;
   mode: ModeSlice;
   matches: MatchesSlice;
@@ -151,7 +151,7 @@ export interface FieldsideState {
   ops: OpsSlice;
 }
 
-export function initialState(): FieldsideState {
+export function initialState(): OpenArenaState {
   return {
     meta: { stream: null, lastSeq: 0, lastEventId: null, lastAt: null, logMode: null, writerVersion: null, program: null, eventKey: null },
     mode: { fieldMode: null, fieldSystem: null, official: false, changedAt: null },

@@ -1,5 +1,5 @@
 /**
- * Fieldside's side of Mode R: coordinates one relay per robot over the
+ * OpenArena's side of Mode R: coordinates one relay per robot over the
  * control channel, as the field system would (EXPERIMENTAL and UNVERIFIED).
  *
  * - A heartbeat to every relay every 100 ms; a relay that misses it for
@@ -54,7 +54,7 @@ export class FieldCoordinator {
   private nextId = 1;
   private lastHbAt = Number.NEGATIVE_INFINITY;
   matchKey: string | null = null;
-  /** Set to stop sending heartbeats (tests: a hung or crashed Fieldside). */
+  /** Set to stop sending heartbeats (tests: a hung or crashed OpenArena). */
   stalled = false;
 
   constructor(opts: CoordinatorOptions) {
@@ -68,7 +68,7 @@ export class FieldCoordinator {
     this.relays = opts.relays;
     this.log = opts.log;
     this.onAlarm = opts.onAlarm ?? (() => undefined);
-    this.codec = new ControlCodec(opts.key, 'fieldside', opts.controlStartSeq ?? 0);
+    this.codec = new ControlCodec(opts.key, 'openarena', opts.controlStartSeq ?? 0);
     this.transport.onMessage((buf, from) => this.onMessage(buf, from));
   }
 

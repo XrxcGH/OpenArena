@@ -3,7 +3,7 @@
  * game materials, in Groundwork's own words with rule numbers; nothing is
  * guessed before a game is published.
  *
- * The scoring schema is declarative so one evaluator (in @fieldside/domain)
+ * The scoring schema is declarative so one evaluator (in @openarena/domain)
  * scores every game: fields say what scorers enter, how many points each unit
  * is worth, and which side the points go to; aggregates name the sums that
  * ranking points and tiebreakers read.

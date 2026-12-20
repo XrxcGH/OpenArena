@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { STATE_WORDS, formatClock, liveComparisonWord, message, readClock, type MatchRecord } from '@fieldside/domain';
-import type { SeasonPack } from '@fieldside/schemas';
+import { STATE_WORDS, formatClock, liveComparisonWord, message, readClock, type MatchRecord } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';

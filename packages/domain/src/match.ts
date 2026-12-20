@@ -20,8 +20,8 @@
  * are audited `score.corrected` events (see results.ts).
  */
 
-import type { MatchLevel } from '@fieldside/schemas';
-import type { SideTeams, TeamNumber } from '@fieldside/event-log';
+import type { MatchLevel } from '@openarena/schemas';
+import type { SideTeams, TeamNumber } from '@openarena/event-log';
 
 export type { MatchLevel, SideTeams };
 

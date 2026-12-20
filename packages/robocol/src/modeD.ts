@@ -1,17 +1,17 @@
 /**
- * Mode D: the Fieldside laptop is one team's Driver Station, and its STOP
+ * Mode D: the OpenArena laptop is one team's Driver Station, and its STOP
  * control is that team's STOP. EXPERIMENTAL and UNVERIFIED.
  *
  * Decided shape (2026-12-20): a single team only, never multi-team. The
  * team's own Driver Station is off and has forgotten the hub network.
- * Fieldside never originates an INIT without this match's on-field tap.
+ * OpenArena never originates an INIT without this match's on-field tap.
  *
- * Test 2 note: with the link on the laptop and no relay, a Fieldside crash
+ * Test 2 note: with the link on the laptop and no relay, an OpenArena crash
  * leaves only the FTC SDK's 2.0 s silence stop, not test 2's 1 s. So Mode D
  * in the beta is for the bench and for robot control "test" only.
  */
 
-import type { FtcDsTiming } from '@fieldside/domain';
+import type { FtcDsTiming } from '@openarena/domain';
 import type { Clock, Transport } from './io.js';
 import { RcLink } from './link.js';
 import type { RobotLogSink } from './log.js';
@@ -19,7 +19,7 @@ import { StationRunner, type StationView } from './runner.js';
 import { newMatchRefusal, type MatchTiming, type StationPolicy } from './station.js';
 
 export const MODE_D_TEST2_NOTE =
-  'Mode D has no relay: if Fieldside crashes or loses power, only the FTC software\'s 2 s silence stop applies, which is slower than the 1 s safety test 2 limit. Use Mode D on the bench and in robot control test only.';
+  'Mode D has no relay: if OpenArena crashes or loses power, only the FTC software\'s 2 s silence stop applies, which is slower than the 1 s safety test 2 limit. Use Mode D on the bench and in robot control test only.';
 
 export interface ModeDOptions {
   transport: Transport;
@@ -97,7 +97,7 @@ export class ModeDController {
   /** The operator INITs the AUTO OpMode before GO (needs this match's on-field tap). */
   initAuto(name: string): void {
     this.runner.noteAutoOpMode(name);
-    this.runner.dispatch({ t: 'fieldsideInit', now: this.now(), name });
+    this.runner.dispatch({ t: 'openArenaInit', now: this.now(), name });
   }
 
   /** The team's INIT: the laptop's INIT control, under the same gates as a Driver Station INIT in Mode R. */

@@ -11,8 +11,8 @@ import {
   says,
   type DeskInfo,
   type EmergencyKind,
-  type FieldsideState,
-} from '@fieldside/domain';
+  type OpenArenaState,
+} from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { fieldSystemLabel } from './lib/labels.js';
@@ -41,11 +41,11 @@ function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute('data-theme', theme);
   document.documentElement.style.colorScheme = theme;
   try {
-    localStorage.setItem('fieldside.theme', theme);
+    localStorage.setItem('openarena.theme', theme);
   } catch {
     // Private mode: the choice lasts for this window only.
   }
-  void window.fieldside?.desktop?.setTheme?.(theme);
+  void window.openarena?.desktop?.setTheme?.(theme);
 }
 
 export function App() {
@@ -59,7 +59,7 @@ export function App() {
   const toastId = useRef(0);
 
   useEffect(() => {
-    const bridge = window.fieldside?.desktop;
+    const bridge = window.openarena?.desktop;
     if (bridge) document.documentElement.classList.add(bridge.platform === 'darwin' ? 'desktop-mac' : 'desktop-win');
     void bridge?.setTheme?.(readTheme());
   }, []);
@@ -104,12 +104,12 @@ export function App() {
   }, []);
 
   const restartCore = useCallback(async () => {
-    const bridge = window.fieldside?.desktop;
+    const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
-      toast('Restarting the Fieldside core. Screens keep their last picture.', 'info');
+      toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
       await bridge.restartCore();
     } else {
-      toast('Stop the Fieldside core and start it again to use the new settings.', 'info');
+      toast('Stop the OpenArena core and start it again to use the new settings.', 'info');
     }
   }, [toast]);
 
@@ -239,7 +239,7 @@ function TitleBar() {
   );
 }
 
-function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: FieldsideState; desk: DeskInfo; now: Date; theme: Theme; onTheme: () => void; onEmergency: () => void }) {
+function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: OpenArenaState; desk: DeskInfo; now: Date; theme: Theme; onTheme: () => void; onEmergency: () => void }) {
   const event = desk.event;
   const mode = state.mode.fieldMode ?? event?.fieldSystemMode ?? null;
   const tz = event?.timeZone || undefined;
@@ -300,7 +300,7 @@ function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: Fi
   );
 }
 
-function EmergencyStrip({ state, onClear }: { state: FieldsideState; onClear: () => void }) {
+function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
   return (
@@ -327,7 +327,7 @@ function EmergencyStrip({ state, onClear }: { state: FieldsideState; onClear: ()
 
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
-function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: FieldsideState; onClose: () => void }) {
+function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
   const { toast } = useDesk();
   const [kind, setKind] = useState<EmergencyKind>('hold');
   const [text, setText] = useState('');

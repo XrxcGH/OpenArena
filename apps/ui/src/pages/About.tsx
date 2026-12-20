@@ -1,5 +1,5 @@
-import { PRODUCT_NAME, PRODUCT_TAGLINE, REPO_URL, modeBadge } from '@fieldside/domain';
-import { SCHEMA_VERSION } from '@fieldside/event-log';
+import { PRODUCT_NAME, PRODUCT_TAGLINE, REPO_URL, modeBadge } from '@openarena/domain';
+import { SCHEMA_VERSION } from '@openarena/event-log';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { Endorsement } from '../shell/brand.js';
@@ -32,7 +32,7 @@ export function AboutPage(_props: PageProps) {
         </div>
         <dl className="kv" style={{ marginTop: 20 }}>
           <dt>Platform</dt>
-          <dd className="mono">{window.fieldside?.desktop ? `${platform}, desktop app` : `${platform}, browser`}</dd>
+          <dd className="mono">{window.openarena?.desktop ? `${platform}, desktop app` : `${platform}, browser`}</dd>
           <dt>Event-log format version</dt>
           <dd className="mono">{SCHEMA_VERSION} (draft)</dd>
           <dt>Core address</dt>
@@ -46,7 +46,7 @@ export function AboutPage(_props: PageProps) {
         </dl>
         <h3 style={{ margin: '20px 0 8px' }}>Third-party notices</h3>
         <p>
-          Fieldside is licensed under the Apache License 2.0. It bundles the Archivo, Inter, and Spline Sans Mono typefaces under the SIL Open Font License 1.1, and React, React DOM,
+          OpenArena is licensed under the Apache License 2.0. It bundles the Archivo, Inter, and Spline Sans Mono typefaces under the SIL Open Font License 1.1, and React, React DOM,
           ws, and the Electron runtime under the MIT License. The full list is in THIRD-PARTY-NOTICES.md, which ships with the app.
         </p>
         <h3 style={{ margin: '20px 0 8px' }}>Trademarks</h3>

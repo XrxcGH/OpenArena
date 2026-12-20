@@ -1,5 +1,5 @@
 {
-  "name": "@fieldside/event-log",
+  "name": "@openarena/event-log",
   "version": "0.0.1",
   "private": true,
   "description": "Draft of the shared event-log envelope: types, validator, canonical JSON, and ids. Every draft writes schemaVersion 0.",
@@ -8,7 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "fieldside-source": "./src/index.ts",
+      "openarena-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },

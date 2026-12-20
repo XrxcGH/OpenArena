@@ -1,5 +1,5 @@
-import type { AnyEnvelope, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@fieldside/event-log';
-import { nextMatchState, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@fieldside/domain';
+import type { AnyEnvelope, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import { nextMatchState, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
 const LIFECYCLE: Record<string, MatchAction> = {
   'match.started': 'start',

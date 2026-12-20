@@ -1,4 +1,4 @@
-import { STATE_WORDS, modeBadge } from '@fieldside/domain';
+import { STATE_WORDS, modeBadge } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';

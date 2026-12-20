@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'fieldside-access-'));
+const dir = mkdtempSync(join(tmpdir(), 'openarena-access-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let t = new Date(2027, 0, 16, 9, 0, 0).getTime();

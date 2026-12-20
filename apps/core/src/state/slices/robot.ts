@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskRobotEnable, DeskRobotFtcState, DeskRobotFtcTeamStop, DeskRobotLink, DeskRobotSetting } from '@fieldside/event-log';
-import type { RobotSlice, RobotStationState } from '@fieldside/domain';
+import type { AnyEnvelope, DeskRobotEnable, DeskRobotFtcState, DeskRobotFtcTeamStop, DeskRobotLink, DeskRobotSetting } from '@openarena/event-log';
+import type { RobotSlice, RobotStationState } from '@openarena/domain';
 
 function station(slice: RobotSlice, id: string, team: string | null): RobotStationState {
   return slice.stations[id] ?? { station: id, team, link: 'notLinked', enabled: false, latch: 'none', opModeName: null };
@@ -22,7 +22,7 @@ export function robotSlice(slice: RobotSlice, ev: AnyEnvelope): RobotSlice {
   if (ev.type === 'desk.robot.enable') {
     const data = ev.data as unknown as DeskRobotEnable;
     const prev = station(slice, data.station, data.team);
-    // A Fieldside disable lasts the whole match.
+    // An OpenArena disable lasts the whole match.
     return put(slice, { ...prev, enabled: data.enabled, latch: data.enabled ? prev.latch : 'match' });
   }
   if (ev.type === 'desk.robot.ftc.state') {

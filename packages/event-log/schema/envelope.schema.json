@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/XrxcGH/Fieldside/packages/event-log/schema/envelope.schema.json",
+  "$id": "https://github.com/XrxcGH/OpenArena/packages/event-log/schema/envelope.schema.json",
   "title": "Event envelope (draft, schemaVersion 0)",
   "description": "One JSON object per NDJSON line. Every draft writes schemaVersion 0; only the frozen contract writes 1. The TypeScript validator in src/validate.ts is the reference; this file documents the same shape.",
   "type": "object",

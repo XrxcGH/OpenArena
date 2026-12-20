@@ -4,7 +4,7 @@
  * the kinds of key a pack may name.
  */
 
-import type { SeasonPack, Tiebreaker } from '@fieldside/schemas';
+import type { SeasonPack, Tiebreaker } from '@openarena/schemas';
 import type { MatchResult, RankingRow, Standings } from '../results.js';
 import { seededRandom } from './random.js';
 import { compareTeamNumbers } from './teams.js';

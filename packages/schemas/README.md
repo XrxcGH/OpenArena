@@ -1,6 +1,6 @@
-# @fieldside/schemas
+# @openarena/schemas
 
-Program profiles and season packs: the data that tells Fieldside how a program plays and how a season's game is timed, scored, and ranked. Programs are data, never code branches, and game rules live only in packs.
+Program profiles and season packs: the data that tells OpenArena how a program plays and how a season's game is timed, scored, and ranked. Programs are data, never code branches, and game rules live only in packs.
 
 ## Built-in data
 

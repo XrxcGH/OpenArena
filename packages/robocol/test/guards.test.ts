@@ -96,12 +96,12 @@ describe('B1: probe mode never disturbs a live Driver Station', () => {
 });
 
 describe('B7: hand back to the team Driver Station', () => {
-  it('after Fieldside goes silent the team Driver Station pairs, nothing restarts, and the hub clock comes from its first sane heartbeat', () => {
+  it('after OpenArena goes silent the team Driver Station pairs, nothing restarts, and the hub clock comes from its first sane heartbeat', () => {
     const w = new ModeDWorld();
     w.ready();
     w.ds.go();
     w.run(3000);
-    w.fieldsideStalled = true;
+    w.openArenaStalled = true;
     w.run(2500);
     expect(w.rc.actuatorsLive).toBe(false);
     const teamDs = new FakeDs({ transport: w.net.endpoint('192.168.43.9', 20884), clock: w.clock });

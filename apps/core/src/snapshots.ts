@@ -4,7 +4,7 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import type { FieldsideState } from '@fieldside/domain';
+import type { OpenArenaState } from '@openarena/domain';
 import { atomicWrite, type EventFolder } from './folder.js';
 import { streamFileName } from './log.js';
 
@@ -15,7 +15,7 @@ export interface Snapshot {
   stream: string;
   throughSeq: number;
   writtenAt: string;
-  state: FieldsideState;
+  state: OpenArenaState;
 }
 
 export class Snapshotter {
@@ -43,7 +43,7 @@ export class Snapshotter {
   }
 
   /** Writes a snapshot when due; returns true when written. */
-  maybeWrite(state: FieldsideState, force = false): boolean {
+  maybeWrite(state: OpenArenaState, force = false): boolean {
     const stream = state.meta.stream;
     if (!stream) return false;
     const due = force || state.meta.lastSeq - this.#lastSeq >= SNAPSHOT_EVERY_EVENTS || this.now() - this.#lastAt >= SNAPSHOT_EVERY_MS;

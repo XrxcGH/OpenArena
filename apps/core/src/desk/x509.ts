@@ -1,11 +1,11 @@
 /**
- * A small X.509 writer for Fieldside's self-signed local TLS. No third-party
+ * A small X.509 writer for OpenArena's self-signed local TLS. No third-party
  * code: DER by hand, keys and signatures from node:crypto (ECDSA P-256 with
  * SHA-256).
  *
- * Fieldside makes one local certificate authority per computer, which each
+ * OpenArena makes one local certificate authority per computer, which each
  * tablet or screen installs once, and a server certificate signed by it for
- * the addresses Fieldside serves on. When an address changes, only the
+ * the addresses OpenArena serves on. When an address changes, only the
  * server certificate is remade, so devices keep their trust.
  *
  * The authority is name-constrained: it can vouch only for private, link-local,
@@ -92,7 +92,7 @@ const OID = {
 };
 
 function name(commonName: string): Buffer {
-  return seq(set(seq(oid(OID.organization), utf8('Fieldside'))), set(seq(oid(OID.commonName), utf8(commonName))));
+  return seq(set(seq(oid(OID.organization), utf8('OpenArena'))), set(seq(oid(OID.commonName), utf8(commonName))));
 }
 
 function extension(id: string, critical: boolean, value: Buffer): Buffer {
@@ -225,7 +225,7 @@ export const AUTHORITY_DAYS = 400;
 /** A new local certificate authority, valid for about one season. */
 export function makeAuthority(now: Date, label: string): Authority {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const commonName = `Fieldside local authority (${label})`;
+  const commonName = `OpenArena local authority (${label})`;
   const notAfter = new Date(now.getTime() + AUTHORITY_DAYS * DAY);
   const certDer = makeCertificateDer({
     commonName,

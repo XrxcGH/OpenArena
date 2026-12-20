@@ -20,16 +20,16 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-import type { DeskRobotSetting, EnvelopeInput } from '@fieldside/event-log';
-import { FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, type FieldsideState, type Role } from '@fieldside/domain';
-import { MODE_D_TEST2_NOTE, ModeDController, ModeDWorld, openUdpTransport, systemClock, type MatchTiming, type RobotLogEvent, type StationView, type Transport } from '@fieldside/robocol';
-import { robotPhaseTimes, type SeasonPack } from '@fieldside/schemas';
+import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
+import { FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, type OpenArenaState, type Role } from '@openarena/domain';
+import { MODE_D_TEST2_NOTE, ModeDController, ModeDWorld, openUdpTransport, systemClock, type MatchTiming, type RobotLogEvent, type StationView, type Transport } from '@openarena/robocol';
+import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
 const EXPERIMENTAL_OFF = 'The experimental robot control switch in Settings is off. The admin turns it on there first, after reading that robot control is unverified.';
 /** After a restart no engine runs (a restart never re-enables a robot), though the log still says test. */
-export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when Fieldside restarted. Turn it off and on again in Settings to reconnect.';
+export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when OpenArena restarted. Turn it off and on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';
 const NEEDS_FIELD_LEAD = 'This robot action needs the field lead. Sign in with the field lead code on this computer first.';
 export type RobotTransportKind = 'sim' | 'udp';
@@ -81,7 +81,7 @@ export interface RobotServiceDeps {
   /** AUTO, transition, and TELEOP lengths from the event's season pack; absent: the FTC game manual timing. */
   matchTiming?: () => Partial<MatchTiming> | null;
   append: (input: EnvelopeInput) => unknown;
-  getState: () => FieldsideState;
+  getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
   /** Checks the admin code. Absent: no admin code is set on this computer, so the switch stays off. */
@@ -101,7 +101,7 @@ export interface RobotServiceDeps {
 }
 
 export interface RobotPanelView {
-  setting: FieldsideState['robot']['setting'];
+  setting: OpenArenaState['robot']['setting'];
   badge: string | null;
   unverified: string;
   benchTestsPending: readonly string[];
@@ -151,7 +151,7 @@ export class RobotService {
       this.deps.append({
         program: this.deps.program(),
         eventKey: this.deps.eventKey(),
-        source: 'fieldside',
+        source: 'openarena',
         confidence: 'authoritative',
         visibility: 'private',
         type: e.type,
@@ -171,7 +171,7 @@ export class RobotService {
     else if (!this.engine) says.push(ROBOT_STOPPED_AT_RESTART);
     if (!this.adminCodeReady()) says.push('No admin code is set on this computer, so the experimental switch cannot be turned on.');
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) says.push(EXPERIMENTAL_OFF);
-    if (this.engine?.transport === 'sim') says.push('Simulator: the robot on this panel is a fake Robot Controller inside Fieldside. No real robot is connected.');
+    if (this.engine?.transport === 'sim') says.push('Simulator: the robot on this panel is a fake Robot Controller inside OpenArena. No real robot is connected.');
     if (this.engine?.transport === 'udp') says.push(MODE_D_TEST2_NOTE);
     if (this.logFailures > 0) says.push(`${this.logFailures} robot log entries could not be written. Make a diagnostics bundle.`);
     return {
@@ -264,7 +264,7 @@ export class RobotService {
         c.go();
         return this.ok();
       default:
-        return this.no('Fieldside does not know that robot action.', 404);
+        return this.no('OpenArena does not know that robot action.', 404);
     }
   }
 
@@ -300,7 +300,7 @@ export class RobotService {
     for (const [key, record] of Object.entries(matches)) {
       if (record.state !== 'running') continue;
       try {
-        this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'fieldside', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
       } catch {
         this.logFailures += 1;
       }
@@ -362,7 +362,7 @@ export class RobotService {
     try {
       this.engine = await this.startEngine(transport, team, hubAddress);
     } catch {
-      return this.no('Fieldside could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
+      return this.no('OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
     }
     this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed } });
     this.ensureLoop();

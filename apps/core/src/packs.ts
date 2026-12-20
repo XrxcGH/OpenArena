@@ -9,14 +9,14 @@ import {
   validateProfile,
   type ProgramProfile,
   type SeasonPack,
-} from '@fieldside/schemas';
-import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
-import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
-import tablePlayProfile from '@fieldside/schemas/data/profiles/table-play.json';
-import fictionalProfile from '@fieldside/schemas/data/profiles/fictional.json';
-import ftc202627Pack from '@fieldside/schemas/data/packs/ftc-2026-27-biobuzz.json';
-import fictionalDemoPack from '@fieldside/schemas/data/packs/fictional-demo.json';
-import demoFictionalFtcPack from '@fieldside/schemas/data/packs/demo-fictional-ftc.json';
+} from '@openarena/schemas';
+import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
+import frcProfile from '@openarena/schemas/data/profiles/frc.json';
+import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
+import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
+import ftc202627Pack from '@openarena/schemas/data/packs/ftc-2026-27-biobuzz.json';
+import fictionalDemoPack from '@openarena/schemas/data/packs/fictional-demo.json';
+import demoFictionalFtcPack from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 
 export interface BuiltinData {
   profiles: Record<string, ProgramProfile>;

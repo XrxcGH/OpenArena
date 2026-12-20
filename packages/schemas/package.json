@@ -1,5 +1,5 @@
 {
-  "name": "@fieldside/schemas",
+  "name": "@openarena/schemas",
   "version": "0.0.1",
   "private": true,
   "description": "Program profile and season pack types, validators, and digests, plus the built-in profiles and packs (data).",
@@ -8,7 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "fieldside-source": "./src/index.ts",
+      "openarena-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
@@ -23,6 +23,6 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@fieldside/event-log": "0.0.1"
+    "@openarena/event-log": "0.0.1"
   }
 }

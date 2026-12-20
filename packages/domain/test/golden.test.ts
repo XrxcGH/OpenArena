@@ -8,8 +8,8 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { demoEventNdjson, type DemoOptions } from '@fieldside/event-log';
-import type { ProgramProfile, SeasonPack } from '@fieldside/schemas';
+import { demoEventNdjson, type DemoOptions } from '@openarena/event-log';
+import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
 import { demoScenarioFor, packDemoOptions, type DemoScenarioOptions } from '../src/index.js';
 
 const data = (path: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/${path}`, import.meta.url), 'utf8'));

@@ -1,5 +1,5 @@
 /**
- * Roles and codes. Fieldside ships with no codes: every code is set at
+ * Roles and codes. OpenArena ships with no codes: every code is set at
  * first run. Codes travel only in POST bodies and are stored as salted slow
  * hashes; no code value is ever logged.
  */
@@ -33,7 +33,7 @@ export function minimumCodeLength(role: Role): number {
 }
 
 /** Trivial codes refused at setup. The donor's published defaults are refused by the trivial-sequence rule too. */
-const BLOCKED_CODES = new Set(['password', 'fieldside', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
+const BLOCKED_CODES = new Set(['password', 'openarena', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
 
 /** Plain sentences for every reason a code is refused; empty when the code is acceptable. */
 export function codeProblems(role: Role, code: string): string[] {

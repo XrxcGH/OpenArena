@@ -29,7 +29,7 @@ export async function post(path: string, body: unknown = {}): Promise<Reply> {
     const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     return await read(res);
   } catch {
-    return { status: 0, ok: false, says: 'Fieldside did not answer. Check that it is still running.' };
+    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
   }
 }
 
@@ -38,7 +38,7 @@ export async function get(path: string): Promise<Reply> {
     const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
     return await read(res);
   } catch {
-    return { status: 0, ok: false, says: 'Fieldside did not answer. Check that it is still running.' };
+    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
   }
 }
 

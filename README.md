@@ -1,33 +1,33 @@
-# Fieldside
+# OpenArena
 
 **Event production for robotics events:** scoring, match timing, rankings, and audience displays. FTC first, with FRC and more to follow.
 
-> **BETA, for in-house testing only.** Fieldside is not ready for public events. Expect missing pieces, rough edges, and changes to saved data between betas. Windows only for now.
+> **BETA, for in-house testing only.** OpenArena is not ready for public events. Expect missing pieces, rough edges, and changes to saved data between betas. Windows only for now.
 
-Fieldside runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet.
+OpenArena runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet.
 
 ## What works in this beta
 
 This first build is the foundation the beta features are built on:
 
-- **Desktop app.** Starts the Fieldside core, restarts it if it stops (at most 3 times in 10 minutes), keeps the screen awake, and asks before it stops.
-- **Event log.** Every change is validated, written, and flushed to disk before it takes effect. Sequence numbers survive restarts. A damaged log is never rewritten; Fieldside starts a new one that names the old one. State is rebuilt from the log, byte for byte.
+- **Desktop app.** Starts the OpenArena core, restarts it if it stops (at most 3 times in 10 minutes), keeps the screen awake, and asks before it stops.
+- **Event log.** Every change is validated, written, and flushed to disk before it takes effect. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
 - **LAN server.** Serves the front page, audience surfaces, the operator UI, and a live feed with resume. It answers only the routes it lists, binds to this computer until an operator picks a network, and loads nothing from the internet.
 - **Domain model.** Events, teams, matches, alliances, score breakdowns, results, corrections, rankings, roles, and the match state machine, shared by every part of the app.
 - **Programs as data.** Program profiles (FTC, FRC, table play, and a fictional test program) and season packs with validators. A fictional demo game is included.
 - **Never-blank screens.** Every surface shows the last picture or a line that says why, and the emergency banner shows everywhere until it is cleared.
 - **Setup and the operator UI.** A first-run wizard (admin code, whose event, program and field system mode, name and dates, network, and teams) with no defaults where a person must choose. Pages for the event, teams (CSV import that refuses unknown columns), schedule, roles and codes, sources and health, settings, and About. The field system mode badge is always on screen, and Switch mode works only between matches, with the admin code and a reason.
-- **Open on tablets.** Fieldside serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen.
+- **Open on tablets.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen.
 
 Coming in this beta: schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, backup and restore, and the 2026-27 FTC season pack.
 
 ## Robot control: experimental and unverified
 
-Fieldside includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in Fieldside claims it is safe.
+OpenArena includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in OpenArena claims it is safe.
 
 - It is **off by default**.
 - It cannot be turned on until an admin sets a Settings switch labeled unverified, with the admin code.
-- Even then, Fieldside turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
+- Even then, OpenArena turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
 - Starting a robot (a new match, INIT, or GO) needs the field lead's sign-in. Stop All, a per-robot disable, and the team STOP never need a sign-in.
 - Every Driver Station STOP is passed on at once, never delayed or changed.
 
@@ -38,7 +38,7 @@ Do not rely on it to keep anyone safe. Keep a person at every robot's power swit
 Download the installer and `SHA256SUMS.txt` from the latest release. Releases are not signed yet, so Windows SmartScreen warns on first run. Check the file before you run it:
 
 ```powershell
-Get-FileHash .\Fieldside-0.1.0-beta.1-win-x64.exe -Algorithm SHA256
+Get-FileHash .\OpenArena-0.1.0-beta.1-win-x64.exe -Algorithm SHA256
 ```
 
 The hash must match the line in `SHA256SUMS.txt`.
@@ -57,16 +57,16 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 
 `npm run dev` opens the app with live reload for the operator UI.
 
-`npm run demo` runs a fictional FTC scrimmage in a fresh folder of its own: fictional teams, a published schedule, and the first matches already played, scored, and posted. It prints the address of the operator UI and codes for this run only. Run the next match from the desk, score it on the scorer and head referee pages, and watch the timer, display, and rankings follow. Demo mode never opens a real event or this computer's real codes; set `FIELDSIDE_DEMO=1` to start the core in demo mode on its own.
+`npm run demo` runs a fictional FTC scrimmage in a fresh folder of its own: fictional teams, a published schedule, and the first matches already played, scored, and posted. It prints the address of the operator UI and codes for this run only. Run the next match from the desk, score it on the scorer and head referee pages, and watch the timer, display, and rankings follow. Demo mode never opens a real event or this computer's real codes; set `OPENARENA_DEMO=1` to start the core in demo mode on its own.
 
-`node scripts/make-icon.mjs` redraws the temporary beta icon; `npm run dist:win` runs it when the icon is missing. Codes, sessions, network choices, and the local certificate are machine settings, kept in the app's user data folder (`FIELDSIDE_SETTINGS_DIR` when the core runs on its own), never in an event folder or an export.
+`node scripts/make-icon.mjs` redraws the temporary beta icon; `npm run dist:win` runs it when the icon is missing. Codes, sessions, network choices, and the local certificate are machine settings, kept in the app's user data folder (`OPENARENA_SETTINGS_DIR` when the core runs on its own), never in an event folder or an export.
 
 ## What is in this repository
 
 | Folder | What it is |
 |---|---|
 | `apps/desktop` | The Electron app: starts and supervises the core, opens the operator UI. |
-| `apps/core` | The Fieldside core: event log, state, snapshots, and the LAN server. |
+| `apps/core` | The OpenArena core: event log, state, snapshots, and the LAN server. |
 | `apps/ui` | The operator UI (React and Vite), served by the core at `/app/`. |
 | `packages/event-log` | The shared event-log envelope (draft, `schemaVersion` 0): types, validator, canonical JSON, and ids. |
 | `packages/schemas` | Program profile and season pack types, validators, and the built-in data. |
@@ -77,7 +77,7 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 
 ## Privacy
 
-Fieldside shows team numbers and team names only. It stores no student names, contacts, or photos, and no surface shows people.
+OpenArena shows team numbers and team names only. It stores no student names, contacts, or photos, and no surface shows people.
 
 ## License
 

@@ -1,5 +1,5 @@
 {
-  "name": "@fieldside/robocol",
+  "name": "@openarena/robocol",
   "version": "0.0.1",
   "private": true,
   "description": "EXPERIMENTAL and UNVERIFIED FTC robot control (Level 2F): a Robocol client, the stop state machine, Mode D and Mode R coordination, and a fake Robot Controller simulator. Not verified on hardware; makes no safety claim.",
@@ -8,7 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": {
-      "fieldside-source": "./src/index.ts",
+      "openarena-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -21,7 +21,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@fieldside/domain": "0.0.1",
-    "@fieldside/event-log": "0.0.1"
+    "@openarena/domain": "0.0.1",
+    "@openarena/event-log": "0.0.1"
   }
 }

@@ -5,8 +5,8 @@
  */
 
 import { statfsSync } from 'node:fs';
-import type { AnyEnvelope } from '@fieldside/event-log';
-import type { FieldsideState, SourceHealthRow, StoredEvent } from '@fieldside/domain';
+import type { AnyEnvelope } from '@openarena/event-log';
+import type { OpenArenaState, SourceHealthRow, StoredEvent } from '@openarena/domain';
 
 const MINUTE = 60_000;
 
@@ -25,23 +25,23 @@ function perMinute(events: readonly AnyEnvelope[], pred: (e: AnyEnvelope) => boo
   return n;
 }
 
-const isTimer = (e: AnyEnvelope) => e.source === 'timer' || ((e.source === 'fieldside' && (e.type === 'match.period' || e.type === 'match.started' || e.type === 'match.ended')));
+const isTimer = (e: AnyEnvelope) => e.source === 'timer' || ((e.source === 'openarena' && (e.type === 'match.period' || e.type === 'match.started' || e.type === 'match.ended')));
 const isManual = (e: AnyEnvelope) => e.source === 'manual';
 
-export function sourceRows(state: FieldsideState, event: StoredEvent | null, recent: readonly AnyEnvelope[], fieldSystemLabel: string | null, now: number): SourceHealthRow[] {
+export function sourceRows(state: OpenArenaState, event: StoredEvent | null, recent: readonly AnyEnvelope[], fieldSystemLabel: string | null, now: number): SourceHealthRow[] {
   const mode = event?.fieldSystemMode ?? state.mode.fieldMode;
   const rows: SourceHealthRow[] = [];
   const timerLast = lastAt(recent, isTimer);
   rows.push({
     id: 'timer',
     name: 'Match timer',
-    kind: 'Fieldside',
+    kind: 'OpenArena',
     state: mode === 'allInOne' ? 'live' : 'off',
     says:
       mode === 'allInOne'
-        ? 'Fieldside\'s own timer is the field clock in all-in-one mode.'
+        ? 'OpenArena\'s own timer is the field clock in all-in-one mode.'
         : mode === 'linked'
-          ? `${fieldSystemLabel ?? 'The field system'} runs the clock in linked mode, so Fieldside's timer is off.`
+          ? `${fieldSystemLabel ?? 'The field system'} runs the clock in linked mode, so OpenArena's timer is off.`
           : 'The timer starts once the event has a field system mode.',
     lastGoodAt: timerLast,
     eventsPerMinute: perMinute(recent, isTimer, now),

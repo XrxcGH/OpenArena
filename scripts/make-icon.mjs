@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Writes apps/desktop/build/icon.ico: the temporary beta icon, an Iris Deep
-// square with a Paper "F" drawn from square blocks (the brand has no round
+// square with a Paper "O" drawn from square blocks (the brand has no round
 // corners). It is drawn here from rectangles, so no image file or tool is
-// needed. Replace it when the Fieldside icon exists.
+// needed. Replace it when the OpenArena icon exists.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,11 +12,12 @@ import { deflateSync } from 'node:zlib';
 const IRIS_DEEP = [0x4e, 0x35, 0x6e];
 const PAPER = [0xf7, 0xf4, 0xef];
 
-/** The F on a 16-unit grid: stem, top bar, middle bar. */
-const F_RECTS = [
+/** The O on a 16-unit grid: left side, right side, top bar, bottom bar. */
+const O_RECTS = [
   [4, 3, 3, 10],
-  [4, 3, 9, 3],
-  [4, 7, 7, 2.5],
+  [9, 3, 3, 10],
+  [4, 3, 8, 3],
+  [4, 10, 8, 3],
 ];
 
 export function drawIcon(size) {
@@ -26,8 +27,8 @@ export function drawIcon(size) {
     for (let x = 0; x < size; x += 1) {
       const gx = (x + 0.5) / u;
       const gy = (y + 0.5) / u;
-      const inF = F_RECTS.some(([rx, ry, rw, rh]) => gx >= rx && gx < rx + rw && gy >= ry && gy < ry + rh);
-      const c = inF ? PAPER : IRIS_DEEP;
+      const inO = O_RECTS.some(([rx, ry, rw, rh]) => gx >= rx && gx < rx + rw && gy >= ry && gy < ry + rh);
+      const c = inO ? PAPER : IRIS_DEEP;
       px.set([c[0], c[1], c[2], 255], (y * size + x) * 4);
     }
   }

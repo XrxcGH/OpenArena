@@ -1,7 +1,7 @@
 /**
  * Codes, sessions, and lockouts.
  *
- * - Fieldside ships with no codes. Each is set by a person: the admin code in
+ * - OpenArena ships with no codes. Each is set by a person: the admin code in
  *   the first-run wizard, the rest on the Roles and access page.
  * - Codes are stored as salted scrypt hashes in the machine folder, never in
  *   an event folder, and are never logged.
@@ -18,7 +18,7 @@
  */
 
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
-import { CODED_ROLES, ROLE_LABELS, codeProblems, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@fieldside/domain';
+import { CODED_ROLES, ROLE_LABELS, codeProblems, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@openarena/domain';
 import type { MachineStore } from './machine.js';
 
 type CodedRole = Exclude<Role, 'viewer'>;
@@ -175,7 +175,7 @@ export class AccessStore {
       const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
       return { ok: false, says: `The ${ROLE_LABELS[role]} door is locked for every device until ${until.toLocaleTimeString('en-US')}, after too many wrong codes. Wait, or ask the admin to clear it.`, lockedUntil: until.toISOString() };
     }
-    if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: `Fieldside is checking other codes at the ${ROLE_LABELS[role]} door. Try again in a moment.` };
+    if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: `OpenArena is checking other codes at the ${ROLE_LABELS[role]} door. Try again in a moment.` };
     this.#checking.set(role, checking + 1);
     try {
       return await this.#checkOne(device, role, code);

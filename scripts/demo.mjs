@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Demo mode: builds Fieldside, then runs the core on a fictional FTC
+// Demo mode: builds OpenArena, then runs the core on a fictional FTC
 // scrimmage in a fresh folder of its own. Open the printed address for the
 // operator UI; tablets on the same network use the addresses it lists.
 // Ctrl+C stops it. Nothing here touches a real event or real codes.
@@ -22,9 +22,9 @@ const core = spawn(process.execPath, [join(root, 'apps', 'core', 'dist', 'core.c
   stdio: 'inherit',
   env: {
     ...process.env,
-    FIELDSIDE_DEMO: '1',
-    FIELDSIDE_SURFACES_DIR: join(root, 'surfaces'),
-    FIELDSIDE_UI_DIR: join(root, 'apps', 'ui', 'dist'),
+    OPENARENA_DEMO: '1',
+    OPENARENA_SURFACES_DIR: join(root, 'surfaces'),
+    OPENARENA_UI_DIR: join(root, 'apps', 'ui', 'dist'),
   },
 });
 core.on('exit', (code) => process.exit(code ?? 0));

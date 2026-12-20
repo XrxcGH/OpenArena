@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskEventSet } from '@fieldside/event-log';
-import type { EventSettings, EventSlice } from '@fieldside/domain';
+import type { AnyEnvelope, DeskEventSet } from '@openarena/event-log';
+import type { EventSettings, EventSlice } from '@openarena/domain';
 
 /** The event's settings, as last saved by the admin. */
 export function eventSlice(slice: EventSlice, ev: AnyEnvelope): EventSlice {

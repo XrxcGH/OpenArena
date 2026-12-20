@@ -9,15 +9,15 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { AnyEnvelope } from '@fieldside/event-log';
+import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
-import { ROLE_LABELS, message, says, type Role } from '@fieldside/domain';
+import { ROLE_LABELS, message, says, type Role } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import { BACKUP_AMBER_MS, backupProblems, type BackupStore } from './backup.js';
 import type { Actor, CommandResult, Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
-import { allPaths, pathsForStation } from '@fieldside/domain';
+import { allPaths, pathsForStation } from '@openarena/domain';
 import type { PackRegistry } from './packs.js';
 
 export interface ApiDeps {
@@ -174,7 +174,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
       if (problems.length > 0) return fail(422, 'Nothing was restored.', problems);
       const staged = d.stageRestore(path);
       if (staged.length > 0) return fail(500, 'Nothing was restored.', staged);
-      return ok({ ok: true, says: 'Restart Fieldside to finish the restore. The current event folder is kept beside the restored one.' });
+      return ok({ ok: true, says: 'Restart OpenArena to finish the restore. The current event folder is kept beside the restored one.' });
     },
   },
 ];
@@ -366,14 +366,14 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       // Codes never travel in a URL. The value is not logged.
       console.warn(`Refused a code sent in a query string to ${url.pathname}.`);
     }
-    if (route.loopbackOnly && !loopback) return finish(fail(403, 'This opens only on the Fieldside computer.'));
+    if (route.loopbackOnly && !loopback) return finish(fail(403, 'This opens only on the OpenArena computer.'));
     if (route.roles.length > 0 && !route.roles.some((r) => actor.roles.includes(r))) {
       return finish(fail(session ? 403 : 401, `${message('auth.needRole').what} It needs: ${route.roles.map((r) => ROLE_LABELS[r]).join(' or ')}.`));
     }
     let body: Record<string, unknown> = {};
     if (method === 'POST') {
       const origin = req.headers.origin;
-      if (origin && !sameHost(origin, req.headers.host)) return finish(fail(403, 'A page from another site cannot act on Fieldside.'));
+      if (origin && !sameHost(origin, req.headers.host)) return finish(fail(403, 'A page from another site cannot act on OpenArena.'));
       if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return finish(fail(415, 'Send JSON.'));
       try {
         const text = await readBody(req);
@@ -388,7 +388,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
-      finish(fail(500, 'Fieldside could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
+      finish(fail(500, 'OpenArena could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
     }
   })();
   return true;

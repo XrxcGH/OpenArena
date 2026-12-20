@@ -7,7 +7,7 @@
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@fieldside/domain';
+import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
 
 export interface MachineSettings extends AppSettings {

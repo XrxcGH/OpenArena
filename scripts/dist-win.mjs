@@ -31,7 +31,7 @@ if (r.status !== 0) {
   process.exit(r.status ?? 1);
 }
 
-const prefix = `Fieldside-${version}-win-`;
+const prefix = `OpenArena-${version}-win-`;
 const artifacts = readdirSync(release).filter((f) => f.startsWith(prefix) && f.endsWith('.exe'));
 if (artifacts.length === 0) {
   console.error(`No installer named ${prefix}*.exe was found in release/.`);

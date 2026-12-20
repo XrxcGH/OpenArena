@@ -1,6 +1,6 @@
-# Contributing to Fieldside
+# Contributing to OpenArena
 
-Thank you for helping. Fieldside is a beta for in-house testing, so expect things to move.
+Thank you for helping. OpenArena is a beta for in-house testing, so expect things to move.
 
 ## Before you start
 
@@ -37,7 +37,7 @@ One line, `KEYWORD: Sentence-case summary`, where KEYWORD is ADD, UPDATE, FIX, D
 
 ## Sign your work (DCO)
 
-Fieldside uses the [Developer Certificate of Origin](https://developercertificate.org/) instead of a contributor license agreement. Every commit in a pull request from an outside contributor must carry a sign-off line:
+OpenArena uses the [Developer Certificate of Origin](https://developercertificate.org/) instead of a contributor license agreement. Every commit in a pull request from an outside contributor must carry a sign-off line:
 
 ```
 Signed-off-by: Your Name <you@example.com>

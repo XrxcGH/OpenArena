@@ -150,7 +150,7 @@ describe('R1: every team STOP goes at once and flushes the queue', () => {
 });
 
 describe('R2 and R4: period latches', () => {
-  it('R2: a team STOP in AUTO latches until the transition, then lifts; no Fieldside TeleOp INIT (PROPOSED)', () => {
+  it('R2: a team STOP in AUTO latches until the transition, then lifts; no OpenArena TeleOp INIT (PROPOSED)', () => {
     const b = new Bench().started();
     b.teamStopAt(10_000);
     expect(b.s.latch).toBe('untilTeleop');
@@ -264,7 +264,7 @@ describe('R5 and R7: transition STOP and the TeleOp INIT re-send', () => {
   });
 });
 
-describe('R8 to R12: Fieldside stops', () => {
+describe('R8 to R12: OpenArena stops', () => {
   it('R8 Stop All: flush, STOP, match latch, aborted', () => {
     const b = new Bench().started();
     const actions = b.ev({ t: 'stopAll', now: GO + 5000, byRole: 'fieldLead' });
@@ -279,7 +279,7 @@ describe('R8 to R12: Fieldside stops', () => {
     const go = b.ev({ t: 'go', now: GO });
     expect(sends(go, 'sendRun')).toHaveLength(0);
     expect(b.s.cue).toMatch(/disabled by the field lead or operator/);
-    expect(b.ev({ t: 'fieldsideInit', now: GO + 1, name: 'Auto Near' }).some((a) => a.a === 'sendInit')).toBe(false);
+    expect(b.ev({ t: 'openArenaInit', now: GO + 1, name: 'Auto Near' }).some((a) => a.a === 'sendInit')).toBe(false);
   });
 
   it('R10: no ack within 500 ms escalates to silence with a match latch', () => {
@@ -398,7 +398,7 @@ describe('A1, A2, A3, A6', () => {
     const b = new Bench().started({ go: false });
     expect(gateDsCommand(b.s, { name: 'CMD_RUN_OP_MODE', extra: 'Auto Near' }, 900).rule).toBe('runOutsideWindow');
     b.ev({ t: 'go', now: GO });
-    // After Fieldside's RUN the robot is running, so a second START is not needed.
+    // After OpenArena's RUN the robot is running, so a second START is not needed.
     b.ev({ t: 'rcNotify', now: GO + 5, kind: 'run', name: 'Auto Near' });
     expect(gateDsCommand(b.s, { name: 'CMD_RUN_OP_MODE', extra: 'Auto Near' }, GO + 10).forward).toBe(false);
   });

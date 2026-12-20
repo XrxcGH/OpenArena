@@ -9,7 +9,7 @@
  * (`CMD_INIT_OP_MODE $Stop$Robot$`), or `CMD_RUN_OP_MODE $Stop$Robot$`.
  */
 
-import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT } from '@fieldside/domain';
+import { CONTROL_HUB_ADDRESS, ROBOCOL_UDP_PORT } from '@openarena/domain';
 import type { Clock, Endpoint, Transport } from '../io.js';
 import {
   Cmd,

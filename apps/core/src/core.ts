@@ -8,16 +8,16 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
-import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@fieldside/event-log';
-import { DEFAULT_PORT, initialState, message, type EventSettings, type FieldsideState, type Role, type StoredEvent, type Team } from '@fieldside/domain';
-import ftcProfile from '@fieldside/schemas/data/profiles/ftc.json';
-import frcProfile from '@fieldside/schemas/data/profiles/frc.json';
-import tablePlayProfile from '@fieldside/schemas/data/profiles/table-play.json';
-import fictionalProfile from '@fieldside/schemas/data/profiles/fictional.json';
+import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
+import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type StoredEvent, type Team } from '@openarena/domain';
+import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
+import frcProfile from '@openarena/schemas/data/profiles/frc.json';
+import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
+import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder, atomicWrite } from './folder.js';
-import { createFieldsideServer, type RequestActor } from './http.js';
+import { createOpenArenaServer, type RequestActor } from './http.js';
 import { EventLog, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack } from './robot.js';
@@ -56,7 +56,7 @@ export interface RunningCore {
   log: EventLog;
   bus: EventBus;
   server: Server;
-  state: () => FieldsideState;
+  state: () => OpenArenaState;
   append: (input: EnvelopeInput) => AnyEnvelope;
   robot: RobotService;
   close: (reason?: string) => Promise<void>;
@@ -158,19 +158,19 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
   const log = EventLog.open({
     folder,
-    stream: `fieldside:${eventKey}`,
+    stream: `openarena:${eventKey}`,
     program,
     eventKey,
     writerVersion: config.version,
     mode: 'live',
-    fieldMode: lastFieldMode(folder, `fieldside:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
+    fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
     programs,
     ...(options.now ? { now: options.now } : {}),
   });
 
   // Rebuild state: from a snapshot of this stream when one fits, else from the start.
   const snapshotter = new Snapshotter(folder);
-  let state: FieldsideState = replay(log.previous, initialState());
+  let state: OpenArenaState = replay(log.previous, initialState());
   const snap = log.previous.length === 0 ? snapshotter.load(log.stream) : null;
   if (snap && snap.throughSeq <= log.events.length && log.events[snap.throughSeq - 1]?.id === snap.state.meta.lastEventId) {
     state = replay(log.events.slice(snap.throughSeq), snap.state);
@@ -222,7 +222,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const syncSetup = (): void => {
     const stored = events.event;
     if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
-    const base = { program, eventKey, source: 'fieldside', confidence: 'authoritative' as const, by: 'admin' };
+    const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const, by: 'admin' };
     // The wizard chose the mode; the log records it once.
     if (stored.fieldSystemMode && state.mode.fieldMode === null) {
       append({ ...base, visibility: 'public', type: 'event.mode.set', data: { fieldMode: stored.fieldSystemMode, previous: null, ...(stored.fieldSystemSource ? { fieldSystem: stored.fieldSystemSource } : {}), official: stored.official, reason: 'Set in the first-run wizard.' } });
@@ -336,11 +336,11 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     getStream: () => log.stream,
     clients,
     api,
-    // The event's own pack once the event is set up; before that, FIELDSIDE_PACK_ID or the program's default pack.
+    // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
     ...(options.now ? { now: options.now } : {}),
   };
-  const server = createFieldsideServer(serverDeps);
+  const server = createOpenArenaServer(serverDeps);
   // An explicit port (the environment, or 0 in tests) wins over machine settings.
   const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
@@ -380,7 +380,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       machineDir: machine.dir,
       port,
       bindings: machine.settings.bindings,
-      createServer: (tls) => createFieldsideServer({ ...serverDeps, tls }),
+      createServer: (tls) => createOpenArenaServer({ ...serverDeps, tls }),
       ...(options.lanHooks ?? {}),
       ...(options.now ? { now: options.now } : {}),
     });
@@ -404,7 +404,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     timer,
     packs,
     robot,
-    async close(reason = 'Fieldside stopped normally.') {
+    async close(reason = 'OpenArena stopped normally.') {
       if (closed) return;
       closed = true;
       clearInterval(snapTimer);
@@ -420,7 +420,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       append({
         program,
         eventKey,
-        source: 'fieldside',
+        source: 'openarena',
         confidence: 'authoritative',
         visibility: 'private',
         type: 'log.closed',

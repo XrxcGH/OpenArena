@@ -4,7 +4,7 @@
  * all read the same numbers from here.
  */
 
-import { matchLengthSec, periodAt, type Period, type SeasonPack, type SoundCue } from '@fieldside/schemas';
+import { matchLengthSec, periodAt, type Period, type SeasonPack, type SoundCue } from '@openarena/schemas';
 
 export interface ClockReading {
   /** Seconds since match start (fractional). */

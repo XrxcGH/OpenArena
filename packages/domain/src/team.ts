@@ -4,7 +4,7 @@
  * team names only.
  */
 
-import type { TeamNumber } from '@fieldside/event-log';
+import type { TeamNumber } from '@openarena/event-log';
 
 export type { TeamNumber };
 

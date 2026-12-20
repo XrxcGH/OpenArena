@@ -17,7 +17,7 @@ const app = /** @type {HTMLElement} */ (document.getElementById('app'));
 /** @param {string} key @param {any} fallback */
 function load(key, fallback) {
   try {
-    const v = localStorage.getItem(`fieldside.score.${key}`);
+    const v = localStorage.getItem(`openarena.score.${key}`);
     return v === null ? fallback : JSON.parse(v);
   } catch {
     return fallback;
@@ -25,7 +25,7 @@ function load(key, fallback) {
 }
 /** @param {string} key @param {any} value */
 function save(key, value) {
-  localStorage.setItem(`fieldside.score.${key}`, JSON.stringify(value));
+  localStorage.setItem(`openarena.score.${key}`, JSON.stringify(value));
 }
 
 /** A random id for this tablet, made once and kept. */

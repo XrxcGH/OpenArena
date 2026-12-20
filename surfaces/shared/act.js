@@ -26,7 +26,7 @@ export async function get(path) {
   try {
     return await read(await fetch(path, { credentials: 'same-origin', cache: 'no-store' }));
   } catch {
-    return { status: 0, ok: false, says: 'Fieldside did not answer.' };
+    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
   }
 }
 
@@ -35,7 +35,7 @@ export async function post(path, body = {}) {
   try {
     return await read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
   } catch {
-    return { status: 0, ok: false, says: 'Fieldside did not answer.' };
+    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
   }
 }
 

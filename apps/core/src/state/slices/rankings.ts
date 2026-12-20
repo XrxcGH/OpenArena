@@ -1,5 +1,5 @@
-import type { AnyEnvelope, RankingsUpdated } from '@fieldside/event-log';
-import type { RankingRow, RankingsSlice } from '@fieldside/domain';
+import type { AnyEnvelope, RankingsUpdated } from '@openarena/event-log';
+import type { RankingRow, RankingsSlice } from '@openarena/domain';
 
 interface RowPack {
   rankingScore?: number;
