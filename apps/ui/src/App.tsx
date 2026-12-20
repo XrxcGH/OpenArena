@@ -359,8 +359,8 @@ function buildMenus(c: {
       label: 'View',
       access: 0,
       items: () => [
-        { label: 'Dark theme', checked: c.theme === 'dark', onSelect: () => c.setTheme('dark') },
-        { label: 'Light theme', checked: c.theme === 'light', onSelect: () => c.setTheme('light') },
+        { label: 'Dark mode', checked: c.theme === 'dark', onSelect: () => c.setTheme('dark') },
+        { label: 'Light mode', checked: c.theme === 'light', onSelect: () => c.setTheme('light') },
         { kind: 'sep' },
         { label: 'Collapse the side menu', checked: c.collapsed, onSelect: () => setNavCollapsed(!c.collapsed) },
         { kind: 'sep' },
