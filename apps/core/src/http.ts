@@ -146,6 +146,33 @@ function sameHost(origin: string, host: string): boolean {
   }
 }
 
+const LOOPBACK_NAMES = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * True when the Host header names the address this socket is bound to. A web
+ * page whose own name resolves to this computer (DNS rebinding) sends its own
+ * name as the Host, so it is refused before any route answers. The server on
+ * this computer also answers to localhost and the loopback addresses on any
+ * port, so the UI's dev server can proxy to it; a LAN server answers only to
+ * its own address and port.
+ */
+export function hostAllowed(host: string | undefined, localAddress: string | undefined, localPort: number | undefined, tls: boolean): boolean {
+  if (!host || !localAddress) return false;
+  let u: URL;
+  try {
+    u = new URL(`${tls ? 'https' : 'http'}://${host}`);
+  } catch {
+    return false;
+  }
+  if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return false;
+  const local = localAddress.replace(/^::ffff:/, '');
+  const own = local.includes(':') ? `[${local}]` : local;
+  if (u.hostname === own && Number(u.port || (tls ? 443 : 80)) === localPort) return true;
+  return !tls && isLoopback(localAddress) && LOOPBACK_NAMES.includes(u.hostname);
+}
+
+const WRONG_HOST = "Fieldside answers only at this computer's own address. Open it by that address, not by another name.";
+
 export function createFieldsideServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -162,6 +189,7 @@ export function createFieldsideServer(deps: ServerDeps): Server {
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
     securityHeaders(res);
+    if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
     const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
     const path = url.pathname;
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
@@ -262,9 +290,10 @@ export function createFieldsideServer(deps: ServerDeps): Server {
     const url = new URL(req.url ?? '/', 'http://fieldside.invalid');
     const origin = req.headers.origin;
     const host = req.headers.host;
-    // A page from another site may not open a feed to this one.
+    // A page from another site may not open a feed to this one, nor a page reached by another name.
+    const hostOk = hostAllowed(host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls));
     const originOk = !origin || (host !== undefined && sameHost(origin, host));
-    if (url.pathname !== '/ws' || !originOk) {
+    if (url.pathname !== '/ws' || !hostOk || !originOk) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
