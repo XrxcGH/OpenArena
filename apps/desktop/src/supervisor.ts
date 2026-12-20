@@ -46,7 +46,8 @@ export type SupervisorEvent =
   | { t: 'ready'; port: number; url: string; restarts: number }
   | { t: 'restarting'; reason: string; restarts: number }
   | { t: 'gaveUp'; reason: string }
-  | { t: 'fatal'; says: string }
+  | { t: 'fatal'; says: string; suggestedPort?: number }
+  | { t: 'planned' }
   | { t: 'stopped' };
 
 export interface Timers {
@@ -66,6 +67,7 @@ export class CoreSupervisor {
   #watchdog: unknown = null;
   #budget: RestartBudget;
   #restarts = 0;
+  #planned = false;
 
   constructor(
     private readonly launch: () => CoreProcess,
@@ -89,13 +91,13 @@ export class CoreSupervisor {
     let fatal = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; says?: string };
+      const msg = raw as { t?: string; port?: number; url?: string; says?: string; suggestedPort?: number };
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts });
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
         fatal = true;
-        this.emit({ t: 'fatal', says: msg.says ?? 'The Fieldside core could not start.' });
+        this.emit({ t: 'fatal', says: msg.says ?? 'The Fieldside core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}) });
       }
     });
     proc.onExit((code) => {
@@ -104,6 +106,11 @@ export class CoreSupervisor {
       this.#clearWatchdog();
       if (this.#proc === proc) this.#proc = null;
       if (this.#stopping) return this.emit({ t: 'stopped' });
+      if (this.#planned) {
+        // A restart the operator asked for (after a setup change) does not spend the crash budget.
+        this.#planned = false;
+        return this.#spawn();
+      }
       if (fatal) return;
       this.#restart(`The core stopped with code ${code ?? 'none'}.`);
     });
@@ -135,6 +142,33 @@ export class CoreSupervisor {
   #clearWatchdog(): void {
     if (this.#watchdog !== null) this.timers.clearTimeout(this.#watchdog);
     this.#watchdog = null;
+  }
+
+  /**
+   * Restarts the core on request, between matches, after a setup change. It
+   * closes the log cleanly like stop(), then starts the core again. It does
+   * not count against the crash budget, and it also starts a core that gave
+   * up or failed to start.
+   */
+  restart(graceMs = 5000): void {
+    if (this.#stopping) return;
+    this.emit({ t: 'planned' });
+    const proc = this.#proc;
+    this.#gaveUp = false;
+    if (!proc) {
+      this.#spawn();
+      return;
+    }
+    this.#planned = true;
+    this.#clearWatchdog();
+    const force = this.timers.setTimeout(() => proc.kill(), graceMs);
+    proc.onExit(() => this.timers.clearTimeout(force));
+    proc.send({ t: 'stop' });
+  }
+
+  /** Crash restarts in the last 10 minutes, which the core shows on its health panel. */
+  get restartsInWindow(): number {
+    return this.#budget.used;
   }
 
   /** Asks the core to close its log cleanly; kills it if it has not exited after `graceMs`. */

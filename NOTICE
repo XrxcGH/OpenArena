@@ -13,6 +13,11 @@ Third-party software that ships with the Fieldside app keeps its own license:
   LICENSES.chromium.html in its install folder.
 - React and React DOM (MIT), bundled into the operator UI.
 - ws (MIT), bundled into the Fieldside core.
+- The Archivo, Inter, and Spline Sans Mono typefaces (SIL Open Font License
+  1.1), bundled for the operator UI and the screens. Their license text is in
+  surfaces/shared/brand/fonts/OFL.txt.
+
+THIRD-PARTY-NOTICES.md lists all of these.
 
 FIRST, FIRST Robotics Competition, FRC, FIRST Tech Challenge, FTC, and LEGO are
 trademarks of their owners. See TRADEMARKS.md.

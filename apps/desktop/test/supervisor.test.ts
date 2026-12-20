@@ -133,3 +133,31 @@ describe('core supervisor', () => {
     expect(events.map((e) => e.t)).toEqual(['stopped']);
   });
 });
+
+describe('planned restart', () => {
+  it('stops the core cleanly and starts it again without spending the crash budget', () => {
+    const { procs, events, sup } = setup(1);
+    sup.start();
+    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/' });
+    sup.restart();
+    expect(procs[0]!.sent).toEqual([{ t: 'stop' }]);
+    expect(procs).toHaveLength(2);
+    expect(events.map((e) => e.t)).toEqual(['ready', 'planned']);
+    sup.restart();
+    sup.restart();
+    expect(procs).toHaveLength(4);
+    expect(sup.restartsInWindow).toBe(0);
+    expect(sup.gaveUp).toBe(false);
+  });
+
+  it('starts a core that could not start, and passes on the suggested port', () => {
+    const { procs, events, sup } = setup();
+    sup.start();
+    procs[0]!.say({ t: 'fatal', says: 'Port 8720 is in use.', suggestedPort: 8721 });
+    procs[0]!.exit(1);
+    expect(events.at(-1)).toEqual({ t: 'fatal', says: 'Port 8720 is in use.', suggestedPort: 8721 });
+    expect(procs).toHaveLength(1);
+    sup.restart();
+    expect(procs).toHaveLength(2);
+  });
+});

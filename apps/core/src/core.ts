@@ -154,6 +154,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
       startedAt,
       restarts: config.restarts ?? null,
+      portExplicit: config.portExplicit === true || config.port !== DEFAULT_PORT,
+      lanEnabled: config.lan !== false,
       now: options.now ?? (() => new Date()),
     }),
     ...(options.now ? { now: options.now } : {}),

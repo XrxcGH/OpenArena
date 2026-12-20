@@ -64,7 +64,7 @@ export const MESSAGES = {
   'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for the Admin or Field lead codes.', 'Type the code on the device.'),
 
   // Network and TLS.
-  'net.loopbackOnly': m('net.loopbackOnly', 'Fieldside serves only this computer until a network is picked.', 'Pick the event network on the Displays page or in the wizard.'),
+  'net.loopbackOnly': m('net.loopbackOnly', 'Fieldside serves only this computer until a network is picked.', 'Pick the event network on the Open on tablets page.'),
   'net.fieldNetwork': m('net.fieldNetwork', 'This looks like a field or robot network.', 'Serve on it only with the field technical advisor\'s OK, and never scan it.'),
   'net.teamFacingLater': m('net.teamFacingLater', 'Team connections come in a later beta, so Fieldside does not serve on a team-facing network yet.', 'Pick a production or venue network.'),
   'net.addressGone': m('net.addressGone', 'The network Fieldside was set to serve on is not on this computer now.', 'Plug the network back in, or pick another one. Fieldside serves this computer only until then.'),

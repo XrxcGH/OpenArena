@@ -1,12 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Fieldside</title>
+    <!-- Sets the theme before first paint. An external file, because the core's policy allows no inline scripts. -->
+    <script src="./theme-boot.js"></script>
+    <style>
+      html { background: #1c2126 linear-gradient(#111418, #111418) top / 100% 40px no-repeat; }
+      html[data-theme='light'] { background: #f7f4ef linear-gradient(#eae5dc, #eae5dc) top / 100% 40px no-repeat; }
+      #boot { position: fixed; inset: 40px 0 0 0; display: grid; place-content: center; justify-items: center; gap: 20px; font-family: 'Archivo', 'Segoe UI', system-ui, sans-serif; }
+      #boot .wordmark { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; color: #f7f4ef; }
+      #boot .line { font-family: 'Spline Sans Mono', Consolas, monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.15em; color: #b3ada4; display: flex; align-items: center; gap: 10px; }
+      #boot svg { width: 20px; height: 20px; color: #f7f4ef; }
+      html[data-theme='light'] #boot .wordmark, html[data-theme='light'] #boot svg { color: #1c2126; }
+      html[data-theme='light'] #boot .line { color: #575d63; }
+    </style>
   </head>
   <body>
-    <div id="root"><p class="boot">Starting Fieldside.</p></div>
+    <div id="boot" aria-hidden="true">
+      <div class="wordmark">Fieldside</div>
+      <div class="line">
+        <svg viewBox="0 0 100 100" focusable="false"><g stroke="currentColor" stroke-width="10" stroke-linecap="butt" fill="none"><path d="M50,18 V46" /><path d="M5,46 H95" /><path d="M20,64 H80" /><path d="M35,82 H65" /></g></svg>
+        A GROUNDWORK ROBOTICS PROJECT
+      </div>
+    </div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

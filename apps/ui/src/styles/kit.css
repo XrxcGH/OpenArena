@@ -1,0 +1,2264 @@
+/* Fieldside operator UI kit: app shell and shared components.
+   Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork product UI guide.
+   Class names are Kinetic's, so the two apps diff cleanly. Use the tokens in surfaces/shared/brand/tokens.css,
+   never hard-coded colors. Square corners and flat surfaces come from the tokens. */
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+body {
+  overflow: hidden;
+}
+:where(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+/* ====================================================================================================
+   APP SHELL
+   ==================================================================================================== */
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+/* The nav | main row under the title bar.  Its 1 px top rule is the title bar's bottom edge, so the overlay height can
+   equal the bar height exactly. */
+.app {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.app-body {
+  border-top: 1px solid var(--titlebar-divider);
+}
+
+/* ---------------------------------------------------------------- left navigation */
+.nav {
+  width: var(--nav-w);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  /* No bottom padding: the sticky .nav-foot carries it, so nothing scrolls into view below the toggle. */
+  padding: var(--space-3) 10px 0;
+  background: var(--bg-2);
+  border-right: 1px solid var(--border);
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* An item scrolled into view clears the sticky foot (56 px) and its 20 px fade. */
+  scroll-padding-bottom: 76px;
+  transition: width var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease);
+}
+.nav::-webkit-scrollbar {
+  width: 0;
+}
+.nav-collapsed .nav {
+  width: var(--nav-w-collapsed);
+}
+.nav-label {
+  transition: opacity var(--dur) var(--ease);
+}
+.nav-collapsed .nav-label {
+  opacity: 0;
+}
+.nav-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-2);
+}
+.nav-section-title {
+  position: relative;
+  flex: none;
+  height: 26px;
+  padding: 7px 12px 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  transition: color var(--dur) var(--ease);
+}
+.nav-section-title::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 50%;
+  height: 1px;
+  background: var(--border);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.nav-collapsed .nav-section-title {
+  color: transparent;
+}
+.nav-collapsed .nav-section-title::after {
+  opacity: 1;
+}
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  /* The item height follows the window height so every page fits without scrolling the menu: 40 px tall from about
+     1060 px down to 26 px; the short-window rules below take the rest. */
+  padding: clamp(3px, calc((100vh - 680px) / 38), 10px) 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.nav-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 20px;
+  margin-top: -10px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  transform: scaleY(0);
+  transition: transform var(--dur) var(--ease-spring);
+}
+.nav-item:where(:hover) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.nav-item:where(:active) {
+  transform: scale(0.98);
+}
+.nav-item.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 650;
+}
+.nav-item.active::before {
+  transform: scaleY(1);
+}
+/* Line icons (App.tsx NavIcon, 18 px, drawn in currentColor), centered in a 20 px box that stays put in the rail. */
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  font-size: 15px; /* text fallback for a page without an icon */
+  line-height: 1;
+  transition: color var(--dur-fast) var(--ease), transform var(--dur) var(--ease-spring);
+}
+.nav-icon svg {
+  display: block;
+}
+.nav-item:where(:hover) .nav-icon {
+  transform: scale(1.12);
+}
+.nav-item.active .nav-icon {
+  color: var(--accent);
+}
+.nav-label {
+  min-width: 0;
+}
+/* Below 1200 px the menu is a rail; the toggle at its foot opens it over the page, below the title bar. */
+.nav-overlay .nav {
+  position: fixed;
+  left: 0;
+  top: var(--titlebar-offset, 0px);
+  bottom: 0;
+  z-index: 90;
+  width: var(--nav-w);
+  box-shadow: var(--shadow-3);
+}
+.nav-overlay .main {
+  margin-left: var(--nav-w-collapsed);
+}
+.nav-scrim {
+  position: fixed;
+  inset: var(--titlebar-offset, 0px) 0 0 0;
+  z-index: 89;
+  background: var(--overlay);
+}
+@media (max-height: 860px) {
+  .nav {
+    padding-top: var(--space-2);
+  }
+  .nav-foot {
+    padding-top: var(--space-1);
+    padding-bottom: var(--space-2);
+  }
+  .nav-section {
+    margin-bottom: 2px;
+  }
+  .nav-section-title {
+    height: 22px;
+    padding-top: 4px;
+  }
+}
+/* Short windows: section names become the thin dividers the rail shows, and items keep a 24 px target. */
+@media (max-height: 740px) {
+  .nav-section-title {
+    height: 9px;
+    padding-top: 0;
+    color: transparent;
+  }
+  .nav-section-title::after {
+    opacity: 1;
+  }
+}
+@media (max-height: 680px) {
+  .nav-item {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .nav-section {
+    gap: 1px;
+  }
+}
+
+/* The collapse toggle, pinned to the foot of the nav (it stays in view when the nav scrolls): « and "Collapse" while
+   expanded, » alone in the rail (it expands).  32 px tall, its icon in the nav icons' 20 px column. */
+.nav-foot {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  margin-top: auto;
+  padding: var(--space-2) 0 var(--space-4);
+  background: var(--bg-2);
+}
+/* More items below (the menu scrolls, with no scrollbar): the items fade out above the foot. */
+.nav-foot::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 20px;
+  background: linear-gradient(to top, var(--bg-2), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur) var(--ease);
+}
+.nav-foot.has-more::before {
+  opacity: 1;
+}
+.nav-collapse-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.nav-collapse-btn:where(:hover) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.nav-collapse-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex: none;
+  font-size: 16px;
+  line-height: 1;
+}
+.nav-collapse-text {
+  min-width: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.nav-collapsed .nav-collapse-text {
+  opacity: 0;
+}
+
+/* ---------------------------------------------------------------- main column and page container */
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--page-pad);
+}
+.page.fill {
+  padding: 0;
+  overflow: hidden;
+}
+/* <main class="page"> takes the focus only programmatically (tabIndex -1), as the fallback when the control that
+   had it goes away; it is not a control, so it shows no ring. */
+.page:focus,
+.page:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- connection bar (top, 48 px: --bar-h) */
+/* ConnectionBar fits itself to the width by levels (useFitLevel): shorter status text, the build chip and other
+   details into the "Robot details" popover, a compact address field, the idle "No OpMode" badge, and only then a
+   shortened OpMode name (.connbar-tight).  Below the tight level nothing on the bar shrinks below its content, so the
+   fit can measure the overflow; no @media breakpoints here, since they cannot see the UI scale in a browser. */
+.connbar {
+  height: var(--bar-h);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--border);
+}
+.connbar-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.connbar .sep {
+  width: 1px;
+  height: 24px;
+  flex: none;
+  background: var(--border);
+}
+/* The address field: one rounded well holding the link dot, the address, and the recent-addresses button. */
+.connbar-addr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: var(--control-h);
+  padding: 0 3px 0 12px;
+  background: var(--panel);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.connbar-addr:where(:hover) {
+  border-color: var(--accent);
+}
+/* The well shows the ring while the address input has the focus (the recent button shows its own). */
+.connbar-addr:where(:has(.input:focus)) {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.connbar-addr .input {
+  width: 138px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+}
+.connbar-addr .input:focus {
+  box-shadow: none;
+}
+.connbar-recent {
+  flex: none;
+}
+.connbar-status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.connbar-status-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.connbar-status-icon {
+  display: inline-block;
+  width: 16px;
+  flex: none;
+  font-weight: 700;
+}
+.connbar-status.icon-only .connbar-status-icon {
+  width: auto;
+}
+/* The round trip keeps one width from "0 ms" to "999 ms" (left-aligned, so the spare room sits after it): the bar
+   does not jump as it changes, and the fit only measures again for a reading over a second. */
+.connbar-latency {
+  display: inline-block;
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+}
+.connbar-op {
+  flex: none;
+}
+.connbar-op-name {
+  min-width: 0;
+}
+.connbar-battery {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.connbar-stop {
+  flex: none;
+  animation: kf-pop-in var(--dur) var(--ease-spring) both;
+}
+.connbar-build,
+.connbar-more {
+  flex: none;
+}
+/* Last level: the robot group may shrink, and the OpMode name inside the badge shortens (its tooltip and the
+   details popover have the full name).  The padding keeps focus rings inside the clip box. */
+.connbar-tight .connbar-robot {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
+}
+.connbar-tight .connbar-op {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* the name shortens first (.truncate); past that the badge clips its own words, never painting over the battery */
+  overflow: hidden;
+}
+.connbar-rec {
+  flex: none;
+  color: var(--stop);
+  border-color: var(--stop);
+  font-variant-numeric: tabular-nums;
+}
+/* The elapsed time keeps one width up to "99:59", so the bar does not grow past its fit as minutes go by. */
+.connbar-rec-time {
+  display: inline-block;
+  min-width: 5ch;
+  text-align: left;
+}
+.rec-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--stop);
+  flex: none;
+}
+.connbar-theme-icon {
+  display: inline-grid;
+  place-items: center;
+  animation: kf-spin-in var(--dur-slow) var(--ease-spring) both;
+}
+.connbar-theme-svg {
+  display: block;
+}
+/* The "Robot details" popover (looks like a menu; it is a small dialog of facts). */
+.connbar-details {
+  min-width: 240px;
+  padding: 4px 6px 8px;
+}
+.connbar-details-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 2px 10px 0;
+}
+.connbar-details-row {
+  display: grid;
+  grid-template-columns: minmax(max-content, 9em) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: baseline;
+  font-size: 13px;
+}
+.connbar-details-row dt {
+  color: var(--muted);
+}
+.connbar-details-row dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1040px) {
+  .connbar {
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+  }
+  .connbar .sep {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- status bar (bottom, always visible) */
+/* StatusBar fits itself to the width by levels (useFitLevel), like the connection bar: every column is at least
+   as wide as its content, so a bar that does not fit overflows (and the next level drops a detail) instead of
+   cutting text.  The middle stays centered while the sides have room.  Only the last levels (.statusbar-tight)
+   let the middle shorten; the very last one also shortens the fault chip to "Fault". */
+.statusbar {
+  height: var(--status-h);
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) max-content minmax(max-content, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-3);
+  background: var(--bg-2);
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  z-index: 21;
+}
+.statusbar-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.statusbar-text {
+  white-space: nowrap;
+}
+.statusbar-tight {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+}
+.statusbar-tight .statusbar-center {
+  overflow: hidden;
+}
+.statusbar-tight .statusbar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statusbar-conn {
+  font-weight: 600;
+  transition: color var(--dur) var(--ease);
+}
+.statusbar-conn.ok {
+  color: var(--go);
+}
+.statusbar-conn.err {
+  color: var(--stop);
+}
+.statusbar-conn.warn {
+  color: var(--warn);
+}
+.statusbar-icon {
+  width: 14px;
+  flex: none;
+  text-align: center;
+  font-weight: 700;
+}
+.statusbar-center {
+  justify-content: center;
+  color: var(--text);
+  font-weight: 500;
+}
+.statusbar-right {
+  justify-content: flex-end;
+  gap: 0;
+}
+.statusbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 0 10px;
+}
+.statusbar-item + .statusbar-item {
+  border-left: 1px solid var(--border);
+}
+.statusbar-item:last-child {
+  padding-right: 0;
+}
+.statusbar-key {
+  color: var(--muted);
+}
+/* The reading keeps one width as the digits change (so the bar does not jitter or need a new fit). */
+.statusbar-latency {
+  display: inline-block;
+  min-width: 6ch;
+  text-align: right;
+}
+.statusbar-sep {
+  color: var(--muted);
+  flex: none;
+}
+/* "Team 12345" in the middle: the middle's text color, digits of one width, never shortened (a fit level drops it). */
+.statusbar-team {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ====================================================================================================
+   LAYOUT HELPERS
+   ==================================================================================================== */
+.page-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+  margin-bottom: var(--space-5);
+}
+.page-header h1 {
+  min-width: 0;
+  font-size: 27px;
+}
+/* The subtitle drops to its own line under the title; the toolbar stays on the title's row, right-aligned. */
+.page-header .page-sub {
+  order: 10;
+  flex: 1 0 100%;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.page-header .toolbar {
+  margin-left: auto;
+}
+/* Short windows (1024 x 640): the subtitle goes back beside the title to save a row. */
+@media (max-height: 720px) {
+  .page-header {
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-4);
+  }
+  .page-header h1 {
+    font-size: 24px;
+  }
+  .page-header .page-sub {
+    order: 0;
+    flex: 0 1 auto;
+  }
+}
+.toolbar,
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.spacer {
+  flex: 1;
+}
+.split {
+  display: flex;
+  gap: var(--space-4);
+  min-height: 0;
+}
+.scroll {
+  overflow: auto;
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- cards */
+.panel {
+  --panel-pad: var(--space-5);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--panel-pad);
+  box-shadow: var(--shadow-1);
+}
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  font-family: var(--font-head);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+/* Purple title bars: .card-head inside a .card, .panel-head as the first child of a padded .panel. */
+.card-head,
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--card-head-h);
+  padding: 0 var(--space-3);
+  background: var(--card-head-bg);
+  color: var(--card-head-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.panel-head {
+  margin: calc(-1 * var(--panel-pad)) calc(-1 * var(--panel-pad)) var(--space-4);
+  padding: 0 var(--space-4);
+  border-radius: max(0px, var(--radius) - 1px) max(0px, var(--radius) - 1px) 0 0;
+}
+:where(.card-head, .panel-head) :where(h2, h3, h4) {
+  font-family: var(--font-ui);
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: 0;
+}
+:where(.card-head, .panel-head) .btn.ghost {
+  color: inherit;
+}
+/* (0,3,0): these must beat the generic .btn.ghost hover and .btn:focus-visible rules further down, wherever they sit,
+   so a button in a purple bar never gets the pale --panel-hover fill or the --focus-ring that vanishes on Iris. */
+.card-head .btn.ghost:where(:hover:not(:disabled)),
+.panel-head .btn.ghost:where(:hover:not(:disabled)) {
+  background: var(--card-head-hover);
+  border-color: transparent;
+}
+.card-head :focus-visible,
+.panel-head :focus-visible,
+.card-head .btn:focus-visible,
+.panel-head .btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-head);
+}
+
+/* ====================================================================================================
+   TEXT
+   ==================================================================================================== */
+.muted {
+  color: var(--muted);
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.label {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.num-big {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+.kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+.text-go {
+  color: var(--go);
+}
+.text-stop {
+  color: var(--stop);
+}
+.text-warn {
+  color: var(--warn);
+}
+.text-accent {
+  color: var(--accent);
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ====================================================================================================
+   BUTTONS
+   ==================================================================================================== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+.btn:where(:hover:not(:disabled)) {
+  background: var(--panel-hover);
+  border-color: var(--accent);
+}
+.btn:where(:hover:not(:disabled):not(.ghost)) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-1);
+}
+.btn:where(:active:not(:disabled)) {
+  transform: scale(0.98);
+  box-shadow: none;
+  transition-duration: 60ms;
+}
+.btn:where(:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn.primary {
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+.btn.primary:where(:hover:not(:disabled)) {
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+}
+.btn.go {
+  background: var(--go-btn);
+  border-color: var(--go-btn);
+  color: var(--on-go);
+}
+.btn.go:where(:hover:not(:disabled)) {
+  background: var(--go-btn-hover);
+  border-color: var(--go-btn-hover);
+}
+.btn.stop {
+  background: var(--stop-btn);
+  border-color: var(--stop-btn);
+  color: var(--on-stop);
+}
+.btn.stop:where(:hover:not(:disabled)) {
+  background: var(--stop-btn-hover);
+  border-color: var(--stop-btn-hover);
+}
+.btn.warn {
+  background: var(--warn-btn);
+  border-color: var(--warn-btn);
+  color: var(--on-warn);
+}
+.btn.warn:where(:hover:not(:disabled)) {
+  background: var(--warn-btn-hover);
+  border-color: var(--warn-btn-hover);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn.ghost:where(:hover:not(:disabled)) {
+  background: var(--panel-hover);
+  border-color: transparent;
+}
+.btn.small {
+  min-height: var(--control-h-sm);
+  padding: 0 10px;
+  gap: 6px;
+  font-size: 12px;
+}
+.btn.icon {
+  min-width: var(--control-h);
+  padding: 0 8px;
+  font-size: 15px;
+}
+.btn.icon.small {
+  min-width: var(--control-h-sm);
+  padding: 0 6px;
+  font-size: 13px;
+}
+.btn.block {
+  display: flex;
+  width: 100%;
+}
+.btn.busy {
+  pointer-events: none;
+  opacity: 0.85;
+}
+.btn.busy::before {
+  content: '';
+  width: 16px;
+  height: 2px;
+  flex: none;
+  background: linear-gradient(currentColor, currentColor) 0 0 / 40% 100% no-repeat, var(--border);
+  animation: kf-bar-sweep 1.2s var(--ease-in-out) infinite;
+}
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ====================================================================================================
+   INPUTS
+   ==================================================================================================== */
+.input,
+.select,
+.textarea {
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.4;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+.select {
+  padding-right: 8px;
+  cursor: pointer;
+}
+.textarea {
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  padding: var(--space-2) 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.input.small,
+.select.small {
+  height: var(--control-h-sm);
+  padding: 0 8px;
+  font-size: 13px;
+}
+.input.mono {
+  font-family: var(--font-mono);
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.input:where(:hover:not(:disabled):not(:focus)),
+.select:where(:hover:not(:disabled):not(:focus)),
+.textarea:where(:hover:not(:disabled):not(:focus)) {
+  border-color: var(--accent);
+}
+.input:where(:focus),
+.select:where(:focus),
+.textarea:where(:focus) {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.input:where(:disabled),
+.select:where(:disabled),
+.textarea:where(:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.input:where([aria-invalid='true']),
+.textarea:where([aria-invalid='true']) {
+  border-color: var(--stop);
+}
+
+/* At least 24 px tall (WCAG 2.5.8 target size): the label is the click target of its 18 px box. */
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  cursor: pointer;
+  user-select: none;
+}
+:where(input[type='checkbox'], input[type='radio']) {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0 2px 0 0;
+  vertical-align: -4px;
+  background: var(--bg-2) center / 14px 14px no-repeat;
+  border: 1.5px solid var(--border-input);
+  border-radius: min(5px, var(--radius-xs));
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+:where(input[type='radio']) {
+  border-radius: 50%;
+}
+:where(input[type='checkbox'], input[type='radio']):hover {
+  border-color: var(--accent);
+}
+:where(input[type='checkbox'], input[type='radio']):active {
+  transform: scale(0.92);
+}
+:where(input[type='checkbox']):checked {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: var(--icon-check);
+}
+:where(input[type='checkbox']):indeterminate {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  background-image: linear-gradient(var(--accent-text), var(--accent-text));
+  background-size: 10px 2px;
+}
+:where(input[type='radio']):checked {
+  border-color: var(--accent);
+  background-image: radial-gradient(circle, var(--accent) 0 4.5px, transparent 5px);
+  background-size: 100% 100%;
+}
+:where(input[type='checkbox'], input[type='radio']):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:where(input[type='range']) {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+input[type='range']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  box-shadow: none;
+  border-radius: var(--radius-xs);
+}
+
+/* ---------------------------------------------------------------- switch */
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  user-select: none;
+}
+.switch input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  margin: 0;
+  opacity: 0;
+  border: 0;
+}
+.switch .switch-track {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex: none;
+  background: var(--panel-hover);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-pill);
+  transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.switch .switch-track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur) var(--ease-spring), background-color var(--dur) var(--ease);
+}
+.switch:where(:hover) .switch-track {
+  border-color: var(--accent);
+}
+.switch input:checked + .switch-track {
+  background: var(--go-btn);
+  border-color: var(--go-btn);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(18px);
+  background: var(--on-go);
+}
+.switch input:focus-visible + .switch-track {
+  box-shadow: var(--focus-ring);
+}
+.switch input:disabled + .switch-track {
+  opacity: 0.5;
+}
+.switch:where(:has(input:disabled)) {
+  cursor: not-allowed;
+}
+.switch.big .switch-track {
+  width: 60px;
+  height: 32px;
+}
+.switch.big .switch-track::after {
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+}
+.switch.big input:checked + .switch-track::after {
+  transform: translateX(28px);
+}
+
+/* ---------------------------------------------------------------- segmented control */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.seg button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: max(0px, var(--radius-md) - 3px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.seg button:where(:hover:not(:disabled):not(.active)) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.seg button:where(:active:not(:disabled)) {
+  transform: scale(0.96);
+}
+.seg button.active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  box-shadow: var(--shadow-1);
+}
+/* A theme other than Iris: a custom accent can bring the selected fill close to the well, so the
+   selected segment also gets an inset ring in its text color (a cue that is not only a fill color; same height).
+   Iris has no ring, so the default look is unchanged.  Keyboard focus keeps its ring outside. */
+:root[data-theme-colors] .seg button.active {
+  box-shadow: var(--shadow-1), inset 0 0 0 2px color-mix(in srgb, var(--btn-primary-text) 35%, transparent);
+}
+:root[data-theme-colors] .seg button.active:focus-visible {
+  box-shadow: var(--focus-ring), inset 0 0 0 2px color-mix(in srgb, var(--btn-primary-text) 35%, transparent);
+}
+.seg button:where(:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- forms */
+.form-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+}
+.form-grid > .label {
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ====================================================================================================
+   STATUS
+   ==================================================================================================== */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.badge.ok {
+  background: var(--go-soft);
+  border-color: transparent;
+  color: var(--go);
+}
+.badge.warn {
+  background: var(--warn-soft);
+  border-color: transparent;
+  color: var(--warn);
+}
+.badge.err {
+  background: var(--stop-soft);
+  border-color: transparent;
+  color: var(--stop);
+}
+.badge.info {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.badge.off {
+  color: var(--muted);
+}
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: background-color var(--dur) var(--ease);
+}
+.dot.ok {
+  background: var(--go);
+  animation: kf-dot-live 1.8s var(--ease) infinite;
+}
+.dot.warn {
+  background: var(--warn);
+}
+.dot.warn.live {
+  animation: kf-pulse 1s var(--ease-in-out) infinite;
+}
+.dot.err {
+  background: var(--stop);
+}
+.dot.info {
+  background: var(--accent);
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 8px;
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+/* ====================================================================================================
+   DATA
+   ==================================================================================================== */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.table th:first-child {
+  border-top-left-radius: var(--radius-sm);
+}
+.table th:last-child {
+  border-top-right-radius: var(--radius-sm);
+}
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.table tr:last-child td {
+  border-bottom: 0;
+}
+.table tr:hover td {
+  background: var(--panel-hover);
+}
+/* A status badge's soft fill stacked on the hovered row is lighter than the surfaces its color is measured on
+   (brand.css MEASURED CONTRAST): it keeps its fill and uses --text, which stays above 4.5:1 for any team color. */
+.table tr:hover td .badge:is(.ok, .warn, .err, .info) {
+  color: var(--text);
+}
+/* Rounded, scrolling container for a .table (the header row stays visible). */
+.table-box {
+  overflow: auto;
+  min-height: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.table-box .table th {
+  border-radius: 0;
+}
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--space-4);
+  font-size: 13px;
+}
+.kv > :nth-child(odd) {
+  color: var(--muted);
+}
+.diff-before,
+.diff-after {
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.diff-before {
+  background: var(--stop-soft);
+}
+.diff-after {
+  background: var(--go-soft);
+}
+
+/* ====================================================================================================
+   TABS (pill tabs)
+   ==================================================================================================== */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+.tabs::-webkit-scrollbar {
+  height: 0;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.tab:where(:hover:not(.active)) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.tab:where(:active) {
+  transform: scale(0.97);
+}
+.tab.active {
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+  box-shadow: var(--shadow-1);
+}
+
+/* ====================================================================================================
+   OVERLAYS: modal, menu, toast
+   ==================================================================================================== */
+/* Popovers, dialogs, and toasts take clicks even where they cover the title bar's drag region.
+   Always set explicitly; never rely on inheritance. */
+:is(.menu, .modal, .modal-backdrop, .toast, .toast-lane, [role='dialog']) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* The dialog is centered in the window, and keeps clear of the toast lane (z 120, above the backdrop) while toasts
+   show: --toast-clear (set by <ToastHost/>, components/toast.tsx) is the height from the lane's top to the window's
+   bottom.  The spacer under the dialog is at least that tall less the backdrop's padding, so a short dialog stays
+   centered and a tall one moves up and gets shorter (its body scrolls) instead of having its buttons under a toast. */
+.modal-backdrop {
+  --modal-pad: var(--space-4);
+  position: fixed;
+  /* Below the title bar: it stays visible, draggable, and usable for the window buttons (its HTML controls are inert
+     while a modal is open). */
+  inset: var(--titlebar-offset, 0px) 0 0 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--modal-pad);
+  background: var(--overlay);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: kf-fade-in var(--dur) var(--ease) both;
+}
+.modal-backdrop::before,
+.modal-backdrop::after {
+  content: '';
+  flex: 1 1 0;
+}
+.modal-backdrop::after {
+  min-height: max(0px, calc(var(--toast-clear, 0px) - var(--modal-pad)));
+}
+.modal {
+  width: min(720px, 92vw);
+  max-width: calc(100vw - 32px);
+  max-height: min(86vh, calc(100vh - var(--titlebar-offset, 0px) - 32px));
+  overflow: auto;
+  padding: var(--space-6);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  animation: kf-modal-in var(--dur-slow) var(--ease) both;
+}
+.modal:focus-visible {
+  box-shadow: var(--shadow-3);
+}
+.modal h2 {
+  margin-bottom: var(--space-3);
+}
+.modal .modal-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.modal .modal-head h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.modal .modal-head .modal-x {
+  margin-left: auto;
+  flex: none;
+  font-size: 18px;
+}
+.modal .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+}
+/* <Modal/> layout: the title row and the action row stay in place; only .modal-body scrolls. */
+.modal.modal-sticky {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.modal-sticky > .modal-head {
+  flex: none;
+  margin: 0;
+  padding: var(--space-5) var(--space-5) var(--space-3) var(--space-6);
+}
+.modal-sticky > .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-1) var(--space-6) var(--space-6);
+}
+.modal-sticky > .modal-actions {
+  flex: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.menu {
+  position: absolute;
+  z-index: 150;
+  min-width: 200px;
+  max-width: min(440px, calc(100vw - 12px));
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-3);
+  transform-origin: top left;
+  animation: kf-menu-in var(--dur-fast) var(--ease) both;
+}
+.menu.menu-up {
+  transform-origin: bottom left;
+}
+.menu:focus-visible {
+  box-shadow: var(--shadow-3);
+}
+.menu-title {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+/* Pointer hover and the active item share the soft fill; keyboard focus (.menu-kbd on the menu, set by PopupMenu
+   while arrow keys are in use) adds a 3:1 ring, so the item under the keyboard is never shown by a faint fill alone. */
+.menu-item:where(:hover),
+.menu-item.focus {
+  background: var(--accent-soft);
+}
+.menu-kbd .menu-item.focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.menu-item:where(:active:not(:disabled)) {
+  transform: scale(0.99);
+}
+.menu-item:focus-visible {
+  outline: none;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.menu-item .menu-icon {
+  width: 16px;
+  flex: none;
+  color: var(--accent);
+  text-align: center;
+}
+.menu-item .menu-label {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.menu-item .menu-desc {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+}
+/* The ✓ of an item that has both an icon and a checked state (the icon keeps .menu-icon).  A fixed column, so the
+   label does not shift when the item is toggled.  --accent on --panel is AA in both themes, also on the soft fill. */
+.menu-item .menu-check {
+  width: 14px;
+  flex: none;
+  color: var(--accent);
+  text-align: center;
+}
+.menu-item .menu-shortcut {
+  flex: none;
+  margin-left: var(--space-3);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.menu-item.danger {
+  color: var(--stop);
+}
+.menu-item.danger .menu-icon {
+  color: inherit;
+}
+.menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+}
+
+/* Toasts: one placement for the whole app.  .toast-lane is a row of the app's column, between the page area and the
+   replay and status bars.  Closed it is 0 px tall; .open grows it to its toasts' height (grid rows 0fr -> 1fr, so the
+   height animates without measuring) and the page area above gets shorter by that much.  A toast therefore never
+   covers a card or the field (the audit's toast-covers check guards this).  Toasts line up at the right, newest last.
+   A lone toast is as wide as its text (up to 520 px).  Two or more share a row and an even width (320 to 520 px each),
+   so the lane is one toast tall instead of a stack of wide toasts; they wrap to a second row only when the page area
+   is too narrow for two (under about 700 px).  Reduced motion: the durations collapse, so the lane just opens.
+   The lane is layered above a dialog's backdrop (z 100) and below menus (z 150): a toast raised from a dialog stays
+   sharp and clickable instead of blurred under the scrim.  Only the toasts take the pointer, so a click on the empty
+   part of the lane still reaches the backdrop. */
+.toast-lane {
+  position: relative;
+  z-index: 120;
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 0;
+  pointer-events: none;
+  transition: grid-template-rows var(--dur-slow) var(--ease);
+}
+.toast-lane .toast {
+  pointer-events: auto;
+}
+.toast-lane.open {
+  grid-template-rows: 1fr;
+}
+/* Clips the toasts while the lane opens and closes; the stack's padding leaves room for their shadow and focus ring. */
+.toast-lane-clip {
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.toast-stack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--page-pad);
+}
+.toast {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+  max-width: min(520px, 100%);
+  padding: var(--space-3) var(--space-3) var(--space-3) 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+}
+/* Two or more toasts: a zero basis with a minimum width lets them sit side by side, then grow evenly to 520 px.  A
+   row's toasts share one height (stretch), so a short toast beside a tall one does not float at the bottom; its body
+   fills the toast (.toast stretches its body, while the icon and the close button keep to the top). */
+.toast-stack:has(> .toast + .toast) {
+  align-items: stretch;
+}
+.toast-stack:has(> .toast + .toast) > .toast {
+  flex: 1 1 0;
+  min-width: min(320px, 100%);
+}
+.toast-stack .toast {
+  animation: kf-toast-in var(--dur-slow) var(--ease-spring) both;
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.toast-stack .toast.leaving {
+  opacity: 0;
+  transform: translateX(24px);
+}
+.toast .toast-icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.toast.ok .toast-icon {
+  background: var(--go-soft);
+  color: var(--go);
+}
+.toast.warn .toast-icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.toast.err .toast-icon {
+  background: var(--stop-soft);
+  color: var(--stop);
+}
+.toast.ok {
+  border-color: var(--go);
+}
+.toast.warn {
+  border-color: var(--warn);
+}
+.toast.err {
+  border-color: var(--stop);
+}
+.toast .toast-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-wrap: pretty;
+}
+.toast .toast-title {
+  margin-bottom: 2px;
+  font-weight: 650;
+}
+.toast .toast-action {
+  margin-top: var(--space-2);
+}
+.toast .toast-close {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  margin: -2px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.toast .toast-close:where(:hover) {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+/* Keyboard focus on controls that carry their own shadow when active (the global ring would lose to it). */
+.tab:focus-visible,
+.seg button:focus-visible,
+.nav-item:focus-visible,
+.nav-collapse-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ====================================================================================================
+   STATES: empty, no data, skeleton, spinner
+   ==================================================================================================== */
+.empty {
+  padding: var(--space-8) var(--space-5);
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
+.empty-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto var(--space-3);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 24px;
+  line-height: 1;
+}
+.empty-title {
+  margin-bottom: var(--space-1);
+  color: var(--text);
+  font-family: var(--font-head);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.empty-hint {
+  max-width: 52ch;
+  margin: 0 auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.nodata {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: var(--space-1);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  min-height: 1em;
+  border-radius: var(--radius-sm);
+  background: var(--panel-2);
+  color: transparent;
+  user-select: none;
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent-soft), transparent);
+  transform: translateX(-100%);
+  animation: kf-shimmer 1.4s var(--ease-in-out) infinite;
+}
+/* The Fieldside loader: a 2 px bar, 24 px wide (.lg 48 px), sweeping across a --border track. No product mark. */
+.spinner {
+  display: inline-block;
+  width: 24px;
+  height: 2px;
+  flex: none;
+  vertical-align: middle;
+  background: linear-gradient(var(--accent), var(--accent)) 0 0 / 40% 100% no-repeat, var(--border);
+  animation: kf-bar-sweep 1.2s var(--ease-in-out) infinite;
+}
+.spinner.lg {
+  width: 48px;
+}
+@keyframes kf-bar-sweep {
+  0% { background-position: -40% 0, 0 0; }
+  100% { background-position: 140% 0, 0 0; }
+}
+
+/* ====================================================================================================
+   MOTION
+   ==================================================================================================== */
+@keyframes kf-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kf-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* Kept for older references. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes kf-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes kf-dot-live {
+  0% {
+    box-shadow: 0 0 0 0 var(--go-soft);
+  }
+  70% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes kf-flash {
+  from {
+    background-color: var(--accent-soft);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@keyframes kf-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+/* The small loader: draw the trace in from the dot (left to right, as the trace runs), hold, dim, again.  The wipe
+   starts at 74% from the right, just past the dot and its joins (x 75 of the mask's 14..251), so the dot never
+   wipes, and the mark dims to 35% rather than vanishing, so the dot never blinks out. */
+@keyframes kf-mark-draw {
+  0% {
+    clip-path: inset(0 74% 0 0);
+    opacity: 0.35;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    clip-path: inset(0 0 0 0);
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0.35;
+  }
+}
+@keyframes kf-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.fade-in {
+  animation: kf-fade-in var(--dur) var(--ease) both;
+}
+.slide-up {
+  animation: kf-slide-up var(--dur-slow) var(--ease) both;
+}
+.slide-down {
+  animation: kf-slide-down var(--dur-slow) var(--ease) both;
+}
+.pop-in {
+  animation: kf-pop-in var(--dur) var(--ease-spring) both;
+}
+.pulse {
+  animation: kf-pulse 1.6s var(--ease-in-out) infinite;
+}
+.flash {
+  animation: kf-flash 600ms var(--ease) both;
+  border-radius: var(--radius-sm);
+}
+.shake {
+  animation: kf-shake 0.28s var(--ease-in-out);
+}
+/* Pages fade and rise in.  "backwards" (not "both") so a finished entrance leaves no transform behind: a
+   lingering animated transform would make the page the containing block of fixed-position children. */
+.page-anim {
+  animation: kf-slide-up var(--dur-slow) var(--ease) backwards;
+}
+.page-anim .page-anim {
+  animation: none;
+}
+.stagger > * {
+  animation: kf-slide-up var(--dur-slow) var(--ease) backwards;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 25ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 50ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 75ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 100ms;
+}
+.stagger > *:nth-child(6) {
+  animation-delay: 125ms;
+}
+.stagger > *:nth-child(7) {
+  animation-delay: 150ms;
+}
+.stagger > *:nth-child(8) {
+  animation-delay: 175ms;
+}
+.stagger > *:nth-child(9) {
+  animation-delay: 200ms;
+}
+.stagger > *:nth-child(10) {
+  animation-delay: 225ms;
+}
+.stagger > *:nth-child(11) {
+  animation-delay: 250ms;
+}
+.stagger > *:nth-child(12) {
+  animation-delay: 275ms;
+}
+
+/* A theme change (a preset click, a custom color committed, Revert) fades the window between the old and the new colors
+   (lib/themeColors.ts applyThemeWithFade, a view transition).  Skipped under reduced motion, during a picker drag, and
+   in the UI audit; --dur-slow collapses under reduced motion too. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-slow);
+}
+
+/* Reduced motion.  The duration tokens already collapse (brand.css); this also stops animations and transitions
+   that use fixed times in any stylesheet.  It is the one place that needs !important: an accessibility override
+   must win over every later rule.  The small loader stops drawing: the still mark at 45% says "working". */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinner,
+  .btn.busy::before {
+    animation: none !important;
+    clip-path: none;
+    opacity: 0.45;
+  }
+  .skeleton::after {
+    display: none;
+  }
+}
+
+/* ====================================================================================================
+   GROUNDWORK ENDORSEMENT : the Groundwork mark with "A GROUNDWORK ROBOTICS PROJECT" in Spline Sans
+   Mono caps.  The mark is one color (--text: Graphite-like on Paper, Paper-like on Ink), never in a container, 20 px
+   (its 90 unit top bar is 18 px; the minimum is 16 px), with more than one bar thickness of clear space; the line is
+   --muted (AA on every surface).  Geometry: components/brand/groundworkGeometry.ts.  The startup screen in index.html
+   has its own copy (it paints before this file loads); --groundwork-mark-mask draws the docs picture (docs.css).
+   ==================================================================================================== */
+:root {
+  --groundwork-mark-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg stroke='%23000' stroke-width='10' stroke-linecap='butt' fill='none'%3E%3Cpath d='M50,18 V46'/%3E%3Cpath d='M5,46 H95'/%3E%3Cpath d='M20,64 H80'/%3E%3Cpath d='M35,82 H65'/%3E%3C/g%3E%3C/svg%3E");
+}
+.gw-endorse {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+.gw-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text);
+}
+.gw-endorse-line {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+a.gw-endorse:hover {
+  color: var(--text-2);
+}
+a.gw-endorse:hover .gw-endorse-line {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ====================================================================================================
+   RESPONSIVE (1024 x 640 up to 4K)
+   ==================================================================================================== */
+@media (max-width: 900px) {
+  .split {
+    flex-direction: column;
+  }
+}
+@media (max-height: 700px) {
+  .modal-backdrop {
+    --modal-pad: var(--space-2);
+  }
+  .modal {
+    max-height: calc(100vh - var(--titlebar-offset, 0px) - 16px);
+  }
+}

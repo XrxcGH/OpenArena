@@ -59,6 +59,10 @@ export interface DeskDeps {
   loop: () => { lagMs: number; maxLagMs: number };
   startedAt: string;
   restarts: number | null;
+  /** The port came from the environment (or a test), not machine settings. */
+  portExplicit?: boolean;
+  /** False when LAN serving is turned off for this run (FIELDSIDE_LAN=0). */
+  lanEnabled?: boolean;
   now: () => Date;
 }
 
@@ -213,7 +217,11 @@ export function createDeskApi(deps: DeskDeps) {
         tls: lan.tls
           ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt }
           : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
-        restartNeeded: ms.port !== port || servedAddresses !== wantAddresses,
+        restartNeeded:
+          Boolean(ms.networkChangedAt && ms.networkChangedAt > deps.startedAt) ||
+          (!deps.portExplicit && ms.port !== port) ||
+          (deps.lanEnabled !== false && servedAddresses !== wantAddresses) ||
+          Boolean(event?.wizardCompletedAt && event.eventKey !== deps.eventKey()),
       },
       sources: sourceRows(state, event, recent, fieldSystemLabel, deps.now().getTime()),
       health: {
