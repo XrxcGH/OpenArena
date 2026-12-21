@@ -7,6 +7,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
+import { forViewers } from '../src/http.js';
 import { replay } from '../src/state/reduce.js';
 import { PackRegistry, BUILTIN_PACKS } from '../src/allinone/packs.js';
 import { restoreFromBackup, backupFolderName } from '../src/allinone/backup.js';
@@ -118,7 +119,7 @@ async function playAndScore(core: RunningCore, d: Awaited<ReturnType<typeof setU
   const seq = (core.state().scoring.stationSeq ?? {}) as Record<string, number>;
   const next = (st: string) => (Object.entries(seq).filter(([k]) => k.startsWith(`${st}|`)).reduce((m, [, v]) => Math.max(m, v), 0) || 0) + 1;
   for (const [st, values] of [['red', red], ['blue', blue], ['field', field]] as const) {
-    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: next(st), values });
+    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: next(st), values, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
   const c = await d.ref.post('/api/review/commit', { matchKey });
@@ -220,7 +221,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
 
     const send = (st: 'red' | 'blue' | 'field', seq: number, values: Record<string, unknown>) =>
-      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values });
+      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true });
     // Red's tablet sends a first entry, drops, keeps scoring offline (seq 2, 3), then resends everything on rejoin.
     expect((await send('red', 1, { 's.red.autoGears': 1 })).body.result).toEqual({ duplicate: false, rev: 1 });
     expect((await send('blue', 1, { 's.blue.teleopGears': 5, 'r.blue.blue1.park': true })).status).toBe(200);
@@ -431,4 +432,112 @@ describe('match timer', () => {
     expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
     await core.close();
   }, 30_000);
+});
+
+describe('send final, review counts, and points by part', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  beforeAll(async () => {
+    core = await boot('final');
+    d = await setUp(core);
+  }, 30_000);
+  afterAll(async () => {
+    await core.close();
+  });
+
+  it('counts the stations that sent final for the desk, including a final with nothing entered', async () => {
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
+    const send = (st: 'red' | 'blue' | 'field', seq: number, values: Record<string, unknown>, final?: boolean) =>
+      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, ...(final === undefined ? {} : { final }) });
+    expect((await send('red', 1, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.counts).toEqual({ sentFinal: 0, stations: 3 });
+    expect((await send('red', 2, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }, true)).status).toBe(200);
+    // Zero is an answer: a final with no values counts.
+    expect((await send('blue', 1, {}, true)).status).toBe(200);
+    expect((await send('field', 1, {})).status).toBe(200);
+    const view = (await d.ref.get('/api/review?match=qm1')).body.view;
+    expect(view.counts).toEqual({ sentFinal: 2, stations: 3 });
+    expect(view.sentFinal).toEqual(['red', 'blue']);
+    expect(core.state().scoring.entries.qm1!.red!.final).toBe(true);
+    expect(core.state().scoring.entries.qm1!.field!.final).toBeUndefined();
+    // A later working entry is the newest, so that station is no longer final.
+    expect((await send('red', 3, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.counts.sentFinal).toBe(1);
+    // A station still working holds the commit until it sends final.
+    const held = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
+    expect(held.status).toBe(409);
+    expect(held.body.problems).toEqual(['Waiting for red, field to send final. Ask the scorer to send final, or mark the station lost with a reason.']);
+    expect((await send('red', 4, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }, true)).status).toBe(200);
+    expect((await send('field', 2, {}, true)).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
+  });
+
+  it('clears every final when the head referee sends a match back, so each tablet reopens', async () => {
+    const send = (st: 'red' | 'blue' | 'field', seq: number, values: Record<string, unknown>) =>
+      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true });
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.counts).toEqual({ sentFinal: 3, stations: 3 });
+    expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'x'.repeat(201) })).status).toBe(422);
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: '  Recount Red gears in AUTO.  ' })).status).toBe(200);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    // Each scorer tablet gets the reason from its own route; the public feed never carries it.
+    const ctx = (await d.tablets.red.get('/api/score/context?station=red')).body;
+    expect(ctx.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1').sentBack).toEqual({ reason: 'Recount Red gears in AUTO.' });
+    const decided = core.log.events.filter((e) => e.type === 'score.review.decided').at(-1)!;
+    expect(decided.data).toMatchObject({ decision: 'returned', reason: 'Recount Red gears in AUTO.' });
+    expect(forViewers(decided).data).not.toHaveProperty('reason');
+    const entries = core.state().scoring.entries.qm1!;
+    // Values, revisions, and sequences stay; only the final mark goes.
+    expect(Object.values(entries).map((e) => e.final)).toEqual([undefined, undefined, undefined]);
+    expect(entries.red!.flat).toEqual({ 's.red.autoGears': 2, 's.red.teleopGears': 3 });
+    expect(entries.red!.rev).toBe(4);
+    const view = (await d.ref.get('/api/review?match=qm1')).body.view;
+    expect(view.counts).toEqual({ sentFinal: 0, stations: 3 });
+    expect(view.notFinal).toEqual(['red', 'blue', 'field']);
+    // Each station sends final again, and the match can be committed.
+    expect((await send('red', 5, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
+    expect((await send('blue', 2, {})).status).toBe(200);
+    expect((await send('field', 3, {})).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
+    // Review again clears the send back.
+    expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().scoring.returned.qm1).toBeUndefined();
+  });
+
+  it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {
+    const r = (await d.ref.get('/api/review?match=qm1')).body;
+    expect(r.candidates.find((c: { matchKey: string }) => c.matchKey === 'qm1')).toEqual({ matchKey: 'qm1', state: expect.any(String), title: 'Qualification 1' });
+    // Red: 2 AUTO gears at 4 and 3 TELEOP gears at 2; blue sent nothing. Fouls are the penalty part.
+    expect(r.view.parts).toEqual({
+      red: [{ period: 'auto', points: 8 }, { period: 'teleop', points: 6 }, { period: 'penalty', points: 0 }],
+      blue: [{ period: 'auto', points: 0 }, { period: 'teleop', points: 0 }, { period: 'penalty', points: 0 }],
+    });
+  });
+
+  it('serves each committed side its points by part, and nothing about a station', async () => {
+    const c = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    const pub = await new Device(d.base).get('/api/public-state');
+    const red = pub.body.results.qm1.sides.find((s: { id: string }) => s.id === 'red');
+    expect(red.score).toBe(14);
+    expect(red.parts).toEqual([
+      { period: 'auto', points: 8 },
+      { period: 'teleop', points: 6 },
+      { period: 'penalty', points: 0 },
+    ]);
+    // The log keeps no parts: they are worked out for the public view.
+    expect(core.state().scoring.results.qm1!.sides[0]!.parts).toBeUndefined();
+    expect(JSON.stringify(pub.body)).not.toContain('tablet-red');
+  });
+
+  it("gives screens each field's points and who they go to", async () => {
+    const season = (await new Device(d.base).get('/api/public-season')).body;
+    const fouls = season.pack.scoringFields.find((f: { id: string }) => f.id === 'minorFouls');
+    expect(fouls).toMatchObject({ points: 5, credit: { to: 'opponent' } });
+    const gears = season.pack.scoringFields.find((f: { id: string }) => f.id === 'autoGears');
+    expect(gears).toMatchObject({ points: 4, credit: { to: 'self' }, period: 'auto' });
+  });
 });

@@ -44,13 +44,14 @@ export async function post(path, body = {}) {
  * @param {HTMLElement} el
  * @param {Array<[string, string]>} roles value and label pairs
  * @param {() => void} done
+ * @param {string} [title] the heading; a station tablet names its station in it
  */
-export function signInForm(el, roles, done) {
+export function signInForm(el, roles, done, title = 'Sign in') {
   el.replaceChildren();
   const form = document.createElement('form');
   form.className = 'fs-signin';
   const h = document.createElement('h1');
-  h.textContent = 'Sign in';
+  h.textContent = title;
   const select = document.createElement('select');
   for (const [value, label] of roles) {
     const o = document.createElement('option');

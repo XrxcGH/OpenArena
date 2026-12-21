@@ -11,8 +11,10 @@
 export const SAYS = {
   connecting: { what: 'Connecting to OpenArena.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
   reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
+  reconnectingScores: { what: 'Reconnecting. The scores shown may be old.', todo: 'The last picture stays up while this screen reconnects on its own.' },
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
+  firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
@@ -23,7 +25,7 @@ export const SAYS = {
   committed: { what: 'Final score, committed by the head referee.', todo: '' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
-  replayPending: { what: 'This match will be replayed.', todo: 'Watch for the replay to load on this field.' },
+  replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
   liveScore: { what: 'Live score.', todo: 'It is unofficial until the head referee commits it.' },
   clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
   tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
@@ -32,6 +34,8 @@ export const SAYS = {
   practiceScoring: { what: 'Scorers are entering this practice match.', todo: 'The final score shows when the desk is done.' },
   practiceFinal: { what: 'Practice match, final score.', todo: 'It does not count toward rankings or results.' },
   practiceStopped: { what: 'This practice match was stopped.', todo: 'The desk runs it again or discards it.' },
+  upNextEstimated: { what: 'Times are estimates from the pace of play.', todo: '' },
+  upNextScheduled: { what: 'Times are from the published schedule.', todo: '' },
 };
 
 /** The linked-mode standby, from the catalog's `mode.linkedStandby`. */
@@ -127,3 +131,137 @@ export const crashLine = (seconds) => ({
 
 /** One line from a what and a todo, for places with room for a single string. @param {Line} line */
 export const oneLine = (line) => (line.todo ? `${line.what} ${line.todo}` : line.what);
+
+/**
+ * Words on the arena frame (the redesigned audience display, pit, and field
+ * timer): status tags, center words, the rail, queue rows, and the pit's now
+ * strip. Short labels; the sentences are in SAYS.
+ */
+export const ARENA_WORDS = {
+  liveScore: 'Live score',
+  settingUp: 'Setting up',
+  matchOver: 'Match over',
+  underReview: 'Under review',
+  unofficial: 'Unofficial',
+  final: 'Final',
+  finalScore: 'Final score',
+  stopped: 'Stopped',
+  stop: 'STOP',
+  replay: 'Replay',
+  practiceTag: 'Practice \u00b7 does not count',
+  practiceScore: 'Practice score',
+  timeLeft: 'Time left',
+  matchLength: 'Match length',
+  rankPts: 'Rank pts',
+  penalty: 'Penalty',
+  points: 'Points',
+  upNext: 'Up next',
+  onDeck: 'On deck',
+  then: 'Then',
+  startsAt: 'Starts at',
+  firstMatch: 'First match',
+  nextOnStation: 'Next on this station',
+  reportToQueuing: 'Report to queuing',
+  now: 'Now',
+  leading: 'Leading',
+  tied: 'Tied',
+};
+
+/**
+ * Lines on the scorer tablet and the head referee panel, keyed by catalog id.
+ * `{name}` marks a value the page fills in with `fill`.
+ */
+export const PANEL_SAYS = {
+  'review.allSent': { what: 'All {count} stations sent final.', todo: '' },
+  'review.commitNote': { what: 'Commit makes this the event\'s record.', todo: 'A change after this is a correction with a written reason.' },
+  'review.committed': { what: 'Committed. This result is now the event record.', todo: 'The desk posts it to the screens.' },
+  'review.diffMany': { what: '{count} values differ between stations.', todo: 'Settle each one, then commit.' },
+  'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
+  'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
+  'review.elseAgrees': { what: 'Everything else agrees.', todo: '' },
+  'review.lost': { what: '{station} was marked lost: {count} of its {values} not set.', todo: 'Set them below, or score them as zero with a reason.' },
+  'review.noDiffs': { what: 'No values differed between stations.', todo: '' },
+  'review.oneSent': { what: 'The station sent final.', todo: '' },
+  'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
+  'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
+  'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
+  'review.settledOne': { what: 'The one difference is settled.', todo: '' },
+  'review.waitingFinal': { what: 'Waiting for {stations} to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' },
+  'review.waitingSync': { what: 'Waiting for {stations} to send final.', todo: 'Wait for the entry to sync, or mark the station lost with a reason.' },
+  'scorer.check': { what: 'Check every value against the field.', todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.' },
+  'scorer.closed': { what: 'Entry opens when the match starts.', todo: '' },
+  'scorer.review': { what: 'The head referee is reviewing this match.', todo: 'Entries are closed. If something is wrong, tell the head referee.' },
+  'scorer.sending': { what: 'Sending final to the head referee.', todo: '' },
+  'scorer.sent': { what: 'Sent to the head referee.', todo: 'Entry is locked while they review it. If something is wrong, tell the head referee; they can send it back.' },
+  'scorer.sentAt': { what: 'Sent to the head referee at {time}.', todo: 'Entry is locked while they review it. If something is wrong, tell the head referee; they can send it back.' },
+  'scorer.sentBack': { what: 'The head referee sent this back.', todo: 'Check every value against the field, change anything that is wrong, then send final again.' },
+  'scorer.sentBackWhy': { what: 'The head referee sent this back: {reason}.', todo: 'Check every value against the field, change anything that is wrong, then send final again.' },
+};
+
+/**
+ * A catalog line with its `{name}` values filled in.
+ * @param {string} text
+ * @param {Record<string, string | number>} values
+ */
+export function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ''));
+}
+
+/** The three review steps on the air while the head referee reviews. */
+export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is reviewing', 'Final score'];
+
+/** "Qualification 15 of 48" style note beside the title: "of 48". @param {number} total */
+export const ofTotal = (total) => `of ${total}`;
+
+/** The standby line when the first match has a time. @param {string} time */
+export const firstMatchLine = (time) => ({ what: SAYS.firstMatch.what, todo: fill(SAYS.firstMatch.todo, { time }) });
+
+/** The center line under a running clock: "ENDGAME in 0:42". @param {string} label @param {string} time */
+export const nextPeriodIn = (label, time) => `${label} in ${time}`;
+
+/** The center line when a transition comes first: "TELEOP next". @param {string} label */
+export const nextPeriodNext = (label) => `${label} next`;
+
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". @param {string} kind ESTIMATE or SCHEDULED @param {number} minutes */
+export const startsIn = (kind, minutes) => (minutes < 1 ? `${kind} \u00b7 in under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+
+/** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
+export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
+
+/** "Red wins". @param {string} side */
+export const winsWord = (side) => `${side} wins`;
+
+/** "by 23 points", "by 1 point". @param {number} n */
+export const byPoints = (n) => `by ${n} ${n === 1 ? 'point' : 'points'}`;
+
+/** A tie's line: "87 each". @param {number} score */
+export const tiedLine = (score) => `${score} each`;
+
+/** "Last result: Qualification 14, Red 87, Blue 64". @param {string} title @param {Array<{ label: string, score: number }>} sides */
+export const lastResultLine = (title, sides) => `Last result: ${title}, ${sides.map((s) => `${s.label} ${s.score}`).join(', ')}`;
+
+/** The header tag on a linked copy of another field's screen. @param {string} fieldId */
+export const copyOfField = (fieldId) => `Copy of Field ${fieldId}`;
+
+/** The pit's now card line: "Now \u00b7 TELEOP \u00b7 score unofficial". @param {string[]} parts */
+export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');
+
+/** Words on the pit screen's header and now strip. */
+export const PIT_WORDS = {
+  lastResult: 'Last result',
+  scoreUnofficial: 'Score unofficial',
+};
+
+/** The pit schedule's head note: "Q15 on deck". @param {string} short */
+export const onDeckNote = (short) => `${short} on deck`;
+
+/** A page count: "1 of 2". @param {number} page @param {number} total */
+export const pageOf = (page, total) => `${page} of ${total}`;
+
+/** Words on the field timer's plates. The sentences are in SAYS. */
+export const TIMER_WORDS = {
+  waiting: 'Waiting',
+  clockLost: 'Clock lost',
+  stopYourRobot: 'Stop your robot.',
+  matchClock: 'Match clock',
+};

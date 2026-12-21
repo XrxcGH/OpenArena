@@ -92,7 +92,12 @@ export interface EventSettings {
    * off on the Displays page; absent counts as on.
    */
   groundworkCredit?: boolean;
+  /** The event theme on display surfaces: Iris (the default) or Graphite, picked on the Displays page; absent counts as Iris. */
+  eventTheme?: EventTheme;
 }
+
+/** The two built-in event themes for display surfaces. Both are dark. */
+export type EventTheme = 'iris' | 'graphite';
 
 export interface SafetyTestRecord {
   stage: 1 | 2 | 3;

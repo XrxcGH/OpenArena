@@ -1,13 +1,16 @@
 /* Tablet shell for the scorer and head referee pages: the Groundwork product
    look (Kinetic's components and radii, Groundwork colors, flat) at touch
    size, so a tablet reads as part of the desk. Needs brand/fonts.css and brand/tokens.css first. Page CSS uses
-   tokens, never hex. Controls are at least 44 px; Stop All at least 88 px.
+   tokens, never hex. Controls are at least 48 px; Stop All at least 88 px.
    Component class names follow Kinetic's (Apache-2.0, Copyright 2026 Eric
    Dean) so the desk and the tablets read as one family. */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body.tablet {
+  /* Touch targets on the tablets are at least 48 px; the bar height is the one offset every sticky band under it uses. */
+  --target-touch: 48px;
+  --tb-bar-h: 60px;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
@@ -23,7 +26,7 @@ body.tablet {
 .tb-bar {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: var(--space-3);
-  min-height: 56px; padding: 0 var(--space-4);
+  min-height: var(--tb-bar-h); padding: 0 var(--space-4);
   background: var(--bg-2); border-bottom: 1px solid var(--border);
 }
 .tb-product { font-family: var(--font-head); font-weight: 800; font-size: 18px; letter-spacing: var(--track-head); }
@@ -35,7 +38,7 @@ body.tablet {
 
 /* Emergency on a tablet: a steady band across the top that never hides the controls. */
 body.tablet .fs-emergency {
-  position: sticky; top: 56px; z-index: 19;
+  position: sticky; top: var(--tb-bar-h); z-index: 19;
   display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   background: var(--warn-btn); color: var(--on-warn);
@@ -45,7 +48,7 @@ body.tablet .fs-emergency-from { font-family: var(--font-mono); font-size: 12px;
 body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px; font-weight: 800; text-transform: uppercase; }
 body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
 /* Clock strip: the match clock, the period, and the side totals, under the bar. The emergency band covers it. */
-.tb-strip { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--bg-2); position: sticky; top: 56px; z-index: 1; }
+.tb-strip { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--bg-2); position: sticky; top: var(--tb-bar-h); z-index: 1; }
 .tb-clock { font: 700 32px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .tb-period { font-weight: 600; }
 .tb-total { margin-left: auto; display: flex; gap: var(--space-2); align-items: center; }

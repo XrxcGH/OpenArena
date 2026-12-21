@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLOCK_LOST_AFTER_MS,
+  RECONNECT_BAND_AFTER_MS,
   compareTeams,
   cycleSeconds,
   idlePlan,
@@ -15,6 +16,7 @@ import {
   rankingsView,
   returnLine,
   scoreView,
+  showReconnecting,
   sideLabel,
   stationLabel,
   timerPlate,
@@ -285,5 +287,15 @@ describe('panel rotation', () => {
     expect(r.current(['x', 'b', 'c'], 2000)).toBe('c');
     expect(r.current(['x', 'b', 'c'], 3000)).toBe('x');
     expect(r.current([], 3100)).toBeNull();
+  });
+});
+
+describe('the Reconnecting band', () => {
+  it('stays hidden through a brief blip and shows once the feed has been down past 3 s', () => {
+    expect(RECONNECT_BAND_AFTER_MS).toBe(3000);
+    expect(showReconnecting({ status: 'live', lostForMs: 0 })).toBe(false);
+    expect(showReconnecting({ status: 'reconnecting', lostForMs: 500 })).toBe(false);
+    expect(showReconnecting({ status: 'reconnecting', lostForMs: 3000 })).toBe(false);
+    expect(showReconnecting({ status: 'reconnecting', lostForMs: 3001 })).toBe(true);
   });
 });

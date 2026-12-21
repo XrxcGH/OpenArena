@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
 import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
@@ -9,6 +9,8 @@ export interface StationPack {
   seq: number;
   flat: Record<string, EntryValue>;
   enteredAt: string;
+  /** Sent with Send final: this station is done with the match. Absent on a working entry. */
+  final?: true;
 }
 
 export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
@@ -49,7 +51,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
     case 'score.scorer.committed': {
       const data = ev.data as unknown as ScoreScorerCommitted;
       const p = data.pack as unknown as StationPack;
-      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt };
+      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}) };
       const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
       if (typeof p.device !== 'string' || typeof p.seq !== 'number' || !Number.isFinite(p.seq)) return { ...slice, entries };
@@ -64,7 +66,23 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       // A replay is scored fresh.
       const d = ev.data as unknown as MatchLoaded;
       if (!d.isReplay) return slice;
-      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
+      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey), returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
+    }
+    case 'score.review.started':
+      return { ...slice, returned: withoutMatch(slice.returned ?? {}, (ev.data as { matchKey: string }).matchKey) };
+    case 'score.review.decided': {
+      const d = ev.data as unknown as ScoreReviewDecided;
+      if (d.decision !== 'returned') return { ...slice, returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
+      // Sent back to the scorers: every station is working again, so no entry still counts as sent final.
+      const returned = { ...(slice.returned ?? {}), [d.matchKey]: typeof d.reason === 'string' ? d.reason : '' };
+      const byStation = slice.entries[d.matchKey];
+      if (!byStation) return { ...slice, returned };
+      const reopened: Record<string, StationEntry> = {};
+      for (const [stationId, entry] of Object.entries(byStation)) {
+        const { final: _final, ...rest } = entry;
+        reopened[stationId] = rest;
+      }
+      return { ...slice, returned, entries: { ...slice.entries, [d.matchKey]: reopened } };
     }
     case 'event.mode.set': {
       const d = ev.data as unknown as EventModeSet;

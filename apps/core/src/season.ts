@@ -18,7 +18,13 @@ export interface PublicSeason {
     /** Sound cues by match time, so a timer can play them. */
     sounds: SeasonPack['sounds'];
     stations: string[];
-    scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry'>>;
+    /**
+     * Each field as a scorer page lays it out, with its points (per unit, per
+     * true, or per choice award) and who the points go to (`self`, the
+     * `opponent` for fouls, the `choice` it names, or the `owner` a choice
+     * field names), for hints such as "5 points each" and "+5 to Red each".
+     */
+    scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry' | 'points'> & { credit: { to: ScoringField['credit']['to'] } }>;
   } | null;
   profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }> } | null;
 }
@@ -57,6 +63,8 @@ export function publicSeason(programId: string, packId?: string | null, packs: S
             kind: f.kind,
             period: f.period,
             entry: f.entry,
+            points: f.points,
+            credit: { to: f.credit.to },
             ...(f.min !== undefined ? { min: f.min } : {}),
             ...(f.max !== undefined ? { max: f.max } : {}),
             ...(f.choices !== undefined ? { choices: f.choices } : {}),

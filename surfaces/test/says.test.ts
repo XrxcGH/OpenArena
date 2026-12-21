@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMERGENCY_LABELS as DOMAIN_EMERGENCY, MESSAGES, RECORD_LINE as DOMAIN_RECORD, copiedLabel as domainCopied, unofficialLabel as domainUnofficial } from '@openarena/domain';
-import { EMERGENCY_LABELS, LINKED_STANDBY, RECORD_LINE, SAYS, copiedLabel, oneLine, unofficialLabel } from '../shared/says.js';
+import { EMERGENCY_LABELS, LINKED_STANDBY, PANEL_SAYS, RECORD_LINE, SAYS, copiedLabel, fill, firstMatchLine, oneLine, unofficialLabel } from '../shared/says.js';
 import { CREDIT_LINE, creditOn } from '../shared/dom.js';
 
 describe('surface sentences', () => {
@@ -19,11 +19,42 @@ describe('surface sentences', () => {
     expect(Object.keys(SAYS).sort()).toEqual(catalog.sort());
   });
 
+  it('keep every scorer tablet and head referee panel line word for word with the catalog, both ways', () => {
+    for (const [id, line] of Object.entries(PANEL_SAYS)) {
+      const msg = MESSAGES[id as keyof typeof MESSAGES];
+      expect(msg, `catalog has ${id}`).toBeDefined();
+      expect(line).toEqual({ what: msg.what, todo: msg.todo });
+    }
+    const catalog = Object.keys(MESSAGES).filter((id) => id.startsWith('scorer.') || id.startsWith('review.'));
+    expect(Object.keys(PANEL_SAYS).sort()).toEqual(catalog.sort());
+  });
+
+  it('keep full sentences out of the scorer and referee word files: they come from the catalog', () => {
+    const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const sentences = Object.values(PANEL_SAYS).flatMap((l) => [l.what, l.todo]).filter((t) => t && !t.includes('{'));
+    for (const file of ['score/words.js', 'ref/review-words.js']) {
+      const text = read(file);
+      for (const t of sentences) expect(text, `${file} repeats "${t}"`).not.toContain(t);
+    }
+  });
+
+  it('fill catalog values in, and the first-match standby line from the catalog', () => {
+    expect(fill('Sent to the head referee at {time}.', { time: '10:41:07' })).toBe('Sent to the head referee at 10:41:07.');
+    expect(firstMatchLine('10:42')).toEqual({ what: 'No match is loaded yet.', todo: 'The first match starts at 10:42.' });
+  });
+
   it('use the domain labels for records and emergencies', () => {
     expect(RECORD_LINE).toBe(DOMAIN_RECORD);
     expect(unofficialLabel('FTC Live')).toBe(domainUnofficial('FTC Live'));
     expect(copiedLabel('FTC Live')).toBe(domainCopied('FTC Live'));
     expect(EMERGENCY_LABELS).toEqual(DOMAIN_EMERGENCY);
+  });
+
+  it('give every screen one Reconnecting line from the catalog, written only by surface.js', () => {
+    expect(SAYS.reconnectingScores.what).toBe('Reconnecting. The scores shown may be old.');
+    const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    expect(read('shared/surface.js')).toContain('SAYS.reconnectingScores.what');
+    for (const file of ['display/display.js', 'pit/pit.js', 'timer/timer.js']) expect(read(file), file).not.toMatch(/setText\(byId\('reconnect'\)|reconnectingScores|ARENA_WORDS\.reconnecting/);
   });
 
   it('never leave a line empty', () => {

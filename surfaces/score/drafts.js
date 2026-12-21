@@ -9,7 +9,7 @@
 
 /**
  * @typedef {{ attempt: string, values: Record<string, unknown> }} Draft
- * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string }} Queued
+ * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string, final?: true }} Queued
  * @typedef {{ meta: { eventKey: string | null }, matches: { byKey: Record<string, { state: string, startedAt: string | null } | undefined> } }} PubLike
  */
 
@@ -123,6 +123,17 @@ export function waitingLine(n) {
 export function sentLine(enteredAt, clockText) {
   const at = Date.parse(enteredAt);
   return Number.isFinite(at) ? `Sent. The desk has this tablet's entry from ${clockText(at)}.` : 'Sent. The desk has this tablet\'s entry.';
+}
+
+/**
+ * While the match runs and on the check screen, before Send final: the entry
+ * is saved here and the desk has it, but nothing final is sent, so it never says Sent.
+ * @param {string} enteredAt
+ * @param {(ms: number) => string} clockText
+ */
+export function syncedLine(enteredAt, clockText) {
+  const at = Date.parse(enteredAt);
+  return Number.isFinite(at) ? `Saved on this tablet. Synced at ${clockText(at)}.` : 'Saved on this tablet.';
 }
 
 /** @param {string} id */

@@ -1,18 +1,24 @@
 // @ts-check
 /**
- * Scorer tablet. One station enters its own side's end-of-match breakdown.
- * Every change is saved on the tablet first, then sent in order with a
- * per-station sequence number, so a dropped connection loses nothing and a
- * resend is never counted twice.
+ * Scorer tablet. One station enters its own side's breakdown, card by card
+ * as the periods open. Every change is saved on the tablet first, then sent
+ * in order with a per-station sequence number, so a dropped connection loses
+ * nothing and a resend is never counted twice. When the match ends the
+ * tablet asks the scorer to check every value, then Send final (zero is an
+ * answer), and locks while the head referee reviews.
  */
-import { restartOnError } from '../shared/client.js';
+import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
-import { onTabletState, setBar, setStripSide, tabletState, yesNoControl } from '../shared/tablet.js';
+import { onTabletState, setBar, tabletNow, tabletState, yesNoControl } from '../shared/tablet.js';
 import { countBox, countHeld, typedCount } from '../shared/count.js';
-import { PRACTICE_LINE } from '../shared/says.js';
+import { PRACTICE_LINE, SAYS, STRIP_WORDS } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
-import { matchTitle, sideLabel } from '../shared/model.js';
-import { DRAFTS_KEY, STATION_LOCKED, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
+import { icon } from '../shared/icons.js';
+import { clockView } from '../shared/clock.js';
+import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentSteps, shownValue, stripWho, valueText } from './cards.js';
+import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
+import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
 import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, valueLines } from './queue.js';
 
 restartOnError();
@@ -79,6 +85,15 @@ let context = null;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let sendTimer = null;
 let signingIn = false;
+/** @type {import('../shared/surface.js').Season} The season's periods, fields, and side words. */
+let season = { pack: null, profile: null };
+let seasonFor = /** @type {string | null} */ (null);
+/** @type {Record<string, string>} Matches this tablet saw under review, by key, with the run's start: back to scoring then means sent back. */
+const reviewSeen = load('reviewSeen', {});
+/** @type {Set<string>} Rows opened with Change on the check screen, as match key and path. */
+const editing = new Set();
+/** @type {{ m: any, values: Record<string, unknown> } | null} The last match sent final, kept on screen once committed until the next match loads. */
+let kept = null;
 
 /** @param {string} stationId */
 function nextSeq(stationId) {
@@ -88,15 +103,25 @@ function nextSeq(stationId) {
   return n;
 }
 
-/** Queues the whole draft for a match; the newest entry wins at the desk. */
-function queueEntry(/** @type {string} */ matchKey) {
+/**
+ * Queues the whole draft for a match; the newest entry wins at the desk.
+ * Send final queues it with the final flag, even with nothing entered: zero is an answer.
+ * @param {string} matchKey
+ * @param {boolean} [final]
+ */
+function queueEntry(matchKey, final = false) {
   if (!station) return;
   queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== station);
   const d = drafts[matchKey];
   // The run this entry belongs to: the core refuses it if the match was set for replay since.
   const bar = d ? d.attempt.indexOf('|') : -1;
   const startedAt = d && bar >= 0 ? d.attempt.slice(bar + 1) : '';
-  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}) });
+  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+  if (final) {
+    // A new final answers a send-back: the tablet locks again.
+    delete reviewSeen[matchKey];
+    save('reviewSeen', reviewSeen);
+  }
   // A new entry for this run replaces a refused one; an earlier run's card stays until the scorer reads it.
   const st = station;
   held = held.filter((x) => !(x.item.matchKey === matchKey && x.item.stationId === st && x.code !== 'earlierRun'));
@@ -152,10 +177,15 @@ async function refresh() {
   if (r.status === 401 || r.status === 403) {
     context = null;
     signingIn = true;
+    actions.classList.add('fs-hidden');
+    // The sign-in names the station this tablet scores, from the link or the one saved here.
+    const labels = season.profile?.sides ?? [];
+    const named = station ? (/\d$/.test(station) ? stationLabel(station, labels) : sideLabel(station, labels)) : '';
+    setBar({ station, labels });
     signInForm(app, [['scorer', 'Scorer']], () => {
       signingIn = false;
       void refresh();
-    });
+    }, signInTitle(named));
     return;
   }
   if (r.status === 0) {
@@ -165,6 +195,13 @@ async function refresh() {
   }
   offline = false;
   context = r;
+  if ((r.packName ?? '') !== seasonFor) {
+    seasonFor = r.packName ?? '';
+    fetchSeason().then((v) => {
+      season = v;
+      render();
+    }, () => undefined);
+  }
   for (const m of r.matches ?? []) for (const [path, info] of Object.entries(m.paths ?? {})) labelCache[path] = /** @type {any} */ (info).label ?? path;
   stationSays = r.stationClaim === 'other' ? (r.stationSays ?? '') : '';
   if (station && !(r.stations ?? []).some((/** @type {any} */ s) => s.stationId === station)) {
@@ -255,21 +292,12 @@ function setValue(matchKey, path, value) {
  * @param {string} matchKey
  * @param {string} path
  * @param {{ label: string, kind: string, min: number | null, max: number | null, choices: string[] | null }} info
+ * @param {import('./cards.js').Row} row
  * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
  */
-function control(matchKey, path, info) {
+function control(matchKey, path, info, row) {
   if (info.kind === 'boolean') return yesNoControl((v) => setValue(matchKey, path, v), info.label);
-  if (info.kind === 'choice') {
-    const s = /** @type {HTMLSelectElement} */ (h('select', {}, [h('option', { value: '' }, ['None']), ...(info.choices ?? []).map((c) => h('option', { value: c }, [c]))]));
-    s.addEventListener('change', () => setValue(matchKey, path, s.value === '' ? null : s.value));
-    return {
-      el: s,
-      set(value, open) {
-        if (document.activeElement !== s) s.value = typeof value === 'string' ? value : '';
-        s.disabled = !open;
-      },
-    };
-  }
+  if (info.kind === 'choice') return choiceControl((v) => setValue(matchKey, path, v), info.label, row.choices);
   let cur = 0;
   const minus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']));
   const plus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']));
@@ -281,7 +309,7 @@ function control(matchKey, path, info) {
   return {
     el: h('span', { class: 'fs-count' }, [minus, shown, plus]),
     set(value, open) {
-      cur = typeof value === 'number' ? value : 0;
+      cur = typeof value === 'number' ? value : (info.min ?? 0);
       minus.disabled = !open || cur <= (info.min ?? 0);
       plus.disabled = !open || (info.max !== null && cur >= info.max);
       if (!box) {
@@ -298,14 +326,61 @@ function control(matchKey, path, info) {
 }
 
 /**
- * @typedef {{ el: HTMLElement, struct: string, handles: Map<string, { set: (value: unknown, open: boolean) => void }>, title: HTMLElement, chips: HTMLElement, practice: HTMLElement, stateLine: HTMLElement, status: HTMLElement, glyph: HTMLElement, text: HTMLElement, send: HTMLButtonElement }} View
- * @typedef {{ bar: HTMLElement, pack: HTMLElement, pick: HTMLSelectElement, lock: HTMLElement, problem: HTMLElement, notices: HTMLElement, held: HTMLElement, list: HTMLElement, stationsKey: string }} Parts
+ * A choice as a segmented control: the pack's choices in words, None first,
+ * one pressed. A tap sets the value; it never clears it. Nothing entered
+ * shows None pressed, which is what the desk counts.
+ * @param {(value: string) => void} onPick
+ * @param {string} label the field, read out by a screen reader
+ * @param {Array<{ value: string, label: string }>} options
+ * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
+ */
+function choiceControl(onPick, label, options) {
+  const buttons = options.map((o) => {
+    const b = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'data-value': o.value }, [o.label]));
+    b.addEventListener('click', () => onPick(o.value));
+    return b;
+  });
+  const el = h('div', { class: 'seg', role: 'group', 'aria-label': label }, buttons);
+  return {
+    el,
+    set(value, open) {
+      const v = typeof value === 'string' && value !== '' ? value : 'none';
+      for (const b of buttons) {
+        b.setAttribute('aria-pressed', String(b.dataset.value === v));
+        b.disabled = !open;
+      }
+    },
+  };
+}
+
+/**
+ * @typedef {import('./cards.js').Phase} Phase
+ * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, change: HTMLButtonElement, handle: { set: (value: unknown, open: boolean) => void } }} RowView
+ * @typedef {{ card: import('./cards.js').Card, body: HTMLElement, gate: HTMLElement, sum: HTMLElement }} CardView
+ * @typedef {{
+ *   el: HTMLElement, struct: string, rows: RowView[], cards: CardView[],
+ *   strip: HTMLElement, whoLabel: HTMLElement, whoBig: HTMLElement, whoSmall: HTMLElement, when: HTMLElement, clock: HTMLElement, total: HTMLElement,
+ *   practice: HTMLElement, progress: HTMLElement, band: HTMLElement, note: HTMLElement,
+ *   status: HTMLElement, glyph: HTMLElement, text: HTMLElement,
+ *   m: any, phase: Phase, finalQueued: boolean, gateKey: string, st: { tone: string, glyph: string, text: string },
+ * }} View
+ * @typedef {{ bar: HTMLElement, top: HTMLElement, pack: HTMLElement, pick: HTMLSelectElement, problem: HTMLElement, notices: HTMLElement, held: HTMLElement, list: HTMLElement, stationsKey: string }} Parts
  */
 
 /** @type {Parts | null} The page's four sections, built once. */
 let parts = null;
 /** @type {Map<string, View>} One view per open match, kept across draws. */
 const views = new Map();
+
+const actions = /** @type {HTMLElement} */ (document.getElementById('actions'));
+const hint = /** @type {HTMLElement} */ (document.getElementById('hint'));
+const send = /** @type {HTMLButtonElement} */ (document.getElementById('send'));
+/** @type {{ mode: 'none' | 'final' | 'now', key: string }} What the footer button does, for the match it speaks for. */
+let footer = { mode: 'none', key: '' };
+send.addEventListener('click', () => {
+  if (footer.mode === 'final') sendFinal(footer.key);
+  else if (footer.mode === 'now') queueEntry(footer.key);
+});
 
 /** Draws in place. Nothing a scorer is touching or typing in is rebuilt; it draws when the focus leaves. */
 function render() {
@@ -326,14 +401,15 @@ function ensureParts() {
     void refresh();
     void heartbeat();
   });
-  const lock = h('p', { class: 'fs-muted fs-hidden' }, [STATION_LOCKED]);
   const problem = h('p', { class: 'fs-line bad fs-hidden', role: 'alert' }, []);
-  const bar = h('div', {}, [h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), pack, pick]), lock, problem]);
+  // The station picker shows only while no match is open: a station never changes under an open match.
+  const top = h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), pack, pick]);
+  const bar = h('div', { class: 'sc-pick' }, [top, problem]);
   const notices = h('div', { class: 'fs-notices' }, []);
   const held = h('section', { class: 'fs-held-list fs-hidden' }, []);
-  const list = h('div', {}, []);
+  const list = h('div', { class: 'sc-list' }, []);
   app.append(bar, notices, held, list);
-  parts = { bar, pack, pick, lock, problem, notices, held, list, stationsKey: '' };
+  parts = { bar, top, pack, pick, problem, notices, held, list, stationsKey: '' };
   return parts;
 }
 
@@ -351,7 +427,7 @@ function focusIn(el) {
  * Rebuilds an element's contents only when its key changed and nothing in it is being typed in.
  * @param {HTMLElement} el
  * @param {string} key
- * @param {() => Node[]} build
+ * @param {() => Array<Node | string>} build
  */
 function patch(el, key, build) {
   if (el.dataset.key === key) return;
@@ -365,11 +441,21 @@ function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+/** This tablet's side: red, blue, or field. */
+function stationSide() {
+  return /** @type {string | null} */ ((context?.stations ?? []).find((/** @type {any} */ s) => s.stationId === station)?.side ?? null);
+}
+
+/** The public record for a match, for its start time and clock. @param {string} key */
+function recordOf(key) {
+  return tabletState()?.matches?.byKey?.[key] ?? null;
+}
+
 function draw() {
   if (!context) return;
   const p = ensureParts();
-  setBar({ station });
-  setStripSide((context.stations ?? []).find((/** @type {any} */ s) => s.stationId === station)?.side ?? null);
+  const labels = season.profile?.sides ?? [];
+  setBar({ station, labels });
 
   setText(p.pack, context.packName ?? '');
   const stations = /** @type {any[]} */ (context.stations ?? []);
@@ -379,15 +465,22 @@ function draw() {
     p.stationsKey = stationsKey;
   }
   if (document.activeElement !== p.pick) p.pick.value = station ?? '';
-  // A station never changes under an open match: entries would go to the wrong side.
-  const locked = Boolean(station) && (context.matches ?? []).some((/** @type {any} */ m) => m.state === 'running' || m.state === 'scoring');
+  // A station never changes under an open match, or one under review: entries would go to the wrong side.
+  const locked = Boolean(station) && (context.matches ?? []).some((/** @type {any} */ m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview');
   p.pick.disabled = locked;
-  p.lock.classList.toggle('fs-hidden', !locked);
+  p.top.classList.toggle('fs-hidden', locked);
   setText(p.problem, stationProblem);
   p.problem.classList.toggle('fs-hidden', !stationProblem);
 
   const matches = /** @type {any[]} */ (context.matches ?? []);
   const showMatches = !context.says && Boolean(station) && matches.length > 0;
+  /** @type {any[]} */
+  let shown = showMatches ? matches : [];
+  // The last final stays on screen once committed, with its final score, until the next match loads.
+  const keptState = kept ? recordOf(kept.m.matchKey)?.state : null;
+  if (shown.length === 0 && kept && !context.says && (keptState === 'committed' || keptState === 'posted')) shown = [{ ...kept.m, state: keptState }];
+  else if (shown.length > 0 && !shown.some((m) => m.matchKey === kept?.m.matchKey)) kept = null;
+
   /** @type {Array<[string, boolean]>} sentence, and whether it is an alert */
   const lines = [];
   if (offline) lines.push([`${OFFLINE} Keep scoring. Do not close this page.`, true]);
@@ -395,21 +488,29 @@ function draw() {
   if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
   if (context.says) lines.push([context.says, false]);
   else if (!station) lines.push(['Choose the station this tablet scores.', false]);
-  else if (matches.length === 0) lines.push(['No match is loaded yet. The desk loads the next match from the console.', false]);
+  else if (shown.length === 0) {
+    // A stopped match stays on the field with nothing to score: say so, not that no match is loaded.
+    const pub = tabletState();
+    const onField = pub ? matchOnField(pub, new URLSearchParams(location.search).get('field')) : null;
+    const stopped = onField?.state === 'aborted' ? (isPractice(onField.match) ? SAYS.practiceStopped : SAYS.aborted) : null;
+    lines.push([stopped ? `${stopped.what} ${stopped.todo}` : 'No match is loaded yet. The desk loads the next match from the console.', false]);
+  }
   patch(p.notices, JSON.stringify(lines), () => lines.map(([text, bad]) => h('p', bad ? { class: 'fs-line bad', role: 'alert' } : { class: 'fs-line' }, [text])));
 
   const eventKey = tabletState()?.meta?.eventKey ?? '';
   p.held.classList.toggle('fs-hidden', held.length === 0);
   patch(p.held, JSON.stringify([held.map(heldKey), held.map((x) => x.says), confirmDiscard, eventKey]), () => heldParts(eventKey));
 
-  const shown = showMatches ? matches : [];
+  noteReviews(shown);
   for (const [key, v] of views) {
     if (shown.some((m) => m.matchKey === key)) continue;
     v.el.remove();
     views.delete(key);
   }
+  const teams = tabletState()?.teams ?? {};
   for (const m of shown) {
-    const struct = JSON.stringify([m.matchKey, station, Object.entries(/** @type {Record<string, any>} */ (m.paths)).map(([path, i]) => [path, i.kind, i.label, i.min, i.max, i.choices, i.side])]);
+    const names = m.sides.flatMap((/** @type {any} */ s) => s.teams.map((/** @type {string} */ t) => teams[t] ?? ''));
+    const struct = JSON.stringify([m.matchKey, station, season.pack?.packId ?? '', names, Object.entries(/** @type {Record<string, any>} */ (m.paths)).map(([path, i]) => [path, i.kind, i.label, i.min, i.max, i.choices, i.side])]);
     let v = views.get(m.matchKey);
     if (v && v.struct !== struct && !focusIn(v.el)) {
       v.el.remove();
@@ -424,48 +525,292 @@ function draw() {
   // Re-append only when the order on the page differs from the desk's.
   const order = shown.map((m) => /** @type {View} */ (views.get(m.matchKey)).el);
   if (order.some((el, i) => p.list.children[i] !== el) || p.list.children.length !== order.length) p.list.replaceChildren(...order);
+
+  // The footer speaks for the first match that is running or over; its status line moves there.
+  const all = shown.map((m) => /** @type {View} */ (views.get(m.matchKey)));
+  const primary = all.find((v) => v.phase !== 'closed') ?? all[0] ?? null;
+  for (const v of all) v.status.classList.toggle('fs-hidden', v === primary || v.st.text === '');
+  drawFooter(primary);
+}
+
+/**
+ * Notes each match this tablet sees under review, so a move back to scoring reads as sent back.
+ * Forgets matches that are no longer in review or scoring.
+ * @param {any[]} shown
+ */
+function noteReviews(shown) {
+  let changed = false;
+  for (const m of shown) {
+    const r = recordOf(m.matchKey);
+    if ((r?.state ?? m.state) !== 'underReview') continue;
+    const run = r?.startedAt ?? '';
+    if (reviewSeen[m.matchKey] !== run) {
+      reviewSeen[m.matchKey] = run;
+      changed = true;
+    }
+  }
+  for (const key of Object.keys(reviewSeen)) {
+    const st = recordOf(key)?.state;
+    if (st === undefined || st === 'scoring' || st === 'underReview') continue;
+    delete reviewSeen[key];
+    changed = true;
+  }
+  if (changed) save('reviewSeen', reviewSeen);
+}
+
+/** Send final: the draft as it stands, even with nothing entered. @param {string} matchKey */
+function sendFinal(matchKey) {
+  if (sendTimer) clearTimeout(sendTimer);
+  sendTimer = null;
+  pendingKey = null;
+  const attempt = currentAttempt(matchKey);
+  const prev = drafts[matchKey];
+  // Zero is an answer: an empty draft still carries this run's start, so it never lands in a replay.
+  if (!prev || !sameAttempt(prev.attempt, attempt)) {
+    drafts[matchKey] = { attempt, values: {} };
+    save(DRAFTS_KEY, drafts);
+  }
+  for (const k of [...editing]) if (k.startsWith(`${matchKey}|`)) editing.delete(k);
+  queueEntry(matchKey, true);
 }
 
 /** @param {any} m @param {string} struct @returns {View} */
 function buildView(m, struct) {
-  const title = h('h1', {}, []);
-  const chips = h('div', { class: 'fs-sides' }, []);
-  const practice = h('p', { class: 'fs-muted fs-hidden' }, [PRACTICE_LINE]);
-  const stateLine = h('p', { class: 'fs-line fs-hidden' }, []);
-  /** @type {View['handles']} */
-  const handles = new Map();
-  const rows = Object.entries(/** @type {Record<string, any>} */ (m.paths)).map(([path, info]) => {
-    const c = control(m.matchKey, path, info);
-    handles.set(path, c);
-    return h('div', { class: `fs-row fs-side-${info.side ?? 'field'}` }, [h('span', {}, [info.label]), c.el]);
+  const pub = tabletState();
+  const labels = season.profile?.sides ?? [];
+  const pack = season.pack;
+  const cards = scorerCards(m.paths ?? {}, {
+    fields: /** @type {any[]} */ (pack?.scoringFields ?? []),
+    periods: pack?.periods ?? [],
+    sides: m.sides,
+    stations: pack?.stations ?? [],
+    labels,
+    teams: pub?.teams ?? {},
   });
+  /** @type {RowView[]} */
+  const rows = [];
+  /** @type {CardView[]} */
+  const cardViews = [];
+  const sections = cards.map((card) => {
+    const rowEls = card.rows.map((row) => {
+      const info = /** @type {any} */ (m.paths[row.path]);
+      const aria = row.tag ? `${row.tag.big} ${row.label}` : row.label;
+      const handle = control(m.matchKey, row.path, { label: aria, kind: info.kind, min: info.min, max: info.max, choices: info.choices }, row);
+      const value = h('span', { class: 'v' }, []);
+      const change = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'chg' }, [SCORER_WORDS.change]));
+      const editKey = `${m.matchKey}|${row.path}`;
+      change.addEventListener('click', () => {
+        if (editing.has(editKey)) editing.delete(editKey);
+        else editing.add(editKey);
+        render();
+      });
+      /** @type {Node[]} */
+      const kids = [];
+      if (row.tag) kids.push(h('span', { class: 'side-tag' }, [h('b', {}, [row.tag.big]), h('span', {}, [row.tag.small])]));
+      kids.push(h('span', { class: 'fl' }, [row.label, ...(row.hint ? [h('small', {}, [row.hint])] : [])]));
+      kids.push(h('span', { class: 'ctl' }, [handle.el]), value, change);
+      const el = h('div', { class: row.tag ? 'frow sided' : 'frow', 'data-mode': 'edit' }, kids);
+      rows.push({ row, el, value, change, handle });
+      return el;
+    });
+    const gate = h('span', { class: 'tlabel gate' }, []);
+    const sum = h('span', { class: 'sum' }, []);
+    const body = h('div', { class: 'card-body' }, rowEls);
+    cardViews.push({ card, body, gate, sum });
+    return h('section', { class: 'card' }, [h('div', { class: 'card-head' }, [h('span', { class: 'ph' }, [card.label]), gate, sum]), body]);
+  });
+  const whoLabel = h('span', { class: 'tlabel' }, []);
+  const whoBig = h('b', {}, []);
+  const whoSmall = h('span', {}, []);
+  const when = h('span', { class: 'tlabel' }, []);
+  const clock = h('span', { class: 'mono', role: 'timer', 'aria-live': 'off' }, []);
+  const total = h('span', { class: 'mono' }, []);
+  const strip = h('div', { class: 'mstrip' }, [
+    h('div', { class: 'who' }, [whoLabel, whoBig, whoSmall]),
+    h('div', { class: 'right' }, [h('div', { class: 'when' }, [when, clock]), h('div', { class: 'total' }, [h('span', { class: 'tlabel' }, [SCORER_WORDS.yourEntry]), total])]),
+  ]);
+  const practice = h('p', { class: 'note fs-hidden' }, [PRACTICE_LINE]);
+  const progress = h('div', { class: 'progress fs-hidden' }, []);
+  const band = h('div', { class: 'band fs-hidden' }, []);
+  const note = h('p', { class: 'note fs-hidden' }, [icon('bang'), SCORER_WORDS.foulsNote]);
   const glyph = h('span', { class: 'fs-glyph', 'aria-hidden': 'true' }, []);
   const text = h('span', {}, []);
   const status = h('p', { class: 'fs-status', role: 'status', 'aria-live': 'polite' }, [glyph, text]);
-  const send = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'primary' }, ['Send now']));
-  send.addEventListener('click', () => queueEntry(m.matchKey));
-  const el = h('section', { class: 'fs-match' }, [title, chips, practice, stateLine, ...rows, status, h('div', { class: 'fs-bar' }, [h('span', { class: 'grow' }, []), send])]);
-  return { el, struct, handles, title, chips, practice, stateLine, status, glyph, text, send };
+  const el = h('section', { class: 'sc-match' }, [strip, practice, progress, band, ...sections, note, status]);
+  return { el, struct, rows, cards: cardViews, strip, whoLabel, whoBig, whoSmall, when, clock, total, practice, progress, band, note, status, glyph, text, m, phase: 'closed', finalQueued: false, gateKey: '', st: { tone: 'none', glyph: '', text: '' } };
+}
+
+/** The wall time with seconds, for when a final was sent. @param {string} iso */
+function sentTime(iso) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
+}
+
+/** Which cards' periods have not started, as a key, so the tick redraws only when one opens. @param {View} v */
+function gatesOf(v) {
+  if (v.phase !== 'live') return v.cards.map(() => ({ off: false, opensAt: '' }));
+  const record = recordOf(v.m.matchKey);
+  const now = tabletNow();
+  return v.cards.map((c) => cardGate(c.card, season.pack, record, now));
+}
+
+/** The strip's period word and clock. @param {View} v */
+function paintClock(v) {
+  const record = recordOf(v.m.matchKey) ?? { state: v.m.state, startedAt: null, period: null };
+  const c = clockView(season.pack ?? null, { ...record, state: v.m.state }, tabletNow());
+  /** @type {string} */
+  let word;
+  if (v.phase === 'live') word = c.phase === 'pre' ? STRIP_WORDS.pre : c.phase === 'over' ? STRIP_WORDS.over : c.periodLabel;
+  else if (v.phase === 'closed') word = STRIP_WORDS.pre;
+  else if (v.phase === 'committed') word = STRIP_WORDS.committed;
+  else if (v.phase === 'review' || v.m.state === 'underReview') word = STRIP_WORDS.underReview;
+  else word = STRIP_WORDS.over;
+  setText(v.when, word);
+  v.when.dataset.live = String(v.phase === 'live' && c.phase === 'play');
+  setText(v.clock, c.text);
 }
 
 /** @param {View} v @param {any} m */
 function updateView(v, m) {
-  const open = m.state === 'running' || m.state === 'scoring';
-  setText(v.title, titleOf(m));
-  // One chip per side, every team in it, so three-team alliances read as plainly as two.
-  patch(v.chips, JSON.stringify(m.sides), () => m.sides.map((/** @type {any} */ s) => h('span', { class: 'chip', 'data-side': s.id }, [`${sideLabel(s.id)} ${s.teams.join(' \u00b7 ')}`])));
+  const pub = tabletState();
+  const labels = season.profile?.sides ?? [];
+  const record = recordOf(m.matchKey);
+  const committed = m.state === 'committed' || m.state === 'posted';
+  const values = (committed ? kept?.values : drafts[m.matchKey]?.values) ?? {};
+  const mine = (/** @type {import('./drafts.js').Queued} */ q) => q.matchKey === m.matchKey && q.stationId === station;
+  const finalQueued = queue.some((q) => mine(q) && q.final === true);
+  const run = record?.startedAt ?? '';
+  const sentBack = m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
+  const phase = scorerPhase({ state: m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
+  // The sent-back band: the core says so with the reason, so a tablet that never saw the review shows it too.
+  const backBand = m.state === 'scoring' && (Boolean(m.sentBack) || sentBack);
+  v.m = m;
+  v.phase = phase;
+  v.finalQueued = finalQueued;
+  if (phase === 'sent' || phase === 'review') kept = { m, values: { ...values } };
+  const open = phase === 'live' || phase === 'check';
+  const side = stationSide();
+
+  // The side strip: whose side, the teams, the period and clock, and this tablet's entry in points.
+  const who = stripWho({ side, sides: m.sides, labels, teams: pub?.teams ?? {}, title: titleOf(m) });
+  setText(v.whoLabel, who.label);
+  v.whoLabel.classList.toggle('fs-hidden', who.label === '');
+  setText(v.whoBig, who.big);
+  setText(v.whoSmall, who.small);
+  v.whoSmall.classList.toggle('fs-hidden', who.small === '');
+  if (v.strip.dataset.side !== (side ?? '')) v.strip.dataset.side = side ?? '';
+  paintClock(v);
+  setText(v.total, String(entryTotal(v.cards.map((c) => c.card), values)));
   v.practice.classList.toggle('fs-hidden', m.level !== 'practice');
-  const stateText = m.state === 'loaded' ? 'Entry opens when the match starts.' : m.state === 'underReview' ? 'The head referee is reviewing this match. Entries are closed.' : '';
-  setText(v.stateLine, stateText);
-  v.stateLine.classList.toggle('fs-hidden', stateText === '');
-  // reconcile() seeds from what the desk already has, so a reloaded tablet shows its last entry.
-  const values = drafts[m.matchKey]?.values ?? {};
-  for (const [path, c] of v.handles) c.set(values[path], open);
+
+  // After Send final: sent, the head referee reviewing, the final score.
+  const steps = phase === 'sent' || phase === 'committed' ? sentSteps(phase, committedScore(pub?.results?.[m.matchKey] ?? null, side, labels)) : [];
+  v.progress.classList.toggle('fs-hidden', steps.length === 0);
+  patch(v.progress, JSON.stringify(steps), () =>
+    steps.map((s, i) => h('span', s.state === 'done' ? { 'data-done': '' } : s.state === 'now' ? { 'data-now': '' } : {}, [h('b', {}, s.state === 'done' ? [icon('check')] : [String(i + 1)]), s.label])),
+  );
+
   const st = entryStatus({ matchKey: m.matchKey, stationId: station ?? '', open, queue, held, pending: pendingKey === m.matchKey, offline, why: waitWhy, myEntry: m.myEntry ?? null, values, clockText: wallClock });
+  v.st = st;
   if (v.status.dataset.tone !== st.tone) v.status.dataset.tone = st.tone;
   setText(v.glyph, st.glyph);
   setText(v.text, st.text);
-  v.send.disabled = !open;
+
+  /** @type {{ tone: string, icon: import('../shared/icons.js').IconName, line: { what: string, todo: string } } | null} */
+  let band = null;
+  if (phase === 'closed' && m.state === 'loaded') band = { tone: 'info', icon: 'clock', line: CLOSED_BAND };
+  else if (phase === 'check') band = backBand ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: CHECK_BAND };
+  else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand(st.text) } : { tone: 'go', icon: 'check', line: sentBand(sentTime(m.myEntry?.enteredAt ?? ''), m.myEntry?.rev ?? 0) };
+  else if (phase === 'review') band = { tone: 'info', icon: 'clock', line: REVIEW_BAND };
+  v.band.className = band ? `band ${band.tone}` : 'band fs-hidden';
+  patch(v.band, JSON.stringify(band), () => (band ? [h('span', { class: 'g' }, [icon(band.icon)]), h('div', {}, [h('b', {}, [band.line.what]), band.line.todo])] : []));
+
+  const fouls = (season.pack?.scoringFields ?? []).some((/** @type {any} */ f) => f.entry === 'headReferee');
+  v.note.classList.toggle('fs-hidden', !(fouls && phase === 'check'));
+
+  // Cards: a period not yet started is dimmed with the time it opens; once sent, every card is locked.
+  const locked = phase === 'sent' || phase === 'review' || phase === 'committed';
+  const gates = gatesOf(v);
+  v.gateKey = JSON.stringify(gates);
+  v.cards.forEach((c, i) => {
+    const gate = gates[i] ?? { off: false, opensAt: '' };
+    c.body.classList.toggle('off', gate.off);
+    c.body.setAttribute('aria-disabled', String(gate.off || locked));
+    c.body.classList.toggle('rlist', phase !== 'live' && phase !== 'closed');
+    c.body.toggleAttribute('data-locked', locked);
+    patch(c.gate, JSON.stringify([gate.off ? gate.opensAt : '', locked]), () => (gate.off ? [opensAt(gate.opensAt)] : locked ? [icon('lock'), SCORER_WORDS.locked] : []));
+    setText(c.sum, String(cardTotal(c.card, values)));
+    for (const r of v.rows.filter((x) => c.card.rows.includes(x.row))) {
+      const editKey = `${m.matchKey}|${r.row.path}`;
+      const mode = phase === 'live' || phase === 'closed' ? 'edit' : phase === 'check' ? (editing.has(editKey) ? 'edit' : 'read') : 'lock';
+      if (r.el.dataset.mode !== mode) r.el.dataset.mode = mode;
+      r.handle.set(shownValue(r.row, values[r.row.path]), open && !gate.off);
+      setText(r.value, valueText(r.row, values[r.row.path]));
+      setText(r.change, editing.has(editKey) ? SCORER_WORDS.done : SCORER_WORDS.change);
+      r.change.classList.toggle('fs-hidden', phase !== 'check');
+    }
+  });
+}
+
+/** The footer's icon for a status tone. @param {string} tone @returns {import('../shared/icons.js').IconName | null} */
+function toneIcon(tone) {
+  return tone === 'sent' ? 'check' : tone === 'busy' ? 'dot' : tone === 'wait' ? 'clock' : tone === 'bad' ? 'x' : tone === 'note' ? 'bang' : null;
+}
+
+/**
+ * The bottom bar for the match the tablet speaks for: its status, and Send
+ * final (disabled until the match ends, primary once it has, Sent once sent).
+ * @param {View | null} v
+ */
+function drawFooter(v) {
+  actions.classList.toggle('fs-hidden', !v);
+  if (!v) {
+    footer = { mode: 'none', key: '' };
+    return;
+  }
+  /** @type {'none' | 'final' | 'now'} */
+  let mode = 'none';
+  let label = '';
+  /** @type {import('../shared/icons.js').IconName | null} */
+  let btnIcon = null;
+  /** @type {import('../shared/icons.js').IconName | null} */
+  let hintIcon = toneIcon(v.st.tone);
+  let hintText = v.st.text;
+  if (v.phase === 'check') {
+    mode = 'final';
+    label = SCORER_WORDS.sendFinal;
+  } else if (v.phase === 'live' && v.st.tone === 'note') {
+    mode = 'now';
+    label = SCORER_WORDS.sendNow;
+  } else if (v.phase === 'live' || v.phase === 'closed') {
+    label = sendFinalOpensAt(endClockText(season.pack));
+  } else if (v.phase === 'sent' && v.finalQueued) {
+    label = SCORER_WORDS.sending;
+  } else if (v.phase === 'sent' || v.phase === 'committed') {
+    label = SCORER_WORDS.sent;
+    btnIcon = 'check';
+    hintIcon = v.phase === 'sent' ? 'clock' : 'check';
+    hintText = v.phase === 'sent' ? SCORER_WORDS.reviewing : SCORER_WORDS.committedHint;
+  } else {
+    label = SCORER_WORDS.closed;
+  }
+  footer = { mode, key: v.m.matchKey };
+  send.disabled = mode === 'none';
+  send.classList.toggle('primary', mode !== 'none');
+  patch(send, JSON.stringify([label, btnIcon]), () => (btnIcon ? [icon(btnIcon), label] : [label]));
+  hint.dataset.tone = v.st.tone;
+  patch(hint, JSON.stringify([hintIcon, hintText]), () => [...(hintIcon ? [h('span', { class: 'hi' }, [icon(hintIcon)])] : []), hintText]);
+}
+
+/** Keeps the strip clocks moving, and redraws when a period opens a card. */
+function tick() {
+  for (const v of views.values()) {
+    paintClock(v);
+    if (v.phase === 'live' && JSON.stringify(gatesOf(v)) !== v.gateKey) {
+      render();
+      return;
+    }
+  }
 }
 
 /** The entries the desk refused, each with its reason, its values in words, Send again, and Discard. @param {string} eventKey */
@@ -525,6 +870,7 @@ onTabletState(() => {
 void refresh();
 setInterval(() => void refresh(), 2000);
 setInterval(() => void heartbeat(), 5000);
+setInterval(tick, 250);
 window.addEventListener('online', () => void flush());
 // Anything skipped while a control had focus draws when the focus leaves.
 app.addEventListener('focusout', () => setTimeout(render, 0));

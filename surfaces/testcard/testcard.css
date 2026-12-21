@@ -27,6 +27,13 @@ body {
 .note { font-family: var(--theme-font-body); font-size: 1.8vmin; margin: 2vmin 0 0; }
 .ramp { position: absolute; left: 8%; right: 8%; bottom: 14%; height: 6vh; display: grid; grid-template-columns: repeat(11, 1fr); }
 .swatches { position: absolute; left: 8%; right: 8%; top: 9%; height: 6vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-.swatches span, .ramp span { display: grid; place-items: end center; font-size: 1.2vmin; padding-bottom: 0.4vmin; }
+.ramp span { display: grid; place-items: end center; font-size: 1.2vmin; padding-bottom: 0.4vmin; }
+/* Each swatch names its color and gives its value, so a projector's color can be checked by eye. */
+.swatches > span { display: grid; align-content: end; justify-items: center; gap: 0.2vmin; font-size: 1.2vmin; padding-bottom: 0.4vmin; text-align: center; }
+.swatches b { font-weight: 700; letter-spacing: 0.05em; }
+/* Captions over the swatches and the motion sweep. */
+.strip-label { position: absolute; left: 8%; margin: 0; font-size: 1.4vmin; letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-accent); }
+#swatch-label { top: calc(9% - 2.4vmin); left: auto; right: 8%; }
+#sweep-label { bottom: calc(8% + 2.8vmin); }
 #sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }
-@media (prefers-reduced-motion: reduce) { #sweep { display: none; } }
+@media (prefers-reduced-motion: reduce) { #sweep, #sweep-label { display: none; } }

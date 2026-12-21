@@ -7,6 +7,8 @@
  */
 
 import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
+import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
+import { showReconnecting } from './model.js';
 
 /**
  * @typedef {import('./model.js').PublicState} PublicState
@@ -21,6 +23,7 @@ import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEme
  *   season: Season,
  *   live: LiveScores,
  *   posted: Record<string, number>,
+ *   stopped: Record<string, number>,
  *   now: () => number,
  *   status: 'connecting' | 'live' | 'reconnecting',
  *   lostForMs: number,
@@ -65,6 +68,11 @@ export function startSurface(options) {
   const live = {};
   /** @type {Record<string, number>} When each match was posted, in core ms, so a screen can hold its final score. */
   const posted = {};
+  /**
+   * @type {Record<string, number>} When each match was stopped, in core ms, from the public match.aborted event,
+   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has none.
+   */
+  const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
   let lostAt = 0;
@@ -74,14 +82,24 @@ export function startSurface(options) {
   /** @returns {SurfaceContext | null} */
   const ctx = () =>
     state
-      ? { state, season, live, posted, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
+      ? { state, season, live, posted, stopped, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
       : null;
+
+  /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
+  const syncReconnect = () => {
+    const strip = options.reconnectStrip;
+    if (!strip) return;
+    const c = ctx();
+    strip.classList.toggle('fs-hidden', !c || !showReconnecting(c));
+    if (strip.textContent !== SAYS.reconnectingScores.what) strip.textContent = SAYS.reconnectingScores.what;
+  };
 
   const draw = () => {
     const c = ctx();
     if (!c) return;
     // The safety plate first, before anything below can throw.
     if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
+    applyEventTheme(eventThemeOf(c.state.display, c.params), toEventTheme(c.state.display?.theme));
     options.render(c);
   };
 
@@ -103,8 +121,12 @@ export function startSurface(options) {
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
+        // A committed match held under review keeps its last live score until the desk posts it.
+        /** @type {LiveScores} */
+        const held = {};
+        for (const [k, v] of Object.entries(live)) if (!(k in s.live) && s.matches?.byKey?.[k]?.state === 'committed') held[k] = v;
         for (const k of Object.keys(live)) delete live[k];
-        Object.assign(live, s.live);
+        Object.assign(live, held, s.live);
       }
       state = s;
       draw();
@@ -121,12 +143,17 @@ export function startSurface(options) {
       if (ev.type === 'match.posted') {
         const at = Date.parse(ev.at ?? '');
         posted[k] = Number.isFinite(at) ? at : now();
+      } else if (ev.type === 'match.aborted') {
+        const at = Date.parse(ev.at ?? '');
+        stopped[k] = Number.isFinite(at) ? at : now();
       } else if (ev.type === 'match.loaded') {
-        // A replay never shows the last attempt's live score or final.
+        // A replay never shows the last attempt's live score, final, or stop.
         delete live[k];
         delete posted[k];
+        delete stopped[k];
       } else if (ev.type === 'match.started') {
         delete live[k];
+        delete stopped[k];
       }
     },
     onStatus: (s) => {
@@ -134,16 +161,14 @@ export function startSurface(options) {
       if (s === 'connecting') lostAt = Date.now();
       status = s;
       if (s === 'live') void sync();
-      if (options.reconnectStrip) {
-        options.reconnectStrip.classList.toggle('fs-hidden', s === 'live' || !state);
-        options.reconnectStrip.textContent = SAYS.reconnecting.what;
-      }
+      syncReconnect();
       if (!state && options.standby) showStandby(options.standby, SAYS.connecting);
       draw();
     },
   });
 
   setInterval(() => {
+    syncReconnect();
     const c = ctx();
     if (c && options.tick) options.tick(c);
   }, 250);

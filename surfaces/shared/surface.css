@@ -26,6 +26,25 @@
   --d-rule: max(1px, calc(2 * var(--px)));
   --d-fade: 260ms;
 
+  /* Match surfaces (the arena frame below). Two score heroes and the field
+     timer clock over the venue tier, the 24 px alliance bar, the frame rows,
+     and the center column. */
+  --a-score: calc(280 * var(--px));        /* live alliance score; mono 700, tabular */
+  --a-score-final: calc(240 * var(--px));  /* final and review score, beside the breakdown */
+  --t-clock: calc(440 * var(--px));        /* the field timer clock */
+  --a-bar: calc(24 * var(--px));
+  --a-head: calc(96 * var(--px));
+  --a-foot: calc(56 * var(--px));
+  --a-center: calc(600 * var(--px));
+  --a-gap: calc(24 * var(--px));
+  --a-track: 0.15em;
+
+  /* Pit dense tier: read from 2 to 4 m, the pit only. Rows 46 px, cells 40. */
+  --pit-row: calc(46 * var(--px));
+  --pit-text: calc(40 * var(--px));
+  --pit-dim: calc(36 * var(--px));
+  --pit-head: calc(28 * var(--px));
+
   /* Program tier (broadcast, inside title safe), for full-screen program plates */
   --p-score: calc(96 * var(--px));
   --p-title: calc(56 * var(--px));
@@ -40,6 +59,10 @@
      Kinetic's cards and buttons do. Full-screen plates stay square. */
   --d-corner: var(--theme-corner);
   --d-corner-sm: calc(var(--theme-corner) * 2 / 3);
+  /* Pills, chips, and the thin bars beside team numbers. */
+  --d-corner-pill: 999px;
+  --d-corner-xs: calc(8 * var(--px));
+  --d-corner-hair: calc(3 * var(--px));
 }
 :root[data-motion='none'] { --d-fade: 0ms; }
 @media (prefers-reduced-motion: reduce) { :root { --d-fade: 0ms; } }
@@ -56,6 +79,12 @@ body {
   cursor: none;
   user-select: none;
 }
+/* The Iris glow (guide 6.2): the page background of the audience display,
+   the pit display, and the field timer, which opt in with body data-glow.
+   Plates and blocks stay opaque over it. Never on a station plate, the test
+   card, or a keyed or luma page. Graphite sets the grain to none. */
+body[data-glow] { background-image: var(--paper-grain); background-attachment: fixed; background-repeat: no-repeat; }
+:root[data-station-plate] body { background-image: none; }
 
 /* Says-why standby: never a blank screen. */
 .fs-standby {
@@ -228,3 +257,221 @@ body {
 .fs-standby .gw-credit { position: absolute; right: var(--d-margin); bottom: var(--d-margin); }
 .gw-credit-line { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-fine); letter-spacing: 0.15em; text-transform: uppercase; }
 .record-line { font-size: var(--d-label); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ======================================================================
+   The arena frame: the redesigned match surfaces (audience display, pit,
+   field timer). Everything below is scoped to .arena, so pages that have not
+   moved to it keep their look. Ported from the final mockups.
+
+   Rows: head 96, stage, rail, says-why, foot 56. Two alliance halves meet
+   at a 600 px center column. Color is never the only cue: every half carries
+   the word RED or BLUE, the 24 px outer bar, and position chips.
+   ====================================================================== */
+.arena {
+  position: fixed; inset: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--a-head) minmax(0, 1fr) auto auto var(--a-foot);
+  gap: var(--a-gap);
+  padding: calc(36 * var(--px)) var(--d-margin) calc(28 * var(--px));
+}
+.arena.no-rail { grid-template-rows: var(--a-head) minmax(0, 1fr) auto var(--a-foot); }
+.arena .mono { font-family: var(--theme-font-mono); font-variant-numeric: tabular-nums; }
+.arena .lbl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); }
+.arena .lbl.ink { color: var(--theme-ink); font-weight: 700; }
+
+/* Inline SVG glyphs (icons.js), never a font fallback. */
+.arena .ic { display: inline-block; width: 0.9em; height: 0.9em; vertical-align: -0.08em; flex: none; }
+
+/* Head: the match title with its "of 48" note, then the status tag and the field. */
+.arena .head { display: flex; align-items: center; gap: calc(32 * var(--px)); border-bottom: var(--d-rule) solid var(--theme-rule); min-width: 0; }
+.arena .head h1 { margin: 0; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); letter-spacing: -0.02em; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.arena .head h1 .of { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); color: var(--theme-ink-muted); text-transform: uppercase; margin-left: calc(16 * var(--px)); vertical-align: middle; }
+.arena .head .right { margin-left: auto; display: flex; align-items: center; gap: calc(32 * var(--px)); white-space: nowrap; }
+.arena .head .right .tag { min-width: calc(300 * var(--px)); justify-content: center; }
+.arena .head .wall { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); }
+
+/* Tags: a word in a pill. Inverse (ink fill) for the one thing that matters on a wash; outline otherwise. */
+.arena .tag {
+  display: inline-flex; align-items: center; gap: 0.4em;
+  height: calc(56 * var(--px)); padding: 0 calc(22 * var(--px));
+  border-radius: var(--d-corner-pill);
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase;
+  white-space: nowrap;
+}
+.arena .tag .ic { width: 0.95em; height: 0.95em; }
+.arena .tag.inv { background: var(--theme-ink); color: var(--theme-surface); }
+.arena .tag.out { border: var(--d-rule) solid var(--theme-ink-muted); color: var(--theme-ink); }
+.arena .tag.fill { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+.arena .tag.stop { background: var(--plate-stop); color: var(--plate-ink); }
+
+/* Stage: two halves and the center column. Reversed screens swap the halves. */
+.arena .stage { display: grid; grid-template-columns: minmax(0, 1fr) var(--a-center) minmax(0, 1fr); gap: var(--a-gap); min-height: 0; }
+:root[data-reversed] .arena .stage { direction: rtl; }
+:root[data-reversed] .arena .stage > * { direction: ltr; }
+
+/* A half: the alliance wash for a loaded, live, or final match; plain (surface-alt) when the numbers are not current. */
+.arena .half {
+  position: relative; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  border-radius: var(--d-corner);
+  padding: calc(28 * var(--px)) calc(40 * var(--px));
+  overflow: hidden;
+}
+.arena .half[data-side='red'] { background: var(--red-wash); padding-left: calc(40 * var(--px) + var(--a-bar)); }
+.arena .half[data-side='blue'] { background: var(--blue-wash); padding-right: calc(40 * var(--px) + var(--a-bar)); }
+.arena .half[data-side='red']::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--a-bar); left: 0; background: var(--alliance-red); }
+.arena .half[data-side='blue']::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--a-bar); right: 0; background: var(--alliance-blue); }
+.arena .half[data-plain] { background: var(--theme-surface-alt); }
+/* Winner or tie: the word in a pill plus an ink outline, never color alone. */
+.arena .half[data-word='winner'], .arena .half[data-word='tie'] { outline: calc(6 * var(--px)) solid var(--theme-ink); outline-offset: calc(-6 * var(--px)); }
+.arena .half-top { display: flex; align-items: center; justify-content: space-between; gap: var(--a-gap); min-height: calc(56 * var(--px)); }
+.arena .half[data-side='blue'] .half-top { flex-direction: row-reverse; }
+.arena .side-word { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; }
+.arena .score {
+  flex: 1; display: grid; place-items: center;
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--a-score); line-height: 0.86; letter-spacing: -0.02em;
+}
+.arena .half[data-quiet] .score { color: var(--theme-ink-muted); }
+
+/* Team rows: a position chip, the number, the name. Three a side: the name ends in an ellipsis, the number never does. */
+.arena .teams { display: grid; grid-template-columns: auto auto auto; justify-content: center; align-items: baseline; column-gap: calc(20 * var(--px)); row-gap: calc(6 * var(--px)); }
+.arena .tn { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1.15; text-align: right; }
+.arena .nm { font-size: var(--d-label); font-weight: 500; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.arena .sur { font-family: var(--theme-font-mono); font-size: var(--d-fine); letter-spacing: var(--a-track); color: var(--theme-ink-muted); }
+.arena .st {
+  display: inline-grid; place-items: center; align-self: center;
+  width: calc(56 * var(--px)); height: calc(56 * var(--px));
+  border: var(--d-rule) solid var(--theme-ink-muted); border-radius: var(--d-corner-xs);
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); color: var(--theme-ink);
+}
+.arena .half[data-teams='3'] .tn { font-size: calc(60 * var(--px)); }
+.arena .half[data-teams='3'] .teams { grid-template-columns: auto auto minmax(0, auto); column-gap: calc(16 * var(--px)); }
+.arena .half[data-teams='3'][data-side='red'] { padding-right: calc(28 * var(--px)); }
+.arena .half[data-teams='3'][data-side='blue'] { padding-left: calc(28 * var(--px)); }
+/* Teams only (setting up, up next, stopped): the number at title size, the name under it. */
+.arena .half.teams-only .teams { margin: auto 0; grid-template-columns: auto auto; justify-content: center; row-gap: calc(2 * var(--px)); column-gap: calc(24 * var(--px)); }
+.arena .half.teams-only .st { grid-row: span 2; align-self: center; }
+.arena .half.teams-only .tn { font-size: var(--d-title); text-align: left; line-height: 1; }
+.arena .half.teams-only[data-teams='3'] .tn { font-size: var(--d-primary); }
+.arena .half.teams-only .nm { grid-column: 2; margin-bottom: calc(20 * var(--px)); }
+
+/* Center column: what is happening now. */
+.arena .center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: calc(12 * var(--px)); min-width: 0; }
+.arena .phase { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-accent); line-height: 1; }
+.arena .phase.quiet { color: var(--theme-ink-muted); }
+.arena .clock { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); line-height: 0.95; letter-spacing: -0.03em; min-width: 0; }
+.arena .clock.quiet { color: var(--theme-ink-muted); }
+.arena .center .sub { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); }
+.arena .center .line { font-size: var(--d-secondary); font-weight: 600; line-height: 1.15; }
+.arena .center .big-word { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-title); line-height: 0.98; letter-spacing: -0.02em; }
+/* Stopped: the Ember plate with the time left; never a score. */
+.arena .center.stop { background: var(--plate-stop); color: var(--plate-ink); border-radius: var(--d-corner); gap: calc(8 * var(--px)); padding: calc(32 * var(--px)) var(--a-gap); }
+.arena .center.stop .big-word { display: inline-flex; align-items: center; gap: calc(20 * var(--px)); white-space: nowrap; font-family: var(--theme-font-mono); font-size: var(--d-hero); letter-spacing: var(--a-track); }
+.arena .center.stop .big-word .ic { width: 0.7em; height: 0.7em; }
+.arena .center.stop .clock, .arena .center.stop .sub, .arena .center.stop .lbl { color: var(--plate-ink); }
+
+/* Review steps on the air: done, now, and next. */
+.arena .steps { display: grid; gap: calc(14 * var(--px)); margin: calc(18 * var(--px)) 0 0; padding: 0; text-align: left; justify-self: center; }
+.arena .steps li { list-style: none; display: grid; grid-template-columns: calc(52 * var(--px)) auto; align-items: center; gap: calc(16 * var(--px)); font-size: var(--d-label); color: var(--theme-ink-muted); white-space: nowrap; }
+.arena .steps .n { display: grid; place-items: center; width: calc(48 * var(--px)); height: calc(48 * var(--px)); border-radius: var(--d-corner-pill); border: var(--d-rule) solid var(--theme-ink-muted); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-fine); }
+.arena .steps .ic { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
+.arena .steps li[data-done] { color: var(--theme-ink); }
+.arena .steps li[data-done] .n { background: var(--theme-ink); color: var(--theme-surface); border-color: var(--theme-ink); }
+.arena .steps li[data-now] { color: var(--theme-ink); font-weight: 600; }
+.arena .steps li[data-now] .n { border-color: var(--theme-accent); color: var(--theme-accent); }
+
+/* Final: the score steps down to sit beside the center breakdown. */
+.arena .stage.final .score { font-size: var(--a-score-final); }
+.arena .stage.final .teams { display: flex; justify-content: center; gap: calc(28 * var(--px)); }
+.arena .stage.final .tn { font-size: var(--d-secondary); }
+.arena .stage.final .nm, .arena .stage.final .st { display: none; }
+/* The center breakdown: red value, part, blue value. Cells stretch so every rule lines up. */
+.arena .bkc { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; margin-top: calc(18 * var(--px)); border-top: var(--d-rule) solid var(--theme-rule); }
+.arena .bkc > * { display: flex; align-items: center; padding: calc(9 * var(--px)) 0; border-bottom: var(--d-rule) solid var(--theme-rule); }
+.arena .bkc > :nth-last-child(-n + 3) { border-bottom: 0; }
+.arena .bkc .v { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); line-height: 1; }
+.arena .bkc .v.l { justify-content: flex-end; padding-right: calc(8 * var(--px)); }
+.arena .bkc .v.r { padding-left: calc(8 * var(--px)); }
+.arena .bkc .k { justify-content: center; font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); padding-left: calc(16 * var(--px)); padding-right: calc(16 * var(--px)); white-space: nowrap; }
+.arena .bkc .tot { color: var(--theme-ink); font-weight: 700; }
+
+/* The period rail: the whole match as one bar, each segment as wide as its period
+   (flex-grow from railView). A transition gap is a dashed track. */
+.arena .rail { display: flex; gap: calc(8 * var(--px)); align-items: flex-end; }
+.arena .seg { display: flex; flex-direction: column; gap: calc(12 * var(--px)); min-width: 0; flex-basis: 0; flex-shrink: 1; }
+.arena .seg-l { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; line-height: 1; min-height: 1em; overflow: hidden; }
+.arena .seg-l b { font-weight: 700; }
+.arena .seg[data-now] .seg-l { color: var(--theme-ink); }
+.arena .rail .seg:last-child .seg-l { text-align: right; }
+.arena .seg-t { position: relative; height: calc(20 * var(--px)); border-radius: var(--d-corner-pill); background: var(--theme-rule); }
+.arena .seg-f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--d-corner-pill); background: var(--theme-accent); }
+.arena .seg-t .head-mark { position: absolute; top: calc(-14 * var(--px)); bottom: calc(-14 * var(--px)); width: calc(6 * var(--px)); margin-left: calc(-3 * var(--px)); background: var(--theme-ink); border-radius: var(--d-corner-hair); }
+.arena .seg[data-gap] .seg-t { background: none; border: var(--d-rule) dashed var(--theme-rule); }
+.arena .rail[data-stopped] .seg-f, .arena .rail[data-done] .seg-f { background: var(--theme-ink-muted); }
+.arena .rail[data-stopped] .head-mark { background: var(--plate-stop); width: calc(10 * var(--px)); margin-left: calc(-5 * var(--px)); }
+
+/* Says-why: what is happening at 48, what happens next at 36. One line, never empty. */
+.arena .sayswhy { display: flex; align-items: baseline; gap: calc(18 * var(--px)); min-width: 0; white-space: nowrap; overflow: hidden; }
+.arena .sayswhy .ic { width: calc(40 * var(--px)); height: calc(40 * var(--px)); align-self: center; color: var(--theme-accent); }
+.arena .sayswhy b { font-size: var(--d-secondary); font-weight: 700; color: var(--theme-ink); line-height: 1.1; }
+.arena .sayswhy span { font-size: var(--d-label); color: var(--theme-ink-muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* Foot: the record or event line, and the software credit (.gw-credit) at the far right. */
+.arena .foot { display: flex; align-items: center; gap: calc(40 * var(--px)); border-top: var(--d-rule) solid var(--theme-rule); min-width: 0; }
+.arena .foot .rec { font-size: var(--d-label); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* Rankings board: 6 rows a page, the top 3 rank cells in the accent fill, an accent edge on teams that just played. */
+.arena .rank-board { display: grid; gap: calc(12 * var(--px)); grid-template-rows: calc(48 * var(--px)) repeat(6, minmax(0, 1fr)); align-content: start; min-height: 0; height: 100%; }
+.arena .rank-row {
+  position: relative; display: grid; align-items: center;
+  grid-template-columns: calc(150 * var(--px)) calc(260 * var(--px)) minmax(0, 1fr) calc(220 * var(--px)) calc(240 * var(--px)) calc(220 * var(--px));
+  padding: 0 calc(32 * var(--px));
+  background: var(--theme-surface-alt); border-radius: var(--d-corner); overflow: hidden;
+}
+.arena .rank-row.h { background: none; }
+.arena .rank-row.h span { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); }
+.arena .rank-row.h .c1 { padding-left: calc(8 * var(--px)); }
+.arena .rank-row .rk { display: grid; place-items: center; width: calc(96 * var(--px)); height: calc(80 * var(--px)); border-radius: var(--d-corner-xs); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); color: var(--theme-ink); }
+.arena .rank-row .rk[data-top] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+.arena .rank-row[data-played]::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: calc(10 * var(--px)); background: var(--theme-accent); }
+.arena .rank-row .t { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); }
+.arena .rank-row .n { font-size: var(--d-secondary); font-weight: 500; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arena .rank-row .s { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); text-align: right; }
+.arena .rank-row .r, .arena .rank-row .p { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-secondary); text-align: right; }
+.arena .pager { display: inline-flex; align-items: center; gap: calc(12 * var(--px)); }
+.arena .pager i { display: block; width: calc(48 * var(--px)); height: calc(10 * var(--px)); border-radius: var(--d-corner-pill); background: var(--theme-rule); }
+.arena .pager i[data-on] { background: var(--theme-ink); }
+
+/* The up-next ticker under the rankings. A match that does not fit wraps to a
+   second line, which the fixed height hides: never half a match. */
+.arena .ticker { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: calc(28 * var(--px)); white-space: nowrap; overflow: hidden; min-width: 0; height: calc(64 * var(--px)); }
+.arena .ticker .tag { flex: none; }
+.arena .ticker .it { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); height: calc(64 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); }
+.arena .ticker .it .m { font-family: var(--theme-font-display); font-weight: 800; }
+.arena .ticker .it .t { color: var(--theme-ink-muted); font-weight: 500; }
+.arena .ticker .sd { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); }
+.arena .ticker .sd[data-side='red']::before { content: ''; width: calc(10 * var(--px)); height: calc(34 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-red); }
+.arena .ticker .sd[data-side='blue']::before { content: ''; width: calc(10 * var(--px)); height: calc(34 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-blue); }
+.arena .ticker .sep { width: var(--d-rule); height: calc(40 * var(--px)); margin-right: calc(14 * var(--px)); background: var(--theme-rule); }
+
+/* Up next: the matchup on the halves, then ON DECK and THEN rows on the same three columns. */
+.arena .next-wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--a-gap); min-height: 0; }
+.arena .next-main { display: grid; grid-template-columns: minmax(0, 1fr) calc(560 * var(--px)) minmax(0, 1fr); gap: var(--a-gap); min-height: 0; }
+.arena .next-main .half[data-teams='3'] .nm { display: none; }
+.arena .qrows { display: grid; gap: calc(12 * var(--px)); }
+.arena .qrow { display: grid; grid-template-columns: minmax(0, 1fr) calc(560 * var(--px)) minmax(0, 1fr); gap: var(--a-gap); height: calc(84 * var(--px)); }
+.arena .qrow > * { display: flex; align-items: center; gap: calc(28 * var(--px)); background: var(--theme-surface-alt); border-radius: var(--d-corner); padding: 0 calc(32 * var(--px)); position: relative; overflow: hidden; min-width: 0; }
+.arena .qrow > [data-side='red'] { padding-left: calc(32 * var(--px) + var(--a-bar)); }
+.arena .qrow > [data-side='blue'] { padding-right: calc(32 * var(--px) + var(--a-bar)); justify-content: flex-end; }
+.arena .qrow > [data-side='red']::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--a-bar); left: 0; background: var(--alliance-red); }
+.arena .qrow > [data-side='blue']::before { content: ''; position: absolute; top: 0; bottom: 0; width: var(--a-bar); right: 0; background: var(--alliance-blue); }
+.arena .qrow .num { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); }
+.arena .qrow .qc { justify-content: space-between; }
+.arena .qrow .qc .m { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-secondary); }
+.arena .qrow .qc .tm { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); }
+.arena .qrow .sw { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-fine); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); }
+
+/* Clock lost: 48 px Gold bands at the top and bottom of the theme surface. */
+.lostband { position: fixed; left: 0; right: 0; height: calc(48 * var(--px)); background: var(--plate-warn); z-index: 40; }
+.lostband.top { top: 0; }
+.lostband.bot { bottom: 0; }

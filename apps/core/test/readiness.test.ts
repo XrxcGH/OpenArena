@@ -136,6 +136,20 @@ describe('screens on the live feed', () => {
     ws.close();
   });
 
+  it("leaves the desk's projector preview out of the screens and the count", async () => {
+    const real = await openWs('?surface=display&field=1');
+    const preview = await openWs('?surface=display&field=1&preview=1');
+    expect(await until(async () => (await screensNow()).filter((s) => s.kind === 'display').length === 1)).toBe(true);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await screensNow()).filter((s) => s.kind === 'display')).toHaveLength(1);
+    const connected = (await desk.get('/api/desk')).body.health.screensConnected as number;
+    preview.close();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await desk.get('/api/desk')).body.health.screensConnected).toBe(connected);
+    real.close();
+    expect(await until(async () => !(await screensNow()).some((s) => s.kind === 'display'))).toBe(true);
+  });
+
   it('screenFrom strips the IPv4-mapped prefix', () => {
     const s = screenFrom(new URL('http://h/ws?surface=display&field=1'), '::ffff:10.0.0.9', new Date('2027-02-06T17:00:00Z'));
     expect(s).toMatchObject({ kind: 'display', field: '1', station: null, address: '10.0.0.9' });

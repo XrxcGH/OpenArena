@@ -1,0 +1,184 @@
+// @ts-check
+/**
+ * What the pit screen shows, as plain data: the now strip (the match on the
+ * field, or the last result between matches, or the host's status card),
+ * the on-deck card, one page of rankings, and the schedule with the on-deck
+ * row marked. Pure functions of public state, so tests run them in Node and
+ * pit.js only turns them into elements.
+ *
+ * Privacy: team numbers and team names only.
+ */
+
+import { clockView } from '../shared/clock.js';
+import {
+  PIT_RANK_ROWS,
+  PIT_SCHEDULE_ROWS,
+  deckRows,
+  deckTimesNote,
+  fieldLabel,
+  isPractice,
+  lastResult,
+  matchShort,
+  matchViewKind,
+  pages,
+  rankingsView,
+  returnLine,
+  shownScoreView,
+  sideLabel,
+  statusTag,
+} from '../shared/model.js';
+import { ARENA_WORDS, PIT_WORDS, SAYS, STATUS_CARD_LABELS, nowCardLine, onDeckNote, pageOf } from '../shared/says.js';
+
+/**
+ * @typedef {import('../shared/model.js').PublicState} PublicState
+ * @typedef {import('../shared/model.js').SideLabel} SideLabel
+ * @typedef {import('../shared/model.js').LiveScores} LiveScores
+ * @typedef {import('../shared/clock.js').Timing} Timing
+ * @typedef {{ id: string, label: string, score: number }} MiniSide
+ * @typedef {{
+ *   kind: 'match' | 'last' | 'card' | 'none',
+ *   label: string,
+ *   short: string,
+ *   sides: MiniSide[] | null,
+ *   time: string,
+ *   timeLabel: string,
+ *   line: string,
+ * }} NowCard
+ * @typedef {{ label: string, short: string, time: string, timeLabel: string }} DeckCard
+ * @typedef {{ short: string, time: string, here: boolean, sides: Array<{ id: string, teams: string[] }> }} ScheduleRow
+ * @typedef {{
+ *   timing?: Timing | null,
+ *   live?: LiveScores,
+ *   stopped?: Record<string, number>,
+ *   labels?: SideLabel[],
+ *   clockText: (ms: number) => string,
+ * }} PitOptions
+ */
+
+/**
+ * The first card of the now strip. A status card from the host (lunch, a
+ * field reset) comes first; then the match on a field with its score and
+ * clock; between matches, the last result with Final.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {PitOptions} opts
+ * @returns {NowCard}
+ */
+export function nowCard(state, nowMs, opts) {
+  const labels = opts.labels ?? [];
+  const card = state.alerts.statusCard;
+  if (card) {
+    // The message takes the card's width; when it ends goes in the line of words above it.
+    const label = nowCardLine([STATUS_CARD_LABELS[card.kind] ?? STATUS_CARD_LABELS.custom ?? '', returnLine(card, nowMs, opts.clockText)]);
+    return { kind: 'card', label, short: '', sides: null, time: '', timeLabel: '', line: card.message };
+  }
+
+  const onField = deckRows(state, nowMs, null, opts.live ?? {}).find((r) => r.now !== '');
+  if (onField) {
+    const record = onField.record;
+    // A committed match held for the post shows the last live score, marked unofficial, or teams only.
+    const view = shownScoreView(state, record, opts.live ?? {}, labels);
+    const kind = matchViewKind(record, view, state);
+    const practice = isPractice(record.match);
+    const clock = clockView(opts.timing ?? null, record, nowMs, opts.stopped?.[record.match.matchKey]);
+    const sides = view.kind === 'none' ? null : view.sides.map((s) => ({ id: s.id, label: sideLabel(s.id, labels), score: s.score ?? 0 }));
+    const field = Object.values(state.matches.onField).filter(Boolean).length > 1 ? fieldLabel(state, record.match.fieldId) : '';
+    const unofficial = sides && (view.kind === 'live' || view.kind === 'unofficial') ? PIT_WORDS.scoreUnofficial : '';
+    /** @type {string[]} */
+    let words;
+    let time = '';
+    let timeLabel = '';
+    if (kind === 'live') {
+      words = [clock.periodLabel || ARENA_WORDS.liveScore, practice ? ARENA_WORDS.practiceTag : unofficial];
+      time = clock.text;
+    } else {
+      words = [statusTag(kind, { practice })?.word ?? '', practice ? '' : unofficial];
+      if (kind === 'setup' || kind === 'replay') {
+        time = clock.text;
+        timeLabel = ARENA_WORDS.matchLength;
+      } else if (kind === 'stopped' && clock.text) {
+        time = clock.text;
+        timeLabel = ARENA_WORDS.timeLeft;
+      }
+    }
+    return { kind: 'match', label: nowCardLine([ARENA_WORDS.now, field, ...words]), short: matchShort(record.match), sides, time, timeLabel, line: '' };
+  }
+
+  const last = lastResult(state, null, labels);
+  const result = last.record ? state.results[last.record.match.matchKey] : undefined;
+  if (last.record && result) {
+    const sides = last.record.match.sides.map((s) => ({ id: s.id, label: sideLabel(s.id, labels), score: result.sides.find((x) => x.id === s.id)?.score ?? 0 }));
+    return { kind: 'last', label: nowCardLine([PIT_WORDS.lastResult, ARENA_WORDS.final]), short: matchShort(last.record.match), sides, time: '', timeLabel: '', line: '' };
+  }
+  return { kind: 'none', label: ARENA_WORDS.now, short: '', sides: null, time: '', timeLabel: '', line: SAYS.noMatch.what };
+}
+
+/**
+ * The on-deck card: the first upcoming match not on a field yet, with its
+ * start time and whether that time is an estimate. Null when none is left.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {PitOptions} opts
+ * @returns {DeckCard | null}
+ */
+export function deckCard(state, nowMs, opts) {
+  const row = deckRows(state, nowMs, null).find((r) => r.onDeck);
+  if (!row) return null;
+  return {
+    label: nowCardLine([ARENA_WORDS.onDeck, ARENA_WORDS.reportToQueuing]),
+    short: matchShort(row.record.match),
+    time: row.atMs === null ? '' : opts.clockText(row.atMs),
+    timeLabel: row.atMs === null ? '' : row.label,
+  };
+}
+
+/**
+ * The schedule column: the matches not on a field yet, in order, the
+ * on-deck one marked, with the note above it ("Field 1 \u00b7 Q15 on deck").
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {PitOptions} opts
+ * @returns {{ rows: ScheduleRow[], note: string, timesNote: string, sides: Array<{ id: string, label: string }>, teams: number }}
+ */
+export function scheduleView(state, nowMs, opts) {
+  const labels = opts.labels ?? [];
+  const deck = deckRows(state, nowMs, null).filter((r) => r.now === '');
+  const shown = deck.slice(0, PIT_SCHEDULE_ROWS);
+  const rows = shown.map((r) => ({
+    short: matchShort(r.record.match),
+    time: r.atMs === null ? '' : opts.clockText(r.atMs),
+    here: r.onDeck,
+    sides: r.record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams] })),
+  }));
+  const fields = [...new Set(shown.map((r) => r.record.match.fieldId))];
+  const onDeck = shown.find((r) => r.onDeck);
+  const note = nowCardLine([fields.length === 1 && fields[0] ? fieldLabel(state, fields[0]) : '', onDeck ? onDeckNote(matchShort(onDeck.record.match)) : '']);
+  const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
+  const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
+  return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
+}
+
+/**
+ * The rankings column: the standings in pages of PIT_RANK_ROWS, with the
+ * note above it ("After Q14", and "1 of 2" when there are pages).
+ * @param {PublicState} state
+ * @returns {{ pages: Array<Array<{ rank: number, team: string, name: string, score: string, record: string, top: boolean }>>, asOf: string, label: string } | null}
+ */
+export function rankingsPages(state) {
+  const ranks = rankingsView(state);
+  if (!ranks) return null;
+  const key = state.rankings.standings?.asOfMatch;
+  const asOfRecord = key ? state.matches.byKey[key] : undefined;
+  const rows = ranks.rows.map((r) => ({ rank: r.rank, team: r.team, name: r.name, score: r.score, record: r.record, top: r.top }));
+  return { pages: pages(rows, PIT_RANK_ROWS), asOf: asOfRecord ? `After ${matchShort(asOfRecord.match)}` : '', label: ranks.label };
+}
+
+/**
+ * The rankings note for one page: "After Q14 \u00b7 1 of 2".
+ * @param {string} asOf
+ * @param {number} page 0-based
+ * @param {number} total
+ */
+export function rankingsNote(asOf, page, total) {
+  return nowCardLine([asOf, total > 1 ? pageOf(page + 1, total) : '']);
+}

@@ -1,8 +1,16 @@
 // @ts-check
 /**
- * Words for the head referee panel: match states, the disqualify buttons, and
- * the commit sheet. No DOM here; tests run it in Node.
+ * Words for the head referee panel: match states, the match picker, the
+ * score tiles, the band that says what blocks the commit, the differences,
+ * the fouls grid, the stations table, the disqualify guard, and the commit
+ * sheet. No DOM here; tests run it in Node.
  */
+
+import { breakdownView, sideLabel, stationLabel } from '../shared/model.js';
+import { PANEL_SAYS, fill } from '../shared/says.js';
+
+/** A catalog line by id. @param {keyof typeof PANEL_SAYS} id @returns {{ what: string, todo: string }} */
+const say = (id) => PANEL_SAYS[id];
 
 /** Match states in words, never the raw ids. @type {Record<string, string>} */
 export const STATE_WORDS = {
@@ -23,6 +31,18 @@ export function stateWord(state) {
 }
 
 /**
+ * One option in the match picker: "Qualification 14, under review". It
+ * names the match from the review API's title, then from the public record,
+ * and never shows the raw match key.
+ * @param {{ matchKey: string, state: string, title?: string | null }} candidate
+ * @param {string | null} [recordTitle] the title from the public state, when the API sent none
+ */
+export function pickerLabel(candidate, recordTitle = null) {
+  const title = candidate.title || recordTitle || 'Match';
+  return `${title}, ${stateWord(candidate.state).toLowerCase()}`;
+}
+
+/**
  * A disqualify button's words. A disqualified team carries the stop glyph.
  * @param {string} team
  * @param {boolean} on
@@ -31,21 +51,360 @@ export function dqLabel(team, on) {
   return on ? `\u2715 ${team} disqualified` : `Disqualify ${team}`;
 }
 
+/** What the disqualify guard says at each step: open, pick a team, then ask again. */
+export const DQ_WORDS = {
+  open: 'Disqualify a team',
+  hint: 'Asks which team, then asks again. That team gets 0 points and 0 ranking points for this match.',
+  pick: 'Which team?',
+  back: 'Go back',
+  undo: 'Undo',
+  /** @param {string} team */
+  ask: (team) => `Disqualify ${team}?`,
+  sure: 'That team gets 0 points and 0 ranking points for this match. It takes effect when you commit.',
+  /** @param {string} team */
+  yes: (team) => `Disqualify ${team}`,
+};
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/** "four" for 4; digits past ten. @param {number} n */
+export function numberWord(n) {
+  return NUMBER_WORDS[n] ?? String(n);
+}
+
+/** "Red 1", "Red 1 and Red 2", "Red 1, Red 2, and Blue 1". @param {string[]} items */
+export function andList(items) {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+/** @param {string} s */
+const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
 /**
- * The commit sheet's lines: the final scores by side and any disqualified team.
+ * The line over each score tile: "Red · leads by 23" on the leader, the
+ * side alone on the rest, "tied" on both when level. After commit the
+ * leader "wins by".
+ * @param {Record<string, number>} totals score by side id, in side order
+ * @param {(id: string) => string} side a side's word
+ * @param {boolean} [committed]
+ * @returns {Record<string, string>}
+ */
+export function leadWords(totals, side, committed = false) {
+  const entries = Object.entries(totals);
+  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
+  const [first, second] = sorted;
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const [id] of entries) out[id] = side(id);
+  if (!first || !second) return out;
+  if (first[1] === second[1]) {
+    for (const [id, n] of entries) if (n === first[1]) out[id] = `${side(id)} \u00b7 tied`;
+    return out;
+  }
+  out[first[0]] = `${side(first[0])} \u00b7 ${committed ? 'wins' : 'leads'} by ${first[1] - second[1]}`;
+  return out;
+}
+
+/**
+ * The commit sheet's lines: the match, the scores and who wins, any
+ * disqualified team, and what a commit means.
+ * @param {string} title the match name, such as "Qualification 14"
  * @param {Record<string, number | unknown>} totals score by side id
  * @param {(id: string) => string} side a side's word
  * @param {string[]} dq disqualified team numbers
  */
-export function commitSummary(totals, side, dq) {
+export function commitSummary(title, totals, side, dq) {
+  const entries = Object.entries(totals).map(([id, n]) => /** @type {[string, number]} */ ([id, Number(n)]));
+  const scores = entries.map(([id, n]) => `${side(id)} ${n}`).join(' \u00b7 ');
+  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
+  const [first, second] = sorted;
+  let outcome = '';
+  if (first && second) outcome = first[1] === second[1] ? ' Tied.' : ` ${side(first[0])} wins by ${first[1] - second[1]}.`;
   return {
-    title: 'Commit this result?',
-    scores: `${Object.entries(totals)
-      .map(([id, n]) => `${side(id)} ${String(n)}`)
-      .join(', ')}.`,
-    dq: dq.length ? `Disqualified: ${dq.join(', ')}.` : 'No team is disqualified.',
+    title: `Commit ${title}?`,
+    scores: `${scores}.${outcome}`,
+    dq: dq.length ? `Disqualified: ${dq.join(', ')}. ${dq.length === 1 ? 'That team gets' : 'Those teams get'} 0 points and 0 ranking points for this match.` : 'No team disqualified.',
+    note: `${say('review.commitNote').what} ${say('review.commitNote').todo}`,
+    back: 'Go back',
+    yes: 'Commit score',
+  };
+}
+
+/**
+ * The send-back sheet: what the head referee asks the scorers to check. The
+ * reason shows on every scorer tablet; it may be left empty.
+ * @param {string} title the match name, such as "Qualification 14"
+ */
+export function returnWords(title) {
+  return {
+    title: `Send ${title} back to the scorers?`,
+    label: 'What should the scorers check?',
+    placeholder: 'Such as: recount Red gears in AUTO',
+    note: 'Every scorer tablet unlocks and shows this. Each station checks its values and sends final again.',
+    back: 'Go back',
+    yes: 'Send back',
+    done: 'Sent back to the scorers.',
   };
 }
 
 /** Shown when the scores move while the commit sheet is open. */
 export const SCORES_CHANGED = 'The scores changed. Check them and commit again.';
+
+/** Shown once a commit lands; the desk toast says the same. */
+export const COMMITTED = say('review.committed').what;
+
+/**
+ * @typedef {{ tone: 'go' | 'warn' | 'info', icon: 'check' | 'bang' | 'clock', what: string, todo: string }} Band
+ * @typedef {{
+ *   committed: boolean,
+ *   missing: string[],
+ *   unsettled: Array<{ stations: string[] }>,
+ *   settled: number,
+ *   lostUnset: Array<{ station: string, count: number }>,
+ *   blockers: string[],
+ *   counts: { sentFinal: number, stations: number },
+ *   notFinal: string[],
+ *   practice?: boolean,
+ * }} BandInput
+ */
+
+/**
+ * The band under the score tiles: one bold line on what stands between the
+ * panel and the commit, and one line on what to do. Station names are
+ * already in words ("Red 1"), never ids.
+ * @param {BandInput} i
+ * @returns {Band}
+ */
+export function reviewBand(i) {
+  if (i.committed) return { tone: 'go', icon: 'check', ...say('review.committed') };
+  if (i.missing.length > 0) {
+    const line = say('review.waitingSync');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.missing) }), todo: line.todo };
+  }
+  // A station counts as done only on its newest final entry. Practice commits what was sent.
+  if (!i.practice && i.notFinal.length > 0) {
+    const line = say('review.waitingFinal');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.notFinal) }), todo: line.todo };
+  }
+  const n = i.unsettled.length;
+  if (n > 0) {
+    const others = i.lostUnset.length > 0 || i.blockers.length > n;
+    /** @param {string} todo */
+    const agrees = (todo) => (others ? todo : `${todo} ${say('review.elseAgrees').what}`);
+    if (n === 1) {
+      const between = i.unsettled[0]?.stations ?? [];
+      const line = say(between.length > 1 ? 'review.diffOne' : 'review.diffOneStations');
+      return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(between) }), todo: agrees(line.todo) };
+    }
+    const line = say('review.diffMany');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { count: upFirst(numberWord(n)) }), todo: agrees(line.todo) };
+  }
+  const lost = i.lostUnset[0];
+  if (lost) {
+    const line = say('review.lost');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { station: lost.station, count: lost.count, values: lost.count === 1 ? 'values is' : 'values are' }), todo: line.todo };
+  }
+  if (i.blockers.length > 0) return { tone: 'warn', icon: 'bang', what: i.blockers[0] ?? '', todo: '' };
+  const settledLine = i.settled === 1 ? say('review.settledOne').what : i.settled > 1 ? fill(say('review.settledAll').what, { count: numberWord(i.settled) }) : say('review.noDiffs').what;
+  if (i.notFinal.length > 0 && i.counts.stations > 0) {
+    const line = say('review.sentCount');
+    return {
+      tone: 'info',
+      icon: 'clock',
+      what: fill(line.what, { sent: i.counts.sentFinal, stations: i.counts.stations }),
+      todo: fill(line.todo, { names: andList(i.notFinal), have: i.notFinal.length === 1 ? 'has' : 'have' }),
+    };
+  }
+  const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations > 1 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
+  return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}${say('review.ready').what}`, todo: settledLine };
+}
+
+/**
+ * The commit button's words, and whether it may be tapped. The words say
+ * what is in the way, so a disabled button is never a dead end.
+ * @param {{ unsettled: number, missing: string[], notFinal?: string[], lostUnset: number, blockers: number, pending: number }} i
+ * @returns {{ label: string, ready: boolean }}
+ */
+export function commitAction(i) {
+  // The same order as the band: a station that has not sent comes first, then one that has not sent final.
+  if (i.missing.length === 1) return { label: `Waiting for ${i.missing[0]} to send final`, ready: false };
+  if (i.missing.length > 1) return { label: `Waiting for ${i.missing.length} stations to send final`, ready: false };
+  const notFinal = i.notFinal ?? [];
+  if (notFinal.length === 1) return { label: `Waiting for ${notFinal[0]} to send final`, ready: false };
+  if (notFinal.length > 1) return { label: `Waiting for ${notFinal.length} stations to send final`, ready: false };
+  if (i.unsettled > 0) return { label: `Settle ${i.unsettled} ${i.unsettled === 1 ? 'difference' : 'differences'} to commit`, ready: false };
+  if (i.lostUnset > 0) return { label: 'Set the lost values to commit', ready: false };
+  if (i.pending > 0) return { label: 'Save your changes to commit', ready: false };
+  return { label: 'Commit score', ready: i.blockers === 0 };
+}
+
+/**
+ * @typedef {{ id: string, label: string, scope?: string, kind?: string, period?: string, entry?: string, points?: number, credit?: { to: string }, choices?: string[], instances?: number }} FieldInfo
+ * @typedef {{ id: string, label: string }} PeriodInfo
+ * @typedef {{ kind: 'side' | 'robot' | 'field', side: string | null, station: string | null, field: string, instance: number | null }} PathParts
+ */
+
+/**
+ * A flat path in parts: `s.red.autoGears`, `r.red.red1.park`, `f.planterGears.0`.
+ * @param {string} path
+ * @returns {PathParts | null}
+ */
+export function parsePath(path) {
+  const p = path.split('.');
+  if (p[0] === 's' && p.length === 3) return { kind: 'side', side: p[1] ?? null, station: null, field: p[2] ?? '', instance: null };
+  if (p[0] === 'r' && p.length === 4) return { kind: 'robot', side: p[1] ?? null, station: p[2] ?? null, field: p[3] ?? '', instance: null };
+  if (p[0] === 'f' && p.length === 3) return { kind: 'field', side: null, station: null, field: p[1] ?? '', instance: Number(p[2]) };
+  return null;
+}
+
+/**
+ * What a value is, in the words the head referee reads: the field, its
+ * period, and whose it is, such as "Gears scored in TELEOP", "TELEOP", "Red".
+ * @param {string} path
+ * @param {{ fields: FieldInfo[], periods: PeriodInfo[], labels: import('../shared/model.js').SideLabel[], fallback?: string }} ctx
+ * @returns {{ label: string, period: string, owner: string }}
+ */
+export function pathWords(path, ctx) {
+  const parts = parsePath(path);
+  const field = parts ? ctx.fields.find((f) => f.id === parts.field) : undefined;
+  if (!parts || !field) return { label: ctx.fallback ?? 'A value', period: '', owner: '' };
+  const label = parts.kind === 'field' && (field.instances ?? 1) > 1 ? `${field.label} ${(parts.instance ?? 0) + 1}` : field.label;
+  const period = field.period && field.period !== 'any' ? (ctx.periods.find((p) => p.id === field.period)?.label ?? '') : '';
+  const owner = parts.kind === 'robot' && parts.station ? stationLabel(parts.station, ctx.labels) : parts.side ? sideLabel(parts.side, ctx.labels) : '';
+  return { label, period, owner };
+}
+
+/** The words joined with a middle dot, skipping the empty ones. @param {{ label: string, period: string, owner: string }} w */
+export function whatLine(w) {
+  return [w.label, w.period, w.owner].filter(Boolean).join(' \u00b7 ');
+}
+
+/**
+ * A choice's buttons from the pack's choices: a side id reads as the side,
+ * `none` reads None. No option is added, so None shows once.
+ * @param {string[]} choices
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ */
+export function choiceOptions(choices, labels) {
+  return choices.map((c) => ({ value: c, label: c === 'none' ? 'None' : sideLabel(c, labels) }));
+}
+
+/**
+ * A value in words: Yes or No, a choice's word, or the number.
+ * @param {unknown} value
+ * @param {string | undefined} kind
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ */
+export function valueWord(value, kind, labels) {
+  if (value === null || value === undefined) return 'Not set';
+  if (kind === 'boolean' || typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (kind === 'choice' && typeof value === 'string') return value === 'none' ? 'None' : sideLabel(value, labels);
+  return String(value);
+}
+
+/**
+ * The settled receipt: "Gears planted, high, Red: settled at 8 by the head referee at 10:41:52."
+ * @param {{ label: string, owner: string }} w
+ * @param {string} value the value in words
+ * @param {string} at the time in words, or empty
+ */
+export function settledLine(w, value, at) {
+  return `${[w.label, w.owner].filter(Boolean).join(', ')}: settled at ${value} by the head referee${at ? ` at ${at}` : ''}.`;
+}
+
+/** Keeps a logged reason inside the core's 200 characters. @param {string} text */
+const fit = (text) => (text.length > 200 ? `${text.slice(0, 199)}.` : text);
+
+/**
+ * The reason logged when the head referee settles a difference by tapping a value.
+ * @param {string} what the value's words
+ * @param {Array<{ who: string, value: string }>} said each station and what it sent
+ * @param {string} chosen
+ */
+export function settleReason(what, said, chosen) {
+  return fit(`Settled a difference on ${what}: ${said.map((s) => `${s.who} said ${s.value}`).join(', ')}. Set to ${chosen}.`);
+}
+
+/** The reason logged when the head referee sets a foul count. @param {string} label @param {number} n */
+export function foulReason(label, n) {
+  return fit(`${label}: set to ${n} on the head referee panel.`);
+}
+
+/**
+ * The head referee's own values (fouls) as a grid. With two sides and fouls
+ * credited to the opponent, each column holds what one side is credited:
+ * the left column is the fouls the other side committed, so it reads
+ * "Minor fouls committed by Blue" over "+5 to Red each". Paths come from the
+ * review view; points and credit from the public season.
+ * @param {Record<string, { label: string, kind: string, side: string | null, entry: string, min?: number | null, max?: number | null }>} paths
+ * @param {FieldInfo[]} fields
+ * @param {string[]} sideIds
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ * @returns {Array<{ path: string, label: string, hint: string, kind: string, min: number, max: number | null }>}
+ */
+export function refCells(paths, fields, sideIds, labels) {
+  /** @type {Map<string, Array<{ path: string, info: { label: string, kind: string, min?: number | null, max?: number | null }, parts: PathParts | null }>>} */
+  const byField = new Map();
+  for (const [path, info] of Object.entries(paths)) {
+    if (info.entry !== 'headReferee') continue;
+    const parts = parsePath(path);
+    const key = parts?.field ?? path;
+    byField.set(key, [...(byField.get(key) ?? []), { path, info, parts }]);
+  }
+  /** @type {ReturnType<typeof refCells>} */
+  const out = [];
+  for (const [fieldId, list] of byField) {
+    const field = fields.find((f) => f.id === fieldId);
+    const opponent = field?.credit?.to === 'opponent' && sideIds.length === 2;
+    // Ordered by the side credited, so the left column credits the left side.
+    const ordered = opponent ? sideIds.flatMap((credited) => list.filter((x) => x.parts?.side && x.parts.side !== credited)) : list;
+    for (const { path, info, parts } of ordered) {
+      const by = parts?.side ?? null;
+      const label = field && by ? `${field.label} by ${sideLabel(by, labels)}` : field?.label ?? info.label;
+      let hint = '';
+      if (field && typeof field.points === 'number' && field.points !== 0) {
+        const to = opponent ? sideIds.find((id) => id !== by) : undefined;
+        hint = to ? `+${field.points} to ${sideLabel(to, labels)} each` : `${field.points} ${Math.abs(field.points) === 1 ? 'point' : 'points'} each`;
+      }
+      out.push({ path, label, hint, kind: info.kind, min: info.min ?? 0, max: info.max ?? null });
+    }
+  }
+  return out;
+}
+
+/**
+ * One row of the stations table.
+ * @param {{ lastSeenMsAgo: number | null }} station
+ * @param {{ rev: number, final?: boolean, enteredAt?: string } | undefined} entry
+ * @param {string | undefined} lost the reason it was marked lost
+ * @param {(iso: string) => string} time
+ * @returns {{ tablet: { ok: boolean, text: string }, entry: string, sent: string }}
+ */
+export function stationRow(station, entry, lost, time) {
+  const ms = station.lastSeenMsAgo;
+  const tablet = ms === null ? { ok: false, text: 'Not signed in' } : ms < 20_000 ? { ok: true, text: 'Here' } : { ok: false, text: `Asleep, last seen ${Math.round(ms / 1000)} s ago` };
+  const words = entry ? `Revision ${entry.rev}` : lost !== undefined ? 'Marked lost' : 'Nothing sent';
+  const sent = entry?.final && entry.enteredAt ? time(entry.enteredAt) : 'Not sent';
+  return { tablet, entry: words, sent };
+}
+
+/** The points earned from the other side's fouls, as the breakdown row reads it. */
+export const PENALTY_EARNED = 'Penalty points earned';
+
+/**
+ * The breakdown table: points by part for each side, then the total.
+ * @param {Record<string, Array<{ period: string, points: number }>>} parts by side id, from the review view
+ * @param {Record<string, number>} totals
+ * @param {{ periods: PeriodInfo[] } | null} timing
+ * @returns {{ sides: string[], rows: Array<{ id: string, label: string, values: Record<string, string>, total: boolean }> } | null}
+ */
+export function refBreakdown(parts, totals, timing) {
+  const sides = Object.keys(totals);
+  const view = breakdownView(/** @type {any} */ ({ sides: sides.map((id) => ({ id, parts: parts[id] ?? [] })) }), /** @type {any} */ (timing));
+  if (!view) return null;
+  const rows = view.rows.map((r) => (r.id === 'penalty' ? { ...r, label: PENALTY_EARNED } : r));
+  rows.push({ id: 'total', label: 'Total', values: Object.fromEntries(sides.map((id) => [id, String(totals[id] ?? 0)])), total: true });
+  return { sides, rows };
+}

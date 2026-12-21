@@ -248,7 +248,8 @@ describe('scorer stations and head referee review', () => {
     { id: 'blue', teams: ['99903', '99904'] },
   ];
   const stations = defaultStations(pack, ['red', 'blue']);
-  const entry = (stationId: string, flat: Record<string, number | boolean | string>, rev = 1): StationEntry => ({ matchKey: 'qm1', stationId, side: stationId, rev, seq: rev, values: {}, flat, enteredAt: '' });
+  // Each entry here was sent final, unless a test says otherwise.
+  const entry = (stationId: string, flat: Record<string, number | boolean | string>, rev = 1, final = true): StationEntry => ({ matchKey: 'qm1', stationId, side: stationId, rev, seq: rev, values: {}, flat, enteredAt: '', ...(final ? { final: true as const } : {}) });
 
   it('gives each station only its own side, and fouls only to the head referee', () => {
     expect(stations.map((s) => s.stationId)).toEqual(['red', 'blue', 'field']);
@@ -296,6 +297,19 @@ describe('scorer stations and head referee review', () => {
     expect(commitBlockers(settled)).toEqual([]);
     expect(settled.flat['s.red.autoGears']).toBe(4);
     expect(settled.adjusted).toContain('s.blue.majorFouls');
+  });
+
+  it('waits for a station whose newest entry is not final, until it sends final or is marked lost', () => {
+    const working = { red: entry('red', { 's.red.autoGears': 3 }, 2, false), blue: entry('blue', {}), field: entry('field', {}) };
+    const merged = mergeEntries(pack, sides, stations, working);
+    expect(merged.notFinal).toEqual(['red']);
+    expect(commitBlockers(merged)).toEqual(['Waiting for red to send final. Ask the scorer to send final, or mark the station lost with a reason.']);
+    expect(commitBlockers(mergeEntries(pack, sides, stations, { ...working, red: entry('red', { 's.red.autoGears': 3 }, 3) }))).toEqual([]);
+    // Marked lost: its newest entry stays in the totals, and it no longer holds the commit.
+    const lost = mergeEntries(pack, sides, stations, working, { red: 'Tablet battery died.' });
+    expect(lost.notFinal).toEqual([]);
+    expect(lost.flat['s.red.autoGears']).toBe(3);
+    expect(commitBlockers(lost)).toEqual([]);
   });
 
   it('builds the committed score with ranking points, and says Leading or Level before commit', () => {

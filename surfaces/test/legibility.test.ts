@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { themeTokens } from './css.js';
+import { eventTheme, themeTokens } from './css.js';
 
 const root = new URL('..', import.meta.url);
 const rootPath = fileURLToPath(root);
@@ -41,12 +41,12 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const theme = vars(read('shared/brand/theme.css'));
 // The tablets run in the default theme, Iris dark; the light block must not stand in for it.
 const tokens = themeTokens(read('shared/brand/tokens.css'), 'dark');
 const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'display/playoffs.css', 'timer/timer.css', 'pit/pit.css'];
 
-describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {
+describe.each(['iris', 'graphite'] as const)('theme contrast, %s (all text on venue surfaces at 4.5:1 or more)', (name) => {
+  const theme = eventTheme(read('shared/brand/theme.css'), name);
   const pairs: Array<[string, string, string]> = [
     ['ink on surface', '--theme-ink', '--theme-surface'],
     ['ink on plates', '--theme-ink', '--theme-surface-alt'],
@@ -58,6 +58,13 @@ describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {
     ['ink on the ready plate', '--theme-ink', '--plate-ready'],
     ['emergency ink on its fill', '--emergency-ink', '--emergency-fill'],
     ['warning ink on its fill', '--plate-warn-ink', '--plate-warn'],
+    ['plate ink on station plates', '--plate-ink', '--theme-surface-alt'],
+    ['plate ink on the ready plate', '--plate-ink', '--plate-ready'],
+    ['plate ink on the stop plate', '--plate-ink', '--plate-stop'],
+    ['ink on the red wash', '--theme-ink', '--red-wash'],
+    ['ink on the blue wash', '--theme-ink', '--blue-wash'],
+    ['muted ink on the red wash', '--theme-ink-muted', '--red-wash'],
+    ['muted ink on the blue wash', '--theme-ink-muted', '--blue-wash'],
   ];
   for (const [name, fg, bg] of pairs) {
     it(name, () => {
@@ -93,7 +100,12 @@ describe('venue type floor', () => {
 
   it('sets primary text at 64 px at 1080 or larger', () => {
     expect(px('--d-primary')).toBeGreaterThanOrEqual(64);
-    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title']) expect(px(name)).toBeGreaterThan(64);
+    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title', '--a-score', '--a-score-final', '--t-clock']) expect(px(name)).toBeGreaterThan(64);
+  });
+
+  it('sets the pit dense tier at 40 px cells in 46 px rows, for the pit only', () => {
+    expect([px('--pit-text'), px('--pit-row'), px('--pit-dim'), px('--pit-head')]).toEqual([40, 46, 36, 28]);
+    for (const file of ['shared/surface.css', 'display/display.css', 'timer/timer.css']) expect(read(file).replace(/^\s*--pit-[a-z]+:.*$/gm, ''), file).not.toMatch(/var\(--pit-/);
   });
 
   it('uses the primary size or larger for the lines a reader needs', () => {
@@ -112,8 +124,11 @@ describe('venue type floor', () => {
       for (const m of read(file).matchAll(/font-size:\s*([^;]+);/g)) {
         const value = m[1]!.trim();
         const tok = /^var\(--d-([a-z]+)\)$/.exec(value);
+        // The match surface sizes (--a-score, --t-clock, the pit tier): declared at 28 px or more.
+        const named = /^var\((--(?:a|t|pit)-[a-z-]+)\)$/.exec(value);
         const calc = /^calc\((\d+) \* var\(--px\)\)$/.exec(value);
-        expect(tok !== null || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
+        const namedOk = named !== null && /^calc\((\d+) \* var\(--px\)\)$/.test(base[named[1]!] ?? '') && px(named[1]!) >= 28;
+        expect(tok !== null || namedOk || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
       }
     }
   });
@@ -142,7 +157,7 @@ describe('colors', () => {
   });
 
   it('keeps hex values out of page CSS', () => {
-    for (const file of [...VENUE_CSS, 'shared/tablet.css', 'front/front.css']) expect(read(file), file).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+    for (const file of [...VENUE_CSS, 'shared/tablet.css', 'ref/ref.css', 'front/front.css']) expect(read(file), file).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   });
 
   it('uses alliance colors only through the side marker', () => {
@@ -150,6 +165,40 @@ describe('colors', () => {
       for (const line of read(file).split('\n')) {
         if (/var\(--alliance-(red|blue)\)/.test(line)) expect(line, file).toMatch(/\[data-side='(red|blue)'\]/);
       }
+    }
+  });
+});
+
+describe('tablet touch targets and the bands under the bar', () => {
+  const tablet = stripComments(read('shared/tablet.css'));
+  const work = stripComments(read('shared/work.css'));
+  const pages = ['ref/ref.css', 'score/score.css'].map((f) => [f, stripComments(read(f))] as const);
+  const block = (css: string, sel: string) => new RegExp(`(?:^|\\n|\\})\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const px = (v: string) => Number(/^(\d+)px$/.exec(v.trim())?.[1] ?? NaN);
+
+  it('makes every generic control on a tablet at least 48 px', () => {
+    const t = vars(block(tablet, 'body.tablet'));
+    expect(px(t['--target-touch'] ?? '')).toBeGreaterThanOrEqual(48);
+    // The work controls fall back to the touch token, so they reach 48 on both tablets.
+    expect(block(work, '.fs-work button, .fs-signin button, .fs-work select, .fs-signin select, .fs-work input, .fs-signin input')).toMatch(/min-height:\s*var\(--target-touch\)/);
+    // No page sets a control below 48 px.
+    for (const [file, css] of pages) {
+      for (const m of css.matchAll(/([^{}]*(?:button|select|input)[^{}]*)\{([^}]*)\}/g)) {
+        const h = /min-height:\s*(\d+)px/.exec(m[2]!);
+        if (h) expect(Number(h[1]), `${file}: ${m[1]!.trim()}`).toBeGreaterThanOrEqual(48);
+      }
+    }
+  });
+
+  it('sticks the emergency band right under the bar on both tablets, from one height', () => {
+    const t = vars(block(tablet, 'body.tablet'));
+    expect(px(t['--tb-bar-h'] ?? '')).toBe(60);
+    expect(block(tablet, '.tb-bar')).toMatch(/min-height:\s*var\(--tb-bar-h\)/);
+    expect(block(tablet, 'body.tablet .fs-emergency')).toMatch(/top:\s*var\(--tb-bar-h\)/);
+    // Neither page sets its own bar height or band offset, so the two cannot drift apart.
+    for (const [file, css] of pages) {
+      expect(css, file).not.toMatch(/\.tb-bar\s*\{[^}]*min-height/);
+      expect(css, file).not.toMatch(/\.fs-emergency\s*\{[^}]*top:/);
     }
   });
 });

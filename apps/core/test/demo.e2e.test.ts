@@ -110,7 +110,7 @@ describe('demo mode: a fictional FTC scrimmage, end to end', () => {
     // Scorer tablets: each enters its own station's counts.
     const entries: Record<string, Record<string, unknown>> = { red: { 's.red.autoGears': 3, 's.red.teleopGears': 5 }, blue: { 's.blue.teleopGears': 4 }, field: { 'f.planterOwner.0': 'blue', 'f.planterGears.0': 2 } };
     for (const [stationId, values] of Object.entries(entries)) {
-      const r = await tablets.get(stationId)!.post('/api/score/entry', { matchKey: key, stationId, device: `live-tablet-${stationId}`, seq: 1, values });
+      const r = await tablets.get(stationId)!.post('/api/score/entry', { matchKey: key, stationId, device: `live-tablet-${stationId}`, seq: 1, values, final: true });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
 

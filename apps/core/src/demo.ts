@@ -197,7 +197,7 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
       const entry = score.entries.find((e) => e.side === st.side);
       const flat = ((entry?.pack as { flat?: Record<string, unknown> } | undefined)?.flat ?? {}) as Record<string, unknown>;
       const values = st.fields.length === 0 ? flat : Object.fromEntries(Object.entries(flat).filter(([path]) => st.fields.includes(path.split('.').pop()!)));
-      await tablets.get(st.stationId)!.must('/api/score/entry', { matchKey, stationId: st.stationId, device: `demo-tablet-${st.stationId}`, seq, values });
+      await tablets.get(st.stationId)!.must('/api/score/entry', { matchKey, stationId: st.stationId, device: `demo-tablet-${st.stationId}`, seq, values, final: true });
     }
     await ref.must('/api/review/commit', { matchKey });
     await desk.must('/api/match/post', { matchKey });

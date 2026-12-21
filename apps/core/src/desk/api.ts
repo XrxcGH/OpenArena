@@ -425,7 +425,7 @@ export function createDeskApi(deps: DeskDeps) {
   // -------------------------------------------------------------------------
 
   /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
-  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit'] as const;
+  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme'] as const;
 
   on('POST', '/api/event/settings', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
@@ -440,6 +440,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
     if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
+    if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');

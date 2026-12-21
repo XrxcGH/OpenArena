@@ -7,7 +7,7 @@
  */
 
 import type { MatchResultFlag, TeamNumber } from '@openarena/event-log';
-import type { MatchBreakdown } from './scoring.js';
+import type { MatchBreakdown, SidePart } from './scoring.js';
 
 export interface SideResult {
   id: string;
@@ -21,6 +21,12 @@ export interface SideResult {
   rankingPoints: Record<string, number>;
   /** Aggregates from the evaluator, for tiebreakers. */
   aggregates: Record<string, number>;
+  /**
+   * Points by part (each period, then `penalty`), worked out from the
+   * breakdown with the event's pack when public state is built. Absent in the
+   * log, for a result with no breakdown, and when no pack is loaded.
+   */
+  parts?: SidePart[];
 }
 
 export interface MatchResult {

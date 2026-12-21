@@ -153,9 +153,11 @@ describe('entryStatus', () => {
     expect(entryStatus({ ...base, pending: true })).toMatchObject({ tone: 'busy', text: SAVED_SENDING });
   });
 
-  it('says Sent when the desk has these values, and Changed when it does not', () => {
+  it('says Sent when the desk has these values as final, and Changed when it does not', () => {
     const myEntry = { flat: { a: 3 }, enteredAt: T1 };
-    expect(entryStatus({ ...base, myEntry, values: { a: 3 } })).toMatchObject({ tone: 'sent', glyph: '\u2713', text: "Sent. The desk has this tablet's entry from 9:00." });
+    // During the match and on the check screen nothing final is sent yet: saved and synced, never Sent.
+    expect(entryStatus({ ...base, myEntry, values: { a: 3 } })).toMatchObject({ tone: 'sent', glyph: '\u2713', text: 'Saved on this tablet. Synced at 9:00.' });
+    expect(entryStatus({ ...base, myEntry: { ...myEntry, final: true }, values: { a: 3 } })).toMatchObject({ tone: 'sent', glyph: '\u2713', text: "Sent. The desk has this tablet's entry from 9:00." });
     expect(entryStatus({ ...base, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_OPEN });
     expect(entryStatus({ ...base, open: false, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_CLOSED });
     expect(entryStatus(base)).toMatchObject({ tone: 'none', text: NOTHING_SENT });

@@ -98,6 +98,47 @@ describe('the match console after a stop', () => {
   });
 });
 
+describe('the field card', () => {
+  it('a running match offers End early with a confirm, and the Abort note', () => {
+    const html = matches(eventState({ ...record('running'), startedAt: new Date().toISOString() }));
+    expect(html).toContain('End early…');
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).toContain('Abort (Official)');
+    expect(html).toContain('End early asks you to confirm, then scores what was played. Abort asks for the Official code.');
+    expect(html).toContain('Field 1 · Qualification 1');
+    expect(html).toContain('Running');
+  });
+
+  it('a committed match says so, offers Post and Correct score, and holds the next load until the post', () => {
+    const s = eventState(record('committed'));
+    s.scoring.results.qm1 = {
+      matchKey: 'qm1',
+      eventId: 'x',
+      official: true,
+      source: 'openarena',
+      sides: [
+        { id: 'red', teams: ['99901'], score: 87, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} },
+        { id: 'blue', teams: ['99902'], score: 64, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} },
+      ],
+      result: { winner: 'red', tie: false },
+      breakdown: { sides: {}, field: {} },
+      committedAt: '2027-02-06T10:42:30.000-08:00',
+    } as never;
+    const html = matches(s);
+    for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Red · winner', 'Post to screens', 'Correct score…', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
+  });
+
+  it('shows the projector, the screens, and up next beside the field card', () => {
+    const html = matches(eventState(record('loaded')));
+    expect(html).toContain('On the projector');
+    expect(html).toContain('src="/s/display/?field=1&amp;preview=1"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('No screens are connected.');
+    expect(html).toContain('Up next');
+  });
+});
+
 describe('start reasons and stop lines', () => {
   it('names the tablets a start waits for', () => {
     expect(startWhy({ missing: [{ stationId: 'red', label: 'Red scorer' }, { stationId: 'field', label: 'Field scorer' }], blockers: [] })).toEqual(['Start waits for these tablets to sign in: Red scorer, Field scorer.']);

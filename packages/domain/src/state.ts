@@ -68,6 +68,8 @@ export interface ScoringSlice {
   lost: Record<string, Record<string, string>>;
   /** Uncommitted entries closed when the event switched to linked mode. Kept for export, never aired. */
   held: StationEntry[];
+  /** Matches the head referee sent back to the scorers, with the reason ('' when none), until review starts again. */
+  returned: Record<string, string>;
 }
 
 /** The event's settings (event.json), as last saved through the log. */
@@ -228,7 +230,7 @@ export function initialState(): OpenArenaState {
     meta: { stream: null, lastSeq: 0, lastEventId: null, lastAt: null, logMode: null, writerVersion: null, program: null, eventKey: null },
     mode: { fieldMode: null, fieldSystem: null, official: false, changedAt: null },
     matches: { byKey: {}, order: [], onField: {} },
-    scoring: { entries: {}, results: {}, corrections: [], disputes: [], cards: [], stationSeq: {}, lost: {}, held: [] },
+    scoring: { entries: {}, results: {}, corrections: [], disputes: [], cards: [], stationSeq: {}, lost: {}, held: [], returned: {} },
     rankings: { standings: null },
     alerts: { emergency: null, statusCard: null },
     robot: { stations: {}, lastStopAllAt: null, setting: { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null } },

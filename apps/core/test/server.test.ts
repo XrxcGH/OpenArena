@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { startCore, type RunningCore } from '../src/core.js';
-import { hostAllowed } from '../src/http.js';
+import { CSP, CSP_FRAMEABLE, frameableByDesk, hostAllowed } from '../src/http.js';
 import { resolveInside } from '../src/static.js';
 import { matchRoute } from '../src/routes.js';
 
@@ -52,6 +52,16 @@ describe('core server', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(await res.text()).toContain('front');
+  });
+
+  it('lets only the audience display sit in a frame, and only on this core', async () => {
+    expect(frameableByDesk('/s/display/')).toBe(true);
+    expect(frameableByDesk('/s/display/index.html')).toBe(true);
+    for (const p of ['/', '/app/', '/s/pit/', '/s/timer/', '/s/score/', '/s/ref/', '/s/display/display.js', '/api/state']) expect(frameableByDesk(p), p).toBe(false);
+    expect(CSP_FRAMEABLE).toContain("frame-ancestors 'self'");
+    expect(CSP_FRAMEABLE.replace("frame-ancestors 'self'", "frame-ancestors 'none'")).toBe(CSP);
+    expect((await get('/')).headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect((await get('/s/display/')).headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
   });
 
   it('answers only allowlisted routes, with a sentence', async () => {

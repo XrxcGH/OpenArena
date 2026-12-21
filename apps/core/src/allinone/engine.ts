@@ -721,7 +721,10 @@ export class Engine {
    * every entry with a per-station sequence number until acknowledged; the
    * core drops anything at or below the highest number it already logged.
    */
-  scoreEntry(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown }): CommandResult<{ duplicate: boolean; rev: number }> {
+  scoreEntry(
+    actor: Actor,
+    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown },
+  ): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
     if (gate) return withCode(gate, 'notScoring');
@@ -751,7 +754,8 @@ export class Engine {
     if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.#nowIso();
-    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt };
+    // Send final: this station is done. With no values it says zero is the answer.
+    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(input.final === true ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
     return { ok: true, events: [ev], body: { duplicate: false, rev } };
@@ -770,9 +774,9 @@ export class Engine {
     if (!record || !pack) return null;
     const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {});
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
-    // In practice a station with no entry counts as zero; station differences still block.
+    // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
-    const blockers = commitBlockers(practice ? { ...merged, missing: [] } : merged);
+    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged);
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
     const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
     return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows };
@@ -856,16 +860,25 @@ export class Engine {
     return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
-  returnToScorers(actor: Actor, input: { matchKey?: unknown }): CommandResult {
+  /** Sends a match back to its scorers, with what to check: the scorer tablets show the reason. */
+  returnToScorers(actor: Actor, input: { matchKey?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'return');
     if (why) return refuse(why);
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
     return {
       ok: true,
-      events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })],
+      events: [
+        this.#write(
+          'score.review.decided',
+          { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role, ...(reason ? { reason } : {}) },
+          { visibility: 'public', by: role, matchKey: record.match.matchKey },
+        ),
+      ],
       says: `${matchName(record.match)} went back to the scorers.`,
     };
   }

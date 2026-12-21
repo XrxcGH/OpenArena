@@ -3,7 +3,7 @@
  * or the same key in another event, starts empty.
  */
 import { describe, expect, it } from 'vitest';
-import { attemptOf, reconcileDrafts, sameAttempt, sentLine, unknownStationLine, waitingLine } from '../score/drafts.js';
+import { attemptOf, reconcileDrafts, sameAttempt, sentLine, syncedLine, unknownStationLine, waitingLine } from '../score/drafts.js';
 import type { Draft, Queued } from '../score/drafts.js';
 
 const T1 = '2026-12-20T17:00:00.000Z';
@@ -101,6 +101,10 @@ describe('scorer words', () => {
   it('says when the desk got the entry, not a revision number', () => {
     expect(sentLine(T1, () => '9:00 AM')).toBe("Sent. The desk has this tablet's entry from 9:00 AM.");
     expect(sentLine('', () => 'x')).not.toMatch(/revision/);
+  });
+  it('says saved and synced, never Sent, before Send final', () => {
+    expect(syncedLine(T1, () => '9:00 AM')).toBe('Saved on this tablet. Synced at 9:00 AM.');
+    expect(syncedLine('', () => 'x')).toBe('Saved on this tablet.');
   });
   it('says why a link\'s station was not used', () => {
     expect(unknownStationLine('red1')).toBe("This link names station red1, which this event does not have. Pick this tablet's station.");

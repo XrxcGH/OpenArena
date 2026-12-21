@@ -11,55 +11,99 @@
     <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/display/display.css" />
     <link rel="stylesheet" href="/s/display/playoffs.css" />
+    <script src="/s/shared/theme-boot.js"></script>
   </head>
-  <body>
+  <body data-glow>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to OpenArena.</h1></div>
-    <div id="venue" class="venue fs-hidden">
-      <header class="venue-head">
-        <h1 id="title" class="venue-title"></h1>
-        <div class="venue-side"><span id="head-note" class="label"></span></div>
+
+    <!-- Standby with an event open: the event, the time now, and the first match. -->
+    <div id="idle" class="arena idle fs-hidden">
+      <header class="idle-head">
+        <div class="idle-name">
+          <div id="idle-field" class="lbl"></div>
+          <div id="idle-event" class="idle-event"></div>
+          <div id="idle-game" class="idle-game"></div>
+        </div>
+        <div class="idle-now"><div class="lbl">Time now</div><div id="idle-wall" class="wall"></div></div>
       </header>
-      <main class="venue-body">
-        <section id="match-view" class="panel" aria-live="polite">
-          <div class="match-grid">
-            <div id="plate-a" class="side-plate" data-edge="left"></div>
-            <div class="center">
-              <div id="clock" class="clock">0:00</div>
-              <div id="period" class="period"></div>
-              <div id="skip" class="skip label"></div>
-            </div>
-            <div id="plate-b" class="side-plate" data-edge="right"></div>
+      <main class="idle-main">
+        <section id="first" class="first fs-hidden" aria-live="polite">
+          <div class="first-what">
+            <span id="first-word" class="lbl"></span>
+            <span id="first-title" class="first-title"></span>
+            <div id="first-sides" class="first-sides"></div>
           </div>
-          <p id="says" class="says"></p>
-          <div id="card-band" class="card-band fs-hidden"></div>
+          <div class="first-when">
+            <span id="first-starts" class="lbl"></span>
+            <span id="first-time" class="clock"></span>
+            <span id="first-label" class="lbl"></span>
+          </div>
+        </section>
+      </main>
+      <div id="idle-says" class="sayswhy"></div>
+      <footer class="foot"><span id="idle-credit" class="name-only"></span></footer>
+    </div>
+
+    <!-- The arena frame: header, the panel, the period rail, the says-why row (or the ticker), and the foot. -->
+    <div id="arena" class="arena fs-hidden">
+      <header class="head">
+        <h1><span id="title"></span><span id="of" class="of"></span></h1>
+        <div class="right"><span id="pager" class="pager"></span><span id="head-note" class="lbl ink"></span><span id="tag"></span><span id="field" class="lbl"></span></div>
+      </header>
+      <div class="arena-body">
+        <section id="match-view" class="panel" aria-live="polite">
+          <main id="stage" class="stage">
+            <section id="half-a" class="half"></section>
+            <div id="center" class="center">
+              <span id="phase" class="phase"></span>
+              <span id="center-label" class="lbl"></span>
+              <span id="big-word" class="big-word"></span>
+              <span id="clock" class="clock"></span>
+              <span id="sub" class="sub"></span>
+              <span id="line" class="line"></span>
+              <ol id="steps" class="steps"></ol>
+              <div id="breakdown" class="bkc"></div>
+            </div>
+            <section id="half-b" class="half"></section>
+          </main>
         </section>
         <section id="next-view" class="panel">
-          <p class="next-time"><span id="next-time-label"></span> <span id="next-time-clock" class="num"></span></p>
-          <div class="next-grid">
-            <div id="next-a" class="side-plate" data-edge="left"></div>
-            <div id="next-b" class="side-plate" data-edge="right"></div>
-          </div>
-          <p id="now-line" class="now-line fs-hidden"></p>
+          <main class="next-wrap">
+            <div class="next-main">
+              <section id="next-a" class="half"></section>
+              <div class="center">
+                <span id="next-label" class="lbl"></span>
+                <span id="next-time" class="clock"></span>
+                <span id="next-sub" class="sub"></span>
+              </div>
+              <section id="next-b" class="half"></section>
+            </div>
+            <div id="qrows" class="qrows"></div>
+          </main>
         </section>
         <section id="rank-view" class="panel">
-          <table class="board" id="rank-table"></table>
+          <main id="rank-board" class="rank-board"></main>
         </section>
         <section id="alliance-view" class="panel">
           <table class="board" id="alliance-table"></table>
-          <p id="alliance-says" class="says"></p>
         </section>
         <section id="bracket-view" class="panel">
           <div id="bracket-grid" class="bracket-grid"></div>
         </section>
         <section id="card-view" class="panel">
-          <p id="card-kind" class="label"></p>
-          <p id="card-message" class="card-message"></p>
-          <p id="card-return" class="card-return num"></p>
+          <div class="card">
+            <p id="card-kind" class="lbl"></p>
+            <p id="card-message" class="card-message"></p>
+            <p id="card-return" class="card-return"></p>
+          </div>
         </section>
-      </main>
-      <footer class="venue-foot">
-        <span id="record-line" class="record-line"></span>
+      </div>
+      <div id="rail" class="rail"></div>
+      <div id="says" class="sayswhy"></div>
+      <div id="ticker" class="ticker"></div>
+      <footer class="foot">
+        <span id="record-line" class="rec"></span>
         <span id="credit"></span>
       </footer>
     </div>

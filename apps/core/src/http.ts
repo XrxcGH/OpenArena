@@ -9,7 +9,8 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { publicPlayoffs, says, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicPlayoffs, says, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -48,6 +49,8 @@ export interface ServerDeps {
   startedAt?: string;
   /** The public part of the season. Absent: screens count the clock up and use side ids as labels. */
   getSeason?: () => PublicSeason;
+  /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
+  getPack?: () => SeasonPack | null;
   now?: () => Date;
   /** Serve HTTPS with this certificate (LAN endpoints); plain HTTP when absent (this computer). */
   tls?: { cert: string; key: string };
@@ -96,6 +99,17 @@ export const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/**
+ * The audience display may sit in a frame on this core's own pages (the desk's
+ * projector preview), and nowhere else. Every other page frames nowhere.
+ */
+export const CSP_FRAMEABLE = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+
+/** Whether a path is a page the desk may frame: the audience display only. */
+export function frameableByDesk(path: string): boolean {
+  return path === '/s/display/' || path === '/s/display/index.html';
+}
+
 function securityHeaders(res: ServerResponse): void {
   res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -139,8 +153,28 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
   return out;
 }
 
+/**
+ * Committed results with each side's points by part (each period, then
+ * penalty), worked out from the committed breakdown with the event's pack.
+ * Totals only, as screens show them: never a station, a tablet, or a value.
+ * A result with no breakdown (copied from a field system) gets no parts.
+ */
+export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined): Record<string, MatchResult> {
+  if (!pack) return results;
+  const out: Record<string, MatchResult> = {};
+  for (const [k, r] of Object.entries(results)) {
+    if (Object.keys(r.breakdown?.sides ?? {}).length === 0) {
+      out[k] = r;
+      continue;
+    }
+    const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+  }
+  return out;
+}
+
 /** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
-export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}) {
+export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null) {
   const settings = state.event.settings;
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -151,7 +185,7 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
     matches: state.matches,
-    results: state.scoring.results,
+    results: publicResults(state.scoring.results, pack),
     rankings: state.rankings,
     alerts: state.alerts,
     event: state.event.settings
@@ -159,8 +193,8 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
-    // Screen settings the host chose. The software credit is on unless the host turned it off.
-    display: { credit: settings?.groundworkCredit !== false },
+    // Screen settings the host chose. The software credit is on unless the host turned it off; the event theme is Iris unless the host picked Graphite.
+    display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state),
@@ -168,11 +202,13 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
 }
 
 /**
- * A public event as viewers get it. A correction's reason is the Official's
- * own words and may name a person, so it stays in the log and off the feed.
+ * A public event as viewers get it. A correction's reason, and a send back's,
+ * are the reviewer's own words and may name a person, so they stay in the log
+ * and off the feed. The scorer tablets get a send back's reason from their own route.
  */
 export function forViewers(e: AnyEnvelope): AnyEnvelope {
-  if (e.type !== 'score.corrected') return e;
+  if (e.type !== 'score.corrected' && e.type !== 'score.review.decided') return e;
+  if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
   return { ...e, data } as unknown as AnyEnvelope;
 }
@@ -238,6 +274,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
     const url = new URL(req.url ?? '/', 'http://openarena.invalid');
     const path = url.pathname;
+    if (frameableByDesk(path)) res.setHeader('Content-Security-Policy', CSP_FRAMEABLE);
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
     const rule = matchRoute(method, path);
     if (!rule) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
@@ -259,7 +296,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
-    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}));
+    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null));
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/robot') {
@@ -349,15 +386,19 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
 
   function onSocket(ws: WebSocket, url: URL, req: IncomingMessage): void {
     let live = false;
-    deps.clients?.add(ws);
-    deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
+    // The desk's projector preview is the desk looking, not a screen in the room: it is not counted.
+    const preview = url.searchParams.get('preview') === '1';
+    if (!preview) {
+      deps.clients?.add(ws);
+      deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
+    }
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
       if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
-      // Setup changes are private, but screens show some of what they set (names, the credit): ask them to reload public state.
+      // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if (live && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });
     ws.on('message', (raw) => {

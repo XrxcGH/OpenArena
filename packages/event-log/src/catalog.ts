@@ -298,6 +298,8 @@ export interface ScoreReviewDecided {
   matchKey: string;
   decision: ReviewDecision;
   reviewerRole: string;
+  /** With a send back: what the head referee asks the scorers to check. The reviewer's own words, kept off the public feed. */
+  reason?: string;
 }
 
 export interface FoulEntered {

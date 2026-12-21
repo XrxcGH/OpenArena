@@ -1,26 +1,31 @@
-/* The Groundwork theme for display surfaces, and the fixed tokens no theme
-   may change.
+/* The two built-in event themes for display surfaces, and the fixed tokens
+   no theme may change.
 
-   A theme sets only the contract tokens below (--theme-*). Every display
+   A theme sets only the contract tokens (the theme- prefix). Every display
    surface reads them, so an event theme swaps colors and type without
-   touching surface code. groundwork.theme.json is the same theme in the
-   theme token format; a test keeps the two equal. Dark surfaces by
-   default: projectors wash out pale backgrounds and a pale field glares in
-   a dark venue.
+   touching surface code. Both built-in themes are dark: projectors wash out
+   pale backgrounds and a pale field glares in a dark venue.
+
+   Groundwork (Iris), the default, lives in the root block below and in
+   groundwork.theme.json. Groundwork Graphite lives in the data-event-theme
+   graphite block and in groundwork-graphite.theme.json. A host picks one per
+   event on the Displays page; theme-boot.js sets the attribute on the html
+   element before the first frame. A test keeps each block equal to its token
+   file.
 
    Pure black and pure white never appear as visible UI. The one pure black
    here is the luma key signal, used only as a key background. */
 
 :root {
-  /* Theme contract: Groundwork. */
-  --theme-surface: #1c2126;      /* Graphite */
-  --theme-surface-alt: #222830;  /* plates */
-  --theme-ink: #f7f4ef;          /* Paper */
-  --theme-ink-muted: #b3ada4;
-  --theme-accent: #a98cd1;       /* Iris Light; the accent on dark surfaces */
-  --theme-accent-ink: #f7f4ef;
-  --theme-accent-fill: #4e356e;  /* Iris Deep; large fills */
-  --theme-rule: rgba(122, 117, 108, 0.35); /* Stone at 35% */
+  /* Theme contract: Groundwork (Iris), Kinetic's Iris Ink dark values. */
+  --theme-surface: #15101f;      /* Iris Ink */
+  --theme-surface-alt: #1f1832;  /* plates */
+  --theme-ink: #f5f1fb;
+  --theme-ink-muted: #aa9fc2;
+  --theme-accent: #b79ce0;       /* the accent on dark surfaces */
+  --theme-accent-ink: #fbf8ff;
+  --theme-accent-fill: #6b4a94;  /* large fills */
+  --theme-rule: #3b2f58;
   --theme-positive: #3f7355;     /* Moss */
   --theme-font-display: 'Archivo', 'Inter', 'Segoe UI', system-ui, sans-serif;
   --theme-font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
@@ -29,10 +34,26 @@
   --theme-corner: 12px;
   --theme-motion: low;
 
+  /* The Iris glow, on the page background of the audience display, the pit,
+     and the field timer only (body data-glow). The same string as the
+     operator tokens' Iris dark glow. */
+  --bg-glow: rgba(107, 74, 148, 0.2);
+  --paper-grain: radial-gradient(1100px 520px at 10% -10%, rgba(107, 74, 148, 0.2), transparent 62%), radial-gradient(900px 480px at 104% 112%, rgba(107, 74, 148, 0.2), transparent 60%);
+
+  /* The alliance wash: 24% of the alliance color laid over surface-alt,
+     opaque. It marks the alliance of a match that is loaded, live, or final,
+     and always comes with the side word, the outer bar, and the fixed side.
+     Measured on Iris: ink 12.40 (red) and 12.54 (blue); ink-muted 5.55 and
+     5.62. A test recomputes them. */
+  --red-wash: #50192f;
+  --blue-wash: #182b51;
+
   /* Fixed. Alliance colors mean an alliance and nothing else, and always
      come with a word or a fixed position. */
   --alliance-red: #ed1c24;
   --alliance-blue: #0066b3;
+  /* Paper: the ink on every station plate state, in every event theme. */
+  --plate-ink: #f7f4ef;
   /* Station and emergency plates. Steady, never flashing. */
   --plate-ready: #3f7355;
   --plate-stop: #b8452a;
@@ -42,4 +63,23 @@
   --emergency-ink: #1c2126;
   /* Technical signal only: the luma key background. Never visible UI. */
   --luma-key: #000000;
+}
+
+:root[data-event-theme='graphite'] {
+  /* Theme contract: Groundwork Graphite, the values before Iris. No glow. */
+  --theme-surface: #1c2126;      /* Graphite */
+  --theme-surface-alt: #222830;  /* plates */
+  --theme-ink: #f7f4ef;          /* Paper */
+  --theme-ink-muted: #b3ada4;
+  --theme-accent: #a98cd1;       /* Iris Light */
+  --theme-accent-ink: #f7f4ef;
+  --theme-accent-fill: #4e356e;  /* Iris Deep */
+  --theme-rule: rgba(122, 117, 108, 0.35); /* Stone at 35% */
+  --theme-positive: #3f7355;
+  --bg-glow: transparent;
+  --paper-grain: none;
+  /* The alliance wash on Graphite: 24% alliance over Graphite surface-alt.
+     Measured: ink 11.46 (red) and 11.24 (blue); ink-muted 5.65 and 5.54. */
+  --red-wash: #53252d;
+  --blue-wash: #1a374f;
 }

@@ -487,6 +487,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     api,
     // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
+    // The pack the event scores with, so public results carry points by period.
+    getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),
   };
   const server = createOpenArenaServer(serverDeps);

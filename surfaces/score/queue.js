@@ -8,7 +8,7 @@
  * not scoring) leaves everything where it is. No DOM here; tests run it in
  * Node.
  */
-import { sentLine } from './drafts.js';
+import { sentLine, syncedLine } from './drafts.js';
 
 /**
  * @typedef {import('./drafts.js').Queued} Queued
@@ -158,7 +158,8 @@ export function sameValues(a, b) {
 
 /**
  * One match's status line on the tablet: refused, waiting, sending, sent, changed, or nothing yet.
- * @param {{ matchKey: string, stationId: string, open: boolean, queue: Queued[], held: Held[], pending: boolean, offline: boolean, why: string, myEntry: { flat?: Record<string, unknown>, enteredAt?: string } | null, values: Record<string, unknown>, clockText: (ms: number) => string }} o
+ * Sent only once the desk has a final entry; a working entry the desk has reads saved and synced.
+ * @param {{ matchKey: string, stationId: string, open: boolean, queue: Queued[], held: Held[], pending: boolean, offline: boolean, why: string, myEntry: { flat?: Record<string, unknown>, enteredAt?: string, final?: boolean } | null, values: Record<string, unknown>, clockText: (ms: number) => string }} o
  * @returns {{ tone: 'sent' | 'busy' | 'wait' | 'bad' | 'note' | 'none', glyph: string, text: string }}
  */
 export function entryStatus(o) {
@@ -170,7 +171,10 @@ export function entryStatus(o) {
     if (o.why) return { tone: 'wait', glyph: '\u27F2', text: `Saved on this tablet, not sent yet. ${o.why}` };
     return { tone: 'busy', glyph: '\u25CF', text: SAVED_SENDING };
   }
-  if (o.myEntry && sameValues(o.values, o.myEntry.flat ?? {})) return { tone: 'sent', glyph: '\u2713', text: sentLine(o.myEntry.enteredAt ?? '', o.clockText) };
+  if (o.myEntry && sameValues(o.values, o.myEntry.flat ?? {})) {
+    const at = o.myEntry.enteredAt ?? '';
+    return { tone: 'sent', glyph: '\u2713', text: o.myEntry.final === true ? sentLine(at, o.clockText) : syncedLine(at, o.clockText) };
+  }
   if (o.myEntry || Object.keys(o.values).length > 0) return { tone: 'note', glyph: '!', text: o.open ? CHANGED_OPEN : CHANGED_CLOSED };
   return { tone: 'none', glyph: '', text: NOTHING_SENT };
 }

@@ -70,7 +70,7 @@ async function play(core: RunningCore, c: Crew, matchKey: string, outcome: 'red'
     field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 },
   };
   for (const st of core.engine.stations()) {
-    const r = await c.tablets.get(st.stationId)!.post('/api/score/entry', { matchKey, stationId: st.stationId, device: `po-${st.stationId}`, seq: c.seq, values: values[st.side] ?? values[st.stationId] ?? {} });
+    const r = await c.tablets.get(st.stationId)!.post('/api/score/entry', { matchKey, stationId: st.stationId, device: `po-${st.stationId}`, seq: c.seq, values: values[st.side] ?? values[st.stationId] ?? {}, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
   const committed = await c.ref.post('/api/review/commit', { matchKey });

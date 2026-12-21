@@ -10,23 +10,33 @@
     <link rel="stylesheet" href="/s/shared/brand/theme.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/pit/pit.css" />
+    <script src="/s/shared/theme-boot.js"></script>
   </head>
-  <body>
+  <body data-glow>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to OpenArena.</h1></div>
-    <div id="venue" class="venue fs-hidden">
-      <header class="venue-head">
-        <h1 id="title" class="venue-title"></h1>
-        <div class="venue-side"><span id="head-note" class="label"></span><span id="wall" class="num wall"></span></div>
+    <div id="venue" class="arena pit fs-hidden">
+      <header class="head">
+        <h1><span id="title"></span><span class="of">Pit</span></h1>
+        <div class="right"><span id="head-note" class="lbl"></span><span id="wall" class="wall"></span></div>
       </header>
-      <main class="venue-body">
-        <section id="deck-view" class="panel"><table class="board" id="deck-table"></table></section>
-        <section id="rank-view" class="panel"><table class="board" id="rank-table"></table></section>
-        <section id="teams-view" class="panel"><div class="team-cols" id="team-cols"></div></section>
+      <section id="now-strip" class="pit-now">
+        <div id="now-card" class="nowcard"></div>
+        <div id="deck-card" class="nowcard"></div>
+      </section>
+      <main class="pit-cols">
+        <section class="pit-col">
+          <div class="col-h"><h2>Rankings</h2><span id="rank-note" class="lbl"></span></div>
+          <table id="rank-table" class="tbl"></table>
+          <p id="rank-empty" class="pit-empty fs-hidden"></p>
+        </section>
+        <section class="pit-col">
+          <div class="col-h"><h2>Schedule</h2><span id="sched-note" class="lbl"></span></div>
+          <table id="sched-table" class="tbl"></table>
+        </section>
       </main>
-      <div id="card-band" class="card-band fs-hidden"></div>
-      <footer class="venue-foot">
-        <span id="record-line" class="record-line"></span>
+      <footer class="foot">
+        <span id="record-line" class="rec"></span>
         <span id="credit"></span>
       </footer>
     </div>
