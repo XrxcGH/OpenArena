@@ -721,7 +721,10 @@ export class Engine {
    * every entry with a per-station sequence number until acknowledged; the
    * core drops anything at or below the highest number it already logged.
    */
-  scoreEntry(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown }): CommandResult<{ duplicate: boolean; rev: number }> {
+  scoreEntry(
+    actor: Actor,
+    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown },
+  ): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
     if (gate) return withCode(gate, 'notScoring');
@@ -751,7 +754,8 @@ export class Engine {
     if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.#nowIso();
-    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt };
+    // Send final: this station is done. With no values it says zero is the answer.
+    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(input.final === true ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
     return { ok: true, events: [ev], body: { duplicate: false, rev } };

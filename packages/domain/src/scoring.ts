@@ -38,12 +38,30 @@ export interface Contribution {
   points: number;
 }
 
+/**
+ * A side's points in one part of the match: a pack period id, `any` for
+ * points that belong to no one period, or `penalty` for points credited from
+ * the opponent's fouls.
+ */
+export interface SidePart {
+  period: string;
+  points: number;
+}
+
+/** The part id for points a side earns from the opponent's fouls. */
+export const PENALTY_PART = 'penalty';
+
 export interface SideScoreDetail {
   sideId: string;
   /** The `total` aggregate. */
   score: number;
   aggregates: Record<string, number>;
   contributions: Contribution[];
+  /**
+   * Points by part, in the pack's period order, then `any`, then `penalty`.
+   * Every side lists the same parts (zeros included), so a breakdown lines up.
+   */
+  parts: SidePart[];
 }
 
 /** One scorer station's entry for one match. Durable on the tablet until acknowledged. */
@@ -60,6 +78,12 @@ export interface StationEntry {
   /** The same entry as flat paths (see allinone/review.ts); what the head referee panel merges. */
   flat?: Record<string, EntryValue>;
   enteredAt: string;
+  /**
+   * The scorer sent this entry as final (Send final at the end of the match).
+   * A final entry with no values says zero is the answer. Absent on a
+   * working entry and in logs written before this field.
+   */
+  final?: true;
 }
 
 export interface BreakdownProblem {
@@ -142,7 +166,21 @@ function aggregate(agg: Aggregate, fields: Map<string, ScoringField>, contributi
   return sum;
 }
 
-/** Points, aggregates, and contributions for every side. Pure. */
+/** The part a field's points go to: `penalty` when the opponent's fouls credit them, else the field's period. */
+export function partOf(field: ScoringField): string {
+  return field.credit.to === 'opponent' ? PENALTY_PART : field.period;
+}
+
+/** The parts a pack's fields score in, in order: its periods as the pack lists them, then `any`, then `penalty`. */
+export function packParts(pack: SeasonPack): string[] {
+  const used = new Set(pack.scoringSchema.fields.map(partOf));
+  const out = pack.periods.map((p) => p.id).filter((id) => used.has(id));
+  for (const id of used) if (!out.includes(id) && id !== PENALTY_PART) out.push(id);
+  if (used.has(PENALTY_PART)) out.push(PENALTY_PART);
+  return out;
+}
+
+/** Points, aggregates, contributions, and parts for every side. Pure. */
 export function computeSideScores(pack: SeasonPack, sideIds: string[], breakdown: MatchBreakdown): Record<string, SideScoreDetail> {
   const fields = new Map(pack.scoringSchema.fields.map((f) => [f.id, f]));
   const credited: Record<string, Contribution[]> = Object.fromEntries(sideIds.map((id) => [id, []]));
@@ -174,12 +212,20 @@ export function computeSideScores(pack: SeasonPack, sideIds: string[], breakdown
     }
   }
 
+  const partIds = packParts(pack);
   const out: Record<string, SideScoreDetail> = {};
   for (const sideId of sideIds) {
     const contributions = credited[sideId]!;
     const aggregates: Record<string, number> = {};
     for (const agg of pack.scoringSchema.aggregates) aggregates[agg.id] = aggregate(agg, fields, contributions);
-    out[sideId] = { sideId, score: aggregates.total ?? 0, aggregates, contributions };
+    const byPart = new Map(partIds.map((id) => [id, 0]));
+    for (const c of contributions) {
+      const f = fields.get(c.field);
+      if (!f) continue;
+      const id = partOf(f);
+      byPart.set(id, (byPart.get(id) ?? 0) + c.points);
+    }
+    out[sideId] = { sideId, score: aggregates.total ?? 0, aggregates, contributions, parts: [...byPart].map(([period, points]) => ({ period, points })) };
   }
   return out;
 }

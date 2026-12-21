@@ -207,6 +207,16 @@ export interface MergedEntries {
    * "score as zero" values). Commit waits until each is set.
    */
   lostUnset: Array<{ stationId: string; paths: string[]; zeros: FlatValues }>;
+  /** Station ids whose newest entry was sent as final, in station order. */
+  sentFinal: string[];
+  /** How many scorer stations sent final, of how many there are: the desk's heading ("2 of 4 stations sent final"). */
+  counts: ReviewCounts;
+}
+
+/** Scorer stations that sent final, of the stations set up for the event. The head referee panel is not a station here. */
+export interface ReviewCounts {
+  sentFinal: number;
+  stations: number;
 }
 
 type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
@@ -255,7 +265,9 @@ export function mergeEntries(
     if (paths.length === 0) continue;
     lostUnset.push({ stationId: st.stationId, paths, zeros: Object.fromEntries(paths.map((p) => [p, empty[p] ?? 0])) });
   }
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset };
+  const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
+  const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length } };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. */

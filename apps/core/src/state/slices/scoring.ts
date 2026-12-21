@@ -9,6 +9,8 @@ export interface StationPack {
   seq: number;
   flat: Record<string, EntryValue>;
   enteredAt: string;
+  /** Sent with Send final: this station is done with the match. Absent on a working entry. */
+  final?: true;
 }
 
 export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
@@ -49,7 +51,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
     case 'score.scorer.committed': {
       const data = ev.data as unknown as ScoreScorerCommitted;
       const p = data.pack as unknown as StationPack;
-      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt };
+      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}) };
       const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
       if (typeof p.device !== 'string' || typeof p.seq !== 'number' || !Number.isFinite(p.seq)) return { ...slice, entries };

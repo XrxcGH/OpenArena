@@ -9,7 +9,8 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { publicPlayoffs, says, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicPlayoffs, says, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -48,6 +49,8 @@ export interface ServerDeps {
   startedAt?: string;
   /** The public part of the season. Absent: screens count the clock up and use side ids as labels. */
   getSeason?: () => PublicSeason;
+  /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
+  getPack?: () => SeasonPack | null;
   now?: () => Date;
   /** Serve HTTPS with this certificate (LAN endpoints); plain HTTP when absent (this computer). */
   tls?: { cert: string; key: string };
@@ -139,8 +142,28 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
   return out;
 }
 
+/**
+ * Committed results with each side's points by part (each period, then
+ * penalty), worked out from the committed breakdown with the event's pack.
+ * Totals only, as screens show them: never a station, a tablet, or a value.
+ * A result with no breakdown (copied from a field system) gets no parts.
+ */
+export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined): Record<string, MatchResult> {
+  if (!pack) return results;
+  const out: Record<string, MatchResult> = {};
+  for (const [k, r] of Object.entries(results)) {
+    if (Object.keys(r.breakdown?.sides ?? {}).length === 0) {
+      out[k] = r;
+      continue;
+    }
+    const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+  }
+  return out;
+}
+
 /** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
-export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}) {
+export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null) {
   const settings = state.event.settings;
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -151,7 +174,7 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
     matches: state.matches,
-    results: state.scoring.results,
+    results: publicResults(state.scoring.results, pack),
     rankings: state.rankings,
     alerts: state.alerts,
     event: state.event.settings
@@ -259,7 +282,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
-    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}));
+    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null));
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/robot') {
