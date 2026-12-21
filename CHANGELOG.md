@@ -2,7 +2,9 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.3
+
+Released 2026-12-21.
 
 - **Pages**: fixes from the beta 2 screenshot audit. Every page centers its column, the status bar shows free disk in GB beside any other fault, and the restart notice names what changed. A network save that changed nothing says so and asks for no restart, and a saved network that is no longer on this computer still gets a row so it can be unchecked.
 - **Colors**: Iris Ink is the default color theme, in dark and light mode, with a soft Iris glow behind the pages. Graphite, the old colors, is still there. Pick the theme and the mode in the new Appearance card in Settings or from the View menu. The choice is saved on this computer, and the title bar, startup screen, and screens' standby page follow it.
