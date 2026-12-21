@@ -16,13 +16,14 @@ export const SAYS = {
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
   firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
-  noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
+  noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
   running: { what: 'Match in progress.', todo: '' },
   scoring: { what: 'Scorers are entering this match.', todo: 'The final score shows when the head referee commits it.' },
   underReview: { what: 'The head referee is reviewing the scores.', todo: 'The final score shows when it is committed.' },
   committed: { what: 'Final score, committed by the head referee.', todo: '' },
+  committedHeld: { what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
   replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
@@ -207,8 +208,15 @@ export function fill(text, values) {
   return text.replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ''));
 }
 
-/** The three review steps on the air while the head referee reviews. */
-export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is reviewing', 'Final score'];
+/**
+ * The three review steps on the air, each with its words while it is the
+ * current step (`now`) and once it is behind (`done`).
+ */
+export const REVIEW_STEPS = [
+  { now: 'Scorers are entering', done: 'Scorers sent their entries' },
+  { now: 'Head referee is reviewing', done: 'Head referee committed' },
+  { now: 'Final score', done: 'Final score' },
+];
 
 /** "Qualification 15 of 48" style note beside the title: "of 48". @param {number} total */
 export const ofTotal = (total) => `of ${total}`;

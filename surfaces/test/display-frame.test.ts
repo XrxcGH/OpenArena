@@ -70,6 +70,9 @@ describe('the match frame', () => {
     expect(f.kind).toBe('review');
     expect(f.center).toMatchObject({ mode: 'review', phase: ARENA_WORDS.matchOver, quiet: true });
     expect(f.center.steps?.map((s) => s.state)).toEqual(['now', 'next', 'next']);
+    // While scorers still enter, step 1 says so; it never claims their entries are in.
+    expect(f.center.steps?.[0]?.label).toBe('Scorers are entering');
+    expect(f.says).toEqual({ ...SAYS.scoring, icon: 'clock' });
     expect(f.halves.map((h) => h.opts)).toEqual([
       { score: true, plain: true, tag: ARENA_WORDS.unofficial },
       { score: true, plain: true, tag: ARENA_WORDS.unofficial },
@@ -96,7 +99,10 @@ describe('the match frame', () => {
     const f = matchFrame(state, r, { timing, nowMs: start + 300_000, live: { 'demo:qm1': [{ id: 'red', score: 80 }, { id: 'blue', score: 64 }] } });
     expect(f.kind).toBe('review');
     expect(f.tag?.word).toBe(ARENA_WORDS.underReview);
-    expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'now', 'next']);
+    // The head referee is done: steps 1 and 2 are done, the final score is next, and the line says the desk posts it.
+    expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'done', 'next']);
+    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee committed', 'Final score']);
+    expect(f.says).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
     expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
     expect(f.halves.map((h) => h.side.score)).toEqual([80, 64]);
     expect(f.halves[0]!.opts).toEqual({ score: true, plain: true, tag: ARENA_WORDS.unofficial });

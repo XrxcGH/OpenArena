@@ -159,8 +159,8 @@ export function matchFrame(state, record, opts) {
       center.mode = 'review';
       center.phase = ARENA_WORDS.matchOver;
       center.quiet = true;
-      // A committed match waiting for the desk's post reads as under review, step for step.
-      center.steps = reviewSteps(record.state === 'committed' ? 'underReview' : record.state);
+      // A committed match waiting for the desk's post: scorers and the head referee are done, the final score is next.
+      center.steps = reviewSteps(record.state);
       half = () => (hasScore ? { score: true, plain: true, tag: ARENA_WORDS.unofficial } : { plain: true, teamsOnly: true });
       break;
     case 'final': {
