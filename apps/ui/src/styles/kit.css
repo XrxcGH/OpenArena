@@ -371,18 +371,23 @@ a:hover {
   padding: 0;
   overflow: hidden;
 }
-/* The page is one column of cards (Kinetic's settings column, 1080 px): the page itself is the stack, so the gap
-   between the header and the first card and between cards is the same on every page. */
+/* The page is one centered column of cards, 1080 px (Kinetic's settings width, centered like Kinetic's test day grid):
+   the page itself is the stack, so the gap between the header and the first card and between cards is the same on
+   every page. */
 .page:not(.fill) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
-/* A dialog the page renders in place (.modal-backdrop) is fixed to the window, so the column cap stays off it: capped,
-   it would dim and block only the left 1080 px and leave the rest of the page clickable behind an aria-modal dialog. */
+/* Every direct child (header, cards, callouts, page-level empty states, the wizard) takes the column: width 100% because
+   a column flex item with auto inline margins no longer stretches, and would shrink to its content without it.
+   A dialog the page renders in place (.modal-backdrop) is fixed to the window, so the column cap stays off it: capped,
+   it would dim and block only the middle 1080 px and leave the rest of the page clickable behind an aria-modal dialog. */
 .page:not(.fill) > :not(.modal-backdrop) {
   flex: none;
+  width: 100%;
   max-width: var(--page-max, 1080px);
+  margin-inline: auto;
 }
 /* <main class="page"> takes the focus only programmatically (tabIndex -1), as the fallback when the control that
    had it goes away; it is not a control, so it shows no ring. */

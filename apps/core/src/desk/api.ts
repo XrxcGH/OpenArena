@@ -19,6 +19,7 @@ import {
   blankEvent,
   emergencyMessageProblem,
   eventSettingsProblems,
+  isLoopbackAddress,
   modeSwitchRefusal,
   networkProblems,
   parseTeamsCsv,
@@ -27,9 +28,11 @@ import {
   duplicateNumbers,
   wizardMissing,
   type DeskInfo,
+  type InterfaceInfo,
   type OpenArenaState,
   type NetworkBinding,
   type NetworkCategory,
+  type RestartReason,
   type Role,
   type StoredEvent,
   type Team,
@@ -39,7 +42,7 @@ import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
-import type { MachineStore } from './machine.js';
+import type { MachineSettings, MachineStore } from './machine.js';
 
 export interface DeskDeps {
   version: string;
@@ -61,8 +64,14 @@ export interface DeskDeps {
   restarts: number | null;
   /** The port came from the environment (or a test), not machine settings. */
   portExplicit?: boolean;
+  /** The machine port once start is done, after a start that saves its port (OPENARENA_PORT_SAVE). The machine port at creation when absent. */
+  bootPort?: () => number;
   /** False when LAN serving is turned off for this run (OPENARENA_LAN=0). */
   lanEnabled?: boolean;
+  /** The networks on this computer now; interfaceInfo() when absent. Tests stand in for them. */
+  interfaces?: () => InterfaceInfo[];
+  /** False while the event log cannot write (a disk error on the last append); true when absent. */
+  logOk?: () => boolean;
   /** Plain HTTP from this computer counts as the desk role. Tests that stand in for tablets on loopback turn it off. */
   loopbackIsDesk?: boolean;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
@@ -156,8 +165,20 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
+/** The served networks as one comparable string: each non-loopback address with its kind, sorted. */
+const bindingsKey = (list: ReadonlyArray<{ address: string; category: NetworkCategory }>): string =>
+  list
+    .filter((b) => !isLoopbackAddress(b.address))
+    .map((b) => `${b.address}/${b.category}`)
+    .sort()
+    .join(',');
+
 export function createDeskApi(deps: DeskDeps) {
   const routes = new Map<string, Handler>();
+  const interfaces = deps.interfaces ?? interfaceInfo;
+  // The networks and port this core started with, for the restart reasons when LAN serving is off or the port is fixed.
+  const createdPort = deps.machine.settings.port;
+  const boot = { bindings: bindingsKey(deps.machine.settings.bindings), port: deps.bootPort ?? (() => createdPort) };
   const on = (method: 'GET' | 'POST', path: string, h: Handler) => routes.set(`${method} ${path}`, h);
 
   const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string) =>
@@ -212,8 +233,8 @@ export function createDeskApi(deps: DeskDeps) {
     const recent = deps.recent();
     const disk = diskSpace(deps.dataDir);
     const ms = deps.machine.settings;
-    const servedAddresses = lan.endpoints.filter((e) => e.listening).map((e) => e.address).sort().join(',');
-    const wantAddresses = ms.bindings.filter((b) => b.address !== '127.0.0.1').map((b) => b.address).sort().join(',');
+    const ifaces = interfaces();
+    const restartReasons = restartReasonsFor(ms, lan.endpoints, ifaces, port, event);
     return {
       version: deps.version,
       dataDir: deps.dataDir,
@@ -230,21 +251,18 @@ export function createDeskApi(deps: DeskDeps) {
         port,
         loopbackUrl: `http://127.0.0.1:${port}/`,
         endpoints: lan.endpoints,
-        interfaces: interfaceInfo(),
+        interfaces: ifaces,
         tls: lan.tls
           ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt }
           : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
-        restartNeeded:
-          Boolean(ms.networkChangedAt && ms.networkChangedAt > deps.startedAt) ||
-          (!deps.portExplicit && ms.port !== port) ||
-          (deps.lanEnabled !== false && servedAddresses !== wantAddresses) ||
-          Boolean(event?.wizardCompletedAt && event.eventKey !== deps.eventKey()),
+        restartNeeded: restartReasons.length > 0,
+        restartReasons,
       },
       sources: sourceRows(state, event, recent, fieldSystemLabel, deps.now().getTime()),
       health: {
         startedAt: deps.startedAt,
         lastSeq: state.meta.lastSeq,
-        logOk: true,
+        logOk: deps.logOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),
         diskFreeBytes: disk.free,
@@ -255,6 +273,27 @@ export function createDeskApi(deps: DeskDeps) {
       },
       wizard: { needed: !deps.events.setupComplete || !deps.access.hasCode('admin'), missing: wizardMissing(event, deps.access.hasCode('admin')) },
     };
+  };
+
+  /**
+   * What a restart would put into effect. The saved networks are compared with the ones the core tried at start,
+   * not only the ones it serves: a network that cannot serve (gone, a team tool running, a busy port) says why on
+   * its Displays card, and a restart would not change it, so it is not a restart reason. The one exception is a
+   * network that was gone at start and is back now.
+   */
+  const restartReasonsFor = (ms: MachineSettings, endpoints: DeskInfo['lan']['endpoints'], ifaces: InterfaceInfo[], port: number, event: StoredEvent | null): RestartReason[] => {
+    const reasons: RestartReason[] = [];
+    const changedSinceStart = Boolean(ms.networkChangedAt && ms.networkChangedAt > deps.startedAt);
+    const want = bindingsKey(ms.bindings);
+    const networkChanged = deps.lanEnabled !== false ? want !== bindingsKey(endpoints) : changedSinceStart && want !== boot.bindings;
+    if (networkChanged) reasons.push('network');
+    const portChanged = deps.portExplicit ? changedSinceStart && ms.port !== boot.port() : ms.port !== port;
+    if (portChanged) reasons.push('port');
+    const present = new Set(ifaces.map((i) => i.address));
+    const saved = new Set(ms.bindings.map((b) => b.address));
+    if (endpoints.some((e) => e.goneAtStart && present.has(e.address) && saved.has(e.address))) reasons.push('networkBack');
+    if (event?.wizardCompletedAt && event.eventKey !== deps.eventKey()) reasons.push('event');
+    return reasons;
   };
 
   on('GET', '/api/desk', (ctx) => json(ctx, 200, deskInfo(ctx)));
@@ -484,8 +523,11 @@ export function createDeskApi(deps: DeskDeps) {
       bindings.push({ address, category });
     }
     const port = typeof ctx.body.port === 'number' ? ctx.body.port : deps.machine.settings.port;
-    const problems = networkProblems(bindings, interfaceInfo().map((i) => i.address), port, ctx.body.acknowledgeField === true);
+    const problems = networkProblems(bindings, interfaces().map((i) => i.address), port, ctx.body.acknowledgeField === true);
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    // A save that changes nothing stamps nothing, so it never raises the restart notice.
+    const ms = deps.machine.settings;
+    if (bindingsKey(bindings) === bindingsKey(ms.bindings) && port === ms.port) return json(ctx, 200, { ok: true, restartNeeded: false, says: 'Nothing changed.' });
     deps.machine.update({ bindings, port, networkChangedAt: deps.now().toISOString() });
     configChanged('network', 'admin');
     json(ctx, 200, { ok: true, restartNeeded: true, says: says('setup.restartNeeded') });

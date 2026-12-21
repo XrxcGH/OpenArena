@@ -96,7 +96,6 @@ export function RobotPage(_props: PageProps) {
           <Callout kind="warn">{panel.unverified}</Callout>
           {panel.stations.length === 0 ? (
             <EmptyState
-              compact
               icon="robot"
               title={robotEmptyTitle(panel)}
               actions={

@@ -1,14 +1,17 @@
 /**
  * The status bar: left, the field link in words (or the core link while the
  * core cannot be reached); center, the event; right, screens, the log, the
- * disk, any fault, and the version. It fits by levels: the version goes first,
- * then the disk, then the words get shorter, then the fault chip says "Fault".
+ * disk, and the version. Each item shows its own state in place, so one fault
+ * never hides another: the log turns into "Log not writing", the disk into
+ * "Disk low". A restart is not a fault here; the restart notice owns it.
+ * It fits by levels: the version goes first, then the disk while it is not
+ * low, then the words get shorter, then the faults fold into one chip.
  */
 
 import { useRef } from 'react';
 import type { DeskInfo, OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
-import { coreStatus, diskFreePercent, fieldStatus } from './status.js';
+import { coreStatus, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
 
 const MAX_LEVEL = 4;
@@ -18,12 +21,18 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const state: OpenArenaState | null = status.kind === 'up' ? status.state : null;
   const link = status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
   const h = desk?.health;
-  const disk = diskFreePercent(desk);
-  const fault = !desk ? null : !h?.logOk ? 'Log not writing' : desk.lan.restartNeeded && !desk.wizard.needed ? 'Restart needed' : disk !== null && disk < 5 ? 'Disk almost full' : null;
+  const disk = diskFreeText(desk);
+  const low = diskLow(desk);
+  const faults: string[] = [];
+  if (h && !h.logOk) faults.push('Log not writing');
+  if (low && disk) faults.push(`Disk low: ${disk} free`);
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
-  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, fault, desk?.version].join('|');
+  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   const short = level >= 3;
+  // At the last level the faults fold into one chip that still names each of them.
+  const folded = level >= 4 && faults.length > 0;
+  const faultText = faults.length > 0 ? `${faults.join('. ')}.` : '';
 
   return (
     <footer ref={ref} className={`statusbar${level >= 3 ? ' statusbar-tight' : ''}`}>
@@ -40,17 +49,36 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         <span className="statusbar-text">{eventName ? `Event: ${eventName}` : 'Event: not set up'}</span>
       </div>
       <div className="statusbar-cell statusbar-right">
+        {/* Announces a fault as it opens or closes (sr-only takes no width), as Kinetic's status bar does. */}
+        <span className="sr-only" role="status">
+          {faultText}
+        </span>
         {h ? (
           <>
             <span className="statusbar-item">{short ? `Screens ${h.screensConnected}` : `Screens ${h.screensConnected} connected`}</span>
-            <span className={`statusbar-item${h.logOk ? '' : ' text-stop'}`}>{h.logOk ? '✓ Log OK' : '✕ Log failed'}</span>
+            {h.logOk ? (
+              <span className="statusbar-item">✓ Log OK</span>
+            ) : folded ? null : (
+              <span className="statusbar-item">
+                <span className="badge err">✕ Log not writing</span>
+              </span>
+            )}
           </>
         ) : null}
-        {/* While the disk is the fault, the chip carries the percentage and the plain item goes, so the disk shows once. */}
-        {level < 2 && disk !== null && fault !== 'Disk almost full' ? <span className="statusbar-item">Disk {disk}% free</span> : null}
-        {fault ? (
+        {/* Low disk never drops; a disk with room is the first item to go after the version. */}
+        {disk !== null && low && !folded ? (
           <span className="statusbar-item">
-            <span className="badge warn">! {level >= 4 ? 'Fault' : fault === 'Disk almost full' ? `Disk ${disk}% free` : fault}</span>
+            <span className="badge warn">! Disk low: {short ? disk : `${disk} free`}</span>
+          </span>
+        ) : null}
+        {disk !== null && !low && level < 2 ? <span className="statusbar-item">Disk {disk} free</span> : null}
+        {folded ? (
+          <span className="statusbar-item">
+            {/* The names ride in an sr-only child: a plain span cannot carry a name of its own. */}
+            <span className="badge warn" title={faultText}>
+              ! {faults.length === 1 ? 'Fault' : `${faults.length} faults`}
+              <span className="sr-only">: {faultText}</span>
+            </span>
           </span>
         ) : null}
         {level < 1 && desk ? <span className="statusbar-item mono">{desk.version}</span> : null}

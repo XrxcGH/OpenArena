@@ -18,7 +18,7 @@ import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder, atomicWrite } from './folder.js';
 import { createOpenArenaServer, type RequestActor } from './http.js';
-import { EventLog, readStreamFile, streamFileName } from './log.js';
+import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -181,8 +181,18 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const bus = new EventBus();
   for (const ev of log.events.slice(-bus.size)) bus.publish(ev);
 
+  // The last append's disk error (ENOSPC and the like), or null once an append writes. A refused event
+  // (LogAppendError) is not a disk failure, so it leaves this alone. The status bar's "Log OK" reads it.
+  let logError: string | null = null;
   const append = (input: EnvelopeInput): AnyEnvelope => {
-    const ev = log.append(input);
+    let ev: AnyEnvelope;
+    try {
+      ev = log.append(input);
+    } catch (err) {
+      if (!(err instanceof LogAppendError)) logError = (err as NodeJS.ErrnoException).code ?? 'write';
+      throw err;
+    }
+    logError = null;
     state = reduce(state, ev);
     bus.publish(ev);
     snapshotter.maybeWrite(state);
@@ -282,6 +292,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const startedAt = nowFn().toISOString();
   let lanState: LanState = { endpoints: [], tls: null, servers: [] };
   let servingPort = 0;
+  // The machine port after start, which may save the live port (OPENARENA_PORT_SAVE) below.
+  let bootMachinePort = machine.settings.port;
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
@@ -300,7 +312,10 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     startedAt,
     restarts: config.restarts ?? null,
     portExplicit: config.portExplicit === true || config.port !== DEFAULT_PORT,
+    bootPort: () => bootMachinePort,
     lanEnabled: config.lan !== false,
+    ...(options.lanHooks?.interfaces ? { interfaces: options.lanHooks.interfaces } : {}),
+    logOk: () => logError === null,
     loopbackIsDesk,
     afterSetupChange: syncSetup,
     // Turning the experimental switch off turns robot control off with it.
@@ -375,6 +390,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const port = (server.address() as AddressInfo).port;
   servingPort = port;
   if (config.savePort && config.portExplicit && machine.settings.port !== port) machine.update({ port });
+  bootMachinePort = machine.settings.port;
   if (config.lan !== false) {
     lanState = await startLan({
       machineDir: machine.dir,

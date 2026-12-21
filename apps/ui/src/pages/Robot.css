@@ -6,7 +6,6 @@
 .robot-panel .stop-all {
   display: flex;
   width: 100%;
-  max-width: 32rem;
   min-height: var(--target-stop-all);
   margin: 0 0 var(--space-4);
   justify-content: center;

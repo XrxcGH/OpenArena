@@ -31,7 +31,7 @@ function stubState(emergency: boolean): OpenArenaState {
 
 function render(robot: boolean, emergency: boolean): string {
   const desk = stubDesk(robot);
-  const value: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {} };
+  const value: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
   return renderToString(
     <DeskContext.Provider value={value}>
       <EventBar state={stubState(emergency)} desk={desk} now={new Date('2026-01-01T16:15:00Z')} theme="dark" onTheme={() => {}} onEmergency={() => {}} />

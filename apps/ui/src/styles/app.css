@@ -3,8 +3,10 @@
 
 :root {
   --css-zoom: 1;
-  /* The page column: every card is this wide (Kinetic's settings column). */
+  /* The page column: every card is this wide (Kinetic's settings width), centered in the page area. */
   --page-max: 1080px;
+  /* The scrollbar width from the brand tokens (::-webkit-scrollbar). A page keeps its scrollbar gutter, so the notices above it can line up with its column. */
+  --scrollbar-w: 12px;
   --titlebar-reserve-left: 0px;
   --titlebar-reserve-right: 0px;
   /* Checkbox mark: Graphite on the dark accent fill. */
@@ -111,11 +113,43 @@
 .desk-status-card {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-3);
   padding: 6px var(--space-4);
+  /* The notice's text starts at the page column's left edge and its button ends at the right edge: the page's own
+     padding and centering, with the page's scrollbar gutter (always kept, below) on the right. */
+  padding-inline-start: max(var(--page-pad), calc((100% - var(--page-max) - var(--scrollbar-w)) / 2));
+  padding-inline-end: max(calc(var(--page-pad) + var(--scrollbar-w)), calc((100% - var(--page-max) + var(--scrollbar-w)) / 2));
   background: var(--info-soft);
   border-bottom: 1px solid var(--border);
   font-size: var(--t-body);
+}
+/* The page keeps its scrollbar gutter whether or not it scrolls, so its column does not shift between pages and the
+   notice above lines up with it. */
+.page:not(.fill) {
+  scrollbar-gutter: stable;
+}
+/* The text takes the room and wraps before it crowds the button; the button sits at the right end, as on the emergency strip. */
+.desk-status-card > span:not(.badge) {
+  flex: 1 1 32ch;
+  min-width: 0;
+}
+.desk-status-card .btn {
+  margin-left: auto;
+}
+/* Unavailable but still focusable, so a keyboard or screen reader user reaches it and its title; a press says why in
+   a toast. Looks like a disabled button and does not lift on hover. */
+.btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn[aria-disabled='true']:where(:hover, :active) {
+  background: var(--panel-2);
+  border-color: var(--border-strong);
+  transform: none;
+}
+.btn[aria-disabled='true']:where(:hover, :active):not(:focus-visible) {
+  box-shadow: none;
 }
 
 /* ---------------------------------------------------------------- standby (core unreachable) */
@@ -188,9 +222,11 @@
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--border-input);
+  /* A choice row is a panel surface, not input chrome (--bg-2 on --border-input is for text entry only), so it never
+     reads as an empty text field. */
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg-2);
+  background: var(--panel-2);
   cursor: pointer;
 }
 .choice:hover {
@@ -229,6 +265,18 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 0 var(--space-4);
+  /* Named for the @container field-grid query below. */
+  container: field-grid / inline-size;
+}
+/* A field with a long label takes two tracks, so the label stays on one line and its input stays level with its neighbor. */
+.field-row.wide {
+  grid-column: span 2;
+}
+/* One track (UI scale 1.5 at the smallest window): span 2 would add a column, so the field takes the one row. */
+@container field-grid (max-width: 455px) {
+  .field-row.wide {
+    grid-column: 1 / -1;
+  }
 }
 /* Problems from a refusal: the err callout holding a list. */
 .cd-callout.problems {
@@ -247,9 +295,32 @@
   flex-wrap: wrap;
   align-items: center;
 }
-/* A card's commit buttons sit at the right end of their own row. */
+/* A form's commit buttons sit at the right end of their own row. */
 .actions.end {
   justify-content: flex-end;
+}
+/* One action for one paragraph: text at the prose measure, the button on the same row (Kinetic's settings-row). */
+.card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
+.card-row > :first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+  max-width: 76ch;
+  margin: 0;
+}
+.card-row > :first-child > p {
+  margin: 0 0 var(--space-2);
+}
+.card-row > :first-child > :last-child {
+  margin-bottom: 0;
+}
+.card-row > :last-child {
+  flex: none;
 }
 .admin-form {
   max-width: 520px;
@@ -262,18 +333,20 @@
 }
 
 /* ---------------------------------------------------------------- cards in a grid */
-/* Peer cards share the page column: a lone card fills it, two split it (Kinetic's settings-cards). */
+/* Peer cards share the page column: a lone card fills it, two split it (Kinetic's settings-cards). Peer cards in one
+   row share one height; each card's content stays at its top. */
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
   gap: var(--space-4);
-  align-items: start;
+  align-items: stretch;
 }
 .card-body {
   padding: var(--space-4) var(--panel-pad) var(--panel-pad);
 }
+/* Named, so .lan-endpoint's query measures its card and no other container around it. */
 .card-body:has(.lan-endpoint) {
-  container-type: inline-size;
+  container: lan-card / inline-size;
 }
 
 /* ---------------------------------------------------------------- open on tablets */
@@ -284,7 +357,7 @@
   align-items: center;
 }
 /* In a narrow card the QR code goes above the address, so the address keeps the card's width. */
-@container (max-width: 560px) {
+@container lan-card (max-width: 560px) {
   .lan-endpoint {
     grid-template-columns: minmax(0, 1fr);
     justify-items: start;

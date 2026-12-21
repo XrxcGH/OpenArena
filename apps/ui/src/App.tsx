@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
+import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
@@ -9,6 +9,7 @@ import { Icon } from './shell/icons.js';
 import type { MenuEntry } from './shell/Menu.js';
 import { Modal, Problems } from './shell/Modal.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
+import { restartNoticeText } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
 import { notify, ToastHost } from './shell/toast.js';
@@ -96,7 +97,15 @@ export function App() {
     notify(text, kind);
   }, []);
 
+  // A match clock is running. A restart now would take the core away, and Stop All with it, until the core is back.
+  const live = status.kind === 'up' ? status.state : null;
+  const matchRunning = live ? Object.values(live.matches.onField).some((k) => k != null && robotsMayRun(live.matches.byKey[k]?.state ?? 'scheduled')) : false;
+
   const restartCore = useCallback(async () => {
+    if (matchRunning) {
+      toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
+      return;
+    }
     const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
       toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
@@ -104,7 +113,7 @@ export function App() {
     } else {
       toast('Stop the OpenArena core and start it again to use the new settings.', 'info');
     }
-  }, [toast]);
+  }, [toast, matchRunning]);
 
   const go = useCallback(
     (id: string) => {
@@ -114,7 +123,7 @@ export function App() {
     [narrow],
   );
 
-  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go } : null), [desk, refresh, toast, restartCore, go]);
+  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go, matchRunning } : null), [desk, refresh, toast, restartCore, go, matchRunning]);
 
   const state = status.kind === 'up' ? status.state : null;
   const inShell = Boolean(state && desk && !desk.wizard.needed);
@@ -171,6 +180,7 @@ export function App() {
     collapsed: collapsedPref,
     scale,
     emergencyUp: Boolean(state?.alerts.emergency),
+    matchRunning,
     go,
     setTheme: switchTheme,
     restartCore,
@@ -262,9 +272,9 @@ export function App() {
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
-              <span className="badge info">i</span>
-              <span>{says('setup.restartNeeded')}</span>
-              <button type="button" className="btn small" onClick={() => void restartCore()}>
+              <span className="badge info">Restart</span>
+              <span>{restartNoticeText(desk.lan.restartReasons)}</span>
+              <button type="button" className="btn small" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
                 Restart the core now
               </button>
             </div>
@@ -309,6 +319,7 @@ function buildMenus(c: {
   collapsed: boolean;
   scale: number;
   emergencyUp: boolean;
+  matchRunning: boolean;
   go: (id: string) => void;
   setTheme: (t: Theme) => void;
   restartCore: () => Promise<void>;
@@ -325,7 +336,7 @@ function buildMenus(c: {
         page('Make a backup', 'reports'),
         page('Export teams', 'teams'),
         { kind: 'sep' },
-        { label: 'Restart the core', onSelect: () => void c.restartCore() },
+        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning, ...(c.matchRunning ? { desc: 'After this match ends' } : {}) },
         ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
       ],
     },

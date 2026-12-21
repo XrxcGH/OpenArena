@@ -8,15 +8,15 @@ import type { PageProps } from './index.js';
 import { robotAction } from './robotApi.js';
 
 export function SettingsPage({ state }: PageProps) {
-  const { desk, restartCore } = useDesk();
+  const { desk, restartCore, matchRunning } = useDesk();
   const admin = desk.session?.role === 'admin';
   return (
     <>
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
       <Card title="Core">
-        <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
-        <div className="actions end">
-          <button type="button" className="btn" onClick={() => void restartCore()}>
+        <div className="card-row">
+          <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+          <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
             Restart the core now
           </button>
         </div>

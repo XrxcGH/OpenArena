@@ -4,7 +4,7 @@
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import type { DeskInfo, OpenArenaState, SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
@@ -45,9 +45,29 @@ export function coreStatus(kind: 'connecting' | 'up' | 'down'): StatusWord {
   return { tone: 'info', glyph: '…', text: 'Core: connecting…' };
 }
 
-/** Free disk space as a whole percent, or null when unknown. */
-export function diskFreePercent(desk: DeskInfo | null): number | null {
-  const h = desk?.health;
-  if (!h || h.diskFreeBytes === null || !h.diskTotalBytes) return null;
-  return Math.round((h.diskFreeBytes / h.diskTotalBytes) * 100);
+/**
+ * Free space as Windows shows it (1024^3 bytes per GB): one decimal under 10 GB, whole numbers above. Null when
+ * unknown. A share of the whole drive is the wrong measure for an event log: 4 GB free on a 950 GB drive is "0%".
+ */
+export function diskFreeText(desk: DeskInfo | null): string | null {
+  const f = desk?.health.diskFreeBytes;
+  if (f == null) return null;
+  const gb = f / 1024 ** 3;
+  return `${gb < 10 ? gb.toFixed(1) : Math.round(gb).toLocaleString()} GB`;
+}
+
+/** True when free space is under the fixed low line (DISK_LOW_BYTES, 2 GB), the same line on every page. */
+export function diskLow(desk: DeskInfo | null): boolean {
+  const f = desk?.health.diskFreeBytes;
+  return f != null && f < DISK_LOW_BYTES;
+}
+
+/**
+ * The restart notice says what changed. One reason: its own two sentences. Several: each change, then one line
+ * that says to restart. A core that sends no reasons (an older one) gets the general sentence.
+ */
+export function restartNoticeText(reasons: readonly RestartReason[] | undefined): string {
+  if (!reasons || reasons.length === 0) return says('setup.restartNeeded');
+  if (reasons.length === 1) return says(`restart.${reasons[0]!}`);
+  return `${reasons.map((r) => message(`restart.${r}`).what).join(' ')} Restart the core between matches to use these changes.`;
 }

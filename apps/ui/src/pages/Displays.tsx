@@ -50,7 +50,8 @@ export function DisplaysPage(_props: PageProps) {
                   </div>
                 </div>
               ) : (
-                <Callout kind="err">{e.problem}</Callout>
+                // The head badge is the status; the body says why, once, without a second red box.
+                <p>{e.problem}</p>
               )}
             </div>
           </section>
@@ -190,6 +191,10 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
   const [busy, setBusy] = useState(false);
   const bindings: NetworkBinding[] = [...picked].map(([address, category]) => ({ address, category }));
   const interfaces = desk.lan.interfaces.filter((i) => !isLoopbackAddress(i.address));
+  // A saved network that is not on this computer now still gets a row, so it can be unchecked; with no row it would
+  // stay in the bindings, and every save would be refused for it. The row comes from the saved list, so it stays
+  // after an uncheck, and checking it again puts the saved kind back.
+  const gone = [...current.keys()].filter((a) => !interfaces.some((i) => i.address === a));
   const needsAck = bindings.some((b) => b.category === 'field' || looksLikeFieldNetwork(b.address));
   const save = async () => {
     const p = networkProblems(bindings, desk.lan.interfaces.map((i) => i.address), port, ack);
@@ -200,7 +205,11 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     // The shell's restart banner carries the restart; during the first-run wizard, Finish restarts the core.
-    toast(desk.wizard.needed ? 'Networks saved. OpenArena starts serving them when you finish setup.' : 'Networks saved.', 'ok');
+    // A save that changed nothing says so, and raises no restart notice.
+    const unchanged = (r as { restartNeeded?: boolean }).restartNeeded === false;
+    if (unchanged) {
+      if (!desk.wizard.needed) toast('No changes to save.', 'info');
+    } else toast(desk.wizard.needed ? 'Networks saved. OpenArena starts serving them when you finish setup.' : 'Networks saved.', 'ok');
     await refresh();
     onSaved?.();
   };
@@ -209,6 +218,29 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
       <Problems items={problems} />
       {interfaces.length === 0 ? <p className="muted">No network is connected to this computer.</p> : null}
       <div className="choice-list">
+        {gone.map((address) => {
+          const on = picked.has(address);
+          return (
+            <div key={address} className={`choice${on ? ' selected' : ''}`}>
+              <input
+                type="checkbox"
+                id={`net-${address}`}
+                checked={on}
+                onChange={(e) =>
+                  setPicked((m) => {
+                    const next = new Map(m);
+                    if (e.target.checked) next.set(address, current.get(address) ?? 'production');
+                    else next.delete(address);
+                    return next;
+                  })
+                }
+              />
+              <label htmlFor={`net-${address}`} style={{ flex: 1 }}>
+                <strong className="mono">{address}</strong> <span className="muted">Not on this computer now</span>
+              </label>
+            </div>
+          );
+        })}
         {interfaces.map((i) => {
           const on = picked.has(i.address);
           return (
@@ -243,6 +275,7 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
           );
         })}
       </div>
+      {gone.some((a) => picked.has(a)) ? <p className="hint">Uncheck a network that is not on this computer now, then save.</p> : null}
       <div className="field-grid" style={{ marginTop: 12 }}>
         <div className="field-row">
           <label htmlFor="net-port">Port</label>

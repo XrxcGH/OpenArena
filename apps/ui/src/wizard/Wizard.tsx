@@ -367,7 +367,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         <label htmlFor="ev-end">Last day</label>
         <input id="ev-end" className="input" type="date" value={draft.endDate} onChange={(e) => set({ endDate: e.target.value })} />
       </div>
-      <div className="field-row">
+      <div className="field-row wide">
         <label htmlFor="ev-tz">Time zone</label>
         <input id="ev-tz" className="input" list="ev-tz-list" value={draft.timeZone} onChange={(e) => set({ timeZone: e.target.value })} />
         <datalist id="ev-tz-list">
@@ -381,7 +381,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
           </button>
         ) : null}
       </div>
-      <div className="field-row">
+      <div className="field-row wide">
         <label htmlFor="ev-venue">Venue (optional, kept off the air by default)</label>
         <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
       </div>

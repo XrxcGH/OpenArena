@@ -72,6 +72,8 @@ export interface LanEndpoint {
   listening: boolean;
   /** Why it is not listening; null when it is. */
   problem: string | null;
+  /** The address was not on this computer when the core started, so a restart serves it once it is back. */
+  goneAtStart?: boolean;
 }
 
 export interface InterfaceInfo {
@@ -95,9 +97,17 @@ export interface LanInfo {
     createdAt: string | null;
     expiresAt: string | null;
   };
-  /** True when settings changed and the core must restart to serve them. */
+  /** True when settings changed and the core must restart to serve them (restartReasons is not empty). */
   restartNeeded: boolean;
+  /** What a restart would put into effect, so the notice can say which change it is for. */
+  restartReasons: RestartReason[];
 }
+
+/**
+ * Why the core needs a restart: the networks or the port changed on the Displays page, a network the core
+ * was set to serve came back after it started, or setup changed the event (its log opens at the restart).
+ */
+export type RestartReason = 'network' | 'port' | 'networkBack' | 'event';
 
 export type SourceState = 'absent' | 'off' | 'connecting' | 'live' | 'stale' | 'changed' | 'needsApproval' | 'failed';
 
@@ -114,6 +124,13 @@ export interface SourceHealthRow {
   /** Domains it feeds, for the tier column. */
   domains: string[];
 }
+
+/**
+ * Below this much free space the status bar and Sources and health warn: 2 GB. That covers many event days of
+ * event log, snapshots, and one backup copy. A fixed amount, not a share of the drive, so the warning means the
+ * same thing on a 128 GB laptop and a 2 TB desktop.
+ */
+export const DISK_LOW_BYTES = 2 * 1024 ** 3;
 
 export interface CoreHealth {
   startedAt: string;

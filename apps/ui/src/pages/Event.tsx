@@ -21,13 +21,15 @@ export function EventPage({ state }: PageProps) {
     <>
       <PageHeader title="Event" sub={`${program?.displayName ?? event.programId}, ${pack ? `${pack.seasonLabel}: ${pack.gameName}` : event.seasonPackId}. ${HOST_KIND_LABELS[event.hostKind]}${event.official ? ', official' : ''}.`} />
       <Card title="Field system mode">
-        <p>
-          <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
-        </p>
-        <p className="hint">
-          {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
-        </p>
-        <div className="actions end">
+        <div className="card-row">
+          <div>
+            <p>
+              <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
+            </p>
+            <p className="hint">
+              {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
+            </p>
+          </div>
           <button type="button" className="btn" onClick={() => setSwitching(true)}>
             Switch mode
           </button>

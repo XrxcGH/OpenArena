@@ -18,7 +18,7 @@ function eventState(): OpenArenaState {
 
 /** The scoring pages read state; from the desk context they take only go(), for the buttons that lead to another page. */
 const SCORING_PAGES = PAGES.filter((p) => ['schedule', 'matches', 'results', 'reports'].includes(p.id));
-const value: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {} };
+const value: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
 
 function render(id: string, state: OpenArenaState): string {
   const Page = PAGES.find((p) => p.id === id)!.component;

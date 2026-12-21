@@ -2,6 +2,7 @@ import type { SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { diskLow } from '../shell/status.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
@@ -31,7 +32,7 @@ const STATE_WORD: Record<SourceState, string> = {
 export function SourcesPage({ state }: PageProps) {
   const { desk } = useDesk();
   const h = desk.health;
-  const diskLow = h.diskFreeBytes !== null && h.diskFreeBytes < 2 * 1024 ** 3;
+  const low = diskLow(desk);
   return (
     <>
       <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the OpenArena core is doing." />
@@ -98,7 +99,7 @@ export function SourcesPage({ state }: PageProps) {
             <dl className="kv">
               <dt>Free space</dt>
               <dd>
-                {diskLow ? <span className="badge err">✕ Disk low</span> : null}{' '}
+                {low ? <span className="badge warn">! Disk low</span> : null}{' '}
                 <span className="mono">
                   {gb(h.diskFreeBytes)} of {gb(h.diskTotalBytes)}
                 </span>

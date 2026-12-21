@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
@@ -276,7 +276,38 @@ describe('network settings', () => {
     const r = await call('/api/settings/network', { bindings: [], port: 8722 });
     expect(r.status).toBe(200);
     expect(r.json.restartNeeded).toBe(true);
-    expect((await desk()).lan.restartNeeded).toBe(true);
+    const d = await desk();
+    expect(d.lan.restartNeeded).toBe(true);
+    expect(d.lan.restartReasons).toEqual(['port']);
+  });
+
+  it('stamps nothing when a save changes nothing', async () => {
+    const before = core.machine.settings.networkChangedAt;
+    const r = await call('/api/settings/network', { bindings: [], port: 8722 });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ restartNeeded: false, says: 'Nothing changed.' });
+    expect(core.machine.settings.networkChangedAt).toBe(before);
+  });
+});
+
+describe('event log health', () => {
+  const input = { program: 'ftc', eventKey: 'shop-scrimmage-1', source: 'openarena' as const, confidence: 'authoritative' as const, visibility: 'private' as const, type: 'desk.config.changed', data: { section: 'test', byRole: 'admin' }, by: 'admin' };
+
+  it('says the log is not writing after a disk error, and writing again after the next good append', async () => {
+    expect((await desk()).health.logOk).toBe(true);
+    const spy = vi.spyOn(core.log, 'append').mockImplementationOnce(() => {
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    });
+    expect(() => core.append(input)).toThrow(/no space/);
+    expect((await desk()).health.logOk).toBe(false);
+    spy.mockRestore();
+    core.append(input);
+    expect((await desk()).health.logOk).toBe(true);
+  });
+
+  it('does not count a refused event as a disk failure', async () => {
+    expect(() => core.append({ ...input, type: 'made.up', data: {} })).toThrow();
+    expect((await desk()).health.logOk).toBe(true);
   });
 });
 
@@ -345,7 +376,87 @@ describe('LAN serving over local TLS', () => {
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }], teamTools: () => ['driverstation.exe'] } });
       expect(c2.lan().endpoints[0]).toMatchObject({ listening: false });
       expect(c2.lan().endpoints[0]!.problem).toMatch(/team tool is running/);
+      // The Displays card says why; a restart would not change it, so no restart notice.
+      const d = (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
+      expect(d.lan.restartNeeded).toBe(false);
       await c2.close();
+    } finally {
+      rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+
+  it('names only the network after a network save on a start that saved its own port', async () => {
+    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
+    try {
+      const c = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), portExplicit: true, savePort: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }] } });
+      try {
+        expect(c.machine.settings.port).toBe(c.port);
+        const at = async (path: string, body?: unknown, cookieIn = '') => {
+          const res = await fetch(`http://127.0.0.1:${c.port}${path}`, {
+            method: body === undefined ? 'GET' : 'POST',
+            headers: { 'Content-Type': 'application/json', ...(cookieIn ? { Cookie: cookieIn } : {}) },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          });
+          return { status: res.status, json: await res.json(), setCookie: res.headers.get('set-cookie') };
+        };
+        const signIn = await at('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
+        const session = /fs_session=([^;]+)/.exec(signIn.setCookie ?? '')![0];
+        // The save must land after the start stamp.
+        await new Promise((r) => setTimeout(r, 5));
+        const saved = await at('/api/settings/network', { bindings: [{ address: '127.0.0.2', category: 'production' }], port: c.port }, session);
+        expect(saved.status).toBe(200);
+        const d = (await at('/api/desk')).json as DeskInfo;
+        expect(d.lan.restartReasons).toEqual(['network']);
+      } finally {
+        await c.close();
+      }
+    } finally {
+      rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+
+  it('offers the restart for a listed network that could not serve yet at start', async () => {
+    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
+    try {
+      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
+      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
+      await c1.close();
+      // The interface list names it, but the address cannot be bound (a network still coming up).
+      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '203.0.113.9', looksLikeField: false }], teamTools: () => [] } });
+      try {
+        expect(c2.lan().endpoints[0]).toMatchObject({ address: '203.0.113.9', listening: false, goneAtStart: true });
+        const d = (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
+        expect(d.lan.restartReasons).toEqual(['networkBack']);
+      } finally {
+        await c2.close();
+      }
+    } finally {
+      rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks for no restart while a saved network is gone, and asks once it is back', async () => {
+    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
+    try {
+      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
+      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
+      await c1.close();
+      let ifaces: Array<{ name: string; address: string; looksLikeField: boolean }> = [];
+      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => ifaces, teamTools: () => [] } });
+      try {
+        const info = async () => (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
+        expect(c2.lan().endpoints[0]).toMatchObject({ address: '127.0.0.3', listening: false, goneAtStart: true });
+        expect(c2.lan().endpoints[0]!.problem).toMatch(/not on this computer now/);
+        let d = await info();
+        expect(d.lan.restartNeeded).toBe(false);
+        expect(d.lan.restartReasons).toEqual([]);
+        ifaces = [{ name: 't', address: '127.0.0.3', looksLikeField: false }];
+        d = await info();
+        expect(d.lan.restartNeeded).toBe(true);
+        expect(d.lan.restartReasons).toEqual(['networkBack']);
+      } finally {
+        await c2.close();
+      }
     } finally {
       rmSync(lanDir, { recursive: true, force: true });
     }

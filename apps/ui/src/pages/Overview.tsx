@@ -2,13 +2,19 @@ import { STATE_WORDS, modeBadge } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { EmptyState, UrlText } from '../shell/pageKit.js';
+import { Callout, EmptyState, UrlText } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 export function OverviewPage({ state }: PageProps) {
   const { desk, go } = useDesk();
   const onField = Object.entries(state.matches.onField).filter(([, key]) => key);
   const listening = desk.lan.endpoints.filter((e) => e.listening);
+  const failing = desk.lan.endpoints.find((e) => !e.listening);
+  const toDisplays = (
+    <button type="button" className="btn" onClick={() => go('displays')}>
+      Go to Displays
+    </button>
+  );
   return (
     <>
       <PageHeader title="Overview" sub="The event at a glance." />
@@ -45,20 +51,22 @@ export function OverviewPage({ state }: PageProps) {
         <section className="card">
           <div className="card-head">Tablets and screens</div>
           <div className="card-body">
-            {listening.length === 0 ? (
-              <EmptyState compact icon="displays" title="Serving this computer only">
+            {desk.lan.endpoints.length === 0 ? (
+              <EmptyState compact icon="displays" title="Serving this computer only" actions={toDisplays}>
                 Pick the event network on the Displays page to open OpenArena on tablets and screens.
               </EmptyState>
             ) : (
-              listening.map((e) => (
-                <p key={e.url} className="big-url sm">
-                  <UrlText url={e.url} />
-                </p>
-              ))
+              <>
+                {/* A picked network that is not serving says why here, not the setup advice for a network never picked. */}
+                {listening.length === 0 && failing ? <Callout kind="err">{failing.problem}</Callout> : null}
+                {listening.map((e) => (
+                  <p key={e.url} className="big-url sm">
+                    <UrlText url={e.url} />
+                  </p>
+                ))}
+                <div className="actions">{toDisplays}</div>
+              </>
             )}
-            <button type="button" className="btn" onClick={() => go('displays')}>
-              Go to Displays
-            </button>
           </div>
         </section>
       </div>

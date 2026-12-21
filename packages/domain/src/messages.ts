@@ -59,8 +59,15 @@ export const MESSAGES = {
   'robot.unverified': m('robot.unverified', 'FTC robot control is experimental and unverified. It has not passed bench tests B0 to B16.', 'Do not rely on it to keep anyone safe. Keep a hand on Stop All and a person at each robot\'s power switch.'),
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
+  // The restart notice: what changed, and that a restart between matches puts it into effect.
+  'restart.event': m('restart.event', 'Setup changed the event.', 'Restart the core between matches to open its event log.'),
+  'restart.network': m('restart.network', 'The networks changed on the Displays page.', 'Restart the core between matches to serve them.'),
+  'restart.networkBack': m('restart.networkBack', 'A network OpenArena was set to serve is back on this computer.', 'Restart the core between matches to serve screens on it.'),
+  'restart.port': m('restart.port', 'The port changed on the Displays page.', 'Restart the core between matches to use it.'),
+
   // Setup and the first-run wizard.
   'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the first-run wizard. Every other page opens after it.'),
+  // The fallback restart notice, for a core that sends no restart reasons.
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
