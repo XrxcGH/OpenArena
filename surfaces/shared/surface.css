@@ -442,16 +442,17 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
 .arena .pager i { display: block; width: calc(48 * var(--px)); height: calc(10 * var(--px)); border-radius: var(--d-corner-pill); background: var(--theme-rule); }
 .arena .pager i[data-on] { background: var(--theme-ink); }
 
-/* The up-next ticker under the rankings. */
-.arena .ticker { display: flex; align-items: center; gap: calc(28 * var(--px)); white-space: nowrap; overflow: hidden; min-width: 0; height: calc(64 * var(--px)); }
+/* The up-next ticker under the rankings. A match that does not fit wraps to a
+   second line, which the fixed height hides: never half a match. */
+.arena .ticker { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: calc(28 * var(--px)); white-space: nowrap; overflow: hidden; min-width: 0; height: calc(64 * var(--px)); }
 .arena .ticker .tag { flex: none; }
-.arena .ticker .it { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); }
+.arena .ticker .it { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); height: calc(64 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); }
 .arena .ticker .it .m { font-family: var(--theme-font-display); font-weight: 800; }
 .arena .ticker .it .t { color: var(--theme-ink-muted); font-weight: 500; }
 .arena .ticker .sd { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); }
 .arena .ticker .sd[data-side='red']::before { content: ''; width: calc(10 * var(--px)); height: calc(34 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-red); }
 .arena .ticker .sd[data-side='blue']::before { content: ''; width: calc(10 * var(--px)); height: calc(34 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-blue); }
-.arena .ticker .sep { width: var(--d-rule); height: calc(40 * var(--px)); background: var(--theme-rule); }
+.arena .ticker .sep { width: var(--d-rule); height: calc(40 * var(--px)); margin-right: calc(14 * var(--px)); background: var(--theme-rule); }
 
 /* Up next: the matchup on the halves, then ON DECK and THEN rows on the same three columns. */
 .arena .next-wrap { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--a-gap); min-height: 0; }

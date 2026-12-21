@@ -289,8 +289,8 @@ export function renderTicker(el, rows, timeText = wallClock) {
   /** @type {HTMLElement[]} */
   const items = [];
   input.forEach(([short, time, red, blue], i) => {
-    if (i > 0) items.push(h('span', { class: 'sep' }));
-    items.push(h('span', { class: 'it' }, h('span', { class: 'm' }, short ?? ''), time ? h('span', { class: 't' }, time) : null, h('span', { class: 'sd', 'data-side': 'red' }, red ?? ''), h('span', { class: 'sd', 'data-side': 'blue' }, blue ?? '')));
+    // The rule before a match rides with it, so a match that wraps out of sight takes its rule along.
+    items.push(h('span', { class: 'it' }, i > 0 ? h('span', { class: 'sep' }) : null, h('span', { class: 'm' }, short ?? ''), time ? h('span', { class: 't' }, time) : null, h('span', { class: 'sd', 'data-side': 'red' }, red ?? ''), h('span', { class: 'sd', 'data-side': 'blue' }, blue ?? '')));
   });
   el.replaceChildren(h('span', { class: 'tag fill' }, ARENA_WORDS.upNext), ...items);
 }
