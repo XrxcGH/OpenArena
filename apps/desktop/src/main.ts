@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell, utilityProcess } from 'electron';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
-import { TITLEBAR_COLORS, WINDOW_BACKGROUND, standbyHtml, type Theme } from './titlebar.js';
+import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, standbyQuery, type StandbyState, type Theme } from './titlebar.js';
 
 const isPackaged = app.isPackaged;
 const resources = isPackaged ? process.resourcesPath : join(__dirname, '..', '..');
@@ -68,9 +68,10 @@ function launchCore(): CoreProcess {
   };
 }
 
-function showStandby(title: string, body: string): void {
+/** The standby page from the app's resources, so its fonts are the bundled brand fonts. `boot` draws the startup screen. */
+function showStandby(title: string, body: string, state: StandbyState = 'busy'): void {
   if (!win) return;
-  void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(standbyHtml(title, body, theme))}`);
+  void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(title, body, theme, state) });
 }
 
 function applyTheme(next: Theme): void {
@@ -96,7 +97,7 @@ async function offerOtherPort(says: string, suggestedPort: number): Promise<void
   });
   if (r.response === 0) {
     portOverride = suggestedPort;
-    showStandby('Starting OpenArena.', `The core is starting on port ${suggestedPort}.`);
+    showStandby('Starting OpenArena.', `The core is starting on port ${suggestedPort}.`, 'boot');
     supervisor.restart();
   } else {
     await stopAndQuit();
@@ -111,11 +112,11 @@ function onSupervisor(event: SupervisorEvent): void {
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
   } else if (event.t === 'gaveUp') {
-    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena, start it again, and make a diagnostics bundle if it happens again.');
+    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena, start it again, and make a diagnostics bundle if it happens again.', 'done');
   } else if (event.t === 'planned') {
     showStandby('Restarting the OpenArena core.', 'It opens the event with the new settings in a few seconds. Screens keep their last picture.');
   } else if (event.t === 'fatal') {
-    showStandby('OpenArena could not start.', event.says);
+    showStandby('OpenArena could not start.', event.says, 'done');
     if (event.suggestedPort) void offerOtherPort(event.says, event.suggestedPort);
   }
 }
@@ -160,7 +161,7 @@ function createWindow(): void {
       additionalArguments: [`--openarena-version=${app.getVersion()}`],
     },
   });
-  showStandby('Starting OpenArena.', 'The core is starting on this computer.');
+  showStandby('Starting OpenArena.', 'The core is starting on this computer.', 'boot');
   // Only the Groundwork site opens, in the system browser (the About endorsement link).
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'https://groundworkrobotics.org' || url.startsWith('https://groundworkrobotics.org/')) void shell.openExternal(url);

@@ -19,7 +19,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const link = status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
   const h = desk?.health;
   const disk = diskFreePercent(desk);
-  const fault = !desk ? null : !h?.logOk ? 'Log not writing' : desk.lan.restartNeeded ? 'Restart needed' : disk !== null && disk < 5 ? 'Disk almost full' : null;
+  const fault = !desk ? null : !h?.logOk ? 'Log not writing' : desk.lan.restartNeeded && !desk.wizard.needed ? 'Restart needed' : disk !== null && disk < 5 ? 'Disk almost full' : null;
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
   const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, fault, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
@@ -46,10 +46,11 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
             <span className={`statusbar-item${h.logOk ? '' : ' text-stop'}`}>{h.logOk ? '✓ Log OK' : '✕ Log failed'}</span>
           </>
         ) : null}
-        {level < 2 && disk !== null ? <span className="statusbar-item">Disk {disk}% free</span> : null}
+        {/* While the disk is the fault, the chip carries the percentage and the plain item goes, so the disk shows once. */}
+        {level < 2 && disk !== null && fault !== 'Disk almost full' ? <span className="statusbar-item">Disk {disk}% free</span> : null}
         {fault ? (
           <span className="statusbar-item">
-            <span className="badge warn">! {level >= 4 ? 'Fault' : fault}</span>
+            <span className="badge warn">! {level >= 4 ? 'Fault' : fault === 'Disk almost full' ? `Disk ${disk}% free` : fault}</span>
           </span>
         ) : null}
         {level < 1 && desk ? <span className="statusbar-item mono">{desk.version}</span> : null}

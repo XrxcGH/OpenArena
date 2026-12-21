@@ -15,7 +15,6 @@ import {
   type WizardStep,
 } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
-import { Endorsement } from '../shell/brand.js';
 import { Problems } from '../shell/Modal.js';
 import { NetworkPicker } from '../pages/Displays.js';
 import { TeamImport } from '../pages/Teams.js';
@@ -26,7 +25,7 @@ import { TeamImport } from '../pages/Teams.js';
  * mode, and the codes). Every other page opens after Finish.
  */
 export function Wizard() {
-  const { desk, refresh, toast, restartCore } = useDesk();
+  const { desk, refresh, restartCore } = useDesk();
   const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
   const [step, setStep] = useState<WizardStep>(adminSet ? 'host' : 'adminCode');
   const [draft, setDraft] = useState<StoredEvent>(() => desk.event ?? blankEvent());
@@ -63,7 +62,7 @@ export function Wizard() {
     const r = await post<{ says: string }>('/api/wizard/finish', {});
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
-    toast(r.says, 'ok');
+    // restartCore() posts the one toast for this step.
     await restartCore();
   };
 
@@ -97,8 +96,8 @@ export function Wizard() {
             <label htmlFor="host-name">Host name (an organization or team, shown on the About card)</label>
             <input id="host-name" className="input" maxLength={80} value={draft.hostName} onChange={(e) => set({ hostName: e.target.value })} />
           </div>
-          <label className="row">
-            <input type="checkbox" className="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
+          <label className="checkbox">
+            <input type="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
             <span>This is an official event (FIRST official status). Official events run linked only.</span>
           </label>
           <Nav busy={busy} onBack={null} onNext={async () => {
@@ -194,15 +193,22 @@ export function Wizard() {
       content = (
         <>
           <p>Pick the network tablets and screens join. OpenArena never listens on every network at once; until you pick one, it serves this computer only.</p>
-          <NetworkPicker onSaved={next} />
-          <div className="actions" style={{ marginTop: 16 }}>
-            <button type="button" className="btn" onClick={back}>
-              Back
-            </button>
-            <button type="button" className="btn ghost" onClick={next}>
-              Serve this computer only for now
-            </button>
-          </div>
+          <NetworkPicker
+            onSaved={next}
+            submitLabel="Save and continue"
+            note={<p className="hint">OpenArena starts serving the networks you pick when you finish setup.</p>}
+            extra={
+              <>
+                <button type="button" className="btn" onClick={back}>
+                  Back
+                </button>
+                <span className="spacer" />
+                <button type="button" className="btn" onClick={next}>
+                  Serve this computer only for now
+                </button>
+              </>
+            }
+          />
         </>
       );
       break;
@@ -227,7 +233,7 @@ export function Wizard() {
   }
 
   return (
-    <div>
+    <>
       <div className="page-header">
         <h1>Set up {PRODUCT_NAME}</h1>
         <div className="page-sub">{says('setup.wizardNeeded')}</div>
@@ -249,10 +255,7 @@ export function Wizard() {
           {content}
         </section>
       </div>
-      <div className="about-foot">
-        <Endorsement />
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -330,6 +333,8 @@ const ZONES = (() => {
 /** The event's name, key, dates, time zone, and venue. Shared with the Event page. */
 export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set: (p: Partial<StoredEvent>) => void; keyLocked: boolean }) {
   const [keyTouched, setKeyTouched] = useState(Boolean(draft.eventKey));
+  // Shown on the button only: the field stays empty until the person picks a zone, so it never looks set when it is not.
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <div className="field-grid">
       <div className="field-row" style={{ gridColumn: '1 / -1' }}>
@@ -364,15 +369,15 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
       </div>
       <div className="field-row">
         <label htmlFor="ev-tz">Time zone</label>
-        <input id="ev-tz" className="input" list="ev-tz-list" placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone} value={draft.timeZone} onChange={(e) => set({ timeZone: e.target.value })} />
+        <input id="ev-tz" className="input" list="ev-tz-list" value={draft.timeZone} onChange={(e) => set({ timeZone: e.target.value })} />
         <datalist id="ev-tz-list">
           {ZONES.map((z) => (
             <option key={z} value={z} />
           ))}
         </datalist>
         {!draft.timeZone ? (
-          <button type="button" className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => set({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>
-            Use this computer's time zone
+          <button type="button" className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => set({ timeZone: localZone })}>
+            Use this computer's time zone ({localZone})
           </button>
         ) : null}
       </div>

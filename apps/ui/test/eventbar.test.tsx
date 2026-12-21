@@ -1,5 +1,5 @@
 // The event bar keeps Emergency and Stop All in place: they sit outside the fitted part (the only part that clips),
-// the Stop All slot keeps its width while robot control is off, and the Emergency label never changes with state.
+// Stop All is always there in a slot that keeps its width, and the Emergency label never changes with state.
 // Vitest runs in Node with no layout engine, so the geometry is checked through the markup and the CSS that set it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -77,14 +77,22 @@ describe('event bar', () => {
     expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('! Emergency'));
   });
 
-  it('shows Stop All only while robot control could be live, in a slot that keeps its width', () => {
+  it('shows Stop All whether or not robot control is on, in a slot that keeps its width', () => {
     expect(render(true, false)).toContain('Stop All');
     const off = render(false, false);
-    expect(off).not.toContain('Stop All');
+    expect(off).toContain('Stop All');
     expect(off).toContain('data-slot="stop-all"');
     const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
     expect(cssRule(css, '.connbar-stop-slot')).toMatch(/min-width:\s*calc\(1px \+ var\(--space-2\) \+ var\(--stop-all-w\)\)/);
     expect(cssRule(css, '.connbar-stop-all')).toMatch(/min-width:\s*var\(--stop-all-w\)/);
+  });
+
+  it('shows the short mode word, and leaves the event and the all-in-one field words to the other bars', () => {
+    const html = render(false, false);
+    expect(html).toMatch(/<span class="badge info mode-badge" title="All-in-one: OpenArena scores this event">All-in-one<\/span>/);
+    expect(html).not.toContain('Fixture scrimmage');
+    expect(html).not.toContain('fixture-scrim');
+    expect(html).not.toContain('Field: ');
   });
 
   it('lets only the fitted part shrink and clip', () => {

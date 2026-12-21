@@ -4,28 +4,38 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OpenArena</title>
+    <link rel="icon" href="./openarena-icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./openarena-icon.png" type="image/png" sizes="512x512" />
     <!-- Sets the theme before first paint. An external file, because the core's policy allows no inline scripts. -->
     <script src="./theme-boot.js"></script>
     <style>
       html { background: #1c2126 linear-gradient(#111418, #111418) top / 100% 40px no-repeat; }
       html[data-theme='light'] { background: #f7f4ef linear-gradient(#eae5dc, #eae5dc) top / 100% 40px no-repeat; }
-      /* The startup screen: the OpenArena wordmark and the Groundwork endorsement. Not interactive; it fades out when the shell mounts. */
-      #boot { position: fixed; inset: 40px 0 0 0; z-index: 1000; pointer-events: none; display: grid; place-content: center; justify-items: center; gap: 20px; font-family: 'Archivo', 'Segoe UI', system-ui, sans-serif; background: inherit; transition: opacity 260ms cubic-bezier(.22, .8, .36, 1); }
+      /* The startup screen (guide 3.3): the OpenArena mark, its corner brackets easing in and out as the loading
+         indicator, the status line below it, and the credit centered on the bottom edge. No Groundwork mark. Not
+         interactive; it fades out when the shell mounts. Its layout matches the desktop standby page
+         (surfaces/shared/standby.html), so the hand-off does not jump. */
+      #boot { position: fixed; inset: 40px 0 0 0; z-index: 1000; pointer-events: none; display: grid; place-content: center; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; background: inherit; transition: opacity 260ms cubic-bezier(.22, .8, .36, 1); }
       #boot.gone { opacity: 0; }
-      #boot .wordmark { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; color: #f7f4ef; }
-      #boot .line { font-family: 'Spline Sans Mono', Consolas, monospace; font-size: 11px; font-weight: 500; letter-spacing: 0.15em; color: #b3ada4; display: flex; align-items: center; gap: 10px; }
-      #boot svg { width: 20px; height: 20px; color: #f7f4ef; }
-      html[data-theme='light'] #boot .wordmark, html[data-theme='light'] #boot svg { color: #1c2126; }
-      html[data-theme='light'] #boot .line { color: #575d63; }
+      #boot .oa-mark { width: 64px; height: 64px; overflow: visible; color: #f7f4ef; }
+      #boot .oa-mark rect { fill: #a98cd1; }
+      /* The four corner brackets ease in and out together around the center; the square stays still. */
+      #boot .oa-mark .corners { transform-box: view-box; transform-origin: 50% 50%; animation: oa-converge 1.6s ease-in-out infinite; }
+      @keyframes oa-converge { 0%, 100% { transform: scale(1.25); } 50% { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { #boot .oa-mark .corners { animation: none; } }
+      #boot .status { position: absolute; top: calc(50% + 52px); left: 32px; right: 32px; text-align: center; font-size: 14px; line-height: 1.5; color: #d6d1c8; }
+      #boot .credit { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; font-size: 12px; line-height: 1.5; color: #b3ada4; }
+      html[data-theme='light'] #boot .oa-mark { color: #1c2126; }
+      html[data-theme='light'] #boot .oa-mark rect { fill: #4e356e; }
+      html[data-theme='light'] #boot .status { color: #3a4047; }
+      html[data-theme='light'] #boot .credit { color: #575d63; }
     </style>
   </head>
   <body>
     <div id="boot" aria-hidden="true">
-      <div class="wordmark">OpenArena</div>
-      <div class="line">
-        <svg viewBox="0 0 100 100" focusable="false"><g stroke="currentColor" stroke-width="10" stroke-linecap="butt" fill="none"><path d="M50,18 V46" /><path d="M5,46 H95" /><path d="M20,64 H80" /><path d="M35,82 H65" /></g></svg>
-        A GROUNDWORK ROBOTICS PROJECT
-      </div>
+      <svg class="oa-mark" viewBox="0 0 100 100" focusable="false"><g class="corners" stroke="currentColor" stroke-width="10" stroke-linecap="butt" fill="none"><path d="M5,32 V5 H32" /><path d="M68,5 H95 V32" /><path d="M95,68 V95 H68" /><path d="M32,95 H5 V68" /></g><rect x="38" y="38" width="24" height="24" /></svg>
+      <div class="status">Starting OpenArena.</div>
+      <div class="credit">OpenArena by Groundwork Robotics</div>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

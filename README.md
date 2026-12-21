@@ -1,5 +1,7 @@
 # OpenArena
 
+OpenArena, a Groundwork Robotics project.
+
 **Event production for robotics events:** scoring, match timing, rankings, and audience displays. FTC first, with FRC and more to follow.
 
 > **BETA, for in-house testing only.** OpenArena is not ready for public events. Expect missing pieces, rough edges, and changes to saved data between betas. Windows only for now.
@@ -36,7 +38,7 @@ Do not rely on it to keep anyone safe. Keep a person at every robot's power swit
 Download the installer and `SHA256SUMS.txt` from the latest release. Releases are not signed yet, so Windows SmartScreen warns on first run. Check the file before you run it:
 
 ```powershell
-Get-FileHash .\OpenArena-0.1.0-beta.1-win-x64.exe -Algorithm SHA256
+Get-FileHash .\OpenArena-0.1.0-beta.2-win-x64.exe -Algorithm SHA256
 ```
 
 The hash must match the line in `SHA256SUMS.txt`.
@@ -83,4 +85,4 @@ OpenArena shows team numbers and team names only. It stores no student names, co
 
 Maintained by Eric Dean.
 
-<p align="center"><a href="https://groundworkrobotics.org"><sub>A GROUNDWORK ROBOTICS PROJECT</sub></a></p>
+<p align="center"><a href="https://groundworkrobotics.org"><img src="docs/assets/groundwork-mark.svg" width="28" height="28" alt="Groundwork Robotics"></a><br><sub>A GROUNDWORK ROBOTICS PROJECT</sub></p>

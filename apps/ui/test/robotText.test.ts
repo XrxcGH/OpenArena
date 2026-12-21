@@ -18,6 +18,18 @@ describe('robot control wording', () => {
   it('Stop All and Disable never ask to confirm', () => {
     const page = files[0]!.text;
     expect(page).not.toMatch(/confirm\(/);
-    expect(page).toContain('STOP ALL');
+    // Operator buttons are sentence case: the label matches the event bar's Stop All (guide C4, 3.5).
+    expect(page).toContain('<span aria-hidden="true">✕</span> Stop All');
+    expect(page).not.toContain('STOP ALL');
+  });
+});
+
+describe('robot control empty state', () => {
+  it('says off only when the setting is off, and stopped when the setting is on but nothing runs after a restart', async () => {
+    const { robotEmptyTitle } = await import('../src/pages/Robot.js');
+    const setting = (value: 'off' | 'test' | 'on') => ({ setting: { value, transport: null, acknowledgedUnverified: true, changedAt: null } });
+    expect(robotEmptyTitle(setting('off'))).toBe('Robot control is off');
+    expect(robotEmptyTitle(setting('test'))).toBe('Robot control stopped');
+    expect(robotEmptyTitle(setting('on'))).toBe('Robot control stopped');
   });
 });

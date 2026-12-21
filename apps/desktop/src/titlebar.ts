@@ -20,26 +20,18 @@ export const WINDOW_BACKGROUND: Record<Theme, string> = {
   light: '#f7f4ef',
 };
 
-/** A plain page for the moments the UI is not up (starting, restarting, a start failure), in the brand's look. */
-export function standbyHtml(title: string, body: string, theme: Theme): string {
-  const dark = theme === 'dark';
-  const bg = WINDOW_BACKGROUND[theme];
-  const bar = TITLEBAR_COLORS[theme].color;
-  const text = dark ? '#f7f4ef' : '#1c2126';
-  const muted = dark ? '#b3ada4' : '#575d63';
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>OpenArena</title>
-<style>
-html,body{margin:0;height:100%;background:${bg};color:${text};font-family:'Segoe UI',system-ui,sans-serif}
-.bar{height:${TITLEBAR_HEIGHT}px;background:${bar};-webkit-app-region:drag;display:flex;align-items:center;padding-left:12px;gap:8px;font-size:13px;font-weight:600}
-main{display:grid;place-content:center;justify-items:center;gap:12px;height:calc(100% - ${TITLEBAR_HEIGHT}px);padding:0 32px;text-align:center}
-h1{font-size:22px;font-weight:800;margin:0;letter-spacing:-0.01em}
-p{margin:0;max-width:640px;color:${muted};line-height:1.5}
-.line{margin-top:24px;font-family:Consolas,monospace;font-size:11px;letter-spacing:.15em;color:${muted};display:flex;gap:10px;align-items:center}
-.line svg{width:18px;height:18px;color:${text}}
-</style>
-<div class="bar">OpenArena</div>
-<main><h1>${esc(title)}</h1><p>${esc(body)}</p><div class="line">${MARK}A GROUNDWORK ROBOTICS PROJECT</div></main></html>`;
-}
+/**
+ * The standby page for the moments the UI is not up (starting, restarting, a start failure): surfaces/shared/standby.html,
+ * loaded from the app's own resources so it reaches the bundled brand fonts with no core running. It takes its text and
+ * theme from the query. `boot` draws the startup screen (the OpenArena mark as the loader and the credit footer, as the
+ * UI's #boot does) with the title as the status line below it, the same line the UI's #boot shows. `busy` is a page that
+ * clears by itself (a restart). `done` is a page that waits for the operator (a start failure, or the core stopped
+ * restarting), so its brackets stay still.
+ */
+export const STANDBY_PAGE = ['shared', 'standby.html'] as const;
 
-const MARK = `<svg viewBox="0 0 100 100" aria-hidden="true"><g stroke="currentColor" stroke-width="10" fill="none"><path d="M50,18 V46"/><path d="M5,46 H95"/><path d="M20,64 H80"/><path d="M35,82 H65"/></g></svg>`;
+export type StandbyState = 'boot' | 'busy' | 'done';
+
+export function standbyQuery(title: string, body: string, theme: Theme, state: StandbyState = 'busy'): Record<string, string> {
+  return { title, body, theme, ...(state === 'boot' ? { boot: '1' } : state === 'done' ? { done: '1' } : {}) };
+}

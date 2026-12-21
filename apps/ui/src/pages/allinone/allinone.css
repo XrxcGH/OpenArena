@@ -1,11 +1,5 @@
 /* All-in-one pages (Schedule, Matches, Results and rankings, Reports and backup): the few layouts the kit does not
    have. Kinetic's components (cards, buttons, inputs, tables, chips) come from kit.css; tokens only. */
-.aio-section {
-  margin: 0 0 var(--space-4);
-}
-.aio-section p {
-  margin: 0 0 var(--space-3);
-}
 .aio-row {
   display: flex;
   flex-wrap: wrap;
@@ -20,6 +14,13 @@
   font-weight: 500;
   color: var(--text);
 }
+/* In a .field-grid every field gets the same track, whatever its label's length. */
+.aio-field :is(.input, .select) {
+  width: 100%;
+}
+.field-grid > .aio-field {
+  margin-bottom: var(--space-4);
+}
 .aio-field .textarea {
   min-height: 8rem;
   width: min(48rem, 100%);
@@ -27,7 +28,7 @@
 .aio-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-2);
   margin: var(--space-2) 0 var(--space-3);
 }
@@ -41,9 +42,6 @@
 .aio-reply ul {
   margin: 4px 0 0;
   padding-left: 1.2rem;
-}
-.aio-section .table-box {
-  margin: var(--space-2) 0 var(--space-3);
 }
 .table.aio td.num {
   font-family: var(--font-mono);
@@ -86,16 +84,6 @@
   color: var(--warn);
   font-weight: 700;
 }
-.aio-record {
-  font-weight: 700;
-}
 .aio-muted {
   color: var(--muted);
-}
-.aio-amber {
-  color: var(--warn);
-  font-weight: 700;
-}
-.aio-amber::before {
-  content: '! ';
 }

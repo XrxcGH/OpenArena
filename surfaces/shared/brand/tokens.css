@@ -127,6 +127,7 @@
   --accent-soft: rgba(183, 156, 224, .12); /* .12 so --accent holds 4.5:1 on it over --panel-2 */
   --accent-text: #1c2126;     /* text on a solid --accent fill */
   --focus: #a98cd1;           /* Iris Light: focus ring on dark */
+  --mark-square: #a98cd1;     /* Iris Light: the OpenArena mark's center square */
 
   /* Chrome */
   --card-head-bg: #4e356e;          /* Iris Deep */
@@ -231,6 +232,7 @@
   --accent-soft: rgba(107, 74, 148, .11);
   --accent-text: #f7f4ef;
   --focus: #6b4a94;
+  --mark-square: #4e356e;   /* Iris Deep: the OpenArena mark's center square */
 
   --card-head-bg: #4e356e;
   --card-head-bg-active: #6b4a94;

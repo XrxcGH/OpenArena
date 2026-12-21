@@ -30,23 +30,8 @@ export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done
   );
 }
 
-/** A card with an Iris Deep head. */
-export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
-  return (
-    <section className="card aio-section">
-      <div className="card-head">
-        <span className="truncate">{title}</span>
-        {actions ? (
-          <>
-            <span className="spacer" />
-            {actions}
-          </>
-        ) : null}
-      </div>
-      <div className="card-body">{children}</div>
-    </section>
-  );
-}
+/** A card with an Iris Deep head: the shared Card, under the name these pages use. */
+export { Card as Section } from '../../shell/pageKit.js';
 
 export function Labeled({ label, children }: { label: string; children: ReactNode }) {
   return (
