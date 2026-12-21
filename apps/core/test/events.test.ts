@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blankEvent, type DeskInfo, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../src/config.js';
 import { startCore, type RunningCore } from '../src/core.js';
-import { BackupStore, backupFolderName } from '../src/allinone/backup.js';
+import { BackupStore, RestoreStager, backupFolderName, writeRestoreGo } from '../src/allinone/backup.js';
 import { EventLibrary, LIBRARY_SAYS, resolveEventFolder } from '../src/desk/library.js';
 import { matchRoute } from '../src/routes.js';
 import { Device } from './device.js';
@@ -216,11 +216,15 @@ describe('opening another event', () => {
   it('a restore staged in one event waits for that event', async () => {
     const backup = join(dir, 'usb', backupFolderName('shop-practice-a'));
     expect(existsSync(join(backup, 'logs'))).toBe(true);
-    writeFileSync(join(machine, 'restore-pending.json'), JSON.stringify({ path: backup, dataDir: join(root, 'shop-a') }));
+    const staged = new RestoreStager(machine, join(root, 'shop-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-a', writtenAt: null, throughSeq: null });
+    // A clean stop from here lets the next start apply it, but shop-b opens next, so it waits.
+    writeRestoreGo(machine, staged.id);
     await restart();
     expect(types()).not.toContain('desk.backup.restored');
     expect(existsSync(join(machine, 'restore-pending.json'))).toBe(true);
     expect((await admin.post('/api/events/open', { id: 'shop-a' })).status).toBe(200);
+    // The go file is one-shot, so the restart into shop-a needs a clean stop from here again.
+    writeRestoreGo(machine, staged.id);
     await restart();
     expect(core.log.stream).toBe('openarena:shop-practice-a');
     expect(types()).toContain('desk.backup.restored');

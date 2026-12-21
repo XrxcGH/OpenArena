@@ -130,9 +130,30 @@ export function isPracticeMatch(m: { level: string }): boolean {
   return m.level === 'practice';
 }
 
-/** "Practice 3" for a practice match; the match key otherwise. */
-export function matchName(m: Pick<ScheduledMatch, 'matchKey' | 'level' | 'number'>): string {
-  return isPracticeMatch(m) ? `Practice ${m.number}` : m.matchKey;
+const LEVEL_WORDS: Record<string, string> = {
+  practice: 'Practice',
+  qualification: 'Qualification',
+  playoff: 'Playoff',
+  final: 'Final',
+  test: 'Test',
+  scrimmage: 'Scrimmage',
+};
+const LEVEL_SHORT: Record<string, string> = { qualification: 'Q', playoff: 'M', final: 'F', test: 'T', scrimmage: 'S' };
+type Nameable = Pick<ScheduledMatch, 'level' | 'number'> & { set?: number; matchKey?: string };
+
+/** The name a person reads: "Qualification 4", "Practice 2", "Playoff 2-1". Headings, sentences, pickers, the TV. Never the storage key. */
+export function matchName(m: Nameable): string {
+  const word = LEVEL_WORDS[m.level];
+  if (!word) return m.matchKey ?? `Match ${m.number}`;
+  return m.set !== undefined ? `${word} ${m.set}-${m.number}` : `${word} ${m.number}`;
+}
+
+/** The short form for tables and chips: "Q4", "M2-1". A practice match stays "Practice 2", so it never reads as a scheduled match. */
+export function matchShort(m: Nameable): string {
+  if (isPracticeMatch(m)) return matchName(m);
+  const letter = LEVEL_SHORT[m.level];
+  if (!letter) return matchName(m);
+  return m.set !== undefined ? `${letter}${m.set}-${m.number}` : `${letter}${m.number}`;
 }
 
 /** True while a robot could be enabled: only while the match clock runs. */
@@ -150,6 +171,32 @@ export const STATE_WORDS: Record<MatchState, string> = {
   posted: 'posted',
   aborted: 'stopped',
   replayPending: 'waiting for a replay',
+};
+
+/** Sentence-case words for a match's state in tables and badges. STATE_WORDS stays for sentences. */
+export const MATCH_STATE_LABELS: Record<MatchState, string> = {
+  scheduled: 'Scheduled',
+  loaded: 'On the field',
+  running: 'Running',
+  scoring: 'Scoring',
+  underReview: 'Head referee review',
+  committed: 'Committed',
+  posted: 'Posted',
+  aborted: 'Stopped',
+  replayPending: 'Waiting for a replay',
+};
+
+/** Badge tone per state, matching kit.css .badge.off/info/ok/warn/err. */
+export const MATCH_STATE_TONE: Record<MatchState, 'off' | 'info' | 'ok' | 'warn' | 'err'> = {
+  scheduled: 'off',
+  loaded: 'info',
+  running: 'info',
+  scoring: 'warn',
+  underReview: 'warn',
+  replayPending: 'warn',
+  aborted: 'err',
+  committed: 'ok',
+  posted: 'ok',
 };
 
 export const ACTION_WORDS: Record<MatchAction, string> = {

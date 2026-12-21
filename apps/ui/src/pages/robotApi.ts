@@ -3,6 +3,9 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { matchName } from '@openarena/domain';
+import { parseMatchKey } from '@openarena/event-log';
+
 export interface RobotStationView {
   station: string;
   team: string | null;
@@ -231,15 +234,27 @@ export interface StopAllOutcome {
   says: string;
 }
 
+/** The matches a Stop All stopped, and who decides next when that is the Official (an override). Empty when none. */
+export function stoppedMatchesLine(aborted: readonly string[], overrides: readonly string[]): string {
+  if (aborted.length === 0) return '';
+  const names = aborted.map((k) => {
+    const p = parseMatchKey(k);
+    return p ? matchName({ ...p, matchKey: k }) : k;
+  });
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
+  return overrides.length > 0 ? ` ${list} stopped. An Official decides on Matches: Set for replay, Score what was played, or Unload.` : ` ${list} stopped.`;
+}
+
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }> };
+    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[] };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    if (stops.length === 0) return { refused, says: 'Stop All logged. No robot is connected to OpenArena.' };
-    return { refused, says: 'Stop All sent. Watch each tile for STOP received and OpMode ended.' };
+    const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    if (stops.length === 0) return { refused, says: `Stop All logged. No robot is connected to OpenArena.${stopped}` };
+    return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };
   }

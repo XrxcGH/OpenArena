@@ -10,13 +10,14 @@
  *
  * URL settings: `field=<id>` picks a field, `reversed=1` swaps the sides,
  * `credit=off` hides the software credit on this screen, `motion=none` removes fades,
- * `dwell=<seconds>` sets how long each panel stays up.
+ * `dwell=<seconds>` sets how long each panel stays up, `hold=<seconds>` (0 to
+ * 300) sets how long a posted final score stays up after the desk posts it.
  */
 
 import { clockView } from '../shared/clock.js';
 import { creditOn, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
-import { idlePlan, matchOnField, matchStatusLine, matchTitle, pages, plainSides, rankingsView, returnLine, scoreView, upcomingWithTimes } from '../shared/model.js';
+import { displayRecord, idlePlan, matchOnField, matchStatusLine, matchTitle, nowPlaying, nowPlayingLine, pages, plainSides, rankingsView, resultHoldMs, returnLine, scoreView, upcomingWithTimes } from '../shared/model.js';
 import { STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderPlate, renderRankTable, showPanel } from '../shared/views.js';
@@ -46,11 +47,12 @@ function render(ctx) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit);
 
-  const record = matchOnField(state, params.get('field'));
-  if (record) {
+  // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
+  const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));
+  if (shown) {
     showVenue(true);
     showPanel(panels, 'match');
-    renderMatch(ctx, record, labels);
+    renderMatch(ctx, shown, labels);
     return;
   }
 
@@ -69,7 +71,7 @@ function render(ctx) {
     return;
   }
 
-  const plan = idlePlan(state);
+  const plan = idlePlan(state, params.get('field'));
   const ranks = rankingsView(state);
   const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
   const list = [];
@@ -85,8 +87,12 @@ function render(ctx) {
 
   if (active === 'next') {
     showPanel(panels, 'next');
-    const up = upcomingWithTimes(state, ctx.now())[0];
+    const up = upcomingWithTimes(state, ctx.now(), params.get('field'))[0];
     if (!up) return;
+    const playing = nowPlaying(state, params.get('field'))[0];
+    const nowLine = byId('now-line');
+    setText(nowLine, playing ? nowPlayingLine(playing) : '');
+    nowLine.classList.toggle('fs-hidden', !playing);
     setText(byId('title'), matchTitle(up.record.match));
     setText(byId('head-note'), 'Up next');
     setText(byId('next-time-label'), up.atMs !== null ? up.label : '');
@@ -159,7 +165,8 @@ startSurface({
   render,
   tick: (ctx) => {
     const record = matchOnField(ctx.state, ctx.params.get('field'));
-    if (record) renderClock(ctx, record);
+    const shown = displayRecord(ctx.state, ctx.posted, ctx.now(), resultHoldMs(ctx.state, ctx.params), ctx.params.get('field'));
+    if (record && shown === record) renderClock(ctx, record);
     else render(ctx);
   },
   emergency: byId('emergency'),

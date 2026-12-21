@@ -29,8 +29,18 @@ function address(base: string, path: string, params: Array<[string, string | nul
   return `${root}${path}${q.length > 0 ? `?${q.join('&')}` : ''}`;
 }
 
-/** Every join code for one network address, the pack's stations, and (with more than one field) the field. */
-export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null): JoinTarget[] {
+/** The pack's sides from its driver stations: red1 and red2 give red. */
+export function stationSides(stations: readonly string[]): string[] {
+  return [...new Set(stations.map((s) => /^(.*?)\d*$/.exec(s)?.[1] || s))];
+}
+
+/**
+ * Every join code for one network address, the pack's stations, and (with more
+ * than one field) the field. Scorer codes name the event's scorer stations
+ * (red, blue, and field when the pack has field-wide entries), never driver
+ * stations; without a list they name one scorer per side.
+ */
+export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null, scorers?: readonly string[]): JoinTarget[] {
   const field: [string, string | null] = ['field', fieldId];
   const out: JoinTarget[] = [
     { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match, then rankings and the next match.', url: address(baseUrl, 's/display/', [field]) },
@@ -41,10 +51,10 @@ export function joinTargets(baseUrl: string, stations: readonly string[], fieldI
   for (const s of stations) {
     out.push({ id: `timer-${s}`, group: 'stations', title: `Field timer, ${stationWords(s)}`, purpose: `The match clock with ${stationWords(s)} in the corner.`, url: address(baseUrl, 's/timer/', [['station', s], field]) });
   }
-  for (const s of stations) {
+  for (const s of scorers ?? stationSides(stations)) {
     out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the scorer code on the tablet. Codes never go in a join code.', url: address(baseUrl, 's/score/', [['station', s], field]) });
   }
-  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the head referee code on the tablet.', url: address(baseUrl, 's/ref/', [field]) });
+  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the Official code on the tablet.', url: address(baseUrl, 's/ref/', [field]) });
   return out;
 }
 

@@ -20,6 +20,7 @@ import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEme
  *   state: PublicState,
  *   season: Season,
  *   live: LiveScores,
+ *   posted: Record<string, number>,
  *   now: () => number,
  *   status: 'connecting' | 'live' | 'reconnecting',
  *   lostForMs: number,
@@ -62,6 +63,8 @@ export function startSurface(options) {
   let season = { pack: null, profile: null };
   /** @type {LiveScores} */
   const live = {};
+  /** @type {Record<string, number>} When each match was posted, in core ms, so a screen can hold its final score. */
+  const posted = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
   let lostAt = 0;
@@ -71,7 +74,7 @@ export function startSurface(options) {
   /** @returns {SurfaceContext | null} */
   const ctx = () =>
     state
-      ? { state, season, live, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
+      ? { state, season, live, posted, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
       : null;
 
   const draw = () => {
@@ -105,6 +108,19 @@ export function startSurface(options) {
       if (ev.type === 'score.realtime') {
         const data = /** @type {{ matchKey: string, sides: Array<{ id: string, score: number }> }} */ (/** @type {unknown} */ (ev.data));
         live[data.matchKey] = data.sides;
+        return;
+      }
+      const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;
+      if (!k) return;
+      if (ev.type === 'match.posted') {
+        const at = Date.parse(ev.at ?? '');
+        posted[k] = Number.isFinite(at) ? at : now();
+      } else if (ev.type === 'match.loaded') {
+        // A replay never shows the last attempt's live score or final.
+        delete live[k];
+        delete posted[k];
+      } else if (ev.type === 'match.started') {
+        delete live[k];
       }
     },
     onStatus: (s) => {

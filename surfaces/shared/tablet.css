@@ -44,6 +44,10 @@ body.tablet .fs-emergency p { margin: 0; }
 body.tablet .fs-emergency-from { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; }
 body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px; font-weight: 800; text-transform: uppercase; }
 body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
+/* The crash overlay: under the bar and under the emergency band, so an evacuate band still shows. */
+body.tablet .fs-crash { position: fixed; inset: 56px 0 0 0; z-index: 18; display: grid; place-content: center; gap: var(--space-3); padding: var(--space-6); text-align: center; background: var(--bg); }
+body.tablet .fs-crash h1 { font-family: var(--font-head); font-size: 24px; margin: 0; }
+body.tablet .fs-crash p { margin: 0; color: var(--muted); }
 
 .tb-page { padding: var(--space-4); display: grid; gap: var(--space-4); max-width: 1100px; margin: 0 auto; padding-bottom: 120px; }
 .tb-note {

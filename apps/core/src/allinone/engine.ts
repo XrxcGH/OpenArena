@@ -47,8 +47,8 @@ import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
 
 export type CommandResult<T = unknown> =
-  | { ok: true; events: AnyEnvelope[]; body?: T }
-  | { ok: false; status: number; says: string; problems?: string[] };
+  | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
+  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role };
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -66,6 +66,9 @@ export interface Actor {
 }
 
 const refuse = (says: string, status = 409, problems?: string[]): CommandResult<never> => ({ ok: false, status, says, ...(problems ? { problems } : {}) });
+
+/** A refusal only the Official may lift: the console offers the Official sign-in beside the sentence. */
+const needOfficial = (says: string): CommandResult<never> => ({ ok: false, status: 403, says, signIn: 'official' });
 
 /** Seconds a scorer station counts as signed in after its last heartbeat. */
 export const PRESENCE_WINDOW_MS = 20_000;
@@ -168,7 +171,19 @@ export class Engine {
 
   #canMove(record: MatchRecord, action: MatchAction): string | null {
     const r = nextMatchState(record.state, action);
-    return r.ok ? null : `Match ${record.match.matchKey}: ${r.reason}`;
+    return r.ok ? null : `${matchName(record.match)}: ${r.reason}`;
+  }
+
+  /** A station's label ("Red scorer"), or its id when it has none. */
+  #stationLabel(stationId: string): string {
+    return this.stations().find((s) => s.stationId === stationId)?.label ?? stationId;
+  }
+
+  /** A side's word from the program profile ("Red"), or the id with a capital. */
+  #sideWord(id: string): string {
+    const profile = this.profile();
+    const labels = profile?.shape.kind === 'alliance' ? profile.shape.sides : [];
+    return labels.find((x) => x.id === id)?.label ?? (id ? id[0]!.toUpperCase() + id.slice(1) : id);
   }
 
   // -------------------------------------------------------------------------
@@ -231,7 +246,7 @@ export class Engine {
     const level = (input.level ?? 'qualification') as MatchLevel;
     if (!profile.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
     if (this.state.schedule.publishedLevels.includes(level)) {
-      return refuse(`A ${level} schedule is already published. After publishing, change single matches instead of generating again.`);
+      return refuse(`A ${level} schedule is already published.`);
     }
     const teams = this.state.teams.order;
     if (teams.length === 0) return refuse(says('aio.noTeams'));
@@ -310,12 +325,15 @@ export class Engine {
     if (!this.settings()!.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${fieldId}" is not in the event settings.`, 422);
     const busy = this.#fieldBusy(fieldId, record.match.matchKey);
     if (busy) return refuse(busy);
+    // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
+    const isReplay = record.state === 'replayPending' || record.startedAt !== null;
     const ev = this.#write(
       'match.loaded',
-      { matchKey: record.match.matchKey, fieldId, sides: record.match.sides, isReplay: record.state === 'replayPending' },
+      { matchKey: record.match.matchKey, fieldId, sides: record.match.sides, isReplay },
       { visibility: 'public', by: 'desk', matchKey: record.match.matchKey },
     );
-    return { ok: true, events: [ev] };
+    const name = matchName(record.match);
+    return { ok: true, events: [ev], says: `${name} is loaded on ${this.#fieldLabel(fieldId)}.${isReplay ? ' It is a replay, so scorer entries start fresh.' : ''}` };
   }
 
   unloadMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
@@ -326,9 +344,13 @@ export class Engine {
     const why = this.#canMove(record, 'unload');
     if (why) return refuse(why);
     if (record.state === 'aborted' && !has(actor, 'official') && !this.#deskDecidesReplays(record)) {
-      return refuse('What happens to a stopped match is the Official\'s decision. Sign in with the Official code.', 403);
+      return needOfficial('What happens to a stopped match is the Official\'s decision. Sign in with the Official code.');
     }
-    return { ok: true, events: [this.#write('match.unloaded', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['desk', 'official']), matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('match.unloaded', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['desk', 'official']), matchKey: record.match.matchKey })],
+      says: `${matchName(record.match)} is unloaded and back in the schedule.`,
+    };
   }
 
   /** Scorer stations not seen in the presence window. */
@@ -339,6 +361,23 @@ export class Engine {
       .filter((id) => t - (this.presence.get(id) ?? 0) > PRESENCE_WINDOW_MS);
   }
 
+  /**
+   * What stands between a loaded match and its start: scorer tablets not
+   * signed in, and anything else that refuses it. The match console and
+   * startMatch read the same answer.
+   */
+  startCheck(matchKey: string): { missing: Array<{ stationId: string; label: string }>; blockers: string[] } {
+    const blockers: string[] = [];
+    for (const gate of [this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
+    const record = this.#match(matchKey);
+    if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
+    const why = this.#canMove(record, 'start');
+    if (why) blockers.push(why);
+    // Practice starts with zero tablets; tablets that sign in can still score it.
+    const missing = this.#practice(record) ? [] : this.missingStations().map((stationId) => ({ stationId, label: this.#stationLabel(stationId) }));
+    return { missing, blockers };
+  }
+
   startMatch(actor: Actor, input: { matchKey?: unknown; override?: unknown }): CommandResult<{ startMs: number }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate() ?? this.#restoreGate();
@@ -347,15 +386,21 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
-    // Practice starts with zero tablets; tablets that sign in can still score it.
-    const missing = this.#practice(record) ? [] : this.missingStations();
+    const missing = this.startCheck(record.match.matchKey).missing;
+    const labels = missing.map((m) => m.label).join(', ');
+    const name = matchName(record.match);
     const events: AnyEnvelope[] = [];
     if (missing.length > 0) {
+      // EQ15: at a team-hosted practice the desk decides, so it may start without every tablet.
+      const deskDecides = this.#deskDecidesReplays(record);
       if (input.override !== true) {
-        return refuse(`A start needs every scorer station signed in. Not signed in: ${missing.join(', ')}. An Official can start anyway.`);
+        return refuse(`A start needs every scorer station signed in. Not signed in: ${labels}. ${deskDecides ? 'The desk can start anyway.' : 'An Official can start anyway.'}`);
       }
-      if (!has(actor, 'official')) return refuse('Starting without every scorer station needs the Official code.', 403);
-      events.push(this.#write('desk.match.startOverride', { matchKey: record.match.matchKey, missing, byRole: 'official' }, { visibility: 'private', by: 'official', matchKey: record.match.matchKey }));
+      if (!has(actor, 'official') && !(deskDecides && has(actor, 'desk'))) return needOfficial('Starting without every scorer station needs the Official code.');
+      const byRole = byOf(actor, ['official', 'desk']);
+      events.push(
+        this.#write('desk.match.startOverride', { matchKey: record.match.matchKey, missing: missing.map((m) => m.stationId), byRole }, { visibility: 'private', by: byRole, matchKey: record.match.matchKey }),
+      );
     }
     const pack = this.pack()!;
     const startMs = this.d.now().getTime();
@@ -365,7 +410,7 @@ export class Engine {
     if (first && first.startSec === 0) {
       events.push(this.#write('match.period', { matchKey: record.match.matchKey, period: first.id, startsAt: at }, { visibility: 'public', matchKey: record.match.matchKey, matchClock: 0, at }));
     }
-    return { ok: true, events, body: { startMs } };
+    return { ok: true, events, body: { startMs }, says: missing.length > 0 ? `${name} started without ${labels}. The override is logged.` : `${name} started.` };
   }
 
   /** Written by the match timer at each period boundary. */
@@ -393,6 +438,7 @@ export class Engine {
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
         }),
       ],
+      ...(actor === 'timer' ? {} : { says: `${matchName(record.match)} ended early. Scorers can finish their entries.` }),
     };
   }
 
@@ -402,15 +448,55 @@ export class Engine {
     return this.settings()?.hostKind === 'teamHostedPractice' || (record ? this.#practice(record) : false);
   }
 
+  /** True when the desk, not an Official, decides what happens to this match after a stop. */
+  deskDecides(matchKey?: string | null): boolean {
+    return this.#deskDecidesReplays(this.#match(matchKey));
+  }
+
+  /**
+   * Stop All aborts every running match. It is never gated, confirmed, or
+   * delayed. Where an abort is the Official's call, it is logged as an Official
+   * override. An event switch or close passes cause 'eventClosed', which is
+   * never an override. Each write stands alone: one that fails is counted,
+   * never thrown, so the next match is still aborted.
+   */
+  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): { aborted: string[]; overrides: string[]; failed: number } {
+    const aborted: string[] = [];
+    const overrides: string[] = [];
+    let failed = 0;
+    let running: MatchRecord[] = [];
+    try {
+      running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running');
+    } catch {
+      return { aborted, overrides, failed: 1 };
+    }
+    for (const record of running) {
+      try {
+        const matchKey = record.match.matchKey;
+        const officialOverride = cause === 'stopAll' && !this.#deskDecidesReplays(record);
+        this.#write('match.aborted', { matchKey, cause, officialOverride, ...(via ? { via } : {}) }, { visibility: 'public', by: byRole, matchKey });
+        aborted.push(matchKey);
+        if (officialOverride) overrides.push(matchKey);
+      } catch {
+        failed += 1;
+      }
+    }
+    return { aborted, overrides, failed };
+  }
+
   abortMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const record = this.#match(input.matchKey);
     if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
-      return refuse('An abort needs the Official code. At a team-hosted practice the desk may abort.', 403);
+      return needOfficial('An abort needs the Official code. At a team-hosted practice the desk may abort.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'abort');
     if (why) return refuse(why);
-    return { ok: true, events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey })],
+      says: `${matchName(record.match)} is stopped. Next: set it for a replay, score what was played, or unload it.`,
+    };
   }
 
   /** An Official sets a reviewed or stopped match for a replay. */
@@ -418,26 +504,34 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (record && this.#practice(record)) return refuse('A practice match is not replayed. Use Run again.');
     if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
-      return refuse('A replay decision needs the Official code. At a team-hosted practice the desk may decide.', 403);
+      return needOfficial('A replay decision needs the Official code. At a team-hosted practice the desk may decide.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'replay');
     if (why) return refuse(why);
     const role = byOf(actor, ['official', 'desk']);
-    return { ok: true, events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'replay', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'replay', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })],
+      says: `${matchName(record.match)} is set for a replay. Load it when the field is ready.`,
+    };
   }
 
   /** An Official decides a stopped match is scored from what was played. */
   resumeMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const record = this.#match(input.matchKey);
     if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
-      return refuse('Scoring a stopped match from what was played needs the Official code.', 403);
+      return needOfficial('Scoring a stopped match from what was played needs the Official code.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
     if (why) return refuse(why);
     const role = byOf(actor, ['official', 'desk']);
-    return { ok: true, events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey })],
+      says: `${matchName(record.match)} goes to the scorers with what was played.`,
+    };
   }
 
   postMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
@@ -446,7 +540,11 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'post');
     if (why) return refuse(why);
-    return { ok: true, events: [this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
+      says: `The result of ${matchName(record.match)} is on the screens.`,
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -465,7 +563,7 @@ export class Engine {
    * every entry with a per-station sequence number until acknowledged; the
    * core drops anything at or below the highest number it already logged.
    */
-  scoreEntry(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown }): CommandResult<{ duplicate: boolean; rev: number }> {
+  scoreEntry(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown }): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
@@ -480,7 +578,11 @@ export class Engine {
     if (seq <= seen) return { ok: true, events: [], body: { duplicate: true, rev: this.state.scoring.entries[String(input.matchKey)]?.[station.stationId]?.rev ?? 0 } };
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (record.state !== 'running' && record.state !== 'scoring') {
-      return refuse(`Match ${record.match.matchKey} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`);
+      return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`);
+    }
+    // An entry made during an earlier run of this match never lands in a replay.
+    if (typeof input.startedAt === 'string' && input.startedAt !== '' && record.startedAt !== null && input.startedAt !== record.startedAt) {
+      return refuse(`This entry is from an earlier run of ${matchName(record.match)}. Enter it again for this run.`);
     }
     const values = input.values;
     if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The entry has no values.', 422);
@@ -538,7 +640,7 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (record.state !== 'scoring' && record.state !== 'underReview') {
-      return refuse(`Match ${record.match.matchKey} is ${STATE_WORDS[record.state]}. A committed score changes only through a correction.`);
+      return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}. A committed score changes only through a correction.`);
     }
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the change (3 to 200 characters).', 422);
@@ -564,11 +666,11 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (!this.stations().some((s) => s.stationId === input.stationId)) return refuse('That scorer station is not set up for this event.', 404);
-    if (record.state !== 'scoring' && record.state !== 'underReview') return refuse(`Match ${record.match.matchKey} is ${STATE_WORDS[record.state]}.`);
+    if (record.state !== 'scoring' && record.state !== 'underReview') return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}.`);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type why the station is lost (3 to 200 characters).', 422);
     const ev = this.#write('desk.score.stationLost', { matchKey: record.match.matchKey, stationId: input.stationId, reason, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
-    return { ok: true, events: [ev] };
+    return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
   returnToScorers(actor: Actor, input: { matchKey?: unknown }): CommandResult {
@@ -578,7 +680,11 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'return');
     if (why) return refuse(why);
-    return { ok: true, events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })] };
+    return {
+      ok: true,
+      events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })],
+      says: `${matchName(record.match)} went back to the scorers.`,
+    };
   }
 
   #parseDq(record: MatchRecord, dq: unknown): { teams: string[] } | { problems: string[] } {
@@ -598,7 +704,7 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (record.state !== 'scoring' && record.state !== 'underReview') {
-      return refuse(`Match ${record.match.matchKey} is ${STATE_WORDS[record.state]}. ${record.state === 'committed' || record.state === 'posted' ? 'A committed score changes only through a correction.' : ''}`.trim());
+      return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}. ${record.state === 'committed' || record.state === 'posted' ? 'A committed score changes only through a correction.' : ''}`.trim());
     }
     const dq = this.#parseDq(record, input.dq);
     if ('problems' in dq) return refuse('The result was not committed.', 422, dq.problems);
@@ -616,7 +722,10 @@ export class Engine {
     events.push(this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey }));
     // Standings count qualification matches only, so nothing else may write rankings.
     if (record.match.level === 'qualification') events.push(this.#writeRankings());
-    return { ok: true, events };
+    const scores = c.sides.map((x) => `${this.#sideWord(x.id)} ${x.score}`).join(', ');
+    const outcome = c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
+    const name = matchName(record.match);
+    return { ok: true, events, says: `${official ? `${name} is committed.` : `Final score for ${name}.`} ${scores}.${outcome}` };
   }
 
   // -------------------------------------------------------------------------
@@ -636,8 +745,13 @@ export class Engine {
     const busyKey = this.state.matches.onField[fieldId];
     const busy = busyKey ? this.state.matches.byKey[busyKey] : undefined;
     if (!busy || busy.match.matchKey === except || !isInProgress(busy.state)) return null;
-    if (this.#practice(busy)) return `${matchName(busy.match)} is still on ${this.#fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
-    return `Match ${busy.match.matchKey} is still ${STATE_WORDS[busy.state]} on this field. Post or unload it first.`;
+    // A match waiting for a replay does not hold the field: other matches load, and the replay loads when the field is free.
+    if (busy.state === 'replayPending') return null;
+    const name = matchName(busy.match);
+    if (this.#practice(busy)) return `${name} is still on ${this.#fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
+    if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : 'An Official'} decides: replay, score what was played, or unload.`;
+    if (busy.state === 'loaded') return `${name} is still loaded on this field. Unload it first.`;
+    return `${name} is still ${STATE_WORDS[busy.state]} on this field. Post it first.`;
   }
 
   /** The sides and slots a practice match has, from the event's program profile (2 per side for FTC, 3 for FRC). */
@@ -645,9 +759,7 @@ export class Engine {
     const profile = this.profile();
     if (!profile) return { sides: [], teamsPerSide: 0 };
     const shape = shapeFromProfile(profile, (this.settings()?.tables ?? []).map((t) => t.tableId));
-    const labels = profile.shape.kind === 'alliance' ? profile.shape.sides : [];
-    const word = (id: string) => labels.find((x) => x.id === id)?.label ?? (id ? id[0]!.toUpperCase() + id.slice(1) : id);
-    return { sides: shape.sideIds.map((id) => ({ id, label: word(id) })), teamsPerSide: shape.teamsPerSide };
+    return { sides: shape.sideIds.map((id) => ({ id, label: this.#sideWord(id) })), teamsPerSide: shape.teamsPerSide };
   }
 
   /** Checks a practice request. Any slot may stay open; typed numbers need not be on the team list. */
@@ -809,7 +921,7 @@ export class Engine {
    * needs a second confirmation that names what it changes.
    */
   correct(actor: Actor, input: { matchKey?: unknown; values?: unknown; dq?: unknown; reason?: unknown; confirm?: unknown }): CommandResult<{ rankChanges: string[] }> {
-    if (!has(actor, 'official')) return refuse('A correction to a committed score needs the Official code.', 403);
+    if (!has(actor, 'official')) return needOfficial('A correction to a committed score needs the Official code.');
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
@@ -878,7 +990,7 @@ export class Engine {
   }
 
   dispute(actor: Actor, input: { matchKey?: unknown; team?: unknown; state?: unknown }): CommandResult {
-    if (!has(actor, 'official')) return refuse('Disputes are recorded with the Official code.', 403);
+    if (!has(actor, 'official')) return needOfficial('Requests for review are recorded with the Official code.');
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in match ${record.match.matchKey}.`, 422);

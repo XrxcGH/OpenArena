@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinTargets, stationWords } from '../src/lib/joinTargets.js';
+import { joinTargets, stationSides, stationWords } from '../src/lib/joinTargets.js';
 import { encodeQr } from '../src/lib/qr.js';
 
 const STATIONS = ['red1', 'red2', 'blue1', 'blue2'];
@@ -9,10 +9,11 @@ describe('join codes', () => {
     expect(joinTargets('https://10.0.0.2:8720/', STATIONS, null)).toEqual(joinTargets('https://10.0.0.2:8720', STATIONS, null));
   });
 
-  it('give one station timer and one scorer per pack station, plus the screens and the head referee', () => {
+  it('give one station timer per pack station, one scorer per side, plus the screens and the head referee', () => {
     const t = joinTargets('https://10.0.0.2:8720/', STATIONS, null);
     expect(t.filter((x) => x.group === 'stations').map((x) => x.url)).toEqual(STATIONS.map((s) => `https://10.0.0.2:8720/s/timer/?station=${s}`));
-    expect(t.filter((x) => x.group === 'tablets').map((x) => x.title)).toEqual(['Scorer, Red 1', 'Scorer, Red 2', 'Scorer, Blue 1', 'Scorer, Blue 2', 'Head referee']);
+    expect(t.filter((x) => x.group === 'tablets').map((x) => x.title)).toEqual(['Scorer, Red', 'Scorer, Blue', 'Head referee']);
+    expect(t.find((x) => x.id === 'score-red')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red');
     expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/');
     expect(t.find((x) => x.id === 'ref')?.url).toBe('https://10.0.0.2:8720/s/ref/');
     expect(t.find((x) => x.id === 'testcard')?.url).toBe('https://10.0.0.2:8720/s/testcard/');
@@ -20,7 +21,7 @@ describe('join codes', () => {
 
   it('add an encoded field to the field screens and tablets', () => {
     const t = joinTargets('https://10.0.0.2:8720/', ['red1'], 'A 2');
-    expect(t.find((x) => x.id === 'score-red1')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red1&field=A%202');
+    expect(t.find((x) => x.id === 'score-red')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red&field=A%202');
     expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/?field=A%202');
     expect(t.find((x) => x.id === 'pit')?.url).toBe('https://10.0.0.2:8720/s/pit/');
   });
@@ -31,6 +32,16 @@ describe('join codes', () => {
       expect(() => encodeQr(x.url)).not.toThrow();
       expect(`${x.title} ${x.purpose}`).not.toMatch(/\u2014|\u2013/);
     }
+  });
+
+  it('name the scorer stations the core uses, never driver stations', () => {
+    const t = joinTargets('https://10.0.0.2:8720/', STATIONS, null, ['red', 'blue', 'field']);
+    expect(t.filter((x) => x.id.startsWith('score-')).map((x) => [x.title, x.url])).toEqual([
+      ['Scorer, Red', 'https://10.0.0.2:8720/s/score/?station=red'],
+      ['Scorer, Blue', 'https://10.0.0.2:8720/s/score/?station=blue'],
+      ['Scorer, Field', 'https://10.0.0.2:8720/s/score/?station=field'],
+    ]);
+    expect(stationSides(['red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3'])).toEqual(['red', 'blue']);
   });
 
   it('names stations like the surfaces do', () => {

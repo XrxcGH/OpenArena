@@ -86,7 +86,8 @@
   --target-touch: 44px;     /* touch pages */
   --target-stop-all: 88px;  /* tablet Stop All height */
 
-  /* Elevation: flat. A transparent zero shadow, not none, so a token still works inside a comma box-shadow list. */
+  /* Elevation: flat here and in Graphite; Iris sets Kinetic's shadows below. A transparent zero shadow, not none, so a
+     token still works inside a comma box-shadow list. */
   --shadow-1: 0 0 0 0 transparent;
   --shadow-2: 0 0 0 0 transparent;
 
@@ -106,10 +107,11 @@
    Light on dark (Kinetic's fill alone is under 3:1 on its panels) and the fill on light, --mark-square stays Iris
    Light and Iris Deep, and the alliance ink is Kinetic's route red and blue. Mirrored in apps/ui/index.html (first
    paint) and apps/desktop/src/titlebar.ts (title bar buttons).
-   Known differences from Kinetic, on purpose for this beta: Iris keeps the shared flat --shadow-1 and --shadow-2
-   (Kinetic's Iris Ink has soft drop shadows), and the checkbox mark (--icon-check, apps/ui/src/styles/app.css) is
-   one mark for both color themes: a Graphite or Paper stroke with square caps, not Kinetic's #1a1228 or #fbf8ff
-   with round caps. Every color token above matches Kinetic's. */
+   Iris carries Kinetic's resting and raised shadows (--shadow-1, --shadow-2); Graphite stays flat (product-ui.md C5).
+   Only the operator UI draws them: no screen or tablet CSS uses --shadow-1 or --shadow-2.
+   Known difference from Kinetic, on purpose for this beta: the checkbox mark (--icon-check,
+   apps/ui/src/styles/app.css) is one mark for both color themes: a Graphite or Paper stroke with square caps, not
+   Kinetic's #1a1228 or #fbf8ff with round caps. Every color token above matches Kinetic's. */
 
 /* Iris (dark), the default */
 :root,
@@ -197,6 +199,8 @@
   --overlay: rgba(9, 5, 16, 0.62);
   --scroll-thumb: #4a3c6e;
   --scroll-thumb-hover: #6b5a98;
+  --shadow-1: 0 1px 2px rgba(6, 3, 12, 0.36), 0 2px 6px rgba(6, 3, 12, 0.22);
+  --shadow-2: 0 2px 4px rgba(6, 3, 12, 0.36), 0 8px 20px rgba(6, 3, 12, 0.34);
   --shadow-3: 0 6px 14px rgba(6, 3, 12, 0.42), 0 22px 56px rgba(6, 3, 12, 0.55);
 
   /* The ambient glow: two Iris ellipses behind the page, drawn on body (Base, below). */
@@ -298,6 +302,8 @@
   --overlay: rgba(30, 21, 48, 0.4);
   --scroll-thumb: #c5b6de;
   --scroll-thumb-hover: #9f8bc4;
+  --shadow-1: 0 1px 2px rgba(46, 27, 77, 0.08), 0 2px 6px rgba(46, 27, 77, 0.06);
+  --shadow-2: 0 2px 4px rgba(46, 27, 77, 0.09), 0 8px 20px rgba(46, 27, 77, 0.12);
   --shadow-3: 0 6px 14px rgba(46, 27, 77, 0.13), 0 22px 56px rgba(46, 27, 77, 0.22);
 
   --bg-glow: rgba(107, 74, 148, 0.08);
@@ -413,6 +419,9 @@
   --overlay: rgba(10, 12, 14, .62);
   --scroll-thumb: #3d454e;
   --scroll-thumb-hover: #59626c;
+  /* Flat (C5): the same rules draw nothing. Graphite light does not repeat these. */
+  --shadow-1: 0 0 0 0 transparent;
+  --shadow-2: 0 0 0 0 transparent;
   --shadow-3: 0 12px 32px rgba(8, 10, 12, .5); /* menus and modals only */
 
   /* Chart series (Kinetic's dark set; 4.46:1 or better on every dark surface) */

@@ -3,11 +3,14 @@
 .venue { grid-template-rows: auto 1fr auto auto; }
 .wall { font-size: var(--d-primary); }
 #deck-table col.c-match { width: calc(220 * var(--px)); }
-#deck-table col.c-time { width: calc(560 * var(--px)); }
+#deck-table col.c-time { width: calc(460 * var(--px)); }
 #deck-table td.match { text-align: left; }
 .board th.side { position: relative; padding-left: calc(16 * var(--px) + var(--d-bar) + 12 * var(--px)); }
 .board th.side::before { content: ''; position: absolute; left: calc(16 * var(--px)); top: 0; bottom: calc(12 * var(--px)); width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
 .board td.teams { font-family: var(--theme-font-mono); font-weight: 700; }
+.board td.teams .tn + .tn { margin-left: 0.4em; }
+/* Three teams a side (FRC): one step down so three five-digit numbers fit the column. */
+.board td.teams[data-count='3'] { font-size: var(--d-secondary); }
 .board td .when { font-size: var(--d-primary); }
 .board td .kind { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); margin-left: calc(12 * var(--px)); }
 .board tr[data-on-field] td .kind { color: var(--theme-accent-ink); }

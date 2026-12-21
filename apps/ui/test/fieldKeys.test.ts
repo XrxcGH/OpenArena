@@ -75,7 +75,7 @@ function withMatches(records: MatchRecord[], onField: Record<string, string | nu
 describe('planAction', () => {
   it('loads the next scheduled match on an empty field', () => {
     const s = withMatches([rec('qm1', 1, 'posted'), rec('qm2', 2, 'scheduled'), rec('qm3', 3, 'scheduled')], { '1': 'qm1' });
-    expect(planAction('loadNext', s, null)).toEqual({ post: '/api/match/load', body: { matchKey: 'qm2', fieldId: '1' }, done: 'Loaded Q2 on Field 1. Press Ctrl+Enter to start.' });
+    expect(planAction('loadNext', s, null)).toEqual({ post: '/api/match/load', body: { matchKey: 'qm2', fieldId: '1' }, done: 'Qualification 2 is loaded on Field 1. Press Ctrl+Enter to start.' });
   });
 
   it('refuses to load while a match is still on the field, or when none waits', () => {
@@ -91,7 +91,7 @@ describe('planAction', () => {
   it('starts only a loaded match, and never with override', () => {
     const s = withMatches([rec('qm3', 3, 'loaded')], { '1': 'qm3' });
     const plan = planAction('start', s, null);
-    expect(plan).toEqual({ post: '/api/match/start', body: { matchKey: 'qm3' }, done: 'Q3 started on Field 1.' });
+    expect(plan).toEqual({ post: '/api/match/start', body: { matchKey: 'qm3' }, done: 'Qualification 3 started on Field 1.' });
     expect(JSON.stringify(plan)).not.toContain('override');
     for (const state of ['scheduled', 'running', 'scoring', 'posted', 'aborted'] as const) {
       expect(planAction('start', withMatches([rec('qm3', 3, state)], { '1': 'qm3' }), null)).toEqual({ refuse: 'No match is loaded on Field 1. Press N to load the next match.' });

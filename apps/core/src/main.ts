@@ -81,26 +81,28 @@ async function main(): Promise<void> {
   const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
 
   let stopping = false;
-  const stop = async (reason?: string) => {
+  // operator: a stop the operator chose (quit, or restart from here), so a staged restore runs at the next start.
+  // SIGTERM is the system's or a supervisor's stop, so it never applies one.
+  const stop = async (reason?: string, operator = false) => {
     if (stopping) return;
     stopping = true;
     stopBeat();
     monitor.stop();
-    await core.close(reason);
+    await core.close(reason, { operator });
     process.exit(0);
   };
 
   onParent((message) => {
-    if ((message as { t?: unknown })?.t === 'stop') void stop();
+    if ((message as { t?: unknown })?.t === 'stop') void stop(undefined, true);
   });
-  process.on('SIGINT', () => void stop());
+  process.on('SIGINT', () => void stop(undefined, true));
   process.on('SIGTERM', () => void stop());
 
   if (demo) {
     try {
       const d = await runDemo(core);
       console.log(`Demo scrimmage ready: ${d.teams.length} fictional teams, ${d.matchKeys.length} matches, ${d.played.length} already played.`);
-      console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Head referee: ${d.codes.official}  Scorer: ${d.codes.scorer}`);
+      console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Official (head referee): ${d.codes.official}  Scorer: ${d.codes.scorer}`);
     } catch (err) {
       console.error(`Demo setup stopped: ${err instanceof Error ? err.message : String(err)}`);
     }

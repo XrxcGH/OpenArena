@@ -10,7 +10,7 @@
  * never become robot enable.
  */
 
-import { STATE_WORDS, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { STATE_WORDS, matchName as longName, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { createStore, readLS, writeLS } from './store.js';
 
 export type KeyAction = 'loadNext' | 'start' | 'abort' | 'help';
@@ -125,12 +125,12 @@ export function planAction(action: KeyAction, state: OpenArenaState, preferredFi
     }
     const next = nextLoadable(state, field.fieldId);
     if (!next) return { refuse: `No match is waiting for ${field.label}.` };
-    return { post: '/api/match/load', body: { matchKey: next.match.matchKey, fieldId: field.fieldId }, done: `Loaded ${matchName(next)} on ${field.label}. Press Ctrl+Enter to start.` };
+    return { post: '/api/match/load', body: { matchKey: next.match.matchKey, fieldId: field.fieldId }, done: `${longName(next.match)} is loaded on ${field.label}. Press Ctrl+Enter to start.` };
   }
   if (action === 'start') {
     if (!record || record.state !== 'loaded') return { refuse: `No match is loaded on ${field.label}. Press N to load the next match.` };
     // Never with override: a scheduled match still needs every station.
-    return { post: '/api/match/start', body: { matchKey: record.match.matchKey }, done: `${matchName(record)} started on ${field.label}.` };
+    return { post: '/api/match/start', body: { matchKey: record.match.matchKey }, done: `${longName(record.match)} started on ${field.label}.` };
   }
   if (!record || record.state !== 'running') return { refuse: `No match is running on ${field.label}.` };
   return { confirmAbort: record.match.matchKey, name: matchName(record), fieldLabel: field.label };

@@ -14,3 +14,4 @@ export * from './demo.js';
 export * from './allinone/index.js';
 export * from './names.js';
 export * from './desk.js';
+export * from './labels.js';

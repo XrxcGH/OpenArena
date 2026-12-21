@@ -122,6 +122,12 @@ export interface RobotServiceDeps {
   openArenaVersion?: () => string;
   /** Reads this computer's Wi-Fi (tests pass their own). */
   readWifi?: () => Promise<WifiInfo | null>;
+  /**
+   * Aborts every running match through the engine, which logs each abort with
+   * its cause, who pressed it, how, and whether it overrode the Official.
+   * Absent (standalone tests): stopAll writes plain match.aborted lines itself.
+   */
+  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number };
 }
 
 /** The hub status panel, as GET /api/robot serves it. Display only. */
@@ -180,7 +186,7 @@ export interface StopForCloseResult {
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string } }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[] }
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -517,7 +523,7 @@ export class RobotService {
    * link refused it (and why). Nothing here claims the robot stopped: the
    * tiles show STOP received and OpMode ended when the robot confirms.
    */
-  stopAll(byRole: string, via?: 'desktopKey'): RobotResult {
+  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): RobotResult {
     this.stopGen += 1;
     const c = this.engine?.controller;
     let matchKey: string | null = null;
@@ -550,16 +556,30 @@ export class RobotService {
       this.log({ type: 'desk.robot.stopAll', data: { matchKey: null, byRole, ...(via ? { via } : {}) } });
     }
     // A running match is aborted; an Official then decides replay, resume, or unload.
-    const matches = this.deps.getState().matches.byKey;
-    for (const [key, record] of Object.entries(matches)) {
-      if (record.state !== 'running') continue;
+    // The robot STOP above always goes first. The engine logs each abort with its cause and any
+    // Official override; if that path throws, the plain loop below still aborts every running match.
+    let aborts: { aborted: string[]; overrides: string[] } | null = null;
+    if (this.deps.abortRunning) {
       try {
-        this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        const r = this.deps.abortRunning(byRole, via, cause);
+        this.logFailures += r.failed;
+        aborts = { aborted: r.aborted, overrides: r.overrides };
       } catch {
-        this.logFailures += 1;
+        aborts = null;
       }
     }
-    return { ok: true, view: this.view(), stops };
+    if (!aborts) {
+      const matches = this.deps.getState().matches.byKey;
+      for (const [key, record] of Object.entries(matches)) {
+        if (record.state !== 'running') continue;
+        try {
+          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        } catch {
+          this.logFailures += 1;
+        }
+      }
+    }
+    return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}) };
   }
 
   private async setSetting(body: Record<string, unknown>, actor: RobotActor): Promise<RobotResult> {
@@ -723,7 +743,7 @@ export class RobotService {
     const wasActive = this.active();
     const runningBefore = new Set(Object.entries(this.deps.getState().matches.byKey).filter(([, r]) => r.state === 'running').map(([k]) => k));
     if (opts.abortMatches) {
-      if (wasActive || runningBefore.size > 0) this.stopAll(actor.label);
+      if (wasActive || runningBefore.size > 0) this.stopAll(actor.label, undefined, 'eventClosed');
     } else if (wasActive) {
       // STOP the robot without the match loop: running matches stay for the match timer.
       this.stopBench(actor.label);

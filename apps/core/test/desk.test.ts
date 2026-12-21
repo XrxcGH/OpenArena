@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -241,6 +241,25 @@ describe('roles and codes', () => {
   it('refuses QR sign-in for the admin code', async () => {
     expect((await call('/api/session', { role: 'admin', code: ADMIN, viaQr: true })).json.says).toMatch(/never offered for the Admin or Field lead/);
   });
+
+  it('signs out one role and keeps the rest', async () => {
+    const own = async (path: string, body: unknown, c: string) => {
+      const res = await fetch(`http://127.0.0.1:${core.port}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { Cookie: c } : {}) }, body: JSON.stringify(body) });
+      return { status: res.status, json: (await res.json()) as any, setCookie: res.headers.get('set-cookie') };
+    };
+    expect((await own('/api/session/end', { role: 'desk' }, '')).json.says).toBe('This device is not signed in.');
+    const first = await own('/api/session', { role: 'desk', code: 'Marigold-77' }, '');
+    expect(first.status).toBe(200);
+    const mine = /fs_session=[^;]+/.exec(first.setCookie ?? '')![0];
+    expect((await own('/api/session', { role: 'admin', code: ADMIN }, mine)).status).toBe(200);
+    const out = await own('/api/session/end', { role: 'admin' }, mine);
+    expect(out.status).toBe(200);
+    expect(out.json).toMatchObject({ ok: true, roles: ['desk'], says: 'Signed out as Admin.' });
+    expect(out.setCookie ?? '').not.toMatch(/fs_session=;/);
+    const last = await own('/api/session/end', { role: 'desk' }, mine);
+    expect(last.json.roles).toEqual(['desk']);
+    expect(last.setCookie).toMatch(/fs_session=;/);
+  });
 });
 
 describe('emergency banner', () => {
@@ -459,6 +478,122 @@ describe('LAN serving over local TLS', () => {
       }
     } finally {
       rmSync(lanDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('desk trust, codes file, and staged restores', () => {
+  const KEY = 'k'.repeat(43);
+  type At = (path: string, body?: unknown, opts?: { cookie?: string; window?: boolean }) => Promise<{ status: number; json: any; setCookie: string | null }>;
+  const at =
+    (c: RunningCore): At =>
+    async (path, body, opts = {}) => {
+      const res = await fetch(`http://127.0.0.1:${c.port}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...(opts.cookie ? { Cookie: opts.cookie } : {}), ...(opts.window ? { 'x-openarena-desk': KEY } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: res.status, json: await res.json().catch(() => null), setCookie: res.headers.get('set-cookie') };
+    };
+  const cfg = (root: string) => ({ ...config(), dataDir: join(root, 'events', 'default'), settingsDir: join(root, 'machine') });
+
+  it('makes only the OpenArena window the desk once browsers are not trusted, and never gates Emergency', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openarena-trust-'));
+    const c = await startCore(cfg(root), { deskWindowKey: KEY });
+    try {
+      const call = at(c);
+      // Browsers on this computer are the desk by default in this build.
+      expect((await call('/api/desk')).json.deskAccess).toMatchObject({ trusted: true, window: false, trustBrowsers: true, windowRequired: true });
+      c.machine.update({ trustBrowsersOnThisComputer: false });
+      expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).json.says).toBe('Set the admin code in the OpenArena window on this computer.');
+      const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }, { window: true });
+      expect(set.status).toBe(200);
+      const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
+      const card = await call('/api/status-card', { kind: 'lunch' });
+      expect(card.status).toBe(401);
+      expect(card.json.says).toMatch(/not the OpenArena window/);
+      expect((await call('/api/status-card', { kind: 'cleared' }, { window: true })).status).toBe(200);
+      // Emergency answers any plain browser on this computer.
+      expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
+      expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+      expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
+      expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
+      expect((await call('/api/session')).json.roles).toEqual([]);
+      // The window clears network locks without the admin; a plain browser cannot.
+      expect((await call('/api/codes/clear-lockouts', {}, { window: true })).status).toBe(200);
+      expect((await call('/api/codes/clear-lockouts', {})).status).toBe(401);
+      // Trusting browsers needs the admin code typed again; turning it off does not.
+      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
+      const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });
+      expect(on.json.says).toBe('Every browser on this computer now acts as the desk.');
+      expect((await call('/api/status-card', { kind: 'cleared' })).status).toBe(200);
+      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: false }, { cookie: admin })).status).toBe(200);
+      expect(c.log.events.filter((e) => e.type === 'desk.config.changed').map((e) => (e.data as { section: string }).section)).toContain('deskTrust');
+    } finally {
+      await c.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed on a codes file it cannot read', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openarena-codes-'));
+    mkdirSync(join(root, 'machine'), { recursive: true });
+    writeFileSync(join(root, 'machine', 'codes.json'), '{ not json');
+    const c = await startCore(cfg(root));
+    try {
+      const call = at(c);
+      const r = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
+      expect(r.status).toBe(409);
+      expect(r.json.says).toMatch(/cannot read its codes file/);
+      expect((await call('/api/desk')).json.accessFault).toMatch(/cannot read its codes file/);
+      expect(c.log.events.some((e) => e.type === 'desk.config.changed' && (e.data as { section: string }).section === 'codesUnreadable')).toBe(true);
+    } finally {
+      await c.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('backs up to this computer by default, and stages a restore that runs only after a clean stop from here', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openarena-restore-'));
+    const opts = { defaultBackupDir: join(root, 'backups') };
+    let c = await startCore(cfg(root), opts);
+    try {
+      let call = at(c);
+      const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
+      const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
+      const b = (await call('/api/backup')).json;
+      expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
+      expect(b.warnings[0]).toMatch(/folder on this computer/);
+      expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
+      expect((await call('/api/backup/now', {})).status).toBe(200);
+      const from = join(root, 'backups', 'openarena-backup-unconfigured');
+      const check = await call('/api/backup/restore/check', { path: from }, { cookie: admin });
+      expect(check.json).toMatchObject({ ok: true, eventKey: 'unconfigured', otherEvent: null });
+      expect(typeof check.json.throughSeq).toBe('number');
+      expect((await call('/api/backup/restore', { path: from, adminCode: ADMIN }, { cookie: admin })).json.says).toBe('Confirm the restore in the dialog first.');
+      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: 'Wrong-Code-99' }, { cookie: admin })).status).toBe(403);
+      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+      expect((await call('/api/backup')).json.staged).toMatchObject({ label: 'openarena-backup-unconfigured', armed: true });
+      expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is cancelled. Nothing was changed.');
+      expect((await call('/api/backup')).json.staged).toBeNull();
+
+      // A stop that is not the operator's (a crash or a supervisor kill) never applies it.
+      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+      await c.close();
+      c = await startCore(cfg(root), opts);
+      call = at(c);
+      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
+      expect((await call('/api/backup')).json.staged).toMatchObject({ armed: false });
+
+      // Staged again, then a clean stop from here: the next start restores.
+      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+      await c.close(undefined, { operator: true });
+      c = await startCore(cfg(root), opts);
+      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(true);
+      expect((await at(c)('/api/backup')).json.staged).toBeNull();
+    } finally {
+      await c.close();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

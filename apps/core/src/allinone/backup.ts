@@ -6,13 +6,19 @@
  * commit and every 5 minutes. Codes and other machine secrets live outside
  * the event folder and are never copied.
  *
+ * Backups are on from the start: until the admin chooses a folder, they go to
+ * a folder on this computer, with a warning that the same drive holds both.
+ *
  * Restore runs on a clean event folder: it copies the backup in and leaves a
  * marker, so the next core start writes `desk.backup.restored` and nothing
- * starts until the head referee confirms the next match.
+ * starts until the head referee confirms the next match. A staged restore
+ * runs only after a clean stop the operator chose, never after a crash or a
+ * supervisor kill. A copy that fails puts the event folder back as it was.
  */
 
+import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { atomicWrite } from '../folder.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
@@ -26,6 +32,55 @@ export const BACKUP_PARTS = ['logs', 'snapshots'] as const;
  * ask for the first-run wizard again.
  */
 export const BACKUP_FILES = ['event.json', 'teams.json'] as const;
+
+export const BACKUP_SAYS = {
+  sameDrive: 'This backup folder is on the same drive as the event folder. If that drive fails, both copies are lost. Choose a USB drive or another drive.',
+  onThisComputer: 'Backups go to a folder on this computer until you choose another. Choose a USB drive for a copy that survives a failed drive.',
+  insideEvent: 'The backup must be somewhere other than the event folder, such as a USB drive.',
+  insideLibrary: 'The backup cannot go in the folder that holds the events. Choose a USB drive or another folder.',
+  staged: 'The restore is staged. It runs when you restart OpenArena from here. Nothing changes until then.',
+  notArmed: 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.',
+  confirmFirst: 'Confirm the restore in the dialog first.',
+  cancelled: 'The restore is cancelled. Nothing was changed.',
+  noneStaged: 'No restore is staged.',
+  failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
+  copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
+  keyClash: (key: string) => `This backup is for the event ${key}, and another event on this computer uses that key. Open that event and restore it there.`,
+  otherEvent: (key: string, current: string) => `This backup is for the event ${key}, not the open event ${current}.`,
+  committedButFailed: (reason: string) => `Committed, but the backup failed: ${reason}`,
+};
+
+/** True when `child` is `parent` or inside it. Windows paths compare without case. */
+export function isInside(child: string, parent: string, platform: NodeJS.Platform = process.platform): boolean {
+  const p = platform === 'win32' ? win32 : posix;
+  const norm = (s: string) => (platform === 'win32' ? p.resolve(s).toLowerCase() : p.resolve(s));
+  const rel = p.relative(norm(parent), norm(child));
+  return rel === '' || (!rel.startsWith('..') && !p.isAbsolute(rel));
+}
+
+/** The nearest folder that exists at or above `p`. */
+function existingAncestor(p: string): string {
+  let at = resolve(p);
+  while (!existsSync(at)) {
+    const up = dirname(at);
+    if (up === at) break;
+    at = up;
+  }
+  return at;
+}
+
+/** True when two folders are on the same drive (Windows: the same root; elsewhere: the same device). */
+export function sameDrive(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform === 'win32') {
+    const root = (s: string) => win32.parse(win32.resolve(s)).root.toLowerCase();
+    return root(a) === root(b);
+  }
+  try {
+    return statSync(existingAncestor(a)).dev === statSync(existingAncestor(b)).dev;
+  } catch {
+    return false;
+  }
+}
 
 export interface BackupTarget {
   /** Folder chosen by the admin. Kept in the machine folder, never in the event folder or the log. */
@@ -60,28 +115,44 @@ function copyTree(src: string, dest: string): number {
 }
 
 export class BackupStore {
-  constructor(private readonly machineDir: string) {}
+  readonly #defaultPath: string | null;
+
+  /** With a default path, backups go there until the admin chooses a folder. */
+  constructor(
+    private readonly machineDir: string,
+    opts: { defaultPath?: string | null } = {},
+  ) {
+    this.#defaultPath = opts.defaultPath ?? null;
+  }
 
   #file(): string {
     return join(this.machineDir, 'backup.json');
   }
 
-  target(): BackupTarget | null {
+  target(): (BackupTarget & { isDefault: boolean }) | null {
     const f = this.#file();
-    if (!existsSync(f)) return null;
+    if (!existsSync(f)) return this.#defaultPath ? { path: this.#defaultPath, label: 'This computer', isDefault: true } : null;
     try {
-      return JSON.parse(readFileSync(f, 'utf8')) as BackupTarget;
+      return { ...(JSON.parse(readFileSync(f, 'utf8')) as BackupTarget), isDefault: false };
     } catch {
       return null;
     }
   }
 
+  /** Warnings about the current target: the default folder, and a folder on the event folder's drive. */
+  targetWarnings(eventDir: string): string[] {
+    const t = this.target();
+    if (!t) return [];
+    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : []), ...(sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : [])];
+  }
+
   /** Sets the backup folder; returns plain problems, empty when it was set. */
-  setTarget(path: unknown, label: unknown, eventDir: string): string[] {
+  setTarget(path: unknown, label: unknown, eventDir: string, eventsRoot: string | null = null): string[] {
     if (typeof path !== 'string' || path.trim().length === 0) return ['Type the backup folder, such as a folder on a USB drive.'];
     const p = path.trim();
     const l = typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : 'Backup folder';
-    if (p.startsWith(eventDir)) return ['The backup must be somewhere other than the event folder, such as a USB drive.'];
+    if (isInside(p, eventDir)) return [BACKUP_SAYS.insideEvent];
+    if (eventsRoot && isInside(p, eventsRoot)) return [BACKUP_SAYS.insideLibrary];
     try {
       mkdirSync(p, { recursive: true });
     } catch {
@@ -92,16 +163,17 @@ export class BackupStore {
   }
 
   /** Copies the event folder's log, snapshots, and setup files to the target. */
-  write(eventDir: string, eventKey: string): { ok: boolean; reason: string | null; label: string; files: number } {
+  write(eventDir: string, eventKey: string, throughSeq?: number): { ok: boolean; reason: string | null; label: string; files: number } {
     const target = this.target();
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
+      if (target.isDefault) mkdirSync(target.path, { recursive: true });
       const dest = join(target.path, backupFolderName(eventKey));
       let files = 0;
       for (const part of BACKUP_PARTS) files += copyTree(join(eventDir, part), join(dest, part));
       mkdirSync(dest, { recursive: true });
       for (const name of BACKUP_FILES) files += copyFile(join(eventDir, name), join(dest, name));
-      atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files }, null, 2)}\n`);
+      atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(throughSeq !== undefined ? { throughSeq } : {}) }, null, 2)}\n`);
       return { ok: true, reason: null, label: target.label, files };
     } catch {
       return { ok: false, reason: 'The backup folder could not be written.', label: target.label, files: 0 };
@@ -117,6 +189,21 @@ export function backupProblems(backupDir: string): string[] {
   return [];
 }
 
+/** What a backup folder's backup.json says, with nulls for what it does not. */
+export function backupInfo(dir: string): { eventKey: string | null; writtenAt: string | null; throughSeq: number | null; files: number | null } {
+  try {
+    const b = JSON.parse(readFileSync(join(dir, 'backup.json'), 'utf8')) as Record<string, unknown>;
+    return {
+      eventKey: typeof b.eventKey === 'string' ? b.eventKey : null,
+      writtenAt: typeof b.writtenAt === 'string' ? b.writtenAt : null,
+      throughSeq: typeof b.throughSeq === 'number' ? b.throughSeq : null,
+      files: typeof b.files === 'number' ? b.files : null,
+    };
+  } catch {
+    return { eventKey: null, writtenAt: null, throughSeq: null, files: null };
+  }
+}
+
 /**
  * Rebuilds an event folder from a backup. The target must have no event log
  * yet (a clean machine or a fresh folder); an existing folder is moved aside
@@ -127,19 +214,33 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
   if (problems.length > 0) return { ok: false, problems, movedTo: null };
   let movedTo: string | null = null;
   const logs = join(eventDir, 'logs');
-  if (existsSync(logs) && readdirSync(logs).some((n) => n.endsWith('.ndjson'))) {
-    if (!options.moveAside) return { ok: false, problems: ['This computer already has an event log here. Restore into a clean event folder.'], movedTo: null };
+  const hasLog = existsSync(logs) && readdirSync(logs).some((n) => n.endsWith('.ndjson'));
+  if (hasLog && !options.moveAside) return { ok: false, problems: ['This computer already has an event log here. Restore into a clean event folder.'], movedTo: null };
+  const existed = existsSync(eventDir);
+  // Anything already in the folder, a log or only its setup files, is moved aside so a failed copy can put it back.
+  if (options.moveAside && existed && readdirSync(eventDir).length > 0) {
     movedTo = `${eventDir}-before-restore-${(options.now ?? new Date()).getTime()}`;
     renameSync(eventDir, movedTo);
   }
-  mkdirSync(eventDir, { recursive: true });
-  for (const part of BACKUP_PARTS) {
-    rmSync(join(eventDir, part), { recursive: true, force: true });
-    copyTree(join(backupDir, part), join(eventDir, part));
-  }
-  for (const name of BACKUP_FILES) {
-    rmSync(join(eventDir, name), { force: true });
-    copyFile(join(backupDir, name), join(eventDir, name));
+  try {
+    mkdirSync(eventDir, { recursive: true });
+    for (const part of BACKUP_PARTS) {
+      rmSync(join(eventDir, part), { recursive: true, force: true });
+      copyTree(join(backupDir, part), join(eventDir, part));
+    }
+    for (const name of BACKUP_FILES) {
+      rmSync(join(eventDir, name), { force: true });
+      copyFile(join(backupDir, name), join(eventDir, name));
+    }
+  } catch {
+    // Put the event folder back as it was. A folder that was there and not moved aside is never deleted.
+    if (movedTo) {
+      rmSync(eventDir, { recursive: true, force: true });
+      renameSync(movedTo, eventDir);
+    } else if (!existed) {
+      rmSync(eventDir, { recursive: true, force: true });
+    }
+    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
   }
   atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   return { ok: true, problems: [], movedTo };
@@ -156,5 +257,122 @@ export function takeRestoreMarker(eventDir: string): { from: string } | null {
   } catch {
     rmSync(f, { force: true });
     return { from: 'backup' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A restore staged for the next start
+// ---------------------------------------------------------------------------
+
+export const RESTORE_PENDING = 'restore-pending.json';
+/** Written only by a clean stop the operator chose; one start reads and removes it. */
+export const RESTORE_GO = 'restore-go.json';
+/** The last staged restore that did not finish. */
+export const RESTORE_RESULT = 'restore-result.json';
+
+export interface StagedRestore {
+  id: string;
+  path: string;
+  dataDir: string;
+  stagedAt: string;
+  label: string;
+  eventKey: string | null;
+  writtenAt: string | null;
+  throughSeq: number | null;
+}
+
+function readJsonFile<T>(file: string): T | null {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRestoreGo(machineDir: string, id: string): void {
+  atomicWrite(join(machineDir, RESTORE_GO), `${JSON.stringify({ id })}\n`);
+}
+
+/**
+ * Applies a restore the admin staged, at the start after a clean stop the
+ * operator chose. A crash restart, a supervisor kill, or an older file with
+ * no id never applies, and the staged restore stays for the admin to stage
+ * again or cancel. A restore staged in another event folder waits for that
+ * event. Returns null when nothing ran.
+ */
+export function applyStagedRestore(machineDir: string, dataDir: string, now = new Date()): { ok: boolean; from: string; problems: string[] } | null {
+  const goFile = join(machineDir, RESTORE_GO);
+  const go = readJsonFile<{ id?: unknown }>(goFile);
+  rmSync(goFile, { force: true });
+  const pendingFile = join(machineDir, RESTORE_PENDING);
+  if (!existsSync(pendingFile)) return null;
+  const pending = readJsonFile<Partial<StagedRestore>>(pendingFile);
+  if (!pending || typeof pending.path !== 'string') return null;
+  if (typeof pending.dataDir === 'string' && pending.dataDir !== dataDir) return null;
+  if (!go || typeof pending.id !== 'string' || go.id !== pending.id) return null;
+  const from = pending.label ?? basename(pending.path);
+  let r: ReturnType<typeof restoreFromBackup>;
+  try {
+    r = restoreFromBackup(pending.path, dataDir, { moveAside: true, now });
+  } catch {
+    // A folder Windows will not move (OneDrive, Explorer, antivirus): the core starts on the old folder and says why.
+    r = { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+  }
+  if (r.ok) {
+    rmSync(pendingFile, { force: true });
+    rmSync(join(machineDir, RESTORE_RESULT), { force: true });
+    return { ok: true, from, problems: [] };
+  }
+  atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString() }, null, 2)}\n`);
+  return { ok: false, from, problems: r.problems };
+}
+
+/** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */
+export class RestoreStager {
+  #armed = false;
+
+  constructor(
+    private readonly machineDir: string,
+    private readonly dataDir: string,
+  ) {}
+
+  #file(name: string): string {
+    return join(this.machineDir, name);
+  }
+
+  /** The restore staged for this event folder, if any. */
+  staged(): (StagedRestore & { armed: boolean }) | null {
+    const p = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+    if (!p || typeof p.path !== 'string' || p.dataDir !== this.dataDir) return null;
+    return { ...p, armed: this.#armed && typeof p.id === 'string' };
+  }
+
+  stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): StagedRestore & { armed: boolean } {
+    const staged: StagedRestore = { id: randomBytes(8).toString('hex'), path: plan.path, dataDir: this.dataDir, stagedAt: now.toISOString(), label: plan.label, eventKey: plan.eventKey, writtenAt: plan.writtenAt, throughSeq: plan.throughSeq };
+    atomicWrite(this.#file(RESTORE_PENDING), `${JSON.stringify(staged, null, 2)}\n`);
+    rmSync(this.#file(RESTORE_GO), { force: true });
+    rmSync(this.#file(RESTORE_RESULT), { force: true });
+    this.#armed = true;
+    return { ...staged, armed: true };
+  }
+
+  /** Removes the staged restore, its go file, and its last failure. True when one was staged. */
+  cancel(): boolean {
+    const had = existsSync(this.#file(RESTORE_PENDING));
+    for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) rmSync(this.#file(name), { force: true });
+    this.#armed = false;
+    return had;
+  }
+
+  lastFailure(): { from: string; problems: string[]; at: string } | null {
+    const r = readJsonFile<{ from?: unknown; problems?: unknown; at?: unknown }>(this.#file(RESTORE_RESULT));
+    if (!r || typeof r.from !== 'string' || !Array.isArray(r.problems)) return null;
+    return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '' };
+  }
+
+  /** Called first on close. Only a clean stop the operator chose, with a restore armed in this run, lets the next start apply it. */
+  onCleanClose(operator: boolean): void {
+    const s = this.staged();
+    if (operator && this.#armed && s) writeRestoreGo(this.machineDir, s.id);
   }
 }

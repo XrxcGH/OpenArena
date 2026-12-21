@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { message } from '@openarena/domain';
-import { PageHeader } from '../shell/AdminGate.js';
+import { useDesk } from '../desk.js';
+import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { Modal } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction, usePoll } from './allinone/client.js';
@@ -8,10 +10,10 @@ import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 
 const EXPORTS: Array<[string, string]> = [
   ['teams.csv', 'Team list'],
-  ['schedule.csv', 'Schedule'],
+  ['schedule.csv', 'Schedule, with match names'],
   ['results.csv', 'Results with every scoring value'],
-  ['rankings.csv', 'Rankings with tiebreakers'],
-  ['corrections.csv', 'Corrections and disputes report'],
+  ['rankings.csv', 'Rankings, with team names and named tiebreakers'],
+  ['corrections.csv', 'Corrections and requests for review'],
   ['held.csv', 'Entries held when the mode changed'],
   ['bundle.json', 'Everything, with the event log, as JSON'],
 ];
@@ -19,13 +21,54 @@ const EXPORTS: Array<[string, string]> = [
 interface BackupReply {
   ok: boolean;
   status: number;
-  target: { label: string; path: string } | null;
+  target: { label: string; path: string; isDefault?: boolean; sameDrive?: boolean } | null;
+  /** The default folder and same drive warnings. Absent from an older core. */
+  warnings?: string[];
   lastBackup: { at: string; ok: boolean; reason: string | null; locationLabel: string } | null;
   lastGoodBackup: { at: string; throughSeq: number } | null;
   ageMs: number | null;
   amber: boolean;
   says: string | null;
+  staged?: { label: string; armed: boolean } | null;
+  restoreFailure?: { from: string; problems: string[]; at: string } | null;
 }
+
+/** What POST /api/backup/restore/check read from the backup. */
+export interface RestoreCheck {
+  label?: string;
+  eventKey: string | null;
+  writtenAt: string | null;
+  throughSeq: number | null;
+  files: number | null;
+  otherEvent?: string | null;
+}
+
+export type BackupNote = { kind: 'info' | 'warn' | 'err'; text: string };
+
+const when = (at: string) => new Date(at).toLocaleString();
+
+/** The warnings and failures the Backup section shows, most urgent last. */
+export function backupNotes(b: Pick<BackupReply, 'says' | 'lastBackup'> & Partial<Pick<BackupReply, 'warnings' | 'restoreFailure'>>): BackupNote[] {
+  const notes: BackupNote[] = [];
+  for (const w of b.warnings ?? []) notes.push({ kind: 'warn', text: w });
+  if (b.says) notes.push({ kind: 'warn', text: b.says });
+  if (b.lastBackup && !b.lastBackup.ok) notes.push({ kind: 'err', text: `The last backup failed at ${when(b.lastBackup.at)}: ${b.lastBackup.reason ?? 'no reason was given.'} ${message('backup.failed').todo}`.trim() });
+  if (b.restoreFailure) notes.push({ kind: 'err', text: `The restore from ${b.restoreFailure.from} did not finish: ${b.restoreFailure.problems[0] ?? ''} The event folder is as it was before.` });
+  return notes;
+}
+
+/** The rows the restore dialog shows about a backup. */
+export function restoreRows(check: RestoreCheck): Array<[string, string]> {
+  const unknown = 'Not recorded';
+  return [
+    ['Event key', check.eventKey ?? unknown],
+    ['Written', check.writtenAt ? when(check.writtenAt) : unknown],
+    ['Through log entry', check.throughSeq === null ? unknown : String(check.throughSeq)],
+    ['Files', check.files === null ? unknown : String(check.files)],
+  ];
+}
+
+const NOT_ARMED = 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
 
 /** Result exports, the backup location and status, and staging a restore. */
 export function ReportsPage(_props: PageProps) {
@@ -34,10 +77,31 @@ export function ReportsPage(_props: PageProps) {
   const write = useAction();
   const now = useAction();
   const location = useAction();
+  const check = useAction();
   const restore = useAction();
+  const cancel = useAction();
+  const { restartCore } = useDesk();
   const [path, setPath] = useState('');
   const [label, setLabel] = useState('');
   const [restorePath, setRestorePath] = useState('');
+  const [checked, setChecked] = useState<{ path: string; info: RestoreCheck } | null>(null);
+  const [adminCode, setAdminCode] = useState('');
+  const closeCheck = () => {
+    setChecked(null);
+    setAdminCode('');
+  };
+  const checkBackup = async () => {
+    const r = await check.run('/api/backup/restore/check', { path: restorePath });
+    if (r?.ok) setChecked({ path: restorePath, info: r as unknown as RestoreCheck });
+  };
+  const stage = async () => {
+    if (!checked) return;
+    const r = await restore.run('/api/backup/restore', { path: checked.path, confirm: true, adminCode });
+    setAdminCode('');
+    if (r?.ok) setChecked(null);
+  };
+  const staged = backup && backup.status === 200 ? (backup.staged ?? null) : null;
+  const locationWarnings = location.reply?.ok && Array.isArray(location.reply.warnings) ? (location.reply.warnings as string[]) : [];
 
   return (
     <>
@@ -88,11 +152,11 @@ export function ReportsPage(_props: PageProps) {
                 ? `Last good backup ${Math.round((backup.ageMs ?? 0) / 60000)} minutes ago, through log entry ${backup.lastGoodBackup.throughSeq}.`
                 : 'No backup has been written yet.'}
             </p>
-            {backup.says || (backup.lastBackup && !backup.lastBackup.ok) ? (
-              <Callout kind="warn">
-                {[backup.says, backup.lastBackup && !backup.lastBackup.ok ? `The last try failed: ${backup.lastBackup.reason}` : null].filter(Boolean).join(' ')}
+            {backupNotes(backup).map((n, i) => (
+              <Callout key={i} kind={n.kind} role={n.kind === 'err' ? 'alert' : undefined}>
+                {n.text}
               </Callout>
-            ) : null}
+            ))}
             <div className="actions end">
               <button type="button" className="btn primary" disabled={now.busy} onClick={() => void now.run('/api/backup/now')}>
                 Back up now
@@ -104,41 +168,96 @@ export function ReportsPage(_props: PageProps) {
           <ReplyLine reply={backupReply} />
         )}
         <p className="aio-muted">
-          OpenArena backs up after every commit and every 5 minutes. Choose a folder on another drive, such as a USB drive. Admin, on
-          this computer only.
+          OpenArena backs up after every commit and every 5 minutes. Until you choose a folder, backups go to a folder on this computer. Choose a USB drive or another drive.
         </p>
-        <div className="field-grid">
-          <Labeled label="Backup folder">
-            <input className="input" value={path} onChange={(e) => setPath(e.target.value)} />
-          </Labeled>
-          <Labeled label="Label (shown on screens)">
-            <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
-          </Labeled>
-        </div>
-        <div className="actions end">
-          <button type="button" className="btn" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
-            Set backup folder
-          </button>
-        </div>
-        <ReplyLine reply={location.reply} done="Backup folder set, and a first backup written." />
+        <AdminGate what="set the backup folder">
+          <div className="field-grid">
+            <Labeled label="Backup folder">
+              <input className="input" value={path} onChange={(e) => setPath(e.target.value)} />
+            </Labeled>
+            <Labeled label="Label (shown on screens)">
+              <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
+            </Labeled>
+          </div>
+          <div className="actions end">
+            <button type="button" className="btn" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
+              Set backup folder
+            </button>
+          </div>
+          <ReplyLine reply={location.reply} done="Backup folder set, and a first backup written." />
+          {locationWarnings.map((w, i) => (
+            <Callout key={i} kind="warn">
+              {w}
+            </Callout>
+          ))}
+        </AdminGate>
       </Section>
 
       <Section title="Restore from a backup">
-        <p className="aio-muted">
-          Use this when the desk computer is replaced. Type the backup folder, then restart OpenArena. The current event folder is kept
-          beside the restored one, and the head referee confirms the next match before anything starts.
-        </p>
-        <div className="field-grid">
-          <Labeled label="Backup folder to restore">
-            <input className="input" value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
-          </Labeled>
-        </div>
-        <div className="actions end">
-          <button type="button" className="btn stop" disabled={restore.busy || !restorePath.trim()} onClick={() => void restore.run('/api/backup/restore', { path: restorePath })}>
-            Restore at next start
-          </button>
-        </div>
-        <ReplyLine reply={restore.reply} />
+        {staged ? (
+          <Callout kind="warn" role="status">
+            <p>{staged.armed ? `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.` : NOT_ARMED}</p>
+            <div className="actions">
+              {staged.armed ? (
+                <button type="button" className="btn warn" onClick={() => void restartCore()}>
+                  Restart now and restore
+                </button>
+              ) : null}
+              <button type="button" className="btn" disabled={cancel.busy} onClick={() => void cancel.run('/api/backup/restore/cancel')}>
+                Cancel the restore
+              </button>
+            </div>
+          </Callout>
+        ) : null}
+        <ReplyLine reply={cancel.reply} />
+        <AdminGate what="restore from a backup">
+          <p className="aio-muted">
+            Use this when the desk computer is replaced. Type the backup folder and check it. The restore runs when you restart OpenArena from here, and the head referee confirms
+            the next match before anything starts.
+          </p>
+          <div className="field-grid">
+            <Labeled label="Backup folder to restore">
+              <input className="input" value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
+            </Labeled>
+          </div>
+          <div className="actions end">
+            <button type="button" className="btn" disabled={check.busy || !restorePath.trim()} onClick={() => void checkBackup()}>
+              Check this backup
+            </button>
+          </div>
+          {check.reply && !check.reply.ok ? <ReplyLine reply={check.reply} /> : null}
+          {restore.reply?.ok ? <ReplyLine reply={restore.reply} /> : null}
+        </AdminGate>
+        {checked ? (
+          <Modal
+            title="Restore from this backup?"
+            onClose={closeCheck}
+            busy={restore.busy}
+            actions={
+              <>
+                <button type="button" className="btn" onClick={closeCheck} disabled={restore.busy}>
+                  Keep the current event
+                </button>
+                <button type="button" className="btn warn" disabled={restore.busy || adminCode.length === 0} onClick={() => void stage()}>
+                  Stage the restore
+                </button>
+              </>
+            }
+          >
+            <dl className="kv">
+              {restoreRows(checked.info).flatMap(([k, v]) => [<dt key={`${k}-k`}>{k}</dt>, <dd key={`${k}-v`}>{v}</dd>])}
+            </dl>
+            {checked.info.otherEvent ? <Callout kind="warn">{checked.info.otherEvent}</Callout> : null}
+            <p>
+              The current event folder is moved aside and kept. The event goes back to this backup. The head referee confirms the next match before anything starts. The restore
+              runs only when you restart OpenArena from here, never after a crash.
+            </p>
+            <Labeled label="Admin code">
+              <input className="input" type="password" autoComplete="off" aria-label="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+            </Labeled>
+            {restore.reply && !restore.reply.ok ? <ReplyLine reply={restore.reply} /> : null}
+          </Modal>
+        ) : null}
       </Section>
     </>
   );

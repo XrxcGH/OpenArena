@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
 import { Callout } from '../../shell/pageKit.js';
 import type { Reply } from './client.js';
+import { OfficialSignIn } from './OfficialAccess.js';
 import './allinone.css';
 
-/** The core's answer to the last action: a sentence, and the problems if any. */
-export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done?: string }) {
+/**
+ * The core's answer to the last action: a sentence, and the problems if any.
+ * A refusal only an Official may lift shows the Official sign-in in place;
+ * after it, onRetry runs the action again.
+ */
+export function ReplyLine({ reply, done = 'Saved.', onRetry }: { reply: Reply | null; done?: string; onRetry?: () => unknown }) {
   if (!reply) return null;
   if (reply.ok)
     return (
@@ -12,13 +17,9 @@ export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done
         {typeof reply.says === 'string' ? reply.says : done}
       </Callout>
     );
-  const signIn = reply.status === 401 ? ' Sign in on the Roles and access page.' : '';
   return (
     <Callout kind="err" role="alert" className="aio-reply">
-      <p>
-        {reply.says ?? 'That did not work.'}
-        {signIn}
-      </p>
+      <p>{reply.says ?? 'That did not work.'}</p>
       {reply.problems && reply.problems.length > 0 ? (
         <ul>
           {reply.problems.map((p) => (
@@ -26,6 +27,7 @@ export function ReplyLine({ reply, done = 'Done.' }: { reply: Reply | null; done
           ))}
         </ul>
       ) : null}
+      {reply.signIn === 'official' && onRetry ? <OfficialSignIn verb="try again" onSignedIn={onRetry} /> : null}
     </Callout>
   );
 }

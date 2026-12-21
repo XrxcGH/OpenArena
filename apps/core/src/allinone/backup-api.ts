@@ -1,0 +1,152 @@
+/**
+ * Backup and restore routes, spliced into API_ROUTES (allinone/api.ts).
+ *
+ * - Backups are on from the start (a folder on this computer until the admin
+ *   chooses another), and every reply names the same drive warning.
+ * - A restore is checked first, then staged with a confirm and the admin code
+ *   typed again. It runs only when the operator restarts OpenArena from here,
+ *   never after a crash or a supervisor kill, and it can be cancelled.
+ */
+
+import { basename } from 'node:path';
+import { message, says, type Role } from '@openarena/domain';
+import type { ApiRoute } from './api.js';
+import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
+
+type Deps = Parameters<ApiRoute['handle']>[0];
+type Ctx = Parameters<ApiRoute['handle']>[1];
+type Reply = Awaited<ReturnType<ApiRoute['handle']>>;
+
+/** What the restore routes need beyond ApiDeps. core.ts passes it as apiDeps.restore. */
+export interface RestoreDeps {
+  stager: RestoreStager;
+  /** The folder that holds every event folder, or null on a pinned run. */
+  eventsRoot: string | null;
+  currentEventKey: () => string;
+  /** True when another event on this computer uses this key. */
+  keyTakenByOther: (key: string) => boolean;
+  /** Writes desk.config.changed with the section, byRole, and these details. */
+  logChange: (data: { section: string; byRole: string } & Record<string, unknown>) => void;
+}
+
+const ok = (body: unknown = { ok: true }): Reply => ({ status: 200, body });
+const fail = (status: number, text: string, problems?: string[]): Reply => ({ status, body: { ok: false, says: text, ...(problems ? { problems } : {}) } });
+
+const restoreOf = (d: Deps): RestoreDeps | null => (d as Deps & { restore?: RestoreDeps }).restore ?? null;
+const pathOf = (c: Ctx): string => (typeof c.body.path === 'string' ? c.body.path.trim() : '');
+
+const ADMIN: Role[] = ['admin'];
+
+function backupStatus(d: Deps): Reply {
+  const t = d.backups.target();
+  const last = d.engine.state.ops.lastGoodBackup;
+  const ageMs = last ? d.now() - Date.parse(last.at) : null;
+  const r = restoreOf(d);
+  const staged = r?.stager.staged() ?? null;
+  return ok({
+    target: t ? { label: t.label, path: t.path, isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
+    warnings: d.backups.targetWarnings(d.folder.root),
+    lastBackup: d.engine.state.ops.lastBackup,
+    lastGoodBackup: last,
+    ageMs,
+    amber: ageMs === null || ageMs > BACKUP_AMBER_MS,
+    says: !t ? says('backup.noLocation') : ageMs === null || ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
+    restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
+    // The staged restore names its backup by label; the full path stays on this computer.
+    staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed } : null,
+    restoreFailure: r?.stager.lastFailure() ?? null,
+  });
+}
+
+/** Problems with a backup to restore, or the 409 for a key another event uses. */
+function checkBackup(d: Deps, r: RestoreDeps, path: string): Reply | null {
+  const problems = path ? backupProblems(path) : ['Type the backup folder to restore from.'];
+  if (problems.length > 0) return fail(422, 'Nothing was restored.', problems);
+  const info = backupInfo(path);
+  if (info.eventKey && info.eventKey !== r.currentEventKey() && r.keyTakenByOther(info.eventKey)) return fail(409, BACKUP_SAYS.keyClash(info.eventKey));
+  return null;
+}
+
+export const BACKUP_API_ROUTES: ApiRoute[] = [
+  { method: 'GET', path: '/api/backup', roles: ['desk', 'admin', 'official'], loopbackOnly: false, says: 'Backup location, warnings, the last backup, and any staged restore.', handle: backupStatus },
+  {
+    method: 'POST',
+    path: '/api/backup/now',
+    roles: ['desk', 'admin'],
+    loopbackOnly: false,
+    says: 'Writes a backup now.',
+    handle: (d) => {
+      const r = d.backupNow('manual');
+      if (!r) return fail(409, says('backup.noLocation'));
+      return r.ok ? ok() : fail(500, `${r.reason ?? ''} ${message('backup.failed').todo}`.trim());
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/backup/location',
+    roles: ADMIN,
+    loopbackOnly: true,
+    says: 'Sets the backup folder (on this computer).',
+    handle: (d, c) => {
+      const problems = d.backups.setTarget(c.body.path, c.body.label, d.folder.root, restoreOf(d)?.eventsRoot ?? null);
+      if (problems.length > 0) return fail(422, 'The backup folder was not set.', problems);
+      d.configChanged('backup', 'admin');
+      const r = d.backupNow('manual');
+      return ok({ ok: true, firstBackup: r, warnings: d.backups.targetWarnings(d.folder.root) });
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/backup/restore/check',
+    roles: ADMIN,
+    loopbackOnly: true,
+    says: 'Reads a backup folder before a restore (on this computer).',
+    handle: (d, c) => {
+      const r = restoreOf(d);
+      if (!r) return fail(409, 'This run cannot restore. Restart OpenArena and try again.');
+      const path = pathOf(c);
+      const refused = checkBackup(d, r, path);
+      if (refused) return refused;
+      const info = backupInfo(path);
+      const current = r.currentEventKey();
+      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null });
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/backup/restore',
+    roles: ADMIN,
+    loopbackOnly: true,
+    says: 'Stages a restore for the next restart from here, with a confirm and the admin code (on this computer).',
+    handle: async (d, c) => {
+      const r = restoreOf(d);
+      if (!r) return fail(409, 'This run cannot restore. Restart OpenArena and try again.');
+      if (c.body.confirm !== true) return fail(400, BACKUP_SAYS.confirmFirst);
+      const code = c.body.adminCode;
+      if (typeof code !== 'string' || code.length === 0) return fail(403, says('access.adminCodeNeeded'));
+      const check = await d.access.check(c.device, 'admin', code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
+      if (!check.ok) return fail(403, check.says);
+      const path = pathOf(c);
+      const refused = checkBackup(d, r, path);
+      if (refused) return refused;
+      const info = backupInfo(path);
+      const staged = r.stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, new Date(d.now()));
+      r.logChange({ section: 'restore', byRole: 'admin', action: 'staged' });
+      return ok({ ok: true, says: BACKUP_SAYS.staged, staged: { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed } });
+    },
+  },
+  {
+    method: 'POST',
+    path: '/api/backup/restore/cancel',
+    roles: ADMIN,
+    loopbackOnly: true,
+    says: 'Cancels a staged restore (on this computer).',
+    handle: (d) => {
+      const r = restoreOf(d);
+      if (!r) return ok({ ok: true, says: BACKUP_SAYS.noneStaged });
+      const had = r.stager.cancel();
+      if (had) r.logChange({ section: 'restore', byRole: 'admin', action: 'cancelled' });
+      return ok({ ok: true, says: had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
+    },
+  },
+];

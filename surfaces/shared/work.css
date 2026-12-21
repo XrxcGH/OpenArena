@@ -34,7 +34,22 @@
 /* The typed count box (shared/count.js): FRC FUEL and other counts of 100 or more. */
 .fs-count .fs-count-input { width: 6ch; min-width: 4ch; padding: 0 var(--space-1); text-align: center; font: 700 24px/1 var(--font-mono); font-variant-numeric: tabular-nums; border-radius: 0; border-left: 0; border-right: 0; }
 .fs-toggle[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
+/* Yes and No (shared/tablet.js yesNoControl): two buttons in a well, the chosen one filled. */
+.fs-work .seg button { min-height: 56px; min-width: 88px; background: transparent; border: 0; }
+.fs-work .seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
+/* Before the match starts the choice still reads at full contrast; only the cursor says it is closed. */
+.fs-work .seg button:disabled { opacity: 1; cursor: default; }
+.fs-work .seg button:disabled:not([aria-pressed='true']) { color: var(--muted); }
 .fs-side-red { border-left: 6px solid var(--alliance-red); }
 .fs-side-blue { border-left: 6px solid var(--alliance-blue); }
 .fs-muted { color: var(--muted); }
 .fs-big { font: 700 32px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
+/* Disqualify buttons: a disqualified team shows in the soft stop look with the stop glyph. The solid red fill is Stop All's alone. */
+.fs-work .fs-dq[aria-pressed='true'] { background: var(--stop-soft); color: var(--stop); border-color: var(--stop); }
+/* The head referee's commit sheet: inline under the actions, never covering the emergency band. */
+.fs-confirm { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--panel); border: 2px solid var(--btn-primary-border); border-radius: var(--radius); }
+.fs-confirm h2 { margin: 0; }
+.fs-confirm p { margin: 0; }
+.fs-confirm .fs-confirm-actions { display: flex; gap: var(--space-3); justify-content: flex-end; }
+/* The scorer's side chips: one per side, wrapping on a narrow tablet. */
+.fs-sides { display: flex; flex-wrap: wrap; gap: var(--space-2); }

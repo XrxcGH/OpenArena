@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { isPracticeMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction } from './allinone/client.js';
-import { Labeled, ReplyLine, Section, SideTeams } from './allinone/parts.js';
+import { Labeled, ReplyLine, Section } from './allinone/parts.js';
+import { SideNames } from './allinone/SideNames.js';
 
 function localToIso(local: string): string | undefined {
   if (!local) return undefined;
@@ -47,7 +48,7 @@ export function SchedulePage({ state }: PageProps) {
     <>
       <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
       {published ? (
-        <Callout>The qualification schedule is published. Change single matches instead of generating again.</Callout>
+        <Callout>The qualification schedule is published, so it cannot be generated again.</Callout>
       ) : noTeams ? (
         <EmptyState
           icon="teams"
@@ -118,46 +119,58 @@ export function SchedulePage({ state }: PageProps) {
             </button>
           </div>
           <ReplyLine reply={publish.reply} done="Schedule published." />
-          <MatchTable matches={draft.matches} />
+          <MatchTable state={state} matches={draft.matches} />
         </Section>
       ) : null}
 
       {state.matches.order.some((k) => !isPracticeMatch(state.matches.byKey[k]!.match)) ? (
         <Section title="Published matches">
-          <MatchTable matches={state.matches.order.map((k) => state.matches.byKey[k]!.match).filter((m) => !isPracticeMatch(m))} />
+          <MatchTable state={state} withState matches={state.matches.order.map((k) => state.matches.byKey[k]!.match).filter((m) => !isPracticeMatch(m))} />
         </Section>
       ) : null}
     </>
   );
 }
 
-function MatchTable({ matches }: { matches: Array<{ matchKey: string; fieldId: string; scheduledStart: string; sides: Array<{ id: string; teams: string[]; surrogates?: string[] }> }> }) {
+function MatchTable({ state, matches, withState = false }: { state: OpenArenaState; matches: ScheduledMatch[]; withState?: boolean }) {
+  const fields = state.event.settings?.fields ?? [];
+  const showField = fields.length > 1 || new Set(matches.map((m) => m.fieldId)).size > 1;
+  const fieldLabel = (id: string): string => fields.find((f) => f.fieldId === id)?.label ?? `Field ${id}`;
+  const anySurrogate = matches.some((m) => m.sides.some((s) => (s.surrogates ?? []).length > 0));
   return (
-    <div className="table-box">
+    <>
+      <div className="table-box">
         <table className="table aio">
-      <thead>
-        <tr>
-          <th>Match</th>
-          <th>Field</th>
-          <th>Time</th>
-          <th>Sides</th>
-        </tr>
-      </thead>
-      <tbody>
-        {matches.map((m) => (
-          <tr key={m.matchKey}>
-            <td className="num">{m.matchKey}</td>
-            <td>{m.fieldId}</td>
-            <td>{clockTime(m.scheduledStart)}</td>
-            <td>
-              {m.sides.map((s) => (
-                <SideTeams key={s.id} id={s.id} teams={s.teams.map((t) => (s.surrogates?.includes(t) ? `${t}*` : t))} />
-              ))}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-        </div>
+          <thead>
+            <tr>
+              <th>Match</th>
+              {showField ? <th>Field</th> : null}
+              <th>Time</th>
+              <th>Sides</th>
+              {withState ? <th>State</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {matches.map((m) => {
+              const st = state.matches.byKey[m.matchKey]?.state;
+              return (
+                <tr key={m.matchKey}>
+                  <td className="num">{matchShort(m)}</td>
+                  {showField ? <td>{fieldLabel(m.fieldId)}</td> : null}
+                  <td>{clockTime(m.scheduledStart)}</td>
+                  <td>
+                    {m.sides.map((s) => (
+                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.surrogates?.includes(t) ? `${t}*` : t)} />
+                    ))}
+                  </td>
+                  {withState ? <td>{st ? <span className={`badge ${MATCH_STATE_TONE[st]}`}>{MATCH_STATE_LABELS[st]}</span> : null}</td> : null}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {anySurrogate ? <p className="aio-muted">* Plays as a surrogate. This match does not count toward that team&apos;s ranking.</p> : null}
+    </>
   );
 }

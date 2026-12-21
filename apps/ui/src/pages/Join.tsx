@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { says } from '@openarena/domain';
+import { FIELD_STATION_SIDE, says } from '@openarena/domain';
 import { useDesk } from '../desk.js';
-import { JOIN_GROUPS, joinTargets, type JoinTarget } from '../lib/joinTargets.js';
+import { JOIN_GROUPS, joinTargets, stationSides, type JoinTarget } from '../lib/joinTargets.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
@@ -20,6 +20,7 @@ export function JoinPage({ state }: PageProps) {
   const fields = state.event.settings?.fields ?? [];
   const [fieldId, setFieldId] = useState<string>('');
   const [stations, setStations] = useState<string[]>([]);
+  const [fieldScorer, setFieldScorer] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
@@ -27,6 +28,9 @@ export function JoinPage({ state }: PageProps) {
     void get('/api/pack').then((r) => {
       const pack = r.ok ? (r.pack as { stations?: unknown } | null) : null;
       if (!cancelled) setStations(Array.isArray(pack?.stations) ? (pack.stations as unknown[]).filter((s): s is string => typeof s === 'string') : []);
+      // A field scorer station exists when the pack has field-wide entries the scorers make, like the core's defaultStations.
+      const fields = (pack as { scoringSchema?: { fields?: Array<{ scope?: string; entry?: string }> } } | null)?.scoringSchema?.fields ?? [];
+      if (!cancelled) setFieldScorer(fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee'));
     });
     return () => {
       cancelled = true;
@@ -35,7 +39,9 @@ export function JoinPage({ state }: PageProps) {
 
   const endpoint = listening.find((e) => e.address === address) ?? listening[0] ?? null;
   const field = fields.length > 1 ? fieldId || fields[0]!.fieldId : null;
-  const targets = endpoint ? joinTargets(endpoint.url, stations, field) : [];
+  const custom = (state.event.settings?.scorerStations ?? []).map((s) => s.stationId);
+  const scorers = custom.length > 0 ? custom : [...stationSides(stations), ...(fieldScorer ? [FIELD_STATION_SIDE] : [])];
+  const targets = endpoint ? joinTargets(endpoint.url, stations, field, scorers) : [];
 
   return (
     <div className="join">

@@ -14,8 +14,10 @@ import type { TLSSocket } from 'node:tls';
 import { ROLE_LABELS, message, says, type Role } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
-import { BACKUP_AMBER_MS, backupProblems, type BackupStore } from './backup.js';
-import type { Actor, CommandResult, Engine } from './engine.js';
+import type { BackupStore } from './backup.js';
+import { BACKUP_API_ROUTES } from './backup-api.js';
+import type { DeskTrust } from '../desk/trust.js';
+import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
 import { allPaths, pathsForStation } from '@openarena/domain';
 import type { PackRegistry } from './packs.js';
@@ -27,6 +29,8 @@ export interface ApiDeps {
   access: AccessStore;
   /** Plain HTTP from this computer counts as the desk role (see desk/api.ts). */
   loopbackIsDesk: boolean;
+  /** Which requests from this computer act as the desk (desk/trust.ts). Absent: plain loopback when loopbackIsDesk. */
+  deskTrust?: DeskTrust;
   backups: BackupStore;
   folder: EventFolder;
   events: () => AnyEnvelope[];
@@ -67,11 +71,12 @@ export interface ApiRoute {
 }
 
 const ok = (body: unknown = { ok: true }): Reply => ({ status: 200, body });
-const fail = (status: number, text: string, problems?: string[]): Reply => ({ status, body: { ok: false, says: text, ...(problems ? { problems } : {}) } });
+const fail = (status: number, text: string, problems?: string[], extra?: Record<string, unknown>): Reply => ({ status, body: { ok: false, says: text, ...(problems ? { problems } : {}), ...(extra ?? {}) } });
 
+/** A refusal names the role to sign in as (signIn) when only that role may go on; a success says what happened. */
 function fromCommand(r: CommandResult, extra?: (body: unknown) => Record<string, unknown>): Reply {
-  if (!r.ok) return fail(r.status, r.says, r.problems);
-  return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
+  if (!r.ok) return fail(r.status, r.says, r.problems, r.signIn ? { signIn: r.signIn } : undefined);
+  return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
 }
 
 const DESK: Role[] = ['desk'];
@@ -109,6 +114,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(d.engine.replayMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: (d, c) => fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(d.engine.postMatch(c.actor, c.body)) },
+  {
+    method: 'GET',
+    path: '/api/match/console',
+    roles: DESK,
+    loopbackOnly: false,
+    says: 'What the match console needs for one match: tablet presence, what blocks a start, and who decides a stopped match.',
+    handle: consoleView,
+  },
 
   { method: 'POST', path: '/api/practice/open', roles: DESK, loopbackOnly: false, says: 'Loads a practice match with no schedule.', handle: (d, c) => fromCommand(d.engine.openPractice(c.actor, c.body)) },
   { method: 'POST', path: '/api/practice/again', roles: DESK, loopbackOnly: false, says: 'Runs a practice match again with the same teams.', handle: (d, c) => fromCommand(d.engine.practiceAgain(c.actor, c.body)) },
@@ -140,48 +153,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     handle: (d) => ok({ ok: true, written: writeExports(d.engine, d.folder, d.events) }),
   },
 
-  { method: 'GET', path: '/api/backup', roles: ['desk', 'admin', 'official'], loopbackOnly: false, says: 'Backup location label and the last backup.', handle: backupStatus },
-  {
-    method: 'POST',
-    path: '/api/backup/now',
-    roles: ['desk', 'admin'],
-    loopbackOnly: false,
-    says: 'Writes a backup now.',
-    handle: (d) => {
-      const r = d.backupNow('manual');
-      if (!r) return fail(409, says('backup.noLocation'));
-      return r.ok ? ok() : fail(500, `${r.reason ?? ''} ${message('backup.failed').todo}`.trim());
-    },
-  },
-  {
-    method: 'POST',
-    path: '/api/backup/location',
-    roles: ADMIN,
-    loopbackOnly: true,
-    says: 'Sets the backup folder (on this computer).',
-    handle: (d, c) => {
-      const problems = d.backups.setTarget(c.body.path, c.body.label, d.folder.root);
-      if (problems.length > 0) return fail(422, 'The backup folder was not set.', problems);
-      d.configChanged('backup', 'admin');
-      const r = d.backupNow('manual');
-      return ok({ ok: true, firstBackup: r });
-    },
-  },
-  {
-    method: 'POST',
-    path: '/api/backup/restore',
-    roles: ADMIN,
-    loopbackOnly: true,
-    says: 'Stages a restore from a backup folder for the next start (on this computer).',
-    handle: (d, c) => {
-      const path = typeof c.body.path === 'string' ? c.body.path.trim() : '';
-      const problems = path ? backupProblems(path) : ['Type the backup folder to restore from.'];
-      if (problems.length > 0) return fail(422, 'Nothing was restored.', problems);
-      const staged = d.stageRestore(path);
-      if (staged.length > 0) return fail(500, 'Nothing was restored.', staged);
-      return ok({ ok: true, says: 'Restart OpenArena to finish the restore. The current event folder is kept beside the restored one.' });
-    },
-  },
+  ...BACKUP_API_ROUTES,
 ];
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {
@@ -238,16 +210,51 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   });
 }
 
+/** The match console's view of one match. Read only; Stop All never waits on it. */
+function consoleView(d: ApiDeps, c: Ctx): Reply {
+  const e = d.engine;
+  const key = c.url.searchParams.get('match') ?? '';
+  const record = e.state.matches.byKey[key];
+  if (!record) return fail(404, says('aio.matchNotFound'));
+  const now = d.now();
+  let stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null = null;
+  if (record.state === 'aborted') {
+    const events = d.events();
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const ev = events[i]!;
+      const data = ev.data as { matchKey?: unknown; cause?: unknown; officialOverride?: unknown };
+      if (ev.type !== 'match.aborted' || data.matchKey !== key) continue;
+      stopped = { cause: data.cause === 'stopAll' || data.cause === 'eventClosed' ? data.cause : 'abort', by: ev.by ?? null, at: ev.at, officialOverride: data.officialOverride === true };
+      break;
+    }
+  }
+  return ok({
+    ok: true,
+    matchKey: key,
+    state: record.state,
+    deskDecides: e.deskDecides(key),
+    stations: e.stations().map((s) => {
+      const lastSeenMsAgo = e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null;
+      return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS };
+    }),
+    start: record.state === 'loaded' ? e.startCheck(key) : null,
+    stopped,
+  });
+}
+
+/** A commit or correction answers with the backup it wrote, so the page can say when that failed. */
+function withBackup(d: ApiDeps, r: CommandResult): Reply {
+  const backup = r.ok ? d.backupNow('commit') : null;
+  const reply = fromCommand(r);
+  return r.ok ? { ...reply, body: { ...(reply.body as Record<string, unknown>), backup } } : reply;
+}
+
 function commit(d: ApiDeps, c: Ctx): Reply {
-  const r = d.engine.commit(c.actor, c.body);
-  if (r.ok) d.backupNow('commit');
-  return fromCommand(r);
+  return withBackup(d, d.engine.commit(c.actor, c.body));
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
-  const r = d.engine.correct(c.actor, c.body);
-  if (r.ok) d.backupNow('commit');
-  return fromCommand(r);
+  return withBackup(d, d.engine.correct(c.actor, c.body));
 }
 
 function exportFile(d: ApiDeps, c: Ctx): Reply {
@@ -257,21 +264,6 @@ function exportFile(d: ApiDeps, c: Ctx): Reply {
   if (!f) return fail(409, says('aio.eventNotSetUp'));
   const filename = `${d.engine.eventKey()}-${name}`;
   return { status: 200, body: null, raw: { contentType: f.contentType, text: f.body, filename } };
-}
-
-function backupStatus(d: ApiDeps): Reply {
-  const t = d.backups.target();
-  const last = d.engine.state.ops.lastGoodBackup;
-  const ageMs = last ? d.now() - Date.parse(last.at) : null;
-  return ok({
-    target: t ? { label: t.label, path: t.path } : null,
-    lastBackup: d.engine.state.ops.lastBackup,
-    lastGoodBackup: last,
-    ageMs,
-    amber: ageMs === null || ageMs > BACKUP_AMBER_MS,
-    says: !t ? says('backup.noLocation') : ageMs === null || ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
-    restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -360,7 +352,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     // Only the plain loopback server is this computer; a LAN endpoint (HTTPS) is never trusted that way.
     const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
     const roles: Role[] = session ? rolesOf(session) : [];
-    if (loopback && d.loopbackIsDesk && !roles.includes('desk')) roles.push('desk');
+    if ((d.deskTrust ? d.deskTrust.isDesk(req) : loopback && d.loopbackIsDesk) && !roles.includes('desk')) roles.push('desk');
     const actor: Actor = { roles };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
@@ -375,7 +367,15 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     }
     if (route.loopbackOnly && !loopback) return finish(fail(403, 'This opens only on the OpenArena computer.'));
     if (route.roles.length > 0 && !route.roles.some((r) => actor.roles.includes(r))) {
-      return finish(fail(session ? 403 : 401, `${message('auth.needRole').what} It needs: ${route.roles.map((r) => ROLE_LABELS[r]).join(' or ')}.`));
+      return finish(
+        fail(
+          session ? 403 : 401,
+          `${message('auth.needRole').what} It needs: ${route.roles.map((r) => ROLE_LABELS[r]).join(' or ')}.`,
+          undefined,
+          // Official-only routes (corrections, disputes): the operator UI offers the Official sign-in in place.
+          route.roles.length === 1 && route.roles[0] === 'official' ? { signIn: 'official' } : undefined,
+        ),
+      );
     }
     let body: Record<string, unknown> = {};
     if (method === 'POST') {

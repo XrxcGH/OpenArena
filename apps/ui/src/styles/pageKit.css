@@ -46,7 +46,7 @@
 }
 .pg-head-text > h2,
 .pg-head-text > h3 {
-  font-size: 16px;
+  font-size: var(--t-h3);
   line-height: 1.25;
   letter-spacing: -0.01em;
   margin: 0;
@@ -61,7 +61,7 @@
 }
 /* The subtitle wraps instead of being cut: in a narrow card next to a status pill it takes a second line. */
 .pg-head-sub {
-  font-size: 12.5px;
+  font-size: var(--t-hint);
   line-height: 1.4;
   color: var(--muted);
   overflow-wrap: break-word;
@@ -102,7 +102,7 @@
   background: var(--accent-soft);
   border-radius: var(--radius-sm, 8px);
   padding: 10px var(--space-3, 12px);
-  font-size: 14px;
+  font-size: var(--t-body);
   line-height: 1.5;
   display: flex;
   gap: 10px;
@@ -163,7 +163,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 8px);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--t-dense);
   color: var(--text);
 }
 .cd-path > .truncate,

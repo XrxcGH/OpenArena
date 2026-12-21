@@ -1,0 +1,97 @@
+/**
+ * Words for results: team labels, who won, review requests, and ranking
+ * columns. The operator UI and the CSV exports share them, so a score, a
+ * tiebreaker, or a request reads the same on screen and in a spreadsheet.
+ */
+
+import type { RankingRules, Tiebreaker } from '@openarena/schemas';
+import type { Dispute, DisputeState, MatchResult, RankingRow } from './results.js';
+
+/** A team's name for a table: the short name first, or the full name first. Empty when neither is set. */
+export function teamLabel(t: { displayName?: string; shortName?: string } | null | undefined, form: 'short' | 'full' = 'short'): string {
+  const short = t?.shortName?.trim() ?? '';
+  const full = t?.displayName?.trim() ?? '';
+  return form === 'short' ? short || full : full || short;
+}
+
+const capital = (id: string): string => (id ? id[0]!.toUpperCase() + id.slice(1) : id);
+
+/** The winning side id, or null on a tie or when it cannot tell. */
+export function winningSide(r: Pick<MatchResult, 'result' | 'sides'>): string | null {
+  if (r.result) return r.result.tie ? null : r.result.winner;
+  if (r.sides.length !== 2) return null;
+  const [a, b] = r.sides as [MatchResult['sides'][number], MatchResult['sides'][number]];
+  if (a.score === b.score) return null;
+  return a.score > b.score ? a.id : b.id;
+}
+
+/** "Red wins", "Tie", or "Red wins (unofficial)". Never "Leading". Empty when there is no winner to name. */
+export function resultWords(r: Pick<MatchResult, 'official' | 'result' | 'sides'>, label: (id: string) => string = capital): string {
+  const tie = r.result ? r.result.tie : r.sides.length === 2 && r.sides[0]!.score === r.sides[1]!.score;
+  const w = tie ? null : winningSide(r);
+  const words = tie ? 'Tie' : w ? `${label(w)} wins` : '';
+  return words && !r.official ? `${words} (unofficial)` : words;
+}
+
+/** A review request's state, in words. */
+export const DISPUTE_WORDS: Record<DisputeState, string> = {
+  disputed: 'Requested',
+  upheld: 'Score stands',
+  corrected: 'Score corrected',
+};
+
+export interface DisputeRow extends Dispute {
+  open: boolean;
+  /** When the team first asked. */
+  firstAt: string;
+}
+
+/** One row per match and team: the latest state wins. Open requests first, then newest first. */
+export function disputeRows(disputes: Dispute[]): DisputeRow[] {
+  const byPair = new Map<string, DisputeRow>();
+  for (const d of disputes) {
+    const key = `${d.matchKey}\u0000${d.team}`;
+    const prev = byPair.get(key);
+    byPair.set(key, { ...d, open: d.state === 'disputed', firstAt: prev?.firstAt ?? d.at });
+  }
+  return [...byPair.values()].sort((a, b) => (a.open !== b.open ? (a.open ? -1 : 1) : b.at.localeCompare(a.at)));
+}
+
+export interface RankingColumn {
+  id: string;
+  label: string;
+  decimals: number;
+}
+
+export interface RankingLayout {
+  score: RankingColumn;
+  tiebreakers: RankingColumn[];
+  /** True when the pack ends with a seeded random draw. */
+  draw: boolean;
+}
+
+export const DRAW_NOTE = 'Teams still tied after every column are ordered by a seeded random draw, the last tiebreaker in the season pack.';
+
+const col = (t: Tiebreaker): RankingColumn => ({ id: t.id, label: t.label, decimals: t.key.kind === 'average' ? 2 : 0 });
+
+/** The ranking columns a person reads: one score column, then the named tiebreakers. No duplicate score column and no random column. */
+export function rankingColumns(rules: Pick<RankingRules, 'method' | 'rankingPointRules' | 'tiebreakers'> | null | undefined): RankingLayout {
+  if (!rules) return { score: { id: 'rankingScore', label: 'Ranking score', decimals: 2 }, tiebreakers: [], draw: false };
+  const keyed = rules.tiebreakers.filter((t) => t.key.kind !== 'random' && t.key.kind !== 'rankingScore');
+  const draw = rules.tiebreakers.some((t) => t.key.kind === 'random');
+  if (rules.rankingPointRules.length === 0 && keyed.length > 0) {
+    return { score: col(keyed[0]!), tiebreakers: keyed.slice(1).map(col), draw };
+  }
+  const scoreLabel = rules.tiebreakers.find((t) => t.key.kind === 'rankingScore')?.label ?? 'Ranking score';
+  return {
+    score: { id: 'rankingScore', label: scoreLabel, decimals: rules.method === 'averageRp' ? 2 : 0 },
+    tiebreakers: keyed.map(col),
+    draw,
+  };
+}
+
+/** One column's value for a row, in that column's fixed format. */
+export function rankingValue(row: RankingRow, c: RankingColumn): string {
+  const v = c.id === 'rankingScore' ? row.rankingScore : (row.tiebreakers[c.id] ?? 0);
+  return v.toFixed(c.decimals);
+}

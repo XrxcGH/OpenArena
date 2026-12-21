@@ -79,3 +79,71 @@ describe('client.js hello', () => {
     expect(ws.sent.at(-1)).toEqual({ t: 'resume', stream: 'openarena:unconfigured', afterSeq: 25 });
   });
 });
+
+describe('restartOnError', () => {
+  it('waits 3 s, then longer for back-to-back crashes, and starts over after a quiet 10 min', async () => {
+    const { nextRestart, RESTART_QUIET_MS } = await import('../shared/client.js');
+    let last: { count: number; at: number } | null = null;
+    const waits: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const next = nextRestart(last, 1000 * i);
+      waits.push(next.delayMs);
+      last = { count: next.count, at: 1000 * i };
+    }
+    expect(waits).toEqual([3000, 10000, 30000, 60000, 60000]);
+    expect(nextRestart(last, 4000 + RESTART_QUIET_MS + 1).delayMs).toBe(3000);
+    expect(nextRestart({ count: Number.NaN, at: 0 }, 1).delayMs).toBe(3000);
+  });
+
+  it('never wipes the page, so the emergency plate stays, and always schedules a reload', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../shared/client.js', import.meta.url), 'utf8');
+    const body = src.slice(src.indexOf('export function restartOnError'));
+    expect(src).not.toContain('body.replaceChildren');
+    expect(body).toContain('location.reload()');
+    expect(body).toContain('emergencyShowing()');
+    expect(body).toContain('document.body.append(box)');
+    // The overlay sits under the emergency plate on every page.
+    const surface = readFileSync(new URL('../shared/surface.css', import.meta.url), 'utf8');
+    const tablet = readFileSync(new URL('../shared/tablet.css', import.meta.url), 'utf8');
+    const z = (css: string, sel: string) => Number(new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{[^}]*z-index:\\s*(\\d+)`).exec(css)?.[1]);
+    expect(z(surface, '.fs-crash')).toBeLessThan(z(surface, '.fs-emergency'));
+    expect(z(tablet, 'body.tablet .fs-crash')).toBeLessThan(z(tablet, 'body.tablet .fs-emergency'));
+  });
+
+  it('says when it restarts, with no dashes', async () => {
+    const { crashLine } = await import('../shared/says.js');
+    expect(crashLine(5).todo).toContain('restarts in 5 s');
+    expect(crashLine(null).todo).toContain('when the emergency message is cleared');
+    expect(JSON.stringify([crashLine(5), crashLine(null)])).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it('keeps the emergency plate and reloads only after it clears', async () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, () => void>();
+    const appended: unknown[] = [];
+    const emergency = { classList: { contains: (c: string) => c === 'fs-hidden' && hidden } };
+    let hidden = false;
+    let reloads = 0;
+    const el = () => ({ classList: { remove: () => undefined, add: () => undefined }, dataset: {} as Record<string, string>, replaceChildren: () => undefined, append: () => undefined, setAttribute: () => undefined, textContent: '' });
+    vi.stubGlobal('window', { addEventListener: (t: string, fn: () => void) => listeners.set(t, fn) });
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => undefined });
+    vi.stubGlobal('location', { reload: () => (reloads += 1) });
+    vi.stubGlobal('document', {
+      body: { append: (n: unknown) => appended.push(n), replaceChildren: () => { throw new Error('wiped the page'); } },
+      createElement: el,
+      getElementById: (id: string) => (id === 'emergency' ? emergency : null),
+    });
+    const { restartOnError } = await import('../shared/client.js');
+    restartOnError();
+    restartOnError();
+    listeners.get('error')!();
+    listeners.get('error')!();
+    expect(appended).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reloads).toBe(0);
+    hidden = true;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(reloads).toBe(1);
+  });
+});

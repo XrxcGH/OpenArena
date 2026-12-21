@@ -1,8 +1,10 @@
 /**
  * The route allowlist. The server answers only the routes in this table;
- * everything else is a 404 with a plain sentence. Each route names who may
- * use it. Until codes and sign-in land, any route above `viewer` is limited
- * to this computer (loopback), so nothing privileged is reachable on the LAN.
+ * everything else is a 404 with a plain sentence. Each route names the least
+ * role that may use it. The OpenArena window on this computer is the desk;
+ * another browser on this computer is the desk only when the admin trusts
+ * browsers here. Devices on the network act by session, and loopbackOnly
+ * routes answer only this computer.
  */
 
 import type { Role } from '@openarena/domain';
@@ -56,8 +58,9 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },
   { method: 'POST', path: '/api/settings/network', role: 'admin', loopbackOnly: true, says: 'Pick the networks and port to serve on.' },
+  { method: 'POST', path: '/api/settings/desk-trust', role: 'admin', loopbackOnly: true, says: 'Whether every browser on this computer acts as the desk, or only the OpenArena window.' },
   { method: 'POST', path: '/api/settings/experimental', role: 'admin', loopbackOnly: true, says: 'The experimental, unverified FTC robot control switch.' },
-  { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (this computer, or a desk session).' },
+  { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (any browser on this computer, or a desk session).' },
   { method: 'POST', path: '/api/emergency/clear', role: 'desk', loopbackOnly: false, says: 'Clear the emergency banner.' },
   { method: 'POST', path: '/api/status-card', role: 'desk', loopbackOnly: false, says: 'Show or clear a status card.' },
   { method: 'GET', path: '/cert/openarena-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'OpenArena\'s local certificate authority, for devices to install.' },

@@ -19,11 +19,11 @@ describe('practice matches on the screens', () => {
     }
   });
 
-  it('titles a practice match "Practice 3" and "P3"', () => {
+  it('titles a practice match "Practice 3", short form too', () => {
     const r = practice(3, 'loaded', ['99901'], []);
     expect(isPractice(r.match)).toBe(true);
     expect(matchTitle(r.match)).toBe('Practice 3');
-    expect(matchShort(r.match)).toBe('P3');
+    expect(matchShort(r.match)).toBe('Practice 3');
   });
 
   it('says practice in every state after load', () => {

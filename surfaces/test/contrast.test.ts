@@ -102,8 +102,14 @@ describe.each([
     if (theme === 'dark' && colors === 'iris') expect(Math.min(...SURFACES.map((s) => contrast(t['--btn-primary-bg']!, t[s]!)))).toBeLessThan(3);
   });
 
-  it('keeps the flat shadows valid inside a comma box-shadow list', () => {
-    for (const name of ['--shadow-1', '--shadow-2']) expect(t[name], name).toBe('0 0 0 0 transparent');
+  // C5: Iris carries Kinetic 1.9.11's resting and raised shadows; Graphite stays flat, with a transparent zero shadow
+  // (not none) so the token stays valid inside a comma box-shadow list.
+  it(colors === 'graphite' ? 'keeps Graphite flat with shadows valid inside a comma list' : "carries Kinetic's Iris shadows", () => {
+    const kinetic: Record<string, Record<string, string>> = {
+      dark: { '--shadow-1': '0 1px 2px rgba(6, 3, 12, 0.36), 0 2px 6px rgba(6, 3, 12, 0.22)', '--shadow-2': '0 2px 4px rgba(6, 3, 12, 0.36), 0 8px 20px rgba(6, 3, 12, 0.34)' },
+      light: { '--shadow-1': '0 1px 2px rgba(46, 27, 77, 0.08), 0 2px 6px rgba(46, 27, 77, 0.06)', '--shadow-2': '0 2px 4px rgba(46, 27, 77, 0.09), 0 8px 20px rgba(46, 27, 77, 0.12)' },
+    };
+    for (const name of ['--shadow-1', '--shadow-2']) expect(t[name], name).toBe(colors === 'graphite' ? '0 0 0 0 transparent' : kinetic[theme]![name]);
   });
 });
 

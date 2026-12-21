@@ -76,5 +76,39 @@ export const ESTIMATE = 'Estimate';
 /** Label on a start time taken straight from the published schedule. */
 export const SCHEDULED = 'Scheduled';
 
+/** What a match on a field is doing, in the pit deck's Starts column. @type {Record<string, string>} */
+export const FIELD_NOW = {
+  loaded: 'On the field',
+  running: 'Playing now',
+  scoring: 'Scoring',
+  underReview: 'Scoring',
+  committed: 'Final score',
+  aborted: 'Stopped',
+  replayPending: 'Replay next',
+};
+
+/** The pit deck's head note when its times come from the published schedule. */
+export const TIMES_SCHEDULED = 'Scheduled times';
+
+/** The pit deck's head note when its times are worked out from the pace of play. */
+export const TIMES_ESTIMATED = 'Estimated times';
+
+/** Starts the audience display's line about another field's match. */
+export const NOW_PLAYING = 'Now playing';
+
+/** The crash overlay's first line. */
+export const CRASH_WHAT = 'This screen hit an error.';
+
+/**
+ * The crash overlay: the seconds left before it restarts, or null while the
+ * emergency plate holds the restart back.
+ * @param {number | null} seconds
+ * @returns {Line}
+ */
+export const crashLine = (seconds) => ({
+  what: CRASH_WHAT,
+  todo: seconds === null ? 'It restarts when the emergency message is cleared. If it keeps happening, tell the desk.' : `It restarts in ${seconds} s. If it keeps happening, tell the desk.`,
+});
+
 /** One line from a what and a todo, for places with room for a single string. @param {Line} line */
 export const oneLine = (line) => (line.todo ? `${line.what} ${line.todo}` : line.what);

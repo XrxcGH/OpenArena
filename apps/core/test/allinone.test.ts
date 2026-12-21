@@ -204,8 +204,10 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
     const r = await d.desk.post('/api/match/start', { matchKey: 'qm1' });
     expect(r.status).toBe(409);
-    expect(r.body.says).toMatch(/Not signed in: red, blue, field/);
-    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1', override: true })).status).toBe(403);
+    expect(r.body.says).toMatch(/Not signed in: Red scorer, Blue scorer, Field scorer/);
+    const override = await d.desk.post('/api/match/start', { matchKey: 'qm1', override: true });
+    expect(override.status).toBe(403);
+    expect(override.body.signIn).toBe('official');
     expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
   });
 

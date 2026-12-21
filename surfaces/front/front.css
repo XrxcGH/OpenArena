@@ -9,3 +9,4 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-ui); f
 .front code { font-family: var(--font-mono); font-size: 14px; background: var(--panel-2); padding: 0 4px; }
 .front .note { color: var(--muted); margin-top: 2rem; }
 .screens { padding-left: 1.2rem; line-height: 1.9; }
+.front code { white-space: nowrap; }

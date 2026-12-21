@@ -5,12 +5,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { blankEvent, initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { MATCH_STATE_LABELS, blankEvent, initialState, type DeskInfo, type MatchLevel, type MatchState, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EventBar } from '../src/shell/EventBar.js';
 
 function stubDesk(robot: boolean): DeskInfo {
-  const event = { ...blankEvent(), eventKey: 'fixture-scrim', name: 'Fixture scrimmage with a long name for the bar', shortName: 'Fixture', programId: 'ftc' };
+  const event = { ...blankEvent(), eventKey: 'fixture-scrim', name: 'Fixture scrimmage with a long name for the bar', shortName: 'Fixture', programId: 'ftc', timeZone: 'UTC' };
   return {
     version: '0.0.0-test',
     event,
@@ -22,19 +22,30 @@ function stubDesk(robot: boolean): DeskInfo {
   } as unknown as DeskInfo;
 }
 
-function stubState(emergency: boolean): OpenArenaState {
+interface OnField {
+  level: MatchLevel;
+  number: number;
+  state: MatchState;
+}
+
+function stubState(emergency: boolean, onField?: OnField): OpenArenaState {
   const s = initialState();
   s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
   if (emergency) s.alerts.emergency = { kind: 'hold', message: 'Hold', raisedBy: 'admin', raisedAt: '2026-01-01T00:00:00Z', eventId: 'e1' };
+  if (onField) {
+    const key = `${onField.level === 'practice' ? 'pm' : 'qm'}${onField.number}`;
+    const match = { matchKey: key, level: onField.level, number: onField.number, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: [] }, { id: 'blue', teams: [] }] };
+    s.matches = { byKey: { [key]: { match, state: onField.state, isReplay: false, period: null, startedAt: null } }, order: [key], onField: { '1': key } } as unknown as OpenArenaState['matches'];
+  }
   return s;
 }
 
-function render(robot: boolean, emergency: boolean): string {
+function render(robot: boolean, emergency: boolean, onField?: OnField): string {
   const desk = stubDesk(robot);
   const value: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
   return renderToString(
     <DeskContext.Provider value={value}>
-      <EventBar state={stubState(emergency)} desk={desk} now={new Date('2026-01-01T16:15:00Z')} theme="dark" onTheme={() => {}} onEmergency={() => {}} />
+      <EventBar state={stubState(emergency, onField)} desk={desk} now={new Date('2026-01-01T16:15:00Z')} theme="dark" onTheme={() => {}} onEmergency={() => {}} />
     </DeskContext.Provider>,
   );
 }
@@ -109,5 +120,41 @@ describe('event bar', () => {
     for (const html of [down, up]) expect(html).toMatch(/<button[^>]*connbar-emergency[^>]*>! Emergency<\/button>/);
     expect(down).toContain('Opens the dialog to raise the emergency banner.');
     expect(up).toContain('The emergency banner is up. Opens the dialog to clear it.');
+  });
+
+  it('shows the match on the field with the Matches table state badge, not caps run into the clock', () => {
+    const html = render(false, false, { level: 'qualification', number: 4, state: 'loaded' });
+    expect(html).toContain(`<span class="badge info connbar-state">${MATCH_STATE_LABELS.loaded}</span>`);
+    expect(html).toMatch(/<span class="chip mono" title="Field 1: Qualification 4">Q4<\/span>/);
+    expect(html).not.toContain('LOADED');
+    expect(html).not.toContain('connbar-period');
+    const group = divAt(html, html.indexOf('<div class="connbar-group">'));
+    expect(group).toContain('connbar-state');
+    expect(group).not.toContain('connbar-time');
+  });
+
+  it('tones the state badge by state, with the word always there', () => {
+    expect(render(false, false, { level: 'qualification', number: 4, state: 'running' })).toContain('<span class="badge info connbar-state">Running</span>');
+    expect(render(false, false, { level: 'qualification', number: 4, state: 'aborted' })).toContain('<span class="badge err connbar-state">Stopped</span>');
+    expect(render(false, false, { level: 'qualification', number: 4, state: 'scheduled' })).toContain('<span class="badge off connbar-state">Scheduled</span>');
+  });
+
+  it('names a practice match in full on the chip', () => {
+    expect(render(false, false, { level: 'practice', number: 1, state: 'loaded' })).toMatch(/<span class="chip mono"[^>]*>Practice 1<\/span>/);
+  });
+
+  it('puts the time of day in its own labeled slot after a rule, at the end of the fitted part', () => {
+    const html = render(false, false, { level: 'qualification', number: 4, state: 'loaded' });
+    expect(html).toMatch(/<div class="connbar-group connbar-time" title="Event time \(UTC\)"><span class="sep" aria-hidden="true"><\/span><span class="connbar-time-label">Time<\/span><span class="connbar-clock connbar-clock-wall">4:15[\s\u202f]PM<\/span><\/div>/);
+    const fit = divAt(html, html.indexOf('<div class="connbar-fit"'));
+    expect(fit.indexOf('connbar-time')).toBeGreaterThan(fit.indexOf('connbar-state'));
+    const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
+    expect(cssRule(css, '.connbar-time')).toMatch(/margin-left:\s*auto/);
+    expect(cssRule(css, '.connbar-time-label')).toMatch(/font-size:\s*var\(--t-small\)/);
+    expect(css).not.toContain('.connbar-period {');
+  });
+
+  it('has no em or en dash in its copy', () => {
+    expect(readFileSync(join(__dirname, '..', 'src', 'shell', 'EventBar.tsx'), 'utf8')).not.toMatch(/[\u2013\u2014]/);
   });
 });

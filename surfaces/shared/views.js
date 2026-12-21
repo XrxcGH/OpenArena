@@ -17,6 +17,8 @@ import { h } from './dom.js';
 export function renderPlate(el, side, options) {
   el.dataset.side = side.id;
   el.dataset.word = side.word;
+  // Three teams a side (FRC) lay each team on one line, so the plate fits.
+  el.dataset.teams = String(side.teams.length);
   const key = JSON.stringify([side, options.showScore]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;

@@ -16,6 +16,7 @@ import {
   CODED_ROLES,
   EMERGENCY_DEFAULT_TEXT,
   ROLES,
+  ROLE_LABELS,
   blankEvent,
   emergencyMessageProblem,
   eventSettingsProblems,
@@ -37,13 +38,14 @@ import {
   type StoredEvent,
   type Team,
 } from '@openarena/domain';
-import { rolesOf, type AccessStore } from './access.js';
+import { NETWORK_DEVICES, SESSION_HOLD_MS, rolesOf, type AccessStore, type CodeSource } from './access.js';
 import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
 import { LIBRARY_SAYS, type DeskEvents, type SwitchTarget } from './library.js';
 import type { MachineSettings, MachineStore } from './machine.js';
+import { createDeskTrust, type DeskTrust } from './trust.js';
 
 export interface DeskDeps {
   version: string;
@@ -75,6 +77,8 @@ export interface DeskDeps {
   logOk?: () => boolean;
   /** Plain HTTP from this computer counts as the desk role. Tests that stand in for tablets on loopback turn it off. */
   loopbackIsDesk?: boolean;
+  /** Which requests are the desk (desk/trust.ts). Absent: built from loopbackIsDesk with no window key, as before. */
+  deskTrust?: DeskTrust;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange?: () => void;
   /** Called after the experimental robot control switch changes. */
@@ -102,6 +106,12 @@ interface Ctx {
   secure: boolean;
   session: { role: Role; roles: Role[]; expiresAt: string } | null;
   token: string | undefined;
+  /** This request is the desk without a session: the OpenArena window, or a trusted browser on this computer. */
+  deskTrusted: boolean;
+  /** This request came from the OpenArena window. */
+  deskWindow: boolean;
+  /** Where a code came from, for the address and this-computer lockouts. */
+  source: CodeSource;
 }
 
 type Handler = (ctx: Ctx) => Promise<void> | void;
@@ -109,9 +119,10 @@ type Handler = (ctx: Ctx) => Promise<void> | void;
 const MAX_BODY = 1024 * 1024;
 /**
  * The device a code check counts against. A request with no device cookie
- * would get a fresh count on every try, so every such request shares one.
+ * would get a fresh count on every try, so every such request from one
+ * address shares one.
  */
-const doorDevice = (ctx: Ctx): string => (ctx.knownDevice ? ctx.device : 'no-device-cookie');
+const doorDevice = (ctx: Ctx): string => (ctx.knownDevice ? ctx.device : `no-cookie:${ctx.source.address}`);
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -179,6 +190,7 @@ const bindingsKey = (list: ReadonlyArray<{ address: string; category: NetworkCat
 export function createDeskApi(deps: DeskDeps) {
   const routes = new Map<string, Handler>();
   const interfaces = deps.interfaces ?? interfaceInfo;
+  const trust = deps.deskTrust ?? createDeskTrust({ loopbackIsDesk: deps.loopbackIsDesk !== false, windowKey: null, trustBrowsers: () => true });
   // The networks and port this core started with, for the restart reasons when LAN serving is off or the port is fixed.
   const createdPort = deps.machine.settings.port;
   const boot = { bindings: bindingsKey(deps.machine.settings.bindings), port: deps.bootPort ?? (() => createdPort) };
@@ -202,10 +214,10 @@ export function createDeskApi(deps: DeskDeps) {
     return true;
   };
 
-  /** The desk role: this computer, or a desk session. */
+  /** The desk role: the OpenArena window (or a trusted browser on this computer), or a desk session. */
   const needDesk = (ctx: Ctx): boolean => {
-    if ((ctx.loopback && deps.loopbackIsDesk !== false) || ctx.session?.roles.includes('desk')) return true;
-    refuse(ctx, 401, 'This needs the desk code. Sign in as Desk first.', { signIn: 'desk' });
+    if (ctx.deskTrusted || ctx.session?.roles.includes('desk')) return true;
+    refuse(ctx, 401, ctx.loopback && trust.windowRequired ? 'This browser is not the OpenArena window. Sign in as Desk, or ask the admin to trust browsers on this computer.' : 'This needs the desk code. Sign in as Desk first.', { signIn: 'desk' });
     return false;
   };
 
@@ -216,7 +228,7 @@ export function createDeskApi(deps: DeskDeps) {
       refuse(ctx, 403, says('access.adminCodeNeeded'));
       return false;
     }
-    const r = await deps.access.check(doorDevice(ctx), 'admin', code);
+    const r = await deps.access.check(doorDevice(ctx), 'admin', code, ctx.source);
     if (!r.ok) {
       refuse(ctx, 403, r.says);
       return false;
@@ -224,8 +236,9 @@ export function createDeskApi(deps: DeskDeps) {
     return true;
   };
 
+  // The cookie outlives the session by the hold, so a session held while a match is on a field keeps working.
   const sessionCookie = (ctx: Ctx, token: string, expiresAt: Date) => {
-    const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - deps.now().getTime()) / 1000));
+    const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - deps.now().getTime() + SESSION_HOLD_MS) / 1000));
     return `fs_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${ctx.secure ? '; Secure' : ''}`;
   };
 
@@ -285,6 +298,8 @@ export function createDeskApi(deps: DeskDeps) {
       },
       wizard: { needed: !deps.events.setupComplete || !deps.access.hasCode('admin'), missing: wizardMissing(event, deps.access.hasCode('admin')) },
       ...(library ? { library } : {}),
+      accessFault: deps.access.codesFault() ?? deps.access.codesNote(),
+      deskAccess: { trusted: ctx.deskTrusted, window: ctx.deskWindow, trustBrowsers: ms.trustBrowsersOnThisComputer, windowRequired: trust.windowRequired },
     };
   };
 
@@ -318,12 +333,15 @@ export function createDeskApi(deps: DeskDeps) {
   const sessionView = (ctx: Ctx) => ({
     ok: true,
     session: ctx.session,
-    roles: [...(ctx.session?.roles ?? []), ...(ctx.loopback && deps.loopbackIsDesk !== false && !ctx.session?.roles.includes('desk') ? (['desk'] as Role[]) : [])],
+    roles: [...(ctx.session?.roles ?? []), ...(ctx.deskTrusted && !ctx.session?.roles.includes('desk') ? (['desk'] as Role[]) : [])],
     adminCodeSet: deps.access.hasCode('admin'),
     firstRun: !deps.access.hasCode('admin'),
     codesSet: Object.fromEntries(CODED_ROLES.map((r) => [r, deps.access.hasCode(r)])),
     loopback: ctx.loopback,
     firstRunSays: says('auth.firstRun'),
+    deskTrusted: ctx.deskTrusted,
+    deskWindow: ctx.deskWindow,
+    trustBrowsers: deps.machine.settings.trustBrowsersOnThisComputer,
   });
 
   on('GET', '/api/session', (ctx) => json(ctx, 200, sessionView(ctx)));
@@ -333,7 +351,7 @@ export function createDeskApi(deps: DeskDeps) {
     const role = ctx.body.role;
     if (typeof role !== 'string' || !CODED_ROLES.includes(role as CodedRole)) return refuse(ctx, 400, 'Choose a role to sign in as.');
     if (ctx.body.viaQr === true && (role === 'admin' || role === 'fieldLead')) return refuse(ctx, 403, says('access.noQrForRole'));
-    const r = await deps.access.check(doorDevice(ctx), role as CodedRole, str(ctx.body.code, 256));
+    const r = await deps.access.check(doorDevice(ctx), role as CodedRole, str(ctx.body.code, 256), ctx.source);
     if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
     if (deps.access.addRole(ctx.token, role as Role)) {
       const s = deps.access.session(ctx.token)!;
@@ -348,9 +366,21 @@ export function createDeskApi(deps: DeskDeps) {
   // The scorer and referee tablets use these two names.
   on('POST', '/api/session/sign-in', signIn);
 
+  const clearSessionCookie = (ctx: Ctx) => ctx.res.setHeader('Set-Cookie', `fs_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${ctx.secure ? '; Secure' : ''}`);
+
+  /** Signs out. With a role in the body, only that role goes, and the device keeps the rest. */
   const signOut: Handler = (ctx) => {
+    const role = ctx.body.role;
+    if (typeof role === 'string' && CODED_ROLES.includes(role as CodedRole)) {
+      const left = deps.access.dropRole(ctx.token, role as Role);
+      if (left === null) return refuse(ctx, 409, 'This device is not signed in.');
+      if (left.length === 0) clearSessionCookie(ctx);
+      // This computer stays the desk after its last code role goes, as sessionView shows it.
+      const roles: Role[] = [...left, ...(ctx.deskTrusted && !left.includes('desk') ? (['desk'] as Role[]) : [])];
+      return json(ctx, 200, { ok: true, roles, says: `Signed out as ${ROLE_LABELS[role as CodedRole]}.` });
+    }
     deps.access.endSession(ctx.token);
-    ctx.res.setHeader('Set-Cookie', `fs_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${ctx.secure ? '; Secure' : ''}`);
+    clearSessionCookie(ctx);
     json(ctx, 200, { ok: true });
   };
   on('POST', '/api/session/end', signOut);
@@ -361,7 +391,10 @@ export function createDeskApi(deps: DeskDeps) {
   // -------------------------------------------------------------------------
 
   on('POST', '/api/wizard/admin-code', async (ctx) => {
+    const fault = deps.access.codesFault();
+    if (fault) return refuse(ctx, 409, fault);
     if (deps.access.hasCode('admin')) return refuse(ctx, 409, says('access.adminCodeExists'));
+    if (trust.windowRequired && !ctx.deskTrusted) return refuse(ctx, 403, 'Set the admin code in the OpenArena window on this computer.');
     const code = str(ctx.body.code, 256);
     if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
     const r = await deps.access.setCode('admin', code);
@@ -499,7 +532,7 @@ export function createDeskApi(deps: DeskDeps) {
     (kind: SwitchTarget['kind']): Handler =>
     async (ctx) => {
       // The admin; or, before any admin code is set, this computer (the first event sets the code).
-      const firstRun = ctx.loopback && !deps.access.hasCode('admin');
+      const firstRun = ctx.loopback && (!trust.windowRequired || ctx.deskTrusted) && !deps.access.hasCode('admin');
       if (!firstRun && !needAdmin(ctx)) return;
       if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
       let next: SwitchTarget;
@@ -546,10 +579,19 @@ export function createDeskApi(deps: DeskDeps) {
   });
 
   on('POST', '/api/codes/clear-lockouts', (ctx) => {
-    if (!needAdmin(ctx)) return;
-    const n = deps.access.clearLockouts(typeof ctx.body.device === 'string' ? ctx.body.device : undefined);
-    configChanged('lockouts', 'admin');
-    json(ctx, 200, { ok: true, cleared: n });
+    const device = typeof ctx.body.device === 'string' ? ctx.body.device : undefined;
+    if (ctx.session?.roles.includes('admin')) {
+      const n = deps.access.clearLockouts(device);
+      configChanged('lockouts', 'admin');
+      return json(ctx, 200, { ok: true, cleared: n });
+    }
+    // The desk window can open the door to the network again; device and this-computer locks stay for the admin.
+    if (ctx.deskWindow || ctx.deskTrusted) {
+      const n = deps.access.clearLockouts(device ?? NETWORK_DEVICES, { lanOnly: true });
+      configChanged('lockouts', 'desk');
+      return json(ctx, 200, { ok: true, cleared: n });
+    }
+    needAdmin(ctx);
   });
 
   // -------------------------------------------------------------------------
@@ -579,6 +621,16 @@ export function createDeskApi(deps: DeskDeps) {
     json(ctx, 200, { ok: true, restartNeeded: true, says: says('setup.restartNeeded') });
   });
 
+  on('POST', '/api/settings/desk-trust', async (ctx) => {
+    if (!needAdmin(ctx)) return;
+    const on = ctx.body.trustBrowsersOnThisComputer;
+    if (typeof on !== 'boolean') return refuse(ctx, 400, 'Choose on or off.');
+    if (on && !(await stepUp(ctx))) return;
+    deps.machine.update({ trustBrowsersOnThisComputer: on });
+    configChanged('deskTrust', 'admin');
+    json(ctx, 200, { ok: true, trustBrowsers: on, says: on ? 'Every browser on this computer now acts as the desk.' : 'Browsers on this computer now sign in with the desk code. The OpenArena window is still the desk.' });
+  });
+
   on('POST', '/api/settings/experimental', async (ctx) => {
     if (!needAdmin(ctx)) return;
     const on = ctx.body.ftcRobotControlUnverified;
@@ -597,8 +649,9 @@ export function createDeskApi(deps: DeskDeps) {
   // Emergency banner and status cards (desk role)
   // -------------------------------------------------------------------------
 
+  // Emergency is never gated on this computer: any plain browser here raises and clears it.
   on('POST', '/api/emergency/raise', (ctx) => {
-    if (!needDesk(ctx)) return;
+    if (!ctx.loopback && !needDesk(ctx)) return;
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmRaise'));
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
@@ -613,7 +666,7 @@ export function createDeskApi(deps: DeskDeps) {
   });
 
   on('POST', '/api/emergency/clear', (ctx) => {
-    if (!needDesk(ctx)) return;
+    if (!ctx.loopback && !needDesk(ctx)) return;
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmClear'));
     const current = deps.state().alerts.emergency;
     if (!current) return refuse(ctx, 409, says('emergency.noneUp'));
@@ -665,6 +718,8 @@ export function createDeskApi(deps: DeskDeps) {
       const device = knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url');
       const token = cookies.fs_session;
       const s = deps.access.session(token);
+      // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
+      const loopback = isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted;
       const ctx: Ctx = {
         req,
         res,
@@ -672,11 +727,13 @@ export function createDeskApi(deps: DeskDeps) {
         body: {},
         device,
         knownDevice,
-        // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
-        loopback: isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted,
+        loopback,
         secure: Boolean((req.socket as TLSSocket).encrypted),
         session: s ? { role: s.role, roles: rolesOf(s), expiresAt: s.expiresAt } : null,
         token,
+        deskTrusted: trust.isDesk(req),
+        deskWindow: trust.window(req),
+        source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback },
       };
       if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
       // Codes never travel in an address or a header.

@@ -12,11 +12,34 @@ export interface Heartbeat {
   lastSeq: number;
 }
 
+/** How far back the worst lag reaches. */
+export const LAG_WINDOW_MS = 10 * 60_000;
+const LAG_BUCKET_MS = 60_000;
+
 export class LoopLagMonitor {
   #timer: ReturnType<typeof setInterval> | null = null;
   #expected = 0;
+  /** The worst lag in each minute of the window, oldest first. */
+  #buckets: Array<{ start: number; max: number }> = [];
   lagMs = 0;
-  maxLagMs = 0;
+  /** The worst lag since the core started. */
+  lifetimeMaxLagMs = 0;
+
+  /**
+   * maxLagMs is the worst lag in the last 10 minutes, so one spike at start
+   * or after sleep stops warning.
+   */
+  get maxLagMs(): number {
+    const from = this.now() - LAG_WINDOW_MS;
+    let max = this.lagMs;
+    for (const b of this.#buckets) if (b.start > from && b.max > max) max = b.max;
+    return max;
+  }
+
+  /** Buckets kept now; for tests. */
+  get bucketCount(): number {
+    return this.#buckets.length;
+  }
 
   constructor(
     readonly intervalMs = 500,
@@ -34,7 +57,12 @@ export class LoopLagMonitor {
   tick(): void {
     const t = this.now();
     this.lagMs = Math.max(0, t - this.#expected);
-    this.maxLagMs = Math.max(this.maxLagMs, this.lagMs);
+    const start = Math.floor(t / LAG_BUCKET_MS) * LAG_BUCKET_MS;
+    const last = this.#buckets.at(-1);
+    if (last && last.start === start) last.max = Math.max(last.max, this.lagMs);
+    else this.#buckets.push({ start, max: this.lagMs });
+    while (this.#buckets.length > 0 && this.#buckets[0]!.start <= t - LAG_WINDOW_MS) this.#buckets.shift();
+    this.lifetimeMaxLagMs = Math.max(this.lifetimeMaxLagMs, this.lagMs);
     this.#expected = t + this.intervalMs;
   }
 

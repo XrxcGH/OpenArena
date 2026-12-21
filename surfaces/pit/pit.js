@@ -14,7 +14,7 @@
 
 import { creditOn, h, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
-import { idlePlan, matchShort, nextMatchByTeam, pages, rankingsView, returnLine, sideLabel, upcomingWithTimes } from '../shared/model.js';
+import { deckRows, deckTimesNote, idlePlan, matchShort, nextMatchByTeam, pages, rankingsView, returnLine, sideLabel } from '../shared/model.js';
 import { STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderRankTable, showPanel } from '../shared/views.js';
@@ -37,7 +37,7 @@ function render(ctx) {
   syncCredit(byId('credit'), credit);
 
   const plan = idlePlan(state);
-  const deck = upcomingWithTimes(state, now).slice(0, DECK_ROWS);
+  const deck = deckRows(state, now).slice(0, DECK_ROWS);
   const ranks = rankingsView(state);
   const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
   const teamPages = pages(nextMatchByTeam(state, now, labels), TEAM_ROWS);
@@ -79,7 +79,7 @@ function render(ctx) {
   if (active === 'deck') {
     showPanel(panels, 'deck');
     setText(byId('title'), 'Up next');
-    setText(byId('head-note'), '');
+    setText(byId('head-note'), deckTimesNote(deck));
     renderDeck(/** @type {HTMLTableElement} */ (byId('deck-table')), deck, labels);
     setText(byId('record-line'), '');
     return;
@@ -107,13 +107,16 @@ function dedupeAdjacent(list) {
 }
 
 /**
+ * The deck: matches on a field first, with what they are doing in words, then
+ * the next matches with their start times. The head note says which kind of
+ * times they are, so the Starts column holds only a time or a state.
  * @param {HTMLTableElement} table
- * @param {ReturnType<typeof upcomingWithTimes>} deck
+ * @param {ReturnType<typeof deckRows>} deck
  * @param {import('../shared/model.js').SideLabel[]} labels
  */
 function renderDeck(table, deck, labels) {
   const sideIds = deck[0]?.record.match.sides.map((s) => s.id) ?? [];
-  const key = JSON.stringify([deck.map((d) => [d.record.match, d.record.state, d.atMs, d.label]), sideIds]);
+  const key = JSON.stringify([deck.map((d) => [d.record.match, d.record.state, d.atMs, d.label, d.now]), sideIds]);
   if (table.dataset.key === key) return;
   table.dataset.key = key;
   const cols = h('colgroup', {}, h('col', { class: 'c-match' }), h('col', { class: 'c-time' }), ...sideIds.map(() => h('col', {})));
@@ -121,15 +124,18 @@ function renderDeck(table, deck, labels) {
   const body = h(
     'tbody',
     {},
-    ...deck.map(({ record, atMs, label }) =>
-      h(
+    ...deck.map(({ record, atMs, now }) => {
+      return h(
         'tr',
-        { 'data-on-field': record.state === 'loaded' },
+        { 'data-on-field': now !== '' },
         h('td', { class: 'num match' }, matchShort(record.match)),
-        h('td', {}, record.state === 'loaded' ? h('span', { class: 'when' }, 'On the field') : h('span', { class: 'when num' }, atMs !== null ? wallClock(atMs) : ''), record.state === 'loaded' ? null : h('span', { class: 'kind' }, atMs !== null ? label : '')),
-        ...sideIds.map((id) => h('td', { class: 'teams' }, (record.match.sides.find((s) => s.id === id)?.teams ?? []).join('  '))),
-      ),
-    ),
+        h('td', {}, now ? h('span', { class: 'when' }, now) : h('span', { class: 'when num' }, atMs !== null ? wallClock(atMs) : '')),
+        ...sideIds.map((id) => {
+          const teams = record.match.sides.find((s) => s.id === id)?.teams ?? [];
+          return h('td', { class: 'teams', 'data-count': String(teams.length) }, ...teams.flatMap((t, i) => (i ? [' ', h('span', { class: 'tn' }, t)] : [h('span', { class: 'tn' }, t)])));
+        }),
+      );
+    }),
   );
   table.replaceChildren(cols, head, body);
 }

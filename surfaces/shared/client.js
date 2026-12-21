@@ -6,13 +6,13 @@
  */
 
 import { groundworkCredit } from './dom.js';
-import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS } from './says.js';
+import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS, crashLine } from './says.js';
 
 export { SAYS };
 
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string }} Hello
- * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown> }} FeedEvent
+ * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
@@ -180,21 +180,80 @@ export function showEmergency(el, emergency) {
   el.replaceChildren(from, kind, message);
 }
 
-/** A surface that throws shows a sentence and reloads itself, at most once a minute. */
+/** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */
+export const RESTART_STEPS_MS = [3000, 10000, 30000, 60000];
+
+/** A screen that has not crashed for this long starts again from the first wait. */
+export const RESTART_QUIET_MS = 600000;
+
+/**
+ * The next restart: how many crashes in a row, and how long to wait.
+ * @param {{ count: number, at: number } | null} last
+ * @param {number} nowMs
+ * @returns {{ count: number, delayMs: number }}
+ */
+export function nextRestart(last, nowMs) {
+  const count = !last || !Number.isFinite(last.count) || !Number.isFinite(last.at) || nowMs - last.at > RESTART_QUIET_MS ? 0 : last.count + 1;
+  return { count, delayMs: RESTART_STEPS_MS[Math.min(count, RESTART_STEPS_MS.length - 1)] ?? 60000 };
+}
+
+/** True while the emergency plate (or the tablet's emergency band) is showing. */
+function emergencyShowing() {
+  const em = document.getElementById('emergency');
+  return Boolean(em && !em.classList.contains('fs-hidden'));
+}
+
+let restartInstalled = false;
+
+/**
+ * A surface that throws shows a sentence over the page and reloads itself.
+ * The emergency plate stays in the page and stays on top: the overlay sits
+ * below it, and the page never reloads while the plate shows, so the plate
+ * never blanks. It always reloads in the end; back-to-back crashes wait
+ * longer each time (3 s to 60 s).
+ */
 export function restartOnError() {
-  const key = 'openarena.lastRestart';
+  if (restartInstalled) return;
+  restartInstalled = true;
+  const key = 'openarena.restart';
+  let failing = false;
   const fail = () => {
-    const last = Number(sessionStorage.getItem(key) ?? '0');
-    const body = document.body;
-    body.replaceChildren();
-    const box = document.createElement('div');
-    box.className = 'fs-standby';
-    body.append(box);
-    showStandby(box, SAYS.restarted);
-    if (Date.now() - last > 60_000) {
-      sessionStorage.setItem(key, String(Date.now()));
-      setTimeout(() => location.reload(), 3000);
+    if (failing) return;
+    failing = true;
+    /** @type {{ count: number, at: number } | null} */
+    let last = null;
+    try {
+      last = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    } catch {
+      last = null;
     }
+    const next = nextRestart(last, Date.now());
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ count: next.count, at: Date.now() }));
+    } catch {
+      // A screen with no storage still restarts.
+    }
+    const box = document.createElement('div');
+    box.id = 'fs-crash';
+    box.className = 'fs-standby fs-crash';
+    box.setAttribute('role', 'status');
+    document.body.append(box);
+    let left = Math.ceil(next.delayMs / 1000);
+    const step = () => {
+      if (left <= 0 && emergencyShowing()) {
+        showStandby(box, crashLine(null));
+        setTimeout(step, 1000);
+        return;
+      }
+      if (left <= 0) {
+        location.reload();
+        return;
+      }
+      showStandby(box, crashLine(left));
+      left -= 1;
+      setTimeout(step, 1000);
+    };
+    step();
   };
   window.addEventListener('error', fail);
   window.addEventListener('unhandledrejection', fail);

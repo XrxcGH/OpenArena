@@ -55,6 +55,8 @@ export interface SessionInfo {
   address: string;
   startedAt: string;
   expiresAt: string;
+  /** The scorer station this session holds, if any. Absent from an older core. */
+  station?: string | null;
 }
 
 export interface LockoutInfo {
@@ -169,6 +171,10 @@ export interface DeskInfo {
   wizard: { needed: boolean; missing: string[] };
   /** The events on this computer (the Events home, the File menu). Absent from an older core. */
   library?: EventLibraryInfo;
+  /** A sentence when the codes file cannot be read (no code signs in) or was read from its copy. Absent from an older core. */
+  accessFault?: string | null;
+  /** Whether this browser is the desk without a session, and why. Absent from an older core. */
+  deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */

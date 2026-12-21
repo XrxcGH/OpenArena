@@ -1,0 +1,162 @@
+import { readFileSync } from 'node:fs';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { initialState, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { PAGES } from '../src/pages/index.js';
+import { startWhy, stoppedLine } from '../src/pages/Matches.js';
+import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
+import { ReplyLine } from '../src/pages/allinone/parts.js';
+import { stoppedMatchesLine } from '../src/pages/robotApi.js';
+
+const SETTINGS = {
+  eventKey: 'shop-scrimmage',
+  name: 'Shop scrimmage',
+  shortName: 'Shop scrim',
+  startDate: '2027-02-06',
+  endDate: '2027-02-06',
+  timeZone: 'America/Los_Angeles',
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  eventTier: 'standard',
+  fieldSystemMode: 'allInOne',
+  official: false,
+  hostKind: 'groundworkInHouse',
+  hostName: 'Groundwork Robotics',
+  fields: [{ fieldId: '1', label: 'Field 1' }],
+  scorerStations: [],
+  tables: [],
+} as unknown as NonNullable<OpenArenaState['event']['settings']>;
+
+function record(state: MatchRecord['state'], key = 'qm1', number = 1): MatchRecord {
+  return {
+    match: { matchKey: key, level: 'qualification', number, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }] },
+    state,
+    isReplay: false,
+    period: null,
+    startedAt: state === 'aborted' ? '2027-02-06T09:00:00.000-08:00' : null,
+  };
+}
+
+function eventState(onField: MatchRecord, hostKind = 'groundworkInHouse'): OpenArenaState {
+  const s = initialState();
+  s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+  s.event = { settings: { ...SETTINGS, hostKind } as typeof SETTINGS };
+  const qm2 = record('scheduled', 'qm2', 2);
+  s.matches = { byKey: { [onField.match.matchKey]: onField, qm2 }, order: [onField.match.matchKey, 'qm2'], onField: { '1': onField.match.matchKey } };
+  return s;
+}
+
+const DESK = { session: { role: 'desk', roles: ['desk'], expiresAt: '2027-02-06T23:59:00.000-08:00' }, roles: [{ role: 'official', label: 'Official', codeSet: true, sessions: 0 }] } as unknown as DeskInfo;
+
+function provide(node: React.ReactNode, desk: DeskInfo = DESK): string {
+  const value: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+  return renderToString(<DeskContext.Provider value={value}>{node}</DeskContext.Provider>);
+}
+
+function matches(state: OpenArenaState, desk: DeskInfo = DESK): string {
+  const Page = PAGES.find((p) => p.id === 'matches')!.component;
+  return provide(<Page state={state} />, desk);
+}
+
+describe('the match console after a stop', () => {
+  it('an aborted match shows three Official buttons, Unload among them, and says an Official decides', () => {
+    const html = matches(eventState(record('aborted')));
+    expect(html).toContain('Unload (Official)');
+    expect(html).toContain('Set for replay (Official)');
+    expect(html).toContain('Score what was played (Official)');
+    expect(html).toContain('An Official decides');
+    expect(html).toContain('This match was stopped.');
+  });
+
+  it('at a team-hosted practice the desk decides, with no Official code', () => {
+    const html = matches(eventState(record('aborted'), 'teamHostedPractice'));
+    expect(html).toContain('>Unload<');
+    expect(html).not.toContain('(Official)');
+    expect(html).toContain('The desk decides');
+  });
+
+  it('a desk computer signed in as Official sees plain buttons and the Official status', () => {
+    const official = { ...DESK, session: { role: 'desk', roles: ['desk', 'official'], expiresAt: '2027-02-06T23:59:00.000-08:00' } } as unknown as DeskInfo;
+    const html = matches(eventState(record('aborted')), official);
+    expect(html).not.toContain('(Official)');
+    expect(html).toContain('Sign out Official');
+    expect(html).toContain('Signed in as Official on this computer');
+  });
+
+  it('a match set for a replay never leaves the console empty: the picker offers it', () => {
+    const html = matches(eventState(record('replayPending')));
+    expect(html).toContain('Match to load');
+    expect(html).toContain('(replay)');
+    expect(html).toContain('>Load<');
+  });
+
+  it('a loaded match shows Start match and the ready clock', () => {
+    const html = matches(eventState(record('loaded')));
+    expect(html).toContain('Start match');
+    expect(html).toContain('>Unload<');
+  });
+});
+
+describe('start reasons and stop lines', () => {
+  it('names the tablets a start waits for', () => {
+    expect(startWhy({ missing: [{ stationId: 'red', label: 'Red scorer' }, { stationId: 'field', label: 'Field scorer' }], blockers: [] })).toEqual(['Start waits for these tablets to sign in: Red scorer, Field scorer.']);
+    expect(startWhy({ missing: [], blockers: [] })).toEqual([]);
+    expect(startWhy(null)).toEqual([]);
+  });
+
+  it('says how a match was stopped', () => {
+    expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T09:01:00.000-08:00', officialOverride: true })).toMatch(/^Stopped by Stop All at .+\. Stop All never waits for a code, so it is logged as an Official override\.$/);
+    expect(stoppedLine({ cause: 'abort', by: 'official', at: '2027-02-06T09:01:00.000-08:00', officialOverride: false })).toMatch(/^Stopped by an abort at /);
+    expect(stoppedLine(null)).toBe('This match was stopped.');
+  });
+
+  it('the Stop All toast names the stopped matches, and the Official only when it overrode one', () => {
+    expect(stoppedMatchesLine([], [])).toBe('');
+    expect(stoppedMatchesLine(['qm4'], ['qm4'])).toMatch(/^ \S.* stopped\. An Official decides on Matches: Set for replay, Score what was played, or Unload\.$/);
+    expect(stoppedMatchesLine(['pm2'], [])).toBe(' Practice 2 stopped.');
+  });
+});
+
+describe('the Official sign-in in place', () => {
+  it('asks for the Official code with a labelled password field', () => {
+    const html = provide(<OfficialSignIn verb="unload" onSignedIn={() => {}} />);
+    expect(html).toContain('Official code');
+    expect(html).toContain('type="password"');
+    expect(html).toContain('Sign in and unload');
+    expect(html).toContain('Role: Official');
+  });
+
+  it('says how to set the code when none is set', () => {
+    const noCode = { ...DESK, roles: [{ role: 'official', label: 'Official', codeSet: false, sessions: 0 }] } as unknown as DeskInfo;
+    const html = provide(<OfficialSignIn verb="unload" onSignedIn={() => {}} />, noCode);
+    expect(html).toContain('No Official code is set yet');
+    expect(html).toContain('Go to Roles and access');
+    expect(html).not.toContain('type="password"');
+  });
+
+  it('a refusal that needs the Official shows the sign-in, and no reply says Done.', () => {
+    const html = provide(<ReplyLine reply={{ ok: false, status: 403, says: 'An abort needs the Official code.', signIn: 'official' }} onRetry={() => {}} />);
+    expect(html).toContain('Sign in and try again');
+    expect(html).not.toContain('Sign in on the Roles and access page');
+    const unauth = provide(<ReplyLine reply={{ ok: false, status: 401, says: 'Sign in first.' }} />);
+    expect(unauth).not.toContain('Sign in on the Roles and access page');
+    expect(provide(<ReplyLine reply={{ ok: true, status: 200 }} />)).not.toContain('Done.');
+  });
+});
+
+describe('copy and stop safety', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const files = ['../src/pages/Matches.tsx', '../src/pages/allinone/OfficialAccess.tsx', '../src/pages/allinone/parts.tsx'];
+
+  it('has no em or en dashes', () => {
+    for (const f of files) expect(read(f), f).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it('never puts a Stop, Disable, or Emergency control behind the Official sign-in', () => {
+    for (const f of [...files, '../src/pages/allinone/Practice.tsx', '../src/shell/EventBar.tsx', '../src/App.tsx']) {
+      const src = read(f);
+      for (const m of src.matchAll(/<OfficialButton[\s\S]*?\/>/g)) expect(m[0], f).not.toMatch(/label="[^"]*(Stop|Disable|Emergency)/i);
+    }
+  });
+});

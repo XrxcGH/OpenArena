@@ -26,8 +26,12 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const faults: string[] = [];
   if (h && !h.logOk) faults.push('Log not writing');
   if (low && disk) faults.push(`Disk low: ${disk} free`);
+  const backupFailed = Boolean(state?.ops?.lastBackup && !state.ops.lastBackup.ok);
+  if (backupFailed) faults.push('Backup failed');
+  const codesFault = Boolean(desk?.accessFault);
+  if (codesFault) faults.push('Codes file unreadable');
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
-  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), desk?.version].join('|');
+  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   const short = level >= 3;
   // At the last level the faults fold into one chip that still names each of them.
@@ -69,6 +73,16 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {disk !== null && low && !folded ? (
           <span className="statusbar-item">
             <span className="badge warn">! Disk low: {short ? disk : `${disk} free`}</span>
+          </span>
+        ) : null}
+        {backupFailed && !folded ? (
+          <span className="statusbar-item">
+            <span className="badge err">✕ Backup failed</span>
+          </span>
+        ) : null}
+        {codesFault && !folded ? (
+          <span className="statusbar-item">
+            <span className="badge err" title={desk?.accessFault ?? undefined}>✕ Codes file unreadable</span>
           </span>
         ) : null}
         {disk !== null && !low && level < 2 ? <span className="statusbar-item">Disk {disk} free</span> : null}

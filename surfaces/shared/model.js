@@ -9,7 +9,7 @@
  * person.
  */
 
-import { ESTIMATE, LINKED_STANDBY, PRACTICE_LINE, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, unofficialLabel } from './says.js';
+import { ESTIMATE, FIELD_NOW, LINKED_STANDBY, NOW_PLAYING, TIMES_ESTIMATED, TIMES_SCHEDULED, PRACTICE_LINE, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, unofficialLabel } from './says.js';
 
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[] }} Side
@@ -26,7 +26,8 @@ import { ESTIMATE, LINKED_STANDBY, PRACTICE_LINE, RECORD_LINE, SAYS, SCHEDULED, 
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
- *   display?: { credit?: boolean },
+ *   event?: { name: string, shortName?: string, fields?: unknown } | null,
+ *   display?: { credit?: boolean, resultHoldSec?: number },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
@@ -77,8 +78,9 @@ export function matchTitle(match) {
   return match.set !== undefined ? `${word} ${match.set}-${match.number}` : `${word} ${match.number}`;
 }
 
-/** "Q12". @param {Match} match */
+/** "Q12". A practice match stays "Practice 3", so it never reads as a scheduled match. @param {Match} match */
 export function matchShort(match) {
+  if (match.level === 'practice') return matchTitle(match);
   const letter = LEVEL_SHORT[match.level] ?? '';
   return match.set !== undefined ? `${letter}${match.set}-${match.number}` : `${letter}${match.number}`;
 }
@@ -386,12 +388,13 @@ export function pages(list, size) {
  * What a venue screen shows when no match is on its field: a list of panels
  * to rotate through, and the standby line when there is nothing at all.
  * @param {PublicState} state
+ * @param {string | null} [fieldId] This screen's field; its next match only.
  * @returns {{ panels: Array<'next' | 'rankings'>, standby: { what: string, todo: string } }}
  */
-export function idlePlan(state) {
+export function idlePlan(state, fieldId) {
   /** @type {Array<'next' | 'rankings'>} */
   const panels = [];
-  if (upcomingMatches(state).length) panels.push('next');
+  if (upcomingMatches(state, fieldId).length) panels.push('next');
   if (rankingsView(state)) panels.push('rankings');
   let standby = SAYS.noMatch;
   // 'home' is the Events home's lobby: no event is open.
@@ -445,4 +448,127 @@ export function timerPlate(record, clock, lostForMs) {
   if (clock.phase === 'skip') return { state: 'skip', word: clock.periodLabel, line: running };
   if (clock.phase === 'play') return { state: 'running', word: clock.periodLabel || 'Match', line: running };
   return { state: 'over', word: 'Match over', line: matchStatusLine(record) };
+}
+
+/** Seconds a posted result stays on the audience display when nothing sets it. */
+export const RESULT_HOLD_SEC = 30;
+
+/**
+ * How long a posted result stays up: `?hold=<seconds>` (0 to 300) on this
+ * screen, else the host's setting, else 30 s.
+ * @param {PublicState} state
+ * @param {URLSearchParams} params
+ */
+export function resultHoldMs(state, params) {
+  const raw = params.get('hold');
+  const n = raw !== null && raw.trim() !== '' && Number.isFinite(Number(raw)) ? Number(raw) : state.display?.resultHoldSec ?? RESULT_HOLD_SEC;
+  return Math.min(Math.max(Number.isFinite(n) ? n : RESULT_HOLD_SEC, 0), 300) * 1000;
+}
+
+/**
+ * The most recently posted result still inside its hold, for this field.
+ * Posting takes a match off the field; this keeps its final score up.
+ * @param {PublicState} state
+ * @param {Record<string, number>} posted match key to the core time it was posted, in ms
+ * @param {number} nowMs
+ * @param {number} holdMs
+ * @param {string | null} [fieldId]
+ * @returns {MatchRecord | null}
+ */
+export function heldResult(state, posted, nowMs, holdMs, fieldId) {
+  /** @type {MatchRecord | null} */
+  let best = null;
+  let bestAt = -Infinity;
+  for (const [key, at] of Object.entries(posted)) {
+    if (!(nowMs - at < holdMs) || at > nowMs + 5000) continue;
+    const record = state.matches.byKey[key];
+    if (!record || record.state !== 'posted' || !state.results[key]) continue;
+    if (fieldId && record.match.fieldId !== fieldId) continue;
+    if (at > bestAt) {
+      best = record;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
+/**
+ * The match the audience display shows: the one on its field, except that a
+ * posted result inside its hold beats a match that is only loaded. Post, then
+ * Load next right away, still keeps the final score up for the hold.
+ * @param {PublicState} state
+ * @param {Record<string, number>} posted match key to the core time it was posted, in ms
+ * @param {number} nowMs
+ * @param {number} holdMs
+ * @param {string | null} [fieldId]
+ * @returns {MatchRecord | null}
+ */
+export function displayRecord(state, posted, nowMs, holdMs, fieldId) {
+  const record = matchOnField(state, fieldId);
+  const held = heldResult(state, posted, nowMs, holdMs, fieldId);
+  if (record && !(held && record.state === 'loaded')) return record;
+  return held;
+}
+
+/** States in which a match is being played or scored on a field. */
+const PLAYING = new Set(['running', 'scoring', 'underReview']);
+
+/**
+ * Matches being played or scored on other fields, by field.
+ * @param {PublicState} state
+ * @param {string | null} [exceptFieldId] This screen's own field, left out.
+ * @returns {MatchRecord[]}
+ */
+export function nowPlaying(state, exceptFieldId) {
+  const out = [];
+  for (const key of Object.values(state.matches.onField)) {
+    const r = key ? state.matches.byKey[key] : undefined;
+    if (!r || !PLAYING.has(r.state)) continue;
+    if (exceptFieldId && r.match.fieldId === exceptFieldId) continue;
+    out.push(r);
+  }
+  return out.sort((a, b) => a.match.fieldId.localeCompare(b.match.fieldId, undefined, { numeric: true }));
+}
+
+/** "Now playing on Field 2: Qualification 4". @param {MatchRecord} record */
+export function nowPlayingLine(record) {
+  return `${NOW_PLAYING} on Field ${record.match.fieldId}: ${matchTitle(record.match)}`;
+}
+
+/**
+ * The pit deck: every match on a field first (not yet posted), with what it
+ * is doing in words, then the upcoming matches with their start times.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {string | null} [fieldId]
+ * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>}
+ */
+export function deckRows(state, nowMs, fieldId) {
+  /** @type {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>} */
+  const rows = [];
+  const seen = new Set();
+  const fields = Object.keys(state.matches.onField).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  for (const field of fields) {
+    const key = state.matches.onField[field];
+    const record = key ? state.matches.byKey[key] : undefined;
+    if (!record || record.state === 'posted') continue;
+    if (fieldId && record.match.fieldId !== fieldId) continue;
+    rows.push({ record, atMs: null, label: '', now: FIELD_NOW[record.state] ?? '' });
+    seen.add(record.match.matchKey);
+  }
+  for (const up of upcomingWithTimes(state, nowMs, fieldId)) {
+    if (seen.has(up.record.match.matchKey)) continue;
+    rows.push({ ...up, now: up.record.state === 'loaded' ? FIELD_NOW.loaded ?? '' : '' });
+  }
+  return rows;
+}
+
+/**
+ * The deck's head note: which kind of times its rows show.
+ * @param {Array<{ atMs: number | null, label: string, now: string }>} rows
+ */
+export function deckTimesNote(rows) {
+  if (rows.some((r) => !r.now && r.atMs !== null && r.label === ESTIMATE)) return TIMES_ESTIMATED;
+  if (rows.some((r) => !r.now && r.atMs !== null)) return TIMES_SCHEDULED;
+  return '';
 }

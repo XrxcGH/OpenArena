@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { initialState, isPracticeMatch, matchName } from '@openarena/domain';
+import { initialState, isPracticeMatch, matchName, matchShort } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
@@ -88,7 +88,8 @@ describe('practice matches', () => {
     expect(isPracticeMatch({ level: 'practice' })).toBe(true);
     expect(isPracticeMatch({ level: 'qualification' })).toBe(false);
     expect(matchName({ matchKey: 'pm3', level: 'practice', number: 3 })).toBe('Practice 3');
-    expect(matchName({ matchKey: 'qm3', level: 'qualification', number: 3 })).toBe('qm3');
+    expect(matchName({ matchKey: 'qm3', level: 'qualification', number: 3 })).toBe('Qualification 3');
+    expect(matchShort({ matchKey: 'qm3', level: 'qualification', number: 3 })).toBe('Q3');
   });
 
   it('reports the alliance shape from the profile: 2 per side for FTC', async () => {
