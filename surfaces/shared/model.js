@@ -28,6 +28,7 @@ import { ESTIMATE, FIELD_NOW, LINKED_STANDBY, NOW_PLAYING, TIMES_ESTIMATED, TIME
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, fields?: unknown } | null,
  *   display?: { credit?: boolean, resultHoldSec?: number },
+ *   live?: LiveScores,
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
@@ -541,10 +542,11 @@ export function nowPlayingLine(record) {
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
- * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>}
+ * @param {LiveScores} [live] Last live scores by match key; an on-field row carries its score.
+ * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string, scores: Record<string, number> | null, scoreKind: 'final' | 'unofficial' | 'live' | null }>}
  */
-export function deckRows(state, nowMs, fieldId) {
-  /** @type {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>} */
+export function deckRows(state, nowMs, fieldId, live = {}) {
+  /** @type {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string, scores: Record<string, number> | null, scoreKind: 'final' | 'unofficial' | 'live' | null }>} */
   const rows = [];
   const seen = new Set();
   const fields = Object.keys(state.matches.onField).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -553,12 +555,14 @@ export function deckRows(state, nowMs, fieldId) {
     const record = key ? state.matches.byKey[key] : undefined;
     if (!record || record.state === 'posted') continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
-    rows.push({ record, atMs: null, label: '', now: FIELD_NOW[record.state] ?? '' });
+    const v = scoreView(state, record, live);
+    const scores = v.kind === 'none' ? null : Object.fromEntries(v.sides.map((s) => [s.id, s.score ?? 0]));
+    rows.push({ record, atMs: null, label: '', now: FIELD_NOW[record.state] ?? '', scores, scoreKind: v.kind === 'none' ? null : v.kind });
     seen.add(record.match.matchKey);
   }
   for (const up of upcomingWithTimes(state, nowMs, fieldId)) {
     if (seen.has(up.record.match.matchKey)) continue;
-    rows.push({ ...up, now: up.record.state === 'loaded' ? FIELD_NOW.loaded ?? '' : '' });
+    rows.push({ ...up, now: up.record.state === 'loaded' ? FIELD_NOW.loaded ?? '' : '', scores: null, scoreKind: null });
   }
   return rows;
 }

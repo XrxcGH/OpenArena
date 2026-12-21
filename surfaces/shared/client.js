@@ -121,7 +121,8 @@ export function connect(options) {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
     options.onEvent?.(ev);
-    reloadState();
+    // A live score changes no state: screens take it from the event, so it never refetches.
+    if (ev.type !== 'score.realtime') reloadState();
   };
 
   open();
