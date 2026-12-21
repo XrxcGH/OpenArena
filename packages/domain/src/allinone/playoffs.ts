@@ -361,8 +361,22 @@ function attemptOutcome(state: OpenArenaState, slice: PlayoffsSlice, key: string
   return playoffMatchOutcome(result, slice.bracket.dqLosesForAlliance);
 }
 
-/** True while an if-needed entry still has to be played. */
-function stillNeeded(format: PlayoffFormat, decided: Map<string, { winner: number; loser: number }>): boolean {
+/**
+ * True while an if-needed entry still has to be played. A double elimination
+ * final group is a series: it ends when one alliance has won most of its
+ * entries, whatever either alliance lost before the finals.
+ */
+function stillNeeded(format: PlayoffFormat, decided: Map<string, { winner: number; loser: number }>, entryId: string): boolean {
+  const finals = finalGroup(format);
+  if (format.kind === 'doubleElimination' && finals.includes(entryId)) {
+    const groupWins = new Map<number, number>();
+    for (const id of finals) {
+      const d = decided.get(id);
+      if (d) groupWins.set(d.winner, (groupWins.get(d.winner) ?? 0) + 1);
+    }
+    const majority = Math.floor(finals.length / 2) + 1;
+    return ![...groupWins.values()].some((w) => w >= majority);
+  }
   const wins = new Map<number, number>();
   const losses = new Map<number, number>();
   for (const d of decided.values()) {
@@ -397,7 +411,7 @@ function planEntries(format: PlayoffFormat, decided: Map<string, { winner: numbe
     if (decided.has(entry.id)) return out.push({ entry, red, blue, status: 'decided' });
     const earlierSettled = out.slice(0, i).every((p) => p.status === 'decided' || p.status === 'notNeeded');
     if (finals.includes(entry.id) && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
-    if (entry.ifNeeded && earlierSettled && !stillNeeded(format, decided)) return out.push({ entry, red, blue, status: 'notNeeded' });
+    if (entry.ifNeeded && earlierSettled && !stillNeeded(format, decided, entry.id)) return out.push({ entry, red, blue, status: 'notNeeded' });
     if (entry.ifNeeded && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
     out.push({ entry, red, blue, status: red !== null && blue !== null ? 'ready' : 'blocked' });
   });

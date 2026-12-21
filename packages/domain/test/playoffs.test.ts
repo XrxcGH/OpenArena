@@ -253,6 +253,10 @@ interface WalkPath {
 function walk(format: PlayoffFormat): WalkPath[] {
   const paths: WalkPath[] = [];
   const n = format.alliances;
+  // A double elimination final group is a series: first to most of its entries, whatever was lost before it.
+  const finals = finalGroup(format);
+  const majority = Math.floor(finals.length / 2) + 1;
+  const seriesWins = (winners: Map<string, number>, a: number) => finals.filter((id) => winners.get(id) === a).length;
   const step = (i: number, winners: Map<string, number>, losers: Map<string, number>, wins: number[], losses: number[], out: WalkPath['out']) => {
     if (i === format.matches.length) {
       const alive = Array.from({ length: n }, (_, k) => k + 1).filter((a) => !out.some((o) => o.alliance === a));
@@ -261,7 +265,15 @@ function walk(format: PlayoffFormat): WalkPath[] {
       return;
     }
     const m = format.matches[i]!;
-    const needed = format.kind === 'bestOf' ? !wins.some((w) => w >= 2) : format.kind === 'doubleElimination' ? losses.filter((l, k) => k > 0 && l < 2).length > 1 : true;
+    const inFinals = format.kind === 'doubleElimination' && finals.includes(m.id);
+    const needed =
+      format.kind === 'bestOf'
+        ? !wins.some((w) => w >= 2)
+        : inFinals
+          ? !Array.from({ length: n }, (_, k) => k + 1).some((a) => seriesWins(winners, a) >= majority)
+          : format.kind === 'doubleElimination'
+            ? losses.filter((l, k) => k > 0 && l < 2).length > 1
+            : true;
     if (m.ifNeeded && !needed) return step(i + 1, winners, losers, wins, losses, out);
     const resolve = (ref: (typeof m)['red']) => ('seed' in ref ? ref.seed : 'winnerOf' in ref ? winners.get(ref.winnerOf)! : losers.get(ref.loserOf)!);
     const red = resolve(m.red);
@@ -274,8 +286,15 @@ function walk(format: PlayoffFormat): WalkPath[] {
       const nl = losses.slice();
       nw[w] = (nw[w] ?? 0) + 1;
       nl[l] = (nl[l] ?? 0) + 1;
-      const eliminated = format.kind === 'doubleElimination' ? nl[l] === 2 : format.kind === 'singleElimination' ? true : nw[w] === 2;
-      step(i + 1, new Map(winners).set(m.id, w), new Map(losers).set(m.id, l), nw, nl, eliminated ? [...out, { alliance: l, place: m.loserPlace }] : out);
+      const nextWinners = new Map(winners).set(m.id, w);
+      const eliminated = inFinals
+        ? seriesWins(nextWinners, w) === majority
+        : format.kind === 'doubleElimination'
+          ? nl[l] === 2
+          : format.kind === 'singleElimination'
+            ? true
+            : nw[w] === 2;
+      step(i + 1, nextWinners, new Map(losers).set(m.id, l), nw, nl, eliminated ? [...out, { alliance: l, place: m.loserPlace }] : out);
     }
   };
   step(0, new Map(), new Map(), Array(n + 1).fill(0), Array(n + 1).fill(0), []);
@@ -310,12 +329,21 @@ describe('playoff brackets', () => {
     }
   });
 
-  it('schedules double elimination Final 2 only when both finalists have one loss', () => {
-    const upper = play(DOUBLE4, (sid, red) => (sid === 'F1' ? red : red));
-    expect(upper.keys).not.toContain('f2m1');
-    expect(bracketView(upper.state)!.series.find((x) => x.seriesId === 'F2')!.status).toBe('notNeeded');
-    const lower = play(DOUBLE4, (sid, red, blue) => (sid === 'F1' ? blue : red));
-    expect(lower.keys.at(-1)).toBe('f2m1');
+  it('plays double elimination finals as first to 2 wins, whatever either alliance lost before them', () => {
+    const upper = play(DOUBLE4, (_sid, red) => red);
+    expect(upper.keys.slice(-2)).toEqual(['f1m1', 'f2m1']);
+    expect(bracketView(upper.state)!.series.find((x) => x.seriesId === 'F3')!.status).toBe('notNeeded');
+    expect(bracketView(upper.state)!.champion).toBe(upper.state.playoffs.bracket.matchSeries.f1m1!.red);
+
+    const lower = play(DOUBLE4, (sid, red, blue) => (sid === 'F1' || sid === 'F2' ? blue : red));
+    expect(lower.keys).not.toContain('f3m1');
+    expect(bracketView(lower.state)!.champion).toBe(lower.state.playoffs.bracket.matchSeries.f1m1!.blue);
+
+    // Lower, upper, lower: one win each after Final 2, so Final 3 decides it and the lower winner takes the playoffs.
+    const split = play(DOUBLE4, (sid, red, blue) => (sid === 'F1' || sid === 'F3' ? blue : red));
+    expect(split.keys.slice(-3)).toEqual(['f1m1', 'f2m1', 'f3m1']);
+    const sides = split.state.playoffs.bracket.matchSeries.f1m1!;
+    expect(bracketView(split.state)).toMatchObject({ done: true, champion: sides.blue, finalist: sides.red });
   });
 
   it('schedules best-of Final 3 only at one win each', () => {

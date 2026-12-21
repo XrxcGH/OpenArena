@@ -198,12 +198,16 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     await play(core, c, 'sf4m1', 'red', 'teleopGears');
 
     await play(core, c, 'sf5m1', 'blue', 'teleopGears');
-    const final = await play(core, c, 'f1m1', 'red', 'teleopGears');
+    // Finals are first to 2 wins: one win is not the playoffs.
+    const first = await play(core, c, 'f1m1', 'red', 'teleopGears');
+    expect(first.body.says).toContain('Final 2 is scheduled.');
+    expect(first.body.says).not.toContain('wins the playoffs');
+    const final = await play(core, c, 'f2m1', 'red', 'teleopGears');
     expect(final.body.says).toContain('Alliance 1 wins the playoffs.');
     const view = bracketView(core.state())!;
     expect(view.champion).toBe(1);
-    expect(view.series.find((s) => s.seriesId === 'F2')!.status).toBe('notNeeded');
-    expect(core.state().matches.byKey.f2m1).toBeUndefined();
+    expect(view.series.find((s) => s.seriesId === 'F3')!.status).toBe('notNeeded');
+    expect(core.state().matches.byKey.f3m1).toBeUndefined();
     expect(core.log.events.filter((e) => e.type === 'rankings.updated').length).toBe(rankings);
   }, 60_000);
 

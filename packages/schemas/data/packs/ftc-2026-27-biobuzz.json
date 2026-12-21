@@ -135,7 +135,8 @@
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "M6", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "M8", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
       ],
       "ruleRef": "Competition Manual 13.7 and Table 13-4"
     },
@@ -156,7 +157,8 @@
         { "id": "M8", "label": "Match 8 (lower)", "red": { "winnerOf": "M6" }, "blue": { "winnerOf": "M5" }, "loserPlace": 4 },
         { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M8" }, "loserPlace": 3 },
         { "id": "M10", "label": "Final 1", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
-        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
+        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
+        { "id": "M12", "label": "Final 3", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
       ],
       "ruleRef": "Competition Manual 13.7 and Table 13-5"
     },
@@ -181,7 +183,8 @@
         { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
         { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
         { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
+        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
       ],
       "ruleRef": "Competition Manual 13.7 and Table 13-6"
     }
@@ -200,5 +203,5 @@
     "Bracket places for lower-bracket losers in the 8-alliance format follow from the two-loss rule; only third place is printed in the manual's table.",
     "No match sound files ship yet: the source and license of the program's sound files are still to be checked."
   ],
-  "digest": "62611ed8837342d773bc2bc959f66b7c593d684787ff45a085209ea9610486b7"
+  "digest": "5d23fe5d33be9423ea3ffb2377fc7171487b5e3ef46c463073abf3f4c2c2482a"
 }

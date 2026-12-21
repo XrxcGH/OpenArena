@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PACK_FILES, type BracketMatch, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
-import { computeSideScores, emptyBreakdown, checkBreakdown, rankingPointsFor, resultFlag, type MatchBreakdown } from '../src/index.js';
+import { computeSideScores, emptyBreakdown, checkBreakdown, finalGroup, rankingPointsFor, resultFlag, type MatchBreakdown } from '../src/index.js';
 
 const loadPack = (file: string) =>
   JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${file}`, import.meta.url), 'utf8')) as SeasonPack;
@@ -256,13 +256,15 @@ function walk(format: PlayoffFormat): Path[] {
   if (cached) return cached;
   const n = format.alliances;
   const paths: Path[] = [];
+  const finals = finalGroup(format);
   const step = (i: number, winners: Map<string, number>, losers: Map<string, number>, path: Path) => {
     if (i === format.matches.length) {
       paths.push(path);
       return;
     }
     const m: BracketMatch = format.matches[i]!;
-    if (m.ifNeeded && !needed(format, path)) {
+    const inFinals = format.kind === 'doubleElimination' && finals.includes(m.id);
+    if (m.ifNeeded && !needed(format, path, inFinals ? finals.map((id) => winners.get(id)) : null)) {
       step(i + 1, winners, losers, path);
       return;
     }
@@ -284,10 +286,17 @@ function walk(format: PlayoffFormat): Path[] {
       };
       next.losses[l] = (next.losses[l] ?? 0) + 1;
       next.wins[w] = (next.wins[w] ?? 0) + 1;
-      const eliminated =
-        format.kind === 'doubleElimination' ? next.losses[l] === 2 : format.kind === 'singleElimination' ? true : next.wins[w] === 2;
+      const nextWinners = new Map(winners).set(m.id, w);
+      // A double elimination final group is a series: first to most of its entries.
+      const eliminated = inFinals
+        ? finals.filter((id) => nextWinners.get(id) === w).length === Math.floor(finals.length / 2) + 1
+        : format.kind === 'doubleElimination'
+          ? next.losses[l] === 2
+          : format.kind === 'singleElimination'
+            ? true
+            : next.wins[w] === 2;
       if (eliminated) next.out.push({ alliance: l, place: m.loserPlace, match: m.id });
-      step(i + 1, new Map(winners).set(m.id, w), new Map(losers).set(m.id, l), next);
+      step(i + 1, nextWinners, new Map(losers).set(m.id, l), next);
     }
   };
   step(0, new Map(), new Map(), { losses: Array(n + 1).fill(0), wins: Array(n + 1).fill(0), out: [], played: [] });
@@ -295,9 +304,13 @@ function walk(format: PlayoffFormat): Path[] {
   return paths;
 }
 
-/** An if-needed match is played only while the series is undecided. */
-function needed(format: PlayoffFormat, path: Path): boolean {
+/** An if-needed match is played only while the series is undecided. `finalWinners`: the winners so far of a double elimination final group. */
+function needed(format: PlayoffFormat, path: Path, finalWinners: Array<number | undefined> | null): boolean {
   if (format.kind === 'bestOf') return !path.wins.some((w) => w >= 2);
+  if (finalWinners) {
+    const majority = Math.floor(finalWinners.length / 2) + 1;
+    return !finalWinners.some((a) => a !== undefined && finalWinners.filter((x) => x === a).length >= majority);
+  }
   if (format.kind === 'doubleElimination') return path.losses.filter((l, i) => i > 0 && l < 2).length > 1;
   return false;
 }
@@ -317,8 +330,9 @@ describe('playoff brackets', () => {
         continue;
       }
       if (alive.length !== 1) problems.add(`${where}: ${alive.length} alliances are left.`);
-      if (format.kind === 'doubleElimination' && path.losses.slice(1).filter((l) => l === 2).length !== format.alliances - 1) {
-        problems.add(`${where}: not every other alliance lost twice.`);
+      // The runner-up loses the Finals series; every alliance out before the Finals lost twice.
+      if (format.kind === 'doubleElimination' && path.out.slice(0, -1).some((o) => path.losses[o.alliance] !== 2)) {
+        problems.add(`${where}: an alliance went out before the Finals without losing twice.`);
       }
     }
     expect([...problems]).toEqual([]);

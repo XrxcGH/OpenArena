@@ -112,7 +112,8 @@
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
       ]
     },
     {
@@ -136,7 +137,8 @@
         { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
         { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
         { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
+        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
       ]
     }
   ],
@@ -150,10 +152,10 @@
     "This pack ranks teams in plain score order, by average alliance score. It is not FRC ranking.",
     "The timing is REBUILT 2026. Write a new pack from the published manual after the next kickoff.",
     "Alliance counts by team count are OpenArena's 2, 4 and 8 shapes (2 alliances up to 12 teams, 4 up to 24, then 8), not manual 10.6.6, which forms the most complete 3-team alliances that leave at least 1 backup team (for example 24 teams gives 7 alliances).",
-    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2), but the 4 and 8 alliance brackets end with Final 1 and Final 2 if needed. Run Finals by hand until an FRC bracket shape exists.",
+    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2), so the 4 and 8 alliance brackets end with Final 1, Final 2, and Final 3 if needed, whatever either alliance lost before the Finals.",
     "Playoff ties are replayed here. Manual 10.6.2.1 first breaks a tied playoff match by MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points, and replays only after that. A tied Finals match stays a tie, and up to 3 Overtime matches follow, where Table 10-3 applies (manual 10.6.2.2). The head referee applies Table 10-3 by hand.",
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "575a071f862af3cfb03d13e427dc988448aae2ed2649fdee1888a17f6b571675"
+  "digest": "c5a32c6d3bc1f012cbfc07d06ecc376f8dd3ff82edd86daf7dac5f499e62383e"
 }
