@@ -63,6 +63,16 @@ describe('the pit now strip', () => {
     expect(nowCard(aborted, start + 90_000, { timing, labels, clockText })).toMatchObject({ time: '', timeLabel: '' });
   });
 
+  it('holds a committed match under review with the last live score marked unofficial, never the committed score', () => {
+    const base = schedule(2, 'committed', { startedAt: iso(start) });
+    const state = { ...base, results: { ...base.results, 'demo:qm2': result('demo:qm2', 90, 60) } };
+    const live = { 'demo:qm2': [{ id: 'red', score: 85 }, { id: 'blue', score: 60 }] };
+    const card = nowCard(state, start + 200_000, { timing, live, labels, clockText });
+    expect(card.label).toBe(`Now · ${ARENA_WORDS.underReview} · ${PIT_WORDS.scoreUnofficial}`);
+    expect(card.sides?.map((s) => s.score)).toEqual([85, 60]);
+    expect(nowCard(state, start + 200_000, { timing, labels, clockText }).sides).toBeNull();
+  });
+
   it('shows the last result with Final between matches', () => {
     const card = nowCard(schedule(0, 'scheduled'), T0, { timing, labels, clockText });
     expect(card).toMatchObject({ kind: 'last', label: `${PIT_WORDS.lastResult} \u00b7 ${ARENA_WORDS.final}`, short: 'Q1' });

@@ -410,6 +410,25 @@ export function scoreView(state, record, live = {}, labels = []) {
 }
 
 /**
+ * The score a screen draws for a match. A committed match held under review
+ * until the desk posts it shows the last live score with its Unofficial tag,
+ * never the committed one: the official result goes on air only at Post.
+ * With no live score kept, the halves show teams only.
+ * @param {PublicState} state
+ * @param {MatchRecord} record
+ * @param {LiveScores} [live]
+ * @param {SideLabel[]} [labels]
+ * @returns {ScoreView}
+ */
+export function shownScoreView(state, record, live = {}, labels = []) {
+  const view = scoreView(state, record, live, labels);
+  if (record.state !== 'committed' || matchViewKind(record, view, state) !== 'review') return view;
+  const results = { ...state.results };
+  delete results[record.match.matchKey];
+  return scoreView({ ...state, results }, { ...record, state: 'underReview' }, live, labels);
+}
+
+/**
  * Standings rows for a screen, with the line that says whose record they are.
  * `top` marks ranks 1 to 3 (an accent-filled rank cell); `played` marks the
  * teams of the match the standings were last worked out after (an accent edge).

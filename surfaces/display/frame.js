@@ -22,7 +22,7 @@ import {
   railView,
   reviewSteps,
   saysFor,
-  scoreView,
+  shownScoreView,
   sidePill,
   statusTag,
   finalHeadline,
@@ -107,7 +107,8 @@ export function headTag(state, kind, record) {
  */
 export function matchFrame(state, record, opts) {
   const timing = opts.timing ?? null;
-  const view = scoreView(state, record, opts.live ?? {}, opts.labels ?? []);
+  // A committed match held for the post shows the last live score, not the committed one.
+  const view = shownScoreView(state, record, opts.live ?? {}, opts.labels ?? []);
   const kind = matchViewKind(record, view, state);
   const practice = isPractice(record.match);
   const clock = clockView(timing, record, opts.nowMs, opts.stoppedAt);

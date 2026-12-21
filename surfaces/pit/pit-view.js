@@ -23,7 +23,7 @@ import {
   pages,
   rankingsView,
   returnLine,
-  scoreView,
+  shownScoreView,
   sideLabel,
   statusTag,
 } from '../shared/model.js';
@@ -76,7 +76,8 @@ export function nowCard(state, nowMs, opts) {
   const onField = deckRows(state, nowMs, null, opts.live ?? {}).find((r) => r.now !== '');
   if (onField) {
     const record = onField.record;
-    const view = scoreView(state, record, opts.live ?? {}, labels);
+    // A committed match held for the post shows the last live score, marked unofficial, or teams only.
+    const view = shownScoreView(state, record, opts.live ?? {}, labels);
     const kind = matchViewKind(record, view, state);
     const practice = isPractice(record.match);
     const clock = clockView(opts.timing ?? null, record, nowMs, opts.stopped?.[record.match.matchKey]);

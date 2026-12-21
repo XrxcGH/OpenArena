@@ -90,14 +90,20 @@ describe('the match frame', () => {
     expect(f.says).toEqual(expect.objectContaining({ what: expect.any(String) }));
   });
 
-  it('holds a committed score under review, with no Winner outline, until the desk posts it', () => {
+  it('holds a committed match under review with the last live score, never the committed one, until the desk posts it', () => {
     const r = record(1, 'committed', red, blue, { startedAt: iso(start) });
-    const f = matchFrame(stateWith([r], { results: { 'demo:qm1': result() } }), r, { timing, nowMs: start + 300_000 });
+    const state = stateWith([r], { results: { 'demo:qm1': result() } });
+    const f = matchFrame(state, r, { timing, nowMs: start + 300_000, live: { 'demo:qm1': [{ id: 'red', score: 80 }, { id: 'blue', score: 64 }] } });
     expect(f.kind).toBe('review');
     expect(f.tag?.word).toBe(ARENA_WORDS.underReview);
     expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'now', 'next']);
     expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
+    expect(f.halves.map((h) => h.side.score)).toEqual([80, 64]);
     expect(f.halves[0]!.opts).toEqual({ score: true, plain: true, tag: ARENA_WORDS.unofficial });
+    // A screen that kept no live score shows teams only: the committed 87 never goes on air before Post.
+    const none = matchFrame(state, r, { timing, nowMs: start + 300_000 });
+    expect(none.halves.map((h) => h.opts)).toEqual([{ plain: true, teamsOnly: true }, { plain: true, teamsOnly: true }]);
+    expect(JSON.stringify(none.halves)).not.toContain('87');
   });
 
   it('stops with the time left when this screen saw the stop, and no word when it did not', () => {
