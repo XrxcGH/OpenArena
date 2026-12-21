@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import { PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
-import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, stationNextLine } from '../shared/says.js';
+import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, allianceTag, stationNextLine } from '../shared/says.js';
 import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
 import { stationChip, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
@@ -50,8 +50,8 @@ describe('the pit now strip', () => {
     const card = nowCard(state, start + 98_000, { timing, live, labels, clockText });
     expect(card).toMatchObject({ kind: 'match', label: `Now \u00b7 TELEOP \u00b7 ${PIT_WORDS.scoreUnofficial}`, short: 'Q2', time: '1:00', timeLabel: '' });
     expect(card.sides).toEqual([
-      { id: 'red', label: 'Red', score: 87 },
-      { id: 'blue', label: 'Blue', score: 64 },
+      { id: 'red', label: 'Red', word: 'Red', alliance: null, score: 87 },
+      { id: 'blue', label: 'Blue', word: 'Blue', alliance: null, score: 64 },
     ]);
   });
 
@@ -102,8 +102,8 @@ describe('the pit on-deck card and schedule', () => {
     expect(view.rows.map((r) => r.short).slice(0, 3)).toEqual(['Q3', 'Q4', 'Q5']);
     expect(view.rows.map((r) => r.here)).toEqual([true, ...Array(PIT_SCHEDULE_ROWS - 1).fill(false)]);
     expect(view.rows[0]?.sides).toEqual([
-      { id: 'red', teams: ['99903', '99902'] },
-      { id: 'blue', teams: ['99903', '99904'] },
+      { id: 'red', teams: ['99903', '99902'], alliance: null },
+      { id: 'blue', teams: ['99903', '99904'], alliance: null },
     ]);
     expect(view.note).toBe('Field 1 \u00b7 Q3 on deck');
     expect(view.sides).toEqual(labels);
@@ -115,6 +115,50 @@ describe('the pit on-deck card and schedule', () => {
     const state = stateWith([], { event: { name: 'Demo Regional', fields: [{ fieldId: '2', label: 'North field' }] } });
     expect(fieldLabel(state, '2')).toBe('North field');
     expect(fieldLabel(state, '3')).toBe('Field 3');
+  });
+});
+
+describe('the pit in the playoffs', () => {
+  /** Playoff matches 1 to 3 on field 1: 1 posted, 2 in `state`, 3 scheduled, with the alliances by match. */
+  function playoffs(state: string, extra: Record<string, unknown> = {}) {
+    const m = (n: number, st: string, x: Record<string, unknown> = {}) => {
+      const r = record(n, st, ['99901', '99902'], ['99903', '99904'], x);
+      return { ...r, match: { ...r.match, matchKey: `demo:pl${n}`, level: 'playoff', set: n } };
+    };
+    const recs = [m(1, 'posted'), m(2, state, extra), m(3, 'scheduled')];
+    return stateWith(recs, {
+      results: { 'demo:pl1': result('demo:pl1', 87, 64) },
+      event: { name: 'Demo Regional', fields: [{ fieldId: '1', label: 'Field 1' }] },
+      playoffs: { byMatch: { 'demo:pl1': { red: 1, blue: 4 }, 'demo:pl2': { red: 2, blue: 3 }, 'demo:pl3': { red: 1, blue: 2 } } },
+    });
+  }
+
+  it('names the alliance on the now card, with the side word and the tag apart', () => {
+    const state = playoffs('running', { startedAt: iso(start) });
+    const live = { 'demo:pl2': [{ id: 'red', score: 40 }, { id: 'blue', score: 30 }] };
+    const card = nowCard(state, start + 98_000, { timing, live, labels, clockText });
+    expect(card.sides).toEqual([
+      { id: 'red', label: 'Red, alliance 2', word: 'Red', alliance: 2, score: 40 },
+      { id: 'blue', label: 'Blue, alliance 3', word: 'Blue', alliance: 3, score: 30 },
+    ]);
+  });
+
+  it('names the alliance on the last result between matches', () => {
+    const card = nowCard(playoffs('scheduled'), T0, { timing, labels, clockText });
+    expect(card.kind).toBe('last');
+    expect(card.sides).toEqual([
+      { id: 'red', label: 'Red, alliance 1', word: 'Red', alliance: 1, score: 87 },
+      { id: 'blue', label: 'Blue, alliance 4', word: 'Blue', alliance: 4, score: 64 },
+    ]);
+  });
+
+  it('gives each schedule row its alliance numbers', () => {
+    const view = scheduleView(playoffs('scheduled'), T0, { labels, clockText });
+    expect(view.rows.map((r) => r.sides.map((s) => s.alliance))).toEqual([
+      [2, 3],
+      [1, 2],
+    ]);
+    expect(allianceTag(2)).toBe('A2');
   });
 });
 

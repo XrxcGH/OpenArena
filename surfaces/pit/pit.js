@@ -19,7 +19,7 @@
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { idlePlan } from '../shared/model.js';
-import { SAYS } from '../shared/says.js';
+import { SAYS, allianceTag } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator } from '../shared/views.js';
 import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
@@ -102,11 +102,13 @@ function renderNowCard(el, card) {
         'span',
         { class: 'mini-score' },
         ...sides.flatMap((s, i) => {
-          const word = h('span', { class: 'lbl ink' }, s.label);
+          // In the playoffs the side word carries its alliance tag ("Red A1"); the full label is its name for a reader.
+          const word = h('span', { class: 'lbl ink', 'aria-label': s.label }, s.word);
+          const tag = s.alliance === null ? null : h('span', { class: 'al', 'aria-hidden': 'true' }, allianceTag(s.alliance));
           const score = h('span', { class: 'v' }, String(s.score));
           const bar = h('span', { class: 'chipbar', 'data-side': s.id });
-          // The first side reads bar, word, score; the second score, word, bar, so the bars sit on the outer edges.
-          const parts = i === 0 ? [bar, word, score] : [score, word, bar];
+          // The first side reads bar, word, tag, score; the second score, tag, word, bar, so the bars sit on the outer edges.
+          const parts = i === 0 ? [bar, word, tag, score] : [score, tag, word, bar];
           return i > 0 ? [h('span', { class: 'vsep' }), ...parts] : parts;
         }),
       )
@@ -176,8 +178,11 @@ function renderSchedule(table, view) {
         h('td', { class: 'm' }, r.short),
         h('td', { class: 'm' }, r.time),
         ...view.sides.map((s) => {
-          const teams = r.sides.find((x) => x.id === s.id)?.teams ?? [];
-          return h('td', {}, h('span', { class: 'sd', 'data-side': s.id }, ...teams.map((t) => h('span', { class: 'sn' }, t))));
+          const side = r.sides.find((x) => x.id === s.id);
+          const teams = side?.teams ?? [];
+          // A playoff side carries its alliance number as a small tag beside the teams.
+          const tag = side && side.alliance !== null ? h('span', { class: 'al' }, allianceTag(side.alliance)) : null;
+          return h('td', {}, h('span', { class: 'sd', 'data-side': s.id }, ...teams.map((t) => h('span', { class: 'sn' }, t)), tag));
         }),
       ),
     ),

@@ -260,6 +260,9 @@ export const PIT_WORDS = {
   scoreUnofficial: 'Score unofficial',
 };
 
+/** The pit's small playoff alliance tag beside a side's teams: "A1". @param {number} n */
+export const allianceTag = (n) => `A${n}`;
+
 /** The pit schedule's head note: "Q15 on deck". @param {string} short */
 export const onDeckNote = (short) => `${short} on deck`;
 

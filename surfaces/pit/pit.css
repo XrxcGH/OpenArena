@@ -22,6 +22,13 @@
 .pit .mini-score { display: flex; align-items: center; gap: calc(16 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
 .pit .mini-score .chipbar { display: inline-flex; }
 .pit .mini-score .chipbar::before { content: ''; width: calc(12 * var(--px)); height: calc(56 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
+/* A playoff alliance tag ("A1"): mono at the pit's head size, an outline in the muted ink, beside the side word or the teams. */
+.pit .al {
+  display: inline-grid; place-items: center; flex: none;
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-head); line-height: 1; letter-spacing: 0;
+  padding: calc(4 * var(--px)) calc(6 * var(--px));
+  border: var(--d-rule) solid currentColor; border-radius: var(--d-corner-xs);
+}
 .pit .mini-score .vsep { width: var(--d-rule); height: calc(56 * var(--px)); background: var(--theme-ink-muted); margin: 0 calc(6 * var(--px)); }
 
 /* The software credit at the far right of the foot. */
