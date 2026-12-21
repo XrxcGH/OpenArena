@@ -7,7 +7,7 @@
  */
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
-import { onTabletState, setBar, tabletState, yesNoControl } from '../shared/tablet.js';
+import { onTabletState, setBar, setStripSide, tabletState, yesNoControl } from '../shared/tablet.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { PRACTICE_LINE } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
@@ -219,6 +219,7 @@ function draw() {
   if (shape === drawn) return;
   drawn = shape;
   setBar({ station });
+  setStripSide((context.stations ?? []).find((/** @type {any} */ s) => s.stationId === station)?.side ?? null);
   app.replaceChildren();
   const bar = h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), h('span', { class: 'grow' }, [context.packName ?? ''])]);
   const pick = h('select', { 'aria-label': 'Station' }, [h('option', { value: '' }, ['Choose this tablet\'s station'])]);

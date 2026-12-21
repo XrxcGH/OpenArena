@@ -7,10 +7,11 @@
  * scoring pages that use these builders.
  */
 
-import { connect, showEmergency } from './client.js';
+import { connect, fetchSeason, measureClockOffset, showEmergency } from './client.js';
 import { h } from './dom.js';
 import { stationLabel, sideLabel } from './model.js';
 import { SAYS } from './says.js';
+import { mountStrip, stripView } from './strip.js';
 
 /** Link states in words with a glyph, the same words the desk uses. */
 export const LINK_WORDS = /** @type {const} */ ({
@@ -161,6 +162,30 @@ let tabletPub = null;
 /** @type {Set<(state: any) => void>} */
 const tabletListeners = new Set();
 
+/** @type {import('./model.js').LiveScores} The last live score per open match, from public state and `score.realtime`. */
+let tabletLiveScores = {};
+/** The core's clock minus this tablet's, in ms. */
+let offset = 0;
+/** @type {{ pack: any, profile: any }} The season's timing and side labels, for the clock strip. */
+let season = { pack: null, profile: null };
+/** @type {string | null} The side the clock strip marks as this tablet's. */
+let stripSide = null;
+
+/** The last live scores by match key. */
+export function tabletLive() {
+  return tabletLiveScores;
+}
+
+/** The core's clock, in ms. */
+export function tabletNow() {
+  return Date.now() + offset;
+}
+
+/** Marks a side's chip on the clock strip as this tablet's. The field station marks none. @param {string | null} side */
+export function setStripSide(side) {
+  stripSide = side && side !== 'field' ? side : null;
+}
+
 /** The last public state, or null before it loads. Pages use it for start times and the event key. */
 export function tabletState() {
   return tabletPub;
@@ -192,6 +217,7 @@ export function startTablet(options) {
     onState: (state) => {
       last = state;
       tabletPub = state;
+      if (state.live && typeof state.live === 'object') tabletLiveScores = { ...state.live };
       // The safety band first, before anything below can throw.
       if (emergency) showEmergency(emergency, state.alerts.emergency);
       options.onState(state, status);
@@ -203,12 +229,37 @@ export function startTablet(options) {
         }
       }
     },
+    onEvent: (ev) => {
+      const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;
+      if (!k) return;
+      if (ev.type === 'score.realtime') {
+        tabletLiveScores = { ...tabletLiveScores, [k]: /** @type {Array<{ id: string, score: number }>} */ (ev.data.sides) };
+      } else if (ev.type === 'match.loaded' || ev.type === 'match.started') {
+        const { [k]: _gone, ...rest } = tabletLiveScores;
+        tabletLiveScores = rest;
+      }
+    },
     onStatus: (s) => {
       status = s;
       setBar({ status: s });
+      if (s === 'live') {
+        measureClockOffset().then((o) => { offset = o; }, () => undefined);
+        fetchSeason().then((v) => { season = v; }, () => undefined);
+      }
       if (last) options.onState(last, status);
     },
   });
+
+  // The clock strip paints on its own tick, never inside onState, so the emergency band always comes first.
+  const el = document.getElementById('tb-strip');
+  if (el) {
+    const paint = mountStrip(el);
+    const field = new URLSearchParams(location.search).get('field');
+    const totals = el.dataset.totals !== 'off';
+    setInterval(() => {
+      if (tabletPub) paint(stripView(tabletPub, season, tabletLiveScores, tabletNow(), { field, side: stripSide, totals }));
+    }, 250);
+  }
 }
 
 export { SAYS };
