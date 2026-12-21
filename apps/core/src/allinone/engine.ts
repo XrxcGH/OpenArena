@@ -46,9 +46,12 @@ import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
 
+/** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. */
+export type RefusalCode = 'stationTaken' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry';
+
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
-  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role };
+  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role; code?: RefusalCode };
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -63,15 +66,26 @@ export interface EngineDeps {
 /** Who is asking: the roles this session holds. */
 export interface Actor {
   roles: readonly Role[];
+  /** The device this session signed in on; claims bind to it. Absent: not bound (engine tests, desk loopback). */
+  device?: string;
 }
 
-const refuse = (says: string, status = 409, problems?: string[]): CommandResult<never> => ({ ok: false, status, says, ...(problems ? { problems } : {}) });
+const refuse = (says: string, status = 409, problems?: string[], code?: RefusalCode): CommandResult<never> => ({ ok: false, status, says, ...(problems ? { problems } : {}), ...(code ? { code } : {}) });
+
+/** The same refusal, tagged with a code for the scorer tablet. */
+const withCode = (r: CommandResult<never>, code: RefusalCode): CommandResult<never> => (r.ok ? r : { ...r, code });
 
 /** A refusal only the Official may lift: the console offers the Official sign-in beside the sentence. */
 const needOfficial = (says: string): CommandResult<never> => ({ ok: false, status: 403, says, signIn: 'official' });
 
 /** Seconds a scorer station counts as signed in after its last heartbeat. */
 export const PRESENCE_WINDOW_MS = 20_000;
+
+/** A tablet that stays quiet this long loses its station, so a dead tablet frees it on its own. */
+export const CLAIM_LIVE_MS = 30_000;
+
+/** Kill switch for station claims: false lets any scorer tablet send for any station, as before. */
+export const STATION_CLAIMS = true;
 
 function has(actor: Actor, ...roles: Role[]): boolean {
   return roles.some((r) => actor.roles.includes(r));
@@ -85,6 +99,12 @@ function byOf(actor: Actor, prefer: Role[]): string {
 export class Engine {
   /** Last heartbeat per scorer station, in ms. Presence is not logged. */
   readonly presence = new Map<string, number>();
+  /** The device that holds each scorer station, and when it last sent. In memory only: a restart frees every claim. */
+  readonly claims = new Map<string, { device: string; seenAt: number }>();
+  /** The last time another device was refused a station, in ms. */
+  readonly contested = new Map<string, number>();
+  /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
+  readonly reports = new Map<string, { queued: number; held: number; at: number }>();
 
   constructor(private readonly d: EngineDeps) {}
 
@@ -551,11 +571,75 @@ export class Engine {
   // Scorer stations
   // -------------------------------------------------------------------------
 
-  heartbeat(actor: Actor, stationId: unknown): CommandResult<{ known: boolean }> {
+  heartbeat(actor: Actor, stationId: unknown, report?: { queued?: unknown; held?: unknown }): CommandResult<{ known: boolean }> {
     if (!has(actor, 'scorer', 'desk', 'official')) return refuse(says('auth.needRole'), 403);
-    if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404);
-    this.presence.set(stationId, this.d.now().getTime());
+    if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
+    const c = this.#claim(actor, stationId);
+    if (c) return c;
+    const t = this.d.now().getTime();
+    this.presence.set(stationId, t);
+    const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(999, Math.max(0, Math.round(v))) : 0);
+    this.reports.set(stationId, { queued: count(report?.queued), held: count(report?.held), at: t });
     return { ok: true, events: [], body: { known: true } };
+  }
+
+  /** The refusal a tablet gets when another tablet holds its station. */
+  stationTakenSays(stationId: string): string {
+    return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over within 30 s, or the desk can free the station on Matches.`;
+  }
+
+  /** Binds a station to the actor's device, or refuses when another live device holds it. */
+  #claim(actor: Actor, stationId: string): CommandResult<never> | null {
+    if (!STATION_CLAIMS || !actor.device) return null;
+    const t = this.d.now().getTime();
+    const h = this.claims.get(stationId);
+    if (h && h.device !== actor.device && t - h.seenAt < CLAIM_LIVE_MS) {
+      this.contested.set(stationId, t);
+      return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
+    }
+    if (h?.device !== actor.device) this.contested.delete(stationId);
+    this.claims.set(stationId, { device: actor.device, seenAt: t });
+    return null;
+  }
+
+  /** Who holds a station, from one device's view. A read never claims. */
+  claimOf(stationId: string, device?: string): 'mine' | 'other' | 'free' {
+    const h = this.claims.get(stationId);
+    if (!h || this.d.now().getTime() - h.seenAt >= CLAIM_LIVE_MS) return 'free';
+    return h.device === device ? 'mine' : 'other';
+  }
+
+  /** A station's claim for the console: held, another tablet waiting, and what its tablet holds. */
+  claimView(stationId: string): { claimed: boolean; contested: boolean; queued: number | null; held: number | null } {
+    const t = this.d.now().getTime();
+    const h = this.claims.get(stationId);
+    const claimed = Boolean(h && t - h.seenAt < CLAIM_LIVE_MS);
+    const lastRefused = this.contested.get(stationId);
+    const contested = claimed && lastRefused !== undefined && t - lastRefused < CLAIM_LIVE_MS;
+    const r = this.reports.get(stationId);
+    const fresh = r && t - r.at <= PRESENCE_WINDOW_MS ? r : null;
+    return { claimed, contested, queued: fresh ? fresh.queued : null, held: fresh ? fresh.held : null };
+  }
+
+  /** Frees a scorer station, so the next tablet to send for it takes it. The desk or an Official. */
+  releaseStation(actor: Actor, input: { stationId?: unknown }): CommandResult<{ released: boolean }> {
+    if (!has(actor, 'desk', 'official')) return refuse(says('auth.needRole'), 403);
+    if (typeof input.stationId !== 'string' || input.stationId === '') return refuse('Choose a station to free.', 422);
+    const stationId = input.stationId;
+    if (!this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404);
+    const label = this.#stationLabel(stationId);
+    const h = this.claims.get(stationId);
+    const live = Boolean(h && this.d.now().getTime() - h.seenAt < CLAIM_LIVE_MS);
+    this.claims.delete(stationId);
+    this.contested.delete(stationId);
+    if (!live) return { ok: true, events: [], body: { released: false }, says: `No tablet holds the ${label} station.` };
+    const byRole = byOf(actor, ['official', 'desk']);
+    return {
+      ok: true,
+      events: [this.writeDesk('desk.config.changed', { section: 'scorerStation', byRole, stationId, action: 'released' }, byRole)],
+      body: { released: true },
+      says: `The ${label} station is free. The next tablet to send for it takes it.`,
+    };
   }
 
   /**
@@ -566,28 +650,31 @@ export class Engine {
   scoreEntry(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown }): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
-    if (gate) return gate;
+    if (gate) return withCode(gate, 'notScoring');
     const station = this.stations().find((s) => s.stationId === input.stationId);
-    if (!station) return refuse('That scorer station is not set up for this event.', 404);
+    if (!station) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
     const device = typeof input.device === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(input.device) ? input.device : null;
     const seq = typeof input.seq === 'number' && Number.isInteger(input.seq) && input.seq > 0 ? input.seq : null;
-    if (!device || !seq) return refuse('The entry is missing its tablet id or sequence number. Reload the scorer page.', 422);
-    this.presence.set(station.stationId, this.d.now().getTime());
+    if (!device || !seq) return refuse('The entry is missing its tablet id or sequence number. Reload the scorer page.', 422, undefined, 'badEntry');
+    // A duplicate is already logged, so it answers 200 even from a tablet that no longer holds the station.
     const seen = this.state.scoring.stationSeq[seqKey(station.stationId, device)] ?? 0;
-    const record = this.#match(input.matchKey);
     if (seq <= seen) return { ok: true, events: [], body: { duplicate: true, rev: this.state.scoring.entries[String(input.matchKey)]?.[station.stationId]?.rev ?? 0 } };
-    if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const c = this.#claim(actor, station.stationId);
+    if (c) return c;
+    this.presence.set(station.stationId, this.d.now().getTime());
+    const record = this.#match(input.matchKey);
+    if (!record) return refuse(says('aio.matchNotFound'), 404, undefined, 'unknownMatch');
     if (record.state !== 'running' && record.state !== 'scoring') {
-      return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`);
+      return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`, 409, undefined, 'entriesClosed');
     }
     // An entry made during an earlier run of this match never lands in a replay.
     if (typeof input.startedAt === 'string' && input.startedAt !== '' && record.startedAt !== null && input.startedAt !== record.startedAt) {
-      return refuse(`This entry is from an earlier run of ${matchName(record.match)}. Enter it again for this run.`);
+      return refuse(`This entry is from an earlier run of ${matchName(record.match)}. Enter it again for this run.`, 409, undefined, 'earlierRun');
     }
     const values = input.values;
-    if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The entry has no values.', 422);
+    if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The entry has no values.', 422, undefined, 'badEntry');
     const problems = entryProblems(this.pack()!, station, record.match.sides, values as Record<string, unknown>);
-    if (problems.length > 0) return refuse('The entry was not saved.', 422, problems);
+    if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.#nowIso();
     const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt };

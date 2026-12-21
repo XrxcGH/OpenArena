@@ -203,6 +203,8 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
     await desk.must('/api/match/post', { matchKey });
     played.push(matchKey);
   }
+  // The demo crew's tablets leave, so the first real tablet takes its station at once.
+  for (const st of stations) await desk.must('/api/score/release', { stationId: st.stationId });
 
   return { codes, eventKey: DEMO_EVENT_KEY, teams, matchKeys, played };
 }
