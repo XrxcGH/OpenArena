@@ -23,7 +23,7 @@ export const MESSAGES = {
   'surface.reconnecting': m('surface.reconnecting', 'Reconnecting to the desk.', 'The last picture stays up while this screen reconnects on its own.'),
   'surface.restarted': m('surface.restarted', 'This screen hit an error and restarted.', 'Nothing to do. If it keeps happening, tell the desk.'),
   'surface.noMatch': m('surface.noMatch', 'No match is loaded yet.', 'The desk loads the next match from the console.'),
-  'surface.noEvent': m('surface.noEvent', 'No event is set up on this computer yet.', 'Open the setup dashboard and finish the first-run wizard.'),
+  'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
   'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes the schedule from Setup.'),
   'surface.noRankings': m('surface.noRankings', 'Rankings appear after the first match is committed.', ''),
   'surface.loaded': m('surface.loaded', 'Teams are setting up for this match.', 'The match starts when the field is ready.'),
@@ -38,6 +38,10 @@ export const MESSAGES = {
   'surface.clockLost': m('surface.clockLost', 'Clock lost: stop your robot.', 'Wait for the head referee before you start again.'),
   'surface.tabletClosed': m('surface.tabletClosed', 'Score entry is not open on this tablet.', 'It opens when the desk loads a match for this station.'),
   'surface.preview': m('surface.preview', 'Preview only. Nothing entered here is saved.', 'Use this page to check the layout on this tablet.'),
+  'surface.practiceRunning': m('surface.practiceRunning', 'Practice match in progress.', 'It does not count toward rankings or results.'),
+  'surface.practiceScoring': m('surface.practiceScoring', 'Scorers are entering this practice match.', 'The final score shows when the desk is done.'),
+  'surface.practiceFinal': m('surface.practiceFinal', 'Practice match, final score.', 'It does not count toward rankings or results.'),
+  'surface.practiceStopped': m('surface.practiceStopped', 'This practice match was stopped.', 'The desk runs it again or discards it.'),
 
   // Operator UI.
   'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
@@ -61,6 +65,7 @@ export const MESSAGES = {
 
   // The restart notice: what changed, and that a restart between matches puts it into effect.
   'restart.event': m('restart.event', 'Setup changed the event.', 'Restart the core between matches to open its event log.'),
+  'restart.eventSwitch': m('restart.eventSwitch', 'Another event was chosen on this computer.', 'Restart the core to open it.'),
   'restart.network': m('restart.network', 'The networks changed on the Displays page.', 'Restart the core between matches to serve them.'),
   'restart.networkBack': m('restart.networkBack', 'A network OpenArena was set to serve is back on this computer.', 'Restart the core between matches to serve screens on it.'),
   'restart.port': m('restart.port', 'The port changed on the Displays page.', 'Restart the core between matches to use it.'),

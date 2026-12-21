@@ -1,0 +1,355 @@
+/**
+ * The event library: one folder per event under the events root, and
+ * library.json in the machine settings folder, which names the event that
+ * opens at the next start. Pure file work; no HTTP.
+ *
+ * Opening another event restarts the core (the planned restart); nothing here
+ * swaps an event inside a running core. With no event open, the core runs on
+ * a lobby folder in the machine settings folder with the event key 'home', so
+ * Stop All, the emergency banner, and sign-in still work and log somewhere.
+ */
+
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
+import type { CoreConfig } from '../config.js';
+import { EventFolder, atomicWrite } from '../folder.js';
+
+/** The lobby's event key: its stream (openarena:home) never matches a real or an unconfigured event. */
+export const LOBBY_KEY = 'home';
+
+/** Folder names the library makes and accepts. Never a path, never a name with a slash or a dot. */
+export const EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** The folder an install before the Events home always opened. */
+export const DEFAULT_EVENT_ID = 'default';
+
+/** Every refusal the switcher gives, as one plain sentence. */
+export const LIBRARY_SAYS = {
+  pinned: 'This run opens one event folder, so it cannot switch events. Start OpenArena without OPENARENA_DATA_DIR to use the Events list.',
+  demo: 'The demo opens its own event. Close OpenArena to leave it.',
+  unknown: 'OpenArena cannot find that event. Reload the Events list.',
+  current: 'That event is already open.',
+  damaged: "OpenArena cannot read that event's settings file. Show its folder and check event.json.",
+  duplicateKey: (key: string) => `Another event on this computer uses the key ${key}. Move one of the two event folders out of the events folder first.`,
+  keyTaken: (key: string) => `Another event on this computer uses the key ${key}. Pick another key.`,
+  emergency: 'The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.',
+  noEvent: 'No event is open. Open an event or set up a new one first.',
+  switching: 'OpenArena is already closing this event. Wait for the core to restart.',
+  alreadyHome: 'No event is open, so there is nothing to close.',
+  benchRunning: 'A bench test is running. Press Stop test first.',
+  cannotMake: 'OpenArena could not make a folder for the new event. Check that the events folder is writable.',
+} as const;
+
+interface OpenMarker {
+  /** The event the marker is for; another event never takes it. */
+  id: string;
+  fromEventKey: string | null;
+  byRole: string;
+}
+
+interface LibraryFile {
+  version: 1;
+  current: string | null;
+  openedAt: Record<string, string>;
+  openMarker?: OpenMarker | null;
+  /** Folders this library made, so one still in setup is listed before its first save. */
+  made?: string[];
+}
+
+const LOG_ONLY_TYPES = new Set(['log.opened', 'log.closed']);
+
+/** True when a folder's logs hold anything past opening and closing. */
+function hasLogActivity(dir: string): boolean {
+  const logs = join(dir, 'logs');
+  if (!existsSync(logs)) return false;
+  try {
+    for (const f of readdirSync(logs)) {
+      if (!f.endsWith('.ndjson')) continue;
+      for (const line of readFileSync(join(logs, f), 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const type = (JSON.parse(line) as { type?: unknown }).type;
+          if (typeof type === 'string' && !LOG_ONLY_TYPES.has(type)) return true;
+        } catch {
+          // A torn last line is not activity.
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/** The newest change time of anything in logs/, or null. */
+function lastLogChange(dir: string): string | null {
+  const logs = join(dir, 'logs');
+  let newest = 0;
+  try {
+    for (const f of readdirSync(logs)) newest = Math.max(newest, statSync(join(logs, f)).mtimeMs);
+  } catch {
+    return null;
+  }
+  return newest > 0 ? new Date(newest).toISOString() : null;
+}
+
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The local calendar date as YYYY-MM-DD. */
+function localDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export class EventLibrary {
+  readonly root: string;
+  readonly machineDir: string;
+  private readonly now: () => Date;
+
+  constructor(opts: { root: string; machineDir: string; now?: () => Date }) {
+    this.root = opts.root;
+    this.machineDir = opts.machineDir;
+    this.now = opts.now ?? (() => new Date());
+  }
+
+  private get file(): string {
+    return join(this.machineDir, 'library.json');
+  }
+
+  /** The whole file: one entry per events root, so a dev run (another root) never changes what the installed app opens. */
+  private readAll(): Record<string, Partial<LibraryFile>> {
+    try {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { version?: unknown; roots?: unknown };
+      return raw.roots && typeof raw.roots === 'object' ? (raw.roots as Record<string, Partial<LibraryFile>>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private read(): LibraryFile | null {
+    const raw = this.readAll()[this.root];
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      version: 1,
+      current: typeof raw.current === 'string' ? raw.current : null,
+      openedAt: raw.openedAt && typeof raw.openedAt === 'object' ? raw.openedAt : {},
+      openMarker: raw.openMarker ?? null,
+      made: Array.isArray(raw.made) ? raw.made.filter((m): m is string => typeof m === 'string') : [],
+    };
+  }
+
+  private load(): LibraryFile {
+    return this.read() ?? { version: 1, current: null, openedAt: {}, openMarker: null, made: [] };
+  }
+
+  private save(file: LibraryFile): void {
+    const roots = { ...this.readAll(), [this.root]: file };
+    atomicWrite(this.file, `${JSON.stringify({ version: 1, roots }, null, 2)}\n`);
+  }
+
+  /**
+   * The first start with no library.json entry for this root: an existing events/default opens
+   * exactly as before (even with its wizard unfinished). With none, no event
+   * is open and the Events home shows.
+   */
+  migrate(): void {
+    if (this.read()) return;
+    const hasDefault = isDir(join(this.root, DEFAULT_EVENT_ID));
+    const at = this.now().toISOString();
+    this.save({ version: 1, current: hasDefault ? DEFAULT_EVENT_ID : null, openedAt: hasDefault ? { [DEFAULT_EVENT_ID]: at } : {}, openMarker: null, made: [] });
+  }
+
+  /** The event that opens at the next start, or null for the Events home. */
+  current(): string | null {
+    const id = this.load().current;
+    return id && this.dirOf(id) ? id : null;
+  }
+
+  /** The folder for an id, or null: only a valid id that exists under the root. Blocks path tricks. */
+  dirOf(id: unknown): string | null {
+    if (typeof id !== 'string' || !EVENT_ID_PATTERN.test(id)) return null;
+    const dir = join(this.root, id);
+    return isDir(dir) ? dir : null;
+  }
+
+  lobbyDir(): string {
+    return join(this.machineDir, 'lobby');
+  }
+
+  /** The event folders on this computer. The current one is always listed; an empty folder nobody set up is not. */
+  list(): EventSummary[] {
+    const file = this.load();
+    const made = new Set(file.made ?? []);
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.root);
+    } catch {
+      return [];
+    }
+    const out: EventSummary[] = [];
+    for (const id of names.sort()) {
+      // A restore moves the old folder aside as <id>-before-restore-<time>; it is a keepsake, not an event to open.
+      if (!EVENT_ID_PATTERN.test(id) || /-before-restore-\d+$/.test(id)) continue;
+      const dir = join(this.root, id);
+      if (!isDir(dir)) continue;
+      const summary = this.summaryOf(id, dir, file, made);
+      if (summary) out.push(summary);
+    }
+    const counts = new Map<string, number>();
+    for (const e of out) if (e.eventKey) counts.set(e.eventKey, (counts.get(e.eventKey) ?? 0) + 1);
+    for (const e of out) e.keyClash = Boolean(e.eventKey) && (counts.get(e.eventKey) ?? 0) > 1;
+    return out;
+  }
+
+  private summaryOf(id: string, dir: string, file: LibraryFile, made: Set<string>): EventSummary | null {
+    const current = file.current === id;
+    let stored: StoredEvent | null = null;
+    let status: EventSummary['status'] = 'setup';
+    const eventFile = join(dir, 'event.json');
+    if (existsSync(eventFile)) {
+      try {
+        stored = { ...blankEvent(), ...(JSON.parse(readFileSync(eventFile, 'utf8')) as Partial<StoredEvent>) };
+        status = stored.wizardCompletedAt ? 'ready' : 'setup';
+      } catch {
+        status = 'damaged';
+      }
+    } else if (!current && !made.has(id) && !hasLogActivity(dir)) {
+      return null;
+    }
+    const e = stored ?? blankEvent();
+    return {
+      id,
+      name: e.name,
+      shortName: e.shortName,
+      eventKey: e.eventKey,
+      programId: e.programId,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      fieldSystemMode: e.fieldSystemMode,
+      official: e.official,
+      status,
+      keyClash: false,
+      lastOpenedAt: file.openedAt[id] ?? null,
+      lastChangedAt: lastLogChange(dir),
+      current,
+      archived: false,
+      path: dir,
+    };
+  }
+
+  /** Makes a new, empty event folder named by today's date and a count, and returns its id. */
+  create(): string {
+    const date = localDate(this.now());
+    let n = 1;
+    while (existsSync(join(this.root, `${date}-${n}`))) n += 1;
+    const id = `${date}-${n}`;
+    new EventFolder(join(this.root, id)).ensure();
+    const file = this.load();
+    file.made = [...new Set([...(file.made ?? []), id])];
+    this.save(file);
+    return id;
+  }
+
+  /** Names the event that opens at the next start (null: the Events home), with a one-shot marker for its log. */
+  setCurrent(id: string | null, marker: { fromEventKey: string | null; byRole: string } | null): void {
+    const file = this.load();
+    file.current = id;
+    if (id) file.openedAt = { ...file.openedAt, [id]: this.now().toISOString() };
+    file.openMarker = id && marker ? { id, ...marker } : null;
+    this.save(file);
+  }
+
+  /** The open marker, once, and only for the event it was written for. */
+  takeOpenMarker(id: string): { fromEventKey: string | null; byRole: string } | null {
+    const file = this.read();
+    if (!file?.openMarker) return null;
+    const m = file.openMarker;
+    file.openMarker = null;
+    this.save(file);
+    return m.id === id ? { fromEventKey: m.fromEventKey, byRole: m.byRole } : null;
+  }
+
+  /** True when another listed event uses this event key. */
+  keyTaken(eventKey: string, exceptId: string | null): boolean {
+    if (!eventKey) return false;
+    return this.list().some((e) => e.id !== exceptId && e.eventKey === eventKey);
+  }
+
+  /** The last events opened, newest first. Reads at most `max` event.json files; never scans the root. */
+  recent(max = 5): EventLibraryInfo['recent'] {
+    const file = this.load();
+    const ids = Object.entries(file.openedAt)
+      .sort((a, b) => b[1].localeCompare(a[1]))
+      .map(([id]) => id);
+    const out: EventLibraryInfo['recent'] = [];
+    for (const id of ids) {
+      if (out.length >= max) break;
+      const dir = this.dirOf(id);
+      if (!dir) continue;
+      const e = new EventFolder(dir).readJsonSafe<Partial<StoredEvent>>('event.json') ?? {};
+      out.push({ id, name: e.name ?? '', eventKey: e.eventKey ?? '', startDate: e.startDate ?? '', endDate: e.endDate ?? '' });
+    }
+    return out;
+  }
+
+  /** True while no event on this computer has finished setup. */
+  firstEvent(): boolean {
+    return !this.list().some((e) => e.status === 'ready');
+  }
+}
+
+export interface ResolvedEvent {
+  dataDir: string;
+  eventKey: string;
+  /** The machine settings folder; never inside the events root. */
+  settingsDir: string | undefined;
+  /** No event is open: the core runs on the lobby folder. */
+  home: boolean;
+  /** Null when this run is pinned to one folder. */
+  library: EventLibrary | null;
+  /** The open event's folder name, or null (home, or pinned). */
+  currentId: string | null;
+}
+
+/**
+ * Which folder this start opens. Pinned runs (OPENARENA_DATA_DIR, tests, npm
+ * run core with no events folder) open config.dataDir exactly as before.
+ * Otherwise library.json names the event, and with none the lobby opens.
+ */
+export function resolveEventFolder(config: CoreConfig, now?: () => Date): ResolvedEvent {
+  if (config.pinned !== false || !config.eventsDir) {
+    return { dataDir: config.dataDir, eventKey: config.eventKey, settingsDir: config.settingsDir, home: false, library: null, currentId: null };
+  }
+  const settingsDir = config.settingsDir ?? join(dirname(config.eventsDir), 'machine');
+  const library = new EventLibrary({ root: config.eventsDir, machineDir: settingsDir, ...(now ? { now } : {}) });
+  library.migrate();
+  const id = library.current();
+  if (id) return { dataDir: join(config.eventsDir, id), eventKey: config.eventKey, settingsDir, home: false, library, currentId: id };
+  return { dataDir: library.lobbyDir(), eventKey: LOBBY_KEY, settingsDir, home: true, library, currentId: null };
+}
+
+/** Where a switch goes: another event, a new event, or the Events home. */
+export type SwitchTarget = { kind: 'open'; id: string } | { kind: 'new' } | { kind: 'home' };
+
+export type SwitchOutcome =
+  | { ok: true; restartNeeded: true; robotStop: 'none' | 'confirmed' | 'unconfirmed'; matchesAborted: string[]; sessionsEnded: number; id: string | null }
+  | { ok: false; status: number; says: string };
+
+/** What the desk API needs from the library and the running core. */
+export interface DeskEvents {
+  /** No event is open (the lobby). */
+  home: boolean;
+  info(): EventLibraryInfo;
+  /** The full list; scans the events folder, so only GET /api/events calls it. */
+  list(): EventSummary[];
+  /** True when another event on this computer uses the key. */
+  keyTakenByOther(eventKey: string): boolean;
+  switchTo(next: SwitchTarget, byRole: string, keepToken: string | undefined): Promise<SwitchOutcome>;
+}

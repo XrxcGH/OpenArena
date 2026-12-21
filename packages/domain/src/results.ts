@@ -111,6 +111,9 @@ export function copiedLabel(recordSystem: string): string {
 /** The record line every standings, results, and bracket surface carries in all-in-one mode. */
 export const RECORD_LINE = 'Results recorded by OpenArena for this event';
 
+/** The line every practice score carries, on screens, tablets, and the desk. */
+export const PRACTICE_LINE = 'Practice. Not an official result.';
+
 /** Words for a live comparison before an authoritative final. Never "Winner". */
 export function liveComparisonWord(scores: number[]): 'Leading' | 'Level' {
   const [a, b] = [...scores].sort((x, y) => y - x);

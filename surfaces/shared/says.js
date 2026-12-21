@@ -13,7 +13,7 @@ export const SAYS = {
   reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
-  noEvent: { what: 'No event is set up on this computer yet.', todo: 'Open the setup dashboard and finish the first-run wizard.' },
+  noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
@@ -28,6 +28,10 @@ export const SAYS = {
   clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
   tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
   preview: { what: 'Preview only. Nothing entered here is saved.', todo: 'Use this page to check the layout on this tablet.' },
+  practiceRunning: { what: 'Practice match in progress.', todo: 'It does not count toward rankings or results.' },
+  practiceScoring: { what: 'Scorers are entering this practice match.', todo: 'The final score shows when the desk is done.' },
+  practiceFinal: { what: 'Practice match, final score.', todo: 'It does not count toward rankings or results.' },
+  practiceStopped: { what: 'This practice match was stopped.', todo: 'The desk runs it again or discards it.' },
 };
 
 /** The linked-mode standby, from the catalog's `mode.linkedStandby`. */
@@ -35,6 +39,9 @@ export const LINKED_STANDBY = { what: 'This event is scored by its field system.
 
 /** The record line every standings and results surface carries in all-in-one mode. */
 export const RECORD_LINE = 'Results recorded by OpenArena for this event';
+
+/** The line every practice score carries, from the domain's PRACTICE_LINE. */
+export const PRACTICE_LINE = 'Practice. Not an official result.';
 
 /** @param {string} recordSystem */
 export const unofficialLabel = (recordSystem) => `Unofficial, entered at the desk; see ${recordSystem}`;

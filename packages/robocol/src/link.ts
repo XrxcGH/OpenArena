@@ -20,6 +20,7 @@ import type { Clock, Endpoint, Transport } from './io.js';
 import {
   Cmd,
   DEFAULT_SDK_VERSION,
+  NEVER_SEND_COMMANDS,
   PeerType,
   RobotState,
   STOP_OPMODE,
@@ -61,7 +62,11 @@ export type LinkEvent =
   | { t: 'ack'; handle: CommandHandle; at: number }
   | { t: 'gaveUp'; handle: CommandHandle }
   | { t: 'versionRefused'; version: number }
-  | { t: 'takeoverGuard' };
+  | { t: 'takeoverGuard' }
+  /** A TELEMETRY packet's payload, header stripped. Display only: the link does not parse it. */
+  | { t: 'telemetry'; payload: Uint8Array; at: number }
+  /** The round trip of one of OpenArena's own heartbeats, per echo. */
+  | { t: 'rtt'; ms: number; at: number };
 
 export interface LinkOptions {
   transport: Transport;
@@ -298,6 +303,8 @@ export class RcLink {
   sendCommand(name: string, extra: string): CommandHandle | { refused: string } {
     const stop = extra === STOP_OPMODE;
     if (stop) return this.stop();
+    const never = NEVER_SEND_COMMANDS.get(name);
+    if (never) return { refused: never };
     if (this.probeOnly) return { refused: 'This link is a bench B1 probe and sends only discovery.' };
     if (this._state !== 'paired') return { refused: 'The link is not paired with the Robot Controller.' };
     const isOpModeCmd = name === Cmd.InitOpMode || name === Cmd.RunOpMode;
@@ -414,6 +421,7 @@ export class RcLink {
         this.myHeartbeats.delete(msg.timestampNs.toString());
         this.rttMs = now - sentAt;
         this.setRobotState(msg.robotState);
+        this.emit({ t: 'rtt', ms: this.rttMs, at: now });
         return;
       }
       case 'command': {
@@ -439,6 +447,10 @@ export class RcLink {
         this.unconsumed(buf, msg);
         return;
       }
+      case 'telemetry':
+        // Still passed on unchanged, so a relay forwards it to the team's Driver Station.
+        this.emit({ t: 'telemetry', payload: msg.payload, at: now });
+        return this.unconsumed(buf, msg);
       default:
         this.unconsumed(buf, msg);
     }

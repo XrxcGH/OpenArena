@@ -300,6 +300,19 @@ export class AccessStore {
     return n;
   }
 
+  /** Ends every session except the one for `keepToken` (an event switch: roles are proven again for the next event). */
+  endAllExcept(keepToken: string | undefined): number {
+    const keep = keepToken ? sha256(keepToken) : null;
+    let n = 0;
+    for (const k of [...this.#sessions.keys()]) {
+      if (k === keep) continue;
+      this.#sessions.delete(k);
+      n += 1;
+    }
+    if (n > 0) this.#save();
+    return n;
+  }
+
   endSessionByRef(ref: string): boolean {
     for (const [k, s] of this.#sessions) {
       if (s.ref === ref) {

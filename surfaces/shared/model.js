@@ -9,7 +9,7 @@
  * person.
  */
 
-import { ESTIMATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, unofficialLabel } from './says.js';
+import { ESTIMATE, LINKED_STANDBY, PRACTICE_LINE, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, unofficialLabel } from './says.js';
 
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[] }} Side
@@ -64,6 +64,11 @@ export function stationLabel(station, labels = []) {
   const m = /^(.*?)(\d+)$/.exec(station);
   if (!m) return sideLabel(station, labels);
   return `${sideLabel(m[1] ?? '', labels)} ${m[2]}`;
+}
+
+/** A practice match: never ranked, never an official result. @param {{ level: string }} match */
+export function isPractice(match) {
+  return match.level === 'practice';
 }
 
 /** "Qualification 12", or "Playoff 2-1" with a set. @param {Match} match */
@@ -225,6 +230,22 @@ export function compareTeams(a, b) {
  */
 export function matchStatusLine(record) {
   if (!record) return SAYS.noMatch;
+  if (isPractice(record.match)) {
+    switch (record.state) {
+      case 'running':
+        return SAYS.practiceRunning;
+      case 'scoring':
+      case 'underReview':
+        return SAYS.practiceScoring;
+      case 'committed':
+      case 'posted':
+        return SAYS.practiceFinal;
+      case 'aborted':
+        return SAYS.practiceStopped;
+      default:
+        break;
+    }
+  }
   switch (record.state) {
     case 'loaded':
       return SAYS.loaded;
@@ -301,6 +322,14 @@ export function scoreView(state, record, live = {}, labels = []) {
 
   if (result) {
     fill(result.sides);
+    if (isPractice(record.match)) {
+      // A practice final shows Winner or Tie, labeled as practice. It is never the event's record.
+      const flag = result.result;
+      if (flag) {
+        for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
+      }
+      return { kind: 'final', sides, label: PRACTICE_LINE };
+    }
     if (result.official) {
       const flag = result.result;
       if (flag) {
@@ -318,7 +347,7 @@ export function scoreView(state, record, live = {}, labels = []) {
   if (liveScores && ['running', 'scoring', 'underReview'].includes(record.state)) {
     fill(liveScores);
     compare();
-    return { kind: 'live', sides, label: `${SAYS.liveScore.what} ${SAYS.liveScore.todo}` };
+    return { kind: 'live', sides, label: isPractice(record.match) ? PRACTICE_LINE : `${SAYS.liveScore.what} ${SAYS.liveScore.todo}` };
   }
   return { kind: 'none', sides, label: '' };
 }
@@ -365,7 +394,8 @@ export function idlePlan(state) {
   if (upcomingMatches(state).length) panels.push('next');
   if (rankingsView(state)) panels.push('rankings');
   let standby = SAYS.noMatch;
-  if (!state.meta.eventKey || state.meta.eventKey === 'unconfigured') standby = SAYS.noEvent;
+  // 'home' is the Events home's lobby: no event is open.
+  if (!state.meta.eventKey || state.meta.eventKey === 'unconfigured' || state.meta.eventKey === 'home') standby = SAYS.noEvent;
   else if (state.matches.order.length === 0) standby = SAYS.noSchedule;
   if (state.mode.fieldMode === 'linked' && state.matches.order.length === 0) standby = LINKED_STANDBY;
   return { panels, standby };
@@ -409,9 +439,10 @@ export const CLOCK_LOST_AFTER_MS = 3000;
 export function timerPlate(record, clock, lostForMs) {
   if (!record || !clock) return { state: 'waiting', word: '\u25F7 Waiting', line: SAYS.noMatch };
   if (record.state === 'running' && lostForMs >= CLOCK_LOST_AFTER_MS) return { state: 'lost', word: '! Clock lost', line: SAYS.clockLost };
-  if (clock.phase === 'stopped') return { state: 'stop', word: '\u2715 Stop', line: SAYS.aborted };
+  if (clock.phase === 'stopped') return { state: 'stop', word: '\u2715 Stop', line: isPractice(record.match) ? SAYS.practiceStopped : SAYS.aborted };
   if (clock.phase === 'pre') return { state: 'pre', word: record.state === 'replayPending' ? 'Replay' : 'Setting up', line: matchStatusLine(record) };
-  if (clock.phase === 'skip') return { state: 'skip', word: clock.periodLabel, line: SAYS.running };
-  if (clock.phase === 'play') return { state: 'running', word: clock.periodLabel || 'Match', line: SAYS.running };
+  const running = isPractice(record.match) ? SAYS.practiceRunning : SAYS.running;
+  if (clock.phase === 'skip') return { state: 'skip', word: clock.periodLabel, line: running };
+  if (clock.phase === 'play') return { state: 'running', word: clock.periodLabel || 'Match', line: running };
   return { state: 'over', word: 'Match over', line: matchStatusLine(record) };
 }

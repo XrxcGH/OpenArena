@@ -11,7 +11,7 @@ import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS } from './says.js';
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown> }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
@@ -54,6 +54,8 @@ export async function measureClockOffset() {
 export function connect(options) {
   let stream = '';
   let lastSeq = 0;
+  /** @type {string | null} The core start the client last loaded from. */
+  let startedAt = null;
   let delay = 500;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let refresh = null;
@@ -86,9 +88,12 @@ export function connect(options) {
       }
       if (msg.t === 'hello') {
         delay = 500;
-        if (msg.stream !== stream) {
+        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
           // A new stream (first connect, or the core started a new log): load everything.
+          // A log that went backwards under the same name is another event folder: load everything too.
+          // So is a core that started again: two setup events share one stream name.
           stream = msg.stream;
+          startedAt = msg.startedAt ?? null;
           lastSeq = 0;
           reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: msg.lastSeq }));

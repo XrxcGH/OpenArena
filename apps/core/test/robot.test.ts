@@ -157,6 +157,8 @@ describe('experimental FTC robot control in the core', () => {
     first.machine.update({ experimental: { ...first.machine.settings.experimental, ftcRobotControlUnverified: true } });
     inHouseEvent(first);
     expect((await first.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true })).ok).toBe(true);
+    // A crash, not a planned close (which turns robot control off first): the log still says robot control was on.
+    first.robot.stopForClose = async () => ({ robotStop: 'none', matchesAborted: [] });
     await first.close();
     const second = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
     expect(second.state().robot.setting.value).toBe('test');
@@ -254,9 +256,9 @@ describe('robot control gates', () => {
     expect(!refused.ok && refused.says).toMatch(/not on a robot's hub network/);
     expect(bound).toEqual([]);
     ifaces = { wifi: [{ address: '192.168.43.5', family: 'IPv4', internal: false } as never] };
+    // Mode D defaults to bench tests on one hub: no engine and no socket until a bench test runs (bench.test.ts checks that bind).
     expect((await svc.act('setting', body)).ok).toBe(true);
-    expect(bound).toEqual(['192.168.43.5']);
-    expect(bound).not.toContain('0.0.0.0');
+    expect(bound).toEqual([]);
     svc.shutdown();
   });
 
@@ -303,5 +305,179 @@ describe('robot timing from the season pack', () => {
     const { matchTimingFromPack } = await import('../src/robot.js');
     expect(matchTimingFromPack(BUILTIN.packs['demo-fictional-ftc']!)).toEqual({ autoLengthMs: 30_000, transitionMs: 8_000, teleopLengthMs: 120_000 });
     expect(matchTimingFromPack({ periods: [{ id: 'play', label: 'Play', startSec: 0, endSec: 60, robotPhase: null }] } as never)).toBeNull();
+  });
+});
+
+describe('safe close, the bench run slot, and the hub time zone', () => {
+  type Appended = { type: string; visibility: string; data: Record<string, unknown> };
+
+  /** A standalone service over a ready event, with one match in the given state; match.aborted moves it. */
+  async function standalone(opts: { matchState?: 'running' | 'loaded' | null; timeZone?: string; openUdp?: boolean } = {}) {
+    const { RobotService } = await import('../src/robot.js');
+    const { initialState } = await import('@openarena/domain');
+    const { FakeClock, SimNet } = await import('@openarena/robocol');
+    const { wizardCompletedAt: _w, ...blank } = blankEvent();
+    const base = initialState();
+    const matches = { ...base.matches, byKey: {} as Record<string, unknown> };
+    if (opts.matchState) matches.byKey.qm1 = { match: { matchKey: 'qm1' }, state: opts.matchState, isReplay: false, period: null, startedAt: null };
+    const state = { ...base, matches, event: { ...base.event, settings: { ...blank, programId: 'ftc' } as EventSettings }, mode: { ...base.mode, fieldMode: 'allInOne' as const, official: false } } as never as ReturnType<typeof initialState>;
+    const log: Appended[] = [];
+    const net = new SimNet(new FakeClock());
+    const svc = new RobotService({
+      program: () => 'ftc',
+      eventKey: () => 'close',
+      append: (input) => {
+        const e = input as unknown as Appended;
+        log.push(e);
+        if (e.type === 'match.aborted') (matches.byKey[e.data.matchKey as string] as { state: string }).state = 'aborted';
+        return undefined;
+      },
+      getState: () => state,
+      programAllowsFtcDs: () => true,
+      verifyAdminCode: adminCodeVerifierFor(CODE),
+      manualLoop: true,
+      ...(opts.timeZone ? { timeZone: () => opts.timeZone! } : {}),
+      interfaces: () => ({ wifi: [{ address: '192.168.43.5', family: 'IPv4', internal: false } as never] }),
+      openUdp: async (local) => net.endpoint(local.address, local.port),
+    });
+    return { svc, log, matches };
+  }
+  const onBody = (transport: 'sim' | 'udp') => ({ value: 'test', transport, reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true, team: '1001' });
+  const FL = { roles: ['fieldLead' as const], label: 'fieldLead' };
+
+  /** A fake bench run: running until stopped, and confirming its STOP when asked to. */
+  function fakeBench(confirms = true) {
+    const calls: string[] = [];
+    let running = true;
+    let closed = false;
+    const slot = {
+      running: () => running && (confirms || !closed),
+      stopAll: (byRole: string) => {
+        calls.push(`stop:${byRole}`);
+        if (confirms) running = false;
+        return true;
+      },
+      stopConfirmed: () => confirms && !running,
+      close: () => {
+        closed = true;
+        running = false;
+        calls.push('close');
+      },
+    };
+    return { slot, calls, isClosed: () => closed };
+  }
+
+  it('tells the hub this computer\'s time zone, never the link\'s UTC default', async () => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // Mode D practice (udp) needs an open bench gate; bench.test.ts checks its time zone.
+    for (const transport of ['sim'] as const) {
+      const { svc } = await standalone();
+      expect((await svc.act('setting', onBody(transport))).ok).toBe(true);
+      const link = (svc as unknown as { engine: { controller: { link: { tz: string } } } }).engine.controller.link;
+      expect(link.tz).toBe(tz);
+      svc.shutdown();
+      const fixed = await standalone({ timeZone: 'America/Chicago' });
+      expect((await fixed.svc.act('setting', onBody(transport))).ok).toBe(true);
+      expect((fixed.svc as unknown as { engine: { controller: { link: { tz: string } } } }).engine.controller.link.tz).toBe('America/Chicago');
+      fixed.svc.shutdown();
+    }
+  });
+
+  it('Stop All, Disable, and team STOP reach a running bench run first, with no session and no engine', async () => {
+    const { svc, log } = await standalone();
+    for (const action of ['disable', 'team-stop', 'stop-all']) {
+      const b = fakeBench();
+      svc.setBenchRun(b.slot);
+      expect(svc.active()).toBe(true);
+      const r = await svc.act(action, {});
+      expect(r.ok, action).toBe(true);
+      expect(b.calls[0], action).toBe('stop:loopback');
+      expect(svc.active(), action).toBe(false);
+      if (action === 'stop-all') {
+        expect(r.ok && r.stops).toEqual([expect.objectContaining({ station: 'bench', queued: true })]);
+        expect(log.filter((e) => e.type === 'desk.robot.stopAll').at(-1)).toMatchObject({ visibility: 'private', data: { matchKey: null, byRole: 'loopback' } });
+      }
+    }
+    // With no bench run and no engine, Disable and team STOP still answer with the reason.
+    expect(await svc.act('disable', {})).toMatchObject({ ok: false, says: 'There is no robot connected to disable.' });
+    svc.shutdown();
+  });
+
+  it('the bench Disable route answers 200 with no session and stops the run', async () => {
+    const b = fakeBench();
+    core.robot.setBenchRun(b.slot);
+    const r = await post('disable', {}, {}, null);
+    expect(r.status).toBe(200);
+    expect(b.calls).toEqual(['stop:loopback']);
+    expect(core.robot.active()).toBe(false);
+    core.robot.setBenchRun(null);
+  });
+
+  it('Stop All keeps via only when it is the desk key', async () => {
+    const { svc, log } = await standalone();
+    await svc.act('stop-all', { via: 'desktopKey' });
+    expect(log.at(-1)!.data).toEqual({ matchKey: null, byRole: 'loopback', via: 'desktopKey' });
+    await svc.act('stop-all', { via: 'rocket' });
+    expect(log.at(-1)!.data).toEqual({ matchKey: null, byRole: 'loopback' });
+  });
+
+  it('quit and restart leave a running match for the match timer, and log nothing when no robot is active', async () => {
+    const { svc, log, matches } = await standalone({ matchState: 'running' });
+    expect(svc.active()).toBe(false);
+    expect(await svc.stopForClose({ abortMatches: false })).toEqual({ robotStop: 'none', matchesAborted: [] });
+    expect(log).toEqual([]);
+    expect((matches.byKey.qm1 as { state: string }).state).toBe('running');
+  });
+
+  it('an event switch runs Stop All first and aborts a running match even with no robot', async () => {
+    const { svc, log } = await standalone({ matchState: 'running' });
+    const admin = { roles: ['admin' as const], label: 'admin' };
+    expect(await svc.stopForClose({ abortMatches: true, actor: admin })).toEqual({ robotStop: 'none', matchesAborted: ['qm1'] });
+    expect(log.map((e) => e.type)).toEqual(['desk.robot.stopAll', 'match.aborted']);
+    expect(log[0]!.data).toMatchObject({ byRole: 'admin' });
+    const idle = await standalone({ matchState: 'loaded' });
+    expect(await idle.svc.stopForClose({ abortMatches: true })).toEqual({ robotStop: 'none', matchesAborted: [] });
+    expect(idle.log).toEqual([]);
+  });
+
+  it('with the simulator running a match, close sends STOP, turns robot control off, and the robot confirms', async () => {
+    const { svc, log, matches } = await standalone({ matchState: 'running' });
+    expect((await svc.act('setting', onBody('sim'))).ok).toBe(true);
+    const world = (svc as unknown as { engine: { world: { run(ms: number): void } } }).engine.world;
+    world.run(3000);
+    expect((await svc.act('new-match', { matchKey: 'qm1' }, FL)).ok).toBe(true);
+    await svc.act('on-field', {}, FL);
+    await svc.act('init-auto', { name: 'Auto Near' }, FL);
+    world.run(500);
+    await svc.act('go', {}, FL);
+    world.run(1000);
+    expect(svc.view().stations[0]!.opMode).toEqual({ name: 'Auto Near', state: 'running' });
+    expect(svc.active()).toBe(true);
+    const r = await svc.stopForClose({ abortMatches: false });
+    expect(r).toEqual({ robotStop: 'confirmed', matchesAborted: [] });
+    expect(svc.active()).toBe(false);
+    const types = log.map((e) => e.type);
+    expect(types.indexOf('desk.robot.stopAll')).toBeGreaterThan(-1);
+    expect(types.indexOf('desk.robot.stopAll')).toBeLessThan(types.lastIndexOf('desk.robot.setting'));
+    expect(log.filter((e) => e.type === 'desk.robot.setting').at(-1)!.data).toMatchObject({ value: 'off', reason: 'OpenArena stopped or restarted.' });
+    expect(types).not.toContain('match.aborted');
+    expect((matches.byKey.qm1 as { state: string }).state).toBe('running');
+    svc.shutdown();
+  });
+
+  it('a bench run is stopped and closed on close; one that never confirms is unconfirmed within the limit', async () => {
+    const { svc } = await standalone();
+    const good = fakeBench(true);
+    svc.setBenchRun(good.slot);
+    expect(await svc.stopForClose({ abortMatches: false })).toEqual({ robotStop: 'confirmed', matchesAborted: [] });
+    expect(good.calls).toEqual(['stop:loopback', 'close']);
+    const bad = fakeBench(false);
+    svc.setBenchRun(bad.slot);
+    const started = Date.now();
+    expect(await svc.stopForClose({ abortMatches: true, maxMs: 200 })).toEqual({ robotStop: 'unconfirmed', matchesAborted: [] });
+    expect(Date.now() - started).toBeLessThan(1500);
+    svc.shutdown();
+    expect(bad.isClosed()).toBe(true);
+    expect(svc.active()).toBe(false);
   });
 });

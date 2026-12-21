@@ -131,7 +131,12 @@ describe('golden all-in-one logs', () => {
     it('writes the season pack periods, when the program has a pack', () => {
       const profile = json(`profiles/${program}.json`) as { defaultPackId?: string };
       const periods = events.filter((e) => e.type === 'match.period' && e.data.matchKey === 'qm1').map((e) => [e.data.period, e.matchClock]);
-      if (!profile.defaultPackId) {
+      const hasPack = events.some((e) => e.type === 'score.final' && e.data.pack !== undefined);
+      // Only the FRC golden log was written with no pack (pack null), before FRC had a default pack.
+      // Every other program with a default pack must carry it, so a lost pack fails here instead of skipping.
+      if (program !== 'frc' && profile.defaultPackId) expect(hasPack).toBe(true);
+      const writtenWithPack = program !== 'frc' || hasPack;
+      if (!profile.defaultPackId || !writtenWithPack) {
         expect(periods).toEqual([]);
         return;
       }

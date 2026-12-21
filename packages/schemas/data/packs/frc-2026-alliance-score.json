@@ -1,0 +1,159 @@
+{
+  "packId": "frc-2026-alliance-score",
+  "programId": "frc",
+  "seasonLabel": "2026",
+  "seasonNumbers": { "startYear": 2026, "endYear": 2027, "bySource": { "frcevents": 2026 } },
+  "gameName": "Alliance score only, REBUILT timing",
+  "fictional": false,
+  "manualVersion": "2026 Game Manual, HTML edition, read 2026-12-20 (team updates not checked line by line)",
+  "periods": [
+    { "id": "auto", "label": "AUTO", "startSec": 0, "endSec": 20, "robotPhase": "auto" },
+    { "id": "pause", "label": "Pause after AUTO", "startSec": 20, "endSec": 23, "robotPhase": null, "poweredMovement": false },
+    { "id": "teleop", "label": "TELEOP, transition shift", "startSec": 23, "endSec": 33, "robotPhase": "teleop" },
+    { "id": "shift1", "label": "SHIFT 1", "startSec": 33, "endSec": 58, "robotPhase": "teleop" },
+    { "id": "shift2", "label": "SHIFT 2", "startSec": 58, "endSec": 83, "robotPhase": "teleop" },
+    { "id": "shift3", "label": "SHIFT 3", "startSec": 83, "endSec": 108, "robotPhase": "teleop" },
+    { "id": "shift4", "label": "SHIFT 4", "startSec": 108, "endSec": 133, "robotPhase": "teleop" },
+    { "id": "endGame", "label": "END GAME", "startSec": 133, "endSec": 163, "robotPhase": "teleop" }
+  ],
+  "clockAxis": { "direction": "down", "zeroAt": "matchEnd", "playSeconds": 160, "skipsPeriods": ["pause"] },
+  "sounds": [
+    { "id": "countdown", "atSec": -3, "label": "Countdown to start", "assetRef": null, "optional": true },
+    { "id": "start", "atSec": 0, "label": "Match start", "assetRef": null },
+    { "id": "autoEnd", "atSec": 20, "label": "AUTO ends", "assetRef": null },
+    { "id": "teleopStart", "atSec": 23, "label": "TELEOP starts", "assetRef": null },
+    { "id": "shift1", "atSec": 33, "label": "SHIFT 1: one HUB goes inactive", "assetRef": null },
+    { "id": "shift2", "atSec": 58, "label": "SHIFT 2: HUBs swap", "assetRef": null },
+    { "id": "shift3", "atSec": 83, "label": "SHIFT 3: HUBs swap", "assetRef": null },
+    { "id": "shift4", "atSec": 108, "label": "SHIFT 4: HUBs swap", "assetRef": null },
+    { "id": "endGame", "atSec": 133, "label": "END GAME: both HUBs active, 30 seconds left", "assetRef": null },
+    { "id": "end", "atSec": 163, "label": "Match end", "assetRef": null },
+    { "id": "abort", "atSec": null, "label": "Match stopped", "assetRef": null }
+  ],
+  "stations": ["red1", "red2", "red3", "blue1", "blue2", "blue3"],
+  "scoringSchema": {
+    "fields": [
+      { "id": "allianceScore", "label": "Alliance score, fouls included", "scope": "side", "kind": "count", "min": 0, "max": 999, "points": 1, "credit": { "to": "self" }, "period": "any", "entry": "endOfMatch" }
+    ],
+    "aggregates": [
+      { "id": "total", "label": "Alliance score", "measure": "points", "select": [] }
+    ]
+  },
+  "ranking": {
+    "method": "averageRp",
+    "rankingPointRules": [],
+    "tiebreakers": [
+      { "id": "rankingScore", "label": "Ranking score (no ranking points in this pack)", "key": { "kind": "rankingScore" }, "order": "desc" },
+      { "id": "avgAllianceScore", "label": "Average alliance score", "key": { "kind": "average", "aggregate": "total" }, "order": "desc" },
+      { "id": "random", "label": "Random draw", "key": { "kind": "random" }, "order": "random" }
+    ],
+    "excludeSurrogate": true,
+    "dqCountsZero": true
+  },
+  "cardRules": {
+    "cards": [
+      { "id": "yellow", "label": "Yellow card" },
+      { "id": "red", "label": "Red card" }
+    ],
+    "escalateCount": 2,
+    "carryForward": true,
+    "clearAfter": ["practice", "qualification", "playoff"],
+    "playoffAppliesToAlliance": true,
+    "ruleRef": "Game Manual 6.6.1"
+  },
+  "schedule": {
+    "matchesPerTeamDefault": 6,
+    "matchesPerTeamOptions": [4, 6, 8, 10, 12],
+    "minTurnaroundMin": 5,
+    "surrogateMatchIndex": 3,
+    "priorities": [
+      "Keep the minimum time between a team's matches.",
+      "Avoid repeat partners.",
+      "Avoid repeat opponents.",
+      "Use as few surrogate appearances as possible.",
+      "Balance red and blue."
+    ]
+  },
+  "alliances": {
+    "size": 3,
+    "picksPerAlliance": 2,
+    "captainPromotion": true,
+    "declinedCannotBePicked": true,
+    "backups": true,
+    "allianceCountByTeams": [
+      [6, 12, 2],
+      [13, 24, 4],
+      [25, 99, 8]
+    ]
+  },
+  "playoffFormats": [
+    {
+      "id": "final-2",
+      "label": "Two alliances, first to two wins",
+      "alliances": 2,
+      "kind": "bestOf",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "double-4",
+      "label": "Four alliances, double elimination",
+      "alliances": 4,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
+        { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "double-8",
+      "label": "Eight alliances, double elimination",
+      "alliances": 8,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 8 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 4 }, "blue": { "seed": 5 } },
+        { "id": "M3", "label": "Match 3", "red": { "seed": 2 }, "blue": { "seed": 7 } },
+        { "id": "M4", "label": "Match 4", "red": { "seed": 3 }, "blue": { "seed": 6 } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 7 },
+        { "id": "M6", "label": "Match 6 (lower)", "red": { "loserOf": "M3" }, "blue": { "loserOf": "M4" }, "loserPlace": 7 },
+        { "id": "M7", "label": "Match 7 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M8", "label": "Match 8 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
+        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M6" }, "loserPlace": 5 },
+        { "id": "M10", "label": "Match 10 (lower)", "red": { "loserOf": "M8" }, "blue": { "winnerOf": "M5" }, "loserPlace": 5 },
+        { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" } },
+        { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
+        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
+        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+      ]
+    }
+  ],
+  "eventTiers": ["standard"],
+  "fieldResetSec": 180,
+  "explainerSlides": [
+    { "id": "how", "title": "Plain score order", "body": "Scorers enter each alliance's score after the match. Teams are listed by average alliance score, not by FRC ranking points." }
+  ],
+  "triviaBankRef": null,
+  "openItems": [
+    "This pack ranks teams in plain score order, by average alliance score. It is not FRC ranking.",
+    "The timing is REBUILT 2026. Write a new pack from the published manual after the next kickoff.",
+    "Alliance counts by team count are OpenArena's 2, 4 and 8 shapes (2 alliances up to 12 teams, 4 up to 24, then 8), not manual 10.6.6, which forms the most complete 3-team alliances that leave at least 1 backup team (for example 24 teams gives 7 alliances).",
+    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2), but the 4 and 8 alliance brackets end with Final 1 and Final 2 if needed. Run Finals by hand until an FRC bracket shape exists.",
+    "Playoff ties are replayed here. Manual 10.6.2.1 first breaks a tied playoff match by MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points, and replays only after that. A tied Finals match stays a tie, and up to 3 Overtime matches follow, where Table 10-3 applies (manual 10.6.2.2). The head referee applies Table 10-3 by hand.",
+    "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
+    "No match sound files ship yet. Each cue plays OpenArena's own tone."
+  ],
+  "digest": "575a071f862af3cfb03d13e427dc988448aae2ed2649fdee1888a17f6b571675"
+}

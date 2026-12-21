@@ -71,6 +71,10 @@
   flex: none;
   /* Stop All is always there; the slot keeps its width (rule, gap, and button), so Emergency never moves. */
   min-width: calc(1px + var(--space-2) + var(--stop-all-w));
+  /* Above every dialog's backdrop (.modal-backdrop, z 100) and below menus and toasts, so Stop All stays visible and
+     clickable while any dialog is open. */
+  position: relative;
+  z-index: 101;
 }
 .connbar-stop-all {
   min-width: var(--stop-all-w);
@@ -508,4 +512,13 @@
 }
 .statusbar .statusbar-icon {
   display: inline-block;
+}
+
+/* A badge or hint inside a purple card head gets an opaque chip, so its status color keeps 4.5:1. */
+.card-head .badge {
+  background: var(--panel);
+  border-color: transparent;
+}
+.card-head .hint {
+  color: var(--card-head-text);
 }

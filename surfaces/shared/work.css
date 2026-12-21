@@ -31,6 +31,8 @@
 .fs-count button { min-width: 56px; font-size: 22px; padding: 0; }
 .fs-count button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .fs-count button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+/* The typed count box (shared/count.js): FRC FUEL and other counts of 100 or more. */
+.fs-count .fs-count-input { width: 6ch; min-width: 4ch; padding: 0 var(--space-1); text-align: center; font: 700 24px/1 var(--font-mono); font-variant-numeric: tabular-nums; border-radius: 0; border-left: 0; border-right: 0; }
 .fs-toggle[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
 .fs-side-red { border-left: 6px solid var(--alliance-red); }
 .fs-side-blue { border-left: 6px solid var(--alliance-blue); }

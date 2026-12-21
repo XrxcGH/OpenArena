@@ -1,4 +1,4 @@
-import type { AnyEnvelope, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import { nextMatchState, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
 const LIFECYCLE: Record<string, MatchAction> = {
@@ -63,6 +63,15 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice
       const record = slice.byKey[data.matchKey];
       if (!record || record.state !== 'running') return slice;
       return { ...slice, byKey: { ...slice.byKey, [data.matchKey]: { ...record, period: data.period } } };
+    }
+    case 'desk.practice.closed': {
+      // A discarded practice match leaves every list and screen. The log keeps its events.
+      const data = ev.data as unknown as DeskPracticeClosed;
+      if (data.outcome !== 'discarded' || !slice.byKey[data.matchKey]) return slice;
+      const byKey = { ...slice.byKey };
+      delete byKey[data.matchKey];
+      const onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === data.matchKey ? null : k]));
+      return { ...slice, byKey, order: slice.order.filter((k) => k !== data.matchKey), onField };
     }
     case 'score.review.decided': {
       const data = ev.data as unknown as ScoreReviewDecided;

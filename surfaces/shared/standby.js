@@ -1,9 +1,10 @@
-// The desktop app's standby page (standby.html): reads the theme, the title, the body, and the boot and done flags from
-// the query the app passes to loadFile. The theme is set at once, before the first paint; the text goes in as text, never
-// as markup.
+// The desktop app's standby page (standby.html): reads the theme (mode), the color theme, the title, the body, and the
+// boot and done flags from the query the app passes to loadFile. The theme and colors are set at once, before the first
+// paint (Iris unless the query says graphite); the text goes in as text, never as markup.
 (() => {
   const q = new URLSearchParams(location.search);
   document.documentElement.dataset.theme = q.get('theme') === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.colors = q.get('colors') === 'graphite' ? 'graphite' : 'iris';
   const boot = q.get('boot') === '1';
   const done = q.get('done') === '1';
   const title = q.get('title') ?? 'OpenArena';

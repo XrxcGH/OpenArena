@@ -15,6 +15,7 @@ import {
   type WizardStep,
 } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { BackToEvents } from '../events/BackToEvents.js';
 import { Problems } from '../shell/Modal.js';
 import { NetworkPicker } from '../pages/Displays.js';
 import { TeamImport } from '../pages/Teams.js';
@@ -235,8 +236,9 @@ export function Wizard() {
   return (
     <>
       <div className="page-header">
-        <h1>Set up {PRODUCT_NAME}</h1>
+        <h1>{adminSet && desk.library?.enabled && !desk.library.firstEvent ? 'Set up a new event' : `Set up ${PRODUCT_NAME}`}</h1>
         <div className="page-sub">{says('setup.wizardNeeded')}</div>
+        {desk.library?.enabled ? <BackToEvents /> : null}
       </div>
       <div className="wizard">
         <ol className="wizard-steps" aria-label="Setup steps">

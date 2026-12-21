@@ -14,6 +14,7 @@ import {
   encodeDiscovery,
   type WireRecord,
 } from '../src/index.js';
+import { NEVER_SEND_COMMANDS, encodeTelemetry, type LinkEvent } from '../src/index.js';
 
 const isCmd = (r: WireRecord, name: string, extra?: string) => r.msg?.kind === 'command' && !r.msg.ack && r.msg.name === name && (extra === undefined || r.msg.extra === extra);
 
@@ -269,5 +270,57 @@ describe('gap rule and silence (B6, B6b, B7)', () => {
     expect(stopCopies[3]!.at - stopCopies[0]!.at).toBeLessThan(160);
     expect(w.clock.now() - pressed).toBeLessThan(500);
     expect(w.ds.runner.state.silent).toBe(false);
+  });
+});
+
+describe('hub status events and the never-send refusal', () => {
+  it('refuses CMD_REQUEST_ABOUT_INFO (its reply carries the hub Wi-Fi password) and puts nothing on the wire', () => {
+    const w = new ModeDWorld();
+    w.ds.start();
+    w.until(() => w.ds.link.ready);
+    const r = w.ds.link.sendCommand(Cmd.RequestAboutInfo, '');
+    expect(r).toEqual({ refused: 'OpenArena never asks the hub for its About info: the reply carries the hub Wi-Fi password.' });
+    expect(NEVER_SEND_COMMANDS.get(Cmd.RequestAboutInfo)).toContain('password');
+    w.run(1000);
+    expect(w.net.sentBy('192.168.43.5', (r2) => r2.msg?.kind === 'command' && r2.msg.name === Cmd.RequestAboutInfo)).toEqual([]);
+    expect(w.rc.executed.some((e) => e.name === Cmd.RequestAboutInfo)).toBe(false);
+    // A STOP is never refused by the never-send list.
+    expect(w.ds.link.sendCommand(Cmd.InitOpMode, STOP_OPMODE)).toHaveProperty('key');
+  });
+
+  it('a TELEMETRY packet emits one telemetry event with its payload and is still passed on unconsumed', () => {
+    const w = new ModeDWorld();
+    w.ds.start();
+    w.until(() => w.ds.link.ready);
+    const events: Array<Extract<LinkEvent, { t: 'telemetry' }>> = [];
+    w.ds.link.on((e) => {
+      if (e.t === 'telemetry') events.push(e);
+    });
+    const raw: Uint8Array[] = [];
+    w.ds.link.onUnconsumed((buf, msg) => {
+      if (msg?.kind === 'telemetry') raw.push(buf);
+    });
+    const pkt = encodeTelemetry({ seq: 3, timestampMs: 1, sorted: false, robotState: 2, tag: '', strings: [['k', 'v']], numbers: [] });
+    // Sent from the fake Robot Controller's own socket.
+    (w.rc as unknown as { transport: { send(b: Uint8Array, to: { address: string; port: number }): void } }).transport.send(pkt, w.rc.peer!);
+    w.run(10);
+    expect(events).toHaveLength(1);
+    expect(Array.from(events[0]!.payload)).toEqual(Array.from(pkt.subarray(5)));
+    expect(raw.map((b) => Array.from(b))).toEqual([Array.from(pkt)]);
+  });
+
+  it('emits an rtt event for each echo of its own heartbeats', () => {
+    const w = new ModeDWorld();
+    const rtts: number[] = [];
+    w.ds.link.on((e) => {
+      if (e.t === 'rtt') rtts.push(e.ms);
+    });
+    w.ds.start();
+    w.until(() => w.ds.link.ready);
+    w.run(1000);
+    expect(rtts.length).toBeGreaterThanOrEqual(9);
+    expect(rtts.length).toBeLessThanOrEqual(12);
+    expect(rtts[rtts.length - 1]).toBe(w.ds.link.rttMs);
+    expect(rtts.every((ms) => ms >= 0 && ms < 50)).toBe(true);
   });
 });

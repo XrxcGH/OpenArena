@@ -1,0 +1,186 @@
+{
+  "packId": "frc-2026-rebuilt",
+  "programId": "frc",
+  "seasonLabel": "2026",
+  "seasonNumbers": { "startYear": 2026, "endYear": 2027, "bySource": { "frcevents": 2026 } },
+  "gameName": "REBUILT",
+  "fictional": false,
+  "manualVersion": "2026 Game Manual, HTML edition, read 2026-12-20 (team updates not checked line by line)",
+  "periods": [
+    { "id": "auto", "label": "AUTO", "startSec": 0, "endSec": 20, "robotPhase": "auto" },
+    { "id": "pause", "label": "Pause after AUTO", "startSec": 20, "endSec": 23, "robotPhase": null, "poweredMovement": false },
+    { "id": "teleop", "label": "TELEOP, transition shift", "startSec": 23, "endSec": 33, "robotPhase": "teleop" },
+    { "id": "shift1", "label": "SHIFT 1", "startSec": 33, "endSec": 58, "robotPhase": "teleop" },
+    { "id": "shift2", "label": "SHIFT 2", "startSec": 58, "endSec": 83, "robotPhase": "teleop" },
+    { "id": "shift3", "label": "SHIFT 3", "startSec": 83, "endSec": 108, "robotPhase": "teleop" },
+    { "id": "shift4", "label": "SHIFT 4", "startSec": 108, "endSec": 133, "robotPhase": "teleop" },
+    { "id": "endGame", "label": "END GAME", "startSec": 133, "endSec": 163, "robotPhase": "teleop" }
+  ],
+  "clockAxis": { "direction": "down", "zeroAt": "matchEnd", "playSeconds": 160, "skipsPeriods": ["pause"] },
+  "sounds": [
+    { "id": "countdown", "atSec": -3, "label": "Countdown to start", "assetRef": null, "optional": true },
+    { "id": "start", "atSec": 0, "label": "Match start", "assetRef": null },
+    { "id": "autoEnd", "atSec": 20, "label": "AUTO ends", "assetRef": null },
+    { "id": "teleopStart", "atSec": 23, "label": "TELEOP starts", "assetRef": null },
+    { "id": "shift1", "atSec": 33, "label": "SHIFT 1: one HUB goes inactive", "assetRef": null },
+    { "id": "shift2", "atSec": 58, "label": "SHIFT 2: HUBs swap", "assetRef": null },
+    { "id": "shift3", "atSec": 83, "label": "SHIFT 3: HUBs swap", "assetRef": null },
+    { "id": "shift4", "atSec": 108, "label": "SHIFT 4: HUBs swap", "assetRef": null },
+    { "id": "endGame", "atSec": 133, "label": "END GAME: both HUBs active, 30 seconds left", "assetRef": null },
+    { "id": "end", "atSec": 163, "label": "Match end", "assetRef": null },
+    { "id": "abort", "atSec": null, "label": "Match stopped", "assetRef": null }
+  ],
+  "stations": ["red1", "red2", "red3", "blue1", "blue2", "blue3"],
+  "scoringSchema": {
+    "fields": [
+      { "id": "autoFuel", "label": "FUEL scored in AUTO", "scope": "side", "kind": "count", "min": 0, "max": 999, "points": 1, "credit": { "to": "self" }, "period": "auto", "tags": ["fuel"], "entry": "endOfAuto", "ruleRef": "Game Manual 6.5.3, Table 6-4" },
+      { "id": "autoTower", "label": "TOWER LEVEL 1 in AUTO (at most 2 robots on an alliance)", "scope": "robot", "kind": "boolean", "points": 15, "credit": { "to": "self" }, "period": "auto", "tags": ["tower"], "entry": "endOfAuto", "ruleRef": "Game Manual 6.5.2 and Table 6-4" },
+      { "id": "teleopFuel", "label": "FUEL scored in an active HUB in TELEOP", "scope": "side", "kind": "count", "min": 0, "max": 999, "points": 1, "credit": { "to": "self" }, "period": "teleop", "tags": ["fuel"], "entry": "endOfMatch", "ruleRef": "Game Manual 6.4, Table 6-3, and 6.5.3, Table 6-4" },
+      { "id": "towerLevel", "label": "TOWER level at the end (0 to 3)", "scope": "robot", "kind": "count", "min": 0, "max": 3, "points": 10, "credit": { "to": "self" }, "period": "endGame", "tags": ["tower"], "entry": "endOfMatch", "ruleRef": "Game Manual Table 6-4: LEVEL 1 is 10, LEVEL 2 is 20, LEVEL 3 is 30" },
+      { "id": "minorFouls", "label": "Minor fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 5, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" },
+      { "id": "majorFouls", "label": "Major fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 15, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul", "majorFoul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" }
+    ],
+    "aggregates": [
+      { "id": "total", "label": "Match points", "measure": "points", "select": [] },
+      { "id": "totalNoFouls", "label": "Match points without fouls", "measure": "points", "select": [{ "excludeTag": "foul" }] },
+      { "id": "autoPoints", "label": "AUTO points", "measure": "points", "select": [{ "period": "auto" }] },
+      { "id": "autoFuel", "label": "FUEL in AUTO", "measure": "count", "select": [{ "field": "autoFuel" }] },
+      { "id": "fuel", "label": "FUEL in an active HUB", "measure": "count", "select": [{ "tag": "fuel" }] },
+      { "id": "towerPoints", "label": "TOWER points", "measure": "points", "select": [{ "tag": "tower" }] }
+    ]
+  },
+  "ranking": {
+    "method": "averageRp",
+    "rankingPointRules": [
+      { "id": "win", "label": "Win", "rp": 3, "when": "win", "phrase": "More match points than the other alliance.", "ruleRef": "Game Manual Table 6-4" },
+      { "id": "tie", "label": "Tie", "rp": 1, "when": "tie", "phrase": "Same match points.", "ruleRef": "Game Manual Table 6-4" },
+      { "id": "energized", "label": "ENERGIZED", "rp": 1, "when": "threshold", "aggregate": "fuel", "atLeast": { "standard": 100, "districtChampionship": 240, "firstChampionship": 360 }, "phrase": "The alliance scores 100 or more FUEL in an active HUB.", "ruleRef": "Game Manual Tables 6-4 and 6-5" },
+      { "id": "supercharged", "label": "SUPERCHARGED", "rp": 1, "when": "threshold", "aggregate": "fuel", "atLeast": { "standard": 360, "districtChampionship": 360, "firstChampionship": 500 }, "phrase": "The alliance scores 360 or more FUEL in an active HUB.", "ruleRef": "Game Manual Tables 6-4 and 6-5" },
+      { "id": "traversal", "label": "TRAVERSAL", "rp": 1, "when": "threshold", "aggregate": "towerPoints", "atLeast": { "standard": 50, "districtChampionship": 50, "firstChampionship": 50 }, "phrase": "The alliance earns 50 or more TOWER points.", "ruleRef": "Game Manual Tables 6-4 and 6-5" }
+    ],
+    "tiebreakers": [
+      { "id": "rankingScore", "label": "Ranking score (average RP)", "key": { "kind": "rankingScore" }, "order": "desc", "ruleRef": "Game Manual 10.5.3, Table 10-1" },
+      { "id": "avgNoFouls", "label": "Average match points without fouls", "key": { "kind": "average", "aggregate": "totalNoFouls" }, "order": "desc" },
+      { "id": "avgAutoFuel", "label": "Average FUEL in AUTO", "key": { "kind": "average", "aggregate": "autoFuel" }, "order": "desc" },
+      { "id": "avgTower", "label": "Average TOWER points", "key": { "kind": "average", "aggregate": "towerPoints" }, "order": "desc" },
+      { "id": "random", "label": "Random draw", "key": { "kind": "random" }, "order": "random" }
+    ],
+    "excludeSurrogate": true,
+    "dqCountsZero": true
+  },
+  "cardRules": {
+    "cards": [
+      { "id": "yellow", "label": "Yellow card" },
+      { "id": "red", "label": "Red card" }
+    ],
+    "escalateCount": 2,
+    "carryForward": true,
+    "clearAfter": ["practice", "qualification", "playoff"],
+    "playoffAppliesToAlliance": true,
+    "ruleRef": "Game Manual 6.6.1"
+  },
+  "schedule": {
+    "matchesPerTeamDefault": 6,
+    "matchesPerTeamOptions": [4, 6, 8, 10, 12],
+    "minTurnaroundMin": 5,
+    "surrogateMatchIndex": 3,
+    "priorities": [
+      "Keep the minimum time between a team's matches.",
+      "Avoid repeat partners.",
+      "Avoid repeat opponents.",
+      "Use as few surrogate appearances as possible.",
+      "Balance red and blue."
+    ]
+  },
+  "alliances": {
+    "size": 3,
+    "picksPerAlliance": 2,
+    "captainPromotion": true,
+    "declinedCannotBePicked": true,
+    "backups": true,
+    "allianceCountByTeams": [
+      [6, 12, 2],
+      [13, 24, 4],
+      [25, 99, 8]
+    ]
+  },
+  "playoffFormats": [
+    {
+      "id": "final-2",
+      "label": "Two alliances, first to two wins",
+      "alliances": 2,
+      "kind": "bestOf",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "double-4",
+      "label": "Four alliances, double elimination",
+      "alliances": 4,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
+        { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+      ]
+    },
+    {
+      "id": "double-8",
+      "label": "Eight alliances, double elimination",
+      "alliances": 8,
+      "kind": "doubleElimination",
+      "tiesReplay": true,
+      "matches": [
+        { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 8 } },
+        { "id": "M2", "label": "Match 2", "red": { "seed": 4 }, "blue": { "seed": 5 } },
+        { "id": "M3", "label": "Match 3", "red": { "seed": 2 }, "blue": { "seed": 7 } },
+        { "id": "M4", "label": "Match 4", "red": { "seed": 3 }, "blue": { "seed": 6 } },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 7 },
+        { "id": "M6", "label": "Match 6 (lower)", "red": { "loserOf": "M3" }, "blue": { "loserOf": "M4" }, "loserPlace": 7 },
+        { "id": "M7", "label": "Match 7 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
+        { "id": "M8", "label": "Match 8 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
+        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M6" }, "loserPlace": 5 },
+        { "id": "M10", "label": "Match 10 (lower)", "red": { "loserOf": "M8" }, "blue": { "winnerOf": "M5" }, "loserPlace": 5 },
+        { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" } },
+        { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
+        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
+        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+      ]
+    }
+  ],
+  "eventTiers": ["standard", "districtChampionship", "firstChampionship"],
+  "fieldResetSec": 180,
+  "explainerSlides": [
+    { "id": "how", "title": "How REBUILT scores", "body": "Alliances score FUEL in their HUB while it is active and climb the TOWER. Both HUBs are active in AUTO, the transition shift, and END GAME. In SHIFT 1 to 4 they take turns, starting with the alliance that scored less FUEL in AUTO." }
+  ],
+  "triviaBankRef": null,
+  "openItems": [
+    "TOWER LEVEL 3 at 30 points is placed in TELEOP because section 6.5.2 allows only LEVEL 1 in AUTO.",
+    "ENERGIZED and SUPERCHARGED are read as stacking, so 360 or more FUEL earns both.",
+    "The standard tier is Regional and District events.",
+    "The manual rounds the ranking score to 2 decimal places and divides by the qualification matches a team was scheduled to play. OpenArena keeps the full average, and averages over matches counted, not matches scheduled.",
+    "AUTO TOWER LEVEL 1 counts for at most 2 robots on an alliance. The scorer page does not stop a third, so the head referee checks it in review.",
+    "Scorers count only FUEL into an active HUB. OpenArena never talks to a robot or Driver Station, so it cannot send the game data letter for which HUB goes inactive first.",
+    "Scorers count FUEL that enters a HUB up to 3 s after it goes inactive, and up to 3 s after 0:00 at the end of AUTO and of TELEOP (manual 6.5).",
+    "TELEOP TOWER is assessed 3 s after 0:00 or when robots come to rest, whichever is first.",
+    "The combined team updates were not read line by line. A later update may change a value here, the RP thresholds in particular.",
+    "FUEL limits of 999 are a sanity bound, not a rule.",
+    "The matches per team, turnaround, and field reset time are event choices, not manual values.",
+    "Alliance counts by team count are OpenArena's 2, 4 and 8 shapes (2 alliances up to 12 teams, 4 up to 24, then 8), not manual 10.6.6, which forms the most complete 3-team alliances that leave at least 1 backup team (for example 24 teams gives 7 alliances).",
+    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2), but the 4 and 8 alliance brackets end with Final 1 and Final 2 if needed. Run Finals by hand until an FRC bracket shape exists.",
+    "Playoff ties are replayed here. Manual 10.6.2.1 first breaks a tied playoff match by MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points, and replays only after that. A tied Finals match stays a tie, and up to 3 Overtime matches follow, where Table 10-3 applies (manual 10.6.2.2). The head referee applies Table 10-3 by hand.",
+    "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
+    "No match sound files ship yet. Each cue plays OpenArena's own tone."
+  ],
+  "digest": "9f73ddc8fa23bf28556d923dce6620b6b6bc6cd031518e6010629f29ed2488d1"
+}

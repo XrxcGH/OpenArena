@@ -7,6 +7,7 @@ export * from './schedule.js';
 export * from './roles.js';
 export * from './emergency.js';
 export * from './robot.js';
+export * from './bench.js';
 export * from './messages.js';
 export * from './state.js';
 export * from './demo.js';

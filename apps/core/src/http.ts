@@ -42,6 +42,8 @@ export interface ServerDeps {
   bus: EventBus;
   getState: () => OpenArenaState;
   getStream: () => string;
+  /** When this core started: screens reload when it changes, since a new core may serve another event's log under the same stream. */
+  startedAt?: string;
   /** The public part of the season. Absent: screens count the clock up and use side ids as labels. */
   getSeason?: () => PublicSeason;
   now?: () => Date;
@@ -320,7 +322,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
       if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
       // Setup changes are private, but screens show some of what they set (names, the credit): ask them to reload public state.

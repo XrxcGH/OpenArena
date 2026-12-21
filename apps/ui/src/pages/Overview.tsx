@@ -1,4 +1,4 @@
-import { STATE_WORDS, modeBadge } from '@openarena/domain';
+import { STATE_WORDS, isPracticeMatch, matchName, modeBadge } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -32,14 +32,14 @@ export function OverviewPage({ state }: PageProps) {
               <dt>Teams</dt>
               <dd className="mono">{desk.teams.length}</dd>
               <dt>Matches known</dt>
-              <dd className="mono">{state.matches.order.length}</dd>
+              <dd className="mono">{state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match)).length}</dd>
               <dt>Results</dt>
-              <dd className="mono">{Object.keys(state.scoring.results).length}</dd>
+              <dd className="mono">{Object.keys(state.scoring.results).filter((k) => !isPracticeMatch(state.matches.byKey[k]?.match ?? { level: '' })).length}</dd>
               <dt>On the field</dt>
               <dd>
                 {onField.length === 0
                   ? 'No match is loaded yet.'
-                  : onField.map(([field, key]) => `${field}: ${key} (${STATE_WORDS[state.matches.byKey[key!]!.state]})`).join(', ')}
+                  : onField.map(([field, key]) => `${field}: ${matchName(state.matches.byKey[key!]!.match)} (${STATE_WORDS[state.matches.byKey[key!]!.state]})`).join(', ')}
               </dd>
               <dt>Log</dt>
               <dd className="mono">

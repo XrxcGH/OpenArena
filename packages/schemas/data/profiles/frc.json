@@ -23,9 +23,20 @@
     { "source": "cheesylite", "label": "Cheesy Arena Lite" }
   ],
   "queueLeadMatches": 3,
-  "robotControl": { "allowed": true, "links": ["cue", "presence", "frcDs"] },
+  "robotControl": {
+    "allowed": false,
+    "links": [],
+    "notOffered": {
+      "title": "FRC robot control is not offered",
+      "body": [
+        "FRC robots are enabled and disabled only by FIRST's own Driver Station and field system. OpenArena never enables, disables, or connects to an FRC robot or Driver Station, and it is not an FRC field system.",
+        "Each drive team enables and disables its own robot from its own Driver Station, on the timer and the sounds. A named adult field lead watches the field and calls a stop."
+      ]
+    }
+  },
   "ruleNotes": [
     "At an official event the event's own field system scores every match, and OpenArena runs linked and read only.",
-    "OpenArena never connects to a robot or a Driver Station at an official event."
-  ]
+    "OpenArena never connects to an FRC robot or Driver Station, at any event."
+  ],
+  "defaultPackId": "frc-2026-rebuilt"
 }

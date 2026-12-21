@@ -64,3 +64,68 @@
   gap: var(--space-2);
   font-weight: 500;
 }
+
+/* Robot lane: the view switch, the hub status panel, and the bench tests. Tokens only. */
+.robot-panel .robot-view-switch {
+  margin: var(--space-3) 0 var(--space-4);
+}
+.robot-panel .hub-status {
+  margin-top: var(--space-4);
+}
+.robot-panel .hub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-4);
+}
+.robot-panel .hub-more {
+  margin-top: var(--space-3);
+}
+.robot-panel .hub-more > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.robot-panel .hub-telemetry {
+  max-height: 14rem;
+  overflow: auto;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  white-space: pre-wrap;
+}
+.robot-panel .hub-log {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.1rem;
+}
+.robot-panel .hub-log .alarm {
+  color: var(--stop);
+  font-weight: 600;
+}
+.robot-panel .hub-opmodes ul {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: 1.1rem;
+}
+.robot-panel .bench-view .bench-run {
+  border-color: var(--stop);
+}
+.robot-panel .bench-prompt {
+  font-size: 18px;
+  font-weight: 600;
+}
+.robot-panel .bench-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.robot-panel .bench-rules {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 var(--space-3);
+}
+.robot-panel .bench-rules li {
+  margin: var(--space-1) 0;
+}
+.robot-panel .bench-table tr.picked {
+  outline: 2px solid var(--border);
+}

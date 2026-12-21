@@ -9,26 +9,35 @@
     <!-- Sets the theme before first paint. An external file, because the core's policy allows no inline scripts. -->
     <script src="./theme-boot.js"></script>
     <style>
-      html { background: #1c2126 linear-gradient(#111418, #111418) top / 100% 40px no-repeat; }
-      html[data-theme='light'] { background: #f7f4ef linear-gradient(#eae5dc, #eae5dc) top / 100% 40px no-repeat; }
+      /* First paint, before the tokens load: --bg with a 40px --titlebar-bg band, for Iris (the default) and Graphite. */
+      html { background: #15101f linear-gradient(#0d0914, #0d0914) top / 100% 40px no-repeat; }
+      html[data-theme='light'] { background: #f6f2fb linear-gradient(#e7def3, #e7def3) top / 100% 40px no-repeat; }
+      html[data-colors='graphite'] { background: #1c2126 linear-gradient(#111418, #111418) top / 100% 40px no-repeat; }
+      html[data-colors='graphite'][data-theme='light'] { background: #f7f4ef linear-gradient(#eae5dc, #eae5dc) top / 100% 40px no-repeat; }
       /* The startup screen (guide 3.3): the OpenArena mark, its corner brackets easing in and out as the loading
          indicator, the status line below it, and the credit centered on the bottom edge. No Groundwork mark. Not
          interactive; it fades out when the shell mounts. Its layout matches the desktop standby page
          (surfaces/shared/standby.html), so the hand-off does not jump. */
       #boot { position: fixed; inset: 40px 0 0 0; z-index: 1000; pointer-events: none; display: grid; place-content: center; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; background: inherit; transition: opacity 260ms cubic-bezier(.22, .8, .36, 1); }
       #boot.gone { opacity: 0; }
-      #boot .oa-mark { width: 64px; height: 64px; overflow: visible; color: #f7f4ef; }
+      #boot .oa-mark { width: 64px; height: 64px; overflow: visible; color: #f5f1fb; }
       #boot .oa-mark rect { fill: #a98cd1; }
       /* The four corner brackets ease in and out together around the center; the square stays still. */
       #boot .oa-mark .corners { transform-box: view-box; transform-origin: 50% 50%; animation: oa-converge 1.6s ease-in-out infinite; }
       @keyframes oa-converge { 0%, 100% { transform: scale(1.25); } 50% { transform: scale(1); } }
       @media (prefers-reduced-motion: reduce) { #boot .oa-mark .corners { animation: none; } }
-      #boot .status { position: absolute; top: calc(50% + 52px); left: 32px; right: 32px; text-align: center; font-size: 14px; line-height: 1.5; color: #d6d1c8; }
-      #boot .credit { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; font-size: 12px; line-height: 1.5; color: #b3ada4; }
-      html[data-theme='light'] #boot .oa-mark { color: #1c2126; }
+      #boot .status { position: absolute; top: calc(50% + 52px); left: 32px; right: 32px; text-align: center; font-size: 14px; line-height: 1.5; color: #d2c8e4; }
+      #boot .credit { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; font-size: 12px; line-height: 1.5; color: #aa9fc2; }
+      html[data-theme='light'] #boot .oa-mark { color: #1e1530; }
       html[data-theme='light'] #boot .oa-mark rect { fill: #4e356e; }
-      html[data-theme='light'] #boot .status { color: #3a4047; }
-      html[data-theme='light'] #boot .credit { color: #575d63; }
+      html[data-theme='light'] #boot .status { color: #3d3154; }
+      html[data-theme='light'] #boot .credit { color: #5f5378; }
+      html[data-colors='graphite'] #boot .oa-mark { color: #f7f4ef; }
+      html[data-colors='graphite'] #boot .status { color: #d6d1c8; }
+      html[data-colors='graphite'] #boot .credit { color: #b3ada4; }
+      html[data-colors='graphite'][data-theme='light'] #boot .oa-mark { color: #1c2126; }
+      html[data-colors='graphite'][data-theme='light'] #boot .status { color: #3a4047; }
+      html[data-colors='graphite'][data-theme='light'] #boot .credit { color: #575d63; }
     </style>
   </head>
   <body>

@@ -59,7 +59,30 @@ export const Cmd = {
   NotifyRunOpMode: 'CMD_NOTIFY_RUN_OP_MODE',
   NotifyRobotState: 'CMD_NOTIFY_ROBOT_STATE',
   NotifyOpModeList: 'CMD_NOTIFY_OP_MODE_LIST',
+  /** Named only so it can be refused: see NEVER_SEND_COMMANDS. */
+  RequestAboutInfo: 'CMD_REQUEST_ABOUT_INFO',
 } as const;
+
+/**
+ * Commands OpenArena never sends, with the reason. The hub answers
+ * CMD_REQUEST_ABOUT_INFO with its About info, whose network text carries the
+ * hub Wi-Fi passphrase in clear text (SDK 12.0 AccessPointAssistant.getInfo).
+ */
+export const NEVER_SEND_COMMANDS: ReadonlyMap<string, string> = new Map([
+  [Cmd.RequestAboutInfo, 'OpenArena never asks the hub for its About info: the reply carries the hub Wi-Fi password.'],
+]);
+
+/** Telemetry keys the Robot Controller's event loop sends on its own (SDK 12.0 EventLoopManager). */
+export const SystemTelemetryKey = {
+  None: '$System$None$',
+  Error: '$System$Error$',
+  Warning: '$System$Warning$',
+  RobotBattery: '$Robot$Battery$Level$',
+  RcBattery: '$RobotController$Battery$Status$',
+} as const;
+
+/** The battery value when the hub's active configuration has no voltage sensor. */
+export const NO_VOLTAGE_SENSOR = '$no$voltage$sensor$';
 
 /** The stop OpMode. Any command whose extra is this name stops the robot, whatever the command name. */
 export const STOP_OPMODE = '$Stop$Robot$';
@@ -330,6 +353,139 @@ function decodeUnsafe(buf: Uint8Array): DecodeResult {
       // The Robot Controller maps unknown type bytes to EMPTY.
       return { ok: true, msg: { kind: 'empty', seq, typeByte: type, payload } };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry (display only)
+// ---------------------------------------------------------------------------
+
+/**
+ * A TELEMETRY message (SDK 12.0 TelemetryMessage). Payload after the header:
+ * int64 timestamp (wall ms), u8 sorted, i8 robot state, u8 tag length and
+ * tag, u8 string count then each { u16 key length, key, u16 value length,
+ * value }, u8 number count then each { u16 key length, key, float32 }.
+ * Arrays keep packet order. Display only: nothing here gates a robot.
+ */
+export interface TelemetryMsg {
+  timestampMs: number;
+  sorted: boolean;
+  robotState: number;
+  tag: string;
+  strings: Array<[string, string]>;
+  numbers: Array<[string, number]>;
+}
+
+export type TelemetryDecodeResult = { ok: true; telemetry: TelemetryMsg } | { ok: false; reason: string };
+
+const MAX_TELEMETRY_ENTRIES = 255;
+const MAX_TELEMETRY_KEY_BYTES = 0xffff;
+const MAX_TELEMETRY_TAG_BYTES = 0xff;
+const lenientUtf8 = new TextDecoder('utf-8');
+
+/** Decodes a TELEMETRY payload (header already stripped). Never throws; text is decoded leniently because it is display only. */
+export function decodeTelemetry(payload: Uint8Array): TelemetryDecodeResult {
+  try {
+    return decodeTelemetryUnsafe(payload);
+  } catch {
+    return { ok: false, reason: 'unreadable telemetry' };
+  }
+}
+
+function decodeTelemetryUnsafe(buf: Uint8Array): TelemetryDecodeResult {
+  const v = view(buf);
+  let at = 0;
+  const need = (n: number): boolean => at + n <= buf.length;
+  const text = (n: number): string => {
+    const s = lenientUtf8.decode(buf.subarray(at, at + n));
+    at += n;
+    return s;
+  };
+  if (!need(11)) return { ok: false, reason: 'telemetry too short' };
+  const timestampMs = Number(v.getBigInt64(0));
+  const sorted = v.getUint8(8) !== 0;
+  const robotState = v.getInt8(9);
+  const tagLen = v.getUint8(10);
+  at = 11;
+  if (!need(tagLen)) return { ok: false, reason: 'telemetry tag runs past the end' };
+  const tag = text(tagLen);
+  if (!need(1)) return { ok: false, reason: 'telemetry string count missing' };
+  const stringCount = v.getUint8(at);
+  at += 1;
+  const strings: Array<[string, string]> = [];
+  for (let i = 0; i < stringCount; i += 1) {
+    if (!need(2)) return { ok: false, reason: 'telemetry key length missing' };
+    const keyLen = v.getUint16(at);
+    at += 2;
+    if (!need(keyLen)) return { ok: false, reason: 'telemetry key runs past the end' };
+    const key = text(keyLen);
+    if (!need(2)) return { ok: false, reason: 'telemetry value length missing' };
+    const valueLen = v.getUint16(at);
+    at += 2;
+    if (!need(valueLen)) return { ok: false, reason: 'telemetry value runs past the end' };
+    strings.push([key, text(valueLen)]);
+  }
+  if (!need(1)) return { ok: false, reason: 'telemetry number count missing' };
+  const numberCount = v.getUint8(at);
+  at += 1;
+  const numbers: Array<[string, number]> = [];
+  for (let i = 0; i < numberCount; i += 1) {
+    if (!need(2)) return { ok: false, reason: 'telemetry key length missing' };
+    const keyLen = v.getUint16(at);
+    at += 2;
+    if (!need(keyLen)) return { ok: false, reason: 'telemetry key runs past the end' };
+    const key = text(keyLen);
+    if (!need(4)) return { ok: false, reason: 'telemetry number runs past the end' };
+    numbers.push([key, v.getFloat32(at)]);
+    at += 4;
+  }
+  if (at !== buf.length) return { ok: false, reason: 'telemetry has trailing bytes' };
+  return { ok: true, telemetry: { timestampMs, sorted, robotState, tag, strings, numbers } };
+}
+
+/** Encodes a whole TELEMETRY packet, header included (the fake Robot Controller and tests). Throws RangeError past the SDK's limits. */
+export function encodeTelemetry(msg: TelemetryMsg & { seq: number }): Uint8Array {
+  if (msg.strings.length > MAX_TELEMETRY_ENTRIES || msg.numbers.length > MAX_TELEMETRY_ENTRIES) throw new RangeError('Telemetry holds at most 255 strings and 255 numbers.');
+  const tag = utf8.encode(msg.tag);
+  if (tag.length > MAX_TELEMETRY_TAG_BYTES) throw new RangeError('Telemetry tag is longer than 255 bytes.');
+  const strings = msg.strings.map(([k, val]) => [utf8.encode(k), utf8.encode(val)] as const);
+  const numbers = msg.numbers.map(([k, n]) => [utf8.encode(k), n] as const);
+  for (const [k, val] of strings) if (k.length > MAX_TELEMETRY_KEY_BYTES || val.length > MAX_TELEMETRY_KEY_BYTES) throw new RangeError('Telemetry key or value is longer than 65535 bytes.');
+  for (const [k] of numbers) if (k.length > MAX_TELEMETRY_KEY_BYTES) throw new RangeError('Telemetry key is longer than 65535 bytes.');
+  let payloadLength = 8 + 1 + 1 + 1 + tag.length + 1 + 1;
+  for (const [k, val] of strings) payloadLength += 2 + k.length + 2 + val.length;
+  for (const [k] of numbers) payloadLength += 2 + k.length + 4;
+  if (HEADER_BYTES + payloadLength > MAX_PACKET_BYTES) throw new RangeError('Robocol telemetry is larger than the largest packet.');
+  const out = new Uint8Array(HEADER_BYTES + payloadLength);
+  const v = view(out);
+  v.setUint8(0, MsgType.Telemetry);
+  v.setUint16(1, payloadLength);
+  v.setUint16(3, u16(msg.seq));
+  v.setBigInt64(5, BigInt(Math.trunc(msg.timestampMs)));
+  v.setUint8(13, msg.sorted ? 1 : 0);
+  v.setInt8(14, msg.robotState);
+  v.setUint8(15, tag.length);
+  out.set(tag, 16);
+  let at = 16 + tag.length;
+  v.setUint8(at, strings.length);
+  at += 1;
+  for (const [k, val] of strings) {
+    v.setUint16(at, k.length);
+    out.set(k, at + 2);
+    at += 2 + k.length;
+    v.setUint16(at, val.length);
+    out.set(val, at + 2);
+    at += 2 + val.length;
+  }
+  v.setUint8(at, numbers.length);
+  at += 1;
+  for (const [k, n] of numbers) {
+    v.setUint16(at, k.length);
+    out.set(k, at + 2);
+    at += 2 + k.length;
+    v.setFloat32(at, n);
+    at += 4;
+  }
+  return out;
 }
 
 /** True when a command (of any name) carries the stop OpMode as its extra. Such a command is never held back. */

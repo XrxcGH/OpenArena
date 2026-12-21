@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { STATE_WORDS, formatClock, liveComparisonWord, message, readClock, type MatchRecord } from '@openarena/domain';
+import { STATE_WORDS, formatClock, isPracticeMatch, liveComparisonWord, message, readClock, type MatchRecord } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -7,6 +7,7 @@ import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
+import { PracticeActions, PracticeCard, practiceTitle } from './allinone/Practice.js';
 
 interface ReviewReply {
   ok: boolean;
@@ -32,23 +33,27 @@ export function MatchesPage({ state }: PageProps) {
   const onField = Object.entries(state.matches.onField);
   const fields = state.event.settings?.fields ?? [];
   const allInOne = state.mode.fieldMode === 'allInOne';
+  // Practice matches have their own card and console buttons; the tables list scheduled matches only.
+  const scheduled = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
+  const anyOnField = Object.values(state.matches.onField).some(Boolean);
 
   return (
     <>
       <PageHeader title="Matches" sub="The match console: load, start, and end each field's match, watch the clock, and commit results." />
       {!allInOne ? <Callout>{message('aio.notAllInOne').what}</Callout> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
-      {state.matches.order.length === 0 ? (
+      {allInOne && state.event.settings ? <PracticeCard state={state} /> : null}
+      {scheduled.length === 0 && !anyOnField ? (
         <EmptyState
           icon="schedule"
-          title="No matches yet"
+          title="No scheduled matches yet"
           actions={
             <button type="button" className="btn" onClick={() => go('schedule')}>
               Go to Schedule
             </button>
           }
         >
-          Publish a qualification schedule first.
+          {allInOne && state.event.settings ? 'Publish a qualification schedule, or run a practice match above.' : 'Publish a qualification schedule first.'}
         </EmptyState>
       ) : (
         <>
@@ -58,7 +63,8 @@ export function MatchesPage({ state }: PageProps) {
         const label = fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`;
         return <FieldConsole key={fieldId} label={label} fieldId={fieldId} record={record} pack={pack} state={state} />;
       })}
-      <Section title="All matches">
+      {scheduled.length > 0 ? (
+      <Section title="Scheduled matches">
         <div className="table-box">
         <table className="table aio">
           <thead>
@@ -71,7 +77,7 @@ export function MatchesPage({ state }: PageProps) {
             </tr>
           </thead>
           <tbody>
-            {state.matches.order.map((k) => {
+            {scheduled.map((k) => {
               const m = state.matches.byKey[k]!;
               const r = state.scoring.results[k];
               return (
@@ -92,6 +98,7 @@ export function MatchesPage({ state }: PageProps) {
         </table>
         </div>
       </Section>
+      ) : null}
         </>
       )}
     </>
@@ -122,6 +129,9 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
   const [choice, setChoice] = useState('');
   const [lostReason, setLostReason] = useState('');
   const key = record?.match.matchKey ?? null;
+  const practice = record ? isPracticeMatch(record.match) : false;
+  // A practice record takes its buttons from PracticeActions; the scheduled-match buttons see no record.
+  const std = practice ? undefined : record;
   const reviewing = record && (record.state === 'running' || record.state === 'scoring' || record.state === 'underReview' || record.state === 'committed');
   const reviewReply = usePoll(reviewing && key ? `/api/review?match=${encodeURIComponent(key)}` : null, 1000);
   const review = reviewReply as unknown as ReviewReply | null;
@@ -139,7 +149,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
   const missing = review?.view?.missing ?? [];
 
   return (
-    <Section title={`${label}: ${key ? `${key}, ${STATE_WORDS[record!.state]}` : 'no match loaded'}`}>
+    <Section title={practice ? <>{practiceTitle(label, record!)} <span className="badge info">Practice</span></> : `${label}: ${key ? `${key}, ${STATE_WORDS[record!.state]}` : 'no match loaded'}`}>
       {record ? (
         <div className="aio-row">
           {record.match.sides.map((s) => (
@@ -154,6 +164,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
         </div>
       ) : null}
 
+      {practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
       <div className="aio-actions">
         {(!record || record.state === 'posted' || record.state === 'scheduled') && loadable.length === 0 ? <p className="muted">No match is waiting for this field.</p> : null}
         {(!record || record.state === 'posted' || record.state === 'scheduled') && loadable.length > 0 ? (
@@ -173,7 +184,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </button>
           </>
         ) : null}
-        {record?.state === 'loaded' ? (
+        {std?.state === 'loaded' ? (
           <>
             <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
               Start match
@@ -186,7 +197,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </button>
           </>
         ) : null}
-        {record?.state === 'running' ? (
+        {std?.state === 'running' ? (
           <>
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/end', { matchKey: key })}>
               End early
@@ -196,7 +207,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </button>
           </>
         ) : null}
-        {record?.state === 'aborted' ? (
+        {std?.state === 'aborted' ? (
           <>
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/replay', { matchKey: key })}>
               Set for replay
@@ -206,7 +217,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </button>
           </>
         ) : null}
-        {record?.state === 'committed' ? (
+        {std?.state === 'committed' ? (
           <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/match/post', { matchKey: key })}>
             Post to screens
           </button>
@@ -224,14 +235,14 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             <strong>
               {committed
                 ? committed.result?.tie
-                  ? 'Tie, committed'
-                  : `${sideLabel(committed.result?.winner ?? '')} wins, committed`
+                  ? `Tie${practice ? '' : ', committed'}`
+                  : `${sideLabel(committed.result?.winner ?? '')} wins${practice ? '' : ', committed'}`
                 : totals
                   ? liveComparisonWord(Object.values(totals))
                   : ''}
             </strong>
           </div>
-          {!committed ? <p className="aio-muted">{message('aio.reviewWaiting').what}</p> : null}
+          {!committed && !practice ? <p className="aio-muted">{message('aio.reviewWaiting').what}</p> : null}
           <div className="table-box">
         <table className="table aio">
             <thead>
@@ -260,7 +271,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
             </tbody>
           </table>
         </div>
-          {!committed && (record.state === 'scoring' || record.state === 'underReview') ? (
+          {!committed && !practice && (record.state === 'scoring' || record.state === 'underReview') ? (
             <>
               {(review.view?.blockers ?? []).map((b) => (
                 <p key={b} className="aio-check fail">

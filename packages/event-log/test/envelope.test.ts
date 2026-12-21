@@ -75,6 +75,64 @@ describe('envelope', () => {
     expect(result.problems[0]?.path).toBe('visibility');
   });
 
+  describe('desk types for events, practice, the hub panel, and the bench', () => {
+    const programs = new ProgramRegistry(['ftc']);
+    const samples: Array<{ type: string; visibility: AnyEnvelope['visibility']; data: Record<string, unknown> }> = [
+      { type: 'desk.event.closed', visibility: 'private', data: { next: 'open', byRole: 'admin', robotStop: 'confirmed', matchesAborted: ['qm3'], sessionsEnded: 2 } },
+      { type: 'desk.event.opened', visibility: 'private', data: { byRole: 'admin', fromEventKey: 'demo-practice-a' } },
+      { type: 'desk.practice.opened', visibility: 'private', data: { matchKey: 'pm1', byRole: 'desk', unlisted: ['88801'], repeatOf: null } },
+      { type: 'desk.practice.closed', visibility: 'public', data: { matchKey: 'pm1', outcome: 'kept', byRole: 'desk' } },
+      { type: 'desk.robot.ftc.hub', visibility: 'private', data: { station: 'S1', team: '1001', kind: 'paired', robocolVersion: 124, sdk: '12.0, built September 2026' } },
+      { type: 'desk.robot.bench.rules', visibility: 'private', data: { hubKey: 'hub-1', hubLabel: 'Bench hub 1', items: ['blocks', 'clear', 'power'], byRole: 'admin' } },
+      {
+        type: 'desk.robot.bench.result',
+        visibility: 'private',
+        data: { hubKey: 'hub-1', hubLabel: 'Bench hub 1', test: 'B3', result: 'pass', runId: 'r1', trials: 50, planTrials: 50, measured: { stopAckMsMax: 42 }, sdk: '12.0', robocolVersion: 124, rcAppVersion: null, openArenaVersion: '0.1.0-beta.3+abc1234', byRole: 'admin' },
+      },
+      { type: 'desk.robot.stopAll', visibility: 'private', data: { matchKey: null, byRole: 'loopback', via: 'desktopKey' } },
+      { type: 'desk.robot.stopAll', visibility: 'private', data: { matchKey: 'qm1', byRole: 'fieldLead' } },
+      {
+        type: 'desk.robot.setting',
+        visibility: 'private',
+        data: { value: 'test', transport: 'udp', byRole: 'admin', reason: 'Bench tests.', acknowledgedUnverified: true, purpose: 'bench', benchHubKey: 'hub-1' },
+      },
+    ];
+
+    for (const s of samples) {
+      it(`${s.type} validates as ${s.visibility}${s.data.via ? ' with via' : ''}${s.data.purpose ? ' with purpose' : ''}`, () => {
+        const result = validateEnvelope(sample(s as Partial<AnyEnvelope>), { programs, requireKnownType: true });
+        expect(result.problems).toEqual([]);
+      });
+    }
+
+    it('refuses each new type at the wrong visibility', () => {
+      for (const s of samples) {
+        const wrong = s.visibility === 'public' ? 'private' : 'public';
+        const result = validateEnvelope(sample({ ...s, visibility: wrong } as Partial<AnyEnvelope>), { programs, requireKnownType: true });
+        expect(result.problems.some((p) => p.path === 'visibility')).toBe(true);
+      }
+    });
+
+    it('refuses each new type without its required keys', () => {
+      const missing: Record<string, string[]> = {
+        'desk.event.closed': ['data.next', 'data.byRole', 'data.robotStop', 'data.matchesAborted', 'data.sessionsEnded'],
+        'desk.event.opened': ['data.byRole', 'data.fromEventKey'],
+        'desk.practice.opened': ['data.matchKey', 'data.byRole', 'data.unlisted', 'data.repeatOf'],
+        'desk.practice.closed': ['data.matchKey', 'data.outcome', 'data.byRole'],
+        'desk.robot.ftc.hub': ['data.station', 'data.team', 'data.kind'],
+        'desk.robot.bench.rules': ['data.hubKey', 'data.items', 'data.byRole'],
+        'desk.robot.bench.result': ['data.hubKey', 'data.test', 'data.result', 'data.measured', 'data.openArenaVersion', 'data.byRole'],
+      };
+      for (const [type, paths] of Object.entries(missing)) {
+        const visibility = type === 'desk.practice.closed' ? 'public' : 'private';
+        const result = validateEnvelope(sample({ type, visibility, data: {} }), { programs, requireKnownType: true });
+        expect(result.problems.map((p) => p.path)).toEqual(paths);
+      }
+      const noOutcome = validateEnvelope(sample({ type: 'desk.practice.closed', data: { matchKey: 'pm1', byRole: 'desk' } }));
+      expect(noOutcome.problems.map((p) => p.path)).toEqual(['data.outcome']);
+    });
+  });
+
   it('keeps unknown envelope fields and ignores unknown types for readers', () => {
     const ev = { ...sample({ type: 'other.thing' }), extraField: 1 };
     const result = validateEnvelope(ev);

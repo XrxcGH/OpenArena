@@ -6,20 +6,23 @@
  */
 
 import type { ComponentType } from 'react';
-import type { OpenArenaState } from '@openarena/domain';
+import type { DeskInfo, OpenArenaState } from '@openarena/domain';
 import { AboutPage } from './About.js';
 import { DisplaysPage } from './Displays.js';
 import { EventPage } from './Event.js';
 import { OverviewPage } from './Overview.js';
 import { RolesPage } from './Roles.js';
 import { SchedulePage } from './Schedule.js';
-import { RobotPage } from './Robot.js';
+import { RobotGatedPage } from './RobotGate.js';
 import { SettingsPage } from './Settings.js';
 import { MatchesPage } from './Matches.js';
 import { ResultsPage } from './Results.js';
 import { ReportsPage } from './Reports.js';
 import { SourcesPage } from './Sources.js';
 import { TeamsPage } from './Teams.js';
+import { JoinPage } from './Join.js';
+import { FieldToolsPage } from './FieldTools.js';
+import { robotUiShown } from '../lib/program.js';
 
 export interface PageProps {
   state: OpenArenaState;
@@ -36,6 +39,8 @@ export interface PageEntry {
   section?: PageSection;
   /** An icon name from shell/icons.tsx; the page id when absent. */
   icon?: string;
+  /** False hides the menu item (the page still renders if opened). Absent means always shown. */
+  shown?: (desk: DeskInfo, state: OpenArenaState) => boolean;
 }
 
 export const PAGES: readonly PageEntry[] = [
@@ -43,11 +48,13 @@ export const PAGES: readonly PageEntry[] = [
   { id: 'teams', label: 'Teams', component: TeamsPage, section: 'Setup' },
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },
   { id: 'displays', label: 'Displays', component: DisplaysPage, section: 'Setup' },
+  { id: 'join', label: 'Join codes', component: JoinPage, section: 'Setup', icon: 'qr' },
   { id: 'roles', label: 'Roles and access', component: RolesPage, section: 'Setup' },
   { id: 'settings', label: 'Settings', component: SettingsPage, section: 'Setup', icon: 'gear' },
   { id: 'overview', label: 'Overview', component: OverviewPage, section: 'Run' },
   { id: 'matches', label: 'Matches', component: MatchesPage, section: 'Run' },
-  { id: 'robot', label: 'Robot control', component: RobotPage, section: 'Run' },
+  { id: 'robot', label: 'Robot control', component: RobotGatedPage, section: 'Run', shown: robotUiShown },
+  { id: 'fieldtools', label: 'Field tools', component: FieldToolsPage, section: 'Run', icon: 'settings' },
   { id: 'sources', label: 'Sources and health', component: SourcesPage, section: 'Run' },
   { id: 'results', label: 'Results and rankings', component: ResultsPage, section: 'Reports' },
   { id: 'reports', label: 'Reports and backup', component: ReportsPage, section: 'Reports' },

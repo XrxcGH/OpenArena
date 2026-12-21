@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { Role } from '@openarena/domain';
+import { isPracticeMatch, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { Callout, EmptyState } from '../shell/pageKit.js';
+import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
+import { BenchView } from './robot/Bench.js';
+import { HubStatusPanel } from './robot/HubStatus.js';
 import { LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
 import './Robot.css';
 
@@ -19,14 +21,17 @@ export function robotEmptyTitle(panel: Pick<RobotPanel, 'setting'>): string {
  * controls. Stop All, Disable, and the team STOP never ask to confirm or sign
  * in; the controls that start a robot need the field lead's sign-in.
  */
-export function RobotPage(_props: PageProps) {
+export function RobotPage({ state }: PageProps) {
   const [panel, setPanel] = useState<RobotPanel | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  const [view, setView] = useState<'robot' | 'bench'>('robot');
   const { desk, go } = useDesk();
   const session = desk.session as { role: Role; roles?: Role[] } | null;
   const roles = session ? (session.roles ?? [session.role]) : [];
   const fieldLead = roles.includes('fieldLead') || roles.includes('admin');
+  // The match card's default key: the practice match loaded on a field, if any (robot control is not linked to its clock).
+  const practiceKey = Object.values(state?.matches.onField ?? {}).find((k) => k != null && state.matches.byKey[k] && isPracticeMatch(state.matches.byKey[k]!.match)) ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -94,7 +99,35 @@ export function RobotPage(_props: PageProps) {
       {panel ? (
         <>
           <Callout kind="warn">{panel.unverified}</Callout>
-          {panel.stations.length === 0 ? (
+          {/* Team STOP stays above the view switch, so it is reachable in both views. */}
+          {panel.stations[0] || panel.bench?.run ? (
+            <div className="row robot-row">
+              <button type="button" className="btn stop" onClick={() => void act('team-stop')}>
+                Team STOP
+              </button>
+            </div>
+          ) : null}
+          <div className="robot-view-switch">
+            <Segmented<'robot' | 'bench'>
+              label="View"
+              value={view}
+              options={[
+                { value: 'robot', label: 'Match controls' },
+                { value: 'bench', label: 'Bench tests' },
+              ]}
+              onChange={setView}
+            />
+          </div>
+          {view === 'bench' ? (
+            panel.bench ? (
+              <>
+                <BenchView bench={panel.bench} gate={panel.gate} fieldLead={fieldLead} />
+                {fieldLead ? null : <FieldLeadSignIn />}
+              </>
+            ) : (
+              <Callout kind="info">Bench tests are not part of this build.</Callout>
+            )
+          ) : panel.stations.length === 0 ? (
             <EmptyState
               icon="robot"
               title={robotEmptyTitle(panel)}
@@ -114,16 +147,8 @@ export function RobotPage(_props: PageProps) {
               <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />
             ))}
           </div>
-          {panel.stations[0] ? (
-            <>
-              <div className="row robot-row">
-                <button type="button" className="btn stop" onClick={() => void act('team-stop')}>
-                  Team STOP
-                </button>
-              </div>
-              {fieldLead ? <BenchControls s={panel.stations[0]} act={act} /> : <FieldLeadSignIn />}
-            </>
-          ) : null}
+          {view === 'robot' && panel.stations[0] ? fieldLead ? <BenchControls s={panel.stations[0]} act={act} defaultKey={practiceKey} /> : <FieldLeadSignIn /> : null}
+          <HubStatusPanel hub={panel.hub} />
         </>
       ) : (
         <Callout kind="err" role="alert">
@@ -183,16 +208,17 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
   );
 }
 
-function BenchControls({ s, act }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void> }) {
-  const [matchKey, setMatchKey] = useState('P1');
+function BenchControls({ s, act, defaultKey }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void>; defaultKey: string | null }) {
+  const [typedKey, setMatchKey] = useState<string | null>(null);
+  const matchKey = typedKey ?? defaultKey ?? 'P1';
   const normal = s.opModes.filter((n) => !n.startsWith('$'));
   const [auto, setAuto] = useState('');
   const [teleop, setTeleop] = useState('');
   const pickAuto = auto || s.autoOpMode || normal[0] || '';
   const pickTeleop = teleop || s.teleopOpMode || normal[0] || '';
   return (
-    <section className="card bench" aria-label="Bench controls">
-      <div className="card-head">Bench controls (robot control test, adults only)</div>
+    <section className="card bench" aria-label="Match controls">
+      <div className="card-head">Match controls (robot control test, adults only)</div>
       <div className="card-body">
       <div className="row">
         <label>

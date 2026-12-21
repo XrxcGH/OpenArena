@@ -7,6 +7,7 @@
  */
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
+import { countBox, redraw, typedCount } from '../shared/count.js';
 
 restartOnError();
 
@@ -95,10 +96,17 @@ function control(path, info, value) {
   plus.disabled = info.max !== null && n >= info.max;
   minus.addEventListener('click', () => stage(path, n - 1));
   plus.addEventListener('click', () => stage(path, n + 1));
-  return h('span', { class: 'fs-count' }, [minus, h('output', {}, [String(n)]), plus]);
+  // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
+  const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min ?? null, max: info.max ?? null, disabled: false, onCommit: (v) => stage(path, v) }) : h('output', {}, [String(n)]);
+  return h('span', { class: 'fs-count' }, [minus, shown, plus]);
 }
 
+/** Redraws, but never while a count box holds a half-typed number; a skipped poll draws on the next one. */
 function render() {
+  if (!redraw(document, app, draw)) lastShape = '';
+}
+
+function draw() {
   const r = last;
   if (!r) return;
   app.replaceChildren();

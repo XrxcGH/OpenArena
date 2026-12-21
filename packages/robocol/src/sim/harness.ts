@@ -24,6 +24,8 @@ export interface ModeDWorldOptions {
   stepMs?: number;
   latencyMs?: number;
   testOnlyNoFlush?: boolean;
+  /** The IANA time zone the Driver Station heartbeat carries; absent: UTC. */
+  timeZone?: string;
   /** Also sends every robot log event here (the in-app simulator logs to the event log). */
   onLog?: RobotLogSink;
   onAlarm?: (says: string) => void;
@@ -58,6 +60,7 @@ export class ModeDWorld {
       ...(opts.match ? { match: opts.match } : {}),
       ...(opts.policy ? { policy: opts.policy } : {}),
       ...(opts.testOnlyNoFlush ? { testOnlyNoFlush: true } : {}),
+      ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
     });
   }
 

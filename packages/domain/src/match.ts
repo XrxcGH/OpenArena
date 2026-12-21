@@ -125,6 +125,16 @@ export function isInProgress(state: MatchState): boolean {
   return state !== 'scheduled' && state !== 'posted';
 }
 
+/** A practice match: no schedule, never ranked, never in results or exports. */
+export function isPracticeMatch(m: { level: string }): boolean {
+  return m.level === 'practice';
+}
+
+/** "Practice 3" for a practice match; the match key otherwise. */
+export function matchName(m: Pick<ScheduledMatch, 'matchKey' | 'level' | 'number'>): string {
+  return isPracticeMatch(m) ? `Practice ${m.number}` : m.matchKey;
+}
+
 /** True while a robot could be enabled: only while the match clock runs. */
 export function robotsMayRun(state: MatchState): boolean {
   return state === 'running';

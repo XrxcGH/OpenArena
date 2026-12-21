@@ -7,12 +7,14 @@ Program profiles and season packs: the data that tells OpenArena how a program p
 | File | What it is |
 |---|---|
 | `data/profiles/ftc.json` | FIRST Tech Challenge: 2 teams per alliance, red and blue. Default pack: `ftc-2026-27-biobuzz`. |
-| `data/profiles/frc.json` | FIRST Robotics Competition: 3 teams per alliance. No pack yet. |
+| `data/profiles/frc.json` | FIRST Robotics Competition: 3 teams per alliance. Robot control is not offered. Default pack: `frc-2026-rebuilt`. |
 | `data/profiles/table-play.json` | Generic table play, one team per table. No pack yet. |
 | `data/profiles/fictional.json` | A made-up program that proves a new program needs only a profile and a pack. Default pack: `fictional-demo`. |
 | `data/packs/ftc-2026-27-biobuzz.json` | FTC 2026-27, BIOBUZZ, read from the Competition Manual at Team Update 14. |
 | `data/packs/fictional-demo.json` | Orbit Orchard, a fictional game for the fictional program. |
 | `data/packs/demo-fictional-ftc.json` | Gear Garden, a fictional game shaped like FTC, for demos and tests. |
+| `data/packs/frc-2026-rebuilt.json` | FRC 2026, REBUILT, read from the 2026 Game Manual (HTML edition). Unconfirmed readings are in its openItems. |
+| `data/packs/frc-2026-alliance-score.json` | REBUILT timing with one alliance score entry per side, ranked in plain score order by average alliance score, not by FRC ranking points. For any FRC game OpenArena does not model yet. |
 
 ## What a pack holds
 

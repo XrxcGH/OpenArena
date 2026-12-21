@@ -1,0 +1,323 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { blankEvent, type DeskInfo, type StoredEvent } from '@openarena/domain';
+import type { CoreConfig } from '../src/config.js';
+import { startCore, type RunningCore } from '../src/core.js';
+import { BackupStore, backupFolderName } from '../src/allinone/backup.js';
+import { EventLibrary, LIBRARY_SAYS, resolveEventFolder } from '../src/desk/library.js';
+import { matchRoute } from '../src/routes.js';
+import { Device } from './device.js';
+
+const ADMIN = 'Kestrel-Harbor-42';
+const SCORER = 'scorer-shop-code-8841';
+
+let dir: string;
+let root: string;
+let machine: string;
+let core: RunningCore;
+
+const config = (): CoreConfig => ({
+  dataDir: join(dir, 'unused'),
+  settingsDir: machine,
+  eventsDir: root,
+  pinned: false,
+  surfacesDir: null,
+  uiDir: null,
+  host: '127.0.0.1',
+  port: 0,
+  eventKey: 'unconfigured',
+  program: 'ftc',
+  version: 'test',
+  lan: false,
+});
+
+/** Starts the core the way core/src/main.ts does: the library picks the folder. */
+async function boot(): Promise<RunningCore> {
+  const cfg = config();
+  const opened = resolveEventFolder(cfg);
+  cfg.dataDir = opened.dataDir;
+  cfg.eventKey = opened.eventKey;
+  return startCore(cfg, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true });
+}
+
+/** The planned restart: close, then start again. */
+async function restart(): Promise<void> {
+  await core.close();
+  core = await boot();
+}
+
+function readyEvent(eventKey: string): StoredEvent {
+  return {
+    ...blankEvent(),
+    eventKey,
+    name: `Shop practice ${eventKey.slice(-1).toUpperCase()}`,
+    shortName: `Practice ${eventKey.slice(-1).toUpperCase()}`,
+    startDate: '2027-01-16',
+    endDate: '2027-01-16',
+    timeZone: 'America/Chicago',
+    hostKind: 'groundworkInHouse',
+    programId: 'ftc',
+    seasonPackId: 'demo-fictional-ftc',
+    fieldSystemMode: 'allInOne',
+    wizardCompletedAt: '2026-12-20T12:00:00.000Z',
+  };
+}
+
+function writeEvent(id: string, event: StoredEvent): void {
+  mkdirSync(join(root, id), { recursive: true });
+  writeFileSync(join(root, id, 'event.json'), JSON.stringify(event));
+}
+
+/** Every line of an event folder's logs, in order. */
+function logLines(id: string): Array<{ type: string; data: Record<string, unknown> }> {
+  const logs = join(root, id, 'logs');
+  return readdirSync(logs)
+    .filter((f) => f.endsWith('.ndjson'))
+    .flatMap((f) => readFileSync(join(logs, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+}
+
+const url = (path = '') => `http://127.0.0.1:${core.port}${path}`;
+const admin = new Device(() => url());
+const scorer = new Device(() => url());
+const stranger = new Device(() => url());
+const desk = async (): Promise<DeskInfo> => (await admin.get('/api/desk')).body as DeskInfo;
+const types = () => core.log.events.map((e) => e.type);
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'openarena-events-'));
+  root = join(dir, 'events');
+  machine = join(dir, 'machine');
+  writeEvent('shop-a', readyEvent('shop-practice-a'));
+  writeEvent('shop-b', readyEvent('shop-practice-b'));
+  new EventLibrary({ root, machineDir: machine }).setCurrent('shop-a', null);
+  core = await boot();
+  expect((await admin.post('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).status).toBe(200);
+});
+
+afterAll(async () => {
+  await core.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the Events list and the switch refusals', () => {
+  it('GET /api/events is loopback only and marks the open event', async () => {
+    expect(matchRoute('GET', '/api/events')).toMatchObject({ role: 'desk', loopbackOnly: true });
+    for (const p of ['/api/events/new', '/api/events/open', '/api/events/close']) expect(matchRoute('POST', p)).toMatchObject({ role: 'admin', loopbackOnly: true });
+    const r = await admin.get('/api/events');
+    expect(r.status).toBe(200);
+    expect(r.body.events.map((e: { id: string; current: boolean }) => [e.id, e.current])).toEqual([
+      ['shop-a', true],
+      ['shop-b', false],
+    ]);
+    expect(core.log.stream).toBe('openarena:shop-practice-a');
+    const info = (await desk()).library!;
+    expect(info).toMatchObject({ enabled: true, home: false, currentId: 'shop-a', restartPending: false, firstEvent: false, pinnedSays: null });
+    expect(info.recent.map((e) => e.id)).toEqual(['shop-a']);
+  });
+
+  it('open needs an admin session', async () => {
+    const r = await stranger.post('/api/events/open', { id: 'shop-b' });
+    expect(r.status).toBe(401);
+    expect(r.body.signIn).toBe('admin');
+  });
+
+  it('refuses an unknown id, a path, the open event, and a duplicate key, each with its sentence', async () => {
+    expect((await admin.post('/api/events/open', { id: 'nope' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.unknown });
+    expect((await admin.post('/api/events/open', { id: '../shop-b' })).status).toBe(404);
+    expect((await admin.post('/api/events/open', { id: 'shop-a' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.current });
+    writeEvent('shop-c', readyEvent('shop-practice-b'));
+    const dup = await admin.post('/api/events/open', { id: 'shop-b' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.says).toBe('Another event on this computer uses the key shop-practice-b. Move one of the two event folders out of the events folder first.');
+    rmSync(join(root, 'shop-c'), { recursive: true, force: true });
+    expect(types()).not.toContain('desk.event.closed');
+  });
+
+  it('refuses a switch while a bench test runs, and Stop All still stops the bench run', async () => {
+    let running = true;
+    core.robot.setBenchRun({ running: () => running, stopAll: () => ((running = false), true), close: () => undefined });
+    const r = await admin.post('/api/events/open', { id: 'shop-b' });
+    expect(r.status).toBe(409);
+    expect(r.body.says).toBe(LIBRARY_SAYS.benchRunning);
+    const stop = await core.robot.act('stop-all', {}, { roles: ['desk'], label: 'desk' });
+    expect(stop.ok).toBe(true);
+    expect(running).toBe(false);
+    core.robot.setBenchRun(null);
+    expect(types()).not.toContain('desk.event.closed');
+  });
+
+  it('a wizard save may not take another event\'s key', async () => {
+    const r = await admin.post('/api/event/settings', { settings: { eventKey: 'shop-practice-b' } });
+    expect(r.status).toBe(409);
+    expect(r.body.says).toBe(LIBRARY_SAYS.keyTaken('shop-practice-b'));
+  });
+
+  it('is refused while the emergency banner is up', async () => {
+    expect((await admin.post('/api/emergency/raise', { kind: 'hold', confirm: true })).status).toBe(200);
+    const r = await admin.post('/api/events/open', { id: 'shop-b' });
+    expect(r.status).toBe(409);
+    expect(r.body.says).toBe(LIBRARY_SAYS.emergency);
+    expect((await admin.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+  });
+});
+
+describe('opening another event', () => {
+  it('Stop All first, then robot control off, a backup, sessions ended, and desk.event.closed', async () => {
+    // A scorer tablet signed in, a backup folder set, and the simulator robot on.
+    expect((await admin.post('/api/codes/set', { role: 'scorer', code: SCORER, confirm: SCORER, adminCode: ADMIN })).status).toBe(200);
+    expect((await scorer.post('/api/session', { role: 'scorer', code: SCORER })).status).toBe(200);
+    core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    expect(new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
+    const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
+    expect(on.ok, JSON.stringify(on)).toBe(true);
+    (core.robot as unknown as { engine: { world: { run(ms: number): void } } }).engine.world.run(3000);
+    expect(core.robot.active()).toBe(true);
+
+    const r = await admin.post('/api/events/open', { id: 'shop-b' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, restartNeeded: true, robotStop: 'confirmed', matchesAborted: [], id: 'shop-b' });
+    expect(r.body.sessionsEnded).toBeGreaterThanOrEqual(1);
+
+    const t = types();
+    const stopAt = t.lastIndexOf('desk.robot.stopAll');
+    const offAt = t.lastIndexOf('desk.robot.setting');
+    const backupAt = t.lastIndexOf('desk.backup.written');
+    const closedAt = t.lastIndexOf('desk.event.closed');
+    expect(stopAt).toBeGreaterThan(-1);
+    expect(stopAt).toBeLessThan(offAt);
+    expect(offAt).toBeLessThan(backupAt);
+    expect(backupAt).toBeLessThan(closedAt);
+    expect(core.state().robot.setting.value).toBe('off');
+    expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.closed', visibility: 'private', data: { next: 'open', byRole: 'admin', robotStop: 'confirmed', matchesAborted: [], sessionsEnded: r.body.sessionsEnded } });
+
+    // The scorer signs in again; this computer's admin stays signed in.
+    expect((await scorer.get('/api/session')).body.session).toBeNull();
+    expect((await admin.get('/api/session')).body.session).toMatchObject({ role: 'admin' });
+    expect(JSON.parse(readFileSync(join(machine, 'library.json'), 'utf8')).roots[root].current).toBe('shop-b');
+    const info = await desk();
+    expect(info.library!.restartPending).toBe(true);
+    expect(info.lan.restartReasons).toContain('eventSwitch');
+    expect((await admin.post('/api/events/close', {})).body.says).toBe(LIBRARY_SAYS.switching);
+  });
+
+  it('after the restart the other event is open, its log says who opened it, and the old log closed with the reason', async () => {
+    await restart();
+    expect(core.log.stream).toBe('openarena:shop-practice-b');
+    expect(core.log.events.find((e) => e.type === 'desk.event.opened')?.data).toEqual({ byRole: 'admin', fromEventKey: 'shop-practice-a' });
+    const a = logLines('shop-a');
+    expect(a.at(-1)).toMatchObject({ type: 'log.closed', data: { reason: 'The event was closed in OpenArena.' } });
+    expect(core.state().robot.setting.value).toBe('off');
+    expect((await desk()).library).toMatchObject({ currentId: 'shop-b', restartPending: false });
+    expect((await desk()).library!.recent.map((e) => e.id)).toEqual(['shop-b', 'shop-a']);
+  });
+
+  it('a restore staged in one event waits for that event', async () => {
+    const backup = join(dir, 'usb', backupFolderName('shop-practice-a'));
+    expect(existsSync(join(backup, 'logs'))).toBe(true);
+    writeFileSync(join(machine, 'restore-pending.json'), JSON.stringify({ path: backup, dataDir: join(root, 'shop-a') }));
+    await restart();
+    expect(types()).not.toContain('desk.backup.restored');
+    expect(existsSync(join(machine, 'restore-pending.json'))).toBe(true);
+    expect((await admin.post('/api/events/open', { id: 'shop-a' })).status).toBe(200);
+    await restart();
+    expect(core.log.stream).toBe('openarena:shop-practice-a');
+    expect(types()).toContain('desk.backup.restored');
+    expect(existsSync(join(machine, 'restore-pending.json'))).toBe(false);
+    // The folder the restore moved aside is kept, and never listed as a second event with the same key.
+    expect(readdirSync(root).some((n) => n.startsWith('shop-a-before-restore-'))).toBe(true);
+    expect((await admin.get('/api/events')).body.events.map((e: { id: string; keyClash: boolean }) => [e.id, e.keyClash])).toEqual([
+      ['shop-a', false],
+      ['shop-b', false],
+    ]);
+  });
+
+  it('quitting with a robot active sends Stop All before log.closed and turns robot control off', async () => {
+    core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
+    expect(on.ok, JSON.stringify(on)).toBe(true);
+    (core.robot as unknown as { engine: { world: { run(ms: number): void } } }).engine.world.run(3000);
+    await restart();
+    const lines = logLines('shop-a').map((l) => l.type);
+    const closedAt = lines.lastIndexOf('log.closed');
+    const stopAt = lines.lastIndexOf('desk.robot.stopAll');
+    expect(stopAt).toBeGreaterThan(-1);
+    expect(stopAt).toBeLessThan(closedAt);
+    expect(lines.lastIndexOf('desk.robot.setting')).toBeLessThan(closedAt);
+    expect(core.state().robot.setting.value).toBe('off');
+    expect(lines.slice(stopAt)).not.toContain('desk.event.closed');
+  });
+});
+
+describe('the Events home', () => {
+  it('closing goes to the lobby, where setup routes refuse and Stop All still works', async () => {
+    const r = await admin.post('/api/events/close', {});
+    expect(r.body).toMatchObject({ ok: true, id: null, robotStop: 'none' });
+    expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.closed', data: { next: 'home' } });
+    await restart();
+    expect(core.log.stream).toBe('openarena:home');
+    const info = await desk();
+    expect(info.library).toMatchObject({ home: true, currentId: null });
+    expect(info.wizard.needed).toBe(true);
+    for (const [path, body] of [
+      ['/api/event/settings', { settings: { name: 'X' } }],
+      ['/api/wizard/finish', {}],
+      ['/api/teams/save', { teams: [] }],
+      ['/api/event/mode', { mode: 'linked' }],
+    ] as const) {
+      const res = await admin.post(path, body);
+      expect(res.status, path).toBe(409);
+      expect(res.body.says, path).toBe('No event is open. Open an event or set up a new one first.');
+    }
+    const stop = await fetch(url('/api/robot/stop-all'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(stop.status).toBe(200);
+    expect(types()).toContain('desk.robot.stopAll');
+    expect(existsSync(join(machine, 'lobby', 'logs'))).toBe(true);
+    const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true }, { roles: ['admin'], label: 'admin' });
+    expect(on.ok).toBe(false);
+    expect((await admin.post('/api/events/close', {})).body.says).toBe(LIBRARY_SAYS.alreadyHome);
+  });
+
+  it('a new event opens in setup, and the open marker names no previous event', async () => {
+    expect((await stranger.post('/api/events/new', {})).status).toBe(401);
+    const r = await admin.post('/api/events/new', {});
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.id).toMatch(/^\d{4}-\d{2}-\d{2}-1$/);
+    // The lobby is not an event: no desk.event.closed there.
+    expect(types()).not.toContain('desk.event.closed');
+    await restart();
+    expect(core.log.stream).toBe('openarena:unconfigured');
+    expect(core.log.events.find((e) => e.type === 'desk.event.opened')?.data).toEqual({ byRole: 'admin', fromEventKey: null });
+    const listed = (await admin.get('/api/events')).body.events as Array<{ id: string; status: string; current: boolean }>;
+    expect(listed.find((e) => e.id === r.body.id)).toMatchObject({ status: 'setup', current: true });
+    expect((await admin.post('/api/event/settings', { settings: { eventKey: 'shop-practice-a' } })).body.says).toBe(LIBRARY_SAYS.keyTaken('shop-practice-a'));
+    expect((await admin.post('/api/event/settings', { settings: { eventKey: 'shop-practice-c' } })).status).toBe(200);
+  });
+
+  it('closing an event still in setup never writes over the shared setup backup folder', async () => {
+    // The new event from the test above is open and still in setup, under the key every setup event shares.
+    expect(core.log.stream).toBe('openarena:unconfigured');
+    expect(new BackupStore(machine).target()).not.toBeNull();
+    const shared = join(dir, 'usb', backupFolderName('unconfigured'));
+    mkdirSync(shared, { recursive: true });
+    writeFileSync(join(shared, 'backup.json'), 'another setup event');
+    const r = await admin.post('/api/events/close', {});
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(readFileSync(join(shared, 'backup.json'), 'utf8')).toBe('another setup event');
+    expect(existsSync(join(shared, 'logs'))).toBe(false);
+    expect(types()).not.toContain('desk.backup.written');
+    await restart();
+  });
+
+  it('a pinned run cannot switch, and says why', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'openarena-pinned-'));
+    const pinned = await startCore({ ...config(), dataDir: join(d, 'event'), settingsDir: join(d, 'machine'), pinned: true });
+    const info = (await (await fetch(`http://127.0.0.1:${pinned.port}/api/desk`)).json()) as DeskInfo;
+    expect(info.library).toMatchObject({ enabled: false, pinnedSays: LIBRARY_SAYS.pinned, home: false });
+    const r = await fetch(`http://127.0.0.1:${pinned.port}/api/events/new`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(((await r.json()) as { says: string }).says).toBe(LIBRARY_SAYS.pinned);
+    await pinned.close();
+    rmSync(d, { recursive: true, force: true });
+  });
+});

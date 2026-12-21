@@ -13,6 +13,7 @@ import { configFromEnv } from './config.js';
 import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
+import { resolveEventFolder, type ResolvedEvent } from './desk/library.js';
 import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
@@ -43,12 +44,24 @@ async function main(): Promise<void> {
     config.settingsDir = join(dir, 'machine');
     config.eventKey = DEMO_EVENT_KEY;
     config.program = 'ftc';
+    config.pinned = true;
   }
+
   const monitor = new LoopLagMonitor();
   monitor.start();
   let core: RunningCore;
   try {
-    core = await startCore(config, { monitor });
+    // The event library picks the folder: the event library.json names, or the Events home's lobby. Pinned runs keep dataDir.
+    let opened: ResolvedEvent;
+    try {
+      opened = resolveEventFolder(config);
+    } catch (err) {
+      throw new CoreStartError('boot.folderNotWritable', err);
+    }
+    config.dataDir = opened.dataDir;
+    config.eventKey = opened.eventKey;
+    if (opened.settingsDir) config.settingsDir = opened.settingsDir;
+    core = await startCore(config, { monitor, ...(opened.library ? { library: opened.library, home: opened.home, currentId: opened.currentId } : {}), demo });
   } catch (err) {
     const says = err instanceof CoreStartError ? err.message : 'The OpenArena core could not start. Make a diagnostics bundle and tell the maintainers.';
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isPracticeMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
@@ -121,9 +122,9 @@ export function SchedulePage({ state }: PageProps) {
         </Section>
       ) : null}
 
-      {state.matches.order.length > 0 ? (
+      {state.matches.order.some((k) => !isPracticeMatch(state.matches.byKey[k]!.match)) ? (
         <Section title="Published matches">
-          <MatchTable matches={state.matches.order.map((k) => state.matches.byKey[k]!.match)} />
+          <MatchTable matches={state.matches.order.map((k) => state.matches.byKey[k]!.match).filter((m) => !isPracticeMatch(m))} />
         </Section>
       ) : null}
     </>

@@ -42,6 +42,7 @@ import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
+import { LIBRARY_SAYS, type DeskEvents, type SwitchTarget } from './library.js';
 import type { MachineSettings, MachineStore } from './machine.js';
 
 export interface DeskDeps {
@@ -82,6 +83,8 @@ export interface DeskDeps {
   teamListProblems?: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
   settingsProblems?: (event: StoredEvent) => string[];
+  /** The events on this computer and the switch between them. Absent: a pinned run that cannot switch. */
+  eventsLib?: DeskEvents;
   now: () => Date;
 }
 
@@ -192,6 +195,13 @@ export function createDeskApi(deps: DeskDeps) {
     return false;
   };
 
+  /** The Events home's lobby has no event, so setup routes refuse there. True when it refused. */
+  const noEventOpen = (ctx: Ctx): boolean => {
+    if (!deps.eventsLib?.home) return false;
+    refuse(ctx, 409, LIBRARY_SAYS.noEvent);
+    return true;
+  };
+
   /** The desk role: this computer, or a desk session. */
   const needDesk = (ctx: Ctx): boolean => {
     if ((ctx.loopback && deps.loopbackIsDesk !== false) || ctx.session?.roles.includes('desk')) return true;
@@ -234,7 +244,9 @@ export function createDeskApi(deps: DeskDeps) {
     const disk = diskSpace(deps.dataDir);
     const ms = deps.machine.settings;
     const ifaces = interfaces();
+    const library = deps.eventsLib?.info();
     const restartReasons = restartReasonsFor(ms, lan.endpoints, ifaces, port, event);
+    if (library?.restartPending) restartReasons.push('eventSwitch');
     return {
       version: deps.version,
       dataDir: deps.dataDir,
@@ -272,6 +284,7 @@ export function createDeskApi(deps: DeskDeps) {
         restarts: deps.restarts,
       },
       wizard: { needed: !deps.events.setupComplete || !deps.access.hasCode('admin'), missing: wizardMissing(event, deps.access.hasCode('admin')) },
+      ...(library ? { library } : {}),
     };
   };
 
@@ -360,7 +373,7 @@ export function createDeskApi(deps: DeskDeps) {
   });
 
   on('POST', '/api/wizard/finish', (ctx) => {
-    if (!needAdmin(ctx)) return;
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const event = deps.events.event;
     const missing = wizardMissing(event, deps.access.hasCode('admin'));
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
@@ -378,7 +391,7 @@ export function createDeskApi(deps: DeskDeps) {
   const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit'] as const;
 
   on('POST', '/api/event/settings', (ctx) => {
-    if (!needAdmin(ctx)) return;
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const patch = (ctx.body.settings ?? {}) as Partial<StoredEvent>;
     if (typeof patch !== 'object' || patch === null) return refuse(ctx, 400, 'Send the settings to save.');
     const current = deps.events.event ?? blankEvent();
@@ -393,6 +406,8 @@ export function createDeskApi(deps: DeskDeps) {
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');
+    // Backups are named by event key, so two events with one key would overwrite each other's backup.
+    if (next.eventKey && next.eventKey !== current.eventKey && deps.eventsLib?.keyTakenByOther(next.eventKey)) return refuse(ctx, 409, LIBRARY_SAYS.keyTaken(next.eventKey));
     if (current.wizardCompletedAt) {
       if (next.eventKey !== current.eventKey) return refuse(ctx, 400, says('setup.eventKeyLocked'));
       if (next.programId !== current.programId) return refuse(ctx, 400, 'The program cannot change after the wizard, because the event log is written for it.');
@@ -409,7 +424,7 @@ export function createDeskApi(deps: DeskDeps) {
   });
 
   on('POST', '/api/event/mode', async (ctx) => {
-    if (!needAdmin(ctx)) return;
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const event = deps.events.event;
     if (!event?.wizardCompletedAt) return refuse(ctx, 409, 'Finish the first-run wizard first. It sets the mode.');
     const target = ctx.body.mode as FieldMode;
@@ -439,7 +454,7 @@ export function createDeskApi(deps: DeskDeps) {
   };
 
   on('POST', '/api/teams/import', (ctx) => {
-    if (!needAdmin(ctx)) return;
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
@@ -454,7 +469,7 @@ export function createDeskApi(deps: DeskDeps) {
   });
 
   on('POST', '/api/teams/save', (ctx) => {
-    if (!needAdmin(ctx)) return;
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
@@ -469,6 +484,37 @@ export function createDeskApi(deps: DeskDeps) {
     deps.afterSetupChange?.();
     json(ctx, 200, { ok: true, teams: saved });
   });
+
+  // -------------------------------------------------------------------------
+  // Events on this computer: open, new, and close restart the core
+  // -------------------------------------------------------------------------
+
+  on('GET', '/api/events', (ctx) => {
+    if (!needDesk(ctx)) return;
+    const lib = deps.eventsLib;
+    json(ctx, 200, { ok: true, events: lib ? lib.list() : [], library: lib?.info() ?? null });
+  });
+
+  const switchRoute =
+    (kind: SwitchTarget['kind']): Handler =>
+    async (ctx) => {
+      // The admin; or, before any admin code is set, this computer (the first event sets the code).
+      const firstRun = ctx.loopback && !deps.access.hasCode('admin');
+      if (!firstRun && !needAdmin(ctx)) return;
+      if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
+      let next: SwitchTarget;
+      if (kind === 'open') {
+        if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to open.');
+        next = { kind: 'open', id: ctx.body.id };
+      } else next = { kind };
+      const byRole = ctx.session?.roles.includes('admin') ? 'admin' : 'loopback';
+      const r = await deps.eventsLib.switchTo(next, byRole, ctx.token);
+      if (!r.ok) return refuse(ctx, r.status, r.says);
+      json(ctx, 200, r);
+    };
+  on('POST', '/api/events/new', switchRoute('new'));
+  on('POST', '/api/events/open', switchRoute('open'));
+  on('POST', '/api/events/close', switchRoute('home'));
 
   // -------------------------------------------------------------------------
   // Roles and codes

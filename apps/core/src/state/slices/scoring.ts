@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@openarena/event-log';
 import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
@@ -104,6 +104,12 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
           },
         ],
       };
+    }
+    case 'desk.practice.closed': {
+      // A discarded practice match takes its entries and score with it. Station sequences stay, so tablets stay in order.
+      const d = ev.data as unknown as DeskPracticeClosed;
+      if (d.outcome !== 'discarded') return slice;
+      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), results: withoutMatch(slice.results, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
     }
     case 'desk.score.dispute': {
       const d = ev.data as unknown as DeskScoreDispute;

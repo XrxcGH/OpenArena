@@ -96,7 +96,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
         profiles: d.packs.profiles().map((p) => ({ programId: p.programId, displayName: p.displayName, fieldSystems: p.fieldSystems, matchLevels: p.matchLevels })),
       }),
   },
-  { method: 'GET', path: '/api/pack', roles: ANY, loopbackOnly: false, says: 'The event\'s season pack (game rules, public).', handle: (d) => ok({ pack: d.engine.pack(), stations: d.engine.stations(), sideIds: d.engine.sideIds() }) },
+  { method: 'GET', path: '/api/pack', roles: ANY, loopbackOnly: false, says: 'The event\'s season pack (game rules, public).', handle: (d) => ok({ pack: d.engine.pack(), stations: d.engine.stations(), sideIds: d.engine.sideIds(), practiceShape: d.engine.practiceShape() }) },
 
   { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: (d, c) => fromCommand(d.engine.generateSchedule(c.actor, c.body as never)) },
   { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
@@ -109,6 +109,11 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(d.engine.replayMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: (d, c) => fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(d.engine.postMatch(c.actor, c.body)) },
+
+  { method: 'POST', path: '/api/practice/open', roles: DESK, loopbackOnly: false, says: 'Loads a practice match with no schedule.', handle: (d, c) => fromCommand(d.engine.openPractice(c.actor, c.body)) },
+  { method: 'POST', path: '/api/practice/again', roles: DESK, loopbackOnly: false, says: 'Runs a practice match again with the same teams.', handle: (d, c) => fromCommand(d.engine.practiceAgain(c.actor, c.body)) },
+  { method: 'POST', path: '/api/practice/keep', roles: DESK, loopbackOnly: false, says: 'Keeps a practice result in the log and clears the field.', handle: (d, c) => fromCommand(d.engine.keepPractice(c.actor, c.body)) },
+  { method: 'POST', path: '/api/practice/discard', roles: DESK, loopbackOnly: false, says: 'Discards a practice match from the lists and screens.', handle: (d, c) => fromCommand(d.engine.discardPractice(c.actor, c.body)) },
 
   { method: 'GET', path: '/api/score/context', roles: SCORER, loopbackOnly: false, says: 'What a scorer tablet needs: its station, the pack, and open matches.', handle: scoreContext },
   { method: 'POST', path: '/api/score/presence', roles: SCORER, loopbackOnly: false, says: 'A scorer tablet says it is here.', handle: (d, c) => fromCommand(d.engine.heartbeat(c.actor, c.body.stationId)) },
@@ -191,6 +196,8 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
     .filter((m) => m.state === 'loaded' || m.state === 'running' || m.state === 'scoring' || m.state === 'underReview')
     .map((m) => ({
       matchKey: m.match.matchKey,
+      level: m.match.level,
+      number: m.match.number,
       fieldId: m.match.fieldId,
       state: m.state,
       sides: m.match.sides,

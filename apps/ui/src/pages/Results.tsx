@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@openarena/domain';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import { RECORD_LINE, flattenBreakdown, isPracticeMatch, liveComparisonWord } from '@openarena/domain';
+import { DeskContext } from '../desk.js';
+import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -18,9 +20,14 @@ interface PathInfo {
 export function ResultsPage({ state }: PageProps) {
   const allInOne = state.mode.fieldMode === 'allInOne';
   const standings = state.rankings.standings;
+  // A pack with no ranking points lists teams by plain score; say so above the table.
+  const deskCtx = useContext(DeskContext);
+  const scoreOrder = deskCtx ? rankedByScoreOrder(deskCtx.desk) : false;
   const tiebreakers = standings?.rows[0] ? Object.keys(standings.rows[0].tiebreakers) : [];
-  const committedKeys = state.matches.order.filter((k) => state.scoring.results[k]);
-  const pending = state.matches.order.filter((k) => !state.scoring.results[k] && state.scoring.entries[k] && Object.keys(state.scoring.entries[k]!).length > 0);
+  // Practice matches never count toward results.
+  const counted = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
+  const committedKeys = counted.filter((k) => state.scoring.results[k]);
+  const pending = counted.filter((k) => !state.scoring.results[k] && state.scoring.entries[k] && Object.keys(state.scoring.entries[k]!).length > 0);
 
   return (
     <>
@@ -82,6 +89,7 @@ export function ResultsPage({ state }: PageProps) {
       </Section>
 
       <Section title={standings ? `Rankings after ${standings.asOfMatch ?? 'no matches'}` : 'Rankings'}>
+        {scoreOrder ? <Callout>{SCORE_ORDER_NOTE}</Callout> : null}
         {standings && standings.rows.length > 0 ? (
           <div className="table-box">
         <table className="table aio">

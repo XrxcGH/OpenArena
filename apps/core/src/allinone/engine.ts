@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@openarena/event-log';
+import { formatAt, formatMatchKey, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@openarena/event-log';
 import {
   STATE_WORDS,
   buildCommit,
@@ -20,10 +20,13 @@ import {
   generateSchedule,
   breakdownFromFlat,
   isInProgress,
+  isPracticeMatch,
+  matchName,
   mergeEntries,
   nextMatchState,
   says,
   shapeFromProfile,
+  teamNumberProblem,
   HEAD_REFEREE_STATION,
   FIELD_STATION_SIDE,
   type EventSettings,
@@ -33,6 +36,7 @@ import {
   type Role,
   type ScheduleRequest,
   type ScorerStationDefinition,
+  type Side,
   type Standings,
   type MergedEntries,
 } from '@openarena/domain';
@@ -144,7 +148,7 @@ export class Engine {
   }
 
   /** Writes a private desk record (backups, settings changes) with the event's program and key. */
-  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored', data: object, by?: string): AnyEnvelope {
+  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
     return this.#write(type, data, { visibility: 'private', ...(by ? { by } : {}) });
   }
 
@@ -203,7 +207,12 @@ export class Engine {
   /** Problems with a new team list: every team in a published match must stay on it. */
   teamListProblems(numbers: readonly string[]): string[] {
     const keep = new Set(numbers);
-    const scheduled = new Set(this.state.matches.order.flatMap((k) => this.state.matches.byKey[k]!.match.sides.flatMap((x) => x.teams)));
+    const scheduled = new Set(
+      this.state.matches.order
+        .map((k) => this.state.matches.byKey[k]!.match)
+        .filter((m) => !isPracticeMatch(m))
+        .flatMap((m) => m.sides.flatMap((x) => x.teams)),
+    );
     const dropped = [...scheduled].filter((t) => !keep.has(t));
     return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list.`] : [];
   }
@@ -299,11 +308,8 @@ export class Engine {
     if (why) return refuse(why);
     const fieldId = typeof input.fieldId === 'string' ? input.fieldId : record.match.fieldId;
     if (!this.settings()!.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${fieldId}" is not in the event settings.`, 422);
-    const busyKey = this.state.matches.onField[fieldId];
-    const busy = busyKey ? this.state.matches.byKey[busyKey] : undefined;
-    if (busy && busy.match.matchKey !== record.match.matchKey && isInProgress(busy.state)) {
-      return refuse(`Match ${busy.match.matchKey} is still ${STATE_WORDS[busy.state]} on this field. Post or unload it first.`);
-    }
+    const busy = this.#fieldBusy(fieldId, record.match.matchKey);
+    if (busy) return refuse(busy);
     const ev = this.#write(
       'match.loaded',
       { matchKey: record.match.matchKey, fieldId, sides: record.match.sides, isReplay: record.state === 'replayPending' },
@@ -316,9 +322,10 @@ export class Engine {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    if (this.#practice(record)) return refuse('A practice match is not unloaded. Discard it instead.');
     const why = this.#canMove(record, 'unload');
     if (why) return refuse(why);
-    if (record.state === 'aborted' && !has(actor, 'official') && !this.#deskDecidesReplays()) {
+    if (record.state === 'aborted' && !has(actor, 'official') && !this.#deskDecidesReplays(record)) {
       return refuse('What happens to a stopped match is the Official\'s decision. Sign in with the Official code.', 403);
     }
     return { ok: true, events: [this.#write('match.unloaded', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['desk', 'official']), matchKey: record.match.matchKey })] };
@@ -340,7 +347,8 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
-    const missing = this.missingStations();
+    // Practice starts with zero tablets; tablets that sign in can still score it.
+    const missing = this.#practice(record) ? [] : this.missingStations();
     const events: AnyEnvelope[] = [];
     if (missing.length > 0) {
       if (input.override !== true) {
@@ -388,16 +396,17 @@ export class Engine {
     };
   }
 
-  #deskDecidesReplays(): boolean {
+  #deskDecidesReplays(record?: MatchRecord | null): boolean {
     // EQ15: at a team-hosted practice with no adult Official, the desk decides replays and aborts.
-    return this.settings()?.hostKind === 'teamHostedPractice';
+    // The desk also decides for its own practice matches.
+    return this.settings()?.hostKind === 'teamHostedPractice' || (record ? this.#practice(record) : false);
   }
 
   abortMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
-    if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
+    const record = this.#match(input.matchKey);
+    if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
       return refuse('An abort needs the Official code. At a team-hosted practice the desk may abort.', 403);
     }
-    const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'abort');
     if (why) return refuse(why);
@@ -406,10 +415,11 @@ export class Engine {
 
   /** An Official sets a reviewed or stopped match for a replay. */
   replayMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
+    const record = this.#match(input.matchKey);
+    if (record && this.#practice(record)) return refuse('A practice match is not replayed. Use Run again.');
     if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
       return refuse('A replay decision needs the Official code. At a team-hosted practice the desk may decide.', 403);
     }
-    const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'replay');
     if (why) return refuse(why);
@@ -419,10 +429,10 @@ export class Engine {
 
   /** An Official decides a stopped match is scored from what was played. */
   resumeMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
-    if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
+    const record = this.#match(input.matchKey);
+    if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
       return refuse('Scoring a stopped match from what was played needs the Official code.', 403);
     }
-    const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
     if (why) return refuse(why);
@@ -489,13 +499,16 @@ export class Engine {
   // -------------------------------------------------------------------------
 
   /** Everything the head referee panel shows for one match. */
-  reviewView(matchKey: string): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord }) | null {
+  reviewView(matchKey: string): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
     const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {});
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
-    return { ...merged, blockers: commitBlockers(merged), totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record };
+    // In practice a station with no entry counts as zero; station differences still block.
+    const practice = this.#practice(record);
+    const blockers = commitBlockers(practice ? { ...merged, missing: [] } : merged);
+    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice };
   }
 
   #reviewer(actor: Actor): string | null {
@@ -597,10 +610,164 @@ export class Engine {
     if (record.state === 'scoring') events.push(this.#write('score.review.started', { matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     const c = buildCommit(pack, record.match.sides, view.breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
-    events.push(this.#write('score.final', { matchKey, official: true, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
+    // A practice score is never the event's record.
+    const official = !this.#practice(record);
+    events.push(this.#write('score.final', { matchKey, official, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
     events.push(this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey }));
-    events.push(this.#writeRankings());
+    // Standings count qualification matches only, so nothing else may write rankings.
+    if (record.match.level === 'qualification') events.push(this.#writeRankings());
     return { ok: true, events };
+  }
+
+  // -------------------------------------------------------------------------
+  // Practice matches: no schedule, never ranked, never in results or exports
+  // -------------------------------------------------------------------------
+
+  #practice(record: MatchRecord): boolean {
+    return isPracticeMatch(record.match);
+  }
+
+  #fieldLabel(fieldId: string): string {
+    return this.settings()?.fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`;
+  }
+
+  /** Why a field cannot take another match, or null. */
+  #fieldBusy(fieldId: string, except?: string): string | null {
+    const busyKey = this.state.matches.onField[fieldId];
+    const busy = busyKey ? this.state.matches.byKey[busyKey] : undefined;
+    if (!busy || busy.match.matchKey === except || !isInProgress(busy.state)) return null;
+    if (this.#practice(busy)) return `${matchName(busy.match)} is still on ${this.#fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
+    return `Match ${busy.match.matchKey} is still ${STATE_WORDS[busy.state]} on this field. Post or unload it first.`;
+  }
+
+  /** The sides and slots a practice match has, from the event's program profile (2 per side for FTC, 3 for FRC). */
+  practiceShape(): { sides: Array<{ id: string; label: string }>; teamsPerSide: number } {
+    const profile = this.profile();
+    if (!profile) return { sides: [], teamsPerSide: 0 };
+    const shape = shapeFromProfile(profile, (this.settings()?.tables ?? []).map((t) => t.tableId));
+    const labels = profile.shape.kind === 'alliance' ? profile.shape.sides : [];
+    const word = (id: string) => labels.find((x) => x.id === id)?.label ?? (id ? id[0]!.toUpperCase() + id.slice(1) : id);
+    return { sides: shape.sideIds.map((id) => ({ id, label: word(id) })), teamsPerSide: shape.teamsPerSide };
+  }
+
+  /** Checks a practice request. Any slot may stay open; typed numbers need not be on the team list. */
+  #planPractice(input: { fieldId?: unknown; sides?: unknown }, except?: string): CommandResult<never> | { fieldId: string; sides: Side[]; unlisted: string[] } {
+    const s = this.settings()!;
+    const fieldId = typeof input.fieldId === 'string' && input.fieldId ? input.fieldId : s.fields[0]?.fieldId;
+    if (!fieldId || !s.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${String(input.fieldId ?? '')}" is not in the event settings.`, 422);
+    const busy = this.#fieldBusy(fieldId, except);
+    if (busy) return refuse(busy);
+    const shape = this.practiceShape();
+    const profile = this.profile()!;
+    const problems: string[] = [];
+    const given = new Map<string, string[]>();
+    const raw = input.sides === undefined || input.sides === null ? [] : input.sides;
+    if (!Array.isArray(raw)) return refuse('The practice match was not loaded.', 422, ['The sides are a list of sides with their teams.']);
+    for (const item of raw as unknown[]) {
+      const side = item && typeof item === 'object' ? (item as { id?: unknown; teams?: unknown }) : {};
+      const def = shape.sides.find((x) => x.id === side.id);
+      if (!def) {
+        problems.push(`"${String(side.id ?? '')}" is not a side here. Use ${shape.sides.map((x) => x.id).join(' or ')}.`);
+        continue;
+      }
+      const teams = (Array.isArray(side.teams) ? side.teams : []).map((t) => (typeof t === 'string' || typeof t === 'number' ? String(t).trim() : '')).filter((t) => t !== '');
+      if (teams.length > shape.teamsPerSide) problems.push(`${def.label} has ${teams.length} teams. A side holds at most ${shape.teamsPerSide}.`);
+      given.set(def.id, teams);
+    }
+    const seen = new Set<string>();
+    for (const t of [...given.values()].flat()) {
+      const why = teamNumberProblem(t, profile);
+      if (why) problems.push(why);
+      else if (seen.has(t)) problems.push(`Team ${t} is in two slots.`);
+      seen.add(t);
+    }
+    if (problems.length > 0) return refuse('The practice match was not loaded.', 422, [...new Set(problems)]);
+    const known = new Set(this.state.teams.order);
+    return { fieldId, sides: shape.sides.map((x) => ({ id: x.id, teams: given.get(x.id) ?? [] })), unlisted: [...seen].filter((t) => !known.has(t)) };
+  }
+
+  #writePractice(actor: Actor, plan: { fieldId: string; sides: Side[]; unlisted: string[] }, repeatOf: string | null): AnyEnvelope[] {
+    let number = (this.state.practice?.lastNumber ?? 0) + 1;
+    while (this.state.matches.byKey[formatMatchKey({ level: 'practice', number })]) number += 1;
+    const matchKey = formatMatchKey({ level: 'practice', number });
+    const byRole = byOf(actor, ['desk']);
+    return [
+      this.#write('match.scheduled', { matchKey, level: 'practice', number, fieldId: plan.fieldId, scheduledStart: this.#nowIso(), sides: plan.sides }, { visibility: 'public', by: 'desk', matchKey }),
+      this.#write('desk.practice.opened', { matchKey, byRole, unlisted: plan.unlisted, repeatOf }, { visibility: 'private', by: byRole, matchKey }),
+      this.#write('match.loaded', { matchKey, fieldId: plan.fieldId, sides: plan.sides, isReplay: false }, { visibility: 'public', by: 'desk', matchKey }),
+    ];
+  }
+
+  #closePractice(actor: Actor, record: MatchRecord, outcome: 'kept' | 'discarded'): AnyEnvelope[] {
+    const matchKey = record.match.matchKey;
+    const byRole = byOf(actor, ['desk']);
+    const events: AnyEnvelope[] = [];
+    if (outcome === 'kept' && record.state === 'committed') events.push(this.#write('match.posted', { matchKey }, { visibility: 'public', by: 'desk', matchKey }));
+    events.push(this.#write('desk.practice.closed', { matchKey, outcome, byRole }, { visibility: 'public', by: byRole, matchKey }));
+    return events;
+  }
+
+  #practiceRecord(matchKey: unknown): CommandResult<never> | MatchRecord {
+    const record = this.#match(matchKey);
+    if (!record) return refuse(says('aio.matchNotFound'), 404);
+    if (!this.#practice(record)) return refuse('Only a practice match can be kept, discarded, or run again.', 422);
+    return record;
+  }
+
+  /** Loads a practice match with no schedule: match.scheduled, desk.practice.opened, then match.loaded. */
+  openPractice(actor: Actor, input: { fieldId?: unknown; sides?: unknown }): CommandResult<{ matchKey: string }> {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#scoringGate() ?? this.#restoreGate();
+    if (gate) return gate;
+    const plan = this.#planPractice(input);
+    if ('ok' in plan) return plan;
+    const events = this.#writePractice(actor, plan, null);
+    return { ok: true, events, body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
+  }
+
+  /** Closes a practice match (kept from a final score, discarded when stopped) and loads the same teams as the next one. */
+  practiceAgain(actor: Actor, input: { matchKey?: unknown }): CommandResult<{ matchKey: string }> {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#scoringGate() ?? this.#restoreGate();
+    if (gate) return gate;
+    const record = this.#practiceRecord(input.matchKey);
+    if ('ok' in record) return record;
+    const name = matchName(record.match);
+    if (record.state === 'loaded') return refuse(`${name} has not run yet. Start it, or discard it.`);
+    if (record.state === 'running') return refuse(`${name} is running. End it or stop it first.`);
+    if (record.state === 'scoring' || record.state === 'underReview') return refuse(`${name} is waiting for its final score. Show the final score first, or discard it.`);
+    const plan = this.#planPractice({ fieldId: record.match.fieldId, sides: record.match.sides }, record.match.matchKey);
+    if ('ok' in plan) return plan;
+    const events: AnyEnvelope[] = [];
+    if (record.state === 'committed') events.push(...this.#closePractice(actor, record, 'kept'));
+    else if (record.state !== 'posted') events.push(...this.#closePractice(actor, record, 'discarded'));
+    const opened = this.#writePractice(actor, plan, record.match.matchKey);
+    events.push(...opened);
+    return { ok: true, events, body: { matchKey: (opened[0]!.data as { matchKey: string }).matchKey } };
+  }
+
+  /** Keeps a practice result in the log and clears the field. */
+  keepPractice(actor: Actor, input: { matchKey?: unknown }): CommandResult {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#scoringGate();
+    if (gate) return gate;
+    const record = this.#practiceRecord(input.matchKey);
+    if ('ok' in record) return record;
+    if (record.state !== 'committed') return refuse(`${matchName(record.match)} has no final score yet. Show the final score first, or discard it.`);
+    return { ok: true, events: this.#closePractice(actor, record, 'kept') };
+  }
+
+  /** Discards a practice match from the lists and screens. The log keeps a line saying so. */
+  discardPractice(actor: Actor, input: { matchKey?: unknown }): CommandResult {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#scoringGate();
+    if (gate) return gate;
+    const found = this.#match(input.matchKey);
+    if (found && !this.#practice(found)) return refuse('Only a practice match can be discarded.', 422);
+    const record = this.#practiceRecord(input.matchKey);
+    if ('ok' in record) return record;
+    if (record.state === 'running') return refuse(`${matchName(record.match)} is running. End it or stop it first.`);
+    return { ok: true, events: this.#closePractice(actor, record, 'discarded') };
   }
 
   // -------------------------------------------------------------------------
@@ -647,6 +814,7 @@ export class Engine {
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    if (this.#practice(record)) return refuse('Practice results are not corrected. Run the match again instead.');
     const before = this.state.scoring.results[record.match.matchKey];
     if (!before || (record.state !== 'committed' && record.state !== 'posted')) return refuse(`Match ${record.match.matchKey} has no committed result to correct.`);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
@@ -667,7 +835,8 @@ export class Engine {
 
     // Second confirmation: the next match has started (or anything later has).
     const idx = this.state.matches.order.indexOf(record.match.matchKey);
-    const later = this.state.matches.order.slice(idx + 1).map((k) => this.state.matches.byKey[k]!).find((m) => m.state !== 'scheduled');
+    // Practice never affects rankings, so a practice match run since does not count.
+    const later = this.state.matches.order.slice(idx + 1).map((k) => this.state.matches.byKey[k]!).find((m) => !this.#practice(m) && m.state !== 'scheduled');
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
     const needsConfirm = later !== undefined;
     if (needsConfirm && input.confirm !== true) {
@@ -730,8 +899,8 @@ export class Engine {
   /** The next match that has not been played, in published order. */
   nextUnplayed(): string | null {
     return this.state.matches.order.find((k) => {
-      const s = this.state.matches.byKey[k]!.state;
-      return s === 'scheduled' || s === 'replayPending' || s === 'loaded';
+      const r = this.state.matches.byKey[k]!;
+      return !this.#practice(r) && (r.state === 'scheduled' || r.state === 'replayPending' || r.state === 'loaded');
     }) ?? null;
   }
 

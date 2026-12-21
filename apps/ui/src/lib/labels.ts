@@ -27,3 +27,22 @@ export function ago(iso: string | null, now = Date.now()): string {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   return `${Math.round(s / 3600)} h ago`;
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Event dates as words: "Jan 16, 2027", "Jan 16 to 17, 2027", or "Jan 31 to Feb 1, 2027". Never a dash; empty when not set. */
+export function dateRange(start: string | null | undefined, end?: string | null): string {
+  const parse = (iso: string | null | undefined) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+    if (!m) return null;
+    const month = MONTHS[Number(m[2]) - 1];
+    return month ? { y: Number(m[1]), mon: month, d: Number(m[3]) } : null;
+  };
+  const a = parse(start);
+  const b = parse(end);
+  if (!a) return b ? `${b.mon} ${b.d}, ${b.y}` : '';
+  if (!b || (a.y === b.y && a.mon === b.mon && a.d === b.d)) return `${a.mon} ${a.d}, ${a.y}`;
+  if (a.y !== b.y) return `${a.mon} ${a.d}, ${a.y} to ${b.mon} ${b.d}, ${b.y}`;
+  if (a.mon === b.mon) return `${a.mon} ${a.d} to ${b.d}, ${a.y}`;
+  return `${a.mon} ${a.d} to ${b.mon} ${b.d}, ${a.y}`;
+}

@@ -8,6 +8,8 @@
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { setBar } from '../shared/tablet.js';
+import { countBox, redraw, typedCount } from '../shared/count.js';
+import { PRACTICE_LINE } from '../shared/says.js';
 
 restartOnError();
 
@@ -159,10 +161,17 @@ function control(matchKey, path, info, value, open) {
   plus.disabled = !open || (info.max !== null && n >= info.max);
   minus.addEventListener('click', () => setValue(matchKey, path, n - 1));
   plus.addEventListener('click', () => setValue(matchKey, path, n + 1));
-  return h('span', { class: 'fs-count' }, [minus, h('output', {}, [String(n)]), plus]);
+  // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
+  const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min, max: info.max, disabled: !open, onCommit: (v) => setValue(matchKey, path, v) }) : h('output', {}, [String(n)]);
+  return h('span', { class: 'fs-count' }, [minus, shown, plus]);
 }
 
+/** Redraws, but never while a count box holds a half-typed number; the focus stays in the box. */
 function render() {
+  redraw(document, app, draw);
+}
+
+function draw() {
   if (!context) return;
   const shape = JSON.stringify([context, offline, queue.length, lastProblem, station, drafts]);
   if (shape === drawn) return;
@@ -200,7 +209,9 @@ function render() {
   for (const m of matches) {
     const open = m.state === 'running' || m.state === 'scoring';
     const sideWords = m.sides.map((/** @type {any} */ s) => `${s.id} ${s.teams.join(' ')}`).join(', ');
-    app.append(h('h1', {}, [`Match ${m.matchKey}`]), h('p', { class: 'fs-muted' }, [sideWords]));
+    const practice = m.level === 'practice';
+    app.append(h('h1', {}, [practice ? `Practice ${m.number}` : `Match ${m.matchKey}`]), h('p', { class: 'fs-muted' }, [sideWords]));
+    if (practice) app.append(h('p', { class: 'fs-muted' }, [PRACTICE_LINE]));
     if (m.state === 'loaded') app.append(h('p', { class: 'fs-line' }, ['Waiting for the match to start.']));
     if (m.state === 'underReview') app.append(h('p', { class: 'fs-line' }, ['The head referee is reviewing this match. Entries are closed.']));
     // Start from what the desk already has, so a reloaded tablet shows its last entry.

@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { joinTargets, stationWords } from '../src/lib/joinTargets.js';
+import { encodeQr } from '../src/lib/qr.js';
+
+const STATIONS = ['red1', 'red2', 'blue1', 'blue2'];
+
+describe('join codes', () => {
+  it('build the same addresses with and without a trailing slash', () => {
+    expect(joinTargets('https://10.0.0.2:8720/', STATIONS, null)).toEqual(joinTargets('https://10.0.0.2:8720', STATIONS, null));
+  });
+
+  it('give one station timer and one scorer per pack station, plus the screens and the head referee', () => {
+    const t = joinTargets('https://10.0.0.2:8720/', STATIONS, null);
+    expect(t.filter((x) => x.group === 'stations').map((x) => x.url)).toEqual(STATIONS.map((s) => `https://10.0.0.2:8720/s/timer/?station=${s}`));
+    expect(t.filter((x) => x.group === 'tablets').map((x) => x.title)).toEqual(['Scorer, Red 1', 'Scorer, Red 2', 'Scorer, Blue 1', 'Scorer, Blue 2', 'Head referee']);
+    expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/');
+    expect(t.find((x) => x.id === 'ref')?.url).toBe('https://10.0.0.2:8720/s/ref/');
+    expect(t.find((x) => x.id === 'testcard')?.url).toBe('https://10.0.0.2:8720/s/testcard/');
+  });
+
+  it('add an encoded field to the field screens and tablets', () => {
+    const t = joinTargets('https://10.0.0.2:8720/', ['red1'], 'A 2');
+    expect(t.find((x) => x.id === 'score-red1')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red1&field=A%202');
+    expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/?field=A%202');
+    expect(t.find((x) => x.id === 'pit')?.url).toBe('https://10.0.0.2:8720/s/pit/');
+  });
+
+  it('never put a code, a token, or a session in an address, and every address fits a QR code', () => {
+    for (const x of joinTargets('https://192.168.100.200:65535/', ['red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3'], 'field-12')) {
+      expect(x.url).not.toMatch(/code|token|session/i);
+      expect(() => encodeQr(x.url)).not.toThrow();
+      expect(`${x.title} ${x.purpose}`).not.toMatch(/\u2014|\u2013/);
+    }
+  });
+
+  it('names stations like the surfaces do', () => {
+    expect(stationWords('red1')).toBe('Red 1');
+    expect(stationWords('blue3')).toBe('Blue 3');
+    expect(stationWords('field')).toBe('Field');
+  });
+});

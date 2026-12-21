@@ -32,6 +32,7 @@ const P: Record<string, string> = {
   search: 'M8 3a5 5 0 1 0 0.01 0M15 15l-3.5-3.5',
   download: 'M9 3v8.5M5.5 8L9 11.5 12.5 8M3.5 15h11',
   clipboard: 'M6 3h6v2.5H6zM6 4H4.5v12h9V4H12M6.5 9h5M6.5 12h5',
+  qr: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM5 5h1M12 5h1M5 12h1M10.5 10.5h1.5v1.5M14.5 10.5v1M10.5 14.5h1M13 13h2v2',
 };
 
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {

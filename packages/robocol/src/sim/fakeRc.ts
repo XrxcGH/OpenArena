@@ -21,6 +21,10 @@
  *   INIT or RUN state is notified again on a new connection.
  * - Heartbeat echo with t1, t2, and the robot state; the clock and zone are
  *   taken from the first sane heartbeat per connection.
+ * - Opt-in telemetry (off unless `telemetry` is given): a battery packet every
+ *   3 s (tag = key), and while a non-stop OpMode is in INIT or running, user
+ *   lines every 250 ms with NUL keys, as the SDK's TelemetryImpl sends them.
+ *   A system warning fault is re-sent every 5 s while set.
  */
 
 import { ROBOCOL_UDP_PORT, ROBOCOL_VERSION } from '@openarena/domain';
@@ -37,7 +41,10 @@ import {
   encodeCommand,
   encodeDiscovery,
   encodeHeartbeat,
+  encodeTelemetry,
   isSystemOpMode,
+  NO_VOLTAGE_SENSOR,
+  SystemTelemetryKey,
   type SdkVersion,
 } from '../wire.js';
 
@@ -67,6 +74,15 @@ export interface FakeRcFaults {
   stopLagMs: number;
   /** The OpMode never stops (stop is never confirmed). */
   hungStop: boolean;
+  /** A hub system warning, re-sent every 5 s while set (telemetry key $System$Warning$). Clearing it sends $System$None$ once. */
+  systemWarning: string | null;
+}
+
+export interface FakeRcTelemetry {
+  /** The lowest REV hub voltage; null sends the no-voltage-sensor value; absent sends no battery. */
+  batteryVolts?: number | null;
+  /** Sends user telemetry lines while a non-stop OpMode is in INIT or running. */
+  linesWhileActive?: boolean;
 }
 
 export interface FakeRcOptions {
@@ -77,6 +93,8 @@ export interface FakeRcOptions {
   sdk?: SdkVersion;
   robotState?: number;
   faults?: Partial<FakeRcFaults>;
+  /** Opt-in telemetry; absent means none, as before. */
+  telemetry?: FakeRcTelemetry;
 }
 
 export interface MotionSample {
@@ -92,6 +110,9 @@ const FORCE_STOP_MS = 900;
 const NOTIFY_RESEND_MS = 200;
 const NOTIFY_MAX_SENDS = 11;
 const EPOCH_1975 = Date.UTC(1975, 0, 1);
+const BATTERY_EVERY_MS = 3000;
+const LINES_EVERY_MS = 250;
+const SYSTEM_EVERY_MS = 5000;
 
 interface OutNotify {
   name: string;
@@ -132,7 +153,13 @@ export class FakeRc {
   matchNumber: number | null = null;
   readonly timeline: MotionSample[] = [];
   readonly executed: Array<{ at: number; name: string; extra: string; from: string }> = [];
-  readonly counters = { silenceStops: 0, duplicates: 0, droppedNonPeer: 0, rejectedDiscovery: 0, gamepads: 0, unreadable: 0 };
+  readonly counters = { silenceStops: 0, duplicates: 0, droppedNonPeer: 0, rejectedDiscovery: 0, gamepads: 0, unreadable: 0, telemetrySent: 0 };
+  private readonly telemetry: FakeRcTelemetry | null;
+  private batteryVolts: number | null | undefined;
+  private lastBatteryAt = Number.NEGATIVE_INFINITY;
+  private lastLinesAt = Number.NEGATIVE_INFINITY;
+  private lastSystemAt = Number.NEGATIVE_INFINITY;
+  private sentWarning: string | null = null;
 
   constructor(opts: FakeRcOptions) {
     this.transport = opts.transport;
@@ -141,7 +168,9 @@ export class FakeRc {
     this.version = opts.robocolVersion ?? ROBOCOL_VERSION;
     this.sdk = opts.sdk ?? DEFAULT_SDK_VERSION;
     this.robotState = opts.robotState ?? RobotState.Running;
-    this.faults = { ackButNeverNotify: false, neverAck: false, stopLagMs: 0, hungStop: false, ...opts.faults };
+    this.faults = { ackButNeverNotify: false, neverAck: false, stopLagMs: 0, hungStop: false, systemWarning: null, ...opts.faults };
+    this.telemetry = opts.telemetry ?? null;
+    this.batteryVolts = opts.telemetry?.batteryVolts;
     this.transport.onMessage((buf, from) => this.receive(buf, from));
     this.record();
   }
@@ -218,6 +247,60 @@ export class FakeRc {
         continue;
       }
       this.sendNotify(n);
+    }
+    this.tickTelemetry(now);
+  }
+
+  /** Sets the battery reading the fake sends (null: no voltage sensor). Turns battery telemetry on. */
+  setBattery(volts: number | null): void {
+    this.batteryVolts = volts;
+  }
+
+  private sendTelemetry(tag: string, strings: Array<[string, string]>): void {
+    if (!this.peer) return;
+    this.counters.telemetrySent += 1;
+    this.transport.send(
+      encodeTelemetry({ seq: this.nextSeq(), timestampMs: this.clock.wallNow(), sorted: false, robotState: this.robotState, tag, strings, numbers: [] }),
+      this.peer,
+    );
+  }
+
+  private batteryEntry(): [string, string] {
+    return [SystemTelemetryKey.RobotBattery, this.batteryVolts === null ? NO_VOLTAGE_SENSOR : this.batteryVolts!.toFixed(2)];
+  }
+
+  private tickTelemetry(now: number): void {
+    if (!this.peer || !this.connected) return;
+    const warning = this.faults.systemWarning;
+    if (warning !== this.sentWarning || (warning !== null && now - this.lastSystemAt >= SYSTEM_EVERY_MS)) {
+      if (warning !== null) this.sendTelemetry(SystemTelemetryKey.Warning, [[SystemTelemetryKey.Warning, warning]]);
+      else this.sendTelemetry(SystemTelemetryKey.None, [[SystemTelemetryKey.None, '']]);
+      this.sentWarning = warning;
+      this.lastSystemAt = now;
+    }
+    if (!this.telemetry) return;
+    const batteryOn = this.batteryVolts !== undefined;
+    const batteryDue = batteryOn && now - this.lastBatteryAt >= BATTERY_EVERY_MS;
+    if (this.telemetry.linesWhileActive && this.actuatorsLive && now - this.lastLinesAt >= LINES_EVERY_MS) {
+      this.lastLinesAt = now;
+      const since = this.timeline[this.timeline.length - 1]?.at ?? now;
+      const lines = [
+        `Status : ${this.active.state === 'init' ? 'INIT' : 'Running'}`,
+        `Run time : ${((now - since) / 1000).toFixed(1)} s`,
+        'Loop : 20 ms',
+      ];
+      const strings: Array<[string, string]> = lines.map((l, i) => [`\u0000${String.fromCharCode(0x180 + i)}`, l]);
+      if (batteryDue) {
+        // The SDK rides the battery key inside a user packet when one is going out.
+        strings.push(this.batteryEntry());
+        this.lastBatteryAt = now;
+      }
+      this.sendTelemetry('', strings);
+      return;
+    }
+    if (batteryDue) {
+      this.lastBatteryAt = now;
+      this.sendTelemetry(SystemTelemetryKey.RobotBattery, [this.batteryEntry()]);
     }
   }
 

@@ -6,7 +6,7 @@
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
-import { RECORD_LINE, correctionsCsv, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@openarena/domain';
+import { RECORD_LINE, correctionsCsv, isPracticeMatch, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@openarena/domain';
 import { atomicWrite, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
@@ -24,8 +24,10 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const pack = engine.pack();
   const profile = engine.profile();
   const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body });
-  const matches = state.matches.order.map((k) => state.matches.byKey[k]!.match);
-  const results = state.matches.order.map((k) => state.scoring.results[k]).filter((r) => r !== undefined);
+  // Practice matches are never the event's record, so no export carries them.
+  const order = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
+  const matches = order.map((k) => state.matches.byKey[k]!.match);
+  const results = order.map((k) => state.scoring.results[k]).filter((r) => r !== undefined);
   const shape = profile ? shapeFromProfile(profile, (state.event.settings?.tables ?? []).map((t) => t.tableId)) : { sideIds: [], teamsPerSide: 0 };
   const teams = state.teams.order.map((n) => state.teams.byNumber[n]!);
   switch (name) {

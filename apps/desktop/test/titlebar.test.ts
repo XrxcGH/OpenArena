@@ -1,34 +1,60 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { STANDBY_PAGE, TITLEBAR_COLORS, TITLEBAR_HEIGHT, WINDOW_BACKGROUND, standbyQuery } from '../src/titlebar.js';
+import { STANDBY_PAGE, TITLEBAR_COLORS, TITLEBAR_HEIGHT, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors } from '../src/titlebar.js';
 
 const surfaces = join(__dirname, '..', '..', '..', 'surfaces');
 const tokens = readFileSync(join(surfaces, 'shared', 'brand', 'tokens.css'), 'utf8');
 
-/** The value of a token in the dark block (:root) or the light block. */
-function token(name: string, theme: 'dark' | 'light'): string {
-  const lightStart = tokens.indexOf("[data-theme='light']");
-  const block = theme === 'dark' ? tokens.slice(0, lightStart) : tokens.slice(lightStart);
-  const m = new RegExp(`--${name}:\\s*([^;]+);`).exec(block);
-  if (!m) throw new Error(`token ${name} not found for ${theme}`);
-  return m[1]!.trim().toLowerCase();
+/** The blocks that apply to a color theme and mode, in cascade order (see tokens.css). */
+function blocks(theme: 'dark' | 'light', colors: Colors): string[] {
+  const heads = [/^:root\s*\{/m, /^:root,\s*:root\[data-theme='dark'\]\s*\{/m];
+  if (theme === 'light') heads.push(/^:root\[data-theme='light'\]\s*\{/m);
+  if (colors === 'graphite') heads.push(/^:root\[data-colors='graphite'\]\s*\{/m);
+  if (colors === 'graphite' && theme === 'light') heads.push(/^:root\[data-colors='graphite'\]\[data-theme='light'\]\s*\{/m);
+  return heads.map((head) => {
+    const m = head.exec(tokens);
+    if (!m) throw new Error(`no block for ${head}`);
+    const start = tokens.indexOf('{', m.index) + 1;
+    return tokens.slice(start, tokens.indexOf('}', start));
+  });
+}
+
+/** The value of a token for a color theme and mode: the last block that sets it wins. */
+function token(name: string, theme: 'dark' | 'light', colors: Colors = 'iris'): string {
+  let value: string | undefined;
+  for (const block of blocks(theme, colors)) {
+    const m = new RegExp(`--${name}:\\s*([^;]+);`).exec(block);
+    if (m) value = m[1]!.trim().toLowerCase();
+  }
+  if (!value) throw new Error(`token ${name} not found for ${colors} ${theme}`);
+  return value;
 }
 
 describe('title bar colors', () => {
-  it.each(['dark', 'light'] as const)('match the brand tokens in the %s theme', (theme) => {
-    expect(TITLEBAR_COLORS[theme].color).toBe(token('titlebar-bg', theme));
-    expect(TITLEBAR_COLORS[theme].symbolColor).toBe(token('titlebar-text', theme));
+  it.each([
+    ['iris', 'dark'],
+    ['iris', 'light'],
+    ['graphite', 'dark'],
+    ['graphite', 'light'],
+  ] as const)('match the brand tokens in %s %s', (colors, theme) => {
+    expect(TITLEBAR_COLORS[colors][theme].color).toBe(token('titlebar-bg', theme, colors));
+    expect(TITLEBAR_COLORS[colors][theme].symbolColor).toBe(token('titlebar-text', theme, colors));
+    expect(WINDOW_BACKGROUND[colors][theme]).toBe(token('bg', theme, colors));
     expect(TITLEBAR_HEIGHT).toBe(Number.parseInt(token('titlebar-h', 'dark'), 10));
   });
 
-  it('paints Graphite or Paper before the UI loads', () => {
-    expect(WINDOW_BACKGROUND.dark).toBe(token('graphite', 'dark'));
-    expect(WINDOW_BACKGROUND.light).toBe(token('paper', 'dark'));
+  it('paints Iris before the UI loads, and Graphite or Paper when Graphite is picked', () => {
+    expect(WINDOW_BACKGROUND.iris).toEqual({ dark: '#15101f', light: '#f6f2fb' });
+    expect(WINDOW_BACKGROUND.graphite.dark).toBe(token('graphite', 'dark'));
+    expect(WINDOW_BACKGROUND.graphite.light).toBe(token('paper', 'dark'));
+    expect(readColors('graphite')).toBe('graphite');
+    for (const other of ['iris', undefined, 'purple', 1]) expect(readColors(other)).toBe('iris');
   });
 
   it('passes the standby text and theme in the query, never as markup', () => {
-    expect(standbyQuery('Port <8720> in use', 'Pick "another"', 'light')).toEqual({ title: 'Port <8720> in use', body: 'Pick "another"', theme: 'light' });
+    expect(standbyQuery('Port <8720> in use', 'Pick "another"', 'light')).toEqual({ title: 'Port <8720> in use', body: 'Pick "another"', theme: 'light', colors: 'iris' });
+    expect(standbyQuery('Restarting the OpenArena core.', 'A few seconds.', 'dark', 'busy', 'graphite')).toMatchObject({ colors: 'graphite' });
     expect(standbyQuery('Starting OpenArena.', 'The core is starting.', 'dark', 'boot')).toMatchObject({ boot: '1' });
     expect(standbyQuery('OpenArena could not start.', 'Port 8720 is in use.', 'dark', 'done')).toMatchObject({ done: '1' });
     expect(standbyQuery('Restarting the OpenArena core.', 'A few seconds.', 'dark')).not.toHaveProperty('done');

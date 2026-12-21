@@ -1,0 +1,52 @@
+/**
+ * The Events home's link to the core: the list of events on this computer and
+ * the switch routes (open, new, close). A switch closes this event in the core;
+ * the desktop app then restarts the core to open the next one.
+ */
+
+import type { EventLibraryInfo, EventSummary } from '@openarena/domain';
+import { post, type PostResult } from '../desk.js';
+import { notify } from '../shell/toast.js';
+
+export interface EventsList {
+  events: EventSummary[];
+  library: EventLibraryInfo | null;
+}
+
+/** The full list. It reads every event folder, so it is fetched when the home or a dialog opens, never on a poll. */
+export async function fetchEvents(signal?: AbortSignal): Promise<EventsList> {
+  const res = await fetch('/api/events', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
+  if (!res.ok) throw new Error(`events ${res.status}`);
+  const body = (await res.json()) as Partial<EventsList>;
+  return { events: body.events ?? [], library: body.library ?? null };
+}
+
+export type SwitchKind = 'open' | 'new' | 'close';
+
+export interface SwitchDone {
+  robotStop: 'none' | 'confirmed' | 'unconfirmed';
+  matchesAborted: string[];
+  sessionsEnded: number;
+  id: string | null;
+}
+
+/** Closes this event in the core (Stop All first) and names the next one. The caller restarts the core. */
+export function switchEvent(kind: SwitchKind, id?: string): Promise<PostResult<SwitchDone>> {
+  if (kind === 'open') return post<SwitchDone>('/api/events/open', { id });
+  if (kind === 'new') return post<SwitchDone>('/api/events/new', {});
+  return post<SwitchDone>('/api/events/close', {});
+}
+
+/**
+ * Restarts the core to open the next event. Not the shell's restartCore(): that one waits while a match clock
+ * runs, and the switch has already aborted any running match, so the shell's view can be a second behind.
+ */
+export async function restartForSwitch(): Promise<boolean> {
+  const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
+  if (bridge?.restartCore) {
+    await bridge.restartCore();
+    return true;
+  }
+  notify('Stop the OpenArena core and start it again to open the event.', 'info');
+  return false;
+}

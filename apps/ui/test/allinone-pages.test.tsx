@@ -47,7 +47,7 @@ describe('all-in-one pages', () => {
   it('show one empty state with a way forward instead of dead controls', () => {
     const fresh = initialState();
     const matches = render('matches', fresh);
-    expect(matches).toContain('No matches yet');
+    expect(matches).toContain('No scheduled matches yet');
     expect(matches).toContain('Go to Schedule');
     expect(matches).not.toContain('<select');
     expect(matches).not.toContain('All matches');

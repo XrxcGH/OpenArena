@@ -1,0 +1,192 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { says } from '@openarena/domain';
+import { useDesk } from '../desk.js';
+import { JOIN_GROUPS, joinTargets, type JoinTarget } from '../lib/joinTargets.js';
+import { PageHeader } from '../shell/AdminGate.js';
+import { Modal } from '../shell/Modal.js';
+import { DialogStopAll } from '../shell/FieldKeys.js';
+import { Callout, UrlText } from '../shell/pageKit.js';
+import { notify } from '../shell/toast.js';
+import { get } from './allinone/client.js';
+import { QrCode } from './Displays.js';
+import type { PageProps } from './index.js';
+import './Join.css';
+
+/** One QR code per screen, station, and tablet role on the event network. Codes never go in an address. */
+export function JoinPage({ state }: PageProps) {
+  const { desk, go } = useDesk();
+  const listening = desk.lan.endpoints.filter((e) => e.listening);
+  const [address, setAddress] = useState<string | null>(null);
+  const fields = state.event.settings?.fields ?? [];
+  const [fieldId, setFieldId] = useState<string>('');
+  const [stations, setStations] = useState<string[]>([]);
+  const [shown, setShown] = useState<number | null>(null);
+  const packId = state.event.settings?.seasonPackId ?? null;
+  useEffect(() => {
+    let cancelled = false;
+    void get('/api/pack').then((r) => {
+      const pack = r.ok ? (r.pack as { stations?: unknown } | null) : null;
+      if (!cancelled) setStations(Array.isArray(pack?.stations) ? (pack.stations as unknown[]).filter((s): s is string => typeof s === 'string') : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [packId]);
+
+  const endpoint = listening.find((e) => e.address === address) ?? listening[0] ?? null;
+  const field = fields.length > 1 ? fieldId || fields[0]!.fieldId : null;
+  const targets = endpoint ? joinTargets(endpoint.url, stations, field) : [];
+
+  return (
+    <div className="join">
+      <PageHeader title="Join codes" sub="Scan a code with a tablet or phone camera to open that screen. Each device trusts the certificate once first." />
+      {!endpoint ? (
+        <Callout>
+          <p>{says('net.loopbackOnly')}</p>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => go('displays')}>
+              Go to Displays
+            </button>
+          </div>
+        </Callout>
+      ) : (
+        <>
+          <div className="join-controls">
+            {listening.length > 1 ? (
+              <label className="join-control">
+                <span className="label">Network</span>
+                <select className="select" value={endpoint.address} onChange={(e) => setAddress(e.target.value)}>
+                  {listening.map((e) => (
+                    <option key={e.address} value={e.address}>
+                      {e.address}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {fields.length > 1 ? (
+              <label className="join-control">
+                <span className="label">Field</span>
+                <select className="select" value={field ?? ''} onChange={(e) => setFieldId(e.target.value)}>
+                  {fields.map((f) => (
+                    <option key={f.fieldId} value={f.fieldId}>
+                      {f.label || `Field ${f.fieldId}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <span className="spacer" />
+            <button type="button" className="btn" onClick={() => window.print()}>
+              Print
+            </button>
+            <button type="button" className="btn primary" disabled={targets.length === 0} onClick={() => setShown(0)}>
+              Show one at a time
+            </button>
+          </div>
+
+          <h2 className="join-section">First, on each tablet</h2>
+          <div className="join-grid">
+            <JoinCard target={{ id: 'cert', group: 'screens', title: 'Trust the certificate', purpose: 'Steps for each device are on the Displays page.', url: `${endpoint.url}cert/openarena-local-ca.cer` }}>
+              <button type="button" className="btn small" onClick={() => go('displays')}>
+                Go to Displays
+              </button>
+            </JoinCard>
+          </div>
+
+          {JOIN_GROUPS.map(({ group, title }) => {
+            const list = targets.filter((t) => t.group === group);
+            if (list.length === 0) return null;
+            return (
+              <div key={group}>
+                <h2 className="join-section">{title}</h2>
+                <div className="join-grid">
+                  {list.map((t) => (
+                    <JoinCard key={t.id} target={t} />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {stations.length === 0 ? <p className="hint">Pick a season on the Event page to get a code for each station.</p> : null}
+          <p className="hint join-foot">Robot control and the operator view open only on this computer, so they have no join code.</p>
+        </>
+      )}
+      {shown !== null && targets.length > 0 ? <OneAtATime targets={targets} index={Math.min(shown, targets.length - 1)} onIndex={setShown} onClose={() => setShown(null)} /> : null}
+    </div>
+  );
+}
+
+function JoinCard({ target, children }: { target: JoinTarget; children?: ReactNode }) {
+  return (
+    <section className="card join-card">
+      <div className="card-head">
+        <h3 className="card-title truncate">{target.title}</h3>
+      </div>
+      <div className="card-body join-card-body">
+        <p className="join-purpose">{target.purpose}</p>
+        <QrCode text={target.url} label={`QR code for ${target.title}`} />
+        <span className="join-url mono">
+          <UrlText url={target.url} />
+        </span>
+        <div className="join-card-actions">
+          <button type="button" className="btn small" onClick={() =>
+              void navigator.clipboard?.writeText(target.url).then(
+                () => notify('Address copied.', 'ok'),
+                () => notify('OpenArena could not copy the address. Select it and copy it by hand.', 'err'),
+              )
+            }>
+            Copy address
+          </button>
+          {children}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function OneAtATime({ targets, index, onIndex, onClose }: { targets: JoinTarget[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  const t = targets[index]!;
+  const prev = () => onIndex((index - 1 + targets.length) % targets.length);
+  const next = () => onIndex((index + 1) % targets.length);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') prev();
+      else if (e.key === 'ArrowRight') next();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return (
+    <Modal
+      title={t.title}
+      wide
+      onClose={onClose}
+      actions={
+        <>
+          <DialogStopAll />
+          <span className="muted">
+            {index + 1} of {targets.length}
+          </span>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={prev}>
+            Previous
+          </button>
+          <button type="button" className="btn primary" onClick={next}>
+            Next
+          </button>
+        </>
+      }
+    >
+      <div className="join-one">
+        <p className="join-purpose">{t.purpose}</p>
+        <QrCode text={t.url} label={`QR code for ${t.title}`} />
+        <span className="join-url mono">
+          <UrlText url={t.url} />
+        </span>
+      </div>
+    </Modal>
+  );
+}
