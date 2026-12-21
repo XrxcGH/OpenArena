@@ -859,7 +859,7 @@ export function matchViewKind(record, view = null, state = null) {
  * The says-why row: one bold sentence, one muted reason, and its icon.
  * Practice matches say they do not count.
  * @param {MatchViewKind} kind
- * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring (scorers still entering) from under review.
+ * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring (scorers still entering) from under review, and a committed match held for the post.
  * @returns {{ what: string, todo: string, icon: IconName }}
  */
 export function saysFor(kind, opts = {}) {
@@ -872,7 +872,10 @@ export function saysFor(kind, opts = {}) {
     case 'live':
       return { ...(p ? SAYS.practiceRunning : SAYS.liveScore), icon: 'dot' };
     case 'review':
-      return { ...(p ? SAYS.practiceScoring : opts.state === 'scoring' ? SAYS.scoring : SAYS.underReview), icon: 'clock' };
+      if (p) return { ...SAYS.practiceScoring, icon: 'clock' };
+      // Committed and held for the desk's post: the head referee is done, so the line says so.
+      if (opts.state === 'committed') return { ...SAYS.committedHeld, icon: 'clock' };
+      return { ...(opts.state === 'scoring' ? SAYS.scoring : SAYS.underReview), icon: 'clock' };
     case 'final':
       return { ...(p ? SAYS.practiceFinal : SAYS.committed), icon: 'check' };
     case 'stopped':
@@ -934,13 +937,28 @@ export function halfWord(side) {
 
 /**
  * The review steps on the air: scorers, the head referee, the final score.
- * While scorers still enter, step 1 is the current one; under review, step 2.
+ * While scorers still enter, step 1 is the current one ("Scorers are
+ * entering"); under review, step 2. Committed and held for the desk's post,
+ * steps 1 and 2 are done and the final score is next; posted, all three are
+ * done. Each step reads its `now` words while current and its `done` words
+ * once behind.
  * @param {string} state The match state.
  * @returns {Array<{ label: string, state: 'done' | 'now' | 'next' }>}
  */
 export function reviewSteps(state) {
-  const now = state === 'scoring' ? 0 : state === 'underReview' ? 1 : state === 'committed' || state === 'posted' ? 3 : 0;
-  return REVIEW_STEPS.map((label, i) => ({ label, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
+  /** @type {Array<'done' | 'now' | 'next'>} */
+  const marks =
+    state === 'posted'
+      ? ['done', 'done', 'done']
+      : state === 'committed'
+        ? ['done', 'done', 'next']
+        : state === 'underReview'
+          ? ['done', 'now', 'next']
+          : ['now', 'next', 'next'];
+  return REVIEW_STEPS.map((step, i) => {
+    const mark = marks[i] ?? 'next';
+    return { label: mark === 'done' ? step.done : step.now, state: mark };
+  });
 }
 
 /**

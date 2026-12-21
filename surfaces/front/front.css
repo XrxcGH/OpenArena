@@ -1,12 +1,41 @@
+/* The front page: the operator tokens in their Iris look, flat. Sections are cards with the Iris Deep head of the
+   desk's page cards; no glow, no gradient, and no shadow but the focus ring. Text is 12 px or larger. */
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body { background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; }
-.front { max-width: 44rem; margin: 0 auto; padding: 2rem 1.5rem; }
-.front h1 { font-family: var(--font-head); font-weight: 800; font-size: 44px; letter-spacing: var(--track-head); margin: 0 0 0.5rem; }
-.front h2 { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); margin: 2rem 0 0.5rem; }
-.front a { color: var(--accent); text-underline-offset: 3px; }
-.front a:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
-.front code { font-family: var(--font-mono); font-size: 14px; background: var(--panel-2); padding: 0 4px; }
-.front .note { color: var(--muted); margin-top: 2rem; }
-.screens { padding-left: 1.2rem; line-height: 1.9; }
-.front code { white-space: nowrap; }
+.front { max-width: 46rem; margin: 0 auto; padding: var(--space-8) var(--page-pad); display: grid; gap: var(--space-5); }
+
+.front-head { display: flex; align-items: center; gap: var(--space-3); }
+.front-mark { width: 40px; height: 40px; flex: none; color: var(--text); }
+.front-mark-square { fill: var(--mark-square); }
+.front h1 { font-family: var(--font-head); font-weight: 800; font-size: 44px; line-height: 1.1; letter-spacing: var(--track-head); margin: 0; }
+
+/* The status line: an inline icon, the sentence, and its reason under it. */
+.front-status { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.front-status .ic { width: 22px; height: 22px; flex: none; margin-top: 1px; color: var(--muted); }
+.front-status[data-icon='check'] .ic { color: var(--go); }
+.front-status[data-icon='bang'] .ic { color: var(--warn); }
+.front-status p { margin: 0; }
+.front-status-what { font-weight: 600; }
+.front-status-todo { color: var(--muted); font-size: 14px; }
+
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.card-head { display: flex; align-items: center; min-height: var(--card-head-h); padding: 0 var(--space-4); background: var(--card-head-bg); color: var(--card-head-text); }
+.card-head > .card-title { margin: 0; font-family: var(--font-ui); font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: 0; }
+
+.links { list-style: none; margin: 0; padding: var(--space-2) 0; }
+.links > li { padding: var(--space-2) var(--space-4); }
+.links > li + li { border-top: 1px solid var(--border); }
+.links .link-note { display: block; color: var(--muted); font-size: 14px; }
+.links .link-note[hidden], .links li[hidden] { display: none; }
+/* Station timers sit under the field timer, indented, one line each. */
+.links.sub { padding: var(--space-2) 0 0 var(--space-4); }
+.links.sub > li { padding: var(--space-1) 0; }
+.links.sub > li + li { border-top: 0; }
+.links.sub .link-note { display: none; }
+
+.links .link-head { font-weight: 600; }
+.front a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
+.front a:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
+.front code { font-family: var(--font-mono); font-size: 13px; background: var(--panel-2); padding: 0 var(--space-1); border-radius: var(--radius-xs); white-space: nowrap; }
+.front .note { color: var(--muted); margin: 0; font-size: 14px; }

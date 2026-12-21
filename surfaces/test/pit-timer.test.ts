@@ -3,11 +3,12 @@
  * and the field timer's plates: running with a station chip, waiting with
  * the next match at this station, clock lost, and stopped with time left.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import { PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
-import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, stationNextLine } from '../shared/says.js';
+import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, allianceTag, stationNextLine } from '../shared/says.js';
 import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
 import { stationChip, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
@@ -50,8 +51,8 @@ describe('the pit now strip', () => {
     const card = nowCard(state, start + 98_000, { timing, live, labels, clockText });
     expect(card).toMatchObject({ kind: 'match', label: `Now \u00b7 TELEOP \u00b7 ${PIT_WORDS.scoreUnofficial}`, short: 'Q2', time: '1:00', timeLabel: '' });
     expect(card.sides).toEqual([
-      { id: 'red', label: 'Red', score: 87 },
-      { id: 'blue', label: 'Blue', score: 64 },
+      { id: 'red', label: 'Red', word: 'Red', alliance: null, score: 87 },
+      { id: 'blue', label: 'Blue', word: 'Blue', alliance: null, score: 64 },
     ]);
   });
 
@@ -102,8 +103,8 @@ describe('the pit on-deck card and schedule', () => {
     expect(view.rows.map((r) => r.short).slice(0, 3)).toEqual(['Q3', 'Q4', 'Q5']);
     expect(view.rows.map((r) => r.here)).toEqual([true, ...Array(PIT_SCHEDULE_ROWS - 1).fill(false)]);
     expect(view.rows[0]?.sides).toEqual([
-      { id: 'red', teams: ['99903', '99902'] },
-      { id: 'blue', teams: ['99903', '99904'] },
+      { id: 'red', teams: ['99903', '99902'], alliance: null },
+      { id: 'blue', teams: ['99903', '99904'], alliance: null },
     ]);
     expect(view.note).toBe('Field 1 \u00b7 Q3 on deck');
     expect(view.sides).toEqual(labels);
@@ -115,6 +116,50 @@ describe('the pit on-deck card and schedule', () => {
     const state = stateWith([], { event: { name: 'Demo Regional', fields: [{ fieldId: '2', label: 'North field' }] } });
     expect(fieldLabel(state, '2')).toBe('North field');
     expect(fieldLabel(state, '3')).toBe('Field 3');
+  });
+});
+
+describe('the pit in the playoffs', () => {
+  /** Playoff matches 1 to 3 on field 1: 1 posted, 2 in `state`, 3 scheduled, with the alliances by match. */
+  function playoffs(state: string, extra: Record<string, unknown> = {}) {
+    const m = (n: number, st: string, x: Record<string, unknown> = {}) => {
+      const r = record(n, st, ['99901', '99902'], ['99903', '99904'], x);
+      return { ...r, match: { ...r.match, matchKey: `demo:pl${n}`, level: 'playoff', set: n } };
+    };
+    const recs = [m(1, 'posted'), m(2, state, extra), m(3, 'scheduled')];
+    return stateWith(recs, {
+      results: { 'demo:pl1': result('demo:pl1', 87, 64) },
+      event: { name: 'Demo Regional', fields: [{ fieldId: '1', label: 'Field 1' }] },
+      playoffs: { byMatch: { 'demo:pl1': { red: 1, blue: 4 }, 'demo:pl2': { red: 2, blue: 3 }, 'demo:pl3': { red: 1, blue: 2 } } },
+    });
+  }
+
+  it('names the alliance on the now card, with the side word and the tag apart', () => {
+    const state = playoffs('running', { startedAt: iso(start) });
+    const live = { 'demo:pl2': [{ id: 'red', score: 40 }, { id: 'blue', score: 30 }] };
+    const card = nowCard(state, start + 98_000, { timing, live, labels, clockText });
+    expect(card.sides).toEqual([
+      { id: 'red', label: 'Red, alliance 2', word: 'Red', alliance: 2, score: 40 },
+      { id: 'blue', label: 'Blue, alliance 3', word: 'Blue', alliance: 3, score: 30 },
+    ]);
+  });
+
+  it('names the alliance on the last result between matches', () => {
+    const card = nowCard(playoffs('scheduled'), T0, { timing, labels, clockText });
+    expect(card.kind).toBe('last');
+    expect(card.sides).toEqual([
+      { id: 'red', label: 'Red, alliance 1', word: 'Red', alliance: 1, score: 87 },
+      { id: 'blue', label: 'Blue, alliance 4', word: 'Blue', alliance: 4, score: 64 },
+    ]);
+  });
+
+  it('gives each schedule row its alliance numbers', () => {
+    const view = scheduleView(playoffs('scheduled'), T0, { labels, clockText });
+    expect(view.rows.map((r) => r.sides.map((s) => s.alliance))).toEqual([
+      [2, 3],
+      [1, 2],
+    ]);
+    expect(allianceTag(2)).toBe('A2');
   });
 });
 
@@ -173,6 +218,14 @@ describe('the field timer', () => {
     const v = timerView(running, season, start + 60_000, { station: 'red1', lostForMs: 5000 });
     expect(v).toMatchObject({ state: 'lost', word: TIMER_WORDS.clockLost, icon: 'bang', headline: TIMER_WORDS.stopYourRobot, clock: '', what: SAYS.clockLost.todo, rail: null });
     expect(timerView(running, season, start + 60_000, { lostForMs: 1000 }).state).toBe('running');
+    // At exactly the threshold the plate turns: the reconnect band and the clock-lost plate come up together.
+    expect(timerView(running, season, start + 60_000, { lostForMs: 3000 }).state).toBe('lost');
+  });
+
+  it('never says clock lost with no match running: a waiting or stopped timer keeps its plate when the feed drops', () => {
+    expect(timerView(schedule(0, 'scheduled'), season, T0, { station: 'red1', lostForMs: 60_000 }).state).toBe('waiting');
+    const stopped = schedule(5, 'aborted', { startedAt: iso(start) });
+    expect(timerView(stopped, season, start + 90_000, { lostForMs: 60_000 }).state).toBe('stop');
   });
 
   it('shows STOP with the time left when it saw the stop, and no time when it joined later', () => {
@@ -191,5 +244,22 @@ describe('the field timer', () => {
 
   it('labels estimates as estimates', () => {
     expect(stationNextLine(ESTIMATE, 'Demo Team 6', 'Red 2')).toBe('Estimate \u00b7 Demo Team 6 at Red 2');
+  });
+});
+
+describe('the Reconnecting band', () => {
+  it('spaces its glyph from the words with a margin, so a flex band never runs them together', () => {
+    const css = readFileSync(new URL('../shared/surface.css', import.meta.url), 'utf8');
+    const rule = /\.fs-reconnect::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/margin-right:\s*0\.6em/);
+    expect(rule).not.toMatch(/content:\s*'[^']*\s+'/);
+  });
+});
+
+describe('the field timer under the Reconnecting band', () => {
+  it('keeps its bottom line above the band on every plate but clock lost, which clears it with its own band', () => {
+    const css = readFileSync(new URL('../timer/timer.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/body:has\(#reconnect:not\(\.fs-hidden\)\) \.arena\.timer:not\(\[data-state='lost'\]\) \{ padding-bottom: calc\(var\(--d-margin\) \+ 72 \* var\(--px\)\); \}/);
+    expect(css).toMatch(/\.arena\.timer\[data-state='lost'\] \{ padding-top: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); padding-bottom: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); \}/);
   });
 });

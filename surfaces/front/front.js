@@ -1,44 +1,66 @@
 // @ts-check
-import { SAYS, connect, fetchSeason, restartOnError } from '../shared/client.js';
+/**
+ * The front page: the event this computer has open, and a link to every
+ * screen and tablet. The links and the status line come from front-view.js.
+ */
+import { connect, fetchSeason, restartOnError } from '../shared/client.js';
 import { h } from '../shared/dom.js';
-import { sideLabel, stationLabel } from '../shared/model.js';
+import { icon } from '../shared/icons.js';
+import { FRONT_WORDS, frontLinks, frontStatus } from './front-view.js';
 
 restartOnError();
 const status = /** @type {HTMLElement} */ (document.getElementById('status'));
-const tabletLinks = /** @type {HTMLElement} */ (document.getElementById('tablet-links'));
+const screens = /** @type {HTMLElement} */ (document.getElementById('screens'));
+const tablets = /** @type {HTMLElement} */ (document.getElementById('tablets'));
+
+/** The last public state: it stays when the link drops, so the line comes back with no reload. @type {any} */
+let last = null;
+/** @type {import('./front-view.js').LinkStatus} */
+let link = 'connecting';
+
+function showStatus() {
+  const s = frontStatus(last, link);
+  const key = JSON.stringify(s);
+  if (status.dataset.key === key) return;
+  status.dataset.key = key;
+  status.dataset.icon = s.icon;
+  status.replaceChildren(icon(s.icon), h('div', {}, h('p', { class: 'front-status-what' }, s.what), s.todo ? h('p', { class: 'front-status-todo' }, s.todo) : null));
+}
+
+/** @param {import('./front-view.js').FrontLink} l @param {HTMLElement | null} [sub] */
+const item = (l, sub = null) => h('li', {}, h('a', { href: l.href }, l.label), h('span', { class: 'link-note' }, l.note), sub);
 
 /**
- * One link per scorer station this season has (each side, and the field
- * scorer when the pack has field-wide fields the scorers enter), then one
- * timer link per driver station. Mirrors the domain's default stations.
+ * Lists each screen, scorer, and station timer once, from this season. The
+ * static hints stay only when the season cannot be read.
  */
-async function fillTabletLinks() {
+async function fillLinks() {
   /** @type {any} */
   let season;
   try {
     season = await fetchSeason();
   } catch {
-    return; // The static hint stays.
+    return; // The static hints stay.
   }
-  /** @type {Array<{ id: string, label: string }>} */
-  const sides = season?.profile?.sides ?? [];
-  /** @type {Array<{ scope?: string, entry?: string }>} */
-  const fields = season?.pack?.scoringFields ?? [];
-  /** @type {string[]} */
-  const stations = season?.pack?.stations ?? [];
-  const items = sides.map((s) => h('li', {}, h('a', { href: `/s/score/?station=${encodeURIComponent(s.id)}` }, `${sideLabel(s.id, sides)} scorer`)));
-  if (fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee')) items.push(h('li', {}, h('a', { href: '/s/score/?station=field' }, 'Field scorer')));
-  for (const st of stations) items.push(h('li', {}, h('a', { href: `/s/timer/?station=${encodeURIComponent(st)}` }, `${stationLabel(st, sides)} timer`)));
-  tabletLinks.replaceChildren(...items);
+  const links = frontLinks(season);
+  screens.replaceChildren(
+    ...links.screens.map((l) => (l.href === '/s/timer/' && links.timers.length > 0 ? item(l, h('ul', { class: 'links sub' }, ...links.timers.map((t) => item(t)))) : item(l))),
+  );
+  // The scorers sit under one heading, as the station timers sit under the field timer.
+  const scorers = links.scorers.length > 0 ? h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.scorersNote), h('ul', { class: 'links sub' }, ...links.scorers.map((l) => item(l)))) : null;
+  tablets.replaceChildren(...(scorers ? [scorers] : []), item(links.referee));
+  for (const el of document.querySelectorAll('[data-fallback]')) /** @type {HTMLElement} */ (el).hidden = true;
 }
 
+showStatus();
 connect({
   onState: (state) => {
-    const name = state.event?.name || state.meta.eventKey;
-    status.textContent = state.meta.eventKey ? `Event: ${name}` : 'No event is set up on this computer yet.';
+    last = state;
+    showStatus();
   },
   onStatus: (s) => {
-    if (s === 'reconnecting') status.textContent = SAYS.reconnecting.what;
-    if (s === 'live') void fillTabletLinks();
+    link = s;
+    showStatus();
+    if (s === 'live') void fillLinks();
   },
 });

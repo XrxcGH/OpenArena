@@ -19,7 +19,7 @@
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { idlePlan } from '../shared/model.js';
-import { SAYS } from '../shared/says.js';
+import { SAYS, allianceTag } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator } from '../shared/views.js';
 import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
@@ -102,9 +102,11 @@ function renderNowCard(el, card) {
         'span',
         { class: 'mini-score' },
         ...sides.flatMap((s, i) => {
-          const word = h('span', { class: 'lbl ink' }, s.label);
+          // The full label ("Red, alliance 1") is the side's name for a reader. In the playoffs the bar carries the
+          // alliance number: the strip has no room for a tag beside the word once scores reach three digits.
+          const word = h('span', { class: 'lbl ink', 'aria-label': s.label }, s.word);
           const score = h('span', { class: 'v' }, String(s.score));
-          const bar = h('span', { class: 'chipbar', 'data-side': s.id });
+          const bar = h('span', { class: 'chipbar', 'data-side': s.id, 'data-alliance': s.alliance === null ? undefined : String(s.alliance) });
           // The first side reads bar, word, score; the second score, word, bar, so the bars sit on the outer edges.
           const parts = i === 0 ? [bar, word, score] : [score, word, bar];
           return i > 0 ? [h('span', { class: 'vsep' }), ...parts] : parts;
@@ -176,8 +178,19 @@ function renderSchedule(table, view) {
         h('td', { class: 'm' }, r.short),
         h('td', { class: 'm' }, r.time),
         ...view.sides.map((s) => {
-          const teams = r.sides.find((x) => x.id === s.id)?.teams ?? [];
-          return h('td', {}, h('span', { class: 'sd', 'data-side': s.id }, ...teams.map((t) => h('span', { class: 'sn' }, t))));
+          const side = r.sides.find((x) => x.id === s.id);
+          const teams = side?.teams ?? [];
+          // A playoff side carries its alliance in its bar: "A1", or the number alone where three teams leave no room.
+          const alliance = side && side.alliance !== null ? side.alliance : null;
+          return h(
+            'td',
+            {},
+            h(
+              'span',
+              { class: 'sd', 'data-side': s.id, 'data-alliance': alliance === null ? undefined : allianceTag(alliance), 'data-alliance-n': alliance === null ? undefined : String(alliance) },
+              ...teams.map((t) => h('span', { class: 'sn' }, t)),
+            ),
+          );
         }),
       ),
     ),
