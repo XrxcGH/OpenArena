@@ -2,7 +2,9 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.5
+
+Released 2026-12-21.
 
 - **Screen theme**: the audience display, pit display, and field timer use Iris Ink by default. Pick Graphite for an event under Event theme on Displays, and open screens change at once.
 - **Audience display**: every match state is redrawn for the back of a gym. Each alliance gets almost half the screen in its own color, with the word RED or BLUE, a bar, and its teams, and the clock and period sit in the center over a rail that shows where the match is. One line under the halves says what is happening and why. A live match shows who is leading and when the next period starts. Under review shows the last score marked Unofficial and the steps to the final. The final says who won and by how many points, with points by part between the halves. Rankings mark the top 3 and the teams that just played, Up next lists the matches on deck with their times, and a practice match says it does not count. Standby shows the event, the time, and the first match, with only the line "OpenArena by Groundwork Robotics" at the bottom. A copy of another field says so in its header, and a lost connection shows a band at the top while the clock dims.
