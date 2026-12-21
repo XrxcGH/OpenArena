@@ -23,6 +23,7 @@ const core = spawn(process.execPath, [join(root, 'apps', 'core', 'dist', 'core.c
   env: {
     ...process.env,
     OPENARENA_DEMO: '1',
+    ...(process.argv.includes('--play-all') ? { OPENARENA_DEMO_PLAY: 'all' } : {}),
     OPENARENA_SURFACES_DIR: join(root, 'surfaces'),
     OPENARENA_UI_DIR: join(root, 'apps', 'ui', 'dist'),
   },
