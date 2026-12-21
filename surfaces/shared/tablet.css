@@ -31,7 +31,8 @@ body.tablet {
 }
 .tb-product { font-family: var(--font-head); font-weight: 800; font-size: 18px; letter-spacing: var(--track-head); }
 .tb-sep { width: 1px; height: 24px; background: var(--border); }
-.tb-status { margin-left: auto; font-size: 14px; font-weight: 600; }
+.tb-status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.tb-status .ic { width: 16px; height: 16px; flex: none; }
 .tb-status[data-state='live'] { color: var(--go); }
 .tb-status[data-state='connecting'] { color: var(--info); }
 .tb-status[data-state='reconnecting'] { color: var(--warn); }
@@ -71,6 +72,7 @@ body.tablet .fs-crash p { margin: 0; color: var(--muted); }
 /* Empty state: says why, never blank. */
 .empty { display: grid; justify-items: center; gap: var(--space-3); text-align: center; padding: 64px var(--space-4); }
 .empty-icon { width: 52px; height: 52px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); font-size: 26px; }
+.empty-icon .ic { width: 26px; height: 26px; }
 .empty-title { font-family: var(--font-head); font-weight: 700; font-size: 20px; margin: 0; }
 .empty-sub { color: var(--muted); margin: 0; max-width: 40ch; }
 

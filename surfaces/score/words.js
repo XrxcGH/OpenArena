@@ -31,6 +31,25 @@ export const SCORER_WORDS = {
   steps: ['Sent final', 'Head referee reviewing', 'Final score'],
 };
 
+/**
+ * Labels on both tablets' `?preview=1` layouts, the scorer's and the head
+ * referee's. The preview note itself comes from the catalog.
+ */
+export const PREVIEW_WORDS = {
+  sendingOff: 'Preview: sending is off.',
+  commitOff: 'Preview: commit is off.',
+  noFields: 'This season has no scoring fields to enter.',
+  fouls: 'Fouls',
+  stations: 'Stations',
+  station: 'Station',
+  tablet: 'Tablet',
+  entry: 'Entry',
+  sentFinal: 'Sent final',
+};
+
+/** The stations card's head: "0 of 3 final". @param {number} sent @param {number} stations */
+export const finalCount = (sent, stations) => `${sent} of ${stations} final`;
+
 /** @typedef {{ what: string, todo: string }} Line */
 
 /** At the end of the match: check, then send final. @type {Line} */

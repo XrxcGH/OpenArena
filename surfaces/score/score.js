@@ -2,9 +2,9 @@
 /**
  * Scorer tablet shell. Shows the station, the match on the field, the link
  * state, and a line that says why entry is not open. `?preview=1` lays out
- * this station's end-of-match entry from the season's scoring fields so the
- * look can be checked on the tablet itself; nothing entered there is saved
- * or sent. Otherwise scorer.js runs entry, sending, and acknowledgment in
+ * this station's entry from the season's scoring fields, as the scorer's
+ * period cards, so the look can be checked on the tablet itself; nothing
+ * entered there is saved or sent. Otherwise scorer.js runs entry, sending, and acknowledgment in
  * the same page, and this shell keeps the bar and the emergency band.
  *
  * URL settings: `station=<id>` (such as red1), `field=<id>`, `preview=1`.
@@ -12,9 +12,11 @@
 
 import { fetchSeason } from '../shared/client.js';
 import { h } from '../shared/dom.js';
-import { matchOnField, matchShort, sideLabel, stationLabel } from '../shared/model.js';
-import { LINKED_STANDBY, SAYS } from '../shared/says.js';
-import { card, counter, emptyState, fieldRow, segmented, setBar, startTablet, yesNo } from '../shared/tablet.js';
+import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
+import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
+import { emptyState, segmented, setBar, startTablet, yesNoControl } from '../shared/tablet.js';
+import { cardTotal, clockAt, entryTotal, previewPaths, scorerCards, stripWho } from './cards.js';
+import { PREVIEW_WORDS, SCORER_WORDS } from './words.js';
 
 const params = new URLSearchParams(location.search);
 const station = params.get('station');
@@ -26,42 +28,103 @@ const actions = /** @type {HTMLElement} */ (document.getElementById('actions'));
 let season = { pack: null, profile: null };
 let shownKey = '';
 
-/** Which part of the match a field is entered for, in words. */
-const ENTRY_WORDS = /** @type {Record<string, string>} */ ({ endOfAuto: 'End of AUTO', endOfMatch: 'End of match', live: 'During the match' });
-
 /**
- * @typedef {{ id: string, label: string, scope: 'robot' | 'side' | 'field', kind: 'boolean' | 'count' | 'choice', min?: number, max?: number, choices?: string[], instances?: number, entry: string }} PublicField
+ * One preview control, the same kinds the scorer enters with: Yes and No, the
+ * pack's choices as a segmented control, or minus, count, plus. A tap changes
+ * only this page.
+ * @param {import('./cards.js').Row} row
+ * @param {string} aria
+ * @param {(value: unknown) => void} onSet
  */
-
-/**
- * One control for a field.
- * @param {PublicField} f
- * @param {import('../shared/model.js').SideLabel[]} labels
- */
-function control(f, labels) {
-  if (f.kind === 'boolean') return yesNo();
-  if (f.kind === 'choice') return segmented((f.choices ?? []).map((c) => ({ value: c, label: c === 'none' ? 'None' : sideLabel(c, labels) })), { value: 'none' });
-  return counter({ min: f.min ?? 0, ...(f.max !== undefined ? { max: f.max } : {}) });
+function previewControl(row, aria, onSet) {
+  if (row.kind === 'boolean') {
+    const yn = yesNoControl((v) => {
+      yn.set(v, true);
+      onSet(v);
+    }, aria);
+    yn.set(false, true);
+    return yn.el;
+  }
+  if (row.kind === 'choice') {
+    const seg = segmented(row.choices, { value: row.choices.some((c) => c.value === 'none') ? 'none' : '', onChange: onSet });
+    seg.setAttribute('aria-label', aria);
+    return seg;
+  }
+  const min = row.min ?? 0;
+  let n = min;
+  const out = h('output', {}, String(n));
+  const minus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One less: ${aria}` }, '\u2212'));
+  const plus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One more: ${aria}` }, '+'));
+  const set = (/** @type {number} */ v) => {
+    n = Math.max(min, row.max === null ? v : Math.min(v, row.max));
+    out.textContent = String(n);
+    minus.disabled = n <= min;
+    plus.disabled = row.max !== null && n >= row.max;
+    onSet(n);
+  };
+  minus.addEventListener('click', () => set(n - 1));
+  plus.addEventListener('click', () => set(n + 1));
+  minus.disabled = true;
+  return h('span', { class: 'fs-count' }, minus, out, plus);
 }
 
-/** @param {import('../shared/model.js').SideLabel[]} labels */
-function renderPreview(labels) {
-  const fields = /** @type {PublicField[]} */ (/** @type {unknown} */ (season.pack?.scoringFields ?? []));
-  const side = /^(.*?)\d*$/.exec(station ?? '')?.[1] ?? '';
-  const stations = (season.pack?.stations ?? []).filter((s) => !side || s.startsWith(side));
-  const sections = [];
-  for (const entry of ['endOfAuto', 'endOfMatch', 'live']) {
-    const rows = [];
-    for (const f of fields.filter((x) => x.entry === entry)) {
-      if (f.scope === 'robot') for (const s of stations) rows.push(fieldRow(f.label, control(f, labels), stationLabel(s, labels)));
-      else if (f.scope === 'side') rows.push(fieldRow(f.label, control(f, labels), side ? sideLabel(side, labels) : undefined));
-      else for (let i = 0; i < (f.instances ?? 1); i += 1) rows.push(fieldRow(f.label, control(f, labels), (f.instances ?? 1) > 1 ? `Number ${i + 1}` : undefined));
-    }
-    if (rows.length) sections.push(card(ENTRY_WORDS[entry] ?? entry, ...rows));
-  }
-  page.replaceChildren(h('p', { class: 'tb-note', role: 'note' }, `${SAYS.preview.what} ${SAYS.preview.todo}`), ...(sections.length ? sections : [emptyState({ what: 'This season has no scoring fields to enter.', todo: '' })]));
+/**
+ * This station's entry laid out from the season alone, in the scorer's own
+ * look: the side strip, then one card per period with its subtotal. Values
+ * stay on this page; the preview never posts.
+ * @param {any} state
+ * @param {import('../shared/model.js').MatchRecord | null} record
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ */
+function renderPreview(state, record, labels) {
+  const pack = season.pack;
+  const fields = /** @type {import('./cards.js').SeasonField[]} */ (/** @type {unknown} */ (pack?.scoringFields ?? []));
+  const stations = pack?.stations ?? [];
+  const side = station ? (/^(.*?)\d*$/.exec(station)?.[1] ?? station) : null;
+  const sides = record ? record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams] })) : (season.profile?.sides ?? []).map((s) => ({ id: s.id, teams: /** @type {string[]} */ ([]) }));
+  const teams = state?.teams ?? {};
+  const cards = scorerCards(previewPaths(fields, { side, stations }), { fields, periods: pack?.periods ?? [], sides, stations, labels, teams });
+  /** @type {Record<string, unknown>} */
+  const values = {};
+
+  const who = stripWho({ side, sides, labels, teams, title: record ? matchTitle(record.match) : (pack?.gameName ?? '') });
+  const total = h('span', { class: 'mono' }, '0');
+  const strip = h(
+    'div',
+    { class: 'mstrip', 'data-side': side ?? '' },
+    h('div', { class: 'who' }, who.label ? h('span', { class: 'tlabel' }, who.label) : null, h('b', {}, who.big), who.small ? h('span', {}, who.small) : null),
+    h('div', { class: 'right' }, h('div', { class: 'when' }, h('span', { class: 'tlabel' }, STRIP_WORDS.pre), h('span', { class: 'mono' }, pack ? clockAt(pack, 0) : '0:00')), h('div', { class: 'total' }, h('span', { class: 'tlabel' }, SCORER_WORDS.yourEntry), total)),
+  );
+  /** @type {Array<{ card: import('./cards.js').Card, sum: HTMLElement }>} */
+  const sums = [];
+  const repaint = () => {
+    for (const x of sums) x.sum.textContent = String(cardTotal(x.card, values));
+    total.textContent = String(entryTotal(cards, values));
+  };
+  const sections = cards.map((card) => {
+    const rows = card.rows.map((row) => {
+      const aria = row.tag ? `${row.tag.big} ${row.label}` : row.label;
+      const ctl = previewControl(row, aria, (v) => {
+        values[row.path] = v;
+        repaint();
+      });
+      return h(
+        'div',
+        { class: row.tag ? 'frow sided' : 'frow', 'data-mode': 'edit' },
+        row.tag ? h('span', { class: 'side-tag' }, h('b', {}, row.tag.big), h('span', {}, row.tag.small)) : null,
+        h('span', { class: 'fl' }, row.label, row.hint ? h('small', {}, row.hint) : null),
+        h('span', { class: 'ctl' }, ctl),
+      );
+    });
+    const sum = h('span', { class: 'sum' }, '0');
+    sums.push({ card, sum });
+    return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('span', { class: 'ph' }, card.label), sum), h('div', { class: 'card-body' }, ...rows));
+  });
+  repaint();
+  const note = h('p', { class: 'tb-note', role: 'note' }, `${SAYS.preview.what} ${SAYS.preview.todo}`);
+  page.replaceChildren(note, sections.length ? h('section', { class: 'sc-match' }, strip, ...sections) : emptyState({ what: PREVIEW_WORDS.noFields, todo: '' }));
   actions.classList.remove('fs-hidden');
-  /** @type {HTMLElement} */ (document.getElementById('hint')).textContent = 'Preview: sending is off.';
+  /** @type {HTMLElement} */ (document.getElementById('hint')).textContent = PREVIEW_WORDS.sendingOff;
 }
 
 /** @type {any} */
@@ -76,16 +139,16 @@ function paint(state) {
   // Live entry belongs to scorer.js, which draws the page itself.
   if (!preview) return;
   const linked = state.mode.fieldMode === 'linked';
-  const key = `${linked}|${preview}|${season.pack?.packId ?? ''}`;
+  const key = `${linked}|${preview}|${season.pack?.packId ?? ''}|${record?.match.matchKey ?? ''}`;
   if (key === shownKey) return;
   shownKey = key;
   if (linked) {
     actions.classList.add('fs-hidden');
-    page.replaceChildren(emptyState(LINKED_STANDBY, '\u2298'));
+    page.replaceChildren(emptyState(LINKED_STANDBY, 'x'));
     return;
   }
   if (preview) {
-    renderPreview(labels);
+    renderPreview(state, record, labels);
     return;
   }
   actions.classList.add('fs-hidden');

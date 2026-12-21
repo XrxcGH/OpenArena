@@ -9,16 +9,27 @@
 
 import { connect, fetchSeason, measureClockOffset, showEmergency } from './client.js';
 import { h } from './dom.js';
+import { icon } from './icons.js';
 import { stationLabel, sideLabel } from './model.js';
 import { SAYS } from './says.js';
 import { mountStrip, stripView } from './strip.js';
 
-/** Link states in words with a glyph, the same words the desk uses. */
+/** Link states in words, the same words the desk uses. */
 export const LINK_WORDS = /** @type {const} */ ({
-  connecting: '\u2026 Desk: connecting',
-  live: '\u2713 Desk: connected',
-  reconnecting: '\u27F2 Desk: reconnecting',
+  connecting: 'Desk: connecting',
+  live: 'Desk: connected',
+  reconnecting: 'Desk: reconnecting',
 });
+
+/**
+ * The icon drawn before each link state's words: an inline SVG, never a font glyph.
+ * @type {Record<keyof typeof LINK_WORDS, import('./icons.js').IconName>}
+ */
+export const LINK_ICONS = {
+  connecting: 'clock',
+  live: 'check',
+  reconnecting: 'bang',
+};
 
 /**
  * Sets the top bar: station chip, match chip, and link state.
@@ -42,17 +53,17 @@ export function setBar(bar) {
   const status = document.getElementById('tb-status');
   if (status && bar.status) {
     status.dataset.state = bar.status;
-    status.textContent = LINK_WORDS[bar.status];
+    status.replaceChildren(icon(LINK_ICONS[bar.status]), LINK_WORDS[bar.status]);
   }
 }
 
 /**
- * The says-why empty state.
+ * The says-why empty state, with its icon drawn as an inline SVG.
  * @param {{ what: string, todo: string }} line
- * @param {string} [glyph]
+ * @param {import('./icons.js').IconName} [name]
  */
-export function emptyState(line, glyph = '\u25F7') {
-  return h('div', { class: 'empty', role: 'status' }, h('div', { class: 'empty-icon', 'aria-hidden': 'true' }, glyph), h('p', { class: 'empty-title' }, line.what), line.todo ? h('p', { class: 'empty-sub' }, line.todo) : null);
+export function emptyState(line, name = 'clock') {
+  return h('div', { class: 'empty', role: 'status' }, h('div', { class: 'empty-icon', 'aria-hidden': 'true' }, icon(name)), h('p', { class: 'empty-title' }, line.what), line.todo ? h('p', { class: 'empty-sub' }, line.todo) : null);
 }
 
 /**
