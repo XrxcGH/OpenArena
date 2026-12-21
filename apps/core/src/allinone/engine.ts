@@ -99,7 +99,7 @@ function has(actor: Actor, ...roles: Role[]): boolean {
 }
 
 /** The opaque role reference written in `by`. */
-function byOf(actor: Actor, prefer: Role[]): string {
+export function byOf(actor: Actor, prefer: Role[]): string {
   return prefer.find((r) => actor.roles.includes(r)) ?? actor.roles[0] ?? 'unknown';
 }
 

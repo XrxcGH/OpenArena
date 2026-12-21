@@ -166,6 +166,9 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     const one = await play(core, c, 'sf1m1', 'red', 'teleopGears');
     expect(one.body.says).toContain('Alliance 1 wins Playoff match 1.');
     expect(core.log.events.some((e) => e.type === 'playoff.bracket.advanced' && (e.data as { seriesId: string }).seriesId === 'M1')).toBe(true);
+    // The head referee's commit moves the bracket, so the log names the Official, not the desk.
+    expect(core.log.events.find((e) => e.type === 'playoff.bracket.advanced')!.by).toBe('official');
+    expect(core.log.events.find((e) => e.type === 'playoff.bracket.published')!.by).toBe('desk');
     const two = await play(core, c, 'sf2m1', 'blue', 'teleopGears');
     expect(two.body.says).toContain('Alliance 3 wins Playoff match 2. Playoff match 3 and Playoff match 4 are scheduled.');
     expect(core.state().matches.byKey.sf3m1).toBeDefined();
@@ -280,7 +283,12 @@ describe('FRC alliances of three, with a backup team', () => {
     const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 4, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
     expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
     c = await crew(core, FRC);
-    await play(core, c, 'qm1', 'red', 'allianceScore');
+    // Selection seeds only teams with a counted match, so play until every team has one.
+    for (const key of core.state().matches.order) {
+      const rows = core.state().rankings.standings?.rows ?? [];
+      if (rows.length === 13 && rows.every((r) => r.matchesCounted > 0)) break;
+      await play(core, c, key, 'red', 'allianceScore');
+    }
   }, 60_000);
 
   afterAll(async () => {
@@ -290,8 +298,10 @@ describe('FRC alliances of three, with a backup team', () => {
   it('asks before starting with qualification matches open, then picks serpentine alliances of three', async () => {
     const refused = await c.desk.post('/api/playoffs/selection/start', {});
     expect(refused.status).toBe(409);
-    const open = core.state().matches.order.length - 1;
-    expect(refused.body.says).toBe(`${open} qualification matches have no committed result yet. Commit them first, or start anyway. Captains come from the rankings after Qualification 1.`);
+    const state = core.state();
+    const open = state.matches.order.filter((k) => state.matches.byKey[k]!.state !== 'committed' && state.matches.byKey[k]!.state !== 'posted').length;
+    const asOf = matchName(state.matches.byKey[state.rankings.standings!.asOfMatch!]!.match);
+    expect(refused.body.says).toBe(`${open} qualification matches have no committed result yet. Commit them first, or start anyway. Captains come from the rankings after ${asOf}.`);
     const r = await c.desk.post('/api/playoffs/selection/start', { confirmOpenMatches: true });
     expect(r.body.says).toBe('Alliance selection started with 4 alliances.');
     const seeds = core.state().playoffs.selection.seedOrder;

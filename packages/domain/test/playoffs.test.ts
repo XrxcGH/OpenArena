@@ -15,6 +15,7 @@ import {
   defaultAllianceCount,
   defaultChoice,
   emptyPlayoffs,
+  fewestPlayoffTeams,
   finalGroup,
   foldSelection,
   initialState,
@@ -24,6 +25,7 @@ import {
   promotionPreview,
   publicPlayoffs,
   selectionOrder,
+  selectionSeeds,
   selectionView,
   seriesSlot,
   seriesTitle,
@@ -79,6 +81,22 @@ describe('selection order and counts', () => {
     expect(defaultChoice(demoFtc, 12, { allianceCount: 2, playoffFormat: null })).toEqual({ count: 2, formatId: 'final-2' });
     expect(defaultChoice(demoFtc, 12, { allianceCount: 6, playoffFormat: null })).toEqual({ count: 4, formatId: 'double-4' });
     expect(allianceCountChoices({ alliances: null, playoffFormats: [] }, 12)).toEqual([]);
+  });
+
+  it('names the fewest teams any playoff needs', () => {
+    expect(fewestPlayoffTeams(demoFtc)).toBe(4);
+    expect(fewestPlayoffTeams(frc)).toBe(2 * frc.alliances!.size);
+    expect(fewestPlayoffTeams({ alliances: null, playoffFormats: [] })).toBeNull();
+  });
+
+  it('seeds from ranked teams with a counted match that are not withdrawn', () => {
+    const s = initialState();
+    const row = (rank: number, team: string, matchesCounted: number) => ({ rank, team, matchesCounted, wins: 0, losses: 0, ties: 0, rankingScore: 0, tiebreakers: {} });
+    s.rankings.standings = { asOfMatch: 'qm1', official: true, randomSeed: 's', rows: [row(3, '99903', 2), row(1, '99901', 3), row(2, '99902', 3), row(4, '99904', 0), row(5, '99905', 1)] };
+    const edit = (kind: 'withdraw' | 'lateTeam', team: string, seq: number) => ({ seq, at: '', kind, team, replacement: null, counts: null, surrogate: false, matchKeys: [], reason: 'Fixture reason', byRole: 'admin' });
+    // 99901 is withdrawn; 99905 was withdrawn and came back as a late team; 99904 never played a counted match.
+    s.schedule.edits = [edit('withdraw', '99901', 1), edit('withdraw', '99905', 2), edit('lateTeam', '99905', 3)];
+    expect(selectionSeeds(s)).toEqual(['99902', '99903', '99905']);
   });
 });
 

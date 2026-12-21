@@ -40,6 +40,8 @@ export const PLAYOFF_SAYS = {
   openMatchesTodo: (asOfName: string) => `Commit them first, or start anyway. Captains come from the rankings after ${asOfName}.`,
   tooFew: (teams: number, count: number) => `${teams} teams is too few for ${count} alliances.`,
   tooFewTodo: 'Choose fewer alliances.',
+  tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
+  tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,
   restarted: (count: number) => `Alliance selection started over with ${count} alliances.`,
@@ -143,6 +145,31 @@ export function selectionOrder(count: number, picks: number): number[] {
     out.push(...(round % 2 === 0 ? ids : ids.reverse()));
   }
   return out;
+}
+
+/**
+ * The teams alliance selection seeds from, in rank order: ranked with at
+ * least one counted match, and not withdrawn on Schedule (a later late-team
+ * change brings a withdrawn team back).
+ */
+export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
+  const withdrawn = new Set<string>();
+  for (const e of state.schedule.edits ?? []) {
+    if (e.kind === 'withdraw') withdrawn.add(e.team);
+    else if (e.kind === 'lateTeam') withdrawn.delete(e.team);
+  }
+  const rows = state.rankings.standings?.rows ?? [];
+  return rows
+    .filter((r) => r.matchesCounted > 0 && !withdrawn.has(r.team))
+    .sort((a, b) => a.rank - b.rank)
+    .map((r) => r.team);
+}
+
+/** The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. */
+export function fewestPlayoffTeams(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>): number | null {
+  const size = pack.alliances?.size ?? 0;
+  const counts = pack.playoffFormats.map((f) => f.alliances).filter((c) => c >= 2);
+  return size >= 1 && counts.length > 0 ? Math.min(...counts) * size : null;
 }
 
 /** The pack's alliance count for this many teams, or null when no row covers it. */

@@ -16,11 +16,13 @@ import {
   bracketView,
   defaultChoice,
   emptyPlayoffs,
+  fewestPlayoffTeams,
   matchName,
   playoffMatchOutcome,
   playoffWrites,
   says,
   selectionRules,
+  selectionSeeds,
   selectionView,
   seriesTitle,
   shapeFromProfile,
@@ -29,7 +31,7 @@ import {
   type PlayoffsSlice,
   type Role,
 } from '@openarena/domain';
-import type { Actor, CommandResult, Engine } from './engine.js';
+import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface PlayoffsDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -51,7 +53,8 @@ export class Playoffs {
     return this.d.state().playoffs ?? emptyPlayoffs();
   }
 
-  #write(type: string, data: object, matchKey?: string): AnyEnvelope {
+  /** Writes one event, by the role that asked: the desk, or the Official (a head referee's commit moves the bracket as the Official). */
+  #write(actor: Actor, type: string, data: object, matchKey?: string): AnyEnvelope {
     return this.d.append({
       program: this.e.program(),
       eventKey: this.e.eventKey(),
@@ -60,7 +63,7 @@ export class Playoffs {
       visibility: 'public',
       type,
       data: data as Record<string, unknown>,
-      by: 'desk',
+      by: byOf(actor, ['desk', 'official']),
       ...(matchKey ? { matchKey } : {}),
     });
   }
@@ -77,9 +80,9 @@ export class Playoffs {
     return null;
   }
 
-  #updated(): AnyEnvelope {
+  #updated(actor: Actor): AnyEnvelope {
     const view = selectionView(this.#slice)!;
-    return this.#write('alliances.selection.updated', {
+    return this.#write(actor, 'alliances.selection.updated', {
       alliances: view.alliances.map((a) => ({ alliance: a.alliance, teams: a.lineup })),
       available: view.available,
       onClock: view.onClock?.alliance ?? null,
@@ -98,11 +101,14 @@ export class Playoffs {
     if (!standings || !standings.asOfMatch || standings.rows.length === 0) return refuse(PLAYOFF_SAYS.noRankings);
     const pack = this.e.pack()!;
     const rules = pack.alliances!;
-    const seedOrder = [...standings.rows].sort((a, b) => a.rank - b.rank).map((r) => r.team);
+    // A withdrawn team, or one with no counted match, is never seated as a captain or offered as a pick.
+    const seedOrder = selectionSeeds(state);
     const fallback = defaultChoice(pack, seedOrder.length, this.e.settings());
     const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
     const choice = allianceCountChoices(pack, seedOrder.length).find((c) => c.count === count);
     if (!choice) {
+      const need = fewestPlayoffTeams(pack);
+      if (need !== null && seedOrder.length < need) return refuse(`${PLAYOFF_SAYS.tooFewForAny(seedOrder.length, need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
       if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(seedOrder.length, count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }
@@ -113,7 +119,7 @@ export class Playoffs {
       const asOf = state.matches.byKey[standings.asOfMatch];
       return refuse(`${PLAYOFF_SAYS.openMatches(open.length)} ${PLAYOFF_SAYS.openMatchesTodo(asOf ? matchName(asOf.match) : standings.asOfMatch)}`);
     }
-    const ev = this.#write('alliances.selection.started', {
+    const ev = this.#write(actor, 'alliances.selection.started', {
       allianceCount: count,
       picksPerAlliance: rules.picksPerAlliance,
       rules: 'serpentine',
@@ -144,7 +150,7 @@ export class Playoffs {
     const problem = answerProblem(view, selectionRules(slice), { alliance, team, response });
     if (problem) return refuse(problem);
     const pickNumber = (view.alliances.find((a) => a.alliance === alliance)?.picks.length ?? 0) + 1;
-    const events = [this.#write('alliances.selection.pick', { alliance, team, pickNumber, response }), this.#updated()];
+    const events = [this.#write(actor, 'alliances.selection.pick', { alliance, team, pickNumber, response }), this.#updated(actor)];
     const text =
       response === 'accepted'
         ? PLAYOFF_SAYS.accepted(team, alliance)
@@ -158,11 +164,11 @@ export class Playoffs {
     const slice = this.#slice;
     if (slice.bracket.published) return refuse(PLAYOFF_SAYS.locked);
     if (slice.selection.status === 'final' && slice.selection.finalEventId) {
-      return { ok: true, events: [this.#write('alliances.selection.undone', { supersedes: slice.selection.finalEventId })], says: PLAYOFF_SAYS.undoneFinal };
+      return { ok: true, events: [this.#write(actor, 'alliances.selection.undone', { supersedes: slice.selection.finalEventId })], says: PLAYOFF_SAYS.undoneFinal };
     }
     const last = slice.selection.answers[slice.selection.answers.length - 1];
     if (slice.selection.status !== 'open' || !last) return refuse(PLAYOFF_SAYS.nothingToUndo);
-    const events = [this.#write('alliances.selection.undone', { supersedes: last.eventId }), this.#updated()];
+    const events = [this.#write(actor, 'alliances.selection.undone', { supersedes: last.eventId }), this.#updated(actor)];
     return { ok: true, events, says: PLAYOFF_SAYS.undone(last) };
   }
 
@@ -178,7 +184,7 @@ export class Playoffs {
       const alliance = view.onClock?.alliance ?? 1;
       return refuse(view.stuck ? `${PLAYOFF_SAYS.stuck(alliance)} ${PLAYOFF_SAYS.stuckTodo}` : PLAYOFF_SAYS.incomplete(alliance));
     }
-    const ev = this.#write('alliances.final', { alliances: view.alliances.map((a) => ({ alliance: a.alliance, teams: a.lineup })), backupPool: view.available });
+    const ev = this.#write(actor, 'alliances.final', { alliances: view.alliances.map((a) => ({ alliance: a.alliance, teams: a.lineup })), backupPool: view.available });
     return { ok: true, events: [ev], says: PLAYOFF_SAYS.finished };
   }
 
@@ -203,7 +209,7 @@ export class Playoffs {
       .filter((m) => 'seed' in m.red && 'seed' in m.blue)
       .map((m) => ({ seriesId: m.id, sides: [{ id: 'red', alliance: (m.red as { seed: number }).seed }, { id: 'blue', alliance: (m.blue as { seed: number }).seed }] }));
     const events = [
-      this.#write('playoff.bracket.published', {
+      this.#write(actor, 'playoff.bracket.published', {
         format: format.id,
         series,
         label: format.label,
@@ -216,7 +222,7 @@ export class Playoffs {
       }),
     ];
     const writes = playoffWrites(this.d.state());
-    for (const w of writes) if (w.kind === 'schedule') events.push(this.#schedule(w));
+    for (const w of writes) if (w.kind === 'schedule') events.push(this.#schedule(actor, w));
     const first = writes.find((w) => w.kind === 'schedule');
     return { ok: true, events, says: PLAYOFF_SAYS.published(first ? seriesTitle(format, first.seriesId) : null) };
   }
@@ -242,7 +248,7 @@ export class Playoffs {
     const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
     if (mine.some((k) => BUSY.has(state.matches.byKey[k]?.state ?? ''))) return refuse(PLAYOFF_SAYS.backupBusy(alliance));
     const lineups = view.alliances.map((x) => ({ alliance: x.alliance, teams: x.alliance === alliance ? x.lineup.map((t) => (t === replaced ? backup : t)) : x.lineup }));
-    const events = [this.#write('alliances.final', { alliances: lineups, backup: { alliance, replaced, backup } })];
+    const events = [this.#write(actor, 'alliances.final', { alliances: lineups, backup: { alliance, replaced, backup } })];
     // This alliance's matches not yet played take the new lineup, under the same key.
     for (const k of mine) {
       const record = this.d.state().matches.byKey[k];
@@ -251,6 +257,7 @@ export class Playoffs {
       const m = record.match;
       events.push(
         this.#write(
+          actor,
           'match.scheduled',
           { matchKey: k, level: m.level, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: this.#sides(s.red, s.blue), seriesId: s.seriesId, alliances: { red: s.red, blue: s.blue } },
           k,
@@ -261,7 +268,7 @@ export class Playoffs {
   }
 
   /** After a commit: advance the bracket and schedule what is now known. One line says what moved. */
-  afterResult(_actor: Actor): { events: AnyEnvelope[]; says: string } {
+  afterResult(actor: Actor): { events: AnyEnvelope[]; says: string } {
     const before = bracketView(this.d.state());
     const format = this.#slice.bracket.format;
     const writes = playoffWrites(this.d.state());
@@ -271,10 +278,10 @@ export class Playoffs {
     const next: string[] = [];
     for (const w of writes) {
       if (w.kind === 'advance') {
-        events.push(this.#write('playoff.bracket.advanced', { seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey }, w.matchKey));
+        events.push(this.#write(actor, 'playoff.bracket.advanced', { seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey }, w.matchKey));
         lines.push(PLAYOFF_SAYS.advanced(w.winner, seriesTitle(format, w.seriesId)));
       } else {
-        events.push(this.#schedule(w));
+        events.push(this.#schedule(actor, w));
         if (w.number > 1) lines.push(PLAYOFF_SAYS.tieReplay(seriesTitle(format, w.seriesId)));
         else next.push(seriesTitle(format, w.seriesId));
       }
@@ -309,7 +316,7 @@ export class Playoffs {
     ];
   }
 
-  #schedule(w: Extract<PlayoffWrite, { kind: 'schedule' }>): AnyEnvelope {
+  #schedule(actor: Actor, w: Extract<PlayoffWrite, { kind: 'schedule' }>): AnyEnvelope {
     const state = this.d.state();
     const slice = this.#slice;
     const pack = this.e.pack()!;
@@ -333,6 +340,6 @@ export class Playoffs {
       seriesId: w.seriesId,
       alliances: { red: w.red, blue: w.blue },
     };
-    return this.#write('match.scheduled', data, w.matchKey);
+    return this.#write(actor, 'match.scheduled', data, w.matchKey);
   }
 }
