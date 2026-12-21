@@ -5,7 +5,7 @@
 
 import type { BreakKind, TeamNumber } from '@openarena/event-log';
 import type { MatchLevel } from '@openarena/schemas';
-import type { ScheduledMatch } from './match.js';
+import type { NoShowCount, ScheduledMatch } from './match.js';
 
 export interface ScheduleBreakDefinition {
   kind: BreakKind;
@@ -54,4 +54,20 @@ export interface ScheduleDraft {
   request: ScheduleRequest;
   matches: ScheduledMatch[];
   quality: QualityCheck[];
+}
+
+export type ScheduleEditKind = 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam';
+
+/** One change to the published schedule, as the log recorded it. The reason is private. */
+export interface ScheduleEdit {
+  seq: number;
+  at: string;
+  kind: ScheduleEditKind;
+  team: TeamNumber;
+  replacement: TeamNumber | null;
+  counts: NoShowCount | null;
+  surrogate: boolean;
+  matchKeys: string[];
+  reason: string;
+  byRole: string;
 }

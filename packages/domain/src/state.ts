@@ -14,7 +14,7 @@ import type { CardRecord, Correction, Dispute, MatchResult, Standings } from './
 import type { LatchScope } from './robot.js';
 import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
-import type { ScheduleDraft } from './schedule.js';
+import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
 
 export interface MetaSlice {
@@ -86,6 +86,8 @@ export interface ScheduleSlice {
   latestDraftId: string | null;
   /** Levels that have a published schedule. */
   publishedLevels: string[];
+  /** Changes to the published schedule, oldest first. Absent in states reduced before beta 3. */
+  edits?: ScheduleEdit[];
 }
 
 export interface BackupStatus {

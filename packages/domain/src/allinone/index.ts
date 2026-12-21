@@ -6,3 +6,4 @@ export * from './timer.js';
 export * from './review.js';
 export * from './rankings.js';
 export * from './exports.js';
+export * from './schedule-edit.js';
