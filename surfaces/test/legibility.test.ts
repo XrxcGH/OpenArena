@@ -100,7 +100,12 @@ describe('venue type floor', () => {
 
   it('sets primary text at 64 px at 1080 or larger', () => {
     expect(px('--d-primary')).toBeGreaterThanOrEqual(64);
-    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title']) expect(px(name)).toBeGreaterThan(64);
+    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title', '--a-score', '--a-score-final', '--t-clock']) expect(px(name)).toBeGreaterThan(64);
+  });
+
+  it('sets the pit dense tier at 40 px cells in 46 px rows, for the pit only', () => {
+    expect([px('--pit-text'), px('--pit-row'), px('--pit-dim'), px('--pit-head')]).toEqual([40, 46, 36, 28]);
+    for (const file of ['shared/surface.css', 'display/display.css', 'timer/timer.css']) expect(read(file).replace(/^\s*--pit-[a-z]+:.*$/gm, ''), file).not.toMatch(/var\(--pit-/);
   });
 
   it('uses the primary size or larger for the lines a reader needs', () => {
@@ -119,8 +124,11 @@ describe('venue type floor', () => {
       for (const m of read(file).matchAll(/font-size:\s*([^;]+);/g)) {
         const value = m[1]!.trim();
         const tok = /^var\(--d-([a-z]+)\)$/.exec(value);
+        // The match surface sizes (--a-score, --t-clock, the pit tier): declared at 28 px or more.
+        const named = /^var\((--(?:a|t|pit)-[a-z-]+)\)$/.exec(value);
         const calc = /^calc\((\d+) \* var\(--px\)\)$/.exec(value);
-        expect(tok !== null || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
+        const namedOk = named !== null && /^calc\((\d+) \* var\(--px\)\)$/.test(base[named[1]!] ?? '') && px(named[1]!) >= 28;
+        expect(tok !== null || namedOk || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
       }
     }
   });

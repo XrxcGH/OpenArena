@@ -347,6 +347,33 @@ describe.each(['iris', 'graphite'] as const)('display theme and fixed plate colo
   it('marks a winner with the word and an outline, never color alone', () => {
     const css = read('shared/surface.css');
     expect(css).toMatch(/\.side-plate\[data-word='Winner'\][^{]*\{[^}]*outline:/);
+    expect(rulesFor(css, ".arena .half[data-word='winner']")).toMatch(/outline:\s*calc\(6 \* var\(--px\)\) solid var\(--theme-ink\)/);
+    expect(rulesFor(css, ".arena .half[data-word='tie']")).toMatch(/outline:/);
+  });
+});
+
+describe('the arena frame', () => {
+  const css = read('shared/surface.css');
+
+  it('washes a half in its alliance only through the side marker, and keeps a plain half on the plate color', () => {
+    expect(rulesFor(css, ".arena .half[data-side='red']")).toMatch(/background:\s*var\(--red-wash\)/);
+    expect(rulesFor(css, ".arena .half[data-side='blue']")).toMatch(/background:\s*var\(--blue-wash\)/);
+    expect(rulesFor(css, '.arena .half[data-plain]')).toMatch(/background:\s*var\(--theme-surface-alt\)/);
+    for (const [, body] of rules(css)) if (/--(red|blue)-wash/.test(body)) expect(body).toMatch(/background:\s*var\(--(red|blue)-wash\)/);
+  });
+
+  it('draws the 24 px outer bar on every half and queue row, and sets STOP on the Ember plate in Paper', () => {
+    expect(vars(css)['--a-bar']).toBe('calc(24 * var(--px))');
+    expect(rulesFor(css, ".arena .half[data-side='red']::before")).toMatch(/width:\s*var\(--a-bar\)/);
+    expect(rulesFor(css, ".arena .qrow > [data-side='blue']::before")).toMatch(/width:\s*var\(--a-bar\)/);
+    expect(rulesFor(css, '.arena .center.stop')).toMatch(/background:\s*var\(--plate-stop\);\s*color:\s*var\(--plate-ink\)/);
+  });
+
+  it('scopes every new rule to the arena, so pages that have not moved keep their look', () => {
+    const start = css.indexOf('\n.arena {');
+    for (const [selector] of rules(css.slice(start))) {
+      for (const one of selector.split(',').map((x) => x.trim())) expect(one, one).toMatch(/^(\.arena|:root\[data-reversed\] \.arena|\.lostband)/);
+    }
   });
 });
 
