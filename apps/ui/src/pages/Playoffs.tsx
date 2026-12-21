@@ -1,14 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
   bracketView,
   defaultChoice,
   emptyPlayoffs,
+  fewestPlayoffTeams,
   matchName,
   playoffWrites,
   promotionPreview,
   selectionRules,
+  selectionSeeds,
   selectionView,
   teamLabel,
   type OpenArenaState,
@@ -16,6 +18,7 @@ import {
   type SelectionView,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -30,15 +33,36 @@ type Act = ReturnType<typeof useAction>;
 /** Alliance selection from the rankings, then the playoff bracket. */
 export function PlayoffsPage({ state }: PageProps) {
   const [pack, setPack] = useState<SeasonPack | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
-    void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
+    setLoaded(false);
+    void get('/api/pack').then((r) => {
+      setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null);
+      setLoaded(true);
+    });
   }, [packId]);
-  return <PlayoffsBoard state={state} pack={pack} />;
+  return <PlayoffsBoard state={state} pack={pack} loaded={loaded} />;
+}
+
+/** No season pack to run selection from: says where to pick one. */
+function NoPack() {
+  const { go } = useDesk();
+  return (
+    <EmptyState
+      icon="results"
+      title="Pick a season pack in Settings to run alliance selection."
+      actions={
+        <button type="button" className="btn" onClick={() => go('settings')}>
+          Go to Settings
+        </button>
+      }
+    />
+  );
 }
 
 /** The whole page for one state and pack, so tests render it without a server. */
-export function PlayoffsBoard({ state, pack }: { state: OpenArenaState; pack: Pack | null }) {
+export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArenaState; pack: Pack | null; loaded?: boolean }) {
   const act = useAction();
   const slice = state.playoffs ?? emptyPlayoffs();
   let body: ReactNode = null;
@@ -54,7 +78,11 @@ export function PlayoffsBoard({ state, pack }: { state: OpenArenaState; pack: Pa
   } else if (pack) {
     if (slice.bracket.published) body = <Published state={state} pack={pack} act={act} />;
     else if (slice.selection.status === 'none') body = <StartPanel state={state} pack={pack} act={act} />;
-    else body = <SelectionPanel state={state} act={act} />;
+    else body = <SelectionPanel state={state} pack={pack} act={act} />;
+  } else if (!loaded) {
+    body = <p className="aio-muted">Loading the season pack.</p>;
+  } else {
+    body = <NoPack />;
   }
   return (
     <>
@@ -86,55 +114,77 @@ function rankingsLine(state: OpenArenaState): string {
   return asOf ? PLAYOFF_SAYS.rankingsAfter(record ? matchName(record.match) : asOf) : '';
 }
 
-function StartPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
-  const standings = state.rankings.standings;
-  const teams = standings?.rows.length ?? 0;
+/** The alliance count and playoff format to start with, from the teams selection may seed. Null when no count fits. */
+function useCountChoice(state: OpenArenaState, pack: Pack, start?: { count: number; formatId: string }) {
+  const teams = selectionSeeds(state).length;
   const choices = allianceCountChoices(pack, teams);
-  const def = defaultChoice(pack, teams, state.event.settings);
+  const def = start ?? defaultChoice(pack, teams, state.event.settings);
   const [count, setCount] = useState<number>(def?.count ?? 0);
   const [formatId, setFormatId] = useState<string>(def?.formatId ?? '');
-  const [confirm, setConfirm] = useState(false);
-  if (!standings?.asOfMatch || teams === 0) return <EmptyState icon="results" title={PLAYOFF_SAYS.noRankings} />;
   const choice = choices.find((c) => c.count === count) ?? choices[0];
-  if (!choice) return <Callout kind="warn">{`${PLAYOFF_SAYS.tooFew(teams, 2)} ${PLAYOFF_SAYS.tooFewTodo}`}</Callout>;
-  const format = choice.formats.find((f) => f.id === formatId) ?? choice.formats[0]!;
+  const format = choice ? (choice.formats.find((f) => f.id === formatId) ?? choice.formats[0]!) : null;
+  const pickCount = (n: number) => {
+    setCount(n);
+    setFormatId(choices.find((c) => c.count === n)?.formats[0]?.id ?? '');
+  };
+  return { teams, choices, choice, format, pickCount, setFormatId };
+}
+
+/** Says what to do when no alliance count has enough teams. */
+function TooFew({ teams, pack }: { teams: number; pack: Pack }) {
+  const need = fewestPlayoffTeams(pack) ?? 0;
+  return (
+    <Callout kind="warn">
+      <p>{PLAYOFF_SAYS.tooFewForAny(teams, need)}</p>
+      <p>{PLAYOFF_SAYS.tooFewForAnyTodo}</p>
+    </Callout>
+  );
+}
+
+function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
+  const { choices, choice, format } = c;
+  if (!choice || !format) return null;
+  return (
+    <div className="aio-row">
+      <Labeled label="Alliances">
+        <select className="select" value={String(choice.count)} onChange={(e) => c.pickCount(Number(e.target.value))}>
+          {choices.map((x) => (
+            <option key={x.count} value={String(x.count)}>
+              {x.count}
+            </option>
+          ))}
+        </select>
+      </Labeled>
+      {choice.formats.length > 1 ? (
+        <Labeled label="Playoff format">
+          <select className="select" value={format.id} onChange={(e) => c.setFormatId(e.target.value)}>
+            {choice.formats.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </Labeled>
+      ) : (
+        <p className="po-format">{format.label}</p>
+      )}
+    </div>
+  );
+}
+
+function StartPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
+  const standings = state.rankings.standings;
+  const c = useCountChoice(state, pack);
+  const [confirm, setConfirm] = useState(false);
+  if (!standings?.asOfMatch || standings.rows.length === 0) return <EmptyState icon="results" title={PLAYOFF_SAYS.noRankings} />;
+  const { choice, format } = c;
+  if (!choice || !format) return <TooFew teams={c.teams} pack={pack} />;
   const open = openQualifications(state);
   const asOf = state.matches.byKey[standings.asOfMatch];
   return (
     <Section title="Start alliance selection">
       <p>{rankingsLine(state)}</p>
-      <div className="aio-row">
-        <Labeled label="Alliances">
-          <select
-            className="select"
-            value={String(choice.count)}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              setCount(n);
-              setFormatId(choices.find((c) => c.count === n)?.formats[0]?.id ?? '');
-            }}
-          >
-            {choices.map((c) => (
-              <option key={c.count} value={String(c.count)}>
-                {c.count}
-              </option>
-            ))}
-          </select>
-        </Labeled>
-        {choice.formats.length > 1 ? (
-          <Labeled label="Playoff format">
-            <select className="select" value={format.id} onChange={(e) => setFormatId(e.target.value)}>
-              {choice.formats.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </Labeled>
-        ) : (
-          <p className="po-format">{format.label}</p>
-        )}
-      </div>
+      <CountPicker c={c} />
       {open > 0 ? (
         <>
           <Callout kind="warn">
@@ -189,7 +239,7 @@ function AllianceTable({ state, view, picks, onInvite }: { state: OpenArenaState
                 <td>
                   <TeamCell state={state} team={a.captain} />
                   {invitable ? (
-                    <button type="button" className="btn ghost po-invite" onClick={() => onInvite(a.captain)}>
+                    <button type="button" className="btn ghost po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
                       Invite
                     </button>
                   ) : null}
@@ -226,11 +276,19 @@ export function InvitePanel({
   onCancel: () => void;
 }) {
   const clock = view.onClock;
+  const head = useRef<HTMLHeadingElement>(null);
+  // The Invite button may be far down the list: bring the answer into view and move focus to it.
+  useEffect(() => {
+    const el = head.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ block: 'nearest' });
+  }, [team]);
   if (!clock) return null;
   const preview = rules.captainPromotion ? promotionPreview(view, seedOrder, team) : null;
   return (
     <Callout className="po-invite-panel">
-      <h3>{`Invite team ${team} to alliance ${clock.alliance}`}</h3>
+      <h3 ref={head} tabIndex={-1}>{`Invite team ${team} to alliance ${clock.alliance}`}</h3>
       {preview ? <p>{preview}</p> : null}
       <div className="aio-actions">
         <button type="button" className="btn primary" onClick={() => onAnswer('accepted')}>
@@ -247,27 +305,34 @@ export function InvitePanel({
   );
 }
 
-function Restart({ state, act }: { state: OpenArenaState; act: Act }) {
+/** Starts selection over, with the alliance count and format chosen again (fewer alliances when selection got stuck). */
+function Restart({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
   const [sure, setSure] = useState(false);
   const sel = (state.playoffs ?? emptyPlayoffs()).selection;
+  const c = useCountChoice(state, pack, { count: sel.allianceCount, formatId: sel.formatId ?? '' });
   return (
-    <div className="aio-actions">
-      <label className="po-check">
-        <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> Start over and clear every answer
-      </label>
-      <button
-        type="button"
-        className="btn"
-        disabled={!sure || act.busy}
-        onClick={() => void act.run('/api/playoffs/selection/start', { restart: true, allianceCount: sel.allianceCount, formatId: sel.formatId, confirmOpenMatches: true }).then(() => setSure(false))}
-      >
-        Restart alliance selection
-      </button>
-    </div>
+    <>
+      <div className="aio-actions">
+        <label className="po-check">
+          <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> Start over and clear every answer
+        </label>
+      </div>
+      {sure ? c.choice ? <CountPicker c={c} /> : <TooFew teams={c.teams} pack={pack} /> : null}
+      <div className="aio-actions">
+        <button
+          type="button"
+          className="btn"
+          disabled={!sure || act.busy || !c.choice || !c.format}
+          onClick={() => void act.run('/api/playoffs/selection/start', { restart: true, allianceCount: c.choice!.count, formatId: c.format!.id, confirmOpenMatches: true }).then(() => setSure(false))}
+        >
+          Restart alliance selection
+        </button>
+      </div>
+    </>
   );
 }
 
-function SelectionPanel({ state, act }: { state: OpenArenaState; act: Act }) {
+function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
   const slice = state.playoffs ?? emptyPlayoffs();
   const view = selectionView(slice)!;
   const rules = selectionRules(slice);
@@ -302,7 +367,7 @@ function SelectionPanel({ state, act }: { state: OpenArenaState; act: Act }) {
         <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
         <div className="aio-actions">
           <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo')}>
-            Undo the last answer
+            {open ? 'Undo the last answer' : 'Reopen alliance selection'}
           </button>
           {open ? (
             <>
@@ -330,7 +395,7 @@ function SelectionPanel({ state, act }: { state: OpenArenaState; act: Act }) {
             </>
           )}
         </div>
-        <Restart state={state} act={act} />
+        <Restart state={state} pack={pack} act={act} />
       </Section>
       {open ? (
         <Section title="Available teams">
@@ -341,8 +406,12 @@ function SelectionPanel({ state, act }: { state: OpenArenaState; act: Act }) {
                   <th>Rank</th>
                   <th>Team</th>
                   <th>Name</th>
-                  <th />
-                  <th />
+                  <th>
+                    <span className="sr-only">Status</span>
+                  </th>
+                  <th>
+                    <span className="sr-only">Invite</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -353,7 +422,13 @@ function SelectionPanel({ state, act }: { state: OpenArenaState; act: Act }) {
                     <td className="po-name">{nameOf(state, t)}</td>
                     <td>{view.declined.includes(t) ? <span className="badge warn">Declined</span> : null}</td>
                     <td>
-                      <button type="button" className="btn ghost" disabled={act.busy || !view.onClock} onClick={() => setInvite(t)}>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        aria-label={`Invite team ${t}`}
+                        disabled={act.busy || !view.onClock || (rules.declinedCannotBePicked && view.declined.includes(t))}
+                        onClick={() => setInvite(t)}
+                      >
                         Invite
                       </button>
                     </td>

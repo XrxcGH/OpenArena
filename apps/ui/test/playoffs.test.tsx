@@ -146,4 +146,30 @@ describe('the Alliances and playoffs page', () => {
   it('offers backup teams where the season has them', () => {
     expect(html(publishedState(), frc)).toContain('Backup teams');
   });
+
+  it('names each Invite button, and disables it for a team that declined when the season says so', () => {
+    const page = html(selecting([ans(1, '99907', 'declined')]));
+    expect(page).toContain('aria-label="Invite team 99905"');
+    expect(page).toMatch(/aria-label="Invite team 99907" disabled=""/);
+    expect(page).not.toMatch(/aria-label="Invite team 99905" disabled=""/);
+    expect(page).toContain('<span class="sr-only">Invite</span>');
+  });
+
+  it('says Reopen once the alliances are set', () => {
+    const page = html(selecting([ans(1, '99905'), ans(2, '99906'), ans(3, '99907'), ans(4, '99908')], 'final'));
+    expect(page).toContain('Reopen alliance selection');
+    expect(page).not.toContain('Undo the last answer');
+  });
+
+  it('names the teams the smallest playoff needs when there are too few', () => {
+    const few = ranked();
+    few.rankings.standings!.rows = few.rankings.standings!.rows.slice(0, 3);
+    const page = html(few);
+    expect(page).toContain('3 ranked teams is too few for this season&#x27;s playoffs. The smallest playoff needs 4.');
+    expect(page).toContain('Add teams and commit their matches, or run the event without playoffs.');
+  });
+
+  it('says it is loading the season pack, never a blank page', () => {
+    expect(renderToString(<PlayoffsBoard state={ranked()} pack={null} loaded={false} />)).toContain('Loading the season pack.');
+  });
 });
