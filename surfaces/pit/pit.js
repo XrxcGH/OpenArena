@@ -1,31 +1,31 @@
 // @ts-check
 /**
- * Pit display: the next matches with their start times, the rankings, and
- * each team's next match, turning one panel every 14 seconds. Every time says
- * whether it is an estimate from the pace of play or the published time.
+ * Pit display: everything on one page for people walking past at 2 to 4
+ * meters. A now strip (the match on the field with its score and clock, or
+ * the last result between matches, and the match on deck), then the
+ * rankings beside the schedule at the pit's dense tier. Every start time
+ * says whether it is an estimate from the pace of play or the published time.
  * Team numbers and team names only.
+ *
+ * More teams than fit turn the rankings by page; nothing else rotates.
  *
  * The software credit shows in the footer and on the standby plate unless
  * the host turned it off on the Displays page.
  *
  * URL settings: `credit=off` hides the software credit on this screen, `motion=none`
- * removes fades, `dwell=<seconds>` sets how long each panel stays up.
+ * removes fades, `dwell=<seconds>` sets how long each rankings page stays up.
  */
 
-import { creditOn, h, setText, syncCredit, wallClock } from '../shared/dom.js';
+import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
-import { deckRows, deckTimesNote, idlePlan, matchShort, nextMatchByTeam, pages, rankingsView, returnLine, sideLabel } from '../shared/model.js';
-import { LIVE_SCORES_LINE, STATUS_CARD_LABELS } from '../shared/says.js';
+import { idlePlan } from '../shared/model.js';
+import { SAYS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
-import { Rotator, renderRankTable, showPanel } from '../shared/views.js';
+import { Rotator } from '../shared/views.js';
+import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
 
-const DECK_ROWS = 6;
-const RANK_PAGE = 7;
-const TEAM_ROWS = 7;
-/** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
+/** Seconds each rankings page stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
-
-const panels = { deck: byId('deck-view'), rankings: byId('rank-view'), teams: byId('teams-view') };
 const rotator = new Rotator(DWELL_MS);
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
@@ -36,143 +36,153 @@ function render(ctx) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit);
 
-  const plan = idlePlan(state);
-  const deck = deckRows(state, now, null, ctx.live).slice(0, DECK_ROWS);
-  const ranks = rankingsView(state);
-  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
-  const teamPages = pages(nextMatchByTeam(state, now, labels), TEAM_ROWS);
+  const opts = { timing: season.pack, live: ctx.live, stopped: ctx.stopped, labels, clockText: shortClock };
+  const first = nowCard(state, now, opts);
+  const deck = deckCard(state, now, opts);
+  const schedule = scheduleView(state, now, opts);
+  const ranks = rankingsPages(state);
 
-  const list = [];
-  rankPages.forEach((_, i) => {
-    if (deck.length) list.push('deck');
-    list.push(`rank:${i}`);
-  });
-  teamPages.forEach((_, i) => {
-    if (deck.length) list.push('deck');
-    list.push(`teams:${i}`);
-  });
-  if (list.length === 0 && deck.length) list.push('deck');
-  const active = rotator.current(dedupeAdjacent(list), now);
-
-  const card = state.alerts.statusCard;
-  const band = byId('card-band');
-  band.classList.toggle('fs-hidden', !card);
-  if (card) setText(band, `${STATUS_CARD_LABELS[card.kind] ?? 'Announcement'}: ${card.message} ${returnLine(card, now, wallClock)}`.trim());
-
-  if (!active) {
-    byId('venue').classList.toggle('fs-hidden', !card);
-    if (card) {
-      byId('standby').classList.add('fs-hidden');
-      setText(byId('title'), STATUS_CARD_LABELS[card.kind] ?? 'Announcement');
-      setText(byId('head-note'), '');
-      setText(byId('wall'), wallClock(now));
-      showPanel(panels, null);
-      return;
-    }
-    showStandby(byId('standby'), plan.standby, credit);
+  if (first.kind === 'none' && !deck && schedule.rows.length === 0 && !ranks) {
+    showStandby(byId('standby'), idlePlan(state).standby, credit);
+    byId('venue').classList.add('fs-hidden');
     return;
   }
   byId('standby').classList.add('fs-hidden');
   byId('venue').classList.remove('fs-hidden');
-  setText(byId('wall'), wallClock(now));
 
-  if (active === 'deck') {
-    showPanel(panels, 'deck');
-    setText(byId('title'), 'Up next');
-    setText(byId('head-note'), deckTimesNote(deck));
-    renderDeck(/** @type {HTMLTableElement} */ (byId('deck-table')), deck, labels);
-    setText(byId('record-line'), deck.some((r) => r.scoreKind === 'live') ? LIVE_SCORES_LINE : '');
-    return;
+  setText(byId('title'), state.event?.name ?? '');
+  setText(byId('head-note'), schedule.timesNote);
+  setText(byId('wall'), shortClock(now));
+
+  renderNowCard(byId('now-card'), first);
+  const deckEl = byId('deck-card');
+  deckEl.classList.toggle('fs-hidden', !deck);
+  byId('now-strip').toggleAttribute('data-single', !deck);
+  if (deck) renderDeckCard(deckEl, deck);
+
+  // Rankings: one page at a time when there are more teams than rows.
+  const list = ranks ? ranks.pages.map((_, i) => String(i)) : [];
+  const page = Number(rotator.current(list, now) ?? 0);
+  const rankTable = /** @type {HTMLTableElement} */ (byId('rank-table'));
+  rankTable.classList.toggle('fs-hidden', !ranks);
+  byId('rank-empty').classList.toggle('fs-hidden', Boolean(ranks));
+  if (ranks) {
+    setText(byId('rank-note'), rankingsNote(ranks.asOf, page, ranks.pages.length));
+    renderRanks(rankTable, ranks.pages[page] ?? []);
+  } else {
+    setText(byId('rank-note'), '');
+    setText(byId('rank-empty'), SAYS.noRankings.what);
   }
-  if (active.startsWith('rank:')) {
-    const page = Number(active.slice('rank:'.length));
-    showPanel(panels, 'rankings');
-    setText(byId('title'), 'Rankings');
-    setText(byId('head-note'), rankPages.length > 1 ? `${page + 1} of ${rankPages.length}` : '');
-    renderRankTable(/** @type {HTMLTableElement} */ (byId('rank-table')), rankPages[page] ?? []);
-    setText(byId('record-line'), ranks?.label ?? '');
-    return;
-  }
-  const page = Number(active.slice('teams:'.length));
-  showPanel(panels, 'teams');
-  setText(byId('title'), 'Your next match');
-  setText(byId('head-note'), teamPages.length > 1 ? `${page + 1} of ${teamPages.length}` : '');
-  renderTeams(byId('team-cols'), teamPages[page] ?? []);
-  setText(byId('record-line'), '');
+
+  setText(byId('sched-note'), schedule.note);
+  renderSchedule(/** @type {HTMLTableElement} */ (byId('sched-table')), schedule);
+  setText(byId('record-line'), ranks?.label ?? '');
 }
 
-/** Drops a panel that would follow itself, so the deck never shows twice in a row. @param {string[]} list */
-function dedupeAdjacent(list) {
-  return list.filter((id, i) => id !== list[i - 1] && !(i === list.length - 1 && id === list[0] && list.length > 1));
+/** True when `el` already shows `input`; else remembers it. @param {HTMLElement} el @param {unknown} input */
+function same(el, input) {
+  const key = JSON.stringify(input);
+  if (el.dataset.key === key) return true;
+  el.dataset.key = key;
+  return false;
 }
 
 /**
- * The deck: matches on a field first, with what they are doing in words, then
- * the next matches with their start times. The head note says which kind of
- * times they are, so the Starts column holds only a time or a state.
- * @param {HTMLTableElement} table
- * @param {ReturnType<typeof deckRows>} deck
- * @param {import('../shared/model.js').SideLabel[]} labels
+ * The first card: its line of words, then the match, the mini score with a
+ * bar and the word on each side, and the clock or time at the right.
+ * @param {HTMLElement} el
+ * @param {import('./pit-view.js').NowCard} card
  */
-function renderDeck(table, deck, labels) {
-  const sideIds = deck[0]?.record.match.sides.map((s) => s.id) ?? [];
-  const key = JSON.stringify([deck.map((d) => [d.record.match, d.record.state, d.atMs, d.label, d.now, d.scores]), sideIds]);
-  if (table.dataset.key === key) return;
-  table.dataset.key = key;
-  const cols = h('colgroup', {}, h('col', { class: 'c-match' }), h('col', { class: 'c-time' }), ...sideIds.map(() => h('col', {})));
-  const head = h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Match'), h('th', { scope: 'col' }, 'Starts'), ...sideIds.map((id) => h('th', { scope: 'col', class: 'side', 'data-side': id }, sideLabel(id, labels)))));
+function renderNowCard(el, card) {
+  if (same(el, card)) return;
+  el.dataset.kind = card.kind;
+  const sides = card.sides;
+  const mini = sides
+    ? h(
+        'span',
+        { class: 'mini-score' },
+        ...sides.flatMap((s, i) => {
+          const word = h('span', { class: 'lbl ink' }, s.label);
+          const score = h('span', { class: 'v' }, String(s.score));
+          const bar = h('span', { class: 'chipbar', 'data-side': s.id });
+          // The first side reads bar, word, score; the second score, word, bar, so the bars sit on the outer edges.
+          const parts = i === 0 ? [bar, word, score] : [score, word, bar];
+          return i > 0 ? [h('span', { class: 'vsep' }), ...parts] : parts;
+        }),
+      )
+    : null;
+  const right = card.time || card.timeLabel ? h('span', { class: 'pt' }, card.time ? h('b', { class: 'mono' }, card.time) : null, card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null;
+  el.replaceChildren(
+    h('span', { class: 'nl' }, card.label),
+    h('div', { class: 'nr' }, card.short ? h('span', { class: 'qt' }, card.short) : null, mini, card.line ? h('span', { class: 'nline' }, card.line) : null, right),
+  );
+}
+
+/** @param {HTMLElement} el @param {import('./pit-view.js').DeckCard} card */
+function renderDeckCard(el, card) {
+  if (same(el, card)) return;
+  el.replaceChildren(
+    h('span', { class: 'nl' }, card.label),
+    h('div', { class: 'nr' }, h('span', { class: 'qt' }, card.short), card.time ? h('span', { class: 'pt' }, h('b', { class: 'mono' }, card.time), card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null),
+  );
+}
+
+/**
+ * One page of rankings: Rank, Team, Name, Score, W-L-T. The top three rank
+ * cells carry the accent fill.
+ * @param {HTMLTableElement} table
+ * @param {Array<{ rank: number, team: string, name: string, score: string, record: string, top: boolean }>} rows
+ */
+function renderRanks(table, rows) {
+  if (same(table, rows)) return;
+  const cols = h('colgroup', {}, h('col', { class: 'c-rank' }), h('col', { class: 'c-team' }), h('col', {}), h('col', { class: 'c-score' }), h('col', { class: 'c-record' }));
+  const head = h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Rank'), h('th', { scope: 'col' }, 'Team'), h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col', class: 'r' }, 'Score'), h('th', { scope: 'col', class: 'r' }, 'W-L-T')));
   const body = h(
     'tbody',
     {},
-    ...deck.map(({ record, atMs, now, scores }) => {
-      return h(
+    ...rows.map((r) =>
+      h(
         'tr',
-        { 'data-on-field': now !== '' },
-        h('td', { class: 'num match' }, matchShort(record.match)),
-        h('td', {}, now ? h('span', { class: 'when' }, now) : h('span', { class: 'when num' }, atMs !== null ? wallClock(atMs) : '')),
-        ...sideIds.map((id) => {
-          const teams = record.match.sides.find((s) => s.id === id)?.teams ?? [];
-          const spans = teams.flatMap((t, i) => (i ? [' ', h('span', { class: 'tn' }, t)] : [h('span', { class: 'tn' }, t)]));
-          return h('td', { class: 'teams', 'data-count': String(teams.length) }, ...spans, scores ? h('span', { class: 'score num' }, String(scores[id] ?? 0)) : null);
-        }),
-      );
-    }),
+        {},
+        h('td', { class: 'm' }, h('span', { class: 'rkc', 'data-top': r.top }, String(r.rank))),
+        h('td', { class: 'm' }, r.team),
+        h('td', { class: 'dim' }, r.name),
+        h('td', { class: 'm r' }, r.score),
+        h('td', { class: 'r mono' }, r.record),
+      ),
+    ),
   );
   table.replaceChildren(cols, head, body);
 }
 
 /**
- * One table of team, match and side, and start time.
- * @param {HTMLElement} el
- * @param {ReturnType<typeof nextMatchByTeam>} rows
+ * The schedule: Match, Starts, then each side's teams behind its bar. The
+ * on-deck row carries the accent fill.
+ * @param {HTMLTableElement} table
+ * @param {ReturnType<typeof scheduleView>} view
  */
-function renderTeams(el, rows) {
-  const key = JSON.stringify(rows);
-  if (el.dataset.key === key) return;
-  el.dataset.key = key;
-  el.replaceChildren(
-    ...[rows].map((col) =>
+function renderSchedule(table, view) {
+  if (same(table, view)) return;
+  table.dataset.teams = String(view.teams);
+  const cols = h('colgroup', {}, h('col', { class: 'c-match' }), h('col', { class: 'c-time' }), ...view.sides.map(() => h('col', {})));
+  const head = h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Match'), h('th', { scope: 'col' }, 'Starts'), ...view.sides.map((s) => h('th', { scope: 'col' }, s.label))));
+  const body = h(
+    'tbody',
+    {},
+    ...view.rows.map((r) =>
       h(
-        'table',
-        { class: 'board' },
-        h('colgroup', {}, h('col', { class: 'c-team' }), h('col', { class: 'c-match' }), h('col', {})),
-        h('thead', {}, h('tr', {}, h('th', { class: 'num', scope: 'col' }, 'Team'), h('th', { scope: 'col' }, 'Match'), h('th', { scope: 'col' }, 'Starts'))),
-        h(
-          'tbody',
-          {},
-          ...col.map((r) =>
-            h(
-              'tr',
-              { 'data-on-field': r.onField },
-              h('td', { class: 'num' }, r.team),
-              h('td', { class: 'side-cell', 'data-side': r.side }, `${r.short} ${r.sideLabel}`),
-              h('td', {}, r.onField ? h('span', { class: 'when' }, 'On the field') : h('span', { class: 'when num' }, r.atMs !== null ? wallClock(r.atMs) : ''), r.onField || r.atMs === null ? null : h('span', { class: 'kind' }, r.label)),
-            ),
-          ),
-        ),
+        'tr',
+        { 'data-here': r.here },
+        h('td', { class: 'm' }, r.short),
+        h('td', { class: 'm' }, r.time),
+        ...view.sides.map((s) => {
+          const teams = r.sides.find((x) => x.id === s.id)?.teams ?? [];
+          return h('td', {}, h('span', { class: 'sd', 'data-side': s.id }, ...teams.map((t) => h('span', { class: 'sn' }, t))));
+        }),
       ),
     ),
   );
+  table.replaceChildren(cols, head, body);
 }
 
 startSurface({

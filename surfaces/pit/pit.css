@@ -1,27 +1,77 @@
-/* Pit display: what is next, the rankings, and each team's next match, for
-   people walking past at 3 to 15 meters. */
-.venue { grid-template-rows: auto 1fr auto auto; }
-.wall { font-size: var(--d-primary); }
-#deck-table col.c-match { width: calc(220 * var(--px)); }
-#deck-table col.c-time { width: calc(460 * var(--px)); }
-#deck-table td.match { text-align: left; }
-.board th.side { position: relative; padding-left: calc(16 * var(--px) + var(--d-bar) + 12 * var(--px)); }
-.board th.side::before { content: ''; position: absolute; left: calc(16 * var(--px)); top: 0; bottom: calc(12 * var(--px)); width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
-.board td.teams { font-family: var(--theme-font-mono); font-weight: 700; }
-.board td.teams .tn + .tn { margin-left: 0.4em; }
-/* Three teams a side (FRC): one step down so three five-digit numbers fit the column. */
-.board td.teams[data-count='3'] { font-size: var(--d-secondary); }
-.board td .when { font-size: var(--d-primary); }
-.board td .score { margin-left: calc(16 * var(--px)); font-size: var(--d-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
-.board td .kind { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); margin-left: calc(12 * var(--px)); }
-.board tr[data-on-field] td .kind { color: var(--theme-accent-ink); }
-#rank-table col.c-rank { width: calc(150 * var(--px)); }
-#rank-table col.c-team { width: calc(260 * var(--px)); }
-#rank-table col.c-score { width: calc(220 * var(--px)); }
-#rank-table col.c-record { width: calc(320 * var(--px)); }
-#rank-table col.c-played { width: calc(200 * var(--px)); }
-.team-cols col.c-team { width: calc(300 * var(--px)); }
-.team-cols col.c-match { width: calc(560 * var(--px)); }
-.team-cols td.side-cell { position: relative; padding-left: calc(16 * var(--px) + var(--d-bar) + 12 * var(--px)); }
-.team-cols td.side-cell::before { content: ''; position: absolute; left: calc(16 * var(--px)); top: calc(14 * var(--px)); bottom: calc(14 * var(--px)); width: var(--d-bar); background: var(--side-color, var(--theme-accent)); }
-.card-band { margin: 0; }
+/* Pit display: one page, read at 2 to 4 m. The arena frame (surface.css)
+   with a 120 px now strip of two cards, then the rankings beside the
+   schedule at the pit's dense tier: 46 px rows with 40 px cells. */
+.arena.pit { grid-template-rows: var(--a-head) calc(120 * var(--px)) minmax(0, 1fr) var(--a-foot); }
+
+/* Now strip: what is on the field (or the last result), and the match on deck. */
+.pit .pit-now { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: calc(40 * var(--px)); min-height: 0; }
+.pit .pit-now[data-single] { grid-template-columns: minmax(0, 1fr); }
+.pit .nowcard {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: center;
+  background: var(--theme-surface-alt); border-radius: var(--d-corner);
+  padding: calc(12 * var(--px)) calc(28 * var(--px));
+  min-width: 0; overflow: hidden;
+}
+.pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(24 * var(--px)); min-width: 0; white-space: nowrap; }
+.pit .nowcard .qt { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1; flex: none; }
+.pit .nowcard .lbl { white-space: nowrap; }
+.pit .nowcard .pt { display: inline-flex; align-items: baseline; gap: calc(14 * var(--px)); flex: none; }
+.pit .nowcard .pt b { font-family: var(--theme-font-mono); font-size: var(--d-primary); font-weight: 700; line-height: 1; }
+.pit .nowcard .nline { flex: 1; min-width: 0; font-size: var(--d-secondary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.pit .mini-score { display: flex; align-items: center; gap: calc(16 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
+.pit .mini-score .chipbar { display: inline-flex; }
+.pit .mini-score .chipbar::before { content: ''; width: calc(12 * var(--px)); height: calc(56 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
+.pit .mini-score .vsep { width: var(--d-rule); height: calc(56 * var(--px)); background: var(--theme-ink-muted); margin: 0 calc(6 * var(--px)); }
+
+/* The software credit at the far right of the foot. */
+.pit .foot > #credit { margin-left: auto; }
+
+/* Two columns: rankings, then the schedule. */
+.pit .pit-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: calc(40 * var(--px)); min-height: 0; overflow: hidden; }
+.pit .pit-col { min-width: 0; min-height: 0; }
+.pit .col-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--a-gap); margin-bottom: calc(2 * var(--px)); white-space: nowrap; }
+.pit .col-h h2 { margin: 0; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--pit-text); letter-spacing: -0.01em; line-height: 1.1; }
+.pit .col-h .lbl { font-size: var(--d-fine); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pit .pit-empty { margin: calc(24 * var(--px)) 0 0; font-size: var(--d-secondary); color: var(--theme-ink-muted); }
+
+/* Dense tables. */
+.pit .tbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.pit .tbl th {
+  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase;
+  color: var(--theme-ink-muted); text-align: left; white-space: nowrap; overflow: hidden;
+  padding: 0 calc(12 * var(--px)) calc(6 * var(--px));
+  border-bottom: var(--d-rule) solid var(--theme-rule);
+}
+.pit .tbl td {
+  font-size: var(--pit-text); height: var(--pit-row); line-height: 1;
+  padding: 0 calc(12 * var(--px));
+  border-bottom: var(--d-rule) solid var(--theme-rule);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pit .tbl td.m { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-text); }
+.pit .tbl td.r, .pit .tbl th.r { text-align: right; }
+.pit .tbl td.dim { color: var(--theme-ink-muted); font-size: var(--pit-dim); }
+.pit .tbl .mono { font-family: var(--theme-font-mono); }
+.pit .tbl td .rkc { display: inline-grid; place-items: center; min-width: calc(60 * var(--px)); height: calc(40 * var(--px)); border-radius: var(--d-corner-xs); }
+.pit .tbl td .rkc[data-top] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+#rank-table col.c-rank { width: 12%; }
+#rank-table col.c-team { width: 20%; }
+#rank-table col.c-score { width: 16%; }
+#rank-table col.c-record { width: 20%; }
+
+/* The schedule: the on-deck row in the accent fill; each side's teams behind its bar. */
+#sched-table col.c-match { width: 15%; }
+#sched-table col.c-time { width: 18%; }
+.pit .tbl tr[data-here] td { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
+.pit .tbl tr[data-here] td:first-child { border-radius: var(--d-corner-xs) 0 0 var(--d-corner-xs); }
+.pit .tbl tr[data-here] td:last-child { border-radius: 0 var(--d-corner-xs) var(--d-corner-xs) 0; }
+.pit .tbl .sd { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-dim); }
+.pit .tbl .sd::before { content: ''; flex: none; width: calc(10 * var(--px)); height: calc(32 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
+.pit .tbl .sd .sn + .sn { margin-left: 0.3em; }
+/* Three teams a side (FRC): the time columns narrow and the numbers step down to the pit's head size, so three five-digit numbers fit. */
+#sched-table[data-teams='3'] col.c-match { width: 13%; }
+#sched-table[data-teams='3'] col.c-time { width: 17%; }
+#sched-table[data-teams='3'] td { padding: 0 calc(6 * var(--px)); }
+#sched-table[data-teams='3'] .sd { font-size: var(--pit-head); gap: calc(6 * var(--px)); }
+#sched-table[data-teams='3'] .sd .sn + .sn { margin-left: 0; }
