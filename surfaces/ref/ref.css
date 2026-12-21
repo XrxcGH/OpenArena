@@ -1,19 +1,18 @@
 /* Head referee panel: score tiles, the band, the differences, the
    breakdown, the fouls grid, the stations table, and the commit sheet.
    Needs brand/tokens.css, tablet.css, and work.css first. Tokens only, never
-   hex; flat (no shadow but the focus ring); controls at least 44 px. Every
+   hex; flat (no shadow but the focus ring); controls at least 48 px. Every
    rule is scoped to this page's body or its own classes, so the scorer
    tablet keeps its look. */
 
 body.tablet { line-height: 1.45; }
-.tb-bar { gap: var(--space-3); min-height: 60px; }
+.tb-bar { gap: var(--space-3); }
 .tb-mark { width: 28px; height: 28px; color: var(--text); flex: none; forced-color-adjust: none; }
 .tb-mark .tb-mark-square { fill: var(--mark-square); }
 .tb-product { font-size: 19px; }
 .tb-bar .chip { min-height: 30px; padding: 0 var(--space-3); font: 600 14px/1 var(--font-mono); border-radius: var(--radius-pill); white-space: nowrap; }
 .tb-bar .label { white-space: nowrap; }
 .tb-status { white-space: nowrap; }
-body.tablet .fs-emergency { top: 60px; }
 /* The clock strip steps aside while a match is in review: the score tiles carry it. */
 .tb-strip[data-review] { display: none; }
 

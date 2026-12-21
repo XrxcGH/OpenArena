@@ -169,6 +169,40 @@ describe('colors', () => {
   });
 });
 
+describe('tablet touch targets and the bands under the bar', () => {
+  const tablet = stripComments(read('shared/tablet.css'));
+  const work = stripComments(read('shared/work.css'));
+  const pages = ['ref/ref.css', 'score/score.css'].map((f) => [f, stripComments(read(f))] as const);
+  const block = (css: string, sel: string) => new RegExp(`(?:^|\\n|\\})\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const px = (v: string) => Number(/^(\d+)px$/.exec(v.trim())?.[1] ?? NaN);
+
+  it('makes every generic control on a tablet at least 48 px', () => {
+    const t = vars(block(tablet, 'body.tablet'));
+    expect(px(t['--target-touch'] ?? '')).toBeGreaterThanOrEqual(48);
+    // The work controls fall back to the touch token, so they reach 48 on both tablets.
+    expect(block(work, '.fs-work button, .fs-signin button, .fs-work select, .fs-signin select, .fs-work input, .fs-signin input')).toMatch(/min-height:\s*var\(--target-touch\)/);
+    // No page sets a control below 48 px.
+    for (const [file, css] of pages) {
+      for (const m of css.matchAll(/([^{}]*(?:button|select|input)[^{}]*)\{([^}]*)\}/g)) {
+        const h = /min-height:\s*(\d+)px/.exec(m[2]!);
+        if (h) expect(Number(h[1]), `${file}: ${m[1]!.trim()}`).toBeGreaterThanOrEqual(48);
+      }
+    }
+  });
+
+  it('sticks the emergency band right under the bar on both tablets, from one height', () => {
+    const t = vars(block(tablet, 'body.tablet'));
+    expect(px(t['--tb-bar-h'] ?? '')).toBe(60);
+    expect(block(tablet, '.tb-bar')).toMatch(/min-height:\s*var\(--tb-bar-h\)/);
+    expect(block(tablet, 'body.tablet .fs-emergency')).toMatch(/top:\s*var\(--tb-bar-h\)/);
+    // Neither page sets its own bar height or band offset, so the two cannot drift apart.
+    for (const [file, css] of pages) {
+      expect(css, file).not.toMatch(/\.tb-bar\s*\{[^}]*min-height/);
+      expect(css, file).not.toMatch(/\.fs-emergency\s*\{[^}]*top:/);
+    }
+  });
+});
+
 describe('surface files', () => {
   const dirs = readdirSync(rootPath).filter((d) => statSync(join(rootPath, d)).isDirectory() && !['test', 'shared', 'node_modules'].includes(d));
 

@@ -6,7 +6,7 @@
    panel keeps its own look. */
 
 /* Top bar: the mark, the product, the station chip on its side's tint. */
-.scorer .tb-bar { min-height: 60px; padding: 0 var(--space-5); gap: var(--space-3); }
+.scorer .tb-bar { padding: 0 var(--space-5); gap: var(--space-3); }
 .scorer .tb-mark { width: 28px; height: 28px; color: var(--text); flex: none; }
 .scorer .tb-mark rect { fill: var(--mark-square); }
 .scorer .tb-product { font-size: 19px; }

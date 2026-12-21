@@ -1,6 +1,6 @@
 /* Working pages (scorer tablet, head referee panel) inside the tablet shell.
    Needs brand/fonts.css, brand/tokens.css, and tablet.css first. Tokens only,
-   never hex; controls at least 44 px, the same family as the desk. */
+   never hex; controls at least 48 px, the same family as the desk. */
 .fs-work { font-size: 16px; }
 .fs-work h1 { font-family: var(--font-head); font-size: 24px; font-weight: 800; margin: 0; }
 .fs-work h2 { font-family: var(--font-mono); font-size: 13px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); margin: var(--space-3) 0 0; }
