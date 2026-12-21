@@ -75,6 +75,18 @@ describe('afterSend', () => {
     expect(makeHeld(item(4), { status: 409, ok: false }, meta)).toMatchObject({ says: 'The desk refused this entry.', problems: [], code: '' });
   });
 
+  it('never holds a refused entry that a newer one for the same match and station already replaced', () => {
+    const a = item(1);
+    // While A was in flight, a new tap queued A2 (and cleared any held card for this match).
+    const a2 = item(2, { a: 4 });
+    const r = afterSend({ queue: [a2], held: [] }, a, { status: 409, ok: false, says: 'Closed.', code: 'entriesClosed' }, meta);
+    expect(r.queue).toEqual([a2]);
+    expect(r.held).toEqual([]);
+    // Another match's newer entry does not count.
+    const other = item(3, {}, 'demo:qm5');
+    expect(afterSend({ queue: [other], held: [] }, a, { status: 409, ok: false, code: 'entriesClosed' }, meta).held).toHaveLength(1);
+  });
+
   it('leaves both lists alone while it waits, and says why', () => {
     const a = item(1);
     const s = { queue: [a], held: [] as Held[] };
@@ -103,6 +115,14 @@ describe('held entries', () => {
     expect(canRetry(h, 'demo')).toBe(true);
     expect(canRetry(h, 'other')).toBe(false);
     expect(canRetry({ ...h, eventKey: '' }, 'other')).toBe(true);
+  });
+
+  it('never sends an earlier run entry again: the replay starts empty', () => {
+    const h = makeHeld(item(1, { a: 9 }), { status: 409, ok: false, code: 'earlierRun' }, meta);
+    expect(canRetry(h, 'demo')).toBe(false);
+    const s = { queue: [] as Queued[], held: [h] };
+    expect(retryHeld(s, heldKey(h), 7)).toBe(s);
+    expect(discardHeld([h], heldKey(h))).toEqual([]);
   });
 
   it('reads values in words', () => {

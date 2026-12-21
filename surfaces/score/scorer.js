@@ -479,7 +479,7 @@ function heldParts(eventKey) {
       const again = h('button', { type: 'button', class: 'primary' }, [SEND_AGAIN]);
       again.addEventListener('click', () => retry(key));
       actions.append(again);
-    } else actions.append(h('p', { class: 'fs-muted' }, [OTHER_EVENT]));
+    } else if (x.code !== 'earlierRun') actions.append(h('p', { class: 'fs-muted' }, [OTHER_EVENT]));
     const drop = h('button', { type: 'button' }, [confirmDiscard === key ? DISCARD_CONFIRM : DISCARD]);
     drop.addEventListener('click', () => discard(key));
     actions.append(drop);

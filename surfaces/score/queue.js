@@ -100,6 +100,9 @@ export function afterSend(s, item, r, meta) {
   if (outcome === 'offline') return { queue: s.queue, held: s.held, outcome, stop: true, why: WAIT_OFFLINE };
   if (outcome === 'signIn') return { queue: s.queue, held: s.held, outcome, stop: true, why: WAIT_SIGN_IN };
   if (outcome === 'wait') return { queue: s.queue, held: s.held, outcome, stop: true, why: r.says ?? '' };
+  // A newer entry for this match and station, queued while this one was in flight, replaces it: never hold the older values.
+  const newer = s.queue.some((q) => q.matchKey === item.matchKey && q.stationId === item.stationId && q.seq > item.seq);
+  if (newer) return { queue: without(), held: s.held, outcome, stop: false, why: '' };
   return { queue: without(), held: holdInto(s.held, makeHeld(item, r, meta)), outcome, stop: false, why: '' };
 }
 
@@ -112,7 +115,8 @@ export function afterSend(s, item, r, meta) {
  */
 export function retryHeld(s, key, seq) {
   const h = s.held.find((x) => heldKey(x) === key);
-  if (!h) return s;
+  // An entry from an earlier run never goes back in the queue: the replay starts empty.
+  if (!h || h.code === 'earlierRun') return s;
   return { queue: [...s.queue, { ...h.item, seq }], held: s.held.filter((x) => x !== h) };
 }
 
@@ -121,8 +125,9 @@ export function discardHeld(held, key) {
   return held.filter((x) => heldKey(x) !== key);
 }
 
-/** A held entry from another event cannot be sent here. @param {Held} h @param {string} eventKey */
+/** A held entry from another event, or from an earlier run of its match, cannot be sent here. @param {Held} h @param {string} eventKey */
 export function canRetry(h, eventKey) {
+  if (h.code === 'earlierRun') return false;
   return h.eventKey === '' || h.eventKey === eventKey;
 }
 
