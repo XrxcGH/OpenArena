@@ -66,6 +66,8 @@ export interface EngineDeps {
   /** Program and event key from the core's config, used until the event is saved. */
   program: string;
   eventKey: string;
+  /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
+  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; dq: Record<string, string[]> }) => string | null;
 }
 
 /** Who is asking: the roles this session holds. */
@@ -1129,6 +1131,8 @@ export class Engine {
     const c = buildCommit(pack, noShowCommit(record.match.sides).sides, breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     const unchanged = JSON.stringify(c.pack.breakdown) === JSON.stringify(before.breakdown) && JSON.stringify(c.pack.dq) === JSON.stringify(Object.fromEntries(before.sides.map((s) => [s.id, s.disqualified])));
     if (unchanged) return refuse('The correction changes nothing.', 422);
+    const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), dq: c.pack.dq });
+    if (guard) return refuse(guard);
 
     // Second confirmation: the next match has started (or anything later has).
     const idx = this.state.matches.order.indexOf(record.match.matchKey);

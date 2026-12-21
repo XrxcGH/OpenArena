@@ -150,18 +150,29 @@ const LEVEL_WORDS: Record<string, string> = {
 const LEVEL_SHORT: Record<string, string> = { qualification: 'Q', playoff: 'M', final: 'F', test: 'T', scrimmage: 'S' };
 type Nameable = Pick<ScheduledMatch, 'level' | 'number'> & { set?: number; matchKey?: string };
 
-/** The name a person reads: "Qualification 4", "Practice 2", "Playoff 2-1". Headings, sentences, pickers, the TV. Never the storage key. */
+/** A bracket match by its set: "Playoff match 3", then "(tie replay)" from the second attempt on. */
+function bracketName(word: string, set: number, attempt: number): string {
+  if (attempt <= 1) return `${word} ${set}`;
+  return attempt === 2 ? `${word} ${set} (tie replay)` : `${word} ${set} (tie replay ${attempt - 1})`;
+}
+
+/** The name a person reads: "Qualification 4", "Practice 2", "Playoff match 3", "Final 1". Headings, sentences, pickers, the TV. Never the storage key. */
 export function matchName(m: Nameable): string {
   const word = LEVEL_WORDS[m.level];
   if (!word) return m.matchKey ?? `Match ${m.number}`;
+  if (m.set !== undefined && m.level === 'playoff') return bracketName('Playoff match', m.set, m.number);
+  if (m.set !== undefined && m.level === 'final') return bracketName('Final', m.set, m.number);
   return m.set !== undefined ? `${word} ${m.set}-${m.number}` : `${word} ${m.number}`;
 }
 
-/** The short form for tables and chips: "Q4", "M2-1". A practice match stays "Practice 2", so it never reads as a scheduled match. */
+/** The short form for tables and chips: "Q4", "M3", "F1", "M3 replay". A practice match stays "Practice 2", so it never reads as a scheduled match. */
 export function matchShort(m: Nameable): string {
   if (isPracticeMatch(m)) return matchName(m);
   const letter = LEVEL_SHORT[m.level];
   if (!letter) return matchName(m);
+  if (m.set !== undefined && (m.level === 'playoff' || m.level === 'final')) {
+    return m.number <= 1 ? `${letter}${m.set}` : m.number === 2 ? `${letter}${m.set} replay` : `${letter}${m.set} replay ${m.number - 1}`;
+  }
   return m.set !== undefined ? `${letter}${m.set}-${m.number}` : `${letter}${m.number}`;
 }
 

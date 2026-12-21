@@ -100,7 +100,8 @@ async function main(): Promise<void> {
 
   if (demo) {
     try {
-      const d = await runDemo(core);
+      // `npm run demo -- --play-all` plays every qualification first, so alliance selection can start at once.
+      const d = await runDemo(core, process.env.OPENARENA_DEMO_PLAY === 'all' ? { playMatches: Number.MAX_SAFE_INTEGER } : {});
       console.log(`Demo scrimmage ready: ${d.teams.length} fictional teams, ${d.matchKeys.length} matches, ${d.played.length} already played.`);
       console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Official (head referee): ${d.codes.official}  Scorer: ${d.codes.scorer}`);
     } catch (err) {

@@ -67,11 +67,17 @@ describe('match names', () => {
   it('gives one long name and one short name per match', () => {
     expect(matchName({ matchKey: 'qm4', level: 'qualification', number: 4 })).toBe('Qualification 4');
     expect(matchName({ matchKey: 'pm2', level: 'practice', number: 2 })).toBe('Practice 2');
-    expect(matchName({ level: 'playoff', set: 2, number: 1 })).toBe('Playoff 2-1');
+    expect(matchName({ level: 'playoff', set: 2, number: 1 })).toBe('Playoff match 2');
+    expect(matchName({ level: 'playoff', set: 3, number: 2 })).toBe('Playoff match 3 (tie replay)');
+    expect(matchName({ level: 'playoff', set: 3, number: 3 })).toBe('Playoff match 3 (tie replay 2)');
+    expect(matchName({ level: 'final', set: 2, number: 1 })).toBe('Final 2');
     expect(matchName({ level: 'final', number: 1 })).toBe('Final 1');
     expect(matchShort({ matchKey: 'qm4', level: 'qualification', number: 4 })).toBe('Q4');
     expect(matchShort({ matchKey: 'pm2', level: 'practice', number: 2 })).toBe('Practice 2');
-    expect(matchShort({ level: 'playoff', set: 2, number: 1 })).toBe('M2-1');
+    expect(matchShort({ level: 'playoff', set: 2, number: 1 })).toBe('M2');
+    expect(matchShort({ level: 'playoff', set: 3, number: 2 })).toBe('M3 replay');
+    expect(matchShort({ level: 'playoff', set: 3, number: 3 })).toBe('M3 replay 2');
+    expect(matchShort({ level: 'final', set: 2, number: 1 })).toBe('F2');
     expect(matchShort({ level: 'final', number: 1 })).toBe('F1');
   });
 

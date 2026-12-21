@@ -9,7 +9,7 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { says, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { publicPlayoffs, says, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -162,6 +162,8 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
     // Screen settings the host chose. The software credit is on unless the host turned it off.
     display: { credit: settings?.groundworkCredit !== false },
     live: openLive,
+    // Alliances and the bracket: alliance and team numbers only.
+    playoffs: publicPlayoffs(state),
   };
 }
 

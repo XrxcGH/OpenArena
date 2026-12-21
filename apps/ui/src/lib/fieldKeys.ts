@@ -10,7 +10,7 @@
  * never become robot enable.
  */
 
-import { STATE_WORDS, matchName as longName, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { STATE_WORDS, matchName as longName, matchShort, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { createStore, readLS, writeLS } from './store.js';
 
 export type KeyAction = 'loadNext' | 'start' | 'abort' | 'help';
@@ -60,14 +60,9 @@ export function blocked(doc: { querySelector(selector: string): unknown } | null
   return doc.querySelector('[aria-modal="true"], [role="menu"], .wizard') != null;
 }
 
-const LEVEL_SHORT: Record<string, string> = { practice: 'P', qualification: 'Q', playoff: 'M', final: 'F', test: 'T', scrimmage: 'S' };
-
-/** "Q3", "M2-1", or "Practice 3" for a practice match. */
+/** "Q3", "M3", "F1", or "Practice 3" for a practice match: the domain's short name. */
 export function matchName(record: Pick<MatchRecord, 'match'>): string {
-  const m = record.match;
-  if (m.level === 'practice') return `Practice ${m.number}`;
-  const letter = LEVEL_SHORT[m.level] ?? '';
-  return m.set !== undefined ? `${letter}${m.set}-${m.number}` : `${letter}${m.number}`;
+  return matchShort(record.match);
 }
 
 export interface KeyField {
