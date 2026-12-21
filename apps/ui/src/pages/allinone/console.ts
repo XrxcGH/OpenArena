@@ -79,7 +79,8 @@ export function tabletLine(t: TabletSeen): { tone: 'ok' | 'warn' | 'off'; text: 
 export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[] }): string {
   const lost = review.lost ?? [];
   const inCount = new Set([...review.sentFinal, ...lost]).size;
-  if (review.stations > 0 && inCount >= review.stations) return (review.blockers ?? []).length > 0 ? 'Ready for the head referee' : 'Ready for the head referee to commit';
+  // With no scorer stations there is nothing to wait for.
+  if (inCount >= review.stations) return (review.blockers ?? []).length > 0 ? 'Ready for the head referee' : 'Ready for the head referee to commit';
   return `${review.sentFinal.length} of ${review.stations} stations sent final`;
 }
 

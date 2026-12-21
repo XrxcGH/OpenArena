@@ -75,6 +75,7 @@ describe('the heading while a match waits for its result', () => {
     expect(reviewHeading({ sentFinal: ['red', 'blue', 'field'], stations: 3 })).toBe('Ready for the head referee to commit');
     expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 3, lost: ['field'] })).toBe('Ready for the head referee to commit');
     expect(reviewHeading({ sentFinal: ['red', 'blue', 'field'], stations: 3, blockers: ['Settle 1 difference.'] })).toBe('Ready for the head referee');
+    expect(reviewHeading({ sentFinal: [], stations: 0 })).toBe('Ready for the head referee to commit');
   });
 
   it('never says waiting for scorers', () => {
