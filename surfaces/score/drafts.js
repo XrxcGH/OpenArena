@@ -54,13 +54,15 @@ export function sameAttempt(draft, current) {
  * @param {Queued[]} queue
  * @param {Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>} matches the open matches from /api/score/context
  * @param {PubLike | null} pub public state, or null before it loads
- * @returns {{ drafts: Record<string, Draft>, queue: Queued[], changed: boolean }}
+ * @returns {{ drafts: Record<string, Draft>, queue: Queued[], changed: boolean, dropped: Queued[] }} dropped: the queued entries taken out, so the page can show them
  */
 export function reconcileDrafts(drafts, queue, matches, pub) {
   /** @type {Record<string, Draft>} */
   const out = { ...drafts };
   let q = queue;
   let changed = false;
+  /** @type {Queued[]} */
+  const dropped = [];
   /** @param {string} key */
   const drop = (key) => {
     if (key in out) {
@@ -69,6 +71,7 @@ export function reconcileDrafts(drafts, queue, matches, pub) {
     }
     const kept = q.filter((item) => item.matchKey !== key);
     if (kept.length !== q.length) {
+      dropped.push(...q.filter((item) => item.matchKey === key));
       q = kept;
       changed = true;
     }
@@ -105,7 +108,7 @@ export function reconcileDrafts(drafts, queue, matches, pub) {
       changed = true;
     }
   }
-  return { drafts: out, queue: q, changed };
+  return { drafts: out, queue: q, changed, dropped };
 }
 
 /** @param {number} n */

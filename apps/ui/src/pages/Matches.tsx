@@ -32,7 +32,7 @@ export interface ConsoleReply {
   matchKey: string;
   state: string;
   deskDecides: boolean;
-  stations: Array<{ stationId: string; label: string; side: string; lastSeenMsAgo: number | null; here: boolean }>;
+  stations: Array<{ stationId: string; label: string; side: string; lastSeenMsAgo: number | null; here: boolean; claimed?: boolean; contested?: boolean; queued?: number | null; held?: number | null }>;
   start: { missing: Array<{ stationId: string; label: string }>; blockers: string[] } | null;
   stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null;
 }
@@ -284,7 +284,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
           <span className="aio-period">Ready</span>
         </div>
       ) : null}
-      {std?.state === 'loaded' && view ? <StationPresence stations={view.stations} /> : null}
+      {std && ['loaded', 'running', 'scoring', 'underReview'].includes(std.state) && view ? <StationPresence stations={view.stations} onFree={(stationId) => void run('/api/score/release', { stationId })} /> : null}
       {std?.state === 'aborted' ? (
         <>
           <p>{stoppedLine(view?.stopped)}</p>
@@ -471,14 +471,28 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
   );
 }
 
-/** Each scorer tablet before a start, with a word: here, not signed in, or when it was last seen. */
-function StationPresence({ stations }: { stations: ConsoleReply['stations'] }) {
+/** A tablet's chip: here, not signed in, or when it was last seen, then what it holds and whether another tablet waits. */
+export function presenceWord(s: ConsoleReply['stations'][number]): string {
+  let text = `${s.label}: ${s.here ? 'here' : s.lastSeenMsAgo === null ? 'not signed in' : `last seen ${Math.round(s.lastSeenMsAgo / 1000)} s ago`}`;
+  if (s.held && s.held > 0) text += `, ${s.held} ${s.held === 1 ? 'entry' : 'entries'} not sent`;
+  if (s.queued && s.queued > 0) text += `, ${s.queued} waiting to send`;
+  if (s.contested) text += ', another tablet is waiting';
+  return text;
+}
+
+/** Each scorer tablet while a match is on the field. A station another tablet waits for offers Free; it never sits with Stop All. */
+export function StationPresence({ stations, onFree }: { stations: ConsoleReply['stations']; onFree: (stationId: string) => void }) {
   if (stations.length === 0) return null;
   return (
     <div className="aio-presence" role="group" aria-label="Scorer tablets">
       {stations.map((s) => (
-        <span key={s.stationId} className={`chip ${s.here ? 'here' : 'missing'}`}>
-          {`${s.label}: ${s.here ? 'here' : s.lastSeenMsAgo === null ? 'not signed in' : `last seen ${Math.round(s.lastSeenMsAgo / 1000)} s ago`}`}
+        <span key={s.stationId}>
+          <span className={`chip ${s.here ? 'here' : 'missing'}`}>{presenceWord(s)}</span>
+          {s.contested ? (
+            <button type="button" className="btn small" onClick={() => onFree(s.stationId)}>
+              {`Free ${s.label}`}
+            </button>
+          ) : null}
         </span>
       ))}
     </div>

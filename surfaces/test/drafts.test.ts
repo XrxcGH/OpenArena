@@ -73,6 +73,19 @@ describe('reconcileDrafts', () => {
     expect(r.queue).toHaveLength(1);
   });
 
+  it('returns the queued entries a replay takes out, so the tablet can show them', () => {
+    const r = reconcileDrafts({ [KEY]: draft(`demo|${T1}`) }, [queued(), queued('demo:qm5')], [{ matchKey: KEY, state: 'loaded' }], pub('loaded', null));
+    expect(r.dropped.map((q) => q.matchKey)).toEqual([KEY]);
+    const restarted = reconcileDrafts({ [KEY]: draft(`demo|${T1}`) }, [queued()], [{ matchKey: KEY, state: 'running' }], pub('running', T2));
+    expect(restarted.dropped).toEqual([queued()]);
+  });
+
+  it('keeps a closed match\'s queued entry and drops nothing', () => {
+    const r = reconcileDrafts({ [KEY]: draft(`demo|${T1}`) }, [queued()], [], pub('committed', T1));
+    expect(r.queue).toHaveLength(1);
+    expect(r.dropped).toEqual([]);
+  });
+
   it('touches nothing but loaded matches before public state loads', () => {
     const r = reconcileDrafts({ [KEY]: draft(`demo|${T1}`) }, [], [{ matchKey: KEY, state: 'running' }], null);
     expect(r.changed).toBe(false);

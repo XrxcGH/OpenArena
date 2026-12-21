@@ -184,7 +184,12 @@ describe('the typed count box', () => {
       const src = readFileSync(new URL(file, import.meta.url), 'utf8');
       expect(src, file).toContain("from '../shared/count.js'");
       expect(src, file).toMatch(/typedCount\(info\) \? countBox\(/);
-      expect(src, file).toMatch(/function render\(\) \{\s*(if \(!)?redraw\(document, app, draw\)/);
     }
+    // The head referee panel rebuilds through the guard, and first holds a rebuild under a finger or a keyboard (shared/guard.js).
+    const referee = readFileSync(new URL('../ref/referee.js', import.meta.url), 'utf8');
+    expect(referee).toMatch(/function render\(\) \{\s*(if \(guard\.busy\(\)\) \{[^}]*\}\s*)?(if \(!)?redraw\(document, app, draw\)/);
+    // The scorer tablet draws in place: a box that is focused or holds an uncommitted number keeps it.
+    const scorer = readFileSync(new URL('../score/scorer.js', import.meta.url), 'utf8');
+    expect(scorer).toMatch(/document\.activeElement === box \|\| countHeld\(box\)/);
   });
 });

@@ -1,0 +1,158 @@
+/**
+ * The scorer tablet's queue never drops an entry the desk did not take
+ * (audit medium 3): a refusal moves it to a held list with the reason, and
+ * waiting leaves it queued. Each match shows one status line.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { Queued } from '../score/drafts.js';
+import type { Held } from '../score/queue.js';
+import {
+  CHANGED_CLOSED,
+  CHANGED_OPEN,
+  NOTHING_SENT,
+  SAVED_SENDING,
+  WAIT_OFFLINE,
+  WAIT_SIGN_IN,
+  afterSend,
+  canRetry,
+  classify,
+  discardHeld,
+  entryStatus,
+  heldKey,
+  holdInto,
+  makeHeld,
+  retryHeld,
+  valueLines,
+} from '../score/queue.js';
+
+const T1 = '2026-12-20T17:00:00.000Z';
+const item = (seq: number, values: Record<string, unknown> = { a: 3 }, matchKey = 'demo:qm4'): Queued => ({ matchKey, stationId: 'red', device: 'd1', seq, values, enteredAt: T1 });
+const meta = { eventKey: 'demo', nowIso: T1, title: 'Qualification 4', lines: [['Parked', 'Yes']] as Array<[string, string]> };
+const clock = () => '9:00';
+
+describe('classify', () => {
+  it.each([
+    [{ status: 200, ok: true }, 'sent'],
+    [{ status: 200, ok: true, says: 'duplicate' }, 'sent'],
+    [{ status: 0, ok: false }, 'offline'],
+    [{ status: 503, ok: false }, 'offline'],
+    [{ status: 401, ok: false }, 'signIn'],
+    [{ status: 403, ok: false }, 'signIn'],
+    [{ status: 409, ok: false, code: 'notScoring' }, 'wait'],
+    [{ status: 409, ok: false, code: 'stationTaken' }, 'wait'],
+    [{ status: 409, ok: false, code: 'entriesClosed' }, 'hold'],
+    [{ status: 409, ok: false, code: 'earlierRun' }, 'hold'],
+    [{ status: 404, ok: false, code: 'unknownMatch' }, 'hold'],
+    [{ status: 422, ok: false, code: 'badEntry' }, 'hold'],
+    [{ status: 409, ok: false }, 'hold'],
+  ])('%j is %s', (r, outcome) => {
+    expect(classify(r)).toBe(outcome);
+  });
+});
+
+describe('afterSend', () => {
+  it('removes the sent entry by its sequence number, never by position', () => {
+    const a = item(1);
+    // While A was in flight, a new tap replaced it with A2 in the queue.
+    const a2 = item(2, { a: 4 });
+    const r = afterSend({ queue: [a2], held: [] }, a, { status: 200, ok: true }, meta);
+    expect(r.queue).toEqual([a2]);
+    expect(r.stop).toBe(false);
+  });
+
+  it('moves a refused entry to the held list with its reason, and the newest replaces the older', () => {
+    const a = item(1);
+    const r = afterSend({ queue: [a], held: [] }, a, { status: 409, ok: false, says: 'Closed.', problems: ['p1'], code: 'entriesClosed' }, meta);
+    expect(r.queue).toEqual([]);
+    expect(r.held).toHaveLength(1);
+    expect(r.held[0]).toMatchObject({ item: a, says: 'Closed.', problems: ['p1'], code: 'entriesClosed', title: 'Qualification 4', lines: [['Parked', 'Yes']] });
+    const b = item(2);
+    const r2 = afterSend({ queue: [b], held: r.held }, b, { status: 409, ok: false, says: 'Still closed.', code: 'entriesClosed' }, meta);
+    expect(r2.held.map((h) => h.item.seq)).toEqual([2]);
+    const early = makeHeld(item(3), { status: 409, ok: false, code: 'earlierRun' }, meta);
+    expect(holdInto(r2.held, early).map((h) => h.item.seq)).toEqual([2, 3]);
+    expect(makeHeld(item(4), { status: 409, ok: false }, meta)).toMatchObject({ says: 'The desk refused this entry.', problems: [], code: '' });
+  });
+
+  it('leaves both lists alone while it waits, and says why', () => {
+    const a = item(1);
+    const s = { queue: [a], held: [] as Held[] };
+    for (const [r, why] of [
+      [{ status: 0, ok: false }, WAIT_OFFLINE],
+      [{ status: 401, ok: false }, WAIT_SIGN_IN],
+      [{ status: 409, ok: false, code: 'stationTaken', says: 'Another tablet.' }, 'Another tablet.'],
+    ] as const) {
+      const out = afterSend(s, a, r, meta);
+      expect(out.queue).toEqual([a]);
+      expect(out.held).toEqual([]);
+      expect(out.stop).toBe(true);
+      expect(out.why).toBe(why);
+    }
+  });
+});
+
+describe('held entries', () => {
+  it('sends again with a new sequence and the same values, or discards one', () => {
+    const h = makeHeld(item(1, { a: 9 }), { status: 409, ok: false, code: 'entriesClosed' }, meta);
+    const other = makeHeld(item(2, {}, 'demo:qm5'), { status: 409, ok: false, code: 'entriesClosed' }, meta);
+    const r = retryHeld({ queue: [], held: [h, other] }, heldKey(h), 7);
+    expect(r.queue).toEqual([{ ...h.item, seq: 7 }]);
+    expect(r.held).toEqual([other]);
+    expect(discardHeld([h, other], heldKey(h))).toEqual([other]);
+    expect(canRetry(h, 'demo')).toBe(true);
+    expect(canRetry(h, 'other')).toBe(false);
+    expect(canRetry({ ...h, eventKey: '' }, 'other')).toBe(true);
+  });
+
+  it('reads values in words', () => {
+    expect(valueLines({ p: true, q: false, r: null, s: '', t: 4, u: 'blue' }, { p: 'Parked' })).toEqual([
+      ['Parked', 'Yes'],
+      ['q', 'No'],
+      ['r', 'None'],
+      ['s', 'None'],
+      ['t', '4'],
+      ['u', 'blue'],
+    ]);
+  });
+});
+
+describe('entryStatus', () => {
+  const base = { matchKey: 'demo:qm4', stationId: 'red', open: true, queue: [] as Queued[], held: [] as Held[], pending: false, offline: false, why: '', myEntry: null, values: {}, clockText: clock };
+
+  it('says Refused for a held entry, but not for an earlier run', () => {
+    const h = makeHeld(item(1), { status: 409, ok: false, says: 'Closed.', code: 'entriesClosed' }, meta);
+    expect(entryStatus({ ...base, held: [h] })).toMatchObject({ tone: 'bad', text: 'Refused. Closed.' });
+    const early = makeHeld(item(1), { status: 409, ok: false, code: 'earlierRun' }, meta);
+    expect(entryStatus({ ...base, held: [early] })).toMatchObject({ tone: 'none', text: NOTHING_SENT });
+  });
+
+  it('says why a queued entry waits, or that it is sending', () => {
+    expect(entryStatus({ ...base, queue: [item(1)], offline: true })).toMatchObject({ tone: 'wait', text: WAIT_OFFLINE });
+    expect(entryStatus({ ...base, queue: [item(1)], why: 'Another tablet.' })).toMatchObject({ tone: 'wait', text: 'Saved on this tablet, not sent yet. Another tablet.' });
+    expect(entryStatus({ ...base, pending: true })).toMatchObject({ tone: 'busy', text: SAVED_SENDING });
+  });
+
+  it('says Sent when the desk has these values, and Changed when it does not', () => {
+    const myEntry = { flat: { a: 3 }, enteredAt: T1 };
+    expect(entryStatus({ ...base, myEntry, values: { a: 3 } })).toMatchObject({ tone: 'sent', glyph: '\u2713', text: "Sent. The desk has this tablet's entry from 9:00." });
+    expect(entryStatus({ ...base, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_OPEN });
+    expect(entryStatus({ ...base, open: false, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_CLOSED });
+    expect(entryStatus(base)).toMatchObject({ tone: 'none', text: NOTHING_SENT });
+  });
+});
+
+describe('the scorer page', () => {
+  const src = readFileSync(new URL('../score/scorer.js', import.meta.url), 'utf8');
+
+  it('never drops by position and sends through afterSend', () => {
+    expect(src).not.toContain('queue.shift(');
+    expect(src).toMatch(/afterSend\(\{ queue, held \}/);
+  });
+
+  it('draws in place, with one page rebuild only when the page is missing', () => {
+    expect(src).not.toMatch(/import \{[^}]*\bredraw\b[^}]*\} from '\.\.\/shared\/count\.js'/);
+    expect(src.match(/app\.replaceChildren\(/g)).toHaveLength(1);
+    expect(src).toMatch(/function ensureParts\(\) \{\s*if \(parts\?\.bar\.isConnected\) return parts;\s*app\.replaceChildren\(\)/);
+  });
+});
