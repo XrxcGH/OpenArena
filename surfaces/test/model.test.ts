@@ -267,6 +267,17 @@ describe('field timer plate', () => {
     expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS)).toMatchObject({ state: 'lost', line: SAYS.clockLost });
   });
 
+  it('says the clock is lost only while a match runs: no match, a stopped match, or one being scored keep their plate', () => {
+    const long = CLOCK_LOST_AFTER_MS * 10;
+    expect(timerPlate(null, null, long).state).toBe('waiting');
+    const aborted = { ...run, state: 'aborted' };
+    expect(timerPlate(aborted, clockView(timing, aborted, start + 5000), long).state).toBe('stop');
+    const scoring = { ...run, state: 'scoring' };
+    expect(timerPlate(scoring, clockView(timing, scoring, start + 200_000), long).state).toBe('over');
+    const loaded = record(2, 'loaded', [], []);
+    expect(timerPlate(loaded, clockView(timing, loaded, start), long).state).toBe('pre');
+  });
+
   it('shows STOP after an abort and the reason after the match', () => {
     const aborted = { ...run, state: 'aborted' };
     expect(timerPlate(aborted, clockView(timing, aborted, start + 5000), 0)).toMatchObject({ state: 'stop', line: SAYS.aborted });
@@ -297,5 +308,8 @@ describe('the Reconnecting band', () => {
     expect(showReconnecting({ status: 'reconnecting', lostForMs: 500 })).toBe(false);
     expect(showReconnecting({ status: 'reconnecting', lostForMs: 3000 })).toBe(false);
     expect(showReconnecting({ status: 'reconnecting', lostForMs: 3001 })).toBe(true);
+    // A first connect that never came up shows it too; a live feed never does, however long it was down before.
+    expect(showReconnecting({ status: 'connecting', lostForMs: 3001 })).toBe(true);
+    expect(showReconnecting({ status: 'live', lostForMs: 60_000 })).toBe(false);
   });
 });

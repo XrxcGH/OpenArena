@@ -139,7 +139,8 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
   font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label);
   letter-spacing: 0.15em; text-transform: uppercase;
 }
-.fs-reconnect::before { content: '\27F2  '; }
+/* The gap is a margin, not spaces: a flex band (the display's) trims trailing spaces, and the glyph ran into the word. */
+.fs-reconnect::before { content: '\27F2'; margin-right: 0.6em; }
 
 .fs-hidden { display: none !important; }
 

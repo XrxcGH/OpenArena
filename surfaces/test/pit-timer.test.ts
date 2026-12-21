@@ -3,6 +3,7 @@
  * and the field timer's plates: running with a station chip, waiting with
  * the next match at this station, clock lost, and stopped with time left.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
@@ -217,6 +218,14 @@ describe('the field timer', () => {
     const v = timerView(running, season, start + 60_000, { station: 'red1', lostForMs: 5000 });
     expect(v).toMatchObject({ state: 'lost', word: TIMER_WORDS.clockLost, icon: 'bang', headline: TIMER_WORDS.stopYourRobot, clock: '', what: SAYS.clockLost.todo, rail: null });
     expect(timerView(running, season, start + 60_000, { lostForMs: 1000 }).state).toBe('running');
+    // At exactly the threshold the plate turns: the reconnect band and the clock-lost plate come up together.
+    expect(timerView(running, season, start + 60_000, { lostForMs: 3000 }).state).toBe('lost');
+  });
+
+  it('never says clock lost with no match running: a waiting or stopped timer keeps its plate when the feed drops', () => {
+    expect(timerView(schedule(0, 'scheduled'), season, T0, { station: 'red1', lostForMs: 60_000 }).state).toBe('waiting');
+    const stopped = schedule(5, 'aborted', { startedAt: iso(start) });
+    expect(timerView(stopped, season, start + 90_000, { lostForMs: 60_000 }).state).toBe('stop');
   });
 
   it('shows STOP with the time left when it saw the stop, and no time when it joined later', () => {
@@ -235,5 +244,22 @@ describe('the field timer', () => {
 
   it('labels estimates as estimates', () => {
     expect(stationNextLine(ESTIMATE, 'Demo Team 6', 'Red 2')).toBe('Estimate \u00b7 Demo Team 6 at Red 2');
+  });
+});
+
+describe('the Reconnecting band', () => {
+  it('spaces its glyph from the words with a margin, so a flex band never runs them together', () => {
+    const css = readFileSync(new URL('../shared/surface.css', import.meta.url), 'utf8');
+    const rule = /\.fs-reconnect::before\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/margin-right:\s*0\.6em/);
+    expect(rule).not.toMatch(/content:\s*'[^']*\s+'/);
+  });
+});
+
+describe('the field timer under the Reconnecting band', () => {
+  it('keeps its bottom line above the band on every plate but clock lost, which clears it with its own band', () => {
+    const css = readFileSync(new URL('../timer/timer.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/body:has\(#reconnect:not\(\.fs-hidden\)\) \.arena\.timer:not\(\[data-state='lost'\]\) \{ padding-bottom: calc\(var\(--d-margin\) \+ 72 \* var\(--px\)\); \}/);
+    expect(css).toMatch(/\.arena\.timer\[data-state='lost'\] \{ padding-top: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); padding-bottom: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); \}/);
   });
 });
