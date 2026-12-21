@@ -101,6 +101,11 @@ export function startSurface(options) {
 
   connect({
     onState: (s) => {
+      // A screen opened or reloaded mid-match shows the live score at once.
+      if (s.live && typeof s.live === 'object') {
+        for (const k of Object.keys(live)) delete live[k];
+        Object.assign(live, s.live);
+      }
       state = s;
       draw();
     },
@@ -108,6 +113,7 @@ export function startSurface(options) {
       if (ev.type === 'score.realtime') {
         const data = /** @type {{ matchKey: string, sides: Array<{ id: string, score: number }> }} */ (/** @type {unknown} */ (ev.data));
         live[data.matchKey] = data.sides;
+        draw();
         return;
       }
       const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;

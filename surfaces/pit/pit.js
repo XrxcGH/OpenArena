@@ -15,7 +15,7 @@
 import { creditOn, h, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { deckRows, deckTimesNote, idlePlan, matchShort, nextMatchByTeam, pages, rankingsView, returnLine, sideLabel } from '../shared/model.js';
-import { STATUS_CARD_LABELS } from '../shared/says.js';
+import { LIVE_SCORES_LINE, STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderRankTable, showPanel } from '../shared/views.js';
 
@@ -37,7 +37,7 @@ function render(ctx) {
   syncCredit(byId('credit'), credit);
 
   const plan = idlePlan(state);
-  const deck = deckRows(state, now).slice(0, DECK_ROWS);
+  const deck = deckRows(state, now, null, ctx.live).slice(0, DECK_ROWS);
   const ranks = rankingsView(state);
   const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
   const teamPages = pages(nextMatchByTeam(state, now, labels), TEAM_ROWS);
@@ -81,7 +81,7 @@ function render(ctx) {
     setText(byId('title'), 'Up next');
     setText(byId('head-note'), deckTimesNote(deck));
     renderDeck(/** @type {HTMLTableElement} */ (byId('deck-table')), deck, labels);
-    setText(byId('record-line'), '');
+    setText(byId('record-line'), deck.some((r) => r.scoreKind === 'live') ? LIVE_SCORES_LINE : '');
     return;
   }
   if (active.startsWith('rank:')) {
@@ -116,7 +116,7 @@ function dedupeAdjacent(list) {
  */
 function renderDeck(table, deck, labels) {
   const sideIds = deck[0]?.record.match.sides.map((s) => s.id) ?? [];
-  const key = JSON.stringify([deck.map((d) => [d.record.match, d.record.state, d.atMs, d.label, d.now]), sideIds]);
+  const key = JSON.stringify([deck.map((d) => [d.record.match, d.record.state, d.atMs, d.label, d.now, d.scores]), sideIds]);
   if (table.dataset.key === key) return;
   table.dataset.key = key;
   const cols = h('colgroup', {}, h('col', { class: 'c-match' }), h('col', { class: 'c-time' }), ...sideIds.map(() => h('col', {})));
@@ -124,7 +124,7 @@ function renderDeck(table, deck, labels) {
   const body = h(
     'tbody',
     {},
-    ...deck.map(({ record, atMs, now }) => {
+    ...deck.map(({ record, atMs, now, scores }) => {
       return h(
         'tr',
         { 'data-on-field': now !== '' },
@@ -132,7 +132,8 @@ function renderDeck(table, deck, labels) {
         h('td', {}, now ? h('span', { class: 'when' }, now) : h('span', { class: 'when num' }, atMs !== null ? wallClock(atMs) : '')),
         ...sideIds.map((id) => {
           const teams = record.match.sides.find((s) => s.id === id)?.teams ?? [];
-          return h('td', { class: 'teams', 'data-count': String(teams.length) }, ...teams.flatMap((t, i) => (i ? [' ', h('span', { class: 'tn' }, t)] : [h('span', { class: 'tn' }, t)])));
+          const spans = teams.flatMap((t, i) => (i ? [' ', h('span', { class: 'tn' }, t)] : [h('span', { class: 'tn' }, t)]));
+          return h('td', { class: 'teams', 'data-count': String(teams.length) }, ...spans, scores ? h('span', { class: 'score num' }, String(scores[id] ?? 0)) : null);
         }),
       );
     }),

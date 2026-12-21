@@ -18,8 +18,8 @@ export const SAYS = {
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
   running: { what: 'Match in progress.', todo: '' },
-  scoring: { what: 'Scorers are entering this match.', todo: 'Scores show when the head referee commits them.' },
-  underReview: { what: 'The head referee is reviewing the scores.', todo: 'Scores show when they are committed.' },
+  scoring: { what: 'Scorers are entering this match.', todo: 'The final score shows when the head referee commits it.' },
+  underReview: { what: 'The head referee is reviewing the scores.', todo: 'The final score shows when it is committed.' },
   committed: { what: 'Final score, committed by the head referee.', todo: '' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
@@ -85,6 +85,21 @@ export const FIELD_NOW = {
   committed: 'Final score',
   aborted: 'Stopped',
   replayPending: 'Replay next',
+};
+
+/** The pit deck's line while a match on a field shows a live score. */
+export const LIVE_SCORES_LINE = 'Live scores are unofficial until the head referee commits them.';
+
+/** Words on the scorer and referee tablets' clock strip. */
+export const STRIP_WORDS = {
+  pre: 'Setting up',
+  over: 'Match over',
+  stopped: 'Stopped',
+  scoring: 'Scoring',
+  underReview: 'Under review',
+  committed: 'Committed',
+  live: 'Live total',
+  final: 'Final score',
 };
 
 /** The pit deck's head note when its times come from the published schedule. */

@@ -102,7 +102,7 @@ export function ResultsPage({ state }: PageProps) {
                   <td className="num">{shortOf(state, k)}</td>
                   <td>
                     {r.sides.map((s) => (
-                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
+                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (state.matches.byKey[r.matchKey]?.match.sides.find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
                     ))}
                   </td>
                   <td className="num">

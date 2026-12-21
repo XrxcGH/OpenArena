@@ -119,7 +119,8 @@
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
+        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
       ]
     }
   ],
@@ -129,5 +130,5 @@
     { "id": "how", "title": "How Gear Garden works", "body": "A made-up game for demos and tests. Alliances score gears, own planters, and park." }
   ],
   "triviaBankRef": null,
-  "digest": "62f0b36f4d31cf6ff4551b8f285e3b35fb1b7ea43e5780dd652268b3d96fd833"
+  "digest": "e5c69281f58a7ced959d4e31c95cd7078d7876494b57abfeb5f4308d99c30904"
 }

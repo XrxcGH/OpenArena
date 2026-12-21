@@ -6,7 +6,7 @@
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
-import { RECORD_LINE, correctionsCsv, isPracticeMatch, heldEntriesCsv, matchName, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamLabel, teamsCsv } from '@openarena/domain';
+import { RECORD_LINE, correctionsCsv, isPracticeMatch, heldEntriesCsv, matchName, rankingsCsv, resultsCsv, scheduleChangesCsv, scheduleCsv, shapeFromProfile, teamLabel, teamsCsv } from '@openarena/domain';
 import { atomicWrite, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
@@ -16,7 +16,7 @@ export interface ExportFile {
   body: string;
 }
 
-export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'bundle.json'] as const;
+export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'schedule-changes.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'bundle.json'] as const;
 export type ExportName = (typeof EXPORT_NAMES)[number];
 
 export function buildExport(engine: Engine, name: ExportName, events: () => AnyEnvelope[]): ExportFile | null {
@@ -37,7 +37,9 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
     case 'teams.csv':
       return csv(teamsCsv(teams));
     case 'schedule.csv':
-      return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide));
+      return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
+    case 'schedule-changes.csv':
+      return csv(scheduleChangesCsv(state.schedule.edits ?? [], names));
     case 'results.csv':
       return pack ? csv(resultsCsv(pack, results, shape.sideIds, names)) : null;
     case 'rankings.csv':
@@ -58,6 +60,7 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
             packId: pack?.packId ?? null,
             teams,
             schedule: matches,
+            scheduleChanges: state.schedule.edits ?? [],
             results,
             rankings: state.rankings.standings,
             corrections: state.scoring.corrections,

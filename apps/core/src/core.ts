@@ -8,7 +8,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
@@ -33,7 +33,9 @@ import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
+import { Playoffs } from './allinone/playoffs.js';
 import { MatchTimer } from './allinone/match-timer.js';
+import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
 
@@ -84,6 +86,8 @@ export interface StartOptions {
   now?: () => Date;
   /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
   monitor?: LoopLagMonitor;
+  /** Least ms between live score writes per match (tests shorten it). */
+  liveScoreGapMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
   /** Season packs and program profiles; the built-in ones when absent. */
@@ -221,7 +225,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   };
 
   const packs = options.packs ?? new PackRegistry();
-  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey });
+  let playoffs: Playoffs | null = null;
+  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey, resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null });
+  playoffs = new Playoffs({ append, state: () => state, now: nowFn }, engine);
 
   // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.
   const robot = new RobotService({
@@ -296,6 +302,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
+  const liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => { engine.writeLiveScore(k, s); }, now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) });
+  for (const ev of log.events.slice(-bus.size)) liveScores.track(ev);
+  bus.subscribe(liveScores.onEvent);
 
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : library && !options.demo ? join(dirname(library.root), 'backups') : null;
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
@@ -343,6 +352,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
+    playoffs,
   };
 
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
@@ -401,6 +411,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   };
 
   const clients = new Set<object>();
+  const screens = new Map<object, ScreenSeen>();
   const startedAt = nowFn().toISOString();
   let lanState: LanState = { endpoints: [], tls: null, servers: [] };
   let servingPort = 0;
@@ -420,6 +431,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     lan: () => lanState,
     port: () => servingPort,
     clients,
+    screens: () => [...screens.values()],
     loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
     startedAt,
     restarts: config.restarts ?? null,
@@ -467,9 +479,11 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     uiDir: config.uiDir,
     bus,
     getState: () => state,
+    getLive: () => liveScores.snapshot(),
     getStream: () => log.stream,
     startedAt,
     clients,
+    screens,
     api,
     // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
@@ -489,6 +503,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     });
   } catch (err) {
     timer.stopAll();
+    liveScores.stop();
     if (!options.monitor) monitor.stop();
     robot.shutdown();
     log.close();
@@ -561,6 +576,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       clearInterval(snapTimer);
       clearInterval(backupTimer);
       timer.stopAll();
+      liveScores.stop();
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       await stopLan(lanState);

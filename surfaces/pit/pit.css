@@ -12,6 +12,7 @@
 /* Three teams a side (FRC): one step down so three five-digit numbers fit the column. */
 .board td.teams[data-count='3'] { font-size: var(--d-secondary); }
 .board td .when { font-size: var(--d-primary); }
+.board td .score { margin-left: calc(16 * var(--px)); font-size: var(--d-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
 .board td .kind { font-family: var(--theme-font-mono); font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); margin-left: calc(12 * var(--px)); }
 .board tr[data-on-field] td .kind { color: var(--theme-accent-ink); }
 #rank-table col.c-rank { width: calc(150 * var(--px)); }

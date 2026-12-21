@@ -1,0 +1,251 @@
+/**
+ * Scorer stations bound to one tablet, and refusals a tablet can act on.
+ * A station belongs to the device that last sent for it; another device is
+ * refused with 'stationTaken' until the first goes quiet for 30 s or the desk
+ * frees it. A duplicate always answers 200, and Stop All never waits on any of
+ * this. Every refusal a scorer tablet sees carries a code.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startCore, type RunningCore } from '../src/core.js';
+import { CLAIM_LIVE_MS } from '../src/allinone/engine.js';
+import { Device } from './device.js';
+
+const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+
+const EVENT_SETTINGS = {
+  eventKey: 'shop-scrimmage',
+  name: 'Shop scrimmage',
+  shortName: 'Shop scrim',
+  startDate: '2027-02-06',
+  endDate: '2027-02-06',
+  timeZone: 'America/Los_Angeles',
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  eventTier: 'standard',
+  fieldSystemMode: 'allInOne',
+  official: false,
+  hostKind: 'groundworkInHouse',
+  hostName: 'Groundwork Robotics',
+  fields: [{ fieldId: '1', label: 'Field 1' }],
+};
+
+/** Moves the core's clock forward, so a claim can lapse without a real wait. */
+let skew = 0;
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-scorer-queue-'));
+});
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function boot(name: string): Promise<RunningCore> {
+  return startCore(
+    {
+      dataDir: join(root, name, 'data'),
+      settingsDir: join(root, name, 'machine'),
+      lan: false,
+      surfacesDir: null,
+      uiDir: null,
+      host: '127.0.0.1',
+      port: 0,
+      eventKey: 'shop-scrimmage',
+      program: 'ftc',
+      version: 'test',
+    },
+    { loopbackIsDesk: false, now: () => new Date(Date.now() + skew) },
+  );
+}
+
+/** Codes, the event, teams, a published schedule, a desk device, and one scorer device per station. */
+async function setUp(core: RunningCore) {
+  const base = () => `http://127.0.0.1:${core.port}`;
+  const admin = new Device(base);
+  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
+  for (const role of ['desk', 'official', 'scorer'] as const) {
+    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
+  }
+  expect((await admin.post('/api/event/settings', { settings: EVENT_SETTINGS })).status).toBe(200);
+  expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+  expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
+  const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 3, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+  expect(gen.status).toBe(200);
+  expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
+  const desk = new Device(base);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  const scorer = async () => {
+    const t = new Device(base);
+    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+    return t;
+  };
+  const tablets = { red: await scorer(), blue: await scorer(), field: await scorer() };
+  return { base, admin, desk, tablets, scorer };
+}
+
+async function presence(tablets: Record<string, Device>) {
+  for (const [st, t] of Object.entries(tablets)) expect((await t.post('/api/score/presence', { stationId: st })).status).toBe(200);
+}
+
+describe('a scorer station bound to one tablet', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  let b: Device;
+  beforeAll(async () => {
+    skew = 0;
+    core = await boot('binding');
+    d = await setUp(core);
+    b = await d.scorer();
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+  });
+  afterAll(async () => {
+    skew = 0;
+    await core.close();
+  });
+
+  it('refuses a second tablet with stationTaken, and keeps only the first tablet\'s entry', async () => {
+    const a = d.tablets.red;
+    const logged = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 5, values: {} });
+    expect(logged.status, JSON.stringify(logged.body)).toBe(200);
+    expect(logged.body.result.duplicate).toBe(false);
+    const hb = await b.post('/api/score/presence', { stationId: 'red' });
+    expect(hb.status).toBe(409);
+    expect(hb.body.code).toBe('stationTaken');
+    expect(hb.body.says).toMatch(/Another tablet is already the Red scorer/);
+    const entry = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 1, values: {} });
+    expect(entry.status).toBe(409);
+    expect(entry.body.code).toBe('stationTaken');
+    expect(core.state().scoring.entries.qm1?.red?.rev).toBe(1);
+    expect(core.state().scoring.entries.qm1?.red?.seq).toBe(5);
+    const theirs = await b.get('/api/score/context?station=red');
+    expect(theirs.body.stationClaim).toBe('other');
+    expect(theirs.body.stationSays).toMatch(/Another tablet is already the Red scorer/);
+    const mine = await a.get('/api/score/context?station=red');
+    expect(mine.body.stationClaim).toBe('mine');
+    expect(mine.body.stationSays).toBeNull();
+  });
+
+  it('shows the console the claim, and Stop All answers as it always does', async () => {
+    const view = await d.desk.get('/api/match/console?match=qm1');
+    const red = view.body.stations.find((s: { stationId: string }) => s.stationId === 'red');
+    expect(red).toMatchObject({ claimed: true, contested: true });
+    const res = await fetch(`${d.base()}/api/robot/stop-all`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect([401, 403, 409]).not.toContain(res.status);
+    expect(res.status).toBe(200);
+  });
+
+  it('lets another tablet take over after 30 s of quiet, and still answers a duplicate', async () => {
+    skew += CLAIM_LIVE_MS + 1_000;
+    expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    const a = d.tablets.red;
+    const refused = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 6, values: {} });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('stationTaken');
+    const dup = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 5, values: {} });
+    expect(dup.status, JSON.stringify(dup.body)).toBe(200);
+    expect(dup.body.result.duplicate).toBe(true);
+  });
+
+  it('lets the desk free a station, and logs it', async () => {
+    const view = await d.desk.get('/api/match/console?match=qm1');
+    expect(view.body.stations.find((s: { stationId: string }) => s.stationId === 'red')).toMatchObject({ claimed: true, contested: true });
+    const freed = await d.desk.post('/api/score/release', { stationId: 'red' });
+    expect(freed.status, JSON.stringify(freed.body)).toBe(200);
+    expect(freed.body.says).toMatch(/The Red scorer station is free\./);
+    const logged = [...core.log.events].reverse().find((e) => e.type === 'desk.config.changed' && (e.data as { section?: string }).section === 'scorerStation');
+    expect(logged?.data).toMatchObject({ section: 'scorerStation', byRole: 'desk', stationId: 'red', action: 'released' });
+    const again = await d.desk.post('/api/score/release', { stationId: 'red' });
+    expect(again.status).toBe(200);
+    expect(again.body.says).toMatch(/No tablet holds the Red scorer station\./);
+    expect((await d.tablets.red.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    expect((await b.post('/api/score/release', { stationId: 'red' })).status).toBe(403);
+    expect((await d.desk.post('/api/score/release', { stationId: 'nowhere' })).status).toBe(404);
+    expect((await d.desk.post('/api/score/release', {})).status).toBe(422);
+  });
+
+  it('lets one tablet hold several stations', async () => {
+    skew += CLAIM_LIVE_MS + 1_000;
+    const c = await d.scorer();
+    for (const st of ['red', 'blue', 'red']) expect((await c.post('/api/score/presence', { stationId: st })).status).toBe(200);
+  });
+
+  it('shows what each tablet holds on the console, as whole numbers', async () => {
+    skew += CLAIM_LIVE_MS + 1_000;
+    const t = d.tablets.blue;
+    expect((await t.post('/api/score/presence', { stationId: 'blue', queued: 2, held: 1 })).status).toBe(200);
+    let view = await d.desk.get('/api/match/console?match=qm1');
+    expect(view.body.stations.find((s: { stationId: string }) => s.stationId === 'blue')).toMatchObject({ queued: 2, held: 1 });
+    expect((await t.post('/api/score/presence', { stationId: 'blue', queued: 'x', held: -5 })).status).toBe(200);
+    view = await d.desk.get('/api/match/console?match=qm1');
+    expect(view.body.stations.find((s: { stationId: string }) => s.stationId === 'blue')).toMatchObject({ queued: 0, held: 0 });
+  });
+});
+
+describe('refusal codes on scorer replies', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  beforeAll(async () => {
+    skew = 0;
+    core = await boot('codes');
+    d = await setUp(core);
+  });
+  afterAll(async () => {
+    await core.close();
+  });
+
+  it('tags each refusal with a code', async () => {
+    const red = d.tablets.red;
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    const closed = await red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 1, values: {} });
+    expect(closed.status).toBe(409);
+    expect(closed.body.code).toBe('entriesClosed');
+    const unknownMatch = await red.post('/api/score/entry', { matchKey: 'qm999', stationId: 'red', device: 'tablet-red', seq: 2, values: {} });
+    expect(unknownMatch.status).toBe(404);
+    expect(unknownMatch.body.code).toBe('unknownMatch');
+    const unknownStation = await red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'nowhere', device: 'tablet-red', seq: 3, values: {} });
+    expect(unknownStation.status).toBe(404);
+    expect(unknownStation.body.code).toBe('unknownStation');
+    const hb = await red.post('/api/score/presence', { stationId: 'nowhere' });
+    expect(hb.status).toBe(404);
+    expect(hb.body.code).toBe('unknownStation');
+
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+    const bad = await red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 4, values: { 's.red.autoGears': 'lots' } });
+    expect(bad.status).toBe(422);
+    expect(bad.body.code).toBe('badEntry');
+    expect(bad.body.problems.length).toBeGreaterThan(0);
+    const noSeq = await red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', values: {} });
+    expect(noSeq.status).toBe(422);
+    expect(noSeq.body.code).toBe('badEntry');
+  });
+
+  it('tags an entry from an earlier run of a replayed match', async () => {
+    const red = d.tablets.red;
+    const first = core.state().matches.byKey.qm1!.startedAt!;
+    expect(core.engine.stopAllAborts('desk').aborted).toEqual(['qm1']);
+    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 5));
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+    const stale = await red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 10, values: {}, startedAt: first });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('earlierRun');
+    expect(stale.body.says).toBe('This entry is from an earlier run of Qualification 1. Enter it again for this run.');
+  });
+
+  it('never tags a sign-in refusal, so the tablet asks for the code again', async () => {
+    const stranger = new Device(d.base);
+    const r = await stranger.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-x', seq: 1, values: {} });
+    expect(r.status).toBe(401);
+    expect(r.body.code).toBeUndefined();
+  });
+});

@@ -1,0 +1,187 @@
+// The ready check, the field word in all-in-one mode, the wizard's crew codes and ready check steps, and the
+// Open here buttons, rendered without a browser.
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { blankEvent, initialState, type DeskInfo, type MatchRecord, type MatchState, type OpenArenaState } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { joinTargets } from '../src/lib/joinTargets.js';
+import { JoinPage } from '../src/pages/Join.js';
+import { OverviewPage } from '../src/pages/Overview.js';
+import { fieldStatus } from '../src/shell/status.js';
+import { CrewCodesStep, ReadyStep } from '../src/wizard/Wizard.js';
+
+(globalThis as { window?: unknown }).window ??= {};
+
+function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
+  const event = { ...blankEvent(), eventKey: 'fixture-scrim', name: 'Fixture scrimmage', shortName: 'Fixture', programId: 'ftc', timeZone: 'America/Los_Angeles', wizardCompletedAt: '2026-01-01T00:00:00Z' };
+  return {
+    version: '0.0.0-test',
+    dataDir: 'data',
+    event,
+    teams: [{ number: '99901', displayName: 'Fixture Team 1', shortName: 'Fixture', pronunciation: '', city: '', region: '', pitLocation: '' }],
+    programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$' }],
+    packs: [],
+    app: { port: 8720, bindings: [], experimental: { ftcRobotControlUnverified: false } },
+    roles: [
+      { role: 'admin', label: 'Admin', codeSet: true, sessions: 1 },
+      { role: 'scorer', label: 'Scorer', codeSet: true, sessions: 0 },
+      { role: 'official', label: 'Official', codeSet: true, sessions: 0 },
+    ],
+    session: { role: 'admin', expiresAt: '2026-01-02T00:00:00Z' },
+    sessions: [],
+    lockouts: [],
+    lan: {
+      port: 8720,
+      loopbackUrl: 'http://127.0.0.1:8720/',
+      endpoints: [{ address: '10.0.0.2', category: 'production', url: 'https://10.0.0.2:8720/', listening: true, problem: null }],
+      interfaces: [{ name: 'Ethernet', address: '10.0.0.2', looksLikeField: false }],
+      tls: { serverFingerprint: 'AA:BB', caFingerprint: 'CC:DD', createdAt: null, expiresAt: null },
+      restartNeeded: false,
+      restartReasons: [],
+    },
+    sources: [{ id: 'field', name: 'Field', kind: 'field', state: 'live', says: 'Connected', lastGoodAt: null, eventsPerMinute: 3, errors10m: 0, domains: ['match'] }],
+    health: { startedAt: '2026-01-01T00:00:00Z', lastSeq: 10, logOk: true, loopLagMs: 1, maxLoopLagMs: 4, diskFreeBytes: 50 * 1024 ** 3, diskTotalBytes: 100 * 1024 ** 3, screensConnected: 0, lastBackupAt: null, restarts: 0 },
+    wizard: { needed: false, missing: [] },
+    screens: [],
+    ...over,
+  } as DeskInfo;
+}
+
+const FRC = (): DeskInfo =>
+  stubDesk({
+    event: { ...stubDesk().event!, programId: 'frc' },
+    programs: [{ programId: 'frc', displayName: 'FRC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$', robotControl: { offered: false, notOffered: null } }] as unknown as DeskInfo['programs'],
+  });
+
+function render(node: JSX.Element, desk: DeskInfo): string {
+  const ctx: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+  return renderToString(<DeskContext.Provider value={ctx}>{node}</DeskContext.Provider>);
+}
+
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+function record(key: string, number: number, state: MatchState, fieldId = '1', scheduledStart = '2027-02-06T09:00:00.000-08:00'): MatchRecord {
+  return { match: { matchKey: key, level: 'qualification', number, fieldId, scheduledStart, sides: [] }, state, isReplay: false, period: null, startedAt: null };
+}
+
+function allInOne(records: MatchRecord[] = [], onField: Record<string, string | null> = {}, fields = [{ fieldId: '1', label: 'Field 1' }]): OpenArenaState {
+  const s = initialState();
+  s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+  s.event.settings = { ...blankEvent(), fields, timeZone: 'America/Los_Angeles' };
+  for (const r of records) s.matches.byKey[r.match.matchKey] = r;
+  s.matches.order = records.map((r) => r.match.matchKey);
+  s.matches.onField = onField;
+  if (records.length > 0) s.schedule.publishedLevels = ['qualification'];
+  return s;
+}
+
+describe('fieldStatus', () => {
+  const desk = stubDesk();
+  it('says all-in-one with no match on the field', () => {
+    expect(fieldStatus(allInOne(), desk)).toEqual({ tone: 'ok', glyph: '✓', text: 'Field: all-in-one' });
+  });
+
+  it('names the match on the field and what it is doing', () => {
+    expect(fieldStatus(allInOne([record('qm4', 4, 'running')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'info', glyph: '●', text: 'Field: Q4 running' });
+    expect(fieldStatus(allInOne([record('qm4', 4, 'loaded')], { '1': 'qm4' }), desk).text).toBe('Field: Q4 loaded');
+    expect(fieldStatus(allInOne([record('qm4', 4, 'aborted')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'err', glyph: '✕', text: 'Field: Q4 stopped' });
+  });
+
+  it('starts with the field label when the event has two fields', () => {
+    const two = [
+      { fieldId: '1', label: 'Field 1' },
+      { fieldId: '2', label: 'North field' },
+    ];
+    expect(fieldStatus(allInOne([record('qm4', 4, 'running', '2')], { '2': 'qm4' }, two), desk).text).toBe('North field: Q4 running');
+  });
+
+  it('says not set up before a mode, and keeps linked mode as it was', () => {
+    const none = initialState();
+    expect(fieldStatus(none, stubDesk({ event: null })).text).toBe('Field: not set up');
+    const linked = initialState();
+    linked.mode = { fieldMode: 'linked', fieldSystem: 'fixture', official: false, changedAt: null };
+    expect(fieldStatus(linked, desk)).toMatchObject({ tone: 'ok', text: 'Field: connected' });
+  });
+
+  it('never says Field: off in all-in-one mode', () => {
+    for (const st of ['scheduled', 'loaded', 'running', 'scoring', 'underReview', 'committed', 'posted', 'aborted', 'replayPending'] as MatchState[]) {
+      const w = fieldStatus(allInOne([record('qm4', 4, st)], { '1': 'qm4' }), desk);
+      expect(w.text).not.toBe('Field: off');
+      expect(w.text).not.toMatch(/[\u2014\u2013]/);
+    }
+    expect(fieldStatus(allInOne(), desk).text).not.toBe('Field: off');
+  });
+});
+
+describe('Overview', () => {
+  it('leads with the ready check and the Now card, and opens screens here', () => {
+    const html = render(<OverviewPage state={allInOne()} />, stubDesk());
+    const t = text(html);
+    expect(t).toContain('Ready check');
+    expect(t).toContain('Now');
+    expect(t).not.toContain('Event key');
+    expect(html).not.toContain('<dt>Log</dt>');
+    expect(t).toContain('Open audience display');
+    expect(t).toContain('Open head referee panel');
+    expect(t).toContain('This list never blocks a start, Stop All, or Emergency.');
+    expect(t).toContain('Robot control');
+    expect(t).toContain('No match is loaded yet.');
+    expect(t).toContain('No schedule published yet.');
+    expect(html).not.toMatch(/[\u2014\u2013]/);
+  });
+
+  it('has no robot control row for FRC', () => {
+    const t = text(render(<OverviewPage state={allInOne()} />, FRC()));
+    expect(t).not.toContain('Robot control');
+    expect(t.toLowerCase()).not.toContain('robot');
+  });
+
+  it('says the next match is behind', () => {
+    const tenAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const t = text(render(<OverviewPage state={allInOne([record('qm1', 1, 'scheduled', '1', tenAgo)])} />, stubDesk()));
+    expect(t).toMatch(/Q1 at .*, 10 min behind/);
+    expect(t).toContain('0 of 1 played');
+  });
+});
+
+describe('wizard steps', () => {
+  it('crew codes ask for both codes and show which are set', () => {
+    const t = text(render(<CrewCodesStep onDone={() => {}} onBack={() => {}} />, stubDesk()));
+    expect(t).toContain('Scorer code');
+    expect(t).toContain('Official code (head referee)');
+    expect(t).toContain('Skip for now');
+    expect(t).toContain('✓ Set');
+    expect(t).toContain('Continue');
+    const unset = text(render(<CrewCodesStep onDone={() => {}} onBack={() => {}} />, stubDesk({ roles: [{ role: 'admin', label: 'Admin', codeSet: true, sessions: 1 }] })));
+    expect(unset).toContain('Not set');
+    expect(unset).toContain('Set the codes and continue');
+  });
+
+  it('the ready check step finishes setup with no Go to buttons', () => {
+    const html = render(<ReadyStep onBack={() => {}} onFinish={() => {}} busy={false} />, stubDesk());
+    const t = text(html);
+    expect(t).toContain('Finish setup');
+    expect(t).not.toContain('Go to');
+    expect(t).toContain('Checked once OpenArena serves the network.');
+    expect(html).not.toMatch(/[\u2014\u2013]/);
+  });
+});
+
+describe('Join codes on this computer', () => {
+  it('with no network, opens screens here with no QR code', () => {
+    const t = render(<JoinPage state={allInOne()} />, stubDesk({ lan: { ...stubDesk().lan, endpoints: [] } }));
+    expect(t).toContain('On this computer');
+    expect(t).toContain('Open here');
+    expect(t).toContain('Go to Displays');
+    expect(t).not.toContain('class="qr"');
+    expect(t).not.toMatch(/[\u2014\u2013]/);
+  });
+
+  it('with a network, every card but the certificate opens here', () => {
+    const html = render(<JoinPage state={allInOne()} />, stubDesk());
+    const cards = joinTargets('https://10.0.0.2:8720/', [], null, []).length;
+    expect(html.match(/Open here/g)?.length).toBe(cards);
+    const cert = html.slice(html.indexOf('Trust the certificate'), html.indexOf('</section>', html.indexOf('Trust the certificate')));
+    expect(cert).not.toContain('Open here');
+  });
+});

@@ -1,0 +1,30 @@
+/* Audience display: alliance selection and the playoff bracket. Venue tokens only. */
+#alliance-view { display: grid; grid-template-rows: auto 1fr; gap: var(--d-gap); align-content: start; }
+#alliance-table col, #alliance-table th:first-child { width: calc(260 * var(--px)); }
+/* Rows about 88 px at 1080, so 8 alliances fit with the line under them. */
+#alliance-table td { padding-top: calc(8 * var(--px)); padding-bottom: calc(8 * var(--px)); }
+#alliance-table .team-num { white-space: nowrap; }
+#alliance-table .team-nm { font-size: var(--d-fine); color: var(--theme-ink-muted); margin-left: calc(16 * var(--px)); }
+#alliance-says { min-height: 1.2em; }
+
+.bracket-grid { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--d-gap); align-items: start; }
+.bracket-col { display: grid; gap: calc(16 * var(--px)); align-content: start; min-width: 0; }
+.bracket-col > .label { margin: 0; }
+.bracket-card {
+  background: var(--theme-surface-alt); border-radius: var(--d-corner-sm);
+  padding: calc(12 * var(--px)) calc(20 * var(--px)); display: grid; gap: calc(6 * var(--px));
+}
+.bracket-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--d-gap); }
+.bracket-title { font-size: var(--d-label); font-weight: 700; }
+.bracket-word { font-family: var(--theme-font-mono); font-size: var(--d-fine); color: var(--theme-ink-muted); text-transform: uppercase; letter-spacing: 0.1em; }
+.bracket-row {
+  display: grid; grid-template-columns: auto 1fr auto auto; gap: calc(16 * var(--px)); align-items: baseline;
+  font-size: var(--d-label); padding-left: calc(12 * var(--px)); border-left: var(--d-bar) solid var(--theme-rule);
+}
+.bracket-row[data-side='red'] { border-left-color: var(--alliance-red); }
+.bracket-row[data-side='blue'] { border-left-color: var(--alliance-blue); }
+.bracket-label { white-space: nowrap; }
+.bracket-teams { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--theme-ink-muted); font-size: var(--d-fine); min-width: 0; }
+.bracket-score { font-family: var(--theme-font-mono); font-weight: 700; }
+.bracket-won { font-family: var(--theme-font-mono); font-weight: 700; color: var(--theme-accent); min-width: 3ch; }
+.bracket-row[data-won] .bracket-label { font-weight: 800; }

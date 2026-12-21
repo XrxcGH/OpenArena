@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import {
+  initialState,
+  nextMatch,
+  paceWords,
+  readinessHeadline,
+  readinessItems,
+  type MatchRecord,
+  type MatchState,
+  type OpenArenaState,
+  type ReadinessInput,
+  type ReadyItem,
+} from '../src/index.js';
+
+const happy = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({
+  teams: 12,
+  qualMatches: 24,
+  published: true,
+  lan: { listening: ['192.168.1.20'], pending: [], problem: null },
+  codes: { scorer: true, official: true },
+  scorers: [
+    { label: 'Red', here: true },
+    { label: 'Blue', here: true },
+  ],
+  screens: [{ kind: 'display', station: null }],
+  backup: { label: 'USB drive', sameDrive: false, lastOk: true },
+  robot: { offered: true, setting: 'off' },
+  ...over,
+});
+
+const item = (items: ReadyItem[], id: string) => items.find((x) => x.id === id)!;
+const noDashes = (items: ReadyItem[]) => {
+  for (const x of items) expect(`${x.label} ${x.says} ${readinessHeadline(items)}`).not.toMatch(/[\u2014\u2013]/);
+};
+
+describe('readinessItems', () => {
+  it('a happy input is all ok and ready', () => {
+    const items = readinessItems(happy());
+    expect(items.map((x) => x.tone)).toEqual(items.map(() => 'ok'));
+    expect(readinessHeadline(items)).toBe('Ready for the first match.');
+    expect(item(items, 'teams').says).toBe('12 teams.');
+    expect(item(items, 'schedule').says).toBe('Published: 24 qualification matches.');
+    expect(item(items, 'network').says).toBe('Serving 192.168.1.20.');
+    noDashes(items);
+  });
+
+  it('counts warnings in the headline', () => {
+    const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null }, codes: { scorer: false, official: false } }));
+    expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network', 'codes']);
+    expect(readinessHeadline(items)).toBe('4 things to check before the first match.');
+    expect(item(items, 'codes').says).toBe('Scorer code not set: scorer tablets cannot sign in. Official code not set: no one can unload a stopped match, set a replay, or correct a score.');
+    expect(readinessHeadline(readinessItems(happy({ teams: 0 })))).toBe('1 thing to check before the first match.');
+    expect(item(readinessItems(happy({ teams: 1 })), 'teams').says).toBe('1 team.');
+    noDashes(items);
+  });
+
+  it('names scorer stations here and missing', () => {
+    const some = item(readinessItems(happy({ scorers: [{ label: 'Red', here: true }, { label: 'Blue', here: false }, { label: 'Field', here: false }] })), 'scorers');
+    expect(some).toMatchObject({ tone: 'warn', says: 'Red here. Waiting for Blue and Field.' });
+    const all = item(readinessItems(happy({ scorers: [{ label: 'Red', here: true }, { label: 'Blue', here: true }, { label: 'Field', here: true }] })), 'scorers');
+    expect(all).toMatchObject({ tone: 'ok', says: 'Red, Blue, and Field here.' });
+    const none = item(readinessItems(happy({ scorers: [{ label: 'Red', here: false }, { label: 'Blue', here: false }] })), 'scorers');
+    expect(none).toMatchObject({ tone: 'warn', says: 'None here yet. Waiting for Red and Blue.' });
+    expect(item(readinessItems(happy({ scorers: [] })), 'scorers')).toMatchObject({ tone: 'wait', says: 'Pick a season pack to get scorer stations.' });
+  });
+
+  it('null live parts wait and do not count', () => {
+    const items = readinessItems(happy({ scorers: null, screens: null, backup: null }));
+    expect(item(items, 'scorers')).toMatchObject({ tone: 'wait', says: 'Checked once OpenArena serves the network.' });
+    expect(item(items, 'screens')).toMatchObject({ tone: 'wait', says: 'Checked once OpenArena serves the network.' });
+    expect(item(items, 'backup').tone).toBe('wait');
+    expect(readinessHeadline(items)).toBe('Ready for the first match.');
+  });
+
+  it('counts screens in words', () => {
+    const s = item(
+      readinessItems(
+        happy({
+          screens: [
+            { kind: 'display', station: null },
+            { kind: 'timer', station: 'red1' },
+            { kind: 'timer', station: 'blue1' },
+            { kind: 'ref', station: null },
+          ],
+        }),
+      ),
+      'screens',
+    );
+    expect(s).toMatchObject({ tone: 'ok', says: 'Audience display and 2 field timers. Head referee panel open.' });
+    expect(item(readinessItems(happy({ screens: [{ kind: 'front', station: null }] })), 'screens')).toMatchObject({ tone: 'warn', says: 'No screen is open yet. Open the audience display from Join codes.' });
+  });
+
+  it('backup failures and the same drive', () => {
+    expect(item(readinessItems(happy({ backup: { label: 'USB drive', sameDrive: false, lastOk: false } })), 'backup').tone).toBe('err');
+    const same = item(readinessItems(happy({ backup: { label: 'This computer', sameDrive: true, lastOk: null } })), 'backup');
+    expect(same.tone).toBe('warn');
+    expect(same.says).toContain('This computer');
+    expect(item(readinessItems(happy()), 'backup')).toMatchObject({ tone: 'ok', says: 'On, to USB drive.' });
+  });
+
+  it('FRC never gets a robot row', () => {
+    const items = readinessItems(happy({ robot: { offered: false, setting: 'off' } }));
+    expect(items.some((x) => x.id === 'robot')).toBe(false);
+    for (const x of items) expect(`${x.label} ${x.says}`.toLowerCase()).not.toContain('robot');
+    expect(item(readinessItems(happy({ robot: { offered: true, setting: 'test' } })), 'robot').tone).toBe('warn');
+    expect(item(readinessItems(happy({ robot: { offered: true, setting: 'on' } })), 'robot').tone).toBe('warn');
+  });
+
+  it('network problem and pending', () => {
+    expect(item(readinessItems(happy({ lan: { listening: [], pending: [], problem: 'Port 8720 is in use.' } })), 'network')).toMatchObject({ tone: 'err', says: 'Port 8720 is in use.' });
+    expect(item(readinessItems(happy({ lan: { listening: [], pending: ['10.0.0.2'], problem: null } })), 'network')).toMatchObject({ tone: 'wait', says: 'Serves 10.0.0.2 after Finish.' });
+    expect(item(readinessItems(happy({ lan: { listening: [], pending: [], problem: null } })), 'network').tone).toBe('warn');
+  });
+});
+
+describe('paceWords', () => {
+  const at = '2027-02-06T09:00:00.000-08:00';
+  const t = Date.parse(at);
+  it('reads on time or behind', () => {
+    expect(paceWords(at, t + 60_000)).toBe('On time');
+    expect(paceWords(at, t + 6 * 60_000)).toBe('6 min behind');
+    expect(paceWords(at, t + 65 * 60_000)).toBe('1 h 5 min behind');
+    expect(paceWords(at, t - 10 * 60_000)).toBe('On time');
+  });
+});
+
+describe('nextMatch', () => {
+  const rec = (key: string, level: string, number: number, state: MatchState): MatchRecord => ({
+    match: { matchKey: key, level: level as 'qualification', number, fieldId: 'field1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides: [] },
+    state,
+    isReplay: false,
+    period: null,
+    startedAt: null,
+  });
+  it('skips practice, played, and on-field matches', () => {
+    const s: OpenArenaState = initialState();
+    const recs = [rec('pr1', 'practice', 1, 'scheduled'), rec('qm1', 'qualification', 1, 'posted'), rec('qm2', 'qualification', 2, 'loaded'), rec('qm3', 'qualification', 3, 'replayPending'), rec('qm4', 'qualification', 4, 'scheduled')];
+    for (const r of recs) s.matches.byKey[r.match.matchKey] = r;
+    s.matches.order = recs.map((r) => r.match.matchKey);
+    s.matches.onField = { field1: 'qm2' };
+    expect(nextMatch(s)?.match.matchKey).toBe('qm3');
+    s.matches.byKey.qm3!.state = 'posted';
+    expect(nextMatch(s)?.match.matchKey).toBe('qm4');
+    s.matches.onField = { field1: 'qm4' };
+    expect(nextMatch(s)).toBeNull();
+  });
+});

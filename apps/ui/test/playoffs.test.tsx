@@ -1,0 +1,175 @@
+import { readFileSync } from 'node:fs';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { SeasonPack } from '@openarena/schemas';
+import { foldSelection, initialState, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
+import { InvitePanel, PlayoffsBoard } from '../src/pages/Playoffs.js';
+import { PAGES } from '../src/pages/index.js';
+
+const load = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
+const pack = load('demo-fictional-ftc');
+const frc = load('frc-2026-alliance-score');
+
+const SEEDS = Array.from({ length: 12 }, (_, i) => String(99901 + i));
+const team = (number: string, i: number): Team => ({ number, displayName: `Fixture Team ${i + 1}`, shortName: '', pronunciation: '', city: '', region: '', pitLocation: '' }) as unknown as Team;
+const side = (id: string, score: number) => ({ id, teams: [], score, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} });
+let n = 0;
+const ans = (alliance: number, t: string, response: 'accepted' | 'declined' = 'accepted'): PlayoffAnswer => ({ eventId: `a${(n += 1)}`, alliance, team: t, response });
+
+/** Twelve ranked teams after six committed qualification matches; `open` more are still to play. */
+function ranked(open = 0): OpenArenaState {
+  const s = initialState();
+  s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+  s.teams = { byNumber: Object.fromEntries(SEEDS.map((t, i) => [t, team(t, i)])), order: SEEDS };
+  for (let q = 1; q <= 6 + open; q += 1) {
+    const key = `qm${q}`;
+    s.matches.byKey[key] = { match: { matchKey: key, level: 'qualification', number: q, fieldId: '1', scheduledStart: '', sides: [] }, state: q <= 6 ? 'posted' : 'scheduled', isReplay: false, period: null, startedAt: null };
+    s.matches.order.push(key);
+  }
+  s.rankings.standings = { asOfMatch: 'qm6', official: true, randomSeed: 's', rows: SEEDS.map((t, i) => ({ rank: i + 1, team: t, matchesCounted: 3, wins: 1, losses: 1, ties: 1, rankingScore: 12 - i, tiebreakers: {} })) };
+  return s;
+}
+
+function selecting(answers: PlayoffAnswer[], status: 'open' | 'final' = 'open'): OpenArenaState {
+  const s = ranked();
+  s.playoffs.selection = { ...s.playoffs.selection, status, allianceCount: 4, picksPerAlliance: 1, captainPromotion: true, declinedCannotBePicked: true, formatId: 'double-4', seedOrder: SEEDS, asOfMatch: 'qm6', answers };
+  return s;
+}
+
+function apply(s: OpenArenaState): void {
+  for (const w of playoffWrites(s)) {
+    if (w.kind === 'advance') s.playoffs.bracket.advanced.push({ eventId: `adv-${w.seriesId}`, seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey });
+    else {
+      s.playoffs.bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
+      s.matches.byKey[w.matchKey] = { match: { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '', sides: [] }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
+      s.matches.order.push(w.matchKey);
+    }
+  }
+}
+
+function publishedState(): OpenArenaState {
+  const s = selecting([ans(1, '99905'), ans(2, '99906'), ans(3, '99907'), ans(4, '99908')], 'final');
+  s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format: pack.playoffFormats.find((f) => f.id === 'double-4')!, fieldId: '1', dqLosesForAlliance: true };
+  apply(s);
+  return s;
+}
+
+/** Red wins every match. */
+function doneState(): OpenArenaState {
+  const s = publishedState();
+  for (let guard = 0; guard < 20; guard += 1) {
+    const key = s.matches.order.find((k) => s.matches.byKey[k]!.state === 'scheduled' && s.playoffs.bracket.matchSeries[k]);
+    if (!key) break;
+    s.scoring.results[key] = { matchKey: key, eventId: `f-${key}`, official: true, source: 'openarena', sides: [side('red', 50), side('blue', 40)], result: { winner: 'red', tie: false }, breakdown: { sides: {}, field: {} } as unknown as MatchResult['breakdown'], committedAt: '' };
+    s.matches.byKey[key]!.state = 'committed';
+    apply(s);
+  }
+  return s;
+}
+
+const html = (state: OpenArenaState, p: SeasonPack = pack) => renderToString(<PlayoffsBoard state={state} pack={p} />);
+
+describe('the Alliances and playoffs page', () => {
+  it('sits in the Run section, only in all-in-one mode', () => {
+    const entry = PAGES.find((p) => p.id === 'playoffs')!;
+    expect(entry.label).toBe('Alliances and playoffs');
+    expect(entry.section).toBe('Run');
+    expect(entry.shown!({} as DeskInfo, ranked())).toBe(true);
+    expect(entry.shown!({} as DeskInfo, { ...ranked(), mode: { ...ranked().mode, fieldMode: 'linked' } })).toBe(false);
+    expect(new Set(PAGES.map((p) => p.label)).size).toBe(PAGES.length);
+  });
+
+  it('offers to start selection from the rankings', () => {
+    const page = html(ranked());
+    expect(page).toContain('Alliance selection from the qualification rankings, then the playoff bracket.');
+    expect(page).toContain('Rankings after Qualification 6');
+    expect(page).toContain('Start alliance selection');
+    expect(page).toMatch(/<option value="4" selected="">4<\/option>/);
+    expect(page).toContain('Four alliances, double elimination');
+    expect(page).not.toContain('Start with qualification matches still open');
+    const open = html(ranked(2));
+    expect(open).toContain('2 qualification matches have no committed result yet.');
+    expect(open).toContain('Start with qualification matches still open');
+  });
+
+  it('says why there is nothing to start', () => {
+    expect(html(initialState())).toContain('Alliance selection opens after a qualification match is committed.');
+    const linked = ranked();
+    linked.mode = { ...linked.mode, fieldMode: 'linked' };
+    expect(html(linked)).toContain('The field system runs alliance selection and playoffs in linked mode.');
+    expect(html(ranked(), { ...pack, alliances: null })).toContain('This program has no alliances, so there is no alliance selection.');
+  });
+
+  it('runs selection: the clock, available teams, declined tags, and undo', () => {
+    const page = html(selecting([ans(1, '99907', 'declined')]));
+    expect(page).toContain('Alliance 1 is choosing. Round 1, pick 1 of 4.');
+    expect(page).toContain('Available teams');
+    expect(page).toContain('Invite');
+    expect(page).toContain('Declined');
+    expect(page).toContain('Undo the last answer');
+    expect(page).toContain('Finish alliance selection');
+    expect(page).toContain('Alliance 1 still needs a pick.');
+    expect(page).toContain('Restart alliance selection');
+    expect(page).toContain('Fixture Team 1');
+  });
+
+  it('asks for the answer, with what a captain accepting would do', () => {
+    const rules = { allianceCount: 4, picksPerAlliance: 1, captainPromotion: true, declinedCannotBePicked: true };
+    const view = foldSelection(SEEDS, rules, []);
+    const panel = renderToString(<InvitePanel view={view} rules={rules} seedOrder={SEEDS} team="99903" onAnswer={() => {}} onCancel={() => {}} />);
+    expect(panel).toContain('Invite team 99903 to alliance 1');
+    expect(panel).toContain('Team 99903 is the captain of alliance 3. If it accepts, the alliances below move up one, and team 99905 becomes the captain of alliance 4.');
+    expect(panel).toContain('Accepted');
+    expect(panel).toContain('Declined');
+  });
+
+  it('publishes from set alliances', () => {
+    const page = html(selecting([ans(1, '99905'), ans(2, '99906'), ans(3, '99907'), ans(4, '99908')], 'final'));
+    expect(page).toContain('Alliances are set. Publish the bracket next.');
+    expect(page).toContain('Publish the bracket');
+  });
+
+  it('shows the bracket with where each waiting slot comes from', () => {
+    const page = html(publishedState());
+    for (const word of ['Upper bracket', 'Lower bracket', 'Finals', 'Playoff match 1', 'Up next', 'Waiting', 'Winner of playoff match 1', 'Alliance 1']) expect(page).toContain(word);
+    expect(page).not.toContain('Backup teams');
+  });
+
+  it('names the champion and the places when the bracket is done', () => {
+    const page = html(doneState());
+    expect(page).toContain('Alliance 1 wins the playoffs.');
+    expect(page).toContain('Places');
+    expect(page).toContain('Won');
+    expect(page).toContain('Not needed');
+  });
+
+  it('offers backup teams where the season has them', () => {
+    expect(html(publishedState(), frc)).toContain('Backup teams');
+  });
+
+  it('names each Invite button, and disables it for a team that declined when the season says so', () => {
+    const page = html(selecting([ans(1, '99907', 'declined')]));
+    expect(page).toContain('aria-label="Invite team 99905"');
+    expect(page).toMatch(/aria-label="Invite team 99907" disabled=""/);
+    expect(page).not.toMatch(/aria-label="Invite team 99905" disabled=""/);
+    expect(page).toContain('<span class="sr-only">Invite</span>');
+  });
+
+  it('says Reopen once the alliances are set', () => {
+    const page = html(selecting([ans(1, '99905'), ans(2, '99906'), ans(3, '99907'), ans(4, '99908')], 'final'));
+    expect(page).toContain('Reopen alliance selection');
+    expect(page).not.toContain('Undo the last answer');
+  });
+
+  it('names the teams the smallest playoff needs when there are too few', () => {
+    const few = ranked();
+    few.rankings.standings!.rows = few.rankings.standings!.rows.slice(0, 3);
+    const page = html(few);
+    expect(page).toContain('3 ranked teams is too few for this season&#x27;s playoffs. The smallest playoff needs 4.');
+    expect(page).toContain('Add teams and commit their matches, or run the event without playoffs.');
+  });
+
+  it('says it is loading the season pack, never a blank page', () => {
+    expect(renderToString(<PlayoffsBoard state={ranked()} pack={null} loaded={false} />)).toContain('Loading the season pack.');
+  });
+});

@@ -11,11 +11,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
-import { ROLE_LABELS, message, says, type Role } from '@openarena/domain';
+import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
+import { READINESS_API_ROUTES } from './readiness-api.js';
+import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
+import type { Playoffs } from './playoffs.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
@@ -41,6 +44,8 @@ export interface ApiDeps {
   /** Logs that a setting section changed (never values). */
   configChanged: (section: string, byRole: string) => void;
   now: () => number;
+  /** Alliance selection and playoffs; absent where the core runs none. */
+  playoffs?: Playoffs;
 }
 
 interface Ctx {
@@ -75,7 +80,7 @@ const fail = (status: number, text: string, problems?: string[], extra?: Record<
 
 /** A refusal names the role to sign in as (signIn) when only that role may go on; a success says what happened. */
 function fromCommand(r: CommandResult, extra?: (body: unknown) => Record<string, unknown>): Reply {
-  if (!r.ok) return fail(r.status, r.says, r.problems, r.signIn ? { signIn: r.signIn } : undefined);
+  if (!r.ok) return fail(r.status, r.says, r.problems, r.signIn || r.code ? { ...(r.signIn ? { signIn: r.signIn } : {}), ...(r.code ? { code: r.code } : {}) } : undefined);
   return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
 }
 
@@ -105,6 +110,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: (d, c) => fromCommand(d.engine.generateSchedule(c.actor, c.body as never)) },
   { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
+  {
+    method: 'POST',
+    path: '/api/schedule/edit',
+    roles: ADMIN,
+    loopbackOnly: false,
+    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, or a late team, with a reason.',
+    handle: (d, c) => (c.body.dryRun === true ? fromCommand(d.engine.editSchedule(c.actor, c.body)) : withBackup(d, d.engine.editSchedule(c.actor, c.body))),
+  },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(d.engine.unloadMatch(c.actor, c.body)) },
@@ -129,8 +142,9 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/practice/discard', roles: DESK, loopbackOnly: false, says: 'Discards a practice match from the lists and screens.', handle: (d, c) => fromCommand(d.engine.discardPractice(c.actor, c.body)) },
 
   { method: 'GET', path: '/api/score/context', roles: SCORER, loopbackOnly: false, says: 'What a scorer tablet needs: its station, the pack, and open matches.', handle: scoreContext },
-  { method: 'POST', path: '/api/score/presence', roles: SCORER, loopbackOnly: false, says: 'A scorer tablet says it is here.', handle: (d, c) => fromCommand(d.engine.heartbeat(c.actor, c.body.stationId)) },
+  { method: 'POST', path: '/api/score/presence', roles: SCORER, loopbackOnly: false, says: 'A scorer tablet says it is here.', handle: (d, c) => fromCommand(d.engine.heartbeat(c.actor, c.body.stationId, { queued: c.body.queued, held: c.body.held })) },
   { method: 'POST', path: '/api/score/entry', roles: SCORER, loopbackOnly: false, says: 'A scorer station\'s breakdown for one match.', handle: (d, c) => fromCommand(d.engine.scoreEntry(c.actor, c.body)) },
+  { method: 'POST', path: '/api/score/release', roles: REVIEW, loopbackOnly: false, says: 'Frees a scorer station so another tablet can score it.', handle: (d, c) => fromCommand(d.engine.releaseStation(c.actor, c.body)) },
 
   { method: 'GET', path: '/api/review', roles: REVIEW, loopbackOnly: false, says: 'The head referee panel view of one match.', handle: reviewView },
   { method: 'POST', path: '/api/review/start', roles: REVIEW, loopbackOnly: false, says: 'Starts head referee review.', handle: (d, c) => fromCommand(d.engine.startReview(c.actor, c.body)) },
@@ -153,7 +167,9 @@ export const API_ROUTES: readonly ApiRoute[] = [
     handle: (d) => ok({ ok: true, written: writeExports(d.engine, d.folder, d.events) }),
   },
 
+  ...PLAYOFF_API_ROUTES,
   ...BACKUP_API_ROUTES,
+  ...READINESS_API_ROUTES,
 ];
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {
@@ -176,7 +192,9 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       paths: station && pack ? Object.fromEntries([...pathsForStation(pack, station, m.match.sides)].map(([p, info]) => [p, { label: info.label, kind: info.field.kind, min: info.field.min ?? null, max: info.field.max ?? null, choices: info.field.choices ?? null, side: info.side, entry: info.field.entry }])) : {},
       myEntry: station ? (state.scoring.entries[m.match.matchKey]?.[station.stationId] ?? null) : null,
     }));
-  return ok({ mode: state.mode, packName: pack?.gameName ?? null, stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null });
+  // A GET never claims: it only says whether this tablet holds its station.
+  const claim = station ? e.claimOf(station.stationId, c.actor.device) : 'free';
+  return ok({ mode: state.mode, packName: pack?.gameName ?? null, stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
 }
 
 function reviewView(d: ApiDeps, c: Ctx): Reply {
@@ -203,7 +221,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
           result: state.scoring.results[key!] ?? null,
         }
       : null,
-    stations: e.stations().map((s) => ({ ...s, lastSeenMsAgo: e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null })),
+    stations: e.stations().map((s) => ({ ...s, lastSeenMsAgo: e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null, ...e.claimView(s.stationId) })),
     restoredAwaitingConfirm: state.ops.restoredAwaitingConfirm,
     nextUnplayed: e.nextUnplayed(),
     reviewWaiting: says('aio.reviewWaiting'),
@@ -235,7 +253,7 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
     deskDecides: e.deskDecides(key),
     stations: e.stations().map((s) => {
       const lastSeenMsAgo = e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null;
-      return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS };
+      return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS, ...e.claimView(s.stationId) };
     }),
     start: record.state === 'loaded' ? e.startCheck(key) : null,
     stopped,
@@ -250,7 +268,18 @@ function withBackup(d: ApiDeps, r: CommandResult): Reply {
 }
 
 function commit(d: ApiDeps, c: Ctx): Reply {
-  return withBackup(d, d.engine.commit(c.actor, c.body));
+  const r = d.engine.commit(c.actor, c.body);
+  if (r.ok && d.playoffs) {
+    // The result is already on record: a bracket that fails to follow never turns the commit into an error.
+    try {
+      const p = d.playoffs.afterResult(c.actor);
+      r.events.push(...p.events);
+      if (p.says) r.says = [r.says, p.says].filter(Boolean).join(' ');
+    } catch {
+      r.says = [r.says, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
+    }
+  }
+  return withBackup(d, r);
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
@@ -353,7 +382,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
     const roles: Role[] = session ? rolesOf(session) : [];
     if ((d.deskTrust ? d.deskTrust.isDesk(req) : loopback && d.loopbackIsDesk) && !roles.includes('desk')) roles.push('desk');
-    const actor: Actor = { roles };
+    const actor: Actor = { roles, ...(session ? { device: session.device } : {}) };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
         const existing = reply.headers?.['Set-Cookie'];

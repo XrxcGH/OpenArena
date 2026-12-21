@@ -7,10 +7,11 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell, utilityProcess } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, screen, shell, utilityProcess } from 'electron';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
+import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 
 const isPackaged = app.isPackaged;
@@ -25,6 +26,8 @@ let coreOrigin: string | null = null;
 let quitting = false;
 let theme: Theme = 'dark';
 let colors: Colors = 'iris';
+/** Screens opened from the operator UI, by path@display, so a second Open brings the same window forward. */
+const surfaceWins = new Map<string, BrowserWindow>();
 
 /** The theme (mode) and the color theme are mirrored to a small file, so the window opens in them before the UI loads. */
 const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
@@ -156,6 +159,80 @@ async function stopAndQuit(): Promise<void> {
   app.quit();
 }
 
+/** The display that holds the main window: a surface is never full screen there, so Stop All stays in reach. */
+function mainDisplayId(): number | null {
+  return win ? screen.getDisplayMatching(win.getBounds()).id : null;
+}
+
+/**
+ * Takes every surface window out of full screen that now sits on the main window's display. A projector
+ * unplugged mid-event, a display change, or a dragged window can move a full-screen surface there.
+ */
+function unfullOverMain(): void {
+  const main = mainDisplayId();
+  for (const s of surfaceWins.values()) {
+    if (s.isDestroyed()) continue;
+    if (coversMainWindow(s.isFullScreen(), screen.getDisplayMatching(s.getBounds()).id, main)) s.setFullScreen(false);
+  }
+}
+
+/** Opens one of OpenArena's own screens in an app window, full screen on a picked display that is not the main window's. */
+function openSurfaceWindow(path: string, displayId: number | null): { ok: boolean; says?: string } {
+  if (!coreOrigin) return { ok: false, says: 'The core is not running yet.' };
+  const key = `${path}@${displayId ?? 'here'}`;
+  const open = surfaceWins.get(key);
+  if (open && !open.isDestroyed()) {
+    if (open.isMinimized()) open.restore();
+    open.focus();
+    return { ok: true };
+  }
+  const display = displayId === null ? null : (screen.getAllDisplays().find((d) => d.id === displayId) ?? null);
+  const fullScreen = display !== null && display.id !== mainDisplayId();
+  const surface = new BrowserWindow({
+    ...(display ? { x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height } : { width: 1280, height: 720 }),
+    title: surfaceTitle(path),
+    backgroundColor: WINDOW_BACKGROUND[colors].dark,
+    autoHideMenuBar: true,
+    // No preload: a screen never gets the desktop bridge.
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
+  });
+  surfaceWins.set(key, surface);
+  surface.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  surface.webContents.on('will-navigate', (e, url) => {
+    if (!surfacePathFrom(url, [coreOrigin])) e.preventDefault();
+  });
+  const onMainDisplay = () => win !== null && screen.getDisplayMatching(surface.getBounds()).id === mainDisplayId();
+  surface.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      e.preventDefault();
+      if (surface.isFullScreen()) surface.setFullScreen(false);
+      else if (!onMainDisplay()) surface.setFullScreen(true);
+    } else if (input.key === 'Escape' && surface.isFullScreen()) {
+      e.preventDefault();
+      surface.setFullScreen(false);
+    }
+  });
+  // Never full screen over the main window, whichever way it was asked for.
+  surface.on('enter-full-screen', () => {
+    if (onMainDisplay()) surface.setFullScreen(false);
+  });
+  surface.on('move', unfullOverMain);
+  surface.on('moved', unfullOverMain);
+  surface.on('closed', () => {
+    if (surfaceWins.get(key) === surface) surfaceWins.delete(key);
+  });
+  surface
+    .loadURL(`${coreOrigin}${path}`)
+    .then(() => {
+      if (fullScreen && !surface.isDestroyed()) surface.setFullScreen(true);
+    })
+    .catch(() => {
+      // The screen shows its own reconnecting state once the core is back.
+    });
+  return { ok: true };
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1600,
@@ -177,7 +254,13 @@ function createWindow(): void {
   showStandby('Starting OpenArena.', 'The core is starting on this computer.', 'boot');
   // Only the Groundwork site opens, in the system browser (the About endorsement link).
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url === 'https://groundworkrobotics.org' || url.startsWith('https://groundworkrobotics.org/')) void shell.openExternal(url);
+    if (url === 'https://groundworkrobotics.org' || url.startsWith('https://groundworkrobotics.org/')) {
+      void shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    // OpenArena's own screens (the head referee link, Join codes) open in an app window.
+    const p = surfacePathFrom(url, [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null]);
+    if (p) openSurfaceWindow(p, null);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
@@ -191,8 +274,12 @@ function createWindow(): void {
       if (stop) void stopAndQuit();
     });
   });
+  win.on('move', unfullOverMain);
+  win.on('moved', unfullOverMain);
   win.on('closed', () => {
     win = null;
+    for (const s of surfaceWins.values()) if (!s.isDestroyed()) s.destroy();
+    surfaceWins.clear();
   });
 }
 
@@ -287,6 +374,15 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('openarena:restart-core', () => {
     supervisor.restart();
   });
+  ipcMain.handle('openarena:screens', (e) => {
+    if (e.sender !== win?.webContents) return [];
+    return screenChoices(screen.getAllDisplays(), screen.getPrimaryDisplay().id, mainDisplayId());
+  });
+  ipcMain.handle('openarena:open-surface', (e, path: unknown, displayId: unknown) => {
+    const p = typeof path === 'string' ? surfacePathOk(path) : null;
+    if (e.sender !== win?.webContents || !p) return { ok: false, says: 'OpenArena opens only its own screens here.' };
+    return openSurfaceWindow(p, typeof displayId === 'number' ? displayId : null);
+  });
   ipcMain.handle('openarena:set-theme', (_e, next: unknown, nextColors?: unknown) => {
     if (next === 'dark' || next === 'light') applyTheme(next, nextColors === undefined ? colors : readColors(nextColors));
   });
@@ -299,6 +395,13 @@ if (!app.requestSingleInstanceLock()) {
     colors = readSavedColors();
     nativeTheme.themeSource = theme;
     createWindow();
+    // A display that goes away or changes can move a full-screen surface onto the main window's display.
+    screen.on('display-removed', () => {
+      unfullOverMain();
+      // Windows moves the stranded windows a moment after the event.
+      setTimeout(unfullOverMain, 500);
+    });
+    screen.on('display-metrics-changed', unfullOverMain);
     setUpStopKey();
     supervisor.start();
   });

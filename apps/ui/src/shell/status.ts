@@ -4,7 +4,7 @@
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import { DISK_LOW_BYTES, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, MATCH_STATE_TONE, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
@@ -14,12 +14,40 @@ export interface StatusWord {
   text: string;
 }
 
-/** The field link: off in all-in-one mode (no field system), else the field adapter's state. */
+/** What the status bar says a match on the field is doing, in all-in-one mode. */
+export const FIELD_STATE_WORDS: Record<MatchState, string> = {
+  scheduled: 'loaded',
+  loaded: 'loaded',
+  running: 'running',
+  scoring: 'scoring',
+  underReview: 'in review',
+  committed: 'committed',
+  posted: 'posted',
+  aborted: 'stopped',
+  replayPending: 'waiting for a replay',
+};
+
+const TONE_GLYPH: Record<Exclude<Tone, 'off'>, string> = { ok: '✓', info: '●', warn: '!', err: '✕' };
+
+/**
+ * The field: in linked mode the field adapter's state; in all-in-one mode the match on the field and what it is
+ * doing (OpenArena is the field system then); before setup picks a mode, not set up.
+ */
 export function fieldStatus(state: OpenArenaState | null, desk: DeskInfo | null): StatusWord {
   const mode = state?.mode.fieldMode ?? desk?.event?.fieldSystemMode ?? null;
-  if (mode !== 'linked') return { tone: 'off', glyph: '⏻', text: 'Field: off' };
-  const row = desk?.sources.find((s) => s.id === 'field');
-  return fieldWord(row?.state ?? 'absent');
+  if (mode === 'linked') {
+    const row = desk?.sources.find((s) => s.id === 'field');
+    return fieldWord(row?.state ?? 'absent');
+  }
+  if (mode === null) return { tone: 'off', glyph: '⏻', text: 'Field: not set up' };
+  const on = Object.entries(state?.matches.onField ?? {}).find(([, k]) => k && state?.matches.byKey[k]);
+  if (!on || !state) return { tone: 'ok', glyph: '✓', text: 'Field: all-in-one' };
+  const m = state.matches.byKey[on[1]!]!;
+  const fields = state.event.settings?.fields ?? desk?.event?.fields ?? [];
+  const prefix = fields.length > 1 ? (fields.find((f) => f.fieldId === on[0])?.label ?? on[0]) : 'Field';
+  const t = MATCH_STATE_TONE[m.state];
+  const tone: Exclude<Tone, 'off'> = t === 'off' ? 'info' : t;
+  return { tone, glyph: TONE_GLYPH[tone], text: `${prefix}: ${matchShort(m.match)} ${FIELD_STATE_WORDS[m.state]}` };
 }
 
 export function fieldWord(s: SourceState): StatusWord {

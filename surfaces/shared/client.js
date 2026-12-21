@@ -77,7 +77,15 @@ export function connect(options) {
   const open = () => {
     options.onStatus?.(stream ? 'reconnecting' : 'connecting');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${location.host}/ws`);
+    // Say which surface this is, so the desk's ready check can count screens. Never a secret.
+    const kind = (location.pathname ?? '/').split('/')[2] || 'front';
+    const q = new URLSearchParams(location.search ?? '');
+    const id = new URLSearchParams({ surface: kind });
+    for (const k of ['station', 'field']) {
+      const v = q.get(k);
+      if (v) id.set(k, v);
+    }
+    const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
     ws.addEventListener('message', (e) => {
       /** @type {any} */
       let msg;
@@ -121,7 +129,8 @@ export function connect(options) {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
     options.onEvent?.(ev);
-    reloadState();
+    // A live score changes no state: screens take it from the event, so it never refetches.
+    if (ev.type !== 'score.realtime') reloadState();
   };
 
   open();

@@ -9,7 +9,7 @@ import { createServer as createTlsServer } from 'node:https';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { says, type OpenArenaState, type Role } from '@openarena/domain';
+import { publicPlayoffs, says, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -41,6 +41,8 @@ export interface ServerDeps {
   uiDir: string | null;
   bus: EventBus;
   getState: () => OpenArenaState;
+  /** The last live score per open match (side totals only). Absent: screens get no live score in public state. */
+  getLive?: () => Record<string, Array<{ id: string; score: number }>>;
   getStream: () => string;
   /** When this core started: screens reload when it changes, since a new core may serve another event's log under the same stream. */
   startedAt?: string;
@@ -53,10 +55,31 @@ export interface ServerDeps {
   api?: { handles(method: string, path: string): boolean; handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> };
   /** Counts live feed sockets, for the Screens count on the status bar. */
   clients?: Set<object>;
+  /** Each live feed socket's surface, for the ready check. */
+  screens?: Map<object, ScreenSeen>;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
   /** Resolves who sent a request (the session cookie); robot actions log this role, never one from the body. */
   actorOf?: (req: IncomingMessage) => RequestActor;
+}
+
+const SCREEN_KINDS: readonly ScreenKind[] = ['display', 'timer', 'pit', 'testcard', 'score', 'ref', 'front'];
+const SCREEN_PARAM = /^[A-Za-z0-9_-]{1,24}$/;
+
+/** Which surface opened a live feed socket, from its ?surface=, ?station= and ?field= query. Anything unknown is 'other' or null. */
+export function screenFrom(url: URL, address: string | undefined, at: Date): ScreenSeen {
+  const surface = url.searchParams.get('surface') ?? '';
+  const param = (k: string) => {
+    const v = url.searchParams.get(k);
+    return v !== null && SCREEN_PARAM.test(v) ? v : null;
+  };
+  return {
+    kind: (SCREEN_KINDS as readonly string[]).includes(surface) ? (surface as ScreenKind) : 'other',
+    station: param('station'),
+    field: param('field'),
+    address: (address ?? '').replace(/^::ffff:/, ''),
+    since: formatAt(at),
+  };
 }
 
 export const CSP = [
@@ -116,9 +139,14 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
   return out;
 }
 
-/** State a viewer may see: no scorer entries, corrections, or robot state. */
-export function publicState(state: OpenArenaState) {
+/** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
+export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}) {
   const settings = state.event.settings;
+  const openLive: Record<string, Array<{ id: string; score: number }>> = {};
+  for (const [k, sides] of Object.entries(live)) {
+    const s = state.matches.byKey[k]?.state;
+    if (s === 'running' || s === 'scoring' || s === 'underReview') openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
+  }
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
@@ -133,6 +161,9 @@ export function publicState(state: OpenArenaState) {
     teams: publicTeams(state),
     // Screen settings the host chose. The software credit is on unless the host turned it off.
     display: { credit: settings?.groundworkCredit !== false },
+    live: openLive,
+    // Alliances and the bracket: alliance and team numbers only.
+    playoffs: publicPlayoffs(state),
   };
 }
 
@@ -228,7 +259,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
-    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState()));
+    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}));
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/robot') {
@@ -313,12 +344,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws));
+    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, url, req));
   });
 
-  function onSocket(ws: WebSocket): void {
+  function onSocket(ws: WebSocket, url: URL, req: IncomingMessage): void {
     let live = false;
     deps.clients?.add(ws);
+    deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
@@ -349,6 +381,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }, 10_000);
     ws.on('close', () => {
       deps.clients?.delete(ws);
+      deps.screens?.delete(ws);
       clearInterval(ping);
       unsubscribe();
     });

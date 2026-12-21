@@ -1,15 +1,45 @@
-import { STATE_WORDS, isPracticeMatch, matchName, modeBadge } from '@openarena/domain';
+import { MATCH_STATE_LABELS, matchShort, modeBadge, nextMatch, paceWords } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
+import { openSurface } from '../lib/openSurface.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { ReadinessCard } from '../shell/Readiness.js';
 import { Callout, EmptyState, UrlText } from '../shell/pageKit.js';
+import { notify } from '../shell/toast.js';
+import { useNow } from './allinone/client.js';
 import type { PageProps } from './index.js';
+
+/** Screens the Overview opens on this computer, in an app window in the desktop app. */
+const OPEN_HERE: ReadonlyArray<{ label: string; path: string }> = [
+  { label: 'Open audience display', path: '/s/display/' },
+  { label: 'Open field timer', path: '/s/timer/' },
+  { label: 'Open pit display', path: '/s/pit/' },
+  { label: 'Open head referee panel', path: '/s/ref/' },
+];
 
 export function OverviewPage({ state }: PageProps) {
   const { desk, go } = useDesk();
-  const onField = Object.entries(state.matches.onField).filter(([, key]) => key);
+  const now = useNow(15_000);
+  const onField = Object.entries(state.matches.onField).filter(([, key]) => key && state.matches.byKey[key]);
   const listening = desk.lan.endpoints.filter((e) => e.listening);
   const failing = desk.lan.endpoints.find((e) => !e.listening);
+  const fields = state.event.settings?.fields ?? desk.event?.fields ?? [];
+  const fieldLabel = (id: string) => fields.find((f) => f.fieldId === id)?.label || `Field ${id}`;
+  const tz = state.event.settings?.timeZone || desk.event?.timeZone || undefined;
+  const timeOf = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }).format(new Date(iso));
+    } catch {
+      return iso;
+    }
+  };
+  const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
+  const played = qual.filter((k) => state.scoring.results[k]).length;
+  const next = nextMatch(state);
+  const open = (path: string) =>
+    void openSurface(path).then((says) => {
+      if (says) notify(says, 'err');
+    });
   const toDisplays = (
     <button type="button" className="btn" onClick={() => go('displays')}>
       Go to Displays
@@ -19,32 +49,44 @@ export function OverviewPage({ state }: PageProps) {
     <>
       <PageHeader title="Overview" sub="The event at a glance." />
       <div className="cards">
+        <ReadinessCard state={state} />
         <section className="card">
-          <div className="card-head">Event</div>
+          <div className="card-head">Now</div>
           <div className="card-body">
             <dl className="kv">
-              <dt>Event key</dt>
-              <dd className="mono">{state.meta.eventKey ?? 'Not set up yet'}</dd>
+              <dt>Event</dt>
+              <dd>
+                {desk.event?.name ? (
+                  <>
+                    {desk.event.name}
+                    {desk.event.shortName ? <span className="muted"> {desk.event.shortName}</span> : null}
+                  </>
+                ) : (
+                  'Not set up yet'
+                )}
+              </dd>
               <dt>Field system mode</dt>
               <dd>
                 <span className="badge info">{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</span>
               </dd>
-              <dt>Teams</dt>
-              <dd className="mono">{desk.teams.length}</dd>
-              <dt>Matches known</dt>
-              <dd className="mono">{state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match)).length}</dd>
-              <dt>Results</dt>
-              <dd className="mono">{Object.keys(state.scoring.results).filter((k) => !isPracticeMatch(state.matches.byKey[k]?.match ?? { level: '' })).length}</dd>
               <dt>On the field</dt>
               <dd>
                 {onField.length === 0
                   ? 'No match is loaded yet.'
-                  : onField.map(([field, key]) => `${field}: ${matchName(state.matches.byKey[key!]!.match)} (${STATE_WORDS[state.matches.byKey[key!]!.state]})`).join(', ')}
+                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)} ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state]}`).join(', ')}
               </dd>
-              <dt>Log</dt>
-              <dd className="mono">
-                {state.meta.stream} at {state.meta.lastSeq}
+              <dt>Next match</dt>
+              <dd>
+                {qual.length === 0
+                  ? 'No schedule published yet.'
+                  : next
+                    ? `${matchShort(next.match)} at ${timeOf(next.match.scheduledStart)}, ${paceWords(next.match.scheduledStart, now)}`
+                    : 'Every scheduled match is played.'}
               </dd>
+              <dt>Teams</dt>
+              <dd className="mono">{desk.teams.length}</dd>
+              <dt>Qualification results</dt>
+              <dd className="mono">{`${played} of ${qual.length} played`}</dd>
             </dl>
           </div>
         </section>
@@ -67,6 +109,16 @@ export function OverviewPage({ state }: PageProps) {
                 <div className="actions">{toDisplays}</div>
               </>
             )}
+            <div className="actions" aria-label="Open on this computer">
+              {OPEN_HERE.map((o) => (
+                <button key={o.path} type="button" className="btn" onClick={() => open(o.path)}>
+                  {o.label}
+                </button>
+              ))}
+              <button type="button" className="btn" onClick={() => go('join')}>
+                Go to Join codes
+              </button>
+            </div>
           </div>
         </section>
       </div>
