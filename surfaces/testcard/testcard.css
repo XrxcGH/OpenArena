@@ -1,10 +1,26 @@
 /* The screen test card for setting up any display: crop, stretch, safe
-   areas, gray steps, colors, and a live clock. Pure black and pure white
-   appear here on purpose: this card is a technical signal, not UI. */
+   areas, the arena frame, venue type at its real sizes, gray steps, colors,
+   and a live clock. Flat: no glow, no gradient, no shadow. The page is the
+   theme surface; pure black and pure white appear only as signals (the gray
+   ramp's ends, the corner wedges, and the circle). */
+:root {
+  /* The match screens' scale and the sizes this card checks, as surface.css sets them. */
+  --px: min(calc(100vw / 1920), calc(100vh / 1080));
+  --a-score: calc(280 * var(--px));
+  --d-clock: calc(200 * var(--px));
+  --d-title: calc(88 * var(--px));
+  --d-margin: calc(48 * var(--px));
+  --a-head: calc(96 * var(--px));
+  --a-foot: calc(56 * var(--px));
+  --a-top: calc(36 * var(--px));
+  --a-bottom: calc(28 * var(--px));
+  --tc-label: max(12px, calc(15 * var(--px)));
+  --tc-guide: var(--plate-warn);
+}
 html, body { margin: 0; height: 100%; }
 body {
   position: relative; overflow: hidden; cursor: none;
-  background: #000000; color: #ffffff;
+  background: var(--theme-surface); color: var(--theme-ink);
   font-family: var(--theme-font-mono);
 }
 #frame { position: absolute; inset: 0; border: 4px solid var(--theme-accent); pointer-events: none; }
@@ -13,27 +29,60 @@ body {
 .wedge.tr { top: 12px; right: 12px; border-left: 0; border-bottom: 0; }
 .wedge.bl { bottom: 12px; left: 12px; border-right: 0; border-top: 0; }
 .wedge.br { bottom: 12px; right: 12px; border-left: 0; border-top: 0; }
-.safe { position: absolute; pointer-events: none; }
+.safe, .guide { position: absolute; pointer-events: none; }
 #action { inset: 3.5%; border: 2px dashed var(--theme-ink-muted); }
 #title { inset: 5%; border: 2px dashed var(--theme-accent); }
-.safe-label { position: absolute; top: -1.6em; left: 0; font-size: 14px; letter-spacing: 0.15em; text-transform: uppercase; }
-/* The title-safe label sits inside its box, so it never runs into the action-safe label above it. */
+.safe-label, .guide-label { position: absolute; font-size: var(--tc-label); letter-spacing: 0.15em; text-transform: uppercase; white-space: nowrap; }
+.safe-label { top: -1.6em; left: 0; }
+/* The action-safe label sits 8 px under the screen's top edge and clear of the corner wedge, above the arena frame's
+   top line at any aspect; the title-safe label sits inside its box, so it never runs into it. */
+#action .safe-label { top: calc(8px - 3.5vh); left: calc(80px - 3.5vw); }
 #title .safe-label { top: 0.4em; left: 0.6em; }
+
+/* The arena frame: the frame's box inside its 48 px margin, then its header and foot bands, in the guide color. */
+.guide { border: 2px dashed var(--tc-guide); color: var(--tc-guide); }
+#arena { top: var(--a-top); bottom: var(--a-bottom); left: var(--d-margin); right: var(--d-margin); }
+#arena-head { top: var(--a-top); height: var(--a-head); left: var(--d-margin); right: var(--d-margin); }
+#arena-foot { bottom: var(--a-bottom); height: var(--a-foot); left: var(--d-margin); right: var(--d-margin); }
+/* Each label stays clear of the safe-area lines: inward of the title-safe line, and the foot's just under its band,
+   below the action-safe line at any aspect. */
+#arena .guide-label { top: calc(var(--a-head) + 0.5em); left: calc(56 * var(--px)); }
+#arena-head .guide-label { top: 50%; right: calc(72 * var(--px)); transform: translateY(-50%); }
+#arena-foot .guide-label { top: calc(100% + 2px); right: calc(72 * var(--px)); line-height: 1; }
+
 #circle { position: absolute; left: 50%; top: 50%; width: 60vmin; height: 60vmin; transform: translate(-50%, -50%); border: 3px solid #ffffff; border-radius: 50%; }
-.center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; width: 50vmin; }
-.center h1 { font-family: var(--theme-font-display); font-weight: 800; font-size: 4vmin; margin: 0 0 2vmin; }
-.readout { font-size: 3vmin; font-weight: 700; margin: 1vmin 0; font-variant-numeric: tabular-nums; }
-.clock { font-size: 6vmin; }
-.note { font-family: var(--theme-font-body); font-size: 1.8vmin; margin: 2vmin 0 0; }
+.center { position: absolute; left: 50%; top: calc(50% - 30vmin + 9vmin); transform: translateX(-50%); text-align: center; width: 46vmin; }
+.center h1 { font-family: var(--theme-font-display); font-weight: 800; font-size: 3.6vmin; line-height: 1.1; margin: 0; }
+.readout { font-size: max(12px, 2.2vmin); font-weight: 700; margin: 1vmin 0 0; font-variant-numeric: tabular-nums; }
+
+/* One row of venue type at its real sizes: a score, the match clock (live), and a team number, each named under it.
+   The score and the team number sit outside the circle; the clock sits inside it. */
+.samples {
+  position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+  display: grid; grid-template-columns: minmax(0, 1fr) 60vmin minmax(0, 1fr); align-items: end;
+}
+.sample { margin: 0; display: grid; justify-items: center; gap: calc(8 * var(--px)); }
+.sample.score { justify-self: end; margin-right: calc(96 * var(--px)); }
+.sample.title { justify-self: start; margin-left: calc(96 * var(--px)); }
+.sample .glyph { display: block; line-height: 0.8; font-variant-numeric: tabular-nums; }
+.sample.score .glyph { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--a-score); }
+.sample.clock .glyph { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); }
+.sample.title .glyph { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-title); }
+.sample figcaption { font-size: var(--tc-label); letter-spacing: 0.15em; text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; }
+
+.readouts { position: absolute; left: 50%; top: calc(50% + 13vmin); transform: translateX(-50%); width: 44vmin; text-align: center; }
+.readouts .readout { margin: 0; }
+.note { font-family: var(--theme-font-body); font-size: max(12px, 1.8vmin); margin: 1.2vmin 0 0; }
+
+.swatches { position: absolute; left: 8%; right: 8%; top: calc(var(--a-top) + var(--a-head) + 28 * var(--px)); height: 5.2vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .ramp { position: absolute; left: 8%; right: 8%; bottom: 14%; height: 6vh; display: grid; grid-template-columns: repeat(11, 1fr); }
-.swatches { position: absolute; left: 8%; right: 8%; top: 9%; height: 6vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-.ramp span { display: grid; place-items: end center; font-size: 1.2vmin; padding-bottom: 0.4vmin; }
+.ramp span { display: grid; place-items: end center; font-size: max(12px, 1.2vmin); padding-bottom: 0.4vmin; }
 /* Each swatch names its color and gives its value, so a projector's color can be checked by eye. */
-.swatches > span { display: grid; align-content: end; justify-items: center; gap: 0.2vmin; font-size: 1.2vmin; padding-bottom: 0.4vmin; text-align: center; }
+.swatches > span { display: grid; align-content: end; justify-items: center; gap: 0.2vmin; font-size: max(12px, 1.2vmin); padding-bottom: 0.4vmin; text-align: center; }
 .swatches b { font-weight: 700; letter-spacing: 0.05em; }
-/* Captions over the swatches and the motion sweep. */
-.strip-label { position: absolute; left: 8%; margin: 0; font-size: 1.4vmin; letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-accent); }
-#swatch-label { top: calc(9% - 2.4vmin); left: auto; right: 8%; }
+/* Captions under the swatches and over the motion sweep. */
+.strip-label { position: absolute; left: 8%; margin: 0; font-size: var(--tc-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-accent); }
+#swatch-label { top: calc(var(--a-top) + var(--a-head) + 28 * var(--px) + 5.2vh + 0.6em); left: auto; right: 8%; }
 #sweep-label { bottom: calc(8% + 2.8vmin); }
 #sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }
 @media (prefers-reduced-motion: reduce) { #sweep, #sweep-label { display: none; } }
