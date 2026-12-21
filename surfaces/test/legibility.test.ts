@@ -157,7 +157,7 @@ describe('colors', () => {
   });
 
   it('keeps hex values out of page CSS', () => {
-    for (const file of [...VENUE_CSS, 'shared/tablet.css', 'front/front.css']) expect(read(file), file).not.toMatch(/#[0-9a-f]{3,6}\b/i);
+    for (const file of [...VENUE_CSS, 'shared/tablet.css', 'ref/ref.css', 'front/front.css']) expect(read(file), file).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   });
 
   it('uses alliance colors only through the side marker', () => {

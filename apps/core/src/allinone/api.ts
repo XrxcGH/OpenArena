@@ -22,7 +22,7 @@ import type { Playoffs } from './playoffs.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
-import { allPaths, pathsForStation } from '@openarena/domain';
+import { allPaths, computeSideScores, matchName, pathsForStation } from '@openarena/domain';
 import type { PackRegistry } from './packs.js';
 
 export interface ApiDeps {
@@ -210,7 +210,8 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   const now = d.now();
   return ok({
     mode: state.mode,
-    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state })),
+    // Each candidate carries its name, so the picker never falls back to the key.
+    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match) })),
     matchKey: key,
     view: view
       ? {
@@ -219,6 +220,8 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
           entries: state.scoring.entries[key!] ?? {},
           lost: state.scoring.lost[key!] ?? {},
           result: state.scoring.results[key!] ?? null,
+          // Each side's points by part (each period, then penalty), for the panel's breakdown before commit.
+          parts: pack ? Object.fromEntries(Object.entries(computeSideScores(pack, view.record.match.sides.map((s) => s.id), view.breakdown)).map(([id, s]) => [id, s.parts])) : {},
         }
       : null,
     stations: e.stations().map((s) => ({ ...s, lastSeenMsAgo: e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null, ...e.claimView(s.stationId) })),

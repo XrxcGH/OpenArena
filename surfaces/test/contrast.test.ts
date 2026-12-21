@@ -331,7 +331,7 @@ describe.each(['iris', 'graphite'] as const)('display theme and fixed plate colo
   it('keeps Paper off the alliance red fill on venue surfaces, where it falls under 4.5:1', () => {
     expect(contrast(t['--theme-ink']!, t['--alliance-red']!)).toBeLessThan(4.5);
     // So an alliance color only ever paints an empty bar: a pseudo-element with no text.
-    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css'];
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'ref/ref.css'];
     for (const file of files) {
       const css = read(file);
       for (const [list, body] of rules(css)) {
@@ -461,7 +461,7 @@ describe('shape', () => {
   });
 
   it('sets corners only through the radius tokens', () => {
-    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'front/front.css'];
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'ref/ref.css', 'front/front.css'];
     for (const file of files) {
       for (const m of stripComments(read(file)).matchAll(/border(?:-[a-z]+)?-radius\s*:\s*([^;]+);/g)) {
         const value = m[1]!.replace(/var\(--(radius[a-z-]*|d-corner[a-z-]*|theme-corner)\)/g, 'T').replace(/calc\(|max\(0px,|\)|-|\s|var\(--d-rule|T|0|,|50%/g, '');
@@ -471,7 +471,7 @@ describe('shape', () => {
   });
 
   it('keeps pages flat: no gradients, and no shadow but the focus ring', () => {
-    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'front/front.css'];
+    const files = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css', 'shared/tablet.css', 'shared/work.css', 'ref/ref.css', 'front/front.css'];
     for (const file of files) {
       const css = stripComments(read(file));
       expect(css, file).not.toMatch(/gradient\(/);
@@ -483,6 +483,7 @@ describe('shape', () => {
 describe('touch targets on the tablets', () => {
   const tablet = read('shared/tablet.css');
   const work = read('shared/work.css');
+  const ref = read('ref/ref.css');
   const t = themeTokens(TOKENS, 'dark');
 
   it('sizes the touch tokens at 44 px, and Stop All at 88 px', () => {
@@ -497,7 +498,7 @@ describe('touch targets on the tablets', () => {
   });
 
   it('sets touch text at 15 px or larger, and mono labels at 12 px or larger', () => {
-    for (const css of [tablet, work]) {
+    for (const css of [tablet, work, ref]) {
       for (const m of stripComments(css).matchAll(/font(?:-size)?\s*:\s*(?:\d+\s+)?(\d+(?:\.\d+)?)px/g)) expect(Number(m[1]), m[0]).toBeGreaterThanOrEqual(12);
     }
   });

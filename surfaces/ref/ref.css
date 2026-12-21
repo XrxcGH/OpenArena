@@ -1,0 +1,112 @@
+/* Head referee panel: score tiles, the band, the differences, the
+   breakdown, the fouls grid, the stations table, and the commit sheet.
+   Needs brand/tokens.css, tablet.css, and work.css first. Tokens only, never
+   hex; flat (no shadow but the focus ring); controls at least 44 px. Every
+   rule is scoped to this page's body or its own classes, so the scorer
+   tablet keeps its look. */
+
+body.tablet { line-height: 1.45; }
+.tb-bar { gap: var(--space-3); min-height: 60px; }
+.tb-mark { width: 28px; height: 28px; color: var(--text); flex: none; forced-color-adjust: none; }
+.tb-mark .tb-mark-square { fill: var(--mark-square); }
+.tb-product { font-size: 19px; }
+.tb-bar .chip { min-height: 30px; padding: 0 var(--space-3); font: 600 14px/1 var(--font-mono); border-radius: var(--radius-pill); white-space: nowrap; }
+.tb-bar .label { white-space: nowrap; }
+.tb-status { white-space: nowrap; }
+body.tablet .fs-emergency { top: 60px; }
+/* The clock strip steps aside while a match is in review: the score tiles carry it. */
+.tb-strip[data-review] { display: none; }
+
+.tb-page { padding: var(--space-4) 20px 120px; gap: 14px; max-width: 1100px; }
+.fs-work .label { font-size: 12px; }
+.tb-hint { margin: 0; color: var(--text-2); font-size: 15px; }
+
+/* The match picker: shown only when there is more than one match to pick. */
+.pick { display: flex; align-items: center; gap: var(--space-3); }
+.pick select { flex: 1; }
+
+/* Score tiles: the alliance bar is an empty edge; the side word carries the meaning. */
+.totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.tside { position: relative; display: grid; gap: 2px; padding: 14px 18px 14px 30px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tside::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; }
+.tside[data-side='red']::before { content: ''; background: var(--alliance-red); }
+.tside[data-side='blue']::before { content: ''; background: var(--alliance-blue); }
+.tside .n { font: 700 64px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.tside .tm { font: 500 14px/1.3 var(--font-mono); color: var(--text-2); }
+
+/* The band: one bold line on what stands between the panel and the commit, then what to do. */
+.band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; background: var(--info-soft); border: 1px solid var(--accent); }
+.band .g { display: inline-flex; padding-top: 2px; }
+.band .g .ic { width: 20px; height: 20px; }
+.band b { display: block; font-size: 17px; }
+.band.go { background: var(--go-soft); border-color: var(--go); }
+.band.go .g { color: var(--go); }
+.band.warn { background: var(--warn-soft); border-color: var(--warn); }
+.band.warn .g { color: var(--warn); }
+.band.bad { background: var(--stop-soft); border-color: var(--stop); }
+.band.bad .g { color: var(--stop); }
+.band .band-act { margin-top: var(--space-2); }
+
+/* Cards: the head carries a sum at its right. */
+.card-head { min-height: 46px; font-size: 16px; }
+.card-head .sum { margin-left: auto; font: 700 16px/1 var(--font-mono); }
+.card .card-body { padding: 4px var(--space-4); gap: 0; }
+.card .card-body.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+.frow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-3); min-height: 68px; border-bottom: 1px solid var(--border); }
+.frow:last-child { border-bottom: 0; }
+.fgrid .frow:nth-last-child(-n + 2) { border-bottom: 0; }
+.frow .fl { font-size: 17px; font-weight: 500; }
+.frow .fl small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.frow .val-ro { font: 700 24px/1 var(--font-mono); }
+.inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
+.reason { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
+.reason input { flex: 1; min-width: 12rem; }
+.ask { margin: var(--space-3) 0 0; font-size: 15px; }
+
+/* Counters on this panel: 56 px tall, the value in a fixed slot. */
+.fs-work .fs-count button { min-height: 56px; min-width: 56px; font-size: 26px; }
+.fs-work .fs-count output { min-width: 60px; font-size: 28px; }
+
+/* Differences: what differs and who said what, with the values to settle on as one segmented control. */
+.diff { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.diff:last-child { border-bottom: 0; }
+.diff .what { font-size: 16px; font-weight: 600; }
+.diff .who { font-size: 14px; color: var(--text-2); }
+.diff .who b { font-family: var(--font-mono); }
+.fs-work .diff .seg button { min-width: 78px; min-height: 50px; }
+.rcpt { display: flex; align-items: center; gap: var(--space-2); padding: 10px 0; font-size: 14px; font-weight: 600; color: var(--go); }
+.rcpt .ic, .st-ok .ic, .st-warn .ic { width: 16px; height: 16px; flex: none; }
+
+/* Tables: the breakdown and the stations, mono caps heads, numbers right. */
+.ttable { width: 100%; border-collapse: separate; border-spacing: 0; }
+.ttable th { font: 500 12px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.ttable td { padding: 0 14px; height: 50px; border-bottom: 1px solid var(--border); font-size: 16px; }
+.ttable.tight td { height: 42px; }
+.ttable tr:last-child td { border-bottom: 0; }
+.ttable .r { text-align: right; }
+.ttable td.m { font: 700 20px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.ttable tr.tot td { background: var(--panel-2); font-weight: 700; }
+.ttable tr.tot td.m { font-size: 24px; }
+.ttable td .sent { font: 500 13px/1 var(--font-mono); color: var(--text-2); }
+.ttable .chip { min-height: 30px; padding: 0 10px; font: 600 14px/1 var(--font-mono); border-radius: var(--radius-pill); }
+.ttable .chip[data-side]::before { margin: 7px 0; border-radius: var(--radius-dot); }
+.fs-work .ttable button.small { min-height: var(--target-touch); margin-left: var(--space-2); padding: 0 var(--space-3); font-size: 14px; }
+.st-ok { color: var(--go); font-weight: 600; }
+.st-warn { color: var(--warn); font-weight: 600; }
+.dq-on { color: var(--stop); font-weight: 600; }
+
+/* The action bar: send back at the left, commit at the right, both large. */
+.tb-actions { justify-content: space-between; padding: 14px 20px; }
+.tb-actions .tb-hint:empty { display: none; }
+.tb-actions .btn.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
+.tb-actions .btn.primary.big { min-width: 260px; }
+
+/* The commit sheet rises from the bottom over a scrim. Both sit under the bar
+   and the emergency band (tablet.css), so an emergency always shows above it. */
+.scrim { position: fixed; inset: 0; z-index: 17; background: var(--overlay); }
+.fs-work .fs-confirm { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; display: grid; gap: 14px; padding: 22px 24px 20px; background: var(--panel); border: 0; border-top: 1px solid var(--border-strong); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.fs-work .fs-confirm h2 { margin: 0; font-family: var(--font-head); font-weight: 800; font-size: 24px; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
+.fs-work .fs-confirm .sum { margin: 0; font: 700 22px/1.2 var(--font-mono); }
+.fs-work .fs-confirm p { margin: 0; font-size: 15px; }
+.fs-work .fs-confirm .fs-confirm-actions { display: flex; gap: var(--space-3); justify-content: space-between; }
+.fs-work .fs-confirm button.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
