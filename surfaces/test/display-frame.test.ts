@@ -7,7 +7,7 @@ import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import type { MatchResult } from '../shared/model.js';
 import { ARENA_WORDS, PRACTICE_LINE, SAYS } from '../shared/says.js';
-import { beforeFirstMatch, clockTime, fieldWord, headTag, matchFrame, matchOf, standbyFrame, upNextFrame } from '../display/frame.js';
+import { asPostedPreview, beforeFirstMatch, clockTime, fieldWord, headTag, matchFrame, matchOf, standbyFrame, upNextFrame } from '../display/frame.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
 const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
@@ -104,6 +104,20 @@ describe('the match frame', () => {
     const none = matchFrame(state, r, { timing, nowMs: start + 300_000 });
     expect(none.halves.map((h) => h.opts)).toEqual([{ plain: true, teamsOnly: true }, { plain: true, teamsOnly: true }]);
     expect(JSON.stringify(none.halves)).not.toContain('87');
+  });
+
+  it("draws a committed match as posted only in the desk's after-post preview", () => {
+    const r = record(1, 'committed', red, blue, { startedAt: iso(start) });
+    const state = stateWith([r], { results: { 'demo:qm1': result() } });
+    const preview = asPostedPreview(state, new URLSearchParams('field=1&preview=1&as=posted'));
+    const f = matchFrame(preview, preview.matches.byKey['demo:qm1']!, { timing, nowMs: start + 300_000 });
+    expect(f.kind).toBe('final');
+    expect(f.halves.map((h) => h.side.score)).toEqual([87, 64]);
+    // A real screen, or the on-air preview, keeps the hold.
+    expect(asPostedPreview(state, new URLSearchParams('field=1&as=posted'))).toBe(state);
+    expect(asPostedPreview(state, new URLSearchParams('field=1&preview=1'))).toBe(state);
+    const live = stateWith([running()]);
+    expect(asPostedPreview(live, new URLSearchParams('field=1&preview=1&as=posted'))).toBe(live);
   });
 
   it('stops with the time left when this screen saw the stop, and no word when it did not', () => {

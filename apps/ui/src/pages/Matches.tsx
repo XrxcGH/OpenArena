@@ -735,11 +735,31 @@ function FieldConsole({
 /** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
 function ProjectorCard({ field }: { field: FieldNow }) {
   const then = projectorThen(field.record?.state ?? null);
+  const src = `/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`;
+  // Committed, not posted: on air holds Under review; a second thumb shows the final screen Post puts up.
+  const held = field.record?.state === 'committed';
   return (
     <Section title="On the projector">
-      <div className="mc-preview">
-        <iframe src={`/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`} title={`Audience display preview, ${field.fieldLabel}`} tabIndex={-1} />
-      </div>
+      {held ? (
+        <div className="mc-thumbs">
+          <figure className="mc-thumb">
+            <figcaption>On air now</figcaption>
+            <div className="mc-preview">
+              <iframe src={src} title={`Audience display now, ${field.fieldLabel}`} tabIndex={-1} />
+            </div>
+          </figure>
+          <figure className="mc-thumb">
+            <figcaption>Preview: after Post</figcaption>
+            <div className="mc-preview after">
+              <iframe src={`${src}&as=posted`} title={`Audience display after Post, ${field.fieldLabel}`} tabIndex={-1} />
+            </div>
+          </figure>
+        </div>
+      ) : (
+        <div className="mc-preview">
+          <iframe src={src} title={`Audience display preview, ${field.fieldLabel}`} tabIndex={-1} />
+        </div>
+      )}
       {then ? (
         <dl className="mc-kv">
           <dt>Then</dt>

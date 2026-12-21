@@ -418,6 +418,29 @@
   transform-origin: 0 0;
   pointer-events: none;
 }
+/* Committed, not posted: the on-air thumb and, dashed, the screen Post puts up. */
+.mc-thumbs {
+  display: grid;
+  gap: 10px;
+}
+.mc-thumb {
+  margin: 0;
+}
+.mc-thumb figcaption {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--t-label);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.mc-preview.after {
+  border-style: dashed;
+}
+.mc-preview + .mc-kv,
+.mc-thumbs + .mc-kv {
+  margin-top: 10px;
+}
 .mc-kv {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

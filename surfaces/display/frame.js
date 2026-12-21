@@ -12,6 +12,7 @@ import {
   isPractice,
   lastResult,
   matchTitle,
+  matchOnField,
   matchViewKind,
   minutesUntil,
   nextPeriodLine,
@@ -95,6 +96,23 @@ export function matchOf(state, record) {
 export function headTag(state, kind, record) {
   if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(record.match.fieldId), icon: null, tone: 'out' };
   return statusTag(kind, { practice: record ? isPractice(record.match) : false });
+}
+
+/**
+ * The desk's second projector thumb, opened with `preview=1&as=posted`: a
+ * committed match on this field shows as it will once the desk posts it, so
+ * the operator sees the final screen before it goes on air. Any other page,
+ * or a match not committed, is left as it is.
+ * @param {PublicState} state
+ * @param {URLSearchParams} params
+ * @returns {PublicState}
+ */
+export function asPostedPreview(state, params) {
+  if (params.get('preview') !== '1' || params.get('as') !== 'posted') return state;
+  const record = matchOnField(state, params.get('field'));
+  if (!record || record.state !== 'committed' || !state.results[record.match.matchKey]) return state;
+  const key = record.match.matchKey;
+  return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [key]: { ...record, state: 'posted' } } } };
 }
 
 /**

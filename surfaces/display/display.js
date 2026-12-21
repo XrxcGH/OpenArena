@@ -23,7 +23,7 @@ import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPane
 import { ARENA_WORDS, STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderBreakdown, renderHalf, renderQueueRow, renderRail, renderSaysWhy, renderSteps, renderTag, renderTicker, showPanel } from '../shared/views.js';
-import { beforeFirstMatch, clockTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
+import { asPostedPreview, beforeFirstMatch, clockTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
 
 /** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
@@ -82,8 +82,10 @@ function setHead(head) {
   }
 }
 
-/** @param {SurfaceContext} ctx */
-function render(ctx) {
+/** @param {SurfaceContext} live */
+function render(live) {
+  // The desk's after-post preview draws a committed match as posted; every real screen draws the state as it is.
+  const ctx = { ...live, state: asPostedPreview(live.state, live.params) };
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
   const credit = creditOn(state, params);
