@@ -2,6 +2,27 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Screen theme**: the audience display, pit display, and field timer use Iris Ink by default. Pick Graphite for an event under Event theme on Displays, and open screens change at once.
+- **Audience display**: every match state is redrawn for the back of a gym. Each alliance gets almost half the screen in its own color, with the word RED or BLUE, a bar, and its teams, and the clock and period sit in the center over a rail that shows where the match is. One line under the halves says what is happening and why. A live match shows who is leading and when the next period starts. Under review shows the last score marked Unofficial and the steps to the final. The final says who won and by how many points, with points by part between the halves. Rankings mark the top 3 and the teams that just played, Up next lists the matches on deck with their times, and a practice match says it does not count. Standby shows the event, the time, and the first match, with only the line "OpenArena by Groundwork Robotics" at the bottom. A copy of another field says so in its header, and a lost connection shows a band at the top while the clock dims.
+- **Pit display**: the pit is one page. A strip at the top shows the match on the field with its live score and clock, or the last result between matches, and the match on deck with a note to report to queuing. Below it, twelve rankings sit beside an eleven row schedule with the match on deck marked. Only the rankings pages turn.
+- **Field timer**: the timer shows the period word, a large clock, and the period rail. A station timer names its station and the team due there, and while waiting it shows the next match on that station and when it starts. STOP shows the time left, and a lost clock shows "Clock lost. Stop your robot." between Gold bands.
+- **Scorer tablets**: the tablet shows the side it scores with its teams, the clock, and this tablet's total, then one card per period with a subtotal. A period that has not started is dimmed until it opens. Each team row names its side and team, and each value says how many points it is worth.
+- **Head referee**: the review panel shows both scores with who leads, one band that says what blocks the commit, each difference between stations with the values sent so one tap settles it, the points by part, fouls as a grid of counters, and a stations table with when each sent final. Disqualify asks which team and then asks again. Commit opens a sheet that names the match, the scores, and who wins.
+- **Matches**: the field card shows the period, a large clock, both scores with who leads, and a small rail. The stations table names each tablet, says whether it is here, not signed in, or asleep and when it was last seen, and counts its values. A committed match says who won by how much, who committed it and when, and its points by part, with Correct score and Post to screens. Beside the field card are a live preview of the audience display, what each connected screen shows, and the next match.
+- **Choices**: on the scorer and head referee tablets a choice is a row of buttons in the season pack's words, with Red and Blue for sides and None once, instead of a list that showed None twice and raw ids.
+- **Send final**: when the match ends, the scorer tablet asks you to check each value, then Send final to the head referee. Send final works with nothing entered, because zero is an answer. The entry then locks while the head referee reviews it. If the head referee sends it back, the tablet says so and unlocks.
+- **Scorer sign in**: a scorer tablet opened for a station says which one, for example "Sign in as the Red scorer".
+- **Review heading**: the Matches heading counts the stations that sent final, then says the match is ready for the head referee to commit. It no longer stays on waiting for scorers.
+- **Start**: Start says which tablets still need to sign in and which have gone to sleep, with when each was last seen.
+- **End early**: End early asks first, on Matches and on practice matches, with Go back and End match. Stop the match, Stop All, and Emergency still never ask.
+- **Official code**: the Official code box says what the code is for: to abort a match or correct a score.
+- **Stopped match**: a stopped match shows the time left on its clock when it stopped, or Stopped with no time on a screen that joined later, never 0:00.
+- **Head referee picker**: the match picker names each match, for example "Qualification 4, committed", and never shows its raw key. It shows only when there is more than one match to pick.
+- **Practice dialog**: the practice dialog says once that every slot is optional.
+- **Test card**: the test card labels each color swatch with its token and value, and labels the motion sweep with what a stutter means.
+
 ## 0.1.0-beta.4
 
 Released 2026-12-21.
