@@ -99,6 +99,17 @@ export const CSP = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+/**
+ * The audience display may sit in a frame on this core's own pages (the desk's
+ * projector preview), and nowhere else. Every other page frames nowhere.
+ */
+export const CSP_FRAMEABLE = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+
+/** Whether a path is a page the desk may frame: the audience display only. */
+export function frameableByDesk(path: string): boolean {
+  return path === '/s/display/' || path === '/s/display/index.html';
+}
+
 function securityHeaders(res: ServerResponse): void {
   res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -261,6 +272,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
     const url = new URL(req.url ?? '/', 'http://openarena.invalid');
     const path = url.pathname;
+    if (frameableByDesk(path)) res.setHeader('Content-Security-Policy', CSP_FRAMEABLE);
     const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
     const rule = matchRoute(method, path);
     if (!rule) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
@@ -372,8 +384,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
 
   function onSocket(ws: WebSocket, url: URL, req: IncomingMessage): void {
     let live = false;
-    deps.clients?.add(ws);
-    deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
+    // The desk's projector preview is the desk looking, not a screen in the room: it is not counted.
+    const preview = url.searchParams.get('preview') === '1';
+    if (!preview) {
+      deps.clients?.add(ws);
+      deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
+    }
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };

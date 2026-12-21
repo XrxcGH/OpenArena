@@ -1,0 +1,240 @@
+// The match console's pure parts (start gate, review heading, tablet lines, values, mini rail, breakdown, screens)
+// and the End early confirm. Fictional teams only.
+import { readFileSync } from 'node:fs';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { emptyBreakdown, type DeskInfo, type MatchResult, type ScreenSeen } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import {
+  breakdownRows,
+  consoleClock,
+  endEarlyWords,
+  miniRail,
+  projectorThen,
+  reviewHeading,
+  screenRows,
+  startWhy,
+  stationTeams,
+  stationValues,
+  tabletLine,
+  winnerLine,
+  type FieldNow,
+} from '../src/pages/allinone/console.js';
+import { EndEarlyDialog } from '../src/pages/allinone/EndEarly.js';
+import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
+import { sideLabel } from '../src/pages/allinone/parts.js';
+
+const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
+const sides = [
+  { id: 'red', teams: ['99901', '99902'] },
+  { id: 'blue', teams: ['99903', '99904'] },
+];
+const match = { matchKey: 'qm14', level: 'qualification' as const, number: 14, fieldId: '1', scheduledStart: '2027-02-06T10:42:00.000-08:00', sides };
+const START = Date.parse('2027-02-06T10:40:00.000-08:00');
+
+describe('the start gate', () => {
+  it('tells a tablet that never signed in to sign in, and a quiet one to wake up', () => {
+    const start = { missing: [{ stationId: 'red', label: 'Red scorer' }, { stationId: 'blue', label: 'Blue scorer' }], blockers: [] };
+    const tablets = [
+      { stationId: 'red', label: 'Red scorer', lastSeenMsAgo: null },
+      { stationId: 'blue', label: 'Blue scorer', lastSeenMsAgo: 14_200 },
+    ];
+    expect(startWhy(start, tablets)).toEqual(['Start waits for these tablets to sign in: Red scorer.', 'Start waits for these tablets to wake up: Blue scorer (last seen 14 s ago).']);
+  });
+
+  it('keeps other blockers first, and says sign in when presence is unknown', () => {
+    expect(startWhy({ missing: [{ stationId: 'field', label: 'Field scorer' }], blockers: ['Confirm the next match first.'] })).toEqual([
+      'Confirm the next match first.',
+      'Start waits for these tablets to sign in: Field scorer.',
+    ]);
+    expect(startWhy({ missing: [], blockers: [] }, [])).toEqual([]);
+    expect(startWhy(null)).toEqual([]);
+  });
+});
+
+describe('each tablet in words', () => {
+  it('says here, not signed in, or asleep with when it was last seen', () => {
+    expect(tabletLine({ stationId: 'red', label: 'Red scorer', lastSeenMsAgo: 1000, here: true })).toEqual({ tone: 'ok', text: 'Here' });
+    expect(tabletLine({ stationId: 'red', label: 'Red scorer', lastSeenMsAgo: null, here: false })).toEqual({ tone: 'off', text: 'Not signed in' });
+    expect(tabletLine({ stationId: 'blue', label: 'Blue scorer', lastSeenMsAgo: 14_000, here: false })).toEqual({ tone: 'warn', text: 'Screen asleep? Last seen 14 s ago' });
+  });
+
+  it('adds what the tablet holds and whether another tablet waits', () => {
+    expect(tabletLine({ stationId: 'red', label: 'Red scorer', lastSeenMsAgo: 1000, here: true, held: 2, contested: true }).text).toBe('Here, 2 entries not sent, another tablet is waiting');
+  });
+});
+
+describe('the heading while a match waits for its result', () => {
+  it('counts the stations that sent final', () => {
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 4 })).toBe('2 of 4 stations sent final');
+    expect(reviewHeading({ sentFinal: [], stations: 3 })).toBe('0 of 3 stations sent final');
+  });
+
+  it('says the head referee may commit once every station is in, a lost one included', () => {
+    expect(reviewHeading({ sentFinal: ['red', 'blue', 'field'], stations: 3 })).toBe('Ready for the head referee to commit');
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 3, lost: ['field'] })).toBe('Ready for the head referee to commit');
+    expect(reviewHeading({ sentFinal: ['red', 'blue', 'field'], stations: 3, blockers: ['Settle 1 difference.'] })).toBe('Ready for the head referee');
+  });
+
+  it('never says waiting for scorers', () => {
+    for (const h of [reviewHeading({ sentFinal: [], stations: 2 }), reviewHeading({ sentFinal: ['a', 'b'], stations: 2 })]) expect(h).not.toMatch(/waiting for scorers/i);
+  });
+});
+
+describe('End early asks first', () => {
+  it('names the match and says what happens', () => {
+    expect(endEarlyWords('Qualification 14')).toEqual({ title: 'End Qualification 14 now?', body: 'The clock stops and scorers score what was played.' });
+  });
+
+  it('offers Go back and End match, and Go back comes first', () => {
+    const html = renderToString(<EndEarlyDialog name="Qualification 14" busy={false} onClose={() => {}} onEnd={() => {}} />);
+    expect(html).toContain('End Qualification 14 now?');
+    expect(html.indexOf('Go back')).toBeGreaterThan(-1);
+    expect(html.indexOf('Go back')).toBeLessThan(html.indexOf('End match'));
+    expect(html).toContain('role="dialog"');
+  });
+
+  it('is on both the scheduled and the practice console, and Stop the match still never asks', () => {
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+    for (const f of ['../src/pages/Matches.tsx', '../src/pages/allinone/Practice.tsx']) {
+      const src = read(f);
+      expect(src, f).toContain('<EndEarlyButton');
+      expect(src, f).not.toMatch(/onClick=\{\(\) => void (act\.run|run)\('\/api\/match\/end'/);
+    }
+    expect(read('../src/pages/allinone/Practice.tsx')).toMatch(/className="btn stop" onClick=\{stop\}/);
+  });
+});
+
+describe('the Official code box', () => {
+  it('says what the code is for, as its label and its accessible name', () => {
+    const value: DeskContextValue = { desk: { roles: [{ role: 'official', label: 'Official', codeSet: true, sessions: 0 }] } as unknown as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+    const html = renderToString(
+      <DeskContext.Provider value={value}>
+        <OfficialSignIn verb="abort" onSignedIn={() => {}} />
+      </DeskContext.Provider>,
+    );
+    expect(html).toContain('<span>Official code (needed to abort a match or correct a score)</span>');
+    expect(html).toContain('aria-label="Official code (needed to abort a match or correct a score)"');
+  });
+});
+
+describe('a station row', () => {
+  it('counts the values a station set away from empty, of the values it scores', () => {
+    const red = { stationId: 'red', side: 'red', fields: [] };
+    const none = stationValues(pack, red, sides, null);
+    expect(none.entered).toBe(0);
+    expect(none.total).toBeGreaterThan(0);
+    const flat = { 's.red.autoGears': 3, 's.red.teleopGears': 0 };
+    expect(stationValues(pack, red, sides, { flat }).entered).toBe(1);
+  });
+
+  it('names the teams a station scores, or Field', () => {
+    expect(stationTeams({ side: 'red' }, sides)).toBe('99901 99902');
+    expect(stationTeams({ side: 'field' }, sides)).toBe('Field');
+  });
+});
+
+describe('the mini rail and clock', () => {
+  it('fills the periods that are done, marks the one now, and draws the transition as a gap', () => {
+    const rail = miniRail(pack, { state: 'running', startedAt: new Date(START).toISOString() }, START + 60_000);
+    expect(rail.segments.map((s) => [s.id, s.state, s.gap])).toEqual([
+      ['auto', 'done', false],
+      ['transition', 'done', true],
+      ['teleop', 'now', false],
+    ]);
+    expect(rail.segments[1]!.label).toBe('');
+    expect(rail.current).toBe(2);
+    expect(rail.segments[2]!.fill).toBeCloseTo(22 / 120);
+  });
+
+  it('is empty before the start, all done after the clock, and shows no position for a stop', () => {
+    expect(miniRail(pack, { state: 'loaded', startedAt: null }, START).segments.every((s) => s.state === 'next')).toBe(true);
+    const over = miniRail(pack, { state: 'scoring', startedAt: new Date(START).toISOString() }, START);
+    expect(over.done).toBe(true);
+    expect(over.current).toBe(-1);
+    expect(miniRail(pack, { state: 'aborted', startedAt: new Date(START).toISOString() }, START + 60_000).segments.every((s) => s.fill === 0)).toBe(true);
+  });
+
+  it('reads the ready clock and the running clock with its period word', () => {
+    expect(consoleClock(pack, { state: 'loaded', startedAt: null }, START)).toEqual({ word: 'Ready', time: '2:30' });
+    expect(consoleClock(pack, { state: 'running', startedAt: new Date(START).toISOString() }, START + 60_000)).toEqual({ word: 'TELEOP', time: '1:38' });
+    expect(consoleClock(pack, { state: 'committed', startedAt: new Date(START).toISOString() }, START)).toBeNull();
+  });
+});
+
+describe('the committed result', () => {
+  const result = (red: number, blue: number, extra: Partial<MatchResult> = {}): MatchResult => ({
+    matchKey: 'qm14',
+    eventId: 'e1',
+    official: true,
+    source: 'openarena',
+    sides: [
+      { id: 'red', teams: sides[0]!.teams, score: red, disqualified: [], surrogates: [], rankingPoints: { win: 2 }, aggregates: {}, parts: [{ period: 'auto', points: 22 }, { period: 'teleop', points: red - 32 }, { period: 'any', points: 0 }, { period: 'penalty', points: 10 }] },
+      { id: 'blue', teams: sides[1]!.teams, score: blue, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {}, parts: [{ period: 'auto', points: 18 }, { period: 'teleop', points: blue - 18 }, { period: 'any', points: 0 }, { period: 'penalty', points: 0 }] },
+    ],
+    result: red === blue ? { winner: null, tie: true } : { winner: red > blue ? 'red' : 'blue', tie: false },
+    breakdown: emptyBreakdown(pack, sides),
+    committedAt: '2027-02-06T10:42:30.000-08:00',
+    ...extra,
+  }) as MatchResult;
+
+  it('lists each period, penalty points as +N, ranking points, then the total', () => {
+    const rows = breakdownRows(pack, result(87, 64))!;
+    expect(rows.map((r) => [r.label, ...r.values])).toEqual([
+      ['AUTO', '22', '18'],
+      ['TELEOP', '55', '46'],
+      ['Penalty points earned', '+10', '+0'],
+      ['Ranking points', '2', '0'],
+      ['Total', '87', '64'],
+    ]);
+    expect(rows.at(-1)!.total).toBe(true);
+  });
+
+  it('works the parts out from the breakdown when the result has none, and has no rows without a breakdown', () => {
+    const plain = result(0, 0);
+    plain.sides = plain.sides.map(({ parts: _p, ...s }) => ({ ...s, score: 0 }));
+    expect(breakdownRows(pack, plain)!.map((r) => r.label)).toEqual(['AUTO', 'TELEOP', 'Penalty points earned', 'Ranking points', 'Total']);
+    expect(breakdownRows(pack, { ...plain, breakdown: { sides: {}, field: {} } })).toBeNull();
+  });
+
+  it('says who won and by how much, or the tie', () => {
+    expect(winnerLine(result(87, 64), sideLabel)).toBe('Red wins by 23');
+    expect(winnerLine(result(40, 52), sideLabel)).toBe('Blue wins by 12');
+    expect(winnerLine(result(64, 64), sideLabel)).toBe('Tie at 64');
+  });
+});
+
+describe('the screens card', () => {
+  const screen = (kind: ScreenSeen['kind'], extra: Partial<ScreenSeen> = {}): ScreenSeen => ({ kind, station: null, field: null, address: '127.0.0.1', since: '', ...extra });
+  const field = (state: FieldNow['record'] extends infer R ? (R extends { state: infer S } ? S : never) : never, clock = ''): FieldNow => ({
+    fieldId: '1',
+    fieldLabel: 'Field 1',
+    record: { state, match },
+    clock,
+    next: { match: { ...match, matchKey: 'qm15', number: 15 } },
+  });
+
+  it('says what each screen shows, once per kind and place, and leaves tablets out', () => {
+    const screens = [screen('display', { field: '1' }), screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1' }), screen('timer', { station: 'red2' }), screen('score', { station: 'red' }), screen('ref')];
+    expect(screenRows(screens, [field('running', 'TELEOP 1:12')])).toEqual([
+      { key: 'display|1|', label: 'Audience display, Field 1 (2)', shows: 'Q14, live score' },
+      { key: 'pit||', label: 'Pit display', shows: 'Now Q14, on deck Q15' },
+      { key: 'timer|1|', label: 'Timer, Field 1', shows: 'TELEOP 1:12' },
+      { key: 'timer||red2', label: 'Timer, Red 2', shows: 'TELEOP 1:12' },
+    ]);
+  });
+
+  it('follows the match: setting up, under review, then the timer says Match over', () => {
+    const screens = [screen('display', { field: '1' }), screen('timer', { field: '1' })];
+    expect(screenRows(screens, [field('loaded')]).map((r) => r.shows)).toEqual(['Q14, setting up', 'Q14, ready']);
+    expect(screenRows(screens, [field('committed')]).map((r) => r.shows)).toEqual(['Q14, under review', 'Match over']);
+    expect(screenRows([], [field('running')])).toEqual([]);
+  });
+
+  it('says what the projector shows next', () => {
+    expect(projectorThen('running')).toBe('Under review, then the final after you post');
+    expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
+    expect(projectorThen(null)).toBe('');
+  });
+});

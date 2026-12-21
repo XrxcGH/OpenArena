@@ -114,7 +114,7 @@ describe('practice matches at the desk', () => {
     );
     expect(html).toContain('Red alliance');
     expect(html).toContain('Blue 3');
-    expect(html).toContain('Pick up to 6 teams. Empty stations are fine. Practice matches are never ranked.');
+    expect(html).toContain('Pick up to 6 teams. Every slot is optional: leave one open to run without that robot.');
     expect(html).toContain('Load on the field');
   });
 });

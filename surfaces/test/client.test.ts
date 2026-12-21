@@ -147,3 +147,16 @@ describe('restartOnError', () => {
     expect(reloads).toBe(1);
   });
 });
+
+describe('client.js socket name', () => {
+  it("says which surface it is, and marks the desk's projector preview so the core leaves it out of the screen count", () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ meta: { lastSeq: 0 } }) }));
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', pathname: '/s/display/', search: '?field=1&preview=1' });
+    connect({ onState: () => undefined });
+    expect(FakeSocket.last!.url).toBe('ws://desk.test/ws?surface=display&field=1&preview=1');
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', pathname: '/s/display/', search: '?field=1' });
+    connect({ onState: () => undefined });
+    expect(FakeSocket.last!.url).toBe('ws://desk.test/ws?surface=display&field=1');
+  });
+});

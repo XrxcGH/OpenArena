@@ -1,0 +1,292 @@
+/**
+ * The match console's words and numbers, kept pure so tests read them without
+ * a page: the start gate, the review heading, each tablet's line, the values a
+ * station has entered, the mini rail, the committed breakdown, and what each
+ * connected screen shows. Nothing here sends anything; Stop All, Emergency,
+ * Disable, and a team STOP never pass through this file.
+ */
+
+import {
+  computeSideScores,
+  emptyBreakdown,
+  flattenBreakdown,
+  matchShort,
+  pathsForStation,
+  readClock,
+  formatClock,
+  type MatchRecord,
+  type MatchResult,
+  type ScreenSeen,
+  type ScorerStationDefinition,
+  type StationEntry,
+} from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
+
+/** A tablet as the console sees it. */
+export interface TabletSeen {
+  stationId: string;
+  label: string;
+  lastSeenMsAgo: number | null;
+  here?: boolean;
+  queued?: number | null;
+  held?: number | null;
+  contested?: boolean;
+}
+
+const secs = (ms: number) => Math.round(ms / 1000);
+
+/**
+ * Why Start match is off, in sentences. A tablet that never signed in is told
+ * to sign in; a tablet that signed in and went quiet is told to wake up, with
+ * when it was last heard from. Empty when it may start (or while the console
+ * view is unknown: the core still refuses then).
+ */
+export function startWhy(start: { missing: Array<{ stationId: string; label: string }>; blockers: string[] } | null | undefined, tablets: readonly TabletSeen[] = []): string[] {
+  if (!start) return [];
+  const seen = new Map(tablets.map((t) => [t.stationId, t]));
+  const notSignedIn: string[] = [];
+  const asleep: string[] = [];
+  for (const m of start.missing) {
+    const t = seen.get(m.stationId);
+    if (t && t.lastSeenMsAgo !== null) asleep.push(`${m.label} (last seen ${secs(t.lastSeenMsAgo)} s ago)`);
+    else notSignedIn.push(m.label);
+  }
+  return [
+    ...start.blockers,
+    notSignedIn.length > 0 ? `Start waits for these tablets to sign in: ${notSignedIn.join(', ')}.` : '',
+    asleep.length > 0 ? `Start waits for these tablets to wake up: ${asleep.join(', ')}.` : '',
+  ].filter((s) => s !== '');
+}
+
+/** A tablet's cell in the stations table: a tone for the icon and color, and words that carry the meaning alone. */
+export function tabletLine(t: TabletSeen): { tone: 'ok' | 'warn' | 'off'; text: string } {
+  const extra: string[] = [];
+  if (t.held && t.held > 0) extra.push(`${t.held} ${t.held === 1 ? 'entry' : 'entries'} not sent`);
+  if (t.queued && t.queued > 0) extra.push(`${t.queued} waiting to send`);
+  if (t.contested) extra.push('another tablet is waiting');
+  const tail = extra.length > 0 ? `, ${extra.join(', ')}` : '';
+  const here = t.here ?? (t.lastSeenMsAgo !== null && t.lastSeenMsAgo <= 20_000);
+  if (here) return { tone: extra.length > 0 ? 'warn' : 'ok', text: `Here${tail}` };
+  if (t.lastSeenMsAgo === null) return { tone: 'off', text: `Not signed in${tail}` };
+  return { tone: 'warn', text: `Screen asleep? Last seen ${secs(t.lastSeenMsAgo)} s ago${tail}` };
+}
+
+/**
+ * The heading while a match waits for its result: how many scorer stations
+ * sent final, then that the head referee may commit. A station marked lost
+ * counts as in. The match state word stays in the log; this is what the desk reads.
+ */
+export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[] }): string {
+  const lost = review.lost ?? [];
+  const inCount = new Set([...review.sentFinal, ...lost]).size;
+  if (review.stations > 0 && inCount >= review.stations) return (review.blockers ?? []).length > 0 ? 'Ready for the head referee' : 'Ready for the head referee to commit';
+  return `${review.sentFinal.length} of ${review.stations} stations sent final`;
+}
+
+/** The End early confirm: the question, and what happens. The route it runs is unchanged. */
+export function endEarlyWords(name: string): { title: string; body: string } {
+  return { title: `End ${name} now?`, body: 'The clock stops and scorers score what was played.' };
+}
+
+/** How many values a station has set away from empty, of the values it scores. */
+export function stationValues(
+  pack: SeasonPack,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  sides: ReadonlyArray<{ id: string; teams: string[] }>,
+  entry: Pick<StationEntry, 'flat'> | null | undefined,
+): { entered: number; total: number } {
+  const paths = pathsForStation(pack, station, sides);
+  const empty = flattenBreakdown(emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: [...s.teams] }))));
+  const flat = entry?.flat ?? {};
+  let entered = 0;
+  for (const p of paths.keys()) {
+    if (!(p in flat)) continue;
+    if (JSON.stringify(flat[p]) !== JSON.stringify(empty[p] ?? 0)) entered += 1;
+  }
+  return { entered, total: paths.size };
+}
+
+/** The teams a station scores, for the stations table: its side's teams, or "Field" for shared elements. */
+export function stationTeams(station: Pick<ScorerStationDefinition, 'side'>, sides: ReadonlyArray<{ id: string; teams: string[] }>): string {
+  if (station.side === 'field') return 'Field';
+  const teams = sides.find((s) => s.id === station.side)?.teams ?? [];
+  return teams.length > 0 ? teams.join(' ') : 'No teams';
+}
+
+export interface MiniSegment {
+  id: string;
+  label: string;
+  flex: number;
+  gap: boolean;
+  state: 'done' | 'now' | 'next';
+  fill: number;
+}
+
+/**
+ * The console's mini rail: one segment per period, sized by its length, a
+ * transition drawn as a gap with no word. Before the start nothing is filled;
+ * after the clock every segment is done. A stopped match shows no position.
+ */
+export function miniRail(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | null, record: Pick<MatchRecord, 'state' | 'startedAt'> | null | undefined, nowMs: number): { segments: MiniSegment[]; current: number; done: boolean } {
+  if (!pack || pack.periods.length === 0) return { segments: [], current: -1, done: false };
+  const skips = new Set(pack.clockAxis.skipsPeriods ?? []);
+  const periods = [...pack.periods].sort((a, b) => a.startSec - b.startSec);
+  const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
+  const started = record?.startedAt ? Date.parse(record.startedAt) : Number.NaN;
+  const state = record?.state ?? 'scheduled';
+  let t: number | null = null;
+  if (state === 'running' && Number.isFinite(started)) t = Math.max(0, (nowMs - started) / 1000);
+  else if (state === 'scoring' || state === 'underReview' || state === 'committed' || state === 'posted') t = Number.POSITIVE_INFINITY;
+  const done = t !== null && t >= length;
+  const segments = periods.map((p): MiniSegment => {
+    const gap = skips.has(p.id);
+    let st: MiniSegment['state'] = 'next';
+    let fill = 0;
+    if (t !== null && t >= p.endSec) {
+      st = 'done';
+      fill = 1;
+    } else if (t !== null && t >= p.startSec) {
+      st = 'now';
+      fill = Math.min(1, (t - p.startSec) / Math.max(1e-9, p.endSec - p.startSec));
+    }
+    return { id: p.id, label: gap ? '' : p.label, flex: p.endSec - p.startSec, gap, state: st, fill };
+  });
+  return { segments, current: done ? -1 : segments.findIndex((s) => s.state === 'now'), done };
+}
+
+/** The clock and its word for the field card, or null when the match is not on the clock. */
+export function consoleClock(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | null, record: Pick<MatchRecord, 'state' | 'startedAt'> | null | undefined, nowMs: number): { word: string; time: string } | null {
+  if (!pack || !record) return null;
+  if (record.state === 'loaded' || record.state === 'replayPending') return { word: 'Ready', time: formatClock(readClock(pack, 0).displaySec) };
+  if (record.state === 'running' && record.startedAt) {
+    const c = readClock(pack, nowMs - Date.parse(record.startedAt));
+    return { word: c.period?.label ?? (c.ended ? 'Match over' : ''), time: formatClock(c.displaySec) };
+  }
+  return null;
+}
+
+export interface BreakdownRow {
+  id: string;
+  label: string;
+  values: string[];
+  total?: boolean;
+}
+
+/**
+ * A committed result by part, one column per side: each period, points from
+ * no one period, penalty points earned ("+10"), ranking points, then the
+ * total. Null for a result with no breakdown (copied from a field system).
+ */
+export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typeof computeSideScores>[0], result: Pick<MatchResult, 'sides' | 'breakdown'>): BreakdownRow[] | null {
+  const ids = result.sides.map((s) => s.id);
+  let parts: Record<string, Array<{ period: string; points: number }>> = Object.fromEntries(result.sides.filter((s) => s.parts).map((s) => [s.id, s.parts!]));
+  if (Object.keys(parts).length !== ids.length) {
+    if (Object.keys(result.breakdown?.sides ?? {}).length === 0) return null;
+    const scores = computeSideScores(pack, ids, result.breakdown);
+    parts = Object.fromEntries(ids.map((id) => [id, scores[id]?.parts ?? []]));
+  }
+  const order = parts[ids[0]!]?.map((p) => p.period) ?? [];
+  const labels = new Map(pack.periods.map((p) => [p.id, p.label]));
+  const value = (id: string, period: string) => parts[id]?.find((p) => p.period === period)?.points ?? 0;
+  const rows: BreakdownRow[] = [];
+  for (const period of order) {
+    const values = ids.map((id) => value(id, period));
+    if (period === 'any' && values.every((v) => v === 0)) continue;
+    if (period === 'penalty') rows.push({ id: period, label: 'Penalty points earned', values: values.map((v) => `+${v}`) });
+    else rows.push({ id: period, label: period === 'any' ? 'Other points' : (labels.get(period) ?? period), values: values.map(String) });
+  }
+  rows.push({ id: 'rank', label: 'Ranking points', values: result.sides.map((s) => String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))) });
+  rows.push({ id: 'total', label: 'Total', values: result.sides.map((s) => String(s.score)), total: true });
+  return rows;
+}
+
+/** "Red wins by 23", "Tie at 64", or the winner alone when there are more than two sides. */
+export function winnerLine(result: Pick<MatchResult, 'sides' | 'result'>, label: (id: string) => string): string {
+  const sorted = [...result.sides].sort((a, b) => b.score - a.score);
+  const [a, b] = sorted;
+  if (!a) return '';
+  if (result.result?.tie || (b && a.score === b.score && !result.result?.winner)) return `Tie at ${a.score}`;
+  const winner = result.result?.winner ?? a.id;
+  const w = result.sides.find((s) => s.id === winner) ?? a;
+  const runnerUp = sorted.find((s) => s.id !== w.id);
+  return runnerUp ? `${label(w.id)} wins by ${w.score - runnerUp.score}` : `${label(w.id)} wins`;
+}
+
+/** What one field holds now, for the Screens card. */
+export interface FieldNow {
+  fieldId: string;
+  fieldLabel: string;
+  record: Pick<MatchRecord, 'state' | 'match'> | null;
+  /** The running clock, "TELEOP 1:12". */
+  clock: string;
+  next: Pick<MatchRecord, 'match'> | null;
+}
+
+const KIND_LABEL: Partial<Record<ScreenSeen['kind'], string>> = { display: 'Audience display', pit: 'Pit display', timer: 'Timer', testcard: 'Test card' };
+
+function stationWord(id: string): string {
+  const m = /^([a-z]+)(\d+)$/i.exec(id);
+  return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}` : id;
+}
+
+function displayWords(f: FieldNow): string {
+  const r = f.record;
+  if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : 'Standby';
+  const short = matchShort(r.match);
+  if (r.state === 'loaded' || r.state === 'replayPending') return `${short}, setting up`;
+  if (r.state === 'running') return `${short}, live score`;
+  if (r.state === 'aborted') return `${short}, stopped`;
+  if (r.state === 'posted') return `${short}, final score`;
+  return `${short}, under review`;
+}
+
+function timerWords(f: FieldNow): string {
+  const r = f.record;
+  if (!r) return 'Waiting for the next match';
+  if (r.state === 'running') return f.clock || 'Running';
+  if (r.state === 'loaded' || r.state === 'replayPending') return `${matchShort(r.match)}, ready`;
+  if (r.state === 'aborted') return 'Stopped';
+  return 'Match over';
+}
+
+/**
+ * Each connected screen, once per kind, field, and station, with what it
+ * shows now. Tablets are left out: the stations table names them.
+ */
+export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[]): Array<{ key: string; label: string; shows: string }> {
+  const groups = new Map<string, { s: ScreenSeen; n: number }>();
+  for (const s of screens) {
+    if (!KIND_LABEL[s.kind]) continue;
+    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}`;
+    const g = groups.get(key);
+    if (g) g.n += 1;
+    else groups.set(key, { s, n: 1 });
+  }
+  const order: Array<ScreenSeen['kind']> = ['display', 'pit', 'timer', 'testcard'];
+  return [...groups.entries()]
+    .sort(([, a], [, b]) => order.indexOf(a.s.kind) - order.indexOf(b.s.kind))
+    .map(([key, { s, n }]) => {
+      const f = fields.find((x) => x.fieldId === s.field) ?? fields[0] ?? null;
+      const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
+      const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
+      let shows = 'Test card';
+      if (s.kind === 'display') shows = f ? displayWords(f) : 'Standby';
+      else if (s.kind === 'timer') shows = f ? timerWords(f) : 'Waiting for the next match';
+      else if (s.kind === 'pit') {
+        const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
+        const next = fields.map((x) => x.next).find(Boolean);
+        shows = [now ? `Now ${matchShort(now.match)}` : '', next ? `on deck ${matchShort(next.match)}` : ''].filter(Boolean).join(', ') || 'Rankings and schedule';
+        shows = shows[0]!.toUpperCase() + shows.slice(1);
+      }
+      return { key, label, shows };
+    });
+}
+
+/** The line under the projector preview: what the audience sees next. */
+export function projectorThen(state: MatchRecord['state'] | null): string {
+  if (state === 'running') return 'Under review, then the final after you post';
+  if (state === 'scoring' || state === 'underReview') return 'The final score after the commit and your post';
+  if (state === 'committed') return 'After you post: the final score for 30 s, then Up next';
+  if (state === 'loaded' || state === 'replayPending') return 'The live score once you start';
+  return '';
+}

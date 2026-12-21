@@ -16,6 +16,7 @@ import { Modal } from '../../shell/Modal.js';
 import { notify } from '../../shell/toast.js';
 import { stopAll } from '../robotApi.js';
 import { get, useAction, type Reply } from './client.js';
+import { EndEarlyButton } from './EndEarly.js';
 import { Labeled, ReplyLine, sideLabel } from './parts.js';
 
 /** Sides and slots from the event's program profile: 2 per side for FTC, 3 for FRC. Never a literal. */
@@ -203,8 +204,7 @@ export function PracticeDialog({ state, shape, onClose }: { state: OpenArenaStat
             <option key={t} value={t} />
           ))}
         </datalist>
-        {shape ? <p className="hint">{`Pick up to ${n} teams. Empty stations are fine. Practice matches are never ranked.`}</p> : null}
-        <p className="hint">Every slot is optional. Leave a slot open to run without that robot.</p>
+        {shape ? <p className="hint">{`Pick up to ${n} teams. Every slot is optional: leave one open to run without that robot.`}</p> : null}
         <Callout>Practice. Not an official result. It never changes rankings or results.</Callout>
         {keepFirst ? <Callout kind="warn">{`${matchName(keepFirst.match)} is kept and leaves the field when this one loads.`}</Callout> : null}
         <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} />
@@ -290,9 +290,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
         ) : null}
         {record.state === 'running' ? (
           <>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/end', { matchKey: key })}>
-              End early
-            </button>
+            <EndEarlyButton name={matchName(record.match)} busy={act.busy} onEnd={() => act.run('/api/match/end', { matchKey: key })} />
             <button type="button" className="btn stop" onClick={stop}>
               Stop the match
             </button>
