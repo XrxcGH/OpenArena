@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
-import { Callout, Switch } from '../shell/pageKit.js';
+import { Callout, Card, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
 import type { PageProps } from './index.js';
 
@@ -20,21 +20,13 @@ export function QrCode({ text, label }: { text: string; label: string }) {
 }
 
 export function DisplaysPage(_props: PageProps) {
-  const { desk, restartCore } = useDesk();
+  const { desk } = useDesk();
   const { lan } = desk;
   const listening = lan.endpoints.filter((e) => e.listening);
   return (
     <>
       <PageHeader title="Displays" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
-      {lan.restartNeeded ? (
-        <div className="notice warn">
-          {says('setup.restartNeeded')}{' '}
-          <button type="button" className="btn" onClick={() => void restartCore()}>
-            Restart the core now
-          </button>
-        </div>
-      ) : null}
-      {lan.endpoints.length === 0 ? <div className="notice">{says('net.loopbackOnly')}</div> : null}
+      {lan.endpoints.length === 0 ? <Callout>{says('net.loopbackOnly')}</Callout> : null}
       <div className="cards">
         {lan.endpoints.map((e) => (
           <section className="card" key={e.address}>
@@ -49,7 +41,9 @@ export function DisplaysPage(_props: PageProps) {
                   <QrCode text={e.url} label={`QR code for ${e.url}`} />
                   <div className="col">
                     <span className="label">Open on tablets and screens at</span>
-                    <span className="big-url">{e.url}</span>
+                    <span className="big-url">
+                      <UrlText url={e.url} />
+                    </span>
                     <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => void navigator.clipboard?.writeText(e.url)}>
                       Copy address
                     </button>
@@ -63,19 +57,17 @@ export function DisplaysPage(_props: PageProps) {
         ))}
       </div>
       {listening.length > 0 ? <CertificateSteps /> : null}
-      <h2 className="section-title">Networks</h2>
-      <AdminGate what="pick the networks OpenArena serves">
-        <section className="panel" style={{ maxWidth: 820 }}>
+      <Card title="Networks">
+        <AdminGate what="pick the networks OpenArena serves">
           <NetworkPicker />
-        </section>
-      </AdminGate>
+        </AdminGate>
+      </Card>
       {desk.event ? (
-        <>
-          <h2 className="section-title">Screens</h2>
+        <Card title="Screens">
           <AdminGate what="change what the screens show">
             <ScreenCredit />
           </AdminGate>
-        </>
+        </Card>
       ) : null}
     </>
   );
@@ -97,14 +89,14 @@ function ScreenCredit() {
     await refresh();
   };
   return (
-    <section className="panel" style={{ maxWidth: 820 }}>
+    <>
       <Switch checked={on} label="Software credit on screens" disabled={busy} onChange={(v) => void set(v)} />
       <p className="hint">
         The audience and pit screens show OPENARENA · A GROUNDWORK ROBOTICS PROJECT with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency
         plates, station plates, or the field timer. Turn it off and no screen shows the Groundwork mark or name.
       </p>
-      {problem ? <p className="text-stop">{problem}</p> : null}
-    </section>
+      {problem ? <Problems items={[problem]} /> : null}
+    </>
   );
 }
 
@@ -143,8 +135,7 @@ function CertificateSteps() {
   const certUrl = `${first.url}cert/openarena-local-ca.cer`;
   const [device, setDevice] = useState(DEVICE_STEPS[0]!.device);
   return (
-    <section className="panel" style={{ marginTop: 16 }}>
-      <div className="panel-head">Set up each device once</div>
+    <Card title="Set up each device once">
       <p>
         OpenArena serves the event network over HTTPS with its own certificate, made on this computer. The first time a device opens the address, the browser warns that it does not
         know the certificate. Check that the fingerprint it shows matches the one here, then continue and install OpenArena's local certificate authority, so the warning does not
@@ -152,15 +143,17 @@ function CertificateSteps() {
       </p>
       <dl className="kv">
         <dt>Certificate address</dt>
-        <dd className="mono">{certUrl}</dd>
+        <dd className="mono">
+          <UrlText url={certUrl} />
+        </dd>
         <dt>Authority fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.caFingerprint}</dd>
         <dt>Server fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.serverFingerprint}</dd>
         <dt>Server certificate good until</dt>
-        <dd>{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
+        <dd className="mono">{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
       </dl>
-      <div className="lan-endpoint" style={{ marginTop: 12 }}>
+      <div className="lan-endpoint">
         <QrCode text={certUrl} label={`QR code for ${certUrl}`} />
         <div className="col device-steps">
           <div className="tabs" role="tablist" aria-label="Device">
@@ -178,12 +171,16 @@ function CertificateSteps() {
         </div>
       </div>
       <p className="hint">If OpenArena ever says it made a new certificate, set each device up again. Only install a certificate whose fingerprint matches this screen.</p>
-    </section>
+    </Card>
   );
 }
 
-/** Pick which networks to serve and the port. Shared with the first-run wizard. */
-export function NetworkPicker({ onSaved }: { onSaved?: () => void }) {
+/**
+ * Pick which networks to serve and the port. Shared with the first-run wizard,
+ * which names the commit button, adds its own buttons to the one action row
+ * (`extra`), and puts a note above it.
+ */
+export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, note }: { onSaved?: () => void; submitLabel?: string; extra?: ReactNode; note?: ReactNode }) {
   const { desk, refresh, toast } = useDesk();
   const current = new Map(desk.app.bindings.filter((b) => b.address !== '127.0.0.1').map((b) => [b.address, b.category]));
   const [picked, setPicked] = useState<Map<string, NetworkCategory>>(current);
@@ -202,12 +199,13 @@ export function NetworkPicker({ onSaved }: { onSaved?: () => void }) {
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
-    toast(says('setup.restartNeeded'), 'info');
+    // The shell's restart banner carries the restart; during the first-run wizard, Finish restarts the core.
+    toast(desk.wizard.needed ? 'Networks saved. OpenArena starts serving them when you finish setup.' : 'Networks saved.', 'ok');
     await refresh();
     onSaved?.();
   };
   return (
-    <div>
+    <>
       <Problems items={problems} />
       {interfaces.length === 0 ? <p className="muted">No network is connected to this computer.</p> : null}
       <div className="choice-list">
@@ -248,21 +246,22 @@ export function NetworkPicker({ onSaved }: { onSaved?: () => void }) {
       <div className="field-grid" style={{ marginTop: 12 }}>
         <div className="field-row">
           <label htmlFor="net-port">Port</label>
-          <input id="net-port" className="input mono" type="number" min={1024} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} />
+          <input id="net-port" className="input mono port" type="number" min={1024} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} />
         </div>
       </div>
       {needsAck ? (
-        <label className="row" style={{ marginBottom: 12 }}>
-          <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+        <label className="checkbox" style={{ marginBottom: 12 }}>
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
           The field technical advisor said yes to serving on this network. OpenArena never scans it.
         </label>
       ) : null}
-      <div className="actions">
-        <span className="spacer" />
+      {note}
+      <div className={`actions${extra ? '' : ' end'}`}>
+        {extra}
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
-          Save networks
+          {submitLabel}
         </button>
       </div>
-    </div>
+    </>
   );
 }

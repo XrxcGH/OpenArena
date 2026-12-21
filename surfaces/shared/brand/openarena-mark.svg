@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="OpenArena">
+  <title>OpenArena</title>
+  <path d="M5,32 V5 H32 M68,5 H95 V32 M95,68 V95 H68 M32,95 H5 V68" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="butt"/>
+  <rect x="38" y="38" width="24" height="24" fill="#A98CD1"/>
+</svg>

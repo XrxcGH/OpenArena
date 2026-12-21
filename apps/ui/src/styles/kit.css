@@ -371,6 +371,19 @@ a:hover {
   padding: 0;
   overflow: hidden;
 }
+/* The page is one column of cards (Kinetic's settings column, 1080 px): the page itself is the stack, so the gap
+   between the header and the first card and between cards is the same on every page. */
+.page:not(.fill) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+/* A dialog the page renders in place (.modal-backdrop) is fixed to the window, so the column cap stays off it: capped,
+   it would dim and block only the left 1080 px and leave the rest of the page clickable behind an aria-modal dialog. */
+.page:not(.fill) > :not(.modal-backdrop) {
+  flex: none;
+  max-width: var(--page-max, 1080px);
+}
 /* <main class="page"> takes the focus only programmatically (tabIndex -1), as the fallback when the control that
    had it goes away; it is not a control, so it shows no ring. */
 .page:focus,
@@ -690,7 +703,8 @@ a:hover {
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   min-width: 0;
-  margin-bottom: var(--space-5);
+  /* With the page's 16 px gap, 20 px to the first card. */
+  margin-bottom: var(--space-1);
 }
 .page-header h1 {
   min-width: 0;
@@ -711,7 +725,7 @@ a:hover {
 @media (max-height: 720px) {
   .page-header {
     gap: var(--space-2) var(--space-3);
-    margin-bottom: var(--space-4);
+    margin-bottom: 0;
   }
   .page-header h1 {
     font-size: 24px;
@@ -792,21 +806,45 @@ a:hover {
   padding: 0 var(--space-4);
   border-radius: max(0px, var(--radius) - 1px) max(0px, var(--radius) - 1px) 0 0;
 }
+/* Card's title is an h2 for heading navigation, but reads at the head's size and weight, not the page h2's. */
+.card-head > .card-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: 0;
+}
 :where(.card-head, .panel-head) :where(h2, h3, h4) {
   font-family: var(--font-ui);
   font-size: inherit;
   font-weight: inherit;
   letter-spacing: 0;
 }
-:where(.card-head, .panel-head) .btn.ghost {
+/* A head button rests on a fill, so it reads as a button and not as more of the head's title. */
+.card-head .btn.ghost,
+.panel-head .btn.ghost {
   color: inherit;
+  background: var(--card-head-hover);
 }
 /* (0,3,0): these must beat the generic .btn.ghost hover and .btn:focus-visible rules further down, wherever they sit,
    so a button in a purple bar never gets the pale --panel-hover fill or the --focus-ring that vanishes on Iris. */
 .card-head .btn.ghost:where(:hover:not(:disabled)),
 .panel-head .btn.ghost:where(:hover:not(:disabled)) {
-  background: var(--card-head-hover);
+  background: var(--card-head-bg-active);
   border-color: transparent;
+}
+/* Flow inside a card: paragraphs and lists keep one bottom margin, none after the last block, so a flex gap or the
+   card's own padding is never stacked on a browser margin. Prose keeps Kinetic's measure (settings-card-sub). */
+:where(.card-body, .panel) > :where(p, ul, ol, dl, .table-box, .cd-callout) {
+  margin: 0 0 var(--space-3);
+}
+:where(.card-body, .panel) > p {
+  max-width: 76ch;
+}
+.card-body > :last-child,
+.panel > :last-child {
+  margin-bottom: 0;
 }
 .card-head :focus-visible,
 .panel-head :focus-visible,
@@ -982,6 +1020,8 @@ a:hover {
   background: var(--warn-btn-hover);
   border-color: var(--warn-btn-hover);
 }
+/* Ghost is for icon buttons and for actions that carry an icon (Kinetic's head buttons are "btn ghost small" with an
+   icon). A text-only action uses the default .btn, so it reads as a button and not as bold body text. */
 .btn.ghost {
   background: transparent;
   border-color: transparent;
@@ -1064,8 +1104,11 @@ a:hover {
   padding: 0 8px;
   font-size: 13px;
 }
-.input.mono {
+.input.mono,
+.textarea.mono,
+.select.mono {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 .input::placeholder,
 .textarea::placeholder {
@@ -1103,6 +1146,11 @@ a:hover {
   min-height: 24px;
   cursor: pointer;
   user-select: none;
+}
+/* .checkbox goes on the label (it gives the 24 px target); on the box itself it would stretch the 18 px square. */
+input.checkbox {
+  display: inline-block;
+  min-height: 0;
 }
 :where(input[type='checkbox'], input[type='radio']) {
   appearance: none;
@@ -1446,6 +1494,29 @@ input[type='range']:focus-visible {
 }
 .table-box .table th {
   border-radius: 0;
+}
+/* Every table sits in a .table-box inside a .card-body (TableBox). A stray mount still lines up. */
+.card > .table-box {
+  margin: var(--space-4) var(--panel-pad) var(--panel-pad);
+}
+.card-body > .table th {
+  border-radius: 0;
+}
+/* The actions column: as narrow as its buttons, right-aligned, and every text button has one width whatever its label,
+   so the column keeps both edges from row to row. */
+.table :is(th, td).actions {
+  display: table-cell;
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+.table td.actions .row {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.table td.actions .btn:not(.icon) {
+  min-width: 9em;
+  justify-content: center;
 }
 .kv {
   display: grid;

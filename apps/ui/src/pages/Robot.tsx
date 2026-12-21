@@ -9,6 +9,11 @@ import './Robot.css';
 
 const POLL_MS = 250;
 
+/** The empty state's title: off when the setting is off; stopped when the setting is on but no engine runs (after a restart). */
+export function robotEmptyTitle(panel: Pick<RobotPanel, 'setting'>): string {
+  return panel.setting.value === 'off' ? 'Robot control is off' : 'Robot control stopped';
+}
+
 /**
  * The field lead panel: Stop All, one tile per robot station, and the bench
  * controls. Stop All, Disable, and the team STOP never ask to confirm or sign
@@ -18,7 +23,7 @@ export function RobotPage(_props: PageProps) {
   const [panel, setPanel] = useState<RobotPanel | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
-  const { desk } = useDesk();
+  const { desk, go } = useDesk();
   const session = desk.session as { role: Role; roles?: Role[] } | null;
   const roles = session ? (session.roles ?? [session.role]) : [];
   const fieldLead = roles.includes('fieldLead') || roles.includes('admin');
@@ -61,9 +66,8 @@ export function RobotPage(_props: PageProps) {
 
   return (
     <div className="robot-panel">
-      <PageHeader title="Robot control" sub="Experimental and unverified. Stop All, Disable, and Team STOP never ask to confirm or sign in.">
-        <span className="badge warn">! Experimental</span>
-      </PageHeader>
+      {/* The warn callout below is the one statement that robot control is experimental and unverified. */}
+      <PageHeader title="Robot control" sub="Stop All, Disable, and Team STOP never ask to confirm or sign in." />
       <button
         type="button"
         className="btn stop stop-all"
@@ -75,7 +79,7 @@ export function RobotPage(_props: PageProps) {
           })
         }
       >
-        <span aria-hidden="true">✕</span> STOP ALL
+        <span aria-hidden="true">✕</span> Stop All
       </button>
       {refused ? (
         <Callout kind="err" role="alert" className="robot-reply">
@@ -90,14 +94,22 @@ export function RobotPage(_props: PageProps) {
       {panel ? (
         <>
           <Callout kind="warn">{panel.unverified}</Callout>
-          {panel.says.map((s) => (
-            <p key={s}>{s}</p>
-          ))}
           {panel.stations.length === 0 ? (
-            <EmptyState compact icon="robot" title="No robot stations">
-              Turn on robot control for this event on the Settings page.
+            <EmptyState
+              compact
+              icon="robot"
+              title={robotEmptyTitle(panel)}
+              actions={
+                <button type="button" className="btn" onClick={() => go('settings')}>
+                  Go to Settings
+                </button>
+              }
+            >
+              {panel.says.join(' ')}
             </EmptyState>
-          ) : null}
+          ) : (
+            panel.says.map((s) => <p key={s}>{s}</p>)
+          )}
           <div className="tiles">
             {panel.stations.map((s) => (
               <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />

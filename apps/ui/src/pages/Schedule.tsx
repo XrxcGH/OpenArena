@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams } from './allinone/parts.js';
@@ -17,12 +19,14 @@ function clockTime(iso: string): string {
 
 /** Generate a qualification schedule, read its quality lines, and publish it. */
 export function SchedulePage({ state }: PageProps) {
+  const { go } = useDesk();
   const [form, setForm] = useState({ matchesPerTeam: '', cycleMin: '', startAt: '', lunchFrom: '', lunchTo: '', seed: '' });
   const [accept, setAccept] = useState(false);
   const generate = useAction();
   const publish = useAction();
   const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
   const published = state.schedule.publishedLevels.includes('qualification');
+  const noTeams = Object.keys(state.teams.byNumber).length === 0;
   const failed = draft?.quality.filter((q) => !q.passed) ?? [];
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
@@ -42,33 +46,45 @@ export function SchedulePage({ state }: PageProps) {
     <>
       <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
       {published ? (
-        <p className="notice">The qualification schedule is published. Change single matches instead of generating again.</p>
+        <Callout>The qualification schedule is published. Change single matches instead of generating again.</Callout>
+      ) : noTeams ? (
+        <EmptyState
+          icon="teams"
+          title="No teams yet"
+          actions={
+            <button type="button" className="btn" onClick={() => go('teams')}>
+              Go to Teams
+            </button>
+          }
+        >
+          Add teams before generating a schedule.
+        </EmptyState>
       ) : (
         <Section title="Generate">
           <p className="aio-muted">
             Leave a box empty to use the season pack&apos;s value. The same seed always gives the same schedule.
           </p>
-          <div className="aio-row">
+          <div className="field-grid">
             <Labeled label="Matches per team">
-              <input className="input" inputMode="numeric" size={6} value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
+              <input className="input" inputMode="numeric" value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
             </Labeled>
             <Labeled label="Minutes between starts on one field">
-              <input className="input" inputMode="decimal" size={6} value={form.cycleMin} onChange={set('cycleMin')} />
+              <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
             </Labeled>
             <Labeled label="First match">
               <input className="input" type="datetime-local" value={form.startAt} onChange={set('startAt')} />
             </Labeled>
             <Labeled label="Seed">
-              <input className="input" size={12} value={form.seed} onChange={set('seed')} />
+              <input className="input" value={form.seed} onChange={set('seed')} />
             </Labeled>
-          </div>
-          <div className="aio-row">
             <Labeled label="Lunch from">
               <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
             </Labeled>
             <Labeled label="Lunch to">
               <input className="input" type="datetime-local" value={form.lunchTo} onChange={set('lunchTo')} />
             </Labeled>
+          </div>
+          <div className="actions end">
             <button type="button" className="btn primary" disabled={generate.busy} onClick={() => void generate.run('/api/schedule/generate', request())}>
               {generate.busy ? 'Generating' : 'Generate a draft'}
             </button>
@@ -85,12 +101,12 @@ export function SchedulePage({ state }: PageProps) {
             </p>
           ))}
           {failed.length > 0 ? (
-            <label className="aio-row">
-              <input type="checkbox" className="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+            <label className="checkbox">
+              <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
               Publish anyway. I read the lines marked Check.
             </label>
           ) : null}
-          <div className="aio-actions">
+          <div className="actions end">
             <button
               type="button"
               className="btn primary"

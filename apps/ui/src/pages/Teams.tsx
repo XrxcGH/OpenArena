@@ -3,7 +3,8 @@ import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type T
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
-import { EmptyState } from '../shell/pageKit.js';
+import { Icon } from '../shell/icons.js';
+import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -22,30 +23,28 @@ export function TeamsPage(_props: PageProps) {
   return (
     <>
       <PageHeader title="Teams" sub={`${desk.teams.length} teams. Team numbers and team names only: no people, contacts, or photos.`}>
-        <button
-          type="button"
-          className="btn"
-          disabled={desk.teams.length === 0}
-          onClick={() => {
-            const blob = new Blob([teamsToCsv(desk.teams)], { type: 'text/csv' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-          }}
-        >
-          Export CSV
-        </button>
+        {desk.teams.length > 0 ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const blob = new Blob([teamsToCsv(desk.teams)], { type: 'text/csv' });
+              const a = document.createElement('a');
+              a.href = URL.createObjectURL(blob);
+              a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            }}
+          >
+            Export CSV
+          </button>
+        ) : null}
       </PageHeader>
-      <AdminGate what="change the team list">
-        <div className="col" style={{ gap: 16 }}>
-          <section className="panel" style={{ maxWidth: 820 }}>
-            <div className="panel-head">Import from CSV</div>
-            <TeamImport />
-          </section>
-          <TeamTable />
-        </div>
+      <AdminGate what="change the team list" standalone>
+        <Card title="Import from CSV">
+          <TeamImport />
+        </Card>
+        <TeamTable />
       </AdminGate>
     </>
   );
@@ -70,14 +69,15 @@ export function TeamImport() {
     await refresh();
   };
   return (
-    <div>
+    <>
       <p className="hint">
-        Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''}
+        Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
+        <span className="mono">number,displayName</span>.
       </p>
       <Problems items={problems.slice(0, 8)} />
       <div className="field-row">
         <label htmlFor="team-csv">CSV</label>
-        <textarea id="team-csv" className="textarea mono" rows={6} value={csv} placeholder={'number,displayName\n99901,Gear Heads'} onChange={(e) => setCsv(e.target.value)} />
+        <textarea id="team-csv" className="textarea mono" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} />
       </div>
       <div className="actions">
         <label className="btn">
@@ -93,8 +93,8 @@ export function TeamImport() {
             }}
           />
         </label>
-        <label className="row">
-          <input type="checkbox" className="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+        <label className="checkbox">
+          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
           Replace the whole list (otherwise teams merge by number)
         </label>
         <span className="spacer" />
@@ -102,7 +102,7 @@ export function TeamImport() {
           Import
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -131,72 +131,85 @@ function TeamTable() {
     await refresh();
   };
   const cols = ['number', 'displayName', 'shortName', 'pronunciation', 'city', 'pitLocation', 'notes'] as const;
+  const addRow = () => {
+    setDirty(true);
+    setRows((r) => [...r, emptyTeam('', desk.event?.programId ?? '')]);
+  };
   return (
-    <section className="card">
-      <div className="card-head">
-        Team list
-        <span className="spacer" />
-        <button type="button" className="btn ghost" onClick={() => {
-          setDirty(true);
-          setRows((r) => [...r, emptyTeam('', desk.event?.programId ?? '')]);
-        }}>
-          Add a team
-        </button>
-      </div>
-      <div className="card-body">
-        <Problems items={[...problems, ...(dup.length ? [`Team ${dup.join(', ')} appear more than once.`] : [])]} />
-        {rows.length === 0 ? (
-          <EmptyState compact icon="teams" title="No teams yet">
-            Import a CSV or add teams one at a time. Team numbers and team names only.
-          </EmptyState>
-        ) : (
-          <div className="table-box">
-            <table className="table">
-              <thead>
-                <tr>
-                  {cols.map((c) => (
-                    <th key={c}>{COLUMN_LABELS[c]}</th>
-                  ))}
-                  <th aria-label="Remove" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((t, i) => (
-                  <tr key={i}>
-                    {cols.map((c) => (
-                      <td key={c}>
-                        <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
-                      </td>
-                    ))}
-                    <td>
-                      <button type="button" className="btn ghost" aria-label={`Remove team ${t.number}`} onClick={() => {
-                        setDirty(true);
-                        setRows((r) => r.filter((_x, j) => j !== i));
-                      }}>
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
+    <Card
+      title="Team list"
+      actions={
+        rows.length > 0 ? (
+          <button type="button" className="btn ghost small" onClick={addRow}>
+            <Icon name="plus" size={14} />
+            Add a team
+          </button>
+        ) : null
+      }
+    >
+      <Problems items={[...problems, ...(dup.length ? [`Team ${dup.join(', ')} appear more than once.`] : [])]} />
+      <TableBox
+        empty={
+          rows.length === 0
+            ? {
+                icon: 'teams',
+                title: 'No teams yet',
+                hint: 'Import a CSV or add teams one at a time. Team numbers and team names only.',
+                actions: (
+                  <button type="button" className="btn" onClick={addRow}>
+                    Add a team
+                  </button>
+                ),
+              }
+            : null
+        }
+      >
+        <table className="table">
+          <thead>
+            <tr>
+              {cols.map((c) => (
+                <th key={c}>{COLUMN_LABELS[c]}</th>
+              ))}
+              <th className="actions" aria-label="Remove" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t, i) => (
+              <tr key={i}>
+                {cols.map((c) => (
+                  <td key={c}>
+                    <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                  </td>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="actions" style={{ marginTop: 12 }}>
-          {dirty ? <span className="hint">Unsaved changes</span> : null}
+                <td className="actions">
+                  <button type="button" className="btn ghost icon small" aria-label={`Remove team ${t.number}`} title="Remove" onClick={() => {
+                    setDirty(true);
+                    setRows((r) => r.filter((_x, j) => j !== i));
+                  }}>
+                    <Icon name="x" size={14} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableBox>
+      {dirty ? (
+        <div className="actions">
+          <span className="hint">Unsaved changes</span>
           <span className="spacer" />
-          <button type="button" className="btn" disabled={!dirty || busy} onClick={() => {
+          <button type="button" className="btn" disabled={busy} onClick={() => {
             setDirty(false);
             setRows(desk.teams);
             setProblems([]);
           }}>
             Undo changes
           </button>
-          <button type="button" className="btn primary" disabled={!dirty || busy} onClick={() => void save()}>
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
             Save teams
           </button>
         </div>
-      </div>
-    </section>
+      ) : null}
+    </Card>
   );
 }

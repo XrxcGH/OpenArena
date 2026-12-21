@@ -7,6 +7,13 @@ export function fieldSystemLabel(desk: DeskInfo | null, source: string | null | 
   return source;
 }
 
+/** The short mode word for badges and the title bar; modeBadge() gives the full sentence. */
+export function modeWord(mode: 'linked' | 'allInOne' | null | undefined): string {
+  if (mode === 'linked') return 'Linked';
+  if (mode === 'allInOne') return 'All-in-one';
+  return 'Mode not chosen';
+}
+
 /** Bytes as GB with one decimal. */
 export function gb(bytes: number | null): string {
   return bytes === null ? 'Unknown' : `${(bytes / 1024 ** 3).toFixed(1)} GB`;

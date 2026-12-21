@@ -2,6 +2,7 @@ import type { SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 const STATE_TONE: Record<SourceState, string> = {
@@ -34,9 +35,8 @@ export function SourcesPage({ state }: PageProps) {
   return (
     <>
       <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the OpenArena core is doing." />
-      <section className="card">
-        <div className="card-head">Sources</div>
-        <div className="table-box">
+      <Card title="Sources">
+        <TableBox>
           <table className="table">
             <thead>
               <tr>
@@ -65,27 +65,30 @@ export function SourcesPage({ state }: PageProps) {
               ))}
             </tbody>
           </table>
-        </div>
-      </section>
-      <div className="cards" style={{ marginTop: 16 }}>
+        </TableBox>
+      </Card>
+      <div className="cards">
         <section className="card">
           <div className="card-head">Core watchdog</div>
           <div className="card-body">
             <dl className="kv">
               <dt>Running since</dt>
-              <dd>{new Date(h.startedAt).toLocaleString()}</dd>
+              <dd className="mono">{new Date(h.startedAt).toLocaleString()}</dd>
               <dt>Event log</dt>
               <dd>
                 {h.logOk ? <span className="badge ok">Writing</span> : <span className="badge err">Not writing</span>} at {h.lastSeq}
               </dd>
               <dt>Event loop delay</dt>
-              <dd className={h.maxLoopLagMs > 200 ? 'text-warn' : ''}>
-                {h.loopLagMs} ms now, {h.maxLoopLagMs} ms worst
+              <dd>
+                {h.maxLoopLagMs > 200 ? <span className="badge warn">! Slow</span> : null}{' '}
+                <span className="mono">
+                  {h.loopLagMs} ms now, {h.maxLoopLagMs} ms worst
+                </span>
               </dd>
               <dt>Restarts (10 min)</dt>
-              <dd>{h.restarts === null ? 'Run without the desktop app' : h.restarts}</dd>
+              <dd className={h.restarts === null ? undefined : 'mono'}>{h.restarts === null ? 'Run without the desktop app' : h.restarts}</dd>
               <dt>Screens connected</dt>
-              <dd>{h.screensConnected}</dd>
+              <dd className="mono">{h.screensConnected}</dd>
             </dl>
           </div>
         </section>
@@ -94,14 +97,17 @@ export function SourcesPage({ state }: PageProps) {
           <div className="card-body">
             <dl className="kv">
               <dt>Free space</dt>
-              <dd className={diskLow ? 'text-stop' : ''}>
-                {gb(h.diskFreeBytes)} of {gb(h.diskTotalBytes)}
+              <dd>
+                {diskLow ? <span className="badge err">✕ Disk low</span> : null}{' '}
+                <span className="mono">
+                  {gb(h.diskFreeBytes)} of {gb(h.diskTotalBytes)}
+                </span>
               </dd>
               <dt>Last backup</dt>
-              <dd>{h.lastBackupAt ? new Date(h.lastBackupAt).toLocaleString() : 'None yet'}</dd>
+              <dd className={h.lastBackupAt ? 'mono' : undefined}>{h.lastBackupAt ? new Date(h.lastBackupAt).toLocaleString() : 'None yet'}</dd>
               <dt>Event folder</dt>
-              <dd className="mono truncate" title={desk.dataDir}>
-                {desk.dataDir}
+              <dd>
+                <CopyPath path={desk.dataDir} label="Copy the event folder path" />
               </dd>
               <dt>Log stream</dt>
               <dd className="mono">{state.meta.stream}</dd>

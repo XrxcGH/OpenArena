@@ -1,4 +1,4 @@
-/* Shared page pieces: card header (.pg-head), compact empty state, and callout (.cd-callout).
+/* Shared page pieces: card header (.pg-head), compact empty state, callout (.cd-callout), and path well (.cd-path / .pg-path).
    Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
    Tokens only; the shared classes (.btn, .input, .panel, .badge) are styled in kit.css. */
 
@@ -8,6 +8,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4, 16px);
+}
+/* The card's gap is the only spacing: flex margins do not collapse, so browser margins would stack on it. */
+.pg-card > :where(p, ul, ol) {
+  margin: 0;
 }
 .pg-head {
   display: flex;
@@ -139,4 +143,61 @@
   flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.cd-callout-body > :where(p, ul, ol) {
+  margin: 0;
+}
+.cd-callout-body > * + * {
+  margin-top: var(--space-2, 8px);
+}
+
+/* ---------------------------------------------------------------- paths */
+.cd-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+  min-height: var(--control-h, 36px);
+  padding: 4px 6px 4px var(--space-3, 12px);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 8px);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text);
+}
+.cd-path > .truncate,
+.cd-path > .pg-path {
+  flex: 1;
+  min-width: 0;
+}
+/* A path that keeps its last part visible: the folders in front are cut with an ellipsis first. */
+.pg-path {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  vertical-align: bottom;
+}
+.pg-path-head {
+  /* Gives up its room long before the last part does (flex-shrink is weighted by size, so 1 against 1 cut both). */
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.pg-path-tail {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+.pg-path-none {
+  color: var(--muted);
+  font-family: var(--font-ui);
 }

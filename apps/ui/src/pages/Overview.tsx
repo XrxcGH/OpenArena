@@ -2,7 +2,7 @@ import { STATE_WORDS, modeBadge } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { EmptyState } from '../shell/pageKit.js';
+import { EmptyState, UrlText } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 export function OverviewPage({ state }: PageProps) {
@@ -11,7 +11,7 @@ export function OverviewPage({ state }: PageProps) {
   const listening = desk.lan.endpoints.filter((e) => e.listening);
   return (
     <>
-      <PageHeader title="Overview" sub={desk.event?.name ?? 'Not set up yet'} />
+      <PageHeader title="Overview" sub="The event at a glance." />
       <div className="cards">
         <section className="card">
           <div className="card-head">Event</div>
@@ -24,11 +24,11 @@ export function OverviewPage({ state }: PageProps) {
                 <span className="badge info">{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</span>
               </dd>
               <dt>Teams</dt>
-              <dd>{desk.teams.length}</dd>
+              <dd className="mono">{desk.teams.length}</dd>
               <dt>Matches known</dt>
-              <dd>{state.matches.order.length}</dd>
+              <dd className="mono">{state.matches.order.length}</dd>
               <dt>Results</dt>
-              <dd>{Object.keys(state.scoring.results).length}</dd>
+              <dd className="mono">{Object.keys(state.scoring.results).length}</dd>
               <dt>On the field</dt>
               <dd>
                 {onField.length === 0
@@ -51,8 +51,8 @@ export function OverviewPage({ state }: PageProps) {
               </EmptyState>
             ) : (
               listening.map((e) => (
-                <p key={e.url} className="big-url" style={{ fontSize: 18 }}>
-                  {e.url}
+                <p key={e.url} className="big-url sm">
+                  <UrlText url={e.url} />
                 </p>
               ))
             )}

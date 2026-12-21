@@ -2,8 +2,9 @@ import { PRODUCT_NAME, PRODUCT_TAGLINE, REPO_URL, modeBadge } from '@openarena/d
 import { SCHEMA_VERSION } from '@openarena/event-log';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
-import { Endorsement } from '../shell/brand.js';
+import { Endorsement, OpenArenaMark } from '../shell/brand.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Card, CopyPath } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 /** FIRST's own disclaimer, word for word as FIRST asks it to be used. */
@@ -16,11 +17,10 @@ export function AboutPage(_props: PageProps) {
   return (
     <>
       <PageHeader title="About" />
-      <section className="panel" style={{ maxWidth: 820 }}>
-        <div className="panel-head">About {PRODUCT_NAME}</div>
+      <Card title={`About ${PRODUCT_NAME}`}>
         <div className="about-head">
           <div className="about-tile" aria-hidden="true">
-            {PRODUCT_NAME.charAt(0)}
+            <OpenArenaMark />
           </div>
           <div className="col" style={{ gap: 2 }}>
             <span className="about-name">{PRODUCT_NAME}</span>
@@ -40,7 +40,9 @@ export function AboutPage(_props: PageProps) {
           <dt>Field system adapter</dt>
           <dd className="mono">{desk.event?.fieldSystemMode === 'linked' ? modeBadge('linked', fieldSystemLabel(desk, desk.event.fieldSystemSource)) : 'None (all-in-one)'}</dd>
           <dt>Data folder</dt>
-          <dd className="mono">{desk.dataDir}</dd>
+          <dd>
+            <CopyPath path={desk.dataDir} label="Copy the data folder path" />
+          </dd>
           <dt>Source code</dt>
           <dd className="mono">{REPO_URL}</dd>
         </dl>
@@ -54,7 +56,8 @@ export function AboutPage(_props: PageProps) {
         <div className="about-foot">
           <Endorsement link />
         </div>
-      </section>
+      </Card>
     </>
   );
 }
+

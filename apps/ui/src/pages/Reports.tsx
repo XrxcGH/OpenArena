@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { message } from '@openarena/domain';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Callout } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction, usePoll } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
@@ -64,7 +66,7 @@ export function ReportsPage(_props: PageProps) {
             </tbody>
           </table>
         </div>
-        <div className="aio-actions">
+        <div className="actions end">
           <button type="button" className="btn" disabled={write.busy} onClick={() => void write.run('/api/export/write')}>
             Write every export to the event folder
           </button>
@@ -73,21 +75,26 @@ export function ReportsPage(_props: PageProps) {
       </Section>
 
       <Section title="Backup">
-        {backup && backup.status === 200 ? (
+        {backup && backup.status === 200 && !backup.target ? (
+          // No folder yet: one warning, and the folder form below is the action (no Back up now that cannot act).
+          <Callout kind="warn">{message('backup.noLocation').what} Set a backup folder below.</Callout>
+        ) : backup && backup.status === 200 && backup.target ? (
           <>
             <p>
-              Location: <strong>{backup.target ? backup.target.label : 'Not set'}</strong>
-              {backup.target ? <span className="aio-muted"> ({backup.target.path})</span> : null}
+              Location: <strong>{backup.target.label}</strong> <span className="aio-muted">({backup.target.path})</span>
             </p>
-            <p className={backup.amber ? 'aio-amber' : undefined}>
+            <p>
               {backup.lastGoodBackup
                 ? `Last good backup ${Math.round((backup.ageMs ?? 0) / 60000)} minutes ago, through log entry ${backup.lastGoodBackup.throughSeq}.`
                 : 'No backup has been written yet.'}
             </p>
-            {backup.says ? <p className="aio-amber">{backup.says}</p> : null}
-            {backup.lastBackup && !backup.lastBackup.ok ? <p className="aio-amber">The last try failed: {backup.lastBackup.reason}</p> : null}
-            <div className="aio-actions">
-              <button type="button" className="btn primary" disabled={now.busy || !backup.target} onClick={() => void now.run('/api/backup/now')}>
+            {backup.says || (backup.lastBackup && !backup.lastBackup.ok) ? (
+              <Callout kind="warn">
+                {[backup.says, backup.lastBackup && !backup.lastBackup.ok ? `The last try failed: ${backup.lastBackup.reason}` : null].filter(Boolean).join(' ')}
+              </Callout>
+            ) : null}
+            <div className="actions end">
+              <button type="button" className="btn primary" disabled={now.busy} onClick={() => void now.run('/api/backup/now')}>
                 Back up now
               </button>
             </div>
@@ -100,13 +107,15 @@ export function ReportsPage(_props: PageProps) {
           OpenArena backs up after every commit and every 5 minutes. Choose a folder on another drive, such as a USB drive. Admin, on
           this computer only.
         </p>
-        <div className="aio-row">
+        <div className="field-grid">
           <Labeled label="Backup folder">
-            <input className="input" size={40} value={path} onChange={(e) => setPath(e.target.value)} />
+            <input className="input" value={path} onChange={(e) => setPath(e.target.value)} />
           </Labeled>
           <Labeled label="Label (shown on screens)">
-            <input className="input" size={16} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
           </Labeled>
+        </div>
+        <div className="actions end">
           <button type="button" className="btn" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
             Set backup folder
           </button>
@@ -119,10 +128,12 @@ export function ReportsPage(_props: PageProps) {
           Use this when the desk computer is replaced. Type the backup folder, then restart OpenArena. The current event folder is kept
           beside the restored one, and the head referee confirms the next match before anything starts.
         </p>
-        <div className="aio-row">
+        <div className="field-grid">
           <Labeled label="Backup folder to restore">
-            <input className="input" size={48} value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
+            <input className="input" value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
           </Labeled>
+        </div>
+        <div className="actions end">
           <button type="button" className="btn stop" disabled={restore.busy || !restorePath.trim()} onClick={() => void restore.run('/api/backup/restore', { path: restorePath })}>
             Restore at next start
           </button>

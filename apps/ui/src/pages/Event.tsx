@@ -5,7 +5,7 @@ import { post, useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
-import { Callout } from '../shell/pageKit.js';
+import { Callout, Card } from '../shell/pageKit.js';
 import { EventFields } from '../wizard/Wizard.js';
 import type { PageProps } from './index.js';
 
@@ -20,26 +20,24 @@ export function EventPage({ state }: PageProps) {
   return (
     <>
       <PageHeader title="Event" sub={`${program?.displayName ?? event.programId}, ${pack ? `${pack.seasonLabel}: ${pack.gameName}` : event.seasonPackId}. ${HOST_KIND_LABELS[event.hostKind]}${event.official ? ', official' : ''}.`} />
-      <div className="cards">
-        <section className="card">
-          <div className="card-head">Field system mode</div>
-          <div className="card-body">
-            <p>
-              <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
-            </p>
-            <p className="hint">
-              {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
-            </p>
-            <button type="button" className="btn" onClick={() => setSwitching(true)}>
-              Switch mode
-            </button>
-          </div>
-        </section>
-      </div>
-      <h2 className="section-title">Event details</h2>
-      <AdminGate what="change the event details">
-        <EventDetails event={event} />
-      </AdminGate>
+      <Card title="Field system mode">
+        <p>
+          <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
+        </p>
+        <p className="hint">
+          {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
+        </p>
+        <div className="actions end">
+          <button type="button" className="btn" onClick={() => setSwitching(true)}>
+            Switch mode
+          </button>
+        </div>
+      </Card>
+      <Card title="Event details">
+        <AdminGate what="change the event details">
+          <EventDetails event={event} />
+        </AdminGate>
+      </Card>
       {switching ? <SwitchModeDialog state={state} onClose={() => setSwitching(false)} /> : null}
     </>
   );
@@ -63,20 +61,19 @@ function EventDetails({ event }: { event: StoredEvent }) {
     await refresh();
   };
   return (
-    <section className="panel" style={{ maxWidth: 820 }}>
+    <>
       <Problems items={problems} />
       <EventFields draft={draft} set={(p) => setDraft((d) => ({ ...d, ...p }))} keyLocked />
       <div className="field-row">
         <label htmlFor="ev-host">Host name</label>
         <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => setDraft((d) => ({ ...d, hostName: e.target.value }))} />
       </div>
-      <div className="actions">
-        <span className="spacer" />
+      <div className="actions end">
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
           Save
         </button>
       </div>
-    </section>
+    </>
   );
 }
 

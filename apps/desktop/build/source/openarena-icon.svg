@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="OpenArena">
+  <title>OpenArena</title>
+  <rect x="10" y="10" width="236" height="236" rx="40" fill="#1C2126"/>
+  <g transform="translate(56.32 56.32) scale(1.4336)">
+    <path d="M5,32 V5 H32 M68,5 H95 V32 M95,68 V95 H68 M32,95 H5 V68" fill="none" stroke="#F7F4EF" stroke-width="10" stroke-linecap="butt"/>
+    <rect x="38" y="38" width="24" height="24" fill="#A98CD1"/>
+  </g>
+</svg>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <title>OpenArena</title>
+    <link rel="icon" href="./brand/openarena-icon.svg" type="image/svg+xml" />
+    <!--
+      The desktop app's standby page: shown while the core starts, restarts, or cannot start, when the operator UI is
+      not up. The app loads it from its own resources (loadFile with the title, the body, the theme, and boot or done in the
+      query), so it reaches the bundled fonts with no core running. The layout is guide 3.3: the OpenArena mark as the
+      loading indicator, the heading and body (or, at boot, the status line) under it, and the credit centered on the
+      bottom edge; no Groundwork mark. The boot layout matches the UI's #boot startup screen (apps/ui/index.html), so
+      the hand-off to the UI does not jump.
+    -->
+    <link rel="preload" href="./brand/fonts/archivo-800-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./brand/fonts/inter-400-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./brand/fonts.css" />
+    <link rel="stylesheet" href="./brand/tokens.css" />
+    <script src="./standby.js"></script>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      .bar { height: var(--titlebar-h); background: var(--titlebar-bg); color: var(--titlebar-text); -webkit-app-region: drag; display: flex; align-items: center; padding-left: 12px; font-family: var(--font-head); font-size: 13px; font-weight: 700; }
+      main { position: relative; display: grid; place-content: center; justify-items: center; gap: 12px; height: calc(100% - var(--titlebar-h)); padding: 0 32px; box-sizing: border-box; text-align: center; }
+      /* The OpenArena mark: its four corner brackets ease in and out together around the center as the loading
+         indicator, and the square stays still. Under reduced motion the brackets are still too. */
+      .oa-mark { width: 64px; height: 64px; overflow: visible; color: var(--text); margin-bottom: 8px; }
+      .oa-mark rect { fill: var(--mark-square); }
+      .oa-mark .corners { transform-box: view-box; transform-origin: 50% 50%; animation: oa-converge 1.6s ease-in-out infinite; }
+      @keyframes oa-converge { 0%, 100% { transform: scale(1.25); } 50% { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { .oa-mark .corners { animation: none; } }
+      /* A page that waits for the operator (a start failure, or the core stopped restarting): nothing is in progress,
+         so the brackets stay still. */
+      .done .oa-mark .corners { animation: none; }
+      h1 { font-family: var(--font-head); font-size: 22px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+      p { margin: 0; max-width: 640px; font-family: var(--font-ui); font-size: 14px; line-height: 1.5; }
+      .says { color: var(--muted); }
+      .status { color: var(--text-2); }
+      .credit { position: absolute; bottom: 24px; left: 0; right: 0; margin: 0; text-align: center; font-family: var(--font-ui); font-size: 12px; line-height: 1.5; color: var(--muted); }
+      /* Boot: the mark alone in the middle and the status 20px below it, exactly where the UI's #boot draws them. */
+      .boot .oa-mark { margin-bottom: 0; }
+      .boot h1, .boot .says { display: none; }
+      .standby .status { display: none; }
+      .boot .status { position: absolute; top: calc(50% + 52px); left: 32px; right: 32px; margin: 0 auto; }
+    </style>
+  </head>
+  <body class="standby">
+    <div class="bar">OpenArena</div>
+    <main>
+      <svg class="oa-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><g class="corners" stroke="currentColor" stroke-width="10" stroke-linecap="butt" fill="none"><path d="M5,32 V5 H32" /><path d="M68,5 H95 V32" /><path d="M95,68 V95 H68" /><path d="M32,95 H5 V68" /></g><rect x="38" y="38" width="24" height="24" /></svg>
+      <h1 id="title">OpenArena</h1>
+      <p id="body" class="says"></p>
+      <p id="status" class="status" role="status"></p>
+      <footer id="credit" class="credit">OpenArena by Groundwork Robotics</footer>
+    </main>
+  </body>
+</html>

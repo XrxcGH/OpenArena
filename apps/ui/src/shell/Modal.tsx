@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Callout } from './pageKit.js';
 
 /** A dialog with a sticky title and action row. Esc and the backdrop close it unless `busy`. */
 export function Modal({ title, onClose, actions, children, busy = false, wide = false }: { title: string; onClose: () => void; actions: ReactNode; children: ReactNode; busy?: boolean; wide?: boolean }) {
@@ -36,10 +37,12 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
 export function Problems({ items }: { items: string[] }) {
   if (items.length === 0) return null;
   return (
-    <ul className="problems" role="alert">
-      {items.map((p) => (
-        <li key={p}>{p}</li>
-      ))}
-    </ul>
+    <Callout kind="err" role="alert" className="problems">
+      <ul>
+        {items.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ul>
+    </Callout>
   );
 }

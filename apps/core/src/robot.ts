@@ -27,7 +27,7 @@ import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
-const EXPERIMENTAL_OFF = 'The experimental robot control switch in Settings is off. The admin turns it on there first, after reading that robot control is unverified.';
+const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on there first.';
 /** After a restart no engine runs (a restart never re-enables a robot), though the log still says test. */
 export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when OpenArena restarted. Turn it off and on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';

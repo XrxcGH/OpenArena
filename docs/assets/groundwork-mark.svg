@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Groundwork Robotics">
+  <title>Groundwork Robotics</title>
+  <style>g{stroke:#1C2126}@media (prefers-color-scheme:dark){g{stroke:#F7F4EF}}</style>
+  <g stroke="#1C2126" stroke-width="10" stroke-linecap="butt" fill="none">
+    <path d="M50,18 V46"/>
+    <path d="M5,46 H95"/>
+    <path d="M20,64 H80"/>
+    <path d="M35,82 H65"/>
+  </g>
+</svg>

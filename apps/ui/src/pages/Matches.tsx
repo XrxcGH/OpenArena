@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { STATE_WORDS, formatClock, liveComparisonWord, message, readClock, type MatchRecord } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { EmptyState } from '../shell/pageKit.js';
+import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
@@ -21,6 +22,7 @@ const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committe
 
 /** The match console: load, start, and end matches, watch the clock, and commit results. */
 export function MatchesPage({ state }: PageProps) {
+  const { go } = useDesk();
   const [pack, setPack] = useState<SeasonPack | null>(null);
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
@@ -34,8 +36,22 @@ export function MatchesPage({ state }: PageProps) {
   return (
     <>
       <PageHeader title="Matches" sub="The match console: load, start, and end each field's match, watch the clock, and commit results." />
-      {!allInOne ? <p className="notice">{message('aio.notAllInOne').what}</p> : null}
+      {!allInOne ? <Callout>{message('aio.notAllInOne').what}</Callout> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
+      {state.matches.order.length === 0 ? (
+        <EmptyState
+          icon="schedule"
+          title="No matches yet"
+          actions={
+            <button type="button" className="btn" onClick={() => go('schedule')}>
+              Go to Schedule
+            </button>
+          }
+        >
+          Publish a qualification schedule first.
+        </EmptyState>
+      ) : (
+        <>
       {(fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f)).map((fieldId) => {
         const key = state.matches.onField[fieldId] ?? null;
         const record = key ? state.matches.byKey[key] : undefined;
@@ -43,11 +59,6 @@ export function MatchesPage({ state }: PageProps) {
         return <FieldConsole key={fieldId} label={label} fieldId={fieldId} record={record} pack={pack} state={state} />;
       })}
       <Section title="All matches">
-        {state.matches.order.length === 0 ? (
-          <EmptyState compact icon="schedule" title="No matches yet">
-            Publish a schedule on the Schedule page.
-          </EmptyState>
-        ) : (
         <div className="table-box">
         <table className="table aio">
           <thead>
@@ -80,8 +91,9 @@ export function MatchesPage({ state }: PageProps) {
           </tbody>
         </table>
         </div>
-        )}
       </Section>
+        </>
+      )}
     </>
   );
 }
@@ -90,7 +102,7 @@ function RestoreConfirm() {
   const confirm = useAction();
   const review = usePoll('/api/review', 3000) as ReviewReply | null;
   return (
-    <div className="notice warn" role="alert">
+    <Callout kind="warn" role="alert">
       <p>
         {message('backup.restoredConfirm').what} {message('backup.restoredConfirm').todo}
       </p>
@@ -100,7 +112,7 @@ function RestoreConfirm() {
         </button>
       </div>
       <ReplyLine reply={confirm.reply} />
-    </div>
+    </Callout>
   );
 }
 
@@ -118,6 +130,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
     return m.match.fieldId === fieldId && (m.state === 'scheduled' || m.state === 'replayPending');
   });
   const loadKey = choice || next || '';
+  const loadable = state.matches.order.filter((k) => state.matches.byKey[k]!.match.fieldId === fieldId && ['scheduled', 'replayPending'].includes(state.matches.byKey[k]!.state));
 
   const started = record?.startedAt ? Date.parse(record.startedAt) : null;
   const clock = pack && started !== null && record?.state === 'running' ? readClock(pack, now - started) : null;
@@ -142,18 +155,19 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
       ) : null}
 
       <div className="aio-actions">
-        {!record || record.state === 'posted' || record.state === 'scheduled' ? (
+        {(!record || record.state === 'posted' || record.state === 'scheduled') && loadable.length === 0 ? <p className="muted">No match is waiting for this field.</p> : null}
+        {(!record || record.state === 'posted' || record.state === 'scheduled') && loadable.length > 0 ? (
           <>
-            <select className="select" value={loadKey} onChange={(e) => setChoice(e.target.value)} aria-label="Match to load">
-              {state.matches.order
-                .filter((k) => state.matches.byKey[k]!.match.fieldId === fieldId && ['scheduled', 'replayPending'].includes(state.matches.byKey[k]!.state))
-                .map((k) => (
+            <Labeled label="Match to load">
+              <select className="select" value={loadKey} onChange={(e) => setChoice(e.target.value)}>
+                {loadable.map((k) => (
                   <option key={k} value={k}>
                     {k}
                     {state.matches.byKey[k]!.state === 'replayPending' ? ' (replay)' : ''}
                   </option>
                 ))}
-            </select>
+              </select>
+            </Labeled>
             <button type="button" className="btn primary" disabled={act.busy || !loadKey} onClick={() => void act.run('/api/match/load', { matchKey: loadKey, fieldId })}>
               Load
             </button>
@@ -207,7 +221,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
                 <strong>{sideLabel(side)}</strong> <span className="mono">{score}</span>
               </span>
             ))}
-            <span className="aio-record">
+            <strong>
               {committed
                 ? committed.result?.tie
                   ? 'Tie, committed'
@@ -215,7 +229,7 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
                 : totals
                   ? liveComparisonWord(Object.values(totals))
                   : ''}
-            </span>
+            </strong>
           </div>
           {!committed ? <p className="aio-muted">{message('aio.reviewWaiting').what}</p> : null}
           <div className="table-box">

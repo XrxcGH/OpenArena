@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@openarena/domain';
 import { PageHeader } from '../shell/AdminGate.js';
-import { EmptyState } from '../shell/pageKit.js';
+import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
@@ -25,7 +25,7 @@ export function ResultsPage({ state }: PageProps) {
   return (
     <>
       <PageHeader title="Results and rankings" sub="Committed results, live comparisons, rankings, and audited corrections." />
-      {allInOne ? <p className="notice aio-record">{RECORD_LINE}</p> : null}
+      {allInOne ? <Callout>{`${RECORD_LINE}.`}</Callout> : null}
 
       {pending.length > 0 ? (
         <Section title="Waiting for the head referee">
@@ -40,8 +40,8 @@ export function ResultsPage({ state }: PageProps) {
         </Section>
       ) : null}
 
-      <Section title={`Results (${committedKeys.length})`}>
-        <div className="table-box">
+      <Section title={committedKeys.length > 0 ? `Results (${committedKeys.length})` : 'Results'}>
+        <TableBox empty={committedKeys.length === 0 ? { icon: 'results', title: 'No results yet', hint: 'Results appear when the head referee commits a match.' } : null}>
         <table className="table aio">
           <thead>
             <tr>
@@ -78,7 +78,7 @@ export function ResultsPage({ state }: PageProps) {
             })}
           </tbody>
         </table>
-        </div>
+        </TableBox>
       </Section>
 
       <Section title={standings ? `Rankings after ${standings.asOfMatch ?? 'no matches'}` : 'Rankings'}>
@@ -120,7 +120,7 @@ export function ResultsPage({ state }: PageProps) {
           </table>
         </div>
         ) : (
-          <EmptyState compact icon="results" title="No committed results yet">
+          <EmptyState compact icon="results" title="No rankings yet">
             Rankings appear once the head referee commits a result.
           </EmptyState>
         )}
@@ -259,12 +259,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
         </button>
       </div>
       {needsConfirm ? (
-        <div className="notice warn">
+        <Callout kind="warn" role="alert">
           <p>{needsConfirm}</p>
           <button type="button" className="btn stop" disabled={act.busy} onClick={() => void submit(true)}>
             Yes, correct it anyway
           </button>
-        </div>
+        </Callout>
       ) : (
         <ReplyLine reply={act.reply} done="Score corrected. Rankings recomputed." />
       )}

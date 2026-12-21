@@ -1,4 +1,8 @@
 /* Field lead panel. Kinetic's components from kit.css; tokens only. Stop All is the largest control on the page. */
+/* The panel is the page's one child, so it keeps the header's own 20 px to the first control. */
+.robot-panel > .page-header {
+  margin-bottom: var(--space-5);
+}
 .robot-panel .stop-all {
   display: flex;
   width: 100%;
@@ -9,13 +13,11 @@
   gap: var(--space-3);
   font-family: var(--font-ui);
   font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
   border-radius: var(--radius);
 }
 .robot-panel .robot-reply {
   margin: 0 0 var(--space-3);
-  max-width: 48rem;
 }
 .robot-panel .tiles {
   display: grid;
@@ -48,7 +50,6 @@
 }
 .robot-panel .bench {
   margin-top: var(--space-4);
-  max-width: 64rem;
 }
 .robot-panel .bench .row,
 .robot-panel .robot-row {

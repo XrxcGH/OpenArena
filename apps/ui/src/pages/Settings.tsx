@@ -3,31 +3,34 @@ import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
-import { Callout, CardHead, Segmented, Switch } from '../shell/pageKit.js';
+import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { robotAction } from './robotApi.js';
 
 export function SettingsPage({ state }: PageProps) {
   const { desk, restartCore } = useDesk();
+  const admin = desk.session?.role === 'admin';
   return (
     <>
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
-      <div className="cards">
-        <section className="card">
-          <div className="card-head">Core</div>
-          <div className="card-body">
-            <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
-            <button type="button" className="btn" onClick={() => void restartCore()}>
-              Restart the core now
-            </button>
-          </div>
-        </section>
-      </div>
-      <h2 className="section-title">Experimental: FTC robot control</h2>
-      <AdminGate what="change the experimental switch">
-        <RobotSwitch />
-        {desk.app.experimental.ftcRobotControlUnverified ? <RobotControlTest state={state} /> : null}
-      </AdminGate>
+      <Card title="Core">
+        <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+        <div className="actions end">
+          <button type="button" className="btn" onClick={() => void restartCore()}>
+            Restart the core now
+          </button>
+        </div>
+      </Card>
+      <Card title="Experimental: FTC robot control">
+        <AdminGate what="change the experimental switch">
+          <RobotSwitch />
+        </AdminGate>
+      </Card>
+      {admin && desk.app.experimental.ftcRobotControlUnverified ? (
+        <Card title="Robot control for this event">
+          <RobotControlTest state={state} />
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -52,37 +55,24 @@ function RobotSwitch() {
     await refresh();
   };
   return (
-    <section className="panel pg-card" style={{ maxWidth: 820 }}>
-      <CardHead icon="robot" title="Machine switch" sub="Off by default. Turning it on needs the acknowledgment and the admin code; turning it off needs neither.">
-        <span className={`badge ${on ? 'warn' : 'off'}`}>{on ? '! On' : 'Off'}</span>
-      </CardHead>
+    <>
+      <p className="hint">Turning it on needs the acknowledgment and the admin code. Turning it off needs neither.</p>
       <Callout kind="warn">{UNVERIFIED_LABEL}</Callout>
       <p>Bench tests not yet passed: {FTC_BENCH_TESTS.join(', ')}.</p>
-      <p>
-        The switch is {on ? <strong>on</strong> : <strong>off</strong>}. Even when it is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its
-        own gates on the event.
-      </p>
+      <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its own gates on the event.</p>
       <Problems items={problems} />
       {on ? (
-        <Switch checked label="Experimental FTC robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />
+        <Switch checked label="Robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />
       ) : (
-        <>
-          <label className="row" style={{ marginBottom: 12 }}>
-            <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I read this: robot control is experimental and unverified.
+        <div className="col" style={{ gap: 'var(--space-3)' }}>
+          <label className="checkbox">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I read this: robot control is experimental and unverified.
           </label>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <input className="input" type="password" autoComplete="current-password" aria-label="Admin code" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
-          </div>
-          <Switch
-            checked={false}
-            label="Experimental FTC robot control on this computer"
-            disabled={busy || !ack || !adminCode}
-            onChange={(v) => void (v ? set(true) : undefined)}
-          />
-          {!ack || !adminCode ? <p className="hint">Check the acknowledgment and type the admin code to turn the switch on.</p> : null}
-        </>
+          <input className="input" style={{ alignSelf: 'flex-start' }} type="password" autoComplete="current-password" aria-label="Admin code" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+          <Switch checked={false} label="Robot control on this computer" disabled={busy || !ack || !adminCode} onChange={(v) => void (v ? set(true) : undefined)} />
+        </div>
       )}
-    </section>
+    </>
   );
 }
 
@@ -123,8 +113,7 @@ function RobotControlTest({ state }: PageProps) {
   };
 
   return (
-    <section className="panel" style={{ maxWidth: 820, marginTop: 16 }}>
-      <div className="panel-head">Robot control for this event</div>
+    <>
       <p>
         Robot control is <strong>{setting.value}</strong>
         {setting.transport ? ` (${setting.transport === 'sim' ? 'simulator' : 'this laptop as the Driver Station'})` : ''}. This beta allows test only, with adults only.
@@ -132,12 +121,14 @@ function RobotControlTest({ state }: PageProps) {
       <Problems items={problems} />
       {setting.value === 'off' ? (
         <form
+          className="col"
+          style={{ gap: 'var(--space-3)' }}
           onSubmit={(e) => {
             e.preventDefault();
             void turnOn();
           }}
         >
-          <div className="form-grid" style={{ marginBottom: 12 }}>
+          <div className="form-grid">
             <span className="label" id="robot-link">
               Robot link
             </span>
@@ -163,22 +154,25 @@ function RobotControlTest({ state }: PageProps) {
             </label>
             <input id="robot-code" className="input" type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
           </div>
-          <label className="row" style={{ marginBottom: 12 }}>
-            <input type="checkbox" className="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand robot control is unverified: bench tests B0 to B16 have not
-            passed.
+          <label className="checkbox">
+            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I understand robot control is unverified: bench tests B0 to B16 have not passed.
           </label>
-          <label className="row" style={{ marginBottom: 12 }}>
-            <input type="checkbox" className="checkbox" checked={fieldLead} onChange={(e) => setFieldLead(e.target.checked)} />A named adult field lead with a current certificate is at this field.
+          <label className="checkbox">
+            <input type="checkbox" checked={fieldLead} onChange={(e) => setFieldLead(e.target.checked)} />A named adult field lead with a current certificate is at this field.
           </label>
-          <button type="submit" className="btn warn" disabled={busy || !ack || !fieldLead || !code || !reason.trim()}>
-            Turn on robot control test
-          </button>
+          <div className="actions end">
+            <button type="submit" className="btn warn" disabled={busy || !ack || !fieldLead || !code || !reason.trim()}>
+              Turn on robot control test
+            </button>
+          </div>
         </form>
       ) : (
-        <button type="button" className="btn" disabled={busy} onClick={() => void turnOff()}>
-          Turn off robot control
-        </button>
+        <div className="actions end">
+          <button type="button" className="btn" disabled={busy} onClick={() => void turnOff()}>
+            Turn off robot control
+          </button>
+        </div>
       )}
-    </section>
+    </>
   );
 }
