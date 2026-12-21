@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
-import { initialState, type MatchResult, type OpenArenaState, type ScheduledMatch, type Team } from '@openarena/domain';
+import { initialState, parseCsv, playoffWrites, type MatchResult, type OpenArenaState, type PlayoffAnswer, type ScheduledMatch, type Team } from '@openarena/domain';
 import { EXPORT_NAMES, buildExport } from '../src/allinone/exports-writer.js';
 import type { Engine } from '../src/allinone/engine.js';
 
@@ -88,5 +88,86 @@ describe('exports carry names a person reads', () => {
       expect(text, name).not.toContain('pm1');
       expect(text, name).not.toContain('Practice 1');
     }
+  });
+});
+
+/** The rows below the column header. */
+const dataRows = (csv: string, first: string): string[][] => {
+  const rows = parseCsv(csv);
+  return rows.slice(rows.findIndex((r) => r[0] === first) + 1);
+};
+
+const SEEDS = ['99901', '99902', '99903', '99904'];
+
+/** The fixture, with two alliances selected and the final-2 bracket played to a winner. */
+function withPlayoffs(): OpenArenaState {
+  const s = fixture();
+  for (const t of SEEDS.slice(2)) {
+    s.teams.byNumber[t] = team(t, `Fixture Team ${t.slice(-1)}`);
+    s.teams.order.push(t);
+  }
+  const answers: PlayoffAnswer[] = [
+    { eventId: 'a1', alliance: 1, team: '99903', response: 'accepted' },
+    { eventId: 'a2', alliance: 2, team: '99904', response: 'accepted' },
+  ];
+  s.playoffs.selection = { ...s.playoffs.selection, status: 'final', allianceCount: 2, picksPerAlliance: 1, captainPromotion: true, declinedCannotBePicked: true, formatId: 'final-2', seedOrder: SEEDS, asOfMatch: 'qm1', answers };
+  s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format: pack.playoffFormats.find((f) => f.id === 'final-2')!, fieldId: '1', dqLosesForAlliance: true };
+  for (let guard = 0; guard < 20; guard += 1) {
+    for (const w of playoffWrites(s)) {
+      if (w.kind === 'advance') s.playoffs.bracket.advanced.push({ eventId: `adv-${w.seriesId}`, seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey });
+      else {
+        s.playoffs.bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
+        s.matches.byKey[w.matchKey] = { match: { ...match(w.matchKey, w.level, w.number), set: w.set }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
+        s.matches.order.push(w.matchKey);
+      }
+    }
+    const key = s.matches.order.find((k) => s.matches.byKey[k]!.state === 'scheduled');
+    if (!key) break;
+    s.scoring.results[key] = { ...result(key, true), sides: [side('red', ['99901', '99903'], 61), side('blue', ['99902', '99904'], 44)] };
+    s.matches.byKey[key]!.state = 'committed';
+  }
+  return s;
+}
+
+describe('playoff exports', () => {
+  const played = { state: withPlayoffs(), pack: () => pack, profile: () => ftc } as unknown as Engine;
+  const playedBody = (name: (typeof EXPORT_NAMES)[number]): string => buildExport(played, name, () => [])!.body;
+
+  it('builds every export, before and after playoffs', () => {
+    for (const name of EXPORT_NAMES) {
+      expect(buildExport(engine, name, () => []), name).not.toBeNull();
+      expect(buildExport(played, name, () => []), name).not.toBeNull();
+    }
+    expect(EXPORT_NAMES).toContain('alliances.csv');
+    expect(EXPORT_NAMES).toContain('playoffs.csv');
+  });
+
+  it('writes the header alone with no playoffs', () => {
+    expect(parseCsv(body('alliances.csv')).at(-1)).toEqual(['alliance', 'captain', 'pick 1', 'backup', 'lineup']);
+    expect(parseCsv(body('playoffs.csv')).at(-1)).toEqual(['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status']);
+    expect(body('alliances.csv')).toContain('Results recorded by OpenArena for this event');
+    expect(JSON.parse(body('bundle.json')).playoffs).toBeNull();
+  });
+
+  it('writes the alliances and the bracket after selection and play', () => {
+    expect(dataRows(playedBody('alliances.csv'), 'alliance')).toEqual([
+      ['1', '99901 Fixture Team 1', '99903 Fixture Team 3', '', '99901 99903'],
+      ['2', '99902 Fixture Team 2', '99904 Fixture Team 4', '', '99902 99904'],
+    ]);
+    const rows = dataRows(playedBody('playoffs.csv'), 'series');
+    expect(rows[0]!.slice(0, 4)).toEqual(['F1', 'Final 1', '1', '2']);
+    expect(rows[0]![5]).toBe('Final 1');
+    expect(rows[0]![6]).toBe('Red 61, Blue 44');
+    expect(rows.filter((r) => r[8] === 'Decided').at(-1)![7]).toBe('Alliance 1');
+  });
+
+  it('puts the playoffs in the bundle, and still no practice', () => {
+    const bundle = JSON.parse(playedBody('bundle.json'));
+    expect(bundle.playoffs.selection.alliances[0].lineup).toEqual(['99901', '99903']);
+    expect(bundle.playoffs.bracket.champion).toBe(1);
+    expect(Object.keys(bundle.playoffs.byMatch).length).toBeGreaterThan(0);
+    const text = playedBody('bundle.json').split('"log"')[0]!;
+    expect(text).not.toContain('pm1');
+    expect(text).not.toContain('Practice 1');
   });
 });

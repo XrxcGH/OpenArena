@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
 import { foldSelection, initialState, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { InvitePanel, PlayoffsBoard } from '../src/pages/Playoffs.js';
 import { PAGES } from '../src/pages/index.js';
 
@@ -68,6 +69,15 @@ function doneState(): OpenArenaState {
 }
 
 const html = (state: OpenArenaState, p: SeasonPack = pack) => renderToString(<PlayoffsBoard state={state} pack={p} />);
+const desk: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+function page(id: string, state: OpenArenaState): string {
+  const Page = PAGES.find((p) => p.id === id)!.component;
+  return renderToString(
+    <DeskContext.Provider value={desk}>
+      <Page state={state} />
+    </DeskContext.Provider>,
+  );
+}
 
 describe('the Alliances and playoffs page', () => {
   it('sits in the Run section, only in all-in-one mode', () => {
@@ -167,6 +177,23 @@ describe('the Alliances and playoffs page', () => {
     const page = html(few);
     expect(page).toContain('3 ranked teams is too few for this season&#x27;s playoffs. The smallest playoff needs 4.');
     expect(page).toContain('Add teams and commit their matches, or run the event without playoffs.');
+  });
+
+  it('splits Results into qualification and playoff results once the bracket is played', () => {
+    const results = page('results', doneState());
+    expect(results).toContain('Playoff results (');
+    expect(results).toContain('Qualification rankings after Qualification 6');
+    const quals = page('results', ranked());
+    expect(quals).toContain('Rankings after Qualification 6');
+    expect(quals).not.toContain('Qualification rankings');
+  });
+
+  it('lists the alliances and the bracket on Reports', () => {
+    const reports = page('reports', doneState());
+    expect(reports).toContain('Alliances, with captains, picks, and backups');
+    expect(reports).toContain('href="/api/export/alliances.csv"');
+    expect(reports).toContain('Playoff bracket, with each series and its results');
+    expect(reports).toContain('href="/api/export/playoffs.csv"');
   });
 
   it('says it is loading the season pack, never a blank page', () => {

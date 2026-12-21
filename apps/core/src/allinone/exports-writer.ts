@@ -1,12 +1,31 @@
 /**
  * The Reports menu: schedule, results with breakdowns, rankings, the
- * corrections report, held entries, and a JSON bundle with the log segment
+ * corrections report, held entries, the alliances and the playoff bracket,
+ * and a JSON bundle with the log segment
  * that produced them. Written to the event folder's exports/ and served for
  * download. Never carries codes or machine settings.
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
-import { RECORD_LINE, correctionsCsv, isPracticeMatch, heldEntriesCsv, matchName, rankingsCsv, resultsCsv, scheduleChangesCsv, scheduleCsv, shapeFromProfile, teamLabel, teamsCsv } from '@openarena/domain';
+import {
+  RECORD_LINE,
+  alliancesCsv,
+  bracketView,
+  correctionsCsv,
+  isPracticeMatch,
+  heldEntriesCsv,
+  matchName,
+  playoffsCsv,
+  publicPlayoffs,
+  rankingsCsv,
+  resultsCsv,
+  scheduleChangesCsv,
+  scheduleCsv,
+  selectionView,
+  shapeFromProfile,
+  teamLabel,
+  teamsCsv,
+} from '@openarena/domain';
 import { atomicWrite, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
@@ -16,7 +35,7 @@ export interface ExportFile {
   body: string;
 }
 
-export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'schedule-changes.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'bundle.json'] as const;
+export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'schedule-changes.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'alliances.csv', 'playoffs.csv', 'bundle.json'] as const;
 export type ExportName = (typeof EXPORT_NAMES)[number];
 
 export function buildExport(engine: Engine, name: ExportName, events: () => AnyEnvelope[]): ExportFile | null {
@@ -48,6 +67,13 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
       return csv(correctionsCsv(state.scoring.corrections, state.scoring.disputes, names));
     case 'held.csv':
       return csv(heldEntriesCsv(state.scoring.held));
+    // Header only before playoffs, never null: a null export reads as an event not set up.
+    case 'alliances.csv': {
+      const view = selectionView(state.playoffs);
+      return csv(alliancesCsv(view, teamNames, view ? state.playoffs.selection.picksPerAlliance : (pack?.alliances?.picksPerAlliance ?? undefined)));
+    }
+    case 'playoffs.csv':
+      return csv(playoffsCsv(bracketView(state), names, state.scoring.results));
     case 'bundle.json':
       return {
         name,
@@ -66,6 +92,7 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
             corrections: state.scoring.corrections,
             disputes: state.scoring.disputes,
             held: state.scoring.held,
+            playoffs: publicPlayoffs(state) ?? null,
             log: events(),
           },
           null,

@@ -16,6 +16,8 @@ const EXPORTS: Array<[string, string]> = [
   ['rankings.csv', 'Rankings, with team names and named tiebreakers'],
   ['corrections.csv', 'Corrections and requests for review'],
   ['held.csv', 'Entries held when the mode changed'],
+  ['alliances.csv', 'Alliances, with captains, picks, and backups'],
+  ['playoffs.csv', 'Playoff bracket, with each series and its results'],
   ['bundle.json', 'Everything, with the event log, as JSON'],
 ];
 
