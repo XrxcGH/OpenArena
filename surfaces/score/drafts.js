@@ -125,6 +125,17 @@ export function sentLine(enteredAt, clockText) {
   return Number.isFinite(at) ? `Sent. The desk has this tablet's entry from ${clockText(at)}.` : 'Sent. The desk has this tablet\'s entry.';
 }
 
+/**
+ * While the match runs and on the check screen, before Send final: the entry
+ * is saved here and the desk has it, but nothing final is sent, so it never says Sent.
+ * @param {string} enteredAt
+ * @param {(ms: number) => string} clockText
+ */
+export function syncedLine(enteredAt, clockText) {
+  const at = Date.parse(enteredAt);
+  return Number.isFinite(at) ? `Saved on this tablet. Synced at ${clockText(at)}.` : 'Saved on this tablet.';
+}
+
 /** @param {string} id */
 export function unknownStationLine(id) {
   return `This link names station ${id}, which this event does not have. Pick this tablet's station.`;
