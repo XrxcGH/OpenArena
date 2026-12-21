@@ -1,0 +1,120 @@
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { initialState, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { PAGES } from '../src/pages/index.js';
+import { PracticeDialog } from '../src/pages/allinone/Practice.js';
+
+const SETTINGS = {
+  eventKey: 'shop-practice',
+  name: 'Shop practice',
+  shortName: 'Shop prac',
+  startDate: '2027-02-06',
+  endDate: '2027-02-06',
+  timeZone: 'America/Los_Angeles',
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  eventTier: 'standard',
+  fieldSystemMode: 'allInOne',
+  official: false,
+  hostKind: 'groundworkInHouse',
+  hostName: 'Groundwork Robotics',
+  fields: [{ fieldId: '1', label: 'Field 1' }],
+} as unknown as NonNullable<OpenArenaState['event']['settings']>;
+
+function practiceState(record?: MatchRecord): OpenArenaState {
+  const s = initialState();
+  s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+  s.event = { settings: SETTINGS };
+  if (record) {
+    s.matches = { byKey: { [record.match.matchKey]: record }, order: [record.match.matchKey], onField: { '1': record.match.matchKey } };
+    s.practice = { lastNumber: record.match.number, discarded: 0 };
+  }
+  return s;
+}
+
+const pm2: MatchRecord = {
+  match: { matchKey: 'pm2', level: 'practice', number: 2, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: [] }] },
+  state: 'committed',
+  isReplay: false,
+  period: null,
+  startedAt: null,
+};
+
+const value: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+
+function render(id: string, state: OpenArenaState): string {
+  const Page = PAGES.find((p) => p.id === id)!.component;
+  return renderToString(
+    <DeskContext.Provider value={value}>
+      <Page state={state} />
+    </DeskContext.Provider>,
+  );
+}
+
+describe('practice matches at the desk', () => {
+  it('the Matches page offers a practice match with no schedule', () => {
+    const html = render('matches', practiceState());
+    expect(html).toContain('Practice match');
+    expect(html).toContain('Start a practice match');
+    expect(html).toContain('Ctrl+Shift+P');
+    expect(html).toContain('No scheduled matches yet');
+    expect(html).toContain('Publish a qualification schedule, or run a practice match above.');
+  });
+
+  it('a committed practice match on the field shows its practice buttons and line', () => {
+    const s = practiceState(pm2);
+    s.scoring.results.pm2 = {
+      matchKey: 'pm2',
+      eventId: 'x',
+      official: false,
+      source: 'openarena',
+      sides: [
+        { id: 'red', teams: ['99901'], score: 45, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} },
+        { id: 'blue', teams: [], score: 30, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} },
+      ],
+      result: { winner: 'red', tie: false },
+      breakdown: { sides: {}, field: {} },
+      committedAt: '',
+    } as never;
+    const html = render('matches', s);
+    expect(html).toContain('Practice 2');
+    for (const text of ['Run again', 'New practice match', 'Keep and clear the field', 'Discard', 'Practice. Not an official result.', 'Red 45, Blue 30. Red wins.']) expect(html).toContain(text);
+    // No scheduled-match buttons and no scheduled table for a practice match.
+    expect(html).not.toContain('Post to screens');
+    expect(html).not.toContain('Scheduled matches');
+  });
+
+  it('a stopped practice match offers Run again, Score what was played, and Discard', () => {
+    const html = render('matches', practiceState({ ...pm2, state: 'aborted' }));
+    for (const text of ['Run again', 'Score what was played', 'Discard', 'This practice match was stopped.']) expect(html).toContain(text);
+    expect(html).not.toContain('Set for replay');
+  });
+
+  it('a running practice match has Stop the match, and no Official abort', () => {
+    const html = render('matches', practiceState({ ...pm2, state: 'running', startedAt: new Date().toISOString() }));
+    expect(html).toContain('Stop the match');
+    expect(html).not.toContain('Abort (Official)');
+  });
+
+  it('Results, Schedule, and Overview leave practice out', () => {
+    const s = practiceState(pm2);
+    s.scoring.results.pm2 = { matchKey: 'pm2', eventId: 'x', official: false, source: 'openarena', sides: [], breakdown: { sides: {}, field: {} }, committedAt: '' } as never;
+    expect(render('results', s)).not.toContain('pm2');
+    expect(render('schedule', s)).not.toContain('Published matches');
+  });
+
+  it('the dialog has one slot per station from the profile: 3 per side for FRC', () => {
+    const html = renderToString(
+      <PracticeDialog
+        state={practiceState()}
+        shape={{ sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }], teamsPerSide: 3 }}
+        onClose={() => {}}
+      />,
+    );
+    expect(html).toContain('Red alliance');
+    expect(html).toContain('Blue 3');
+    expect(html).toContain('Pick up to 6 teams. Empty stations are fine. Practice matches are never ranked.');
+    expect(html).toContain('Load on the field');
+  });
+});

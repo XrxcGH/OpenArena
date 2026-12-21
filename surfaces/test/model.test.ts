@@ -204,6 +204,8 @@ describe('rankings and idle screens', () => {
   it('says why when there is nothing to show', () => {
     expect(idlePlan(stateWith([])).standby).toEqual(SAYS.noSchedule);
     expect(idlePlan(stateWith([], { meta: { stream: null, lastSeq: 0, eventKey: 'unconfigured', program: 'ftc' } })).standby).toEqual(SAYS.noEvent);
+    // The Events home's lobby: no event is open.
+    expect(idlePlan(stateWith([], { meta: { stream: null, lastSeq: 0, eventKey: 'home', program: 'ftc' } })).standby).toEqual(SAYS.noEvent);
     expect(idlePlan(stateWith([], { mode: { fieldMode: 'linked', fieldSystem: null, official: false } })).standby).toEqual(LINKED_STANDBY);
     expect(idlePlan(stateWith([record(1, 'posted', ['99901'], ['99902'])])).standby).toEqual(SAYS.noMatch);
     expect(idlePlan(stateWith([record(1, 'scheduled', ['99901'], ['99902'])])).panels).toEqual(['next']);

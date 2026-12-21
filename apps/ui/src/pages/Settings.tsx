@@ -1,36 +1,48 @@
 import { useState } from 'react';
 import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { AppearanceCard } from '../shell/AppearanceCard.js';
 import { Problems } from '../shell/Modal.js';
 import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { robotAction } from './robotApi.js';
 
 export function SettingsPage({ state }: PageProps) {
-  const { desk, restartCore } = useDesk();
+  const { desk, restartCore, matchRunning } = useDesk();
   const admin = desk.session?.role === 'admin';
   return (
     <>
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
+      <AppearanceCard />
       <Card title="Core">
-        <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
-        <div className="actions end">
-          <button type="button" className="btn" onClick={() => void restartCore()}>
+        <div className="card-row">
+          <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+          <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
             Restart the core now
           </button>
         </div>
       </Card>
-      <Card title="Experimental: FTC robot control">
-        <AdminGate what="change the experimental switch">
-          <RobotSwitch />
-        </AdminGate>
-      </Card>
-      {admin && desk.app.experimental.ftcRobotControlUnverified ? (
-        <Card title="Robot control for this event">
-          <RobotControlTest state={state} />
+      {/* A program with no robot control (FRC): one plain card in place of both robot cards. */}
+      {!robotUiShown(desk, state) ? (
+        <Card title="Robot control">
+          <p>{robotNotOffered(desk).body[0]}</p>
         </Card>
-      ) : null}
+      ) : (
+        <>
+          <Card title="Experimental: FTC robot control">
+            <AdminGate what="change the experimental switch">
+              <RobotSwitch />
+            </AdminGate>
+          </Card>
+          {admin && desk.app.experimental.ftcRobotControlUnverified ? (
+            <Card title="Robot control for this event">
+              <RobotControlTest state={state} />
+            </Card>
+          ) : null}
+        </>
+      )}
     </>
   );
 }
@@ -84,7 +96,7 @@ function RobotSwitch() {
 function RobotControlTest({ state }: PageProps) {
   const { toast, go } = useDesk();
   const setting = state.robot.setting ?? { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null };
-  const [transport, setTransport] = useState<'sim' | 'udp'>('sim');
+  const [transport, setTransport] = useState<'sim' | 'bench' | 'practice'>('sim');
   const [team, setTeam] = useState('');
   const [code, setCode] = useState('');
   const [reason, setReason] = useState('');
@@ -95,7 +107,9 @@ function RobotControlTest({ state }: PageProps) {
 
   const turnOn = async () => {
     setBusy(true);
-    const says = await robotAction('setting', { value: 'test', transport, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
+    // Mode D is bench tests on one hub, or practice matches with a hub that passed the bench (the core checks the gate).
+    const link = transport === 'sim' ? { transport: 'sim' } : { transport: 'udp', purpose: transport };
+    const says = await robotAction('setting', { value: 'test', ...link, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
     setBusy(false);
     setCode('');
     if (says) return setProblems([says]);
@@ -116,7 +130,7 @@ function RobotControlTest({ state }: PageProps) {
     <>
       <p>
         Robot control is <strong>{setting.value}</strong>
-        {setting.transport ? ` (${setting.transport === 'sim' ? 'simulator' : 'this laptop as the Driver Station'})` : ''}. This beta allows test only, with adults only.
+        {setting.transport ? ` (${setting.transport === 'sim' ? 'simulator' : setting.purpose === 'practice' ? 'this laptop as the Driver Station, practice matches' : 'this laptop, bench tests on one hub'})` : ''}. This beta allows test only, with adults only.
       </p>
       <Problems items={problems} />
       {setting.value === 'off' ? (
@@ -132,13 +146,14 @@ function RobotControlTest({ state }: PageProps) {
             <span className="label" id="robot-link">
               Robot link
             </span>
-            <Segmented<'sim' | 'udp'>
+            <Segmented<'sim' | 'bench' | 'practice'>
               label="Robot link"
               value={transport}
               onChange={setTransport}
               options={[
                 { value: 'sim', label: 'Simulator (no real robot)' },
-                { value: 'udp', label: "This laptop as one team's Driver Station (Mode D, bench only)" },
+                { value: 'bench', label: 'Bench tests on one Groundwork hub (Mode D)' },
+                { value: 'practice', label: 'Practice matches with a bench-passed hub (Mode D)' },
               ]}
             />
             <label className="label" htmlFor="robot-team">

@@ -1,0 +1,19 @@
+/* Field tools: small additions to the kit's cards and tables. Tokens only. */
+.ft-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.ft-press {
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.ft-device {
+  overflow-wrap: anywhere;
+}
+.ft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

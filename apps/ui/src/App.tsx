@@ -1,43 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
+import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES, PAGE_SECTIONS } from './pages/index.js';
+import { setColors, setMode, syncDesktopAppearance, useAppearance, type Colors } from './shell/appearance.js';
 import { EventBar, type Theme } from './shell/EventBar.js';
 import { Icon } from './shell/icons.js';
 import type { MenuEntry } from './shell/Menu.js';
 import { Modal, Problems } from './shell/Modal.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
+import { restartNoticeText } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
 import { notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
+import { EventsHome } from './events/EventsHome.js';
+import { EventFlow, type EventRequest } from './events/EventDialogs.js';
+import { eventMenuItems } from './events/menu.js';
+import { stopAll } from './pages/robotApi.js';
+import { requestPractice } from './lib/practice.js';
+import { FieldKeys, KEYS_HELP_EVENT } from './shell/FieldKeys.js';
 
 const POLL_MS = 1000;
 const DESK_POLL_MS = 3000;
-
-function readTheme(): Theme {
-  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-}
-
-function applyTheme(theme: Theme): void {
-  document.documentElement.setAttribute('data-theme', theme);
-  document.documentElement.style.colorScheme = theme;
-  try {
-    localStorage.setItem('openarena.theme', theme);
-  } catch {
-    // Private mode: the choice lasts for this window only.
-  }
-  void window.openarena?.desktop?.setTheme?.(theme);
-}
 
 export function App() {
   const [status, setStatus] = useState<CoreStatus>({ kind: 'connecting' });
   const [desk, setDesk] = useState<DeskInfo | null>(null);
   const [pageId, setPageId] = useState(HOME_PAGE);
-  const [theme, setTheme] = useState<Theme>(readTheme);
+  const { mode: theme, colors } = useAppearance();
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
+  const [eventRequest, setEventRequest] = useState<EventRequest | null>(null);
   const [now, setNow] = useState(() => new Date());
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
@@ -52,7 +46,7 @@ export function App() {
   useEffect(() => {
     const bridge = window.openarena?.desktop;
     if (bridge) document.documentElement.classList.add(bridge.platform === 'darwin' ? 'desktop-mac' : 'desktop-win');
-    void bridge?.setTheme?.(readTheme());
+    syncDesktopAppearance();
   }, []);
 
   useEffect(() => {
@@ -96,7 +90,15 @@ export function App() {
     notify(text, kind);
   }, []);
 
+  // A match clock is running. A restart now would take the core away, and Stop All with it, until the core is back.
+  const live = status.kind === 'up' ? status.state : null;
+  const matchRunning = live ? Object.values(live.matches.onField).some((k) => k != null && robotsMayRun(live.matches.byKey[k]?.state ?? 'scheduled')) : false;
+
   const restartCore = useCallback(async () => {
+    if (matchRunning) {
+      toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
+      return;
+    }
     const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
       toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
@@ -104,7 +106,7 @@ export function App() {
     } else {
       toast('Stop the OpenArena core and start it again to use the new settings.', 'info');
     }
-  }, [toast]);
+  }, [toast, matchRunning]);
 
   const go = useCallback(
     (id: string) => {
@@ -114,24 +116,27 @@ export function App() {
     [narrow],
   );
 
-  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go } : null), [desk, refresh, toast, restartCore, go]);
+  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go, matchRunning } : null), [desk, refresh, toast, restartCore, go, matchRunning]);
 
   const state = status.kind === 'up' ? status.state : null;
   const inShell = Boolean(state && desk && !desk.wizard.needed);
   const page = PAGES.find((p) => p.id === pageId) ?? PAGES.find((p) => p.id === HOME_PAGE)!;
 
-  const switchTheme = useCallback(
-    (next: Theme) => {
-      applyTheme(next);
-      setTheme(next);
-    },
-    [],
-  );
+  const switchTheme = useCallback((next: Theme) => setMode(next), []);
 
   // UI scale keys: Ctrl+=, Ctrl+-, Ctrl+0.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      // Ctrl+Shift+P: a practice match, from any page.
+      if (e.shiftKey && e.key.toLowerCase() === 'p') {
+        if (inShell) {
+          go('matches');
+          requestPractice();
+        }
+        e.preventDefault();
+        return;
+      }
       if (e.key === '=' || e.key === '+' || e.code === 'NumpadAdd') setUiScale(stepUiScale(scale, 1));
       else if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') setUiScale(stepUiScale(scale, -1));
       else if (e.key === '0' || e.code === 'Numpad0') setUiScale(1);
@@ -140,7 +145,19 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [scale]);
+  }, [scale, inShell, go]);
+
+  // Ctrl+O: open another event, from any screen with the event library.
+  const libraryOn = Boolean(desk?.library?.enabled);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'o') return;
+      e.preventDefault();
+      if (libraryOn) setEventRequest((r) => r ?? { kind: 'open' });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [libraryOn]);
 
   // The window title (taskbar and Alt+Tab).
   useEffect(() => {
@@ -168,40 +185,77 @@ export function App() {
   const menus = buildMenus({
     inShell,
     theme,
+    colors,
     collapsed: collapsedPref,
     scale,
     emergencyUp: Boolean(state?.alerts.emergency),
+    matchRunning,
     go,
     setTheme: switchTheme,
     restartCore,
     openEmergency: (mode) => setEmergencyOpen(mode),
+    eventItems: eventMenuItems(desk?.library, setEventRequest),
   });
   const modeWord = state?.mode.fieldMode === 'linked' ? 'Linked' : state?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
-  const segments = inShell ? [page.label, desk?.event?.shortName || desk?.event?.name || '', modeWord] : [desk?.wizard.needed ? 'Setup' : ''];
+  const segments = inShell ? [page.label, desk?.event?.shortName || desk?.event?.name || '', modeWord] : [desk?.library?.home ? 'Events' : desk?.wizard.needed ? 'Setup' : ''];
+
+  // Stop All is on every screen. With no state yet (connecting, or the core unreachable) the event bar cannot draw, so this bar carries Stop All alone.
+  const standbyStopAll = (
+    <div className="connbar" aria-label="Event bar">
+      <div className="connbar-fit" />
+      <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
+        <button type="button" className="btn stop connbar-stop-all" onClick={() => void stopAll().then((r) => (r.refused.length > 0 ? r.refused.forEach((why) => notify(why, 'err')) : notify(r.says, 'info')))}>
+          <span aria-hidden="true">✕</span> Stop All
+        </button>
+      </div>
+    </div>
+  );
 
   let body;
   if (status.kind === 'down') {
     const m = message('ui.coreUnreachable');
     body = (
-      <div className="standby" role="alert">
-        <h1>{m.what}</h1>
-        <p>{m.todo}</p>
-      </div>
+      <>
+        {standbyStopAll}
+        <div className="standby" role="alert">
+          <h1>{m.what}</h1>
+          <p>{m.todo}</p>
+        </div>
+      </>
     );
   } else if (!state || !desk) {
     body = (
-      <div className="standby" role="status">
-        <h1>{message('surface.connecting').what}</h1>
-        <div className="spinner lg show" aria-hidden="true" />
-      </div>
+      <>
+        {standbyStopAll}
+        <div className="standby" role="status">
+          <h1>{message('surface.connecting').what}</h1>
+          <div className="spinner lg show" aria-hidden="true" />
+        </div>
+      </>
+    );
+  } else if (desk.library?.home) {
+    // The Events home: no event is open. Stop All and Emergency stay on the event bar.
+    body = (
+      <>
+        <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => switchTheme(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} />
+        <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+        <div className="page-wrap">
+          <main className="page page-anim" tabIndex={-1} aria-label="Events">
+            <EventsHome onRequest={setEventRequest} />
+          </main>
+        </div>
+      </>
     );
   } else if (desk.wizard.needed) {
     body = (
-      <div className="page-wrap">
-        <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
-          <Wizard />
-        </main>
-      </div>
+      <>
+        <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => switchTheme(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} />
+        <div className="page-wrap">
+          <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
+            <Wizard />
+          </main>
+        </div>
+      </>
     );
   } else {
     const Page = page.component;
@@ -227,7 +281,7 @@ export function App() {
               <div className="nav-section-title" aria-hidden="true">
                 {section}
               </div>
-              {PAGES.filter((p) => (p.section ?? PAGE_SECTIONS[0]) === section).map((p) => (
+              {PAGES.filter((p) => (p.section ?? PAGE_SECTIONS[0]) === section && (!p.shown || !desk || !state || p.shown(desk, state))).map((p) => (
                 <button key={p.id} type="button" className={`nav-item${p.id === page.id ? ' active' : ''}`} aria-current={p.id === page.id ? 'page' : undefined} title={collapsed ? p.label : undefined} onClick={() => go(p.id)}>
                   <span className="nav-icon" aria-hidden="true">
                     <Icon name={p.icon ?? p.id} />
@@ -262,9 +316,9 @@ export function App() {
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
-              <span className="badge info">i</span>
-              <span>{says('setup.restartNeeded')}</span>
-              <button type="button" className="btn small" onClick={() => void restartCore()}>
+              <span className="badge info">Restart</span>
+              <span>{restartNoticeText(desk.lan.restartReasons)}</span>
+              <button type="button" className="btn small" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
                 Restart the core now
               </button>
             </div>
@@ -283,11 +337,13 @@ export function App() {
 
   return (
     <div className="shell">
-      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null} />
+      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || eventRequest !== null} />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
           {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
+          {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={() => setEventRequest(null)} /> : null}
+          {inShell && state ? <FieldKeys state={state} /> : null}
         </DeskContext.Provider>
       ) : (
         body
@@ -306,13 +362,17 @@ export function App() {
 function buildMenus(c: {
   inShell: boolean;
   theme: Theme;
+  colors: Colors;
   collapsed: boolean;
   scale: number;
   emergencyUp: boolean;
+  matchRunning: boolean;
   go: (id: string) => void;
   setTheme: (t: Theme) => void;
   restartCore: () => Promise<void>;
   openEmergency: (mode: 'raise' | 'clear') => void;
+  /** New event, Open event, Close event, and Recent events (events/menu.ts). */
+  eventItems: MenuEntry[];
 }): TitleMenu[] {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   const page = (label: string, id: string): MenuEntry => ({ label, onSelect: () => c.go(id), disabled: !c.inShell });
@@ -322,10 +382,11 @@ function buildMenus(c: {
       label: 'File',
       access: 0,
       items: () => [
+        ...c.eventItems,
         page('Make a backup', 'reports'),
         page('Export teams', 'teams'),
         { kind: 'sep' },
-        { label: 'Restart the core', onSelect: () => void c.restartCore() },
+        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning, ...(c.matchRunning ? { desc: 'After this match ends' } : {}) },
         ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
       ],
     },
@@ -362,6 +423,9 @@ function buildMenus(c: {
         { label: 'Dark mode', checked: c.theme === 'dark', onSelect: () => c.setTheme('dark') },
         { label: 'Light mode', checked: c.theme === 'light', onSelect: () => c.setTheme('light') },
         { kind: 'sep' },
+        { label: 'Iris theme', checked: c.colors === 'iris', onSelect: () => setColors('iris') },
+        { label: 'Graphite theme', checked: c.colors === 'graphite', onSelect: () => setColors('graphite') },
+        { kind: 'sep' },
         { label: 'Collapse the side menu', checked: c.collapsed, onSelect: () => setNavCollapsed(!c.collapsed) },
         { kind: 'sep' },
         { label: 'Zoom in', shortcut: 'Ctrl+=', disabled: c.scale >= UI_SCALES[4], onSelect: () => setUiScale(stepUiScale(c.scale, 1)) },
@@ -378,6 +442,7 @@ function buildMenus(c: {
         page('Teams', 'teams'),
         page('Schedule', 'schedule'),
         page('Matches', 'matches'),
+        { label: 'Start a practice match', shortcut: 'Ctrl+Shift+P', onSelect: () => { c.go('matches'); requestPractice(); }, disabled: !c.inShell },
         page('Results and rankings', 'results'),
         { kind: 'sep' },
         c.emergencyUp
@@ -390,6 +455,7 @@ function buildMenus(c: {
       label: 'Help',
       access: 0,
       items: () => [
+        { label: 'Keys and buttons', shortcut: '?', onSelect: () => window.dispatchEvent(new Event(KEYS_HELP_EVENT)), disabled: !c.inShell },
         page(`About ${PRODUCT_NAME}`, 'about'),
         { label: 'Groundwork Robotics website', desc: 'Opens in your browser', onSelect: () => void window.open(GROUNDWORK_URL, '_blank', 'noopener') },
       ],

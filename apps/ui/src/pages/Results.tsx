@@ -1,10 +1,32 @@
-import { useEffect, useMemo, useState } from 'react';
-import { RECORD_LINE, flattenBreakdown, liveComparisonWord } from '@openarena/domain';
+import { useContext, useEffect, useMemo, useState } from 'react';
+import {
+  DISPUTE_WORDS,
+  DRAW_NOTE,
+  RECORD_LINE,
+  ROLE_LABELS,
+  disputeRows,
+  flattenBreakdown,
+  isPracticeMatch,
+  matchName,
+  matchShort,
+  rankingColumns,
+  rankingValue,
+  resultWords,
+  teamLabel,
+  winningSide,
+  type DisputeRow,
+  type OpenArenaState,
+  type Role,
+} from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
+import { DeskContext } from '../desk.js';
+import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
-import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
+import { Labeled, ReplyLine, Section, sideLabel } from './allinone/parts.js';
+import { SideNames } from './allinone/SideNames.js';
 
 interface PathInfo {
   label: string;
@@ -14,13 +36,33 @@ interface PathInfo {
   choices: string[] | null;
 }
 
+const nameOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
+  const r = s.matches.byKey[k];
+  return r ? matchName(r.match) : k;
+};
+const shortOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
+  const r = s.matches.byKey[k];
+  return r ? matchShort(r.match) : k;
+};
+
 /** Committed results, uncommitted live comparisons, rankings, and audited corrections. */
 export function ResultsPage({ state }: PageProps) {
   const allInOne = state.mode.fieldMode === 'allInOne';
   const standings = state.rankings.standings;
-  const tiebreakers = standings?.rows[0] ? Object.keys(standings.rows[0].tiebreakers) : [];
-  const committedKeys = state.matches.order.filter((k) => state.scoring.results[k]);
-  const pending = state.matches.order.filter((k) => !state.scoring.results[k] && state.scoring.entries[k] && Object.keys(state.scoring.entries[k]!).length > 0);
+  // A pack with no ranking points lists teams by plain score; say so above the table.
+  const deskCtx = useContext(DeskContext);
+  const scoreOrder = deskCtx ? rankedByScoreOrder(deskCtx.desk) : false;
+  const [pack, setPack] = useState<SeasonPack | null>(null);
+  const packId = state.event.settings?.seasonPackId ?? null;
+  useEffect(() => {
+    void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
+  }, [packId]);
+  const requests = disputeRows(state.scoring.disputes);
+  const openKeys = new Set(requests.filter((d) => d.open).map((d) => d.matchKey));
+  // Practice matches never count toward results.
+  const counted = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
+  const committedKeys = counted.filter((k) => state.scoring.results[k]);
+  const pending = counted.filter((k) => !state.scoring.results[k] && state.scoring.entries[k] && Object.keys(state.scoring.entries[k]!).length > 0);
 
   return (
     <>
@@ -29,13 +71,12 @@ export function ResultsPage({ state }: PageProps) {
 
       {pending.length > 0 ? (
         <Section title="Waiting for the head referee">
-          <p className="aio-muted">These show Leading or Level until the head referee commits them.</p>
+          <p className="aio-muted">Scorers have sent entries for these. A result shows here once the head referee commits it.</p>
           <ul>
-            {pending.map((k) => (
-              <li key={k}>
-                {k}: {Object.keys(state.scoring.entries[k]!).length} station entries received
-              </li>
-            ))}
+            {pending.map((k) => {
+              const n = Object.keys(state.scoring.entries[k]!).length;
+              return <li key={k}>{`${nameOf(state, k)}: ${n} scorer ${n === 1 ? 'entry' : 'entries'} received`}</li>;
+            })}
           </ul>
         </Section>
       ) : null}
@@ -54,25 +95,28 @@ export function ResultsPage({ state }: PageProps) {
           <tbody>
             {committedKeys.map((k) => {
               const r = state.scoring.results[k]!;
+              const w = winningSide(r);
+              const notes = [resultWords(r, sideLabel), r.supersedes ? 'corrected' : '', openKeys.has(k) ? 'review requested' : ''].filter(Boolean).join(', ');
               return (
                 <tr key={k}>
-                  <td className="num">{k}</td>
+                  <td className="num">{shortOf(state, k)}</td>
                   <td>
                     {r.sides.map((s) => (
-                      <SideTeams key={s.id} id={s.id} teams={s.teams.map((t) => (s.disqualified.includes(t) ? `${t} (DQ)` : t))} />
+                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
                     ))}
                   </td>
-                  <td className="num">{r.sides.map((s) => s.score).join(' to ')}</td>
-                  <td>
-                    {!r.official
-                      ? liveComparisonWord(r.sides.map((s) => s.score))
-                      : r.result?.tie
-                        ? 'Tie'
-                        : r.result?.winner
-                          ? `${sideLabel(r.result.winner)} wins`
-                          : ''}
-                    {r.supersedes ? ', corrected' : ''}
+                  <td className="num">
+                    {r.sides.map((s, i) => {
+                      const text = `${sideLabel(s.id)} ${s.score}`;
+                      return (
+                        <span key={s.id}>
+                          {i > 0 ? ', ' : ''}
+                          {s.id === w ? <strong>{text}</strong> : text}
+                        </span>
+                      );
+                    })}
                   </td>
+                  <td>{notes ? notes[0]!.toUpperCase() + notes.slice(1) : ''}</td>
                 </tr>
               );
             })}
@@ -81,44 +125,10 @@ export function ResultsPage({ state }: PageProps) {
         </TableBox>
       </Section>
 
-      <Section title={standings ? `Rankings after ${standings.asOfMatch ?? 'no matches'}` : 'Rankings'}>
+      <Section title={standings?.asOfMatch ? `Rankings after ${nameOf(state, standings.asOfMatch)}` : 'Rankings'}>
+        {scoreOrder ? <Callout>{SCORE_ORDER_NOTE}</Callout> : null}
         {standings && standings.rows.length > 0 ? (
-          <div className="table-box">
-        <table className="table aio">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Team</th>
-                <th>Played</th>
-                <th>W-L-T</th>
-                <th>Ranking score</th>
-                {tiebreakers.map((t) => (
-                  <th key={t}>{t}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {standings.rows.map((r) => (
-                <tr key={r.team}>
-                  <td className="num">{r.rank}</td>
-                  <td className="num">
-                    {r.team} <span className="aio-muted">{state.teams.byNumber[r.team]?.shortName ?? ''}</span>
-                  </td>
-                  <td className="num">{r.matchesCounted}</td>
-                  <td className="num">
-                    {r.wins}-{r.losses}-{r.ties}
-                  </td>
-                  <td className="num">{r.rankingScore.toFixed(2)}</td>
-                  {tiebreakers.map((t) => (
-                    <td key={t} className="num">
-                      {Number.isInteger(r.tiebreakers[t]) ? r.tiebreakers[t] : (r.tiebreakers[t] ?? 0).toFixed(2)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <RankingsTable state={state} pack={pack} />
         ) : (
           <EmptyState compact icon="results" title="No rankings yet">
             Rankings appear once the head referee commits a result.
@@ -145,12 +155,12 @@ export function ResultsPage({ state }: PageProps) {
             <tbody>
               {state.scoring.corrections.map((c) => (
                 <tr key={c.eventId}>
-                  <td className="num">{c.matchKey}</td>
+                  <td className="num">{shortOf(state, c.matchKey)}</td>
                   <td>{new Date(c.at).toLocaleTimeString()}</td>
-                  <td className="num">{Object.values(c.beforeScores).join(' to ')}</td>
-                  <td className="num">{Object.values(c.afterScores).join(' to ')}</td>
+                  <td className="num">{Object.entries(c.beforeScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ')}</td>
+                  <td className="num">{Object.entries(c.afterScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ')}</td>
                   <td>{c.reason}</td>
-                  <td>{c.byRole}{c.secondConfirmation ? ', confirmed twice' : ''}</td>
+                  <td>{`${ROLE_LABELS[c.byRole as Role] ?? c.byRole}${c.secondConfirmation ? ', confirmed twice' : ''}`}</td>
                 </tr>
               ))}
             </tbody>
@@ -158,7 +168,104 @@ export function ResultsPage({ state }: PageProps) {
         </div>
         </Section>
       ) : null}
+
+      {requests.length > 0 ? <ReviewRequests state={state} rows={requests} /> : null}
     </>
+  );
+}
+
+/** The standings: one score column, then the pack's named tiebreakers in its order. No raw ids. */
+export function RankingsTable({ state, pack }: { state: OpenArenaState; pack: Pick<SeasonPack, 'ranking'> | null }) {
+  const rows = state.rankings.standings?.rows ?? [];
+  const layout = rankingColumns(pack?.ranking ?? null);
+  const cols = [layout.score, ...layout.tiebreakers];
+  return (
+    <>
+      <div className="table-box">
+        <table className="table aio">
+          <thead>
+            <tr>
+              <th>Rank</th>
+              <th>Team</th>
+              <th>Played</th>
+              <th>W-L-T</th>
+              {cols.map((c) => (
+                <th key={c.id}>{c.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.team}>
+                <td className="num">{r.rank}</td>
+                <td>
+                  <span className="num">{r.team}</span> <span className="aio-muted">{teamLabel(state.teams.byNumber[r.team])}</span>
+                </td>
+                <td className="num">{r.matchesCounted}</td>
+                <td className="num">{`${r.wins}-${r.losses}-${r.ties}`}</td>
+                {cols.map((c) => (
+                  <td key={c.id} className="num">
+                    {rankingValue(r, c)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {layout.draw ? <p className="aio-muted">{DRAW_NOTE}</p> : null}
+    </>
+  );
+}
+
+/** Teams' requests for review, with the outcome. Open requests first. */
+function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeRow[] }) {
+  const act = useAction();
+  const open = rows.filter((d) => d.open).length;
+  return (
+    <Section title={open > 0 ? `Requests for review (${open} open)` : 'Requests for review'}>
+      <p className="aio-muted">A team asked the head referee to look at a score. Record the outcome here, or with the form above.</p>
+      <div className="table-box">
+        <table className="table aio">
+          <thead>
+            <tr>
+              <th>Match</th>
+              <th>Team</th>
+              <th>Status</th>
+              <th>Recorded</th>
+              <th>Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((d) => (
+              <tr key={`${d.matchKey}-${d.team}`}>
+                <td className="num">{shortOf(state, d.matchKey)}</td>
+                <td>
+                  <span className="num">{d.team}</span> <span className="aio-muted">{teamLabel(state.teams.byNumber[d.team])}</span>
+                </td>
+                <td>
+                  <span className={`badge ${d.open ? 'warn' : 'ok'}`}>{DISPUTE_WORDS[d.state]}</span>
+                </td>
+                <td>{new Date(d.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td>
+                <td>
+                  {d.open ? (
+                    <div className="aio-row">
+                      <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/dispute', { matchKey: d.matchKey, team: d.team, state: 'upheld' })}>
+                        Score stands
+                      </button>
+                      <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/dispute', { matchKey: d.matchKey, team: d.team, state: 'corrected' })}>
+                        Score corrected
+                      </button>
+                    </div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ReplyLine reply={act.reply} done="Recorded." onRetry={act.retry} />
+    </Section>
   );
 }
 
@@ -208,7 +315,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           <select className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
             {keys.map((k) => (
               <option key={k} value={k}>
-                {k}
+                {nameOf(state, k)}
               </option>
             ))}
           </select>
@@ -261,12 +368,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       {needsConfirm ? (
         <Callout kind="warn" role="alert">
           <p>{needsConfirm}</p>
-          <button type="button" className="btn stop" disabled={act.busy} onClick={() => void submit(true)}>
+          <button type="button" className="btn danger" disabled={act.busy} onClick={() => void submit(true)}>
             Yes, correct it anyway
           </button>
         </Callout>
       ) : (
-        <ReplyLine reply={act.reply} done="Score corrected. Rankings recomputed." />
+        <ReplyLine reply={act.reply} done="Score corrected. Rankings recomputed." onRetry={() => submit(false)} />
       )}
       <div className="aio-row">
         <Labeled label="Team asking for review">
@@ -274,7 +381,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
             <option value="">Choose a team</option>
             {teams.map((t) => (
               <option key={t} value={t}>
-                {t}
+                {`${t}${teamLabel(state.teams.byNumber[t]) ? ` ${teamLabel(state.teams.byNumber[t])}` : ''}`}
               </option>
             ))}
           </select>
@@ -285,7 +392,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           </button>
         ))}
       </div>
-      <ReplyLine reply={dispute.reply} done="Recorded." />
+      <ReplyLine reply={dispute.reply} done="Recorded." onRetry={dispute.retry} />
     </Section>
   );
 }

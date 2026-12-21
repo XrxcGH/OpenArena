@@ -1,8 +1,10 @@
 /**
  * The event bar (Kinetic's connection bar; the class names stay Kinetic's).
  * Left, the field link in words (linked mode only; the title bar and the status
- * bar carry the event); middle, the mode word, robot control when it is on, the
- * match on each field, and the time of day; right, the theme, Emergency, and
+ * bar carry the event); middle, the mode word, robot control when it is on, and
+ * the match on each field with its state badge (the Matches table's); then,
+ * after a rule at the right end of the fitted part, the time of day, labeled,
+ * so it never reads as part of the match state; right, the theme, Emergency, and
  * Stop All at the far right. It fits by levels, dropping detail instead of
  * wrapping. Emergency and Stop All are never dropped and never move: the right
  * cluster sits outside the fitted part, which is the only part that can clip,
@@ -10,9 +12,10 @@
  */
 
 import { useRef } from 'react';
-import { STATE_WORDS, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
+import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { stopAll } from '../pages/robotApi.js';
 import { Icon } from './icons.js';
 import { fieldStatus } from './status.js';
@@ -38,6 +41,8 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
   const key = [mode, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
+  // A program with no robot control (FRC): no robot badge, and the stop slot says what it does. Same slot, same press, no confirm.
+  const robotUi = robotUiShown(desk, state);
 
   return (
     <div className="connbar" aria-label="Event bar">
@@ -59,27 +64,33 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           <span className="badge info mode-badge" title={modeBadge(mode, fieldSystemLabel(desk, state.mode.fieldSystem ?? event?.fieldSystemSource))}>
             {modeWord(mode)}
           </span>
-          {robotBadge ? (
+          {!robotUi ? null : robotBadge ? (
             <span className="badge warn" title="FTC robot control is experimental and unverified">
               ! {robotBadge}
             </span>
           ) : desk.app.experimental.ftcRobotControlUnverified ? (
             <span className="badge warn">! Robot control switch: experimental</span>
           ) : null}
-          {onField.map(([fieldId, k]) => (
-            <span key={fieldId} className="connbar-match">
-              <span className="chip mono" title={`Field ${fieldId}`}>
-                {k}
+          {onField.map(([fieldId, k]) => {
+            const m = state.matches.byKey[k];
+            const s = m?.state ?? 'scheduled';
+            return (
+              <span key={fieldId} className="connbar-match">
+                <span className="chip mono" title={`Field ${fieldId}${m ? `: ${matchName(m.match)}` : ''}`}>
+                  {m ? matchShort(m.match) : k}
+                </span>
+                {level < 2 ? <span className={`badge ${MATCH_STATE_TONE[s]} connbar-state`}>{MATCH_STATE_LABELS[s]}</span> : null}
               </span>
-              {level < 2 ? <span className="connbar-period">{STATE_WORDS[state.matches.byKey[k]?.state ?? 'scheduled']}</span> : null}
-            </span>
-          ))}
-          {level < 1 ? (
-            <span className="connbar-clock connbar-clock-wall" title={tz ? `Event time (${tz})` : "This computer's time"}>
-              {clock}
-            </span>
-          ) : null}
+            );
+          })}
         </div>
+        {level < 1 ? (
+          <div className="connbar-group connbar-time" title={tz ? `Event time (${tz})` : "This computer's time"}>
+            <span className="sep" aria-hidden="true" />
+            <span className="connbar-time-label">Time</span>
+            <span className="connbar-clock connbar-clock-wall">{clock}</span>
+          </div>
+        ) : null}
       </div>
       <button type="button" className="btn ghost icon" aria-label={themeLabel} title={themeLabel} onClick={onTheme}>
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
@@ -97,15 +108,21 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
         <button
           type="button"
           className="btn stop connbar-stop-all"
+          {...(robotUi ? {} : { title: STOP_MATCH_SAYS, 'aria-describedby': 'connbar-stop-says' })}
           onClick={() =>
             void stopAll().then((r) => {
               if (r.refused.length > 0) for (const why of r.refused) toast(why, 'err');
-              else toast(r.says, 'info');
+              else toast(robotUi ? r.says : STOP_MATCH_DONE, 'info');
             })
           }
         >
-          <span aria-hidden="true">✕</span> Stop All
+          <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
         </button>
+        {robotUi ? null : (
+          <span id="connbar-stop-says" className="sr-only">
+            {STOP_MATCH_SAYS}
+          </span>
+        )}
       </div>
     </div>
   );

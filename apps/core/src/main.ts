@@ -13,6 +13,7 @@ import { configFromEnv } from './config.js';
 import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
+import { resolveEventFolder, type ResolvedEvent } from './desk/library.js';
 import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
@@ -43,12 +44,24 @@ async function main(): Promise<void> {
     config.settingsDir = join(dir, 'machine');
     config.eventKey = DEMO_EVENT_KEY;
     config.program = 'ftc';
+    config.pinned = true;
   }
+
   const monitor = new LoopLagMonitor();
   monitor.start();
   let core: RunningCore;
   try {
-    core = await startCore(config, { monitor });
+    // The event library picks the folder: the event library.json names, or the Events home's lobby. Pinned runs keep dataDir.
+    let opened: ResolvedEvent;
+    try {
+      opened = resolveEventFolder(config);
+    } catch (err) {
+      throw new CoreStartError('boot.folderNotWritable', err);
+    }
+    config.dataDir = opened.dataDir;
+    config.eventKey = opened.eventKey;
+    if (opened.settingsDir) config.settingsDir = opened.settingsDir;
+    core = await startCore(config, { monitor, ...(opened.library ? { library: opened.library, home: opened.home, currentId: opened.currentId } : {}), demo });
   } catch (err) {
     const says = err instanceof CoreStartError ? err.message : 'The OpenArena core could not start. Make a diagnostics bundle and tell the maintainers.';
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
@@ -68,26 +81,28 @@ async function main(): Promise<void> {
   const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
 
   let stopping = false;
-  const stop = async (reason?: string) => {
+  // operator: a stop the operator chose (quit, or restart from here), so a staged restore runs at the next start.
+  // SIGTERM is the system's or a supervisor's stop, so it never applies one.
+  const stop = async (reason?: string, operator = false) => {
     if (stopping) return;
     stopping = true;
     stopBeat();
     monitor.stop();
-    await core.close(reason);
+    await core.close(reason, { operator });
     process.exit(0);
   };
 
   onParent((message) => {
-    if ((message as { t?: unknown })?.t === 'stop') void stop();
+    if ((message as { t?: unknown })?.t === 'stop') void stop(undefined, true);
   });
-  process.on('SIGINT', () => void stop());
+  process.on('SIGINT', () => void stop(undefined, true));
   process.on('SIGTERM', () => void stop());
 
   if (demo) {
     try {
       const d = await runDemo(core);
       console.log(`Demo scrimmage ready: ${d.teams.length} fictional teams, ${d.matchKeys.length} matches, ${d.played.length} already played.`);
-      console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Head referee: ${d.codes.official}  Scorer: ${d.codes.scorer}`);
+      console.log(`Demo codes for this run only. Admin: ${d.codes.admin}  Desk: ${d.codes.desk}  Official (head referee): ${d.codes.official}  Scorer: ${d.codes.scorer}`);
     } catch (err) {
       console.error(`Demo setup stopped: ${err instanceof Error ? err.message : String(err)}`);
     }

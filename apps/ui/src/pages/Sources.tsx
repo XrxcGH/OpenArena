@@ -2,8 +2,19 @@ import type { SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { diskLow } from '../shell/status.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
+import { usePoll } from './allinone/client.js';
+
+const NOWRAP = { whiteSpace: 'nowrap' } as const;
+
+/** What GET /api/backup says about where backups go and how the last one went. */
+interface BackupGlance {
+  status: number;
+  target: { label: string; isDefault?: boolean; sameDrive?: boolean } | null;
+  lastBackup: { at: string; ok: boolean; reason: string | null } | null;
+}
 
 const STATE_TONE: Record<SourceState, string> = {
   absent: 'off',
@@ -31,7 +42,10 @@ const STATE_WORD: Record<SourceState, string> = {
 export function SourcesPage({ state }: PageProps) {
   const { desk } = useDesk();
   const h = desk.health;
-  const diskLow = h.diskFreeBytes !== null && h.diskFreeBytes < 2 * 1024 ** 3;
+  const low = diskLow(desk);
+  const backupReply = usePoll('/api/backup', 5000) as unknown as BackupGlance | null;
+  const backup = backupReply && backupReply.status === 200 ? backupReply : null;
+  const lastBackupFailed = backup?.lastBackup && !backup.lastBackup.ok ? backup.lastBackup : null;
   return (
     <>
       <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the OpenArena core is doing." />
@@ -40,9 +54,9 @@ export function SourcesPage({ state }: PageProps) {
           <table className="table">
             <thead>
               <tr>
-                <th>Source</th>
+                <th style={NOWRAP}>Source</th>
                 <th>State</th>
-                <th>Feeds</th>
+                <th style={NOWRAP}>Feeds</th>
                 <th>Last good</th>
                 <th>Per minute</th>
                 <th>Errors (10 min)</th>
@@ -52,11 +66,12 @@ export function SourcesPage({ state }: PageProps) {
             <tbody>
               {desk.sources.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.name}</td>
+                  <td style={NOWRAP}>{s.name}</td>
                   <td>
-                    <span className={`badge ${STATE_TONE[s.state]}`}>{STATE_WORD[s.state]}</span>
+                    {/* Live with nothing heard yet is ready, not live. */}
+                    {s.state === 'live' && s.lastGoodAt === null ? <span className="badge off">Ready, no data yet</span> : <span className={`badge ${STATE_TONE[s.state]}`}>{STATE_WORD[s.state]}</span>}
                   </td>
-                  <td>{s.domains.join(', ')}</td>
+                  <td style={NOWRAP}>{s.domains.join(', ')}</td>
                   <td>{ago(s.lastGoodAt)}</td>
                   <td className="mono">{s.eventsPerMinute}</td>
                   <td className="mono">{s.errors10m}</td>
@@ -77,14 +92,23 @@ export function SourcesPage({ state }: PageProps) {
               <dt>Event log</dt>
               <dd>
                 {h.logOk ? <span className="badge ok">Writing</span> : <span className="badge err">Not writing</span>} at {h.lastSeq}
+                {h.logOk ? null : <div className="muted">The last write to the event log failed. Free disk space or check the drive. New entries are not saved until a write works.</div>}
               </dd>
               <dt>Event loop delay</dt>
               <dd>
                 {h.maxLoopLagMs > 200 ? <span className="badge warn">! Slow</span> : null}{' '}
                 <span className="mono">
-                  {h.loopLagMs} ms now, {h.maxLoopLagMs} ms worst
+                  {h.loopLagMs} ms now, {h.maxLoopLagMs} ms worst in the last 10 minutes
                 </span>
               </dd>
+              {desk.accessFault ? (
+                <>
+                  <dt>Codes file</dt>
+                  <dd>
+                    <span className="badge err">Cannot read</span> {desk.accessFault}
+                  </dd>
+                </>
+              ) : null}
               <dt>Restarts (10 min)</dt>
               <dd className={h.restarts === null ? undefined : 'mono'}>{h.restarts === null ? 'Run without the desktop app' : h.restarts}</dd>
               <dt>Screens connected</dt>
@@ -98,13 +122,34 @@ export function SourcesPage({ state }: PageProps) {
             <dl className="kv">
               <dt>Free space</dt>
               <dd>
-                {diskLow ? <span className="badge err">✕ Disk low</span> : null}{' '}
+                {low ? <span className="badge warn">! Disk low</span> : null}{' '}
                 <span className="mono">
                   {gb(h.diskFreeBytes)} of {gb(h.diskTotalBytes)}
                 </span>
               </dd>
+              {backup?.target ? (
+                <>
+                  <dt>Backup folder</dt>
+                  <dd>
+                    {backup.target.label}
+                    {backup.target.isDefault ? ' (on this computer)' : ''}
+                    {backup.target.sameDrive ? (
+                      <>
+                        {' '}
+                        <span className="badge warn">! Same drive</span>
+                      </>
+                    ) : null}
+                  </dd>
+                </>
+              ) : null}
               <dt>Last backup</dt>
-              <dd className={h.lastBackupAt ? 'mono' : undefined}>{h.lastBackupAt ? new Date(h.lastBackupAt).toLocaleString() : 'None yet'}</dd>
+              {lastBackupFailed ? (
+                <dd>
+                  <span className="badge err">Failed</span> {new Date(lastBackupFailed.at).toLocaleString()}: {lastBackupFailed.reason}
+                </dd>
+              ) : (
+                <dd className={h.lastBackupAt ? 'mono' : undefined}>{h.lastBackupAt ? new Date(h.lastBackupAt).toLocaleString() : 'None yet'}</dd>
+              )}
               <dt>Event folder</dt>
               <dd>
                 <CopyPath path={desk.dataDir} label="Copy the event folder path" />

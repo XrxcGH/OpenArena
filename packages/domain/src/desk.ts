@@ -55,6 +55,8 @@ export interface SessionInfo {
   address: string;
   startedAt: string;
   expiresAt: string;
+  /** The scorer station this session holds, if any. Absent from an older core. */
+  station?: string | null;
 }
 
 export interface LockoutInfo {
@@ -72,6 +74,8 @@ export interface LanEndpoint {
   listening: boolean;
   /** Why it is not listening; null when it is. */
   problem: string | null;
+  /** The address was not on this computer when the core started, so a restart serves it once it is back. */
+  goneAtStart?: boolean;
 }
 
 export interface InterfaceInfo {
@@ -95,9 +99,17 @@ export interface LanInfo {
     createdAt: string | null;
     expiresAt: string | null;
   };
-  /** True when settings changed and the core must restart to serve them. */
+  /** True when settings changed and the core must restart to serve them (restartReasons is not empty). */
   restartNeeded: boolean;
+  /** What a restart would put into effect, so the notice can say which change it is for. */
+  restartReasons: RestartReason[];
 }
+
+/**
+ * Why the core needs a restart: the networks or the port changed on the Displays page, a network the core
+ * was set to serve came back after it started, or setup changed the event (its log opens at the restart).
+ */
+export type RestartReason = 'network' | 'port' | 'networkBack' | 'event' | 'eventSwitch';
 
 export type SourceState = 'absent' | 'off' | 'connecting' | 'live' | 'stale' | 'changed' | 'needsApproval' | 'failed';
 
@@ -114,6 +126,13 @@ export interface SourceHealthRow {
   /** Domains it feeds, for the tier column. */
   domains: string[];
 }
+
+/**
+ * Below this much free space the status bar and Sources and health warn: 2 GB. That covers many event days of
+ * event log, snapshots, and one backup copy. A fixed amount, not a share of the drive, so the warning means the
+ * same thing on a 128 GB laptop and a 2 TB desktop.
+ */
+export const DISK_LOW_BYTES = 2 * 1024 ** 3;
 
 export interface CoreHealth {
   startedAt: string;
@@ -150,6 +169,54 @@ export interface DeskInfo {
   sources: SourceHealthRow[];
   health: CoreHealth;
   wizard: { needed: boolean; missing: string[] };
+  /** The events on this computer (the Events home, the File menu). Absent from an older core. */
+  library?: EventLibraryInfo;
+  /** A sentence when the codes file cannot be read (no code signs in) or was read from its copy. Absent from an older core. */
+  accessFault?: string | null;
+  /** Whether this browser is the desk without a session, and why. Absent from an older core. */
+  deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
+}
+
+/** One event folder on this computer, as the Events home lists it. Never another event's log. */
+export interface EventSummary {
+  /** The folder name, such as 2026-12-21-1 (never a name, so no venue or person is in a path). */
+  id: string;
+  name: string;
+  shortName: string;
+  eventKey: string;
+  programId: string;
+  startDate: string;
+  endDate: string;
+  fieldSystemMode: FieldMode | null;
+  official: boolean;
+  /** ready: setup finished. setup: the wizard is not finished. damaged: event.json cannot be read. */
+  status: 'ready' | 'setup' | 'damaged';
+  /** Another listed event has the same event key. */
+  keyClash: boolean;
+  lastOpenedAt: string | null;
+  lastChangedAt: string | null;
+  /** This event is open now. */
+  current: boolean;
+  archived: boolean;
+  path: string;
+}
+
+/** What the desk knows about the event library without scanning folders. */
+export interface EventLibraryInfo {
+  /** False when this run opens one pinned folder (OPENARENA_DATA_DIR, tests, the demo). */
+  enabled: boolean;
+  /** Why switching is off, when it is. */
+  pinnedSays: string | null;
+  /** No event is open: the Events home shows. */
+  home: boolean;
+  root: string | null;
+  currentId: string | null;
+  /** The last events opened, newest first, at most 5. */
+  recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate'>>;
+  /** Another event was chosen; the core restarts to open it. */
+  restartPending: boolean;
+  /** No event on this computer has finished setup yet. */
+  firstEvent: boolean;
 }
 
 // ---------------------------------------------------------------------------

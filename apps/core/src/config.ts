@@ -33,6 +33,10 @@ export interface CoreConfig {
   savePort?: boolean;
   /** Core restarts the desktop app made in the last 10 minutes. */
   restarts?: number;
+  /** The folder that holds one folder per event (the Events home lists them). Absent: one pinned folder. */
+  eventsDir?: string;
+  /** True when this run opens dataDir only and cannot switch events (OPENARENA_DATA_DIR, tests, the demo). */
+  pinned?: boolean;
 }
 
 /** Reads the core's settings from the environment the desktop app passes. */
@@ -53,5 +57,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig 
     portExplicit: Boolean(env.OPENARENA_PORT),
     savePort: env.OPENARENA_PORT_SAVE === '1',
     ...(env.OPENARENA_RESTARTS ? { restarts: Number.parseInt(env.OPENARENA_RESTARTS, 10) || 0 } : {}),
+    ...(env.OPENARENA_EVENTS_DIR ? { eventsDir: resolve(env.OPENARENA_EVENTS_DIR) } : {}),
+    pinned: Boolean(env.OPENARENA_DATA_DIR) || !env.OPENARENA_EVENTS_DIR,
   };
 }

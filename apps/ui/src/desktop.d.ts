@@ -5,8 +5,30 @@ interface OpenArenaDesktopBridge {
   stop(): Promise<void>;
   /** Restarts the core between matches (setup changes); does not count against the crash budget. */
   restartCore?(): Promise<void>;
-  /** Keeps the native title bar buttons in step with the theme. */
-  setTheme?(theme: 'dark' | 'light'): Promise<void>;
+  /** Keeps the native title bar buttons in step with the theme (mode) and the color theme. */
+  setTheme?(theme: 'dark' | 'light', colors?: 'iris' | 'graphite'): Promise<void>;
+  /** The desktop Stop All key (F13 to F24), read by the main process even when OpenArena is not in front. */
+  stopKey?: OpenArenaStopKeyBridge;
+}
+
+interface OpenArenaStopKeySnapshot {
+  state: 'off' | 'testing' | 'armed' | 'refused';
+  accelerator: string | null;
+  says: string | null;
+}
+
+type OpenArenaStopKeyPress =
+  | { mode: 'test'; accelerator: string; focused: boolean; at: number }
+  | { mode: 'armed'; accelerator: string; focused: boolean; at: number; ok: boolean; says: string };
+
+interface OpenArenaStopKeyBridge {
+  get(): Promise<OpenArenaStopKeySnapshot>;
+  learn(input: { code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }): Promise<OpenArenaStopKeySnapshot>;
+  arm(): Promise<OpenArenaStopKeySnapshot>;
+  test(): Promise<OpenArenaStopKeySnapshot>;
+  off(): Promise<OpenArenaStopKeySnapshot>;
+  /** Returns the unsubscribe. */
+  onPressed(cb: (press: OpenArenaStopKeyPress) => void): () => void;
 }
 
 interface Window {

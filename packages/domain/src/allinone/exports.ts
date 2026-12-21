@@ -4,7 +4,8 @@
  */
 
 import type { SeasonPack } from '@openarena/schemas';
-import type { ScheduledMatch } from '../match.js';
+import { matchName, type ScheduledMatch } from '../match.js';
+import { DISPUTE_WORDS, DRAW_NOTE, rankingColumns, rankingValue } from '../labels.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
 import { toCsv, type CsvCell } from './csv.js';
@@ -25,9 +26,9 @@ export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsP
   for (const s of sideIds) for (let i = 1; i <= teamsPerSide; i += 1) cols.push(`${s}${i}`);
   return toCsv([
     ...head('Schedule'),
-    ['match', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates'],
+    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates'],
     ...matches.map((m) => {
-      const cells: CsvCell[] = [m.matchKey, m.level, m.number, m.fieldId, m.scheduledStart];
+      const cells: CsvCell[] = [m.matchKey, matchName(m), m.level, m.number, m.fieldId, m.scheduledStart];
       for (const s of sideIds) {
         const side = m.sides.find((x) => x.id === s);
         for (let i = 0; i < teamsPerSide; i += 1) cells.push(side?.teams[i] ?? '');
@@ -38,7 +39,7 @@ export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsP
   ]);
 }
 
-export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[]): string {
+export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[], names: Record<string, string> = {}): string {
   const paths = new Set<string>();
   const flats = results.map((r) => {
     const flat = flattenBreakdown(r.breakdown);
@@ -47,7 +48,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
   });
   const pathList = [...paths].sort();
   const aggIds = pack.scoringSchema.aggregates.map((a) => a.id);
-  const header: string[] = ['match', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie'];
+  const header: string[] = ['match', 'matchName', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie'];
   for (const s of sideIds) header.push(`${s}Teams`, `${s}Score`, ...aggIds.map((a) => `${s}.${a}`), `${s}RP`, `${s}Disqualified`);
   header.push(...pathList);
   return toCsv([
@@ -55,7 +56,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
     header,
     ...results.map((r, i) => {
       const flat: FlatValues = flats[i]!;
-      const cells: CsvCell[] = [r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, r.result?.winner ?? '', r.result?.tie ?? ''];
+      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, r.result?.winner ?? '', r.result?.tie ?? ''];
       for (const s of sideIds) {
         const side = r.sides.find((x) => x.id === s);
         cells.push(side?.teams.join(' ') ?? '', side?.score ?? '');
@@ -68,24 +69,39 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
   ]);
 }
 
-export function rankingsCsv(pack: SeasonPack, standings: Standings | null): string {
-  const tbs = pack.ranking.tiebreakers;
+export function rankingsCsv(pack: SeasonPack, standings: Standings | null, opts: { teamNames?: Record<string, string>; asOfName?: string | null } = {}): string {
+  const layout = rankingColumns(pack.ranking);
+  const cols = [layout.score, ...layout.tiebreakers];
+  const asOf = opts.asOfName ?? standings?.asOfMatch;
   return toCsv([
-    ...head(`Rankings${standings?.asOfMatch ? ` after ${standings.asOfMatch}` : ''}`),
-    ['rank', 'team', 'matchesCounted', 'wins', 'losses', 'ties', 'rankingScore', ...tbs.map((t) => t.id)],
-    ...(standings?.rows ?? []).map((r) => [r.rank, r.team, r.matchesCounted, r.wins, r.losses, r.ties, r.rankingScore, ...tbs.map((t) => r.tiebreakers[t.id] ?? '')]),
+    [`Rankings${asOf ? ` after ${asOf}` : ''}`],
+    [RECORD_LINE],
+    ...(layout.draw ? [[DRAW_NOTE]] : []),
+    [],
+    ['Rank', 'Team', 'Team name', 'Played', 'Wins', 'Losses', 'Ties', ...cols.map((c) => c.label)],
+    ...(standings?.rows ?? []).map((r) => [
+      r.rank,
+      r.team,
+      opts.teamNames?.[r.team] ?? '',
+      r.matchesCounted,
+      r.wins,
+      r.losses,
+      r.ties,
+      ...cols.map((c) => Number(rankingValue(r, c))),
+    ]),
   ]);
 }
 
 const changeValue = (v: CorrectionChange['before']): string => (v === null || v === '' ? 'none' : String(v));
 
-export function correctionsCsv(corrections: Correction[], disputes: Dispute[]): string {
+export function correctionsCsv(corrections: Correction[], disputes: Dispute[], names: Record<string, string> = {}): string {
   return toCsv([
-    ...head('Corrections and disputes'),
-    ['kind', 'match', 'at', 'role', 'reason', 'before', 'after', 'changes', 'team', 'state', 'secondConfirmation'],
+    ...head('Corrections and requests for review'),
+    ['kind', 'match', 'matchName', 'at', 'role', 'reason', 'before', 'after', 'changes', 'team', 'state', 'secondConfirmation'],
     ...corrections.map((c) => [
       'correction',
       c.matchKey,
+      names[c.matchKey] ?? c.matchKey,
       c.at,
       c.byRole,
       c.reason,
@@ -96,7 +112,7 @@ export function correctionsCsv(corrections: Correction[], disputes: Dispute[]): 
       '',
       c.secondConfirmation,
     ]),
-    ...disputes.map((d) => ['dispute', d.matchKey, d.at, '', '', '', '', '', d.team, d.state, '']),
+    ...disputes.map((d) => ['dispute', d.matchKey, names[d.matchKey] ?? d.matchKey, d.at, '', '', '', '', '', d.team, DISPUTE_WORDS[d.state], '']),
   ]);
 }
 

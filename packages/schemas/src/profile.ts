@@ -69,6 +69,8 @@ export interface ProgramProfile {
     /** False means the robot-control setting is absent for this program. */
     allowed: boolean;
     links: RobotLink[];
+    /** Shown in place of the robot pages when the program never offers robot control. Only when allowed is false. */
+    notOffered?: { title: string; body: string[] };
   };
   /** Rule citations shown on approval sheets, in Groundwork's own words. */
   ruleNotes: string[];

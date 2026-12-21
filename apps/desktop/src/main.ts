@@ -9,7 +9,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, shell, utilityProcess } from 'electron';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
-import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, standbyQuery, type StandbyState, type Theme } from './titlebar.js';
+import { Notification, globalShortcut } from 'electron';
+import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
+import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 
 const isPackaged = app.isPackaged;
 const resources = isPackaged ? process.resourcesPath : join(__dirname, '..', '..');
@@ -22,8 +24,9 @@ let win: BrowserWindow | null = null;
 let coreOrigin: string | null = null;
 let quitting = false;
 let theme: Theme = 'dark';
+let colors: Colors = 'iris';
 
-/** The theme is mirrored to a small file, so the window opens in the operator's theme before the UI loads. */
+/** The theme (mode) and the color theme are mirrored to a small file, so the window opens in them before the UI loads. */
 const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
 function readSavedTheme(): Theme {
   try {
@@ -33,9 +36,16 @@ function readSavedTheme(): Theme {
     return 'dark';
   }
 }
-function saveTheme(next: Theme): void {
+function readSavedColors(): Colors {
   try {
-    writeFileSync(uiSettingsPath(), JSON.stringify({ theme: next }));
+    return readColors((JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { colors?: unknown }).colors);
+  } catch {
+    return 'iris';
+  }
+}
+function saveTheme(next: Theme, nextColors: Colors = colors): void {
+  try {
+    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), { theme: next, colors: nextColors }));
   } catch {
     // The UI keeps its own copy; the next start opens dark at worst.
   }
@@ -49,7 +59,9 @@ function launchCore(): CoreProcess {
     stdio: 'inherit',
     env: {
       ...process.env,
-      OPENARENA_DATA_DIR: process.env.OPENARENA_DATA_DIR ?? join(app.getPath('documents'), 'OpenArena', 'events', 'default'),
+      // One folder per event under Documents/OpenArena/events; the core's event library picks which one opens.
+      // OPENARENA_DATA_DIR still pins one folder, and only when it is set in the environment (in ...process.env above).
+      OPENARENA_EVENTS_DIR: process.env.OPENARENA_EVENTS_DIR ?? join(app.getPath('documents'), 'OpenArena', 'events'),
       OPENARENA_SURFACES_DIR: surfacesDir,
       OPENARENA_UI_DIR: uiDir,
       // Machine settings (codes, sessions, network, the local certificate) live with the app, outside the event folder.
@@ -71,16 +83,17 @@ function launchCore(): CoreProcess {
 /** The standby page from the app's resources, so its fonts are the bundled brand fonts. `boot` draws the startup screen. */
 function showStandby(title: string, body: string, state: StandbyState = 'busy'): void {
   if (!win) return;
-  void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(title, body, theme, state) });
+  void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(title, body, theme, state, colors) });
 }
 
-function applyTheme(next: Theme): void {
-  if (next !== theme) saveTheme(next);
+function applyTheme(next: Theme, nextColors: Colors = colors): void {
+  if (next !== theme || nextColors !== colors) saveTheme(next, nextColors);
   theme = next;
+  colors = nextColors;
   nativeTheme.themeSource = next;
   if (!win) return;
-  win.setBackgroundColor(WINDOW_BACKGROUND[next]);
-  if (process.platform !== 'darwin') win.setTitleBarOverlay(TITLEBAR_COLORS[next]);
+  win.setBackgroundColor(WINDOW_BACKGROUND[nextColors][next]);
+  if (process.platform !== 'darwin') win.setTitleBarOverlay(TITLEBAR_COLORS[nextColors][next]);
 }
 
 /** The core could not use its port: offer the next free one instead of a dead end. */
@@ -150,9 +163,9 @@ function createWindow(): void {
     minWidth: 1024,
     minHeight: 680,
     title: 'OpenArena',
-    backgroundColor: WINDOW_BACKGROUND[theme],
+    backgroundColor: WINDOW_BACKGROUND[colors][theme],
     // The app draws its own neutral title bar; Windows keeps its own buttons over the right end.
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { titleBarStyle: 'hidden' as const, titleBarOverlay: TITLEBAR_COLORS[theme] }),
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : { titleBarStyle: 'hidden' as const, titleBarOverlay: TITLEBAR_COLORS[colors][theme] }),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -183,6 +196,82 @@ function createWindow(): void {
   });
 }
 
+/** ui.json as text, or null. Writes merge into it (mergeUiJson), so the theme and the Stop All key never drop each other. */
+function readUiText(): string | null {
+  try {
+    return readFileSync(uiSettingsPath(), 'utf8');
+  } catch {
+    return null;
+  }
+}
+function writeUi(patch: Record<string, unknown>): void {
+  try {
+    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), patch));
+  } catch {
+    // The key stays armed for this run; the next start shows it off.
+  }
+}
+
+/**
+ * The desktop Stop All key (stopKey.ts): an OS hotkey, F13 to F24 only, that POSTs Stop All to the core over
+ * loopback with no confirm, so it works with OpenArena behind other windows. An extra path: the on-screen
+ * Stop All button is the main one.
+ */
+async function sendStopAll(accelerator: string): Promise<SendResult> {
+  if (!coreOrigin) return { ok: false, says: CORE_UNREACHABLE };
+  try {
+    const res = await fetch(`${coreOrigin}/api/robot/stop-all`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ via: 'desktopKey' }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    return stopAllOutcome(accelerator, res.status, await res.json().catch(() => null));
+  } catch {
+    return { ok: false, says: CORE_UNREACHABLE };
+  }
+}
+
+function onStopKeyPress(press: StopKeyPress): void {
+  win?.webContents.send('openarena:stop-key:pressed', press);
+  if (press.mode !== 'armed') return;
+  if (!press.ok) {
+    shell.beep();
+    if (Notification.isSupported()) new Notification({ title: 'OpenArena: Stop All failed', body: press.says, urgency: 'critical' }).show();
+  } else if (!press.focused && Notification.isSupported()) {
+    new Notification({ title: 'OpenArena: Stop All sent', body: press.says }).show();
+  }
+  if (!press.focused && win) {
+    win.flashFrame(true);
+    win.once('focus', () => win?.flashFrame(false));
+  }
+}
+
+const stopKey = new StopKeyMachine({
+  register: (accelerator, onPress) => globalShortcut.register(accelerator, onPress),
+  unregister: (accelerator) => globalShortcut.unregister(accelerator),
+  send: sendStopAll,
+  focused: () => Boolean(win?.isFocused()),
+  now: () => Date.now(),
+  onPress: onStopKeyPress,
+  save: (accelerator) => writeUi({ stopKey: accelerator }),
+});
+
+function setUpStopKey(): void {
+  const isKeyInput = (v: unknown): v is KeyInput => typeof v === 'object' && v !== null && typeof (v as { code?: unknown }).code === 'string';
+  ipcMain.handle('openarena:stop-key:get', () => stopKey.snapshot());
+  ipcMain.handle('openarena:stop-key:learn', (_e, input: unknown) => {
+    if (!isKeyInput(input)) return stopKey.snapshot();
+    const k = input as KeyInput & Record<string, unknown>;
+    return stopKey.learn({ code: k.code, ctrl: k.ctrl === true, alt: k.alt === true, shift: k.shift === true, meta: k.meta === true });
+  });
+  ipcMain.handle('openarena:stop-key:arm', () => stopKey.arm());
+  ipcMain.handle('openarena:stop-key:test', () => stopKey.test());
+  ipcMain.handle('openarena:stop-key:off', () => stopKey.off());
+  stopKey.restore(savedStopKey(readUiText()));
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -198,8 +287,8 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('openarena:restart-core', () => {
     supervisor.restart();
   });
-  ipcMain.handle('openarena:set-theme', (_e, next: unknown) => {
-    if (next === 'dark' || next === 'light') applyTheme(next);
+  ipcMain.handle('openarena:set-theme', (_e, next: unknown, nextColors?: unknown) => {
+    if (next === 'dark' || next === 'light') applyTheme(next, nextColors === undefined ? colors : readColors(nextColors));
   });
   void app.whenReady().then(() => {
     // Keep the screen awake during an event.
@@ -207,8 +296,10 @@ if (!app.requestSingleInstanceLock()) {
     // The operator UI draws its own menus and owns Ctrl+= and Ctrl+- (UI scale), so Windows gets no native menu.
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     theme = readSavedTheme();
+    colors = readSavedColors();
     nativeTheme.themeSource = theme;
     createWindow();
+    setUpStopKey();
     supervisor.start();
   });
   app.on('window-all-closed', () => {

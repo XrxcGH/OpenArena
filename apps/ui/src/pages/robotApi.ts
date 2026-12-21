@@ -3,6 +3,9 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { matchName } from '@openarena/domain';
+import { parseMatchKey } from '@openarena/event-log';
+
 export interface RobotStationView {
   station: string;
   team: string | null;
@@ -29,8 +32,165 @@ export interface RobotStationView {
   lastAlarm: string | null;
 }
 
+/** The hub status panel: what the hub reports over the one link OpenArena holds. Display only. */
+export interface HubPanel {
+  link: { state: HubLinkState; says: string | null; lastPacketAgoMs: number | null; pairedForMs: number | null; commandsBlocked: boolean; rePairs: number };
+  ping: { lastMs: number | null; avgMs: number | null; maxMs: number | null; samples: number };
+  packets: { sent: number; received: number; unreadable: number; telemetry: number; telemetryUnreadable: number; gaveUp: number; duplicates: number; pending: number; trackerErrors: number };
+  rc: { robocolVersion: number | null; sdk: string | null; robotState: string | null; activeOpMode: { name: string; state: 'init' | 'running' } | null; isStopOpMode: boolean };
+  battery: { volts: number | null; noSensor: boolean; agoMs: number | null; low: boolean; warnBelowV: number };
+  systemMessage: { kind: 'error' | 'warning'; text: string; agoMs: number } | null;
+  opModes: { autonomous: HubPanelOpMode[]; teleop: HubPanelOpMode[]; other: HubPanelOpMode[]; hiddenSystem: number };
+  telemetry: { lines: string[]; opModeName: string | null; agoMs: number | null; stopped: boolean; truncated: boolean };
+  transport: 'sim' | 'udp';
+  source: 'engine' | 'bench';
+  thisComputer: string | null;
+  hubAddress: string;
+  log: Array<{ agoMs: number; source: 'openarena' | 'alarm' | 'hub'; text: string }>;
+}
+
+export interface HubPanelOpMode {
+  name: string;
+  group: string | null;
+  /** The TeleOp an Autonomous hands over to. */
+  next: string | null;
+  source: string | null;
+  active: boolean;
+}
+
+export type HubLinkState = 'notStarted' | 'discovering' | 'rePairing' | 'paired' | 'stale' | 'lost' | 'refusedOtherDs' | 'refusedVersion' | 'silent' | 'halted';
+
+export const HUB_LINK_WORDS: Record<HubLinkState, string> = {
+  notStarted: 'Not started',
+  discovering: 'Looking for the hub',
+  rePairing: 'Pairing again',
+  paired: 'Paired',
+  stale: 'Packets late',
+  lost: 'Lost',
+  refusedOtherDs: 'Refused: another Driver Station holds the hub',
+  refusedVersion: 'Refused: Robocol version differs',
+  silent: 'OpenArena silent',
+  halted: 'Stopped sending',
+};
+
+/** The hub's robot state, in words. Unknown states show as the hub sent them. */
+export const ROBOT_STATE_WORDS: Record<string, string> = {
+  UNKNOWN: 'Unknown',
+  NOT_STARTED: 'Not started',
+  INIT: 'Starting up',
+  RUNNING: 'Running',
+  STOPPED: 'Stopped',
+  EMERGENCY_STOP: 'Emergency stopped',
+};
+
+/** "4 s ago", "2 min ago". */
+export function formatAgo(ms: number | null): string {
+  if (ms === null) return 'never';
+  if (ms < 1000) return 'just now';
+  if (ms < 60_000) return `${Math.round(ms / 1000)} s ago`;
+  if (ms < 3_600_000) return `${Math.round(ms / 60_000)} min ago`;
+  return `${Math.round(ms / 3_600_000)} h ago`;
+}
+
+/** "for 12 s", "for 3 min". */
+export function formatFor(ms: number | null): string {
+  if (ms === null) return '';
+  if (ms < 60_000) return `for ${Math.round(ms / 1000)} s`;
+  return `for ${Math.round(ms / 60_000)} min`;
+}
+
+export type BenchMark = 'continue' | 'onBench' | 'go' | 'stop' | 'silence' | 'release' | 'dsOn';
+
+/** The run card's button for each press the run waits for. Stop, silence, and release never need a sign in. */
+export const BENCH_MARK_WORDS: Record<BenchMark, string> = {
+  continue: 'Continue',
+  onBench: 'Robot is on the bench and clear',
+  go: 'GO',
+  stop: 'STOP',
+  silence: 'Silence made',
+  release: 'Release the robot',
+  dsOn: 'The Driver Hub is on',
+};
+
+export type BenchStatus = 'pass' | 'fail' | 'notRun' | 'stale';
+export type BenchValue = boolean | number | string | null;
+
+export interface BenchHubRecord {
+  hubKey: string;
+  label: string;
+  serial: string;
+  bssid: string | null;
+  bssidTyped: boolean;
+  ssid: string | null;
+  rcAppVersion: string | null;
+  dsAppVersion: string | null;
+  robocolVersion: number | null;
+  sdk: string | null;
+  createdAt: string;
+}
+
+export interface BenchRunPanel {
+  runId: string;
+  test: string;
+  variant: string;
+  title: string;
+  trial: number;
+  of: number;
+  label: string;
+  prompt: string | null;
+  waitingFor: BenchMark | null;
+  running: boolean;
+  done: boolean;
+  aborted: boolean;
+  abortedBy: string | null;
+  stopConfirmed: boolean;
+  elapsedMs: number;
+  counts: string[];
+  notes: string[];
+  measured: Record<string, BenchValue>;
+  autoProblems: string[];
+  sim: boolean;
+}
+
+export interface BenchPanel {
+  available: boolean;
+  sim: boolean;
+  hubs: Array<{ hubKey: string; label: string }>;
+  hub: BenchHubRecord | null;
+  wifi: { hidden: boolean; state: string | null; ssid: string | null; bssid: string | null; channel: number | null; band: 2.4 | 5 | 6 | null; radioType: string | null; readAt: string | null } | null;
+  wifiError: string | null;
+  thisComputer: string | null;
+  rules: { at: string; until: string; items: string[]; valid: boolean; byRole: string } | null;
+  tests: Array<{ test: string; variant: string; label: string; status: BenchStatus; at: string | null; says: string[] }>;
+  run: BenchRunPanel | null;
+  lastRun: BenchRunPanel | null;
+  openArenaVersion: string;
+  timeZone: string;
+  computerTime: string;
+}
+
+export interface BenchGatePanel {
+  open: boolean;
+  says: string[];
+  pending: string[];
+}
+
+export const BENCH_STATUS_WORDS: Record<BenchStatus, string> = { pass: 'Passed', fail: 'Failed', notRun: 'Not run', stale: 'Out of date' };
+
+/** Sends one bench action. Resolves to the refusal to show, or the report to save. */
+export async function benchAction(action: string, body: Record<string, unknown> = {}): Promise<{ says: string | null; report?: { name: string; mime: string; text: string } }> {
+  try {
+    const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const json = (await res.json()) as { ok: boolean; says?: string; report?: { name: string; mime: string; text: string } };
+    if (!json.ok) return { says: json.says ?? 'OpenArena refused that bench action.' };
+    return { says: null, ...(json.report ? { report: json.report } : {}) };
+  } catch {
+    return { says: CORE_UNREACHABLE };
+  }
+}
+
 export interface RobotPanel {
-  setting: { value: 'off' | 'test' | 'on'; transport: 'sim' | 'udp' | null; acknowledgedUnverified: boolean; changedAt: string | null };
+  setting: { value: 'off' | 'test' | 'on'; transport: 'sim' | 'udp' | null; acknowledgedUnverified: boolean; changedAt: string | null; purpose?: 'bench' | 'practice' };
   badge: string | null;
   unverified: string;
   benchTestsPending: string[];
@@ -39,6 +199,12 @@ export interface RobotPanel {
   transport: 'sim' | 'udp' | null;
   stations: RobotStationView[];
   says: string[];
+  /** Mode D only: bench tests on one hub, or practice matches with a bench-passed hub. */
+  purpose?: 'bench' | 'practice' | null;
+  /** The hub panel for the engine's link or a running bench test's link. */
+  hub?: HubPanel | null;
+  bench?: BenchPanel | null;
+  gate?: BenchGatePanel | null;
 }
 
 export async function fetchRobot(signal?: AbortSignal): Promise<RobotPanel> {
@@ -68,15 +234,27 @@ export interface StopAllOutcome {
   says: string;
 }
 
+/** The matches a Stop All stopped, and who decides next when that is the Official (an override). Empty when none. */
+export function stoppedMatchesLine(aborted: readonly string[], overrides: readonly string[]): string {
+  if (aborted.length === 0) return '';
+  const names = aborted.map((k) => {
+    const p = parseMatchKey(k);
+    return p ? matchName({ ...p, matchKey: k }) : k;
+  });
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
+  return overrides.length > 0 ? ` ${list} stopped. An Official decides on Matches: Set for replay, Score what was played, or Unload.` : ` ${list} stopped.`;
+}
+
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }> };
+    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[] };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    if (stops.length === 0) return { refused, says: 'Stop All logged. No robot is connected to OpenArena.' };
-    return { refused, says: 'Stop All sent. Watch each tile for STOP received and OpMode ended.' };
+    const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    if (stops.length === 0) return { refused, says: `Stop All logged. No robot is connected to OpenArena.${stopped}` };
+    return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };
   }

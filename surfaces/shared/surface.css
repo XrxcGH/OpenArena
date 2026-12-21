@@ -80,6 +80,8 @@ body {
   font-size: var(--d-primary); line-height: 1.2; color: var(--theme-ink-muted);
   margin: 0; max-width: 30ch; justify-self: center;
 }
+/* The crash overlay: above the venue, always below the emergency plate. */
+.fs-crash { z-index: 90; }
 
 /* The emergency plate: full screen, steady, on top of everything. */
 .fs-emergency {

@@ -21,6 +21,7 @@
 
 .next-time { font-size: var(--d-primary); margin: 0 0 var(--d-gap); }
 .next-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); }
+.now-line { font-size: var(--d-primary); margin: var(--d-gap) 0 0; }
 .panel > .label { margin: 0; }
 
 .card-message { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; margin: var(--d-gap) 0; max-width: 24ch; }
@@ -37,3 +38,11 @@
 #match-view .team-number, #next-view .team-number { font-size: var(--d-title); }
 #match-view .side-plate { padding-top: calc(16 * var(--px)); padding-bottom: calc(16 * var(--px)); }
 #match-view .side-head { margin-bottom: 0; }
+
+/* Three teams a side (FRC): each team on one line, number then name, so the
+   plate keeps its score in view at 1080. The number stays at the primary size. */
+#match-view .side-plate[data-teams='3'] .team { flex-direction: row; align-items: baseline; gap: calc(16 * var(--px)); margin-top: calc(4 * var(--px)); }
+#match-view .side-plate[data-edge='right'][data-teams='3'] .team { flex-direction: row-reverse; }
+#match-view .side-plate[data-teams='3'] .team-number { font-size: var(--d-primary); }
+#match-view .side-plate[data-teams='3'] .team-name { font-size: var(--d-secondary); }
+#match-view .side-plate[data-teams='3'] .score { font-size: var(--d-score); }

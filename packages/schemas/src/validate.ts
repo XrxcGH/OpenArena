@@ -90,6 +90,16 @@ export function validateProfile(value: unknown): SchemaProblem[] {
   num(add, p, 'queueLeadMatches', '', 0);
   if (!isObject(p.robotControl) || typeof p.robotControl.allowed !== 'boolean' || !Array.isArray(p.robotControl.links)) {
     add('robotControl', 'robotControl needs allowed (true or false) and a links list.');
+  } else if (p.robotControl.notOffered !== undefined) {
+    const n = p.robotControl.notOffered;
+    if (p.robotControl.allowed === true) add('robotControl.notOffered', 'A program that allows robot control has no not-offered text.');
+    if (!isObject(n)) add('robotControl.notOffered', 'notOffered needs a title and a body.');
+    else {
+      str(add, n, 'title', 'robotControl.notOffered.');
+      if (!Array.isArray(n.body) || n.body.length === 0 || n.body.some((line) => typeof line !== 'string' || line.length === 0)) {
+        add('robotControl.notOffered.body', 'body must be a list of one or more sentences.');
+      }
+    }
   }
   arr(add, p, 'ruleNotes', '');
   if (p.defaultPackId !== undefined && (typeof p.defaultPackId !== 'string' || p.defaultPackId.length === 0)) {

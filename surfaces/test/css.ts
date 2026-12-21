@@ -35,11 +35,16 @@ export function rules(css: string): Array<[string, string]> {
   return [...stripComments(css).matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!]);
 }
 
+/** The two operator color themes: Iris (the default) and Graphite (`<html data-colors='graphite'>`). */
+export type Colors = 'iris' | 'graphite';
+
 /**
- * The operator tokens for one theme: the shared `:root` block, then the
- * Graphite block (`:root, :root[data-theme='dark']`) or the Paper block.
+ * The operator tokens for one mode and color theme, in cascade order: the
+ * shared `:root` block, the Iris dark block (`:root, :root[data-theme='dark']`),
+ * then the Iris light block, the Graphite block, and the Graphite light block
+ * as the mode and the theme call for them.
  */
-export function themeTokens(css: string, theme: 'dark' | 'light'): Record<string, string> {
+export function themeTokens(css: string, theme: 'dark' | 'light', colors: Colors = 'iris'): Record<string, string> {
   const text = stripComments(css);
   const block = (head: RegExp) => {
     const m = head.exec(text);
@@ -47,9 +52,12 @@ export function themeTokens(css: string, theme: 'dark' | 'light'): Record<string
     const start = text.indexOf('{', m.index) + 1;
     return text.slice(start, text.indexOf('}', start));
   };
-  const shared = block(/^:root\s*\{/m);
-  const own = theme === 'dark' ? block(/^:root,\s*:root\[data-theme='dark'\]\s*\{/m) : block(/^:root\[data-theme='light'\]\s*\{/m);
-  const all = { ...vars(`x{${shared}}`), ...vars(`x{${own}}`) };
+  const heads = [/^:root\s*\{/m, /^:root,\s*:root\[data-theme='dark'\]\s*\{/m];
+  if (theme === 'light') heads.push(/^:root\[data-theme='light'\]\s*\{/m);
+  if (colors === 'graphite') heads.push(/^:root\[data-colors='graphite'\]\s*\{/m);
+  if (colors === 'graphite' && theme === 'light') heads.push(/^:root\[data-colors='graphite'\]\[data-theme='light'\]\s*\{/m);
+  const all: Record<string, string> = {};
+  for (const head of heads) Object.assign(all, vars(`x{${block(head)}}`));
   // Resolve var(--x) references one level deep, as the tokens use them.
   for (const [k, v] of Object.entries(all)) {
     const ref = /^var\((--[a-z0-9-]+)\)$/.exec(v);

@@ -1,0 +1,104 @@
+/* Join codes: a grid of QR cards, a one-at-a-time view, and a print layout with 3 codes per row. Tokens only. */
+/* The page column's gap reaches only its direct children, so the wrapper (kept for the print CSS) carries its own. */
+.join {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.join-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.join-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.join-section {
+  margin: var(--space-2) 0 var(--space-3);
+}
+.join-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-4);
+  align-items: stretch;
+}
+.join-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+.join-purpose {
+  margin: 0;
+  color: var(--text-2);
+  min-height: 2.6em;
+}
+.join-url {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.join-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+.join-one {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+.join-one .qr {
+  width: min(70vh, 70vw, 640px);
+  height: min(70vh, 70vw, 640px);
+}
+.join-one .join-url {
+  font-size: 18px;
+}
+.join-foot {
+  margin-top: var(--space-5);
+}
+
+@media print {
+  header,
+  .nav,
+  .nav-scrim,
+  .connbar,
+  .statusbar,
+  .toast-lane,
+  .desk-status-card,
+  .desk-emergency,
+  .join-controls,
+  .join-card-actions,
+  .join .page-header .page-sub,
+  .join .hint {
+    display: none !important;
+  }
+  .shell,
+  .app,
+  .main,
+  .page-wrap,
+  .page {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .join-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .join-card {
+    break-inside: avoid;
+  }
+  .join-card .card-head {
+    background: none;
+    color: var(--graphite);
+  }
+}

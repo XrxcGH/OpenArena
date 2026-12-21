@@ -6,7 +6,7 @@
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
-import { RECORD_LINE, correctionsCsv, heldEntriesCsv, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamsCsv } from '@openarena/domain';
+import { RECORD_LINE, correctionsCsv, isPracticeMatch, heldEntriesCsv, matchName, rankingsCsv, resultsCsv, scheduleCsv, shapeFromProfile, teamLabel, teamsCsv } from '@openarena/domain';
 import { atomicWrite, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
@@ -24,21 +24,26 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const pack = engine.pack();
   const profile = engine.profile();
   const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body });
-  const matches = state.matches.order.map((k) => state.matches.byKey[k]!.match);
-  const results = state.matches.order.map((k) => state.scoring.results[k]).filter((r) => r !== undefined);
+  // Practice matches are never the event's record, so no export carries them.
+  const order = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
+  const matches = order.map((k) => state.matches.byKey[k]!.match);
+  const results = order.map((k) => state.scoring.results[k]).filter((r) => r !== undefined);
   const shape = profile ? shapeFromProfile(profile, (state.event.settings?.tables ?? []).map((t) => t.tableId)) : { sideIds: [], teamsPerSide: 0 };
   const teams = state.teams.order.map((n) => state.teams.byNumber[n]!);
+  const names: Record<string, string> = Object.fromEntries(order.map((k) => [k, matchName(state.matches.byKey[k]!.match)]));
+  const teamNames: Record<string, string> = Object.fromEntries(teams.map((t) => [t.number, teamLabel(t, 'full')]));
+  const asOf = state.rankings.standings?.asOfMatch ?? null;
   switch (name) {
     case 'teams.csv':
       return csv(teamsCsv(teams));
     case 'schedule.csv':
       return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide));
     case 'results.csv':
-      return pack ? csv(resultsCsv(pack, results, shape.sideIds)) : null;
+      return pack ? csv(resultsCsv(pack, results, shape.sideIds, names)) : null;
     case 'rankings.csv':
-      return pack ? csv(rankingsCsv(pack, state.rankings.standings)) : null;
+      return pack ? csv(rankingsCsv(pack, state.rankings.standings, { teamNames, asOfName: asOf ? (names[asOf] ?? asOf) : null })) : null;
     case 'corrections.csv':
-      return csv(correctionsCsv(state.scoring.corrections, state.scoring.disputes));
+      return csv(correctionsCsv(state.scoring.corrections, state.scoring.disputes, names));
     case 'held.csv':
       return csv(heldEntriesCsv(state.scoring.held));
     case 'bundle.json':

@@ -17,6 +17,8 @@ import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import ftc202627Pack from '@openarena/schemas/data/packs/ftc-2026-27-biobuzz.json';
 import fictionalDemoPack from '@openarena/schemas/data/packs/fictional-demo.json';
 import demoFictionalFtcPack from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
+import frc2026RebuiltPack from '@openarena/schemas/data/packs/frc-2026-rebuilt.json';
+import frc2026AllianceScorePack from '@openarena/schemas/data/packs/frc-2026-alliance-score.json';
 
 export interface BuiltinData {
   profiles: Record<string, ProgramProfile>;
@@ -44,7 +46,7 @@ export function loadBuiltinData(profiles: unknown[], packs: unknown[]): BuiltinD
 
 export const BUILTIN = loadBuiltinData(
   [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile],
-  [ftc202627Pack, fictionalDemoPack, demoFictionalFtcPack],
+  [ftc202627Pack, fictionalDemoPack, demoFictionalFtcPack, frc2026RebuiltPack, frc2026AllianceScorePack],
 );
 
 /** The pack a new event of this program starts with, or null when the program has none yet. */

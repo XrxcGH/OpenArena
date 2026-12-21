@@ -14,7 +14,7 @@
   background: var(--titlebar-bg);
   color: var(--titlebar-text);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--t-dense);
   line-height: 1;
   user-select: none;
   cursor: default;
@@ -86,7 +86,7 @@
   color: var(--titlebar-text);
   font: inherit;
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--t-dense);
   white-space: nowrap;
   cursor: default;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -141,7 +141,7 @@
   color: var(--titlebar-text);
   font-family: var(--font-head);
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--t-dense);
   letter-spacing: 0;
 }
 .tb-seg {
@@ -202,7 +202,7 @@
   color: var(--titlebar-text);
   font: inherit;
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--t-dense);
   white-space: nowrap;
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);

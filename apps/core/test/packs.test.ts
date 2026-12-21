@@ -5,13 +5,13 @@ describe('built-in packs in the core', () => {
   it('loads every profile and pack with nothing refused', () => {
     expect(BUILTIN.refused).toEqual([]);
     expect(Object.keys(BUILTIN.profiles).sort()).toEqual(['fictional', 'frc', 'ftc', 'table-play']);
-    expect(Object.keys(BUILTIN.packs).sort()).toEqual(['demo-fictional-ftc', 'fictional-demo', 'ftc-2026-27-biobuzz']);
+    expect(Object.keys(BUILTIN.packs).sort()).toEqual(['demo-fictional-ftc', 'fictional-demo', 'frc-2026-alliance-score', 'frc-2026-rebuilt', 'ftc-2026-27-biobuzz']);
   });
 
   it('starts an FTC event on the 2026-27 pack and a fictional event on the demo pack', () => {
     expect(defaultPackFor('ftc')?.gameName).toBe('BIOBUZZ');
     expect(defaultPackFor('fictional')?.packId).toBe('fictional-demo');
-    expect(defaultPackFor('frc')).toBeNull();
+    expect(defaultPackFor('frc')?.packId).toBe('frc-2026-rebuilt');
     expect(defaultPackFor('nope')).toBeNull();
   });
 

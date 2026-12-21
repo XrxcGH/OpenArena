@@ -18,7 +18,7 @@ function eventState(): OpenArenaState {
 
 /** The scoring pages read state; from the desk context they take only go(), for the buttons that lead to another page. */
 const SCORING_PAGES = PAGES.filter((p) => ['schedule', 'matches', 'results', 'reports'].includes(p.id));
-const value: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {} };
+const value: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
 
 function render(id: string, state: OpenArenaState): string {
   const Page = PAGES.find((p) => p.id === id)!.component;
@@ -47,7 +47,7 @@ describe('all-in-one pages', () => {
   it('show one empty state with a way forward instead of dead controls', () => {
     const fresh = initialState();
     const matches = render('matches', fresh);
-    expect(matches).toContain('No matches yet');
+    expect(matches).toContain('No scheduled matches yet');
     expect(matches).toContain('Go to Schedule');
     expect(matches).not.toContain('<select');
     expect(matches).not.toContain('All matches');

@@ -463,6 +463,8 @@ export interface DeskRobotEnable {
 export interface DeskRobotStopAll {
   matchKey: string | null;
   byRole: string;
+  /** Set only when the desk's armed Stop All key sent it. Absent in older logs and from the on-screen button. */
+  via?: 'desktopKey';
 }
 
 export interface DeskRobotFtcCommand {
@@ -497,6 +499,10 @@ export interface DeskRobotSetting {
   acknowledgedUnverified: boolean;
   /** Turning on: the admin confirmed a named adult field lead is at the field. Absent in older logs. */
   fieldLeadConfirmed?: boolean;
+  /** Mode D only: bench tests on one hub, or practice matches once that hub's bench gate is open. Absent in older logs. */
+  purpose?: 'bench' | 'practice';
+  /** The bench hub this setting applies to (an opaque key, never a password). Absent in older logs. */
+  benchHubKey?: string;
 }
 
 export interface DeskRobotFtcTeamStop {
@@ -509,6 +515,83 @@ export interface DeskRobotFtcTeamStop {
   atMs: number | null;
   kind: 'autoEnd' | 'eStop' | 'noLatch';
   basis: 'flag' | 'timer';
+}
+
+/** A change on the hub status panel. Change-driven only; never a telemetry line. */
+export interface DeskRobotFtcHub {
+  station: string;
+  team: TeamNumber | null;
+  kind: 'paired' | 'battery' | 'batteryLow' | 'systemError' | 'systemWarning' | 'systemClear';
+  robocolVersion?: number | null;
+  /** As words, such as "12.0, built September 2026". */
+  sdk?: string | null;
+  batteryVolts?: number | null;
+  /** The hub's own error or warning, at most 200 characters, never a password. */
+  message?: string;
+}
+
+/** The bench rules checklist, ticked for one hub before any bench test runs. */
+export interface DeskRobotBenchRules {
+  /** An opaque key for the hub, never its password. */
+  hubKey: string;
+  hubLabel: string;
+  /** The ids of the ticked rules. */
+  items: string[];
+  byRole: string;
+}
+
+/** One bench test result for one hub, run by OpenArena or entered by hand. */
+export interface DeskRobotBenchResult {
+  hubKey: string;
+  hubLabel: string;
+  /** Bench test id, such as `B3`. */
+  test: string;
+  result: 'pass' | 'fail' | 'notRun';
+  runId: string | null;
+  trials: number | null;
+  planTrials: number | null;
+  measured: Record<string, number | string | boolean | null>;
+  sdk: string | null;
+  robocolVersion: number | null;
+  rcAppVersion: string | null;
+  openArenaVersion: string;
+  byRole: string;
+  notes?: string;
+}
+
+/** The open event was closed from this computer, before another event or the Events home opened. */
+export interface DeskEventClosed {
+  next: 'open' | 'new' | 'home';
+  byRole: string;
+  /** Whether a robot STOP was needed and, if so, whether the robot confirmed it. */
+  robotStop: 'none' | 'confirmed' | 'unconfirmed';
+  matchesAborted: string[];
+  sessionsEnded: number;
+}
+
+/** This event was opened from the Events home or the File menu. Carries the previous event's key only, never its name. */
+export interface DeskEventOpened {
+  byRole: string;
+  fromEventKey: string | null;
+}
+
+/** A practice match was set up at the desk. */
+export interface DeskPracticeOpened {
+  matchKey: string;
+  byRole: string;
+  /** Typed team numbers that are not on the event's team list. */
+  unlisted: TeamNumber[];
+  /** The practice match this one runs again, or null. */
+  repeatOf: string | null;
+}
+
+export type PracticeOutcome = 'kept' | 'discarded';
+
+/** A practice match was kept or discarded. Public, so every screen drops a discarded one. */
+export interface DeskPracticeClosed {
+  matchKey: string;
+  outcome: PracticeOutcome;
+  byRole: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -592,6 +675,13 @@ export interface EventPayloads {
   'desk.robot.ftc.state': DeskRobotFtcState;
   'desk.robot.ftc.teamStop': DeskRobotFtcTeamStop;
   'desk.robot.setting': DeskRobotSetting;
+  'desk.robot.ftc.hub': DeskRobotFtcHub;
+  'desk.robot.bench.rules': DeskRobotBenchRules;
+  'desk.robot.bench.result': DeskRobotBenchResult;
+  'desk.event.closed': DeskEventClosed;
+  'desk.event.opened': DeskEventOpened;
+  'desk.practice.opened': DeskPracticeOpened;
+  'desk.practice.closed': DeskPracticeClosed;
 }
 
 export type EventType = keyof EventPayloads;
@@ -672,6 +762,13 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.robot.ftc.state': 'private',
   'desk.robot.ftc.teamStop': 'private',
   'desk.robot.setting': 'private',
+  'desk.robot.ftc.hub': 'private',
+  'desk.robot.bench.rules': 'private',
+  'desk.robot.bench.result': 'private',
+  'desk.event.closed': 'private',
+  'desk.event.opened': 'private',
+  'desk.practice.opened': 'private',
+  'desk.practice.closed': 'public',
 };
 
 /** Every catalog type name. */
@@ -744,6 +841,13 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.robot.ftc.state': ['station', 'team', 'opModeName', 'state'],
   'desk.robot.ftc.teamStop': ['matchKey', 'station', 'team', 'period', 'atMs', 'kind', 'basis'],
   'desk.robot.setting': ['value', 'transport', 'byRole', 'reason', 'acknowledgedUnverified'],
+  'desk.robot.ftc.hub': ['station', 'team', 'kind'],
+  'desk.robot.bench.rules': ['hubKey', 'items', 'byRole'],
+  'desk.robot.bench.result': ['hubKey', 'test', 'result', 'measured', 'openArenaVersion', 'byRole'],
+  'desk.event.closed': ['next', 'byRole', 'robotStop', 'matchesAborted', 'sessionsEnded'],
+  'desk.event.opened': ['byRole', 'fromEventKey'],
+  'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
+  'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

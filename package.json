@@ -1,7 +1,7 @@
 {
   "name": "openarena-monorepo",
   "private": true,
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "OpenArena: event production for robotics events. Beta for in-house testing.",
   "author": "Eric Dean",
   "license": "Apache-2.0",

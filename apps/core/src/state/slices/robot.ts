@@ -43,7 +43,7 @@ export function robotSlice(slice: RobotSlice, ev: AnyEnvelope): RobotSlice {
   }
   if (ev.type === 'desk.robot.setting') {
     const data = ev.data as unknown as DeskRobotSetting;
-    return { ...slice, setting: { value: data.value, transport: data.transport, acknowledgedUnverified: data.acknowledgedUnverified, changedAt: ev.at } };
+    return { ...slice, setting: { value: data.value, transport: data.transport, acknowledgedUnverified: data.acknowledgedUnverified, changedAt: ev.at, ...(data.purpose ? { purpose: data.purpose } : {}) } };
   }
   return slice;
 }

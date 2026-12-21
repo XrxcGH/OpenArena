@@ -7,6 +7,10 @@
  */
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
+import { countBox, redraw, typedCount } from '../shared/count.js';
+import { tabletState, yesNoControl } from '../shared/tablet.js';
+import { matchTitle } from '../shared/model.js';
+import { SCORES_CHANGED, commitSummary, dqLabel, stateWord } from './review-words.js';
 
 restartOnError();
 
@@ -25,6 +29,8 @@ let signingIn = false;
 let last = null;
 /** @type {string} */
 let lastShape = '';
+/** @type {{ matchKey: string, totals: string, dq: string[] } | null} The commit sheet, open after the first tap on Commit. */
+let confirming = null;
 
 /** @param {string} id */
 const sideWord = (id) => id.charAt(0).toUpperCase() + id.slice(1);
@@ -78,9 +84,9 @@ async function act(what, p) {
  */
 function control(path, info, value) {
   if (info.kind === 'boolean') {
-    const b = h('button', { type: 'button', class: 'fs-toggle', 'aria-pressed': value === true ? 'true' : 'false' }, [value === true ? 'Yes' : 'No']);
-    b.addEventListener('click', () => stage(path, value !== true));
-    return b;
+    const yn = yesNoControl((v) => stage(path, v), info.label);
+    yn.set(value, true);
+    return yn.el;
   }
   if (info.kind === 'choice') {
     const s = h('select', {}, [h('option', { value: '' }, ['None']), ...(info.choices ?? []).map((/** @type {string} */ c) => h('option', { value: c }, [c]))]);
@@ -89,26 +95,37 @@ function control(path, info, value) {
     return s;
   }
   const n = typeof value === 'number' ? value : 0;
-  const minus = h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['-']);
+  const minus = h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']);
   const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
   minus.disabled = n <= (info.min ?? 0);
   plus.disabled = info.max !== null && n >= info.max;
   minus.addEventListener('click', () => stage(path, n - 1));
   plus.addEventListener('click', () => stage(path, n + 1));
-  return h('span', { class: 'fs-count' }, [minus, h('output', {}, [String(n)]), plus]);
+  // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
+  const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min ?? null, max: info.max ?? null, disabled: false, onCommit: (v) => stage(path, v) }) : h('output', {}, [String(n)]);
+  return h('span', { class: 'fs-count' }, [minus, shown, plus]);
 }
 
+/** Redraws, but never while a count box holds a half-typed number; a skipped poll draws on the next one. */
 function render() {
+  if (!redraw(document, app, draw)) lastShape = '';
+}
+
+function draw() {
   const r = last;
   if (!r) return;
   app.replaceChildren();
   const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
-  for (const c of r.candidates ?? []) pick.append(h('option', { value: c.matchKey }, [`${c.matchKey}, ${c.state}`]));
+  for (const c of r.candidates ?? []) {
+    const rec = tabletState()?.matches?.byKey?.[c.matchKey];
+    pick.append(h('option', { value: c.matchKey }, [`${rec ? matchTitle(rec.match) : c.matchKey}, ${stateWord(c.state).toLowerCase()}`]));
+  }
   pick.value = chosen ?? '';
   pick.addEventListener('change', () => {
     chosen = pick.value || null;
     pending = {};
     dq.clear();
+    confirming = null;
     lastShape = '';
     void refresh();
   });
@@ -118,8 +135,18 @@ function render() {
     b.addEventListener('click', () => void act('Next match confirmed.', post('/api/review/confirm-restore', { nextMatch: r.nextUnplayed })));
     app.append(h('p', { class: 'fs-line bad', role: 'alert' }, ['This event was rebuilt from a backup. Confirm the next match before anything starts. ', b]));
   }
-  if (line) app.append(h('p', { class: `fs-line ${lineBad ? 'bad' : 'ok'}`, role: lineBad ? 'alert' : 'status' }, [line]));
   const v = r.view;
+  // The commit sheet stands only for the scores and disqualifications it showed.
+  if (confirming) {
+    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview') && !v.result;
+    if (!open || confirming.matchKey !== r.matchKey || Object.keys(pending).length > 0) confirming = null;
+    else if (confirming.totals !== JSON.stringify(v.totals)) {
+      confirming = null;
+      line = SCORES_CHANGED;
+      lineBad = true;
+    }
+  }
+  if (line) app.append(h('p', { class: `fs-line ${lineBad ? 'bad' : 'ok'}`, role: lineBad ? 'alert' : 'status' }, [line]));
   if (!v) {
     app.append(h('p', { class: 'fs-line' }, ['No match is waiting for review.']));
     return;
@@ -128,7 +155,7 @@ function render() {
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
 
-  app.append(h('h1', {}, [`Match ${r.matchKey}, ${state}`]));
+  app.append(h('h1', {}, [`${matchTitle(v.record.match)} `, h('span', { class: 'chip' }, [stateWord(state)])]));
   const totals = committed ? Object.fromEntries(committed.sides.map((/** @type {any} */ s) => [s.id, s.score])) : v.totals;
   const scores = Object.values(totals).map(Number);
   const sorted = [...scores].sort((a, b) => b - a);
@@ -211,10 +238,13 @@ function render() {
   saveBtn.addEventListener('click', () => void act('Changes saved.', post('/api/review/adjust', { matchKey: r.matchKey, values: pending, reason })));
   app.append(h('div', { class: 'fs-bar' }, [reasonInput, saveBtn]));
 
-  app.append(h('h2', {}, ['Disqualified at commit']));
+  // A disqualification takes effect only through the commit sheet, which lists it in the stop color.
+  app.append(h('h2', {}, ['Disqualify a team']));
   for (const side of v.record.match.sides) {
     for (const t of side.teams) {
-      const b = h('button', { type: 'button', class: 'fs-toggle', 'aria-pressed': dq.has(t) ? 'true' : 'false' }, [`${t} ${dq.has(t) ? 'disqualified' : ''}`.trim()]);
+      const b = h('button', { type: 'button', class: 'fs-dq', 'aria-pressed': dq.has(t) ? 'true' : 'false' }, [dqLabel(t, dq.has(t))]);
+      // The sheet lists the disqualifications it will commit; they hold still while it is open.
+      b.disabled = confirming !== null;
       b.addEventListener('click', () => {
         if (dq.has(t)) dq.delete(t);
         else dq.add(t);
@@ -228,9 +258,47 @@ function render() {
   const back = h('button', { type: 'button' }, ['Send back to scorers']);
   back.addEventListener('click', () => void act('Sent back to scorers.', post('/api/review/return', { matchKey: r.matchKey })));
   const commit = h('button', { type: 'button', class: 'primary' }, ['Commit result']);
-  commit.disabled = v.blockers.length > 0 || Object.keys(pending).length > 0;
-  commit.addEventListener('click', () => void act('Committed. This result is now the event record.', post('/api/review/commit', { matchKey: r.matchKey, dq: [...dq] })));
+  commit.disabled = v.blockers.length > 0 || Object.keys(pending).length > 0 || confirming !== null;
+  // The first tap opens the sheet; only the sheet commits.
+  commit.addEventListener('click', () => {
+    confirming = { matchKey: r.matchKey, totals: JSON.stringify(v.totals), dq: [...dq] };
+    line = '';
+    render();
+    // The tapped button is now disabled: focus moves to the sheet so its buttons are announced. Only on this first open.
+    document.getElementById('commit-title')?.focus();
+  });
   app.append(h('div', { class: 'fs-bar' }, [h('span', { class: 'grow' }, []), back, commit]));
+  if (confirming) app.append(commitSheet(r.matchKey, v.totals, confirming.dq));
+}
+
+/**
+ * The commit sheet: inline, never a full-screen modal, so the emergency band
+ * above stays in view. It lists the final scores and any disqualified team.
+ * @param {string} matchKey
+ * @param {Record<string, number>} totals
+ * @param {string[]} dqList
+ */
+function commitSheet(matchKey, totals, dqList) {
+  const words = commitSummary(totals, sideWord, dqList);
+  const title = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
+  const yes = h('button', { type: 'button', class: 'primary' }, ['Commit result']);
+  yes.addEventListener('click', () => {
+    const list = confirming?.dq ?? dqList;
+    confirming = null;
+    void act('Committed. This result is now the event record.', post('/api/review/commit', { matchKey, dq: list }));
+  });
+  const cancel = h('button', { type: 'button' }, ['Cancel']);
+  cancel.addEventListener('click', () => {
+    confirming = null;
+    render();
+  });
+  // Inline and not modal, so a group, not a dialog.
+  return h('div', { class: 'fs-confirm', role: 'group', 'aria-labelledby': 'commit-title' }, [
+    title,
+    h('p', {}, [words.scores]),
+    h('p', { class: dqList.length ? 'fs-line bad' : 'fs-muted' }, [words.dq]),
+    h('div', { class: 'fs-confirm-actions' }, [cancel, yes]),
+  ]);
 }
 
 void refresh();

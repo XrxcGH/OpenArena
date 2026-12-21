@@ -15,8 +15,13 @@ const TINTED = ['--bg', '--bg-2', '--panel', '--panel-2'] as const;
 /** The lowest ratio of `fg` across every operator surface. */
 const lowest = (t: Record<string, string>, fg: string) => Math.min(...SURFACES.map((s) => contrast(t[fg]!, t[s]!)));
 
-describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) => {
-  const t = themeTokens(TOKENS, theme);
+describe.each([
+  ['iris', 'dark'],
+  ['iris', 'light'],
+  ['graphite', 'dark'],
+  ['graphite', 'light'],
+] as const)('operator tokens, %s %s', (colors, theme) => {
+  const t = themeTokens(TOKENS, theme, colors);
 
   it('keeps text at 4.5:1 on every surface', () => {
     for (const fg of ['--text', '--text-2', '--muted', '--accent', '--go', '--stop', '--warn', '--info', '--red-ink', '--blue-ink']) {
@@ -49,6 +54,9 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
     for (const base of TINTED) {
       const tint = over(t['--accent-soft']!, t[base]!);
       expect(contrast(t['--accent']!, tint), base).toBeGreaterThanOrEqual(4.5);
+      // Kinetic's Iris light control edge is 2.96:1 on the accent tint over the well (pinned below). No control edge
+      // sits there: the tinted rows on the well are the nav's open page and menu items, which have no edge.
+      if (colors === 'iris' && theme === 'light' && base === '--bg-2') continue;
       expect(contrast(t['--border-input']!, tint), base).toBeGreaterThanOrEqual(3);
     }
   });
@@ -74,6 +82,13 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
     for (const [fg, bg] of pairs) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps a badge or hint inside a card head readable: an opaque panel chip, and the head text color', () => {
+    const app = read('../apps/ui/src/styles/app.css');
+    expect(rulesFor(app, '.card-head .badge')).toMatch(/background:\s*var\(--panel\)/);
+    expect(rulesFor(app, '.card-head .hint')).toMatch(/color:\s*var\(--card-head-text\)/);
+    for (const fg of ['--go', '--stop', '--accent', '--muted', '--text-2']) expect(contrast(t[fg]!, t['--panel']!), fg).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('keeps the title bar readable', () => {
     for (const fg of ['--titlebar-text', '--titlebar-muted', '--titlebar-text-dim']) expect(contrast(t[fg]!, t['--titlebar-bg']!), fg).toBeGreaterThanOrEqual(4.5);
     expect(contrast(t['--titlebar-mark']!, t['--titlebar-bg']!)).toBeGreaterThanOrEqual(3);
@@ -82,11 +97,19 @@ describe.each(['dark', 'light'] as const)('operator tokens, %s theme', (theme) =
   it('gives Iris Deep fills an edge that shows on every surface', () => {
     for (const fg of ['--btn-primary-border', '--btn-primary-border-hover']) expect(lowest(t, fg), fg).toBeGreaterThanOrEqual(3);
     // Iris Deep alone is under 3:1 on the dark surfaces, so the edge is Iris Light there, not the fill.
-    if (theme === 'dark') expect(Math.max(...SURFACES.map((s) => contrast(t['--btn-primary-bg']!, t[s]!)))).toBeLessThan(3);
+    if (theme === 'dark' && colors === 'graphite') expect(Math.max(...SURFACES.map((s) => contrast(t['--btn-primary-bg']!, t[s]!)))).toBeLessThan(3);
+    // Kinetic's Iris dark fill is under 3:1 on the panels, so its edge is Iris Light too.
+    if (theme === 'dark' && colors === 'iris') expect(Math.min(...SURFACES.map((s) => contrast(t['--btn-primary-bg']!, t[s]!)))).toBeLessThan(3);
   });
 
-  it('keeps the flat shadows valid inside a comma box-shadow list', () => {
-    for (const name of ['--shadow-1', '--shadow-2']) expect(t[name], name).toBe('0 0 0 0 transparent');
+  // C5: Iris carries Kinetic 1.9.11's resting and raised shadows; Graphite stays flat, with a transparent zero shadow
+  // (not none) so the token stays valid inside a comma box-shadow list.
+  it(colors === 'graphite' ? 'keeps Graphite flat with shadows valid inside a comma list' : "carries Kinetic's Iris shadows", () => {
+    const kinetic: Record<string, Record<string, string>> = {
+      dark: { '--shadow-1': '0 1px 2px rgba(6, 3, 12, 0.36), 0 2px 6px rgba(6, 3, 12, 0.22)', '--shadow-2': '0 2px 4px rgba(6, 3, 12, 0.36), 0 8px 20px rgba(6, 3, 12, 0.34)' },
+      light: { '--shadow-1': '0 1px 2px rgba(46, 27, 77, 0.08), 0 2px 6px rgba(46, 27, 77, 0.06)', '--shadow-2': '0 2px 4px rgba(46, 27, 77, 0.09), 0 8px 20px rgba(46, 27, 77, 0.12)' },
+    };
+    for (const name of ['--shadow-1', '--shadow-2']) expect(t[name], name).toBe(colors === 'graphite' ? '0 0 0 0 transparent' : kinetic[theme]![name]);
   });
 });
 
@@ -100,9 +123,70 @@ describe('selected Iris Deep fills', () => {
   });
 });
 
-describe('measured contrast pairs, pinned', () => {
+describe('Iris, the default', () => {
+  it("copies Kinetic's resolved Iris Ink values, and Graphite keeps its own", () => {
+    const iris = themeTokens(TOKENS, 'dark');
+    const irisLight = themeTokens(TOKENS, 'light');
+    const graphite = themeTokens(TOKENS, 'dark', 'graphite');
+    const paper = themeTokens(TOKENS, 'light', 'graphite');
+    expect([iris['--bg'], iris['--panel'], iris['--titlebar-bg'], iris['--btn-primary-bg'], iris['--card-head-bg']]).toEqual(['#15101f', '#1f1832', '#0d0914', '#7551a1', '#6b4a94']);
+    expect([irisLight['--bg'], irisLight['--panel'], irisLight['--titlebar-bg'], irisLight['--btn-primary-bg'], irisLight['--text']]).toEqual(['#f6f2fb', '#fdfbff', '#e7def3', '#6b4a94', '#1e1530']);
+    expect([graphite['--bg'], graphite['--titlebar-bg'], paper['--bg'], paper['--titlebar-bg']]).toEqual(['#1c2126', '#111418', '#f7f4ef', '#eae5dc']);
+  });
+
+  it('draws the ambient glow in Iris only, fixed to the window', () => {
+    expect(themeTokens(TOKENS, 'dark')['--bg-glow']).toBe('rgba(107, 74, 148, 0.2)');
+    expect(themeTokens(TOKENS, 'light')['--bg-glow']).toBe('rgba(107, 74, 148, 0.08)');
+    expect(themeTokens(TOKENS, 'dark')['--paper-grain']).toContain('radial-gradient(1100px 520px at 10% -10%, rgba(107, 74, 148, 0.2), transparent 62%)');
+    for (const theme of ['dark', 'light'] as const) expect(themeTokens(TOKENS, theme, 'graphite')['--paper-grain']).toBe('none');
+    expect(rulesFor(TOKENS, 'body')).toMatch(/background-image:\s*var\(--paper-grain\);\s*background-attachment:\s*fixed;/);
+  });
+
+  it('defines every Iris token in Graphite too, so no Iris color leaks into Graphite', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const iris = themeTokens(TOKENS, theme);
+      const graphite = themeTokens(TOKENS, theme, 'graphite');
+      for (const name of Object.keys(iris)) expect(graphite[name], `${theme} ${name}`).toBeDefined();
+    }
+  });
+});
+
+describe('measured contrast pairs, Iris, pinned', () => {
   const dark = themeTokens(TOKENS, 'dark');
   const light = themeTokens(TOKENS, 'light');
+  const cases: Array<[string, number, number]> = [
+    ['dark text, lowest', lowest(dark, '--text'), 12.28],
+    ['dark text-2, lowest', lowest(dark, '--text-2'), 8.54],
+    ['dark muted, lowest', lowest(dark, '--muted'), 5.5],
+    ['dark accent on the accent tint over a raised panel', contrast(dark['--accent']!, over(dark['--accent-soft']!, dark['--panel-2']!)), 4.83],
+    ['dark control edge, lowest', lowest(dark, '--border-input'), 3.61],
+    ['dark focus ring, lowest', lowest(dark, '--focus'), 5.76],
+    ['dark primary button edge, lowest', lowest(dark, '--btn-primary-border'), 4.79],
+    ['dark primary button', contrast(dark['--btn-primary-text']!, dark['--btn-primary-bg']!), 5.79],
+    ['dark primary button hover', contrast(dark['--btn-primary-text']!, dark['--btn-primary-hover']!), 4.71],
+    ['dark card head', contrast(dark['--card-head-text']!, dark['--card-head-bg']!), 6.59],
+    ['dark title bar text', contrast(dark['--titlebar-text']!, dark['--titlebar-bg']!), 17.69],
+    ['dark title bar dim', contrast(dark['--titlebar-text-dim']!, dark['--titlebar-bg']!), 7.92],
+    ['dark title bar mark', contrast(dark['--titlebar-mark']!, dark['--titlebar-bg']!), 4.41],
+    ['light text, lowest', lowest(light, '--text'), 13.89],
+    ['light muted, lowest', lowest(light, '--muted'), 5.59],
+    ['light control edge, lowest', lowest(light, '--border-input'), 3.31],
+    ['light control edge on the accent tint over the well (the one pair under 3:1, unused)', contrast(light['--border-input']!, over(light['--accent-soft']!, light['--bg-2']!)), 2.96],
+    ['light control edge on the field tile', contrast(light['--border-input']!, light['--field-tile']!), 3.08],
+    ['light focus ring, lowest', lowest(light, '--focus'), 5.52],
+    ['light primary button', contrast(light['--btn-primary-text']!, light['--btn-primary-bg']!), 6.59],
+    ['light title bar text', contrast(light['--titlebar-text']!, light['--titlebar-bg']!), 13.39],
+    ['light title bar dim', contrast(light['--titlebar-text-dim']!, light['--titlebar-bg']!), 5.39],
+    ['light title bar mark', contrast(light['--titlebar-mark']!, light['--titlebar-bg']!), 5.32],
+  ];
+  it.each(cases)('%s', (_name, ratio, expected) => {
+    expect(ratio).toBeCloseTo(expected, 2);
+  });
+});
+
+describe('measured contrast pairs, Graphite, pinned', () => {
+  const dark = themeTokens(TOKENS, 'dark', 'graphite');
+  const light = themeTokens(TOKENS, 'light', 'graphite');
   const cases: Array<[string, number, number]> = [
     ['dark text, lowest', lowest(dark, '--text'), 10.68],
     ['dark text-2, lowest', lowest(dark, '--text-2'), 7.71],

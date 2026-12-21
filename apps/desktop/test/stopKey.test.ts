@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest';
+import { RESERVED_ACCELERATORS, SAYS, StopKeyMachine, acceleratorFrom, mergeUiJson, savedStopKey, stopAllOutcome, type StopKeyPress } from '../src/stopKey.js';
+
+describe('the desktop Stop All key', () => {
+  it('allows F13 to F24 alone', () => {
+    for (let n = 13; n <= 24; n++) expect(acceleratorFrom({ code: `F${n}` })).toEqual({ ok: true, accelerator: `F${n}` });
+  });
+
+  it('refuses typing keys, Windows keys, OpenArena keys, and chords, each with its sentence', () => {
+    expect(acceleratorFrom({ code: 'KeyA' })).toEqual({ ok: false, says: SAYS.typing });
+    expect(acceleratorFrom({ code: 'Space' })).toEqual({ ok: false, says: SAYS.typing });
+    expect(acceleratorFrom({ code: 'Enter' })).toEqual({ ok: false, says: SAYS.typing });
+    expect(acceleratorFrom({ code: 'F5' })).toEqual({ ok: false, says: SAYS.typing });
+    expect(acceleratorFrom({ code: 'Escape' })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'KeyN' })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'KeyA', shift: true })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'Enter', ctrl: true })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'KeyP', ctrl: true, shift: true })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'KeyO', ctrl: true })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'Equal', ctrl: true })).toEqual({ ok: false, says: SAYS.reserved });
+    expect(acceleratorFrom({ code: 'Delete', ctrl: true, alt: true })).toEqual({ ok: false, says: SAYS.windows });
+    expect(acceleratorFrom({ code: 'Escape', ctrl: true, shift: true })).toEqual({ ok: false, says: SAYS.windows });
+    expect(acceleratorFrom({ code: 'Tab', ctrl: true, alt: true })).toEqual({ ok: false, says: SAYS.windows });
+    expect(acceleratorFrom({ code: 'KeyS', meta: true })).toEqual({ ok: false, says: SAYS.windows });
+    expect(acceleratorFrom({ code: 'F13', meta: true })).toEqual({ ok: false, says: SAYS.windows });
+    expect(acceleratorFrom({ code: 'KeyS', ctrl: true, alt: true })).toEqual({ ok: false, says: SAYS.other });
+    expect(acceleratorFrom({ code: 'F5', ctrl: true, shift: true })).toEqual({ ok: false, says: SAYS.other });
+    expect(acceleratorFrom({ code: 'F13', ctrl: true })).toEqual({ ok: false, says: SAYS.modifiers });
+    expect(acceleratorFrom({ code: 'ControlLeft', ctrl: true })).toEqual({ ok: false, says: SAYS.unknown });
+  });
+
+  it('reserves every in-window shortcut the match keys and the shell use', () => {
+    for (const a of ['N', 'Shift+A', 'Ctrl+Enter', 'Shift+/', 'Ctrl+=', 'Ctrl+-', 'Ctrl+0', 'Ctrl+O', 'Ctrl+Shift+P']) expect(RESERVED_ACCELERATORS).toContain(a);
+  });
+
+  it('merges ui.json, so saving the theme keeps the key', () => {
+    const withKey = mergeUiJson(JSON.stringify({ theme: 'dark', colors: 'iris' }), { stopKey: 'F13' });
+    const themed = mergeUiJson(withKey, { theme: 'light', colors: 'graphite' });
+    expect(JSON.parse(themed)).toEqual({ theme: 'light', colors: 'graphite', stopKey: 'F13' });
+    expect(savedStopKey(themed)).toBe('F13');
+    expect(JSON.parse(mergeUiJson('not json', { theme: 'dark' }))).toEqual({ theme: 'dark' });
+    expect(savedStopKey(JSON.stringify({ stopKey: 'Ctrl+Alt+S' }))).toBeNull();
+    expect(savedStopKey(mergeUiJson(withKey, { stopKey: null }))).toBeNull();
+  });
+
+  it('says what the core answered, and never that a robot stopped', () => {
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true, says: 'STOP sent.' }] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Watch each robot tile.' });
+    // No robot connected (always so on an FRC event): never points at robot tiles.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). No robot is connected to OpenArena; any running match is stopped.' });
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: false, says: 'Red 1 is not linked.' }] }).ok).toBe(false);
+    expect(stopAllOutcome('F13', 403, { ok: false, says: 'No.' }).says).toContain('Call for the team STOP');
+    expect(stopAllOutcome('F13', 0, null).ok).toBe(false);
+  });
+});
+
+function rig(registerOk = true) {
+  const registered = new Map<string, () => void>();
+  const presses: StopKeyPress[] = [];
+  const saved: Array<string | null> = [];
+  let sends = 0;
+  let t = 1000;
+  const m = new StopKeyMachine({
+    register: (a, cb) => {
+      if (!registerOk) return false;
+      registered.set(a, cb);
+      return true;
+    },
+    unregister: (a) => void registered.delete(a),
+    send: async (a) => {
+      sends++;
+      return { ok: true, says: `sent ${a}` };
+    },
+    focused: () => false,
+    now: () => t,
+    onPress: (p) => void presses.push(p),
+    save: (a) => void saved.push(a),
+  });
+  return { m, registered, presses, saved, sends: () => sends, advance: (ms: number) => (t += ms) };
+}
+
+describe('the Stop All key state machine', () => {
+  it('never sends while testing', async () => {
+    const r = rig();
+    expect(r.m.learn({ code: 'F13' }).state).toBe('testing');
+    expect(r.registered.has('F13')).toBe(true);
+    await r.m.press();
+    expect(r.sends()).toBe(0);
+    expect(r.presses).toEqual([{ mode: 'test', accelerator: 'F13', focused: false, at: 1000 }]);
+    expect(r.saved).toEqual([]);
+  });
+
+  it('sends once armed, and saves the key', async () => {
+    const r = rig();
+    r.m.learn({ code: 'F13' });
+    expect(r.m.arm().state).toBe('armed');
+    expect(r.saved).toEqual(['F13']);
+    await r.m.press();
+    expect(r.sends()).toBe(1);
+    expect(r.presses.at(-1)).toMatchObject({ mode: 'armed', ok: true });
+  });
+
+  it('counts presses within 500 ms once', async () => {
+    const r = rig();
+    r.m.learn({ code: 'F14' });
+    r.m.arm();
+    await r.m.press();
+    r.advance(499);
+    await r.m.press();
+    expect(r.sends()).toBe(1);
+    r.advance(1);
+    await r.m.press();
+    expect(r.sends()).toBe(2);
+  });
+
+  it('is refused when another program owns the key', () => {
+    const r = rig(false);
+    expect(r.m.learn({ code: 'F13' })).toEqual({ state: 'refused', accelerator: null, says: 'Another program already uses F13. Pick another key.' });
+    expect(r.m.restore('F13').state).toBe('refused');
+  });
+
+  it('refuses a disallowed key without registering anything', () => {
+    const r = rig();
+    expect(r.m.learn({ code: 'KeyS', ctrl: true, alt: true })).toMatchObject({ state: 'refused', says: SAYS.other });
+    expect(r.registered.size).toBe(0);
+  });
+
+  it('restores an armed key at start, and turns off cleanly', async () => {
+    const r = rig();
+    expect(r.m.restore('F20').state).toBe('armed');
+    expect(r.m.restore('Ctrl+Alt+S').state).toBe('armed');
+    expect(r.m.off()).toEqual({ state: 'off', accelerator: null, says: null });
+    expect(r.registered.size).toBe(0);
+    expect(r.saved.at(-1)).toBeNull();
+    await r.m.press();
+    expect(r.sends()).toBe(0);
+  });
+
+  it('a new key replaces the old one', () => {
+    const r = rig();
+    r.m.learn({ code: 'F13' });
+    r.m.learn({ code: 'F15' });
+    expect([...r.registered.keys()]).toEqual(['F15']);
+  });
+});

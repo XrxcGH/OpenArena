@@ -4,10 +4,9 @@
  * state and tells listeners, so state is always what the log says.
  */
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
 import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type StoredEvent, type Team } from '@openarena/domain';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
@@ -16,20 +15,23 @@ import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
 import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
-import { EventFolder, atomicWrite } from './folder.js';
+import { EventFolder } from './folder.js';
 import { createOpenArenaServer, type RequestActor } from './http.js';
-import { EventLog, readStreamFile, streamFileName } from './log.js';
+import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
-import { RobotService, actorLabel, matchTimingFromPack } from './robot.js';
+import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { AccessStore, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
+import { createDeskTrust } from './desk/trust.js';
 import { EventStore } from './desk/eventStore.js';
+import { LIBRARY_SAYS, type DeskEvents, type EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
 import { startLan, stopLan, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, restoreFromBackup, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
+import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { PackRegistry } from './allinone/packs.js';
@@ -59,7 +61,13 @@ export interface RunningCore {
   state: () => OpenArenaState;
   append: (input: EnvelopeInput) => AnyEnvelope;
   robot: RobotService;
-  close: (reason?: string) => Promise<void>;
+  /** operator: a clean stop the operator chose (quit, or restart from here), so a staged restore runs at the next start. */
+  close: (reason?: string, opts?: { operator?: boolean }) => Promise<void>;
+  /**
+   * Closes this event before another opens (or the Events home): Stop All first, a backup, every other
+   * session ended, and desk.event.closed. The caller restarts the core to open the next one.
+   */
+  switchEvent: (next: SwitchTarget, byRole: string, keepToken?: string) => Promise<SwitchOutcome>;
   /** Machine settings (network, codes, TLS, the backup location), outside the event folder. */
   machine: MachineStore;
   /** event.json and teams.json. */
@@ -89,6 +97,24 @@ export interface StartOptions {
   verifyAdminCode?: ((code: string) => boolean | Promise<boolean>) | null;
   /** Tests drive the robot loop by hand. */
   robotManualLoop?: boolean;
+  /** The event library (absent: this run is pinned to config.dataDir and cannot switch events). */
+  library?: EventLibrary | null;
+  /** No event is open: config.dataDir is the library's lobby folder. */
+  home?: boolean;
+  /** The open event's folder name in the library. */
+  currentId?: string | null;
+  /** The demo: pinned, with its own sentence. */
+  demo?: boolean;
+  /**
+   * Where backups go until the admin chooses a folder. Absent: a backups folder beside the events folder
+   * when this run has an event library (not the demo); null: no default, so backups wait for a folder.
+   */
+  defaultBackupDir?: string | null;
+  /**
+   * The desktop window's per-run key (OPENARENA_DESK_KEY). Absent or null: every plain loopback request is the
+   * desk, as before. Set: a browser on this computer is the desk only with the window header or the trust setting.
+   */
+  deskWindowKey?: string | null;
 }
 
 /** The `fs_session` cookie's value, if any. */
@@ -98,18 +124,6 @@ function sessionToken(header: string | undefined): string | undefined {
     if (i > 0 && part.slice(0, i).trim() === 'fs_session') return decodeURIComponent(part.slice(i + 1).trim());
   }
   return undefined;
-}
-
-/** Applies a restore the admin staged before this start. */
-function applyStagedRestore(machineDir: string, dataDir: string): void {
-  const pending = join(machineDir, 'restore-pending.json');
-  if (!existsSync(pending)) return;
-  try {
-    const { path } = JSON.parse(readFileSync(pending, 'utf8')) as { path: string };
-    restoreFromBackup(path, dataDir, { moveAside: true });
-  } finally {
-    rmSync(pending, { force: true });
-  }
 }
 
 /** The field system mode the log last recorded, so `log.opened` carries it. */
@@ -137,8 +151,10 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const folder = new EventFolder(config.dataDir);
   const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
   let machine: MachineStore;
+  // A restore the operator staged runs here, only after a clean stop they chose (allinone/backup.ts).
+  let restoreOutcome: ReturnType<typeof applyStagedRestore> = null;
   try {
-    applyStagedRestore(settingsDir, config.dataDir);
+    restoreOutcome = applyStagedRestore(settingsDir, config.dataDir);
     folder.ensure();
     machine = new MachineStore(settingsDir);
   } catch (err) {
@@ -147,7 +163,12 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
   const events = new EventStore(folder);
-  const access = new AccessStore(machine, options.now);
+  // Sessions end at midnight in the event's time zone, and are held while a match is on a field.
+  // state is read lazily, after it is set below.
+  const access = new AccessStore(machine, options.now, undefined, {
+    timeZone: () => events.event?.timeZone || null,
+    holdOpen: () => Object.values(state.matches.onField).some((k) => k != null && ['loaded', 'running', 'scoring'].includes(state.matches.byKey[k]?.state ?? '')),
+  });
   // Once the wizard is done, the event folder names the stream and the program.
   const setup = events.setupComplete ? events.event : null;
   const eventKey = setup?.eventKey || config.eventKey;
@@ -181,8 +202,18 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const bus = new EventBus();
   for (const ev of log.events.slice(-bus.size)) bus.publish(ev);
 
+  // The last append's disk error (ENOSPC and the like), or null once an append writes. A refused event
+  // (LogAppendError) is not a disk failure, so it leaves this alone. The status bar's "Log OK" reads it.
+  let logError: string | null = null;
   const append = (input: EnvelopeInput): AnyEnvelope => {
-    const ev = log.append(input);
+    let ev: AnyEnvelope;
+    try {
+      ev = log.append(input);
+    } catch (err) {
+      if (!(err instanceof LogAppendError)) logError = (err as NodeJS.ErrnoException).code ?? 'write';
+      throw err;
+    }
+    logError = null;
     state = reduce(state, ev);
     bus.publish(ev);
     snapshotter.maybeWrite(state);
@@ -202,6 +233,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     append,
     getState: () => state,
+    // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
+    abortRunning: (byRole, via, cause) => engine.stopAllAborts(byRole, via, cause),
     programAllowsFtcDs: () => {
       const profile = BUILTIN_PROFILES.find((p) => p.programId === engine.program());
       return Boolean(profile?.robotControl.allowed && (profile.robotControl.links as string[]).includes('ftcDs'));
@@ -211,6 +244,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       : { verifyAdminCode: async (code: string) => (await access.check('robot-control-panel', 'admin', code)).ok, adminCodeSet: () => access.hasCode('admin') }),
     experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
     ...(options.robotManualLoop ? { manualLoop: true } : {}),
+    // Bench records live in the machine folder, so they survive an event switch. The gate keys on this build.
+    machineDir: machine.dir,
+    openArenaVersion: () => robotBuildVersion(config.version),
   });
 
   /**
@@ -239,20 +275,38 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
   };
   syncSetup();
+  if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');
+  if (restoreOutcome && !restoreOutcome.ok) {
+    engine.writeDesk('desk.config.changed', { section: 'restore', byRole: 'admin', action: 'failed' }, 'admin');
+    console.error(`The restore from ${restoreOutcome.from} did not finish: ${restoreOutcome.problems.join(' ')}`);
+  }
 
   const restored = takeRestoreMarker(config.dataDir);
   if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
+
+  // Opened from the Events home or the File menu: the one-shot marker names who opened it and the key it came from.
+  const library = options.library ?? null;
+  const home = Boolean(library && options.home);
+  const currentId = home ? null : (options.currentId ?? null);
+  if (library && currentId) {
+    const opened = library.takeOpenMarker(currentId);
+    if (opened) engine.writeDesk('desk.event.opened', { byRole: opened.byRole, fromEventKey: opened.fromEventKey }, opened.byRole);
+  }
 
   const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
 
-  const backups = new BackupStore(machine.dir);
+  const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : library && !options.demo ? join(dirname(library.root), 'backups') : null;
+  const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
+  const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
-    if (!backups.target()) return null;
+    // The Events home's lobby is not an event, so it has nothing to back up.
+    // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
+    if (home || (library && !events.setupComplete) || !backups.target()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
-    const r = backups.write(config.dataDir, engine.eventKey());
+    const r = backups.write(config.dataDir, engine.eventKey(), state.meta.lastSeq);
     const prev = state.ops.lastBackup;
     // A repeated failure on the timer is logged once, not every 5 minutes.
     if (r.ok || why !== 'interval' || !prev || prev.ok || prev.reason !== r.reason) {
@@ -261,27 +315,97 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     backedThroughSeq = state.meta.lastSeq;
     return { ok: r.ok, reason: r.reason };
   };
+  // The OpenArena window is the desk; another browser on this computer is the desk only when trusted (desk/trust.ts).
+  const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
+  const restoreDeps: RestoreDeps = {
+    stager,
+    eventsRoot: library?.root ?? null,
+    currentEventKey: () => engine.eventKey(),
+    keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
+    logChange: (data) => void engine.writeDesk('desk.config.changed', data, data.byRole),
+  };
   const apiDeps = {
     engine,
     packs,
     access,
     loopbackIsDesk,
+    deskTrust,
+    restore: restoreDeps,
     backups,
     folder,
     events: () => [...log.previous, ...log.events],
     backupNow,
+    // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: (path: string) => {
-      atomicWrite(join(machine.dir, 'restore-pending.json'), `${JSON.stringify({ path })}\n`);
+      const info = backupInfo(path);
+      stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
   };
 
+  // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
+  let switching: SwitchTarget['kind'] | null = null;
+  const switchEvent = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
+    if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
+    if (switching) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
+    if (state.alerts.emergency) return { ok: false, status: 409, says: LIBRARY_SAYS.emergency };
+    if (next.kind === 'home' && home) return { ok: false, status: 409, says: LIBRARY_SAYS.alreadyHome };
+    if (robot.benchRunning()) return { ok: false, status: 409, says: LIBRARY_SAYS.benchRunning };
+    if (next.kind === 'open') {
+      if (!library.dirOf(next.id)) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
+      if (next.id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.current };
+      const target = library.list().find((e) => e.id === next.id);
+      if (!target) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
+      if (target.status === 'damaged') return { ok: false, status: 409, says: LIBRARY_SAYS.damaged };
+      if (target.keyClash) return { ok: false, status: 409, says: LIBRARY_SAYS.duplicateKey(target.eventKey) };
+    }
+    switching = next.kind;
+    try {
+      const stop = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
+      try {
+        backupNow('manual');
+      } catch {
+        // A failed backup is logged by backupNow when it can be; the close goes on.
+      }
+      let id: string | null = next.kind === 'open' ? next.id : null;
+      if (next.kind === 'new') {
+        try {
+          id = library.create();
+        } catch {
+          switching = null;
+          return { ok: false, status: 500, says: LIBRARY_SAYS.cannotMake };
+        }
+      }
+      const sessionsEnded = access.endAllExcept(keepToken);
+      if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded }, byRole);
+      library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      return { ok: true, restartNeeded: true, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded, id };
+    } catch (err) {
+      switching = null;
+      throw err;
+    }
+  };
+  // Read once at start: whether any event on this computer has finished setup.
+  const firstEvent = library ? library.firstEvent() : false;
+  const deskEvents: DeskEvents = {
+    home,
+    info: () =>
+      library
+        ? { enabled: true, pinnedSays: null, home, root: library.root, currentId, recent: library.recent(), restartPending: switching !== null, firstEvent }
+        : { enabled: false, pinnedSays: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
+    list: () => library?.list() ?? [],
+    keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
+    switchTo: switchEvent,
+  };
+
   const clients = new Set<object>();
   const startedAt = nowFn().toISOString();
   let lanState: LanState = { endpoints: [], tls: null, servers: [] };
   let servingPort = 0;
+  // The machine port after start, which may save the live port (OPENARENA_PORT_SAVE) below.
+  let bootMachinePort = machine.settings.port;
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
@@ -300,9 +424,14 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     startedAt,
     restarts: config.restarts ?? null,
     portExplicit: config.portExplicit === true || config.port !== DEFAULT_PORT,
+    bootPort: () => bootMachinePort,
     lanEnabled: config.lan !== false,
+    ...(options.lanHooks?.interfaces ? { interfaces: options.lanHooks.interfaces } : {}),
+    logOk: () => logError === null,
     loopbackIsDesk,
+    deskTrust,
     afterSetupChange: syncSetup,
+    eventsLib: deskEvents,
     // Turning the experimental switch off turns robot control off with it.
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
@@ -321,8 +450,13 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   };
   // Robot actions take their role from the session cookie, never from the request body.
   const actorOf = (req: IncomingMessage): RequestActor => {
-    const session = access.session(sessionToken(req.headers.cookie));
-    const roles: Role[] = session ? rolesOf(session) : [];
+    let roles: Role[] = [];
+    try {
+      const session = access.session(sessionToken(req.headers.cookie));
+      roles = session ? rolesOf(session) : [];
+    } catch {
+      // Stop All never waits on the session store: a session that cannot be read acts as this computer.
+    }
     return { roles, label: actorLabel(roles) };
   };
   const serverDeps = {
@@ -334,6 +468,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     bus,
     getState: () => state,
     getStream: () => log.stream,
+    startedAt,
     clients,
     api,
     // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
@@ -364,6 +499,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const snapTimer = setInterval(() => snapshotter.maybeWrite(state), 60_000);
   snapTimer.unref();
   const backupTimer = setInterval(() => {
+    // A copy on the main thread never runs during a match: Stop All and the robot link never wait on it.
+    if (Object.values(state.matches.byKey).some((r) => r.state === 'running')) return;
     try {
       backupNow('interval');
     } catch {
@@ -375,6 +512,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const port = (server.address() as AddressInfo).port;
   servingPort = port;
   if (config.savePort && config.portExplicit && machine.settings.port !== port) machine.update({ port });
+  bootMachinePort = machine.settings.port;
   if (config.lan !== false) {
     lanState = await startLan({
       machineDir: machine.dir,
@@ -404,9 +542,22 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     timer,
     packs,
     robot,
-    async close(reason = 'OpenArena stopped normally.') {
+    switchEvent,
+    async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
+      // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
+      try {
+        await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });
+      } catch {
+        // robot.shutdown() below still stops the robot and closes its socket.
+      }
+      try {
+        stager.onCleanClose(opts?.operator === true);
+      } catch {
+        // The restore stays staged and unarmed; the admin stages it again after the restart.
+      }
+      reason ??= switching ? 'The event was closed in OpenArena.' : 'OpenArena stopped normally.';
       clearInterval(snapTimer);
       clearInterval(backupTimer);
       timer.stopAll();

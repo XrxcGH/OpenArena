@@ -16,6 +16,7 @@ import type { Clock, Transport } from './io.js';
 import { RcLink } from './link.js';
 import type { RobotLogSink } from './log.js';
 import { StationRunner, type StationView } from './runner.js';
+import { HubStatusTracker, type HubStatusView } from './status.js';
 import { newMatchRefusal, type MatchTiming, type StationPolicy } from './station.js';
 
 export const MODE_D_TEST2_NOTE =
@@ -39,6 +40,8 @@ export interface ModeDOptions {
 export class ModeDController {
   readonly runner: StationRunner;
   readonly link: RcLink;
+  /** Display only: the hub status panel's read-out of this link. Built after the runner, so the runner hears every link event first. */
+  readonly status: HubStatusTracker;
   private readonly clock: Clock;
   private readonly log: RobotLogSink;
 
@@ -59,6 +62,7 @@ export class ModeDController {
       log: opts.log,
       ...(opts.onAlarm ? { onAlarm: opts.onAlarm } : {}),
     });
+    this.status = new HubStatusTracker({ link: this.link, clock: opts.clock, station: opts.station, team: opts.team, log: opts.log });
   }
 
   /** Mode D runs exactly one team. */
@@ -118,9 +122,9 @@ export class ModeDController {
     this.runner.dispatch({ t: 'teamStop', now: this.now() });
   }
 
-  stopAll(byRole: string, matchKey: string | null = this.runner.state.matchKey): void {
+  stopAll(byRole: string, matchKey: string | null = this.runner.state.matchKey, via?: 'desktopKey'): void {
     this.runner.dispatch({ t: 'stopAll', now: this.now(), byRole });
-    this.log({ type: 'desk.robot.stopAll', data: { matchKey, byRole } });
+    this.log({ type: 'desk.robot.stopAll', data: { matchKey, byRole, ...(via ? { via } : {}) } });
   }
 
   disable(byRole: string): void {
@@ -129,6 +133,12 @@ export class ModeDController {
 
   tick(): void {
     this.runner.tick();
+    this.status.tick();
+  }
+
+  /** The hub status panel's view. Display only. */
+  hubView(): HubStatusView {
+    return this.status.view();
   }
 
   view(): StationView {

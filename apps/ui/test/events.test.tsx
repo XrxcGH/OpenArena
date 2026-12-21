@@ -1,0 +1,208 @@
+// The Events home, its dialogs, and the File menu items, rendered without a browser.
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { blankEvent, initialState, type DeskInfo, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { confirmNotes, ConfirmSwitch, UnconfirmedStop } from '../src/events/EventDialogs.js';
+import { EventTable } from '../src/events/EventsHome.js';
+import { eventMenuItems } from '../src/events/menu.js';
+import { dateRange } from '../src/lib/labels.js';
+import { Wizard } from '../src/wizard/Wizard.js';
+
+(globalThis as { window?: unknown }).window ??= {};
+
+const DASH = /[\u2013\u2014]/;
+
+function library(over: Partial<EventLibraryInfo> = {}): EventLibraryInfo {
+  return {
+    enabled: true,
+    pinnedSays: null,
+    home: false,
+    root: 'C:/Users/fixture/Documents/OpenArena/events',
+    currentId: 'shop-b',
+    recent: [
+      { id: 'shop-b', name: 'Shop practice B', eventKey: 'shop-practice-b', startDate: '2027-01-16', endDate: '2027-01-17' },
+      { id: 'shop-a', name: 'Shop practice A', eventKey: 'shop-practice-a', startDate: '2027-01-31', endDate: '2027-02-01' },
+    ],
+    restartPending: false,
+    firstEvent: false,
+    ...over,
+  };
+}
+
+function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
+  return {
+    version: '0.0.0-test',
+    dataDir: 'data',
+    event: { ...blankEvent(), eventKey: 'shop-practice-b', name: 'Shop practice B', shortName: 'Practice B', programId: 'ftc', wizardCompletedAt: '2026-12-20T00:00:00Z' },
+    teams: [],
+    programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$' }],
+    packs: [],
+    app: { port: 8720, bindings: [], experimental: { ftcRobotControlUnverified: false } },
+    roles: [{ role: 'admin', label: 'Admin', codeSet: true, sessions: 1 }],
+    session: { role: 'admin', expiresAt: '2026-12-21T00:00:00Z' },
+    sessions: [],
+    lockouts: [],
+    lan: { port: 8720, loopbackUrl: 'http://127.0.0.1:8720/', endpoints: [], interfaces: [], tls: { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null }, restartNeeded: false, restartReasons: [] },
+    sources: [],
+    health: { startedAt: '2026-12-20T00:00:00Z', lastSeq: 1, logOk: true, loopLagMs: 1, maxLoopLagMs: 1, diskFreeBytes: null, diskTotalBytes: null, screensConnected: 0, lastBackupAt: null, restarts: 0 },
+    wizard: { needed: false, missing: [] },
+    library: library(),
+    ...over,
+  } as DeskInfo;
+}
+
+const ctx = (desk: DeskInfo): DeskContextValue => ({ desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false });
+const render = (desk: DeskInfo, node: JSX.Element) => renderToString(<DeskContext.Provider value={ctx(desk)}>{node}</DeskContext.Provider>);
+const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+
+function summary(over: Partial<EventSummary>): EventSummary {
+  return {
+    id: 'shop-a',
+    name: 'Shop practice A',
+    shortName: 'Practice A',
+    eventKey: 'shop-practice-a',
+    programId: 'ftc',
+    startDate: '2027-01-16',
+    endDate: '2027-01-17',
+    fieldSystemMode: 'allInOne',
+    official: false,
+    status: 'ready',
+    keyClash: false,
+    lastOpenedAt: null,
+    lastChangedAt: null,
+    current: false,
+    archived: false,
+    path: 'events/shop-a',
+    ...over,
+  };
+}
+
+function stateWith(robot: 'off' | 'test', matches: Record<string, 'running' | 'loaded'>, emergency = false): OpenArenaState {
+  const s = initialState();
+  s.robot = { ...s.robot, setting: { ...s.robot.setting, value: robot } } as never;
+  s.matches = { ...s.matches, byKey: Object.fromEntries(Object.entries(matches).map(([k, st]) => [k, { match: { matchKey: k }, state: st }])) } as never;
+  if (emergency) s.alerts = { ...s.alerts, emergency: { kind: 'hold', message: 'Hold.', raisedAt: '2026-12-20T00:00:00Z', raisedBy: 'desk' } } as never;
+  return s;
+}
+
+describe('dateRange', () => {
+  it('says the dates in words, with "to" and never a dash', () => {
+    expect(dateRange('2027-01-16', '2027-01-16')).toBe('Jan 16, 2027');
+    expect(dateRange('2027-01-16', '2027-01-17')).toBe('Jan 16 to 17, 2027');
+    expect(dateRange('2027-01-31', '2027-02-01')).toBe('Jan 31 to Feb 1, 2027');
+    expect(dateRange('2026-12-31', '2027-01-01')).toBe('Dec 31, 2026 to Jan 1, 2027');
+    expect(dateRange('2027-01-16', '')).toBe('Jan 16, 2027');
+    expect(dateRange('', '')).toBe('');
+    for (const [a, b] of [['2027-01-16', '2027-03-02'], ['2027-01-01', '2028-01-01']]) expect(dateRange(a, b)).not.toMatch(/[-\u2013\u2014]/);
+  });
+});
+
+describe('the events table', () => {
+  it('shows dates, mode, and the setup, damaged, and same-key badges', () => {
+    const html = render(
+      stubDesk(),
+      <EventTable
+        desk={stubDesk()}
+        events={[summary({}), summary({ id: 'half', name: '', status: 'setup', fieldSystemMode: null }), summary({ id: 'broken', status: 'damaged' }), summary({ id: 'twin', keyClash: true })]}
+        action={(e) => <button type="button">{e.id}</button>}
+      />,
+    );
+    const t = text(html);
+    expect(t).toContain('Jan 16 to 17, 2027');
+    expect(t).toContain('All-in-one');
+    expect(t).toContain('Setup not finished');
+    expect(t).toContain('Cannot read its settings');
+    expect(t).toContain('Same key as another event');
+    expect(t).toContain('Not named yet');
+    expect(t).toContain('Never');
+    expect(t).not.toMatch(DASH);
+  });
+});
+
+describe('the File menu', () => {
+  it('has New, Open (Ctrl+O), Close, and Recent events with the open one checked and disabled', () => {
+    const seen: unknown[] = [];
+    const items = eventMenuItems(library(), (r) => seen.push(r));
+    const labels = items.map((i) => ('label' in i ? i.label : i.kind));
+    expect(labels).toEqual(['New event', 'Open event', 'Close event', 'Recent events', 'Shop practice B', 'Shop practice A', 'sep']);
+    expect(items[1]).toMatchObject({ shortcut: 'Ctrl+O' });
+    expect(items[3]).toMatchObject({ kind: 'title' });
+    expect(items[4]).toMatchObject({ checked: true, disabled: true, desc: 'shop-practice-b, Jan 16 to 17, 2027' });
+    expect(items[5]).toMatchObject({ checked: false, disabled: false, desc: 'shop-practice-a, Jan 31 to Feb 1, 2027' });
+    (items[5] as { onSelect(): void }).onSelect();
+    expect(seen).toEqual([{ kind: 'open', id: 'shop-a' }]);
+  });
+
+  it('disables Close event on the Events home', () => {
+    expect(eventMenuItems(library({ home: true, currentId: null }), () => undefined)[2]).toMatchObject({ label: 'Close event', disabled: true });
+  });
+
+  it('a pinned run shows the three items disabled with the reason; an older core shows none', () => {
+    const why = 'This run opens one event folder, so it cannot switch events.';
+    const items = eventMenuItems(library({ enabled: false, pinnedSays: why, recent: [] }), () => undefined);
+    expect(items.slice(0, 3)).toEqual([expect.objectContaining({ label: 'New event', disabled: true, desc: why }), expect.objectContaining({ label: 'Open event', disabled: true, desc: why }), expect.objectContaining({ label: 'Close event', disabled: true, desc: why })]);
+    expect(eventMenuItems(undefined, () => undefined)).toEqual([]);
+  });
+});
+
+describe('the confirm dialog', () => {
+  it('warns about robot control and a running match, notes a loaded match, and carries Stop All', () => {
+    const desk = stubDesk();
+    const state = stateWith('test', { Q3: 'running', Q4: 'loaded' });
+    const notes = confirmNotes('open', state, false);
+    expect(notes.blocked).toBeNull();
+    expect(notes.warn[0]).toMatch(/^Robot control is on\. OpenArena presses Stop All, waits up to 2 seconds/);
+    expect(notes.warn[1]).toBe('Match Q3 is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.');
+    expect(notes.info).toEqual(['Match Q4 is loaded. It waits, as it is, until this event is open again.']);
+    const t = text(render(desk, <ConfirmSwitch kind="open" target={summary({})} state={state} desk={desk} onCancel={() => undefined} onDone={() => undefined} />));
+    expect(t).toContain('Open another event');
+    expect(t).toContain('OpenArena closes Practice B and opens Shop practice A.');
+    expect(t).toContain('Tablets and other devices sign in again. This computer stays signed in.');
+    expect(t).toContain('Stop All');
+    expect(t).toContain('Open event');
+    expect(t).not.toMatch(DASH);
+  });
+
+  it('is blocked while the emergency banner is up', () => {
+    const desk = stubDesk();
+    const state = stateWith('off', {}, true);
+    expect(confirmNotes('close', state, false).blocked).toBe('The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.');
+    const html = render(desk, <ConfirmSwitch kind="close" target={null} state={state} desk={desk} onCancel={() => undefined} onDone={() => undefined} />);
+    expect(text(html)).toContain('Screens show "No event is open" until you open an event.');
+    expect(html).toMatch(/<button type="button" class="btn primary" disabled="">Close event<\/button>/);
+    // Stop All is never disabled.
+    expect(html).toMatch(/<button type="button" class="btn stop">/);
+  });
+
+  it('says nothing about the robot or matches on the Events home', () => {
+    expect(confirmNotes('open', stateWith('test', { Q3: 'running' }), true)).toMatchObject({ warn: [], info: [] });
+  });
+
+  it('the unconfirmed STOP dialog says to treat the robot as live', () => {
+    const t = text(render(stubDesk(), <UnconfirmedStop onContinue={() => undefined} />));
+    expect(t).toContain('The robot did not confirm STOP');
+    expect(t).toContain('Treat the robot as live. Switch the robot off, or press STOP on its Driver Hub if one is paired, before anyone goes near it.');
+    expect(t).toContain('I checked the robot, continue');
+    expect(t).toContain('Stop All');
+    expect(t).not.toMatch(DASH);
+  });
+});
+
+describe('the wizard with the event library', () => {
+  it('titles a later event "Set up a new event" and offers Back to events', () => {
+    const desk = stubDesk({ event: null, wizard: { needed: true, missing: [] }, library: library({ currentId: '2026-12-21-1' }) });
+    const t = text(render(desk, <Wizard />));
+    expect(t).toContain('Set up a new event');
+    expect(t).toContain('Back to events');
+  });
+
+  it('keeps the first-run title for the first event and with no library', () => {
+    const first = stubDesk({ event: null, wizard: { needed: true, missing: [] }, library: library({ firstEvent: true }) });
+    expect(text(render(first, <Wizard />))).toContain('Set up OpenArena');
+    const { library: _l, ...older } = stubDesk({ event: null, wizard: { needed: true, missing: [] } });
+    const t = text(render(older as DeskInfo, <Wizard />));
+    expect(t).toContain('Set up OpenArena');
+    expect(t).not.toContain('Back to events');
+  });
+});

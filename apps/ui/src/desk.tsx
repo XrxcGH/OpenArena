@@ -44,6 +44,8 @@ export interface DeskContextValue {
   restartCore: () => Promise<void>;
   /** Moves to another page. */
   go: (pageId: string) => void;
+  /** A match clock is running: the restart controls wait until it ends, so Stop All keeps its path to the core. */
+  matchRunning: boolean;
 }
 
 export const DeskContext = createContext<DeskContextValue | null>(null);

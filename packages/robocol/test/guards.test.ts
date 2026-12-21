@@ -21,6 +21,7 @@ import {
   encodeCommand,
   openUdpTransport,
 } from '../src/index.js';
+import { TEAM_DS_ADDRESS } from '../src/index.js';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
@@ -173,5 +174,43 @@ describe('UDP transport', () => {
     }
     await expect(openUdpTransport({ address: '127.0.0.1', port: a.local.port })).rejects.toThrow();
     a.close();
+  });
+});
+
+describe('the hub Wi-Fi password is never asked for', () => {
+  it('the TCP guard above also reads status.ts', () => {
+    expect(files(SRC).some((f) => f.replace(/\\/g, '/').endsWith('/src/status.ts'))).toBe(true);
+  });
+
+  it('only wire.ts names CMD_REQUEST_ABOUT_INFO (the never-send refusal)', () => {
+    const naming = files(SRC).filter((f) => readFileSync(f, 'utf8').includes('CMD_REQUEST_ABOUT_INFO'));
+    expect(naming.map((f) => f.replace(/\\/g, '/').split('/src/')[1])).toEqual(['wire.ts']);
+  });
+
+  it('across a whole Mode D match and a Stop All, the hub never receives CMD_REQUEST_ABOUT_INFO', () => {
+    const w = new ModeDWorld({ rc: { telemetry: { batteryVolts: 12.6, linesWhileActive: true } } });
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(45_000);
+    w.ds.stopAll('fieldLead');
+    w.run(2000);
+    expect(w.ds.link.sendCommand(Cmd.RequestAboutInfo, '')).toHaveProperty('refused');
+    w.run(500);
+    expect(w.rc.executed.length).toBeGreaterThan(3);
+    expect(w.rc.executed.some((e) => e.name === Cmd.RequestAboutInfo)).toBe(false);
+    expect(w.net.wire.some((r) => r.msg?.kind === 'command' && r.msg.name === Cmd.RequestAboutInfo)).toBe(false);
+  });
+
+  it('a relay still forwards the hub telemetry to the team Driver Station byte for byte', () => {
+    const w = new RelayWorld({ rc: { telemetry: { batteryVolts: 12.6, linesWhileActive: true } } });
+    w.ready();
+    w.go();
+    w.run(2000);
+    const st = w.at('R1');
+    const fromHub = st.hub.wire.filter((r) => r.msg?.kind === 'telemetry').map((r) => Array.from(r.buf).join(','));
+    const toTeam = st.ap.wire.filter((r) => r.msg?.kind === 'telemetry' && r.to.address === TEAM_DS_ADDRESS).map((r) => Array.from(r.buf).join(','));
+    expect(fromHub.length).toBeGreaterThan(5);
+    expect(toTeam.length).toBeGreaterThan(5);
+    for (const t of toTeam) expect(fromHub).toContain(t);
   });
 });

@@ -21,8 +21,24 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
-import { FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, type OpenArenaState, type Role } from '@openarena/domain';
-import { MODE_D_TEST2_NOTE, ModeDController, ModeDWorld, openUdpTransport, systemClock, type MatchTiming, type RobotLogEvent, type StationView, type Transport } from '@openarena/robocol';
+import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, type BenchGate, type OpenArenaState, type Role } from '@openarena/domain';
+import {
+  MODE_D_TEST2_NOTE,
+  ModeDController,
+  ModeDWorld,
+  openUdpTransport,
+  robotLogSentence,
+  sdkWords,
+  systemClock,
+  type BenchRun,
+  type HubStatusView,
+  type MatchTiming,
+  type RobotLogEvent,
+  type StationView,
+  type Transport,
+} from '@openarena/robocol';
+import { BenchService, type BenchView } from './bench/service.js';
+import { readWifi, type WifiInfo } from './bench/wifi.js';
 import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
@@ -98,7 +114,31 @@ export interface RobotServiceDeps {
   openUdp?: typeof openUdpTransport;
   /** This computer's network interfaces (tests pass their own). */
   interfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
+  /** The IANA time zone the hub is told (tests pass their own); absent: this computer's. */
+  timeZone?: () => string;
+  /** The machine settings folder: bench records live in its bench/ folder. Absent: no bench tests. */
+  machineDir?: string;
+  /** The OpenArena build the bench gate keys on (the version plus the robot code digest). */
+  openArenaVersion?: () => string;
+  /** Reads this computer's Wi-Fi (tests pass their own). */
+  readWifi?: () => Promise<WifiInfo | null>;
+  /**
+   * Aborts every running match through the engine, which logs each abort with
+   * its cause, who pressed it, how, and whether it overrode the Official.
+   * Absent (standalone tests): stopAll writes plain match.aborted lines itself.
+   */
+  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number };
 }
+
+/** The hub status panel, as GET /api/robot serves it. Display only. */
+export type HubPanelView = HubStatusView & {
+  transport: RobotTransportKind;
+  /** Whose link this is: Mode D's engine, or a running bench test. */
+  source: 'engine' | 'bench';
+  thisComputer: string | null;
+  hubAddress: '192.168.43.1';
+  log: Array<{ agoMs: number; source: 'openarena' | 'alarm' | 'hub'; text: string }>;
+};
 
 export interface RobotPanelView {
   setting: OpenArenaState['robot']['setting'];
@@ -111,10 +151,42 @@ export interface RobotPanelView {
   stations: StationView[];
   /** Plain sentences on what the operator can do next. */
   says: string[];
+  /** Mode D only: bench tests on one hub, or practice matches with a bench-passed hub. */
+  purpose: 'bench' | 'practice' | null;
+  /** The hub status panel for the engine's link or a running bench test's link; null when neither runs. */
+  hub: HubPanelView | null;
+  /** The bench tests; null when this build has no machine folder. */
+  bench: BenchView | null;
+  /** The gate for practice matches with the hub under test. */
+  gate: BenchGate | null;
+}
+
+/**
+ * The one bench run the service owns while it drives a hub on its own link
+ * (the bench runner fills this slot). Stop All, Disable, and team STOP reach
+ * it first, before any engine, and never wait on it.
+ */
+export interface BenchRunSlot {
+  /** True while the run holds a link to a hub. */
+  running(): boolean;
+  /** Aborts the run and sends STOP to its hub. Never gated, never confirmed. Returns true when the STOP is on the wire. */
+  stopAll(byRole: string): boolean;
+  /** One loop turn for the run's link. */
+  tick?(now: number): void;
+  /** True once the hub acknowledged the run's STOP and ended its OpMode. */
+  stopConfirmed?(): boolean;
+  /** Closes the run's socket. */
+  close(): void;
+}
+
+/** What a close or an event switch did to the robot and the matches. */
+export interface StopForCloseResult {
+  robotStop: 'none' | 'confirmed' | 'unconfirmed';
+  matchesAborted: string[];
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[] }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[] }
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -123,7 +195,15 @@ interface Engine {
   world: ModeDWorld | null;
   socket: Transport | null;
   lastPumpAt: number;
+  /** This computer's address on the hub network (Mode D); null on the simulator. */
+  thisComputer: string | null;
 }
+
+const RECENT_MAX = 30;
+/** A Wi-Fi read older than this does not decide a practice action. */
+const WIFI_STALE_MS = 15_000;
+const STOPPED_WHILE_CHECKING = 'Robot control was turned off or Stop All was pressed while this was being checked. Turn it on again if you still want it.';
+const PRACTICE_ACTIONS = new Set(['new-match', 'on-field', 'init-auto', 'set-teleop', 'team-init', 'go']);
 
 const STATION_ID = 'S1';
 const LOOP_MS = 10;
@@ -143,10 +223,71 @@ export class RobotService {
   private retiring: { engine: Engine; until: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private logFailures = 0;
+  /** The running bench run, if any. */
+  private bench: BenchRunSlot | null = null;
+  /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
+  private lastRetireConfirmed = true;
+  /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
+  private stopGen = 0;
+  /** OpenArena's own recent robot log lines, for the hub panel. Never a telemetry line. */
+  private readonly recent: Array<{ at: number; text: string }> = [];
+  /** The bench test runner; null without a machine folder. */
+  private readonly benchSvc: BenchService | null;
 
-  constructor(private readonly deps: RobotServiceDeps) {}
+  constructor(private readonly deps: RobotServiceDeps) {
+    this.benchSvc = deps.machineDir
+      ? new BenchService({
+          machineDir: deps.machineDir,
+          openArenaVersion: () => this.deps.openArenaVersion?.() ?? 'dev',
+          log: (e) => this.log(e),
+          timeZone: () => this.timeZone(),
+          hubAddress: () => hubNetworkAddress(this.deps.interfaces?.()),
+          openUdp: (local) => (this.deps.openUdp ?? openUdpTransport)(local),
+          readWifi: this.deps.readWifi ?? readWifi,
+          matchTiming: () => this.deps.matchTiming?.() ?? null,
+          setSlot: (run) => this.setBenchRun(run ? this.slotFor(run) : null),
+          mode: () => this.benchMode(),
+        })
+      : null;
+  }
+
+  private timeZone(): string {
+    return this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+
+  /** The purpose the log last set (Mode D only). */
+  private purpose(): 'bench' | 'practice' | null {
+    const s = this.deps.getState().robot.setting;
+    if (!s || s.value === 'off' || s.transport !== 'udp') return null;
+    return s.purpose ?? 'bench';
+  }
+
+  /** Where bench tests may run now: the simulator, or Mode D with purpose bench. */
+  private benchMode(): 'sim' | 'udp' | null {
+    const s = this.deps.getState().robot.setting;
+    if (!s || s.value === 'off') return null;
+    if (s.transport === 'sim') return 'sim';
+    if (s.transport === 'udp' && this.purpose() === 'bench') return 'udp';
+    return null;
+  }
+
+  private slotFor(run: BenchRun): BenchRunSlot {
+    return {
+      running: () => run.running(),
+      stopAll: (byRole) => run.abort(byRole),
+      tick: (now) => this.benchSvc?.tick(now),
+      stopConfirmed: () => run.stopConfirmed(),
+      close: () => run.close(),
+    };
+  }
 
   private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): void => {
+    try {
+      this.recent.push({ at: systemClock.now(), text: robotLogSentence(e) });
+      if (this.recent.length > RECENT_MAX) this.recent.shift();
+    } catch {
+      // The recent ring is display only.
+    }
     try {
       this.deps.append({
         program: this.deps.program(),
@@ -167,24 +308,114 @@ export class RobotService {
     const setting = this.deps.getState().robot.setting ?? { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null };
     const stations = this.engine ? [this.engine.controller.view()] : [];
     const says: string[] = [];
+    const purpose = this.purpose();
+    // Mode D practice reads which hub this computer is on in the background, so no robot action waits on Windows.
+    if (purpose === 'practice') this.benchSvc?.refreshWifiSoon();
     if (setting.value === 'off') says.push('FTC robot control is off. Stop All still works and is always logged.');
+    else if (purpose === 'bench') says.push('Bench tests on one hub: OpenArena sends nothing to a robot until a bench test runs.');
     else if (!this.engine) says.push(ROBOT_STOPPED_AT_RESTART);
     if (!this.adminCodeReady()) says.push('No admin code is set on this computer, so the experimental switch cannot be turned on.');
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) says.push(EXPERIMENTAL_OFF);
     if (this.engine?.transport === 'sim') says.push('Simulator: the robot on this panel is a fake Robot Controller inside OpenArena. No real robot is connected.');
     if (this.engine?.transport === 'udp') says.push(MODE_D_TEST2_NOTE);
     if (this.logFailures > 0) says.push(`${this.logFailures} robot log entries could not be written. Make a diagnostics bundle.`);
+    const bench = this.benchView();
+    const gate = this.benchGateView();
+    // A test counts as passed here only when every one of its variants passed on the hub under test.
+    const pendingGate = BENCH_GATE_TESTS.filter((t) => (bench?.tests ?? []).some((r) => r.test === t && r.status !== 'pass'));
     return {
       setting,
       badge: robotControlBadge(setting.value),
       unverified: UNVERIFIED_LABEL,
-      benchTestsPending: FTC_BENCH_TESTS,
+      benchTestsPending: bench && !bench.sim ? [...pendingGate, ...FTC_BENCH_TESTS.filter((t) => !(BENCH_GATE_TESTS as readonly string[]).includes(t))] : FTC_BENCH_TESTS,
       adminCodeReady: this.adminCodeReady(),
       modeDNote: MODE_D_TEST2_NOTE,
       transport: this.engine?.transport ?? null,
       stations,
       says,
+      purpose,
+      hub: this.hubPanel(),
+      bench,
+      gate,
     };
+  }
+
+  private benchView(): BenchView | null {
+    try {
+      return this.benchSvc?.view() ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private benchGateView(): BenchGate | null {
+    try {
+      return this.benchSvc?.gateFor(this.liveHub()) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What the practice engine's hub reports now, after pairing (not checked before). */
+  private liveHub(): { sdk?: string | null; robocolVersion?: number | null } {
+    const link = this.engine?.transport === 'udp' ? this.engine.controller.link : null;
+    if (!link || link.peerVersion === null) return {};
+    return { sdk: sdkWords(link.peerSdk), robocolVersion: link.peerVersion };
+  }
+
+  /** The hub status panel: the engine's link, else a running bench test's link. Display only. */
+  private hubPanel(): HubPanelView | null {
+    try {
+      const e = this.engine;
+      const now = systemClock.now();
+      const recent = this.recent.map((r) => ({ agoMs: Math.max(0, Math.round(now - r.at)), source: 'openarena' as const, text: r.text }));
+      // A running bench test is the live link, even beside the simulator's engine.
+      const b = this.benchSvc?.running() ? this.benchSvc.hubView() : null;
+      if (b) {
+        const { sim, ...hub } = b;
+        return { ...hub, transport: sim ? 'sim' : 'udp', source: 'bench', thisComputer: sim ? null : hubNetworkAddress(this.deps.interfaces?.()), hubAddress: '192.168.43.1', log: recent.sort((x, y) => x.agoMs - y.agoMs).slice(0, RECENT_MAX) };
+      }
+      if (e) {
+        const hub = e.controller.hubView();
+        const clockNow = e.world ? e.world.clock.now() : now;
+        const alarms = e.controller.runner.alarms.map((a) => ({ agoMs: Math.max(0, Math.round(clockNow - a.at)), source: 'alarm' as const, text: a.says }));
+        const log = [...recent, ...alarms].sort((a, b) => a.agoMs - b.agoMs).slice(0, RECENT_MAX);
+        return { ...hub, transport: e.transport, source: 'engine', thisComputer: e.thisComputer, hubAddress: '192.168.43.1', log };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** True while anything here can move a robot: an engine, one still finishing its STOP, or a bench run. */
+  active(): boolean {
+    return this.engine !== null || this.retiring !== null || (this.bench?.running() ?? false);
+  }
+
+  /** True while a bench run drives a hub. An event switch is refused then. */
+  benchRunning(): boolean {
+    return this.bench?.running() ?? false;
+  }
+
+  /** The bench runner puts its run here while it drives a hub, and clears it after. */
+  setBenchRun(run: BenchRunSlot | null): void {
+    if (this.bench && this.bench !== run && !this.bench.running()) this.bench.close();
+    this.bench = run;
+    if (run) this.ensureLoop();
+  }
+
+  /** Stops a running bench run first. `ran` is true when one was running. */
+  private stopBench(byRole: string): { ran: boolean; queued: boolean } {
+    const b = this.bench;
+    if (!b || !b.running()) return { ran: false, queued: false };
+    this.stopGen += 1;
+    try {
+      return { ran: true, queued: b.stopAll(byRole) };
+    } catch {
+      // A bench failure never holds up the other stops.
+      return { ran: true, queued: false };
+    }
   }
 
   private adminCodeReady(): boolean {
@@ -213,23 +444,42 @@ export class RobotService {
    * in the body is ignored).
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
-    // Stops first: always accepted, never gated, never confirmed.
-    if (action === 'stop-all') return this.stopAll(actor.label);
-    if (action === 'setting') return this.setSetting(body, actor);
+    // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
+    if (action === 'stop-all') return this.stopAll(actor.label, body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
     if (action === 'disable') {
-      if (!c) return this.no(this.engine === null && (this.deps.getState().robot.setting?.value ?? 'off') !== 'off' ? ROBOT_STOPPED_AT_RESTART : 'There is no robot connected to disable.');
+      this.stopGen += 1;
+      const bench = this.stopBench(actor.label);
+      if (!c) {
+        if (bench.ran) return this.ok();
+        return this.no(this.engine === null && (this.deps.getState().robot.setting?.value ?? 'off') !== 'off' ? ROBOT_STOPPED_AT_RESTART : 'There is no robot connected to disable.');
+      }
       c.disable(actor.label);
       return this.ok();
     }
     if (action === 'team-stop') {
-      if (!c) return this.no(this.noEngineSays());
+      this.stopGen += 1;
+      const bench = this.stopBench(actor.label);
+      if (!c) return bench.ran ? this.ok() : this.no(this.noEngineSays());
       c.teamStop();
       return this.ok();
+    }
+    if (action === 'setting') return this.setSetting(body, actor);
+    if (action.startsWith('bench-')) {
+      // bench-abort and the stop presses are never gated; BenchService checks the field lead for the rest.
+      if (!this.benchSvc) return this.no('Bench tests are not part of this build.', 404);
+      const r = await this.benchSvc.act(action, body, actor);
+      if (!r.ok) return { ok: false, status: r.status, says: r.says, ...(r.signIn ? { signIn: r.signIn } : {}) };
+      return { ok: true, view: this.view(), ...(r.report ? { report: r.report } : {}) };
     }
     // Everything else can start or arm a robot, so it needs the field lead (or the admin).
     if (!actor.roles.includes('fieldLead') && !actor.roles.includes('admin')) return { ok: false, status: 403, says: NEEDS_FIELD_LEAD, signIn: 'fieldLead' };
     if (!c) return this.no(this.noEngineSays());
+    // Mode D practice: every action that can start a robot needs the bench gate open for this hub now. The scheduled STOPs always run.
+    if (PRACTICE_ACTIONS.has(action) && this.engine?.transport === 'udp') {
+      const locked = this.practiceLocked();
+      if (locked) return this.no(locked);
+    }
     switch (action) {
       case 'new-match': {
         const matchKey = str(body.matchKey, 40);
@@ -273,14 +523,24 @@ export class RobotService {
    * link refused it (and why). Nothing here claims the robot stopped: the
    * tiles show STOP received and OpMode ended when the robot confirms.
    */
-  stopAll(byRole: string): RobotResult {
+  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): RobotResult {
+    this.stopGen += 1;
     const c = this.engine?.controller;
     let matchKey: string | null = null;
     const stops: StationStopResult[] = [];
+    const bench = this.stopBench(byRole);
+    if (bench.ran) {
+      stops.push({
+        station: 'bench',
+        team: null,
+        queued: bench.queued,
+        says: bench.queued ? 'STOP sent to the bench hub and the bench test stopped. Watch the robot.' : 'The bench test stopped, but STOP could not be sent. Call for a staff power cut.',
+      });
+    }
     if (c) {
       matchKey = c.runner.state.matchKey;
       const alarmsBefore = c.runner.alarms.length;
-      c.stopAll(byRole, matchKey);
+      c.stopAll(byRole, matchKey, via);
       const queued = c.link.hasPendingStop();
       const refusal = c.runner.alarms.slice(alarmsBefore).find((a) => a.says.startsWith('STOP could not be sent'))?.says;
       const st = c.runner.state;
@@ -293,19 +553,33 @@ export class RobotService {
           : `${refusal ?? 'STOP could not be sent.'} Call for the team STOP and a staff power cut.`,
       });
     } else {
-      this.log({ type: 'desk.robot.stopAll', data: { matchKey: null, byRole } });
+      this.log({ type: 'desk.robot.stopAll', data: { matchKey: null, byRole, ...(via ? { via } : {}) } });
     }
     // A running match is aborted; an Official then decides replay, resume, or unload.
-    const matches = this.deps.getState().matches.byKey;
-    for (const [key, record] of Object.entries(matches)) {
-      if (record.state !== 'running') continue;
+    // The robot STOP above always goes first. The engine logs each abort with its cause and any
+    // Official override; if that path throws, the plain loop below still aborts every running match.
+    let aborts: { aborted: string[]; overrides: string[] } | null = null;
+    if (this.deps.abortRunning) {
       try {
-        this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        const r = this.deps.abortRunning(byRole, via, cause);
+        this.logFailures += r.failed;
+        aborts = { aborted: r.aborted, overrides: r.overrides };
       } catch {
-        this.logFailures += 1;
+        aborts = null;
       }
     }
-    return { ok: true, view: this.view(), stops };
+    if (!aborts) {
+      const matches = this.deps.getState().matches.byKey;
+      for (const [key, record] of Object.entries(matches)) {
+        if (record.state !== 'running') continue;
+        try {
+          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+        } catch {
+          this.logFailures += 1;
+        }
+      }
+    }
+    return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}) };
   }
 
   private async setSetting(body: Record<string, unknown>, actor: RobotActor): Promise<RobotResult> {
@@ -314,7 +588,9 @@ export class RobotService {
     const reason = str(body.reason, MAX_REASON);
 
     if (value === 'off') {
-      // Turning off never needs a code; the log records who did it.
+      // Turning off never needs a code; the log records who did it. A running bench test stops first.
+      this.stopGen += 1;
+      this.stopBench(actor.label);
       this.retire(actor.label);
       this.log({ type: 'desk.robot.setting', data: { value: 'off', transport: null, byRole: actor.label, reason: reason ?? 'Turned off.', acknowledgedUnverified: false } });
       return this.ok();
@@ -345,10 +621,15 @@ export class RobotService {
     // The admin code typed here is what makes this the admin's action in the log.
     const byRole = 'admin';
     const code = typeof body.adminCode === 'string' ? body.adminCode : '';
+    // A stop or turn-off that lands during an await below wins: this request is then refused.
+    const gen = this.stopGen;
     if (!(await this.deps.verifyAdminCode(code))) return this.no('That admin code is not right.', 403);
     if (!reason) return this.no('Type the reason for turning on robot control. It goes in the log.', 400);
     if (body.acknowledgeUnverified !== true) return this.no(`Acknowledge first: ${UNVERIFIED_LABEL}`, 400);
     const transport: RobotTransportKind = body.transport === 'udp' ? 'udp' : 'sim';
+    // Mode D is bench tests on one hub (no engine, nothing sent) unless practice is asked for; practice needs the bench gate.
+    const purpose: 'bench' | 'practice' | undefined = transport === 'udp' ? (body.purpose === 'practice' ? 'practice' : 'bench') : undefined;
+    if (this.bench?.running()) return this.no('A bench test is running. Press Stop test first.');
     const team = body.team === undefined || body.team === null || body.team === '' ? null : typeof body.team === 'string' && TEAM_NUMBER.test(body.team) ? body.team : undefined;
     if (team === undefined) return this.no('A team number is digits, with an optional letter.', 400);
 
@@ -358,30 +639,142 @@ export class RobotService {
       if (!hubAddress) return this.no("This computer is not on a robot's hub network (192.168.43.x). Join the robot's Wi-Fi in Windows first, then turn robot control on.");
     }
 
+    const benchHubKey = purpose ? (this.benchSvc?.selectedHubKey() ?? null) : null;
+    const purposeData = purpose ? { purpose, ...(benchHubKey ? { benchHubKey } : {}) } : {};
+    if (purpose === 'bench') {
+      if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+      // Bench tests open their own socket only while a test runs.
+      if (this.engine) this.retire(byRole);
+      this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
+      return this.ok();
+    }
+    if (purpose === 'practice') {
+      if (!this.benchSvc) return this.no('Practice matches with a real hub need the bench tests, which are not part of this build.');
+      await this.benchSvc.refreshWifi(true);
+      if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+      const gate = this.benchSvc.gateFor();
+      if (!gate.open) return this.no(`Practice matches with this hub are locked. ${gate.says.slice(0, 4).join(' ')}`);
+    }
+
+    if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
     if (this.engine) this.retire(byRole);
+    let started: Engine;
     try {
-      this.engine = await this.startEngine(transport, team, hubAddress);
+      started = await this.startEngine(transport, team, hubAddress);
     } catch {
       return this.no('OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
     }
-    this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed } });
+    if (this.stoppedSince(gen)) {
+      // Never leave running an engine a stop or turn-off overtook.
+      this.retireEngine(started, byRole);
+      this.ensureLoop();
+      return this.no(STOPPED_WHILE_CHECKING);
+    }
+    if (this.engine) this.retire(byRole);
+    this.engine = started;
+    this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
     this.ensureLoop();
     return this.ok();
   }
 
+  /** True when a stop or turn-off happened since `gen`, or the experimental switch is now off. */
+  private stoppedSince(gen: number): boolean {
+    return this.stopGen !== gen || (this.deps.experimentalOn !== undefined && !this.deps.experimentalOn());
+  }
+
+  /**
+   * Mode D practice: why the bench gate is locked for the hub this computer is on now, or null when open.
+   * Reads only the cached Wi-Fi read (view() refreshes it in the background), so a press never waits on Windows.
+   */
+  private practiceLocked(): string | null {
+    if (this.purpose() !== 'practice') return null;
+    if (!this.benchSvc) return 'Practice matches with a real hub need the bench tests, which are not part of this build.';
+    const age = this.benchSvc.wifiAgeMs();
+    if (age === null || age > WIFI_STALE_MS) {
+      this.benchSvc.refreshWifiSoon();
+      return 'OpenArena is reading which hub this computer is on. Press again in a moment.';
+    }
+    const gate = this.benchSvc.gateFor(this.liveHub());
+    return gate.open ? null : `Practice matches with this hub are locked. ${gate.says.slice(0, 4).join(' ')}`;
+  }
+
+  /**
+   * Waits for a retiring engine (and a stopped bench run) to finish its STOP,
+   * up to `maxMs`. Confirmed only when the robot reported its OpMode ended;
+   * a silent or lost link, or the time running out, is unconfirmed.
+   */
+  async settle(maxMs = 2500): Promise<'confirmed' | 'unconfirmed'> {
+    const start = Date.now();
+    this.lastRetireConfirmed = true;
+    const benchWasRunning = this.bench?.running() ?? false;
+    while (this.retiring || this.bench?.running()) {
+      if (Date.now() - start >= maxMs) break;
+      this.pump();
+      if (!this.retiring && !this.bench?.running()) break;
+      await new Promise((r) => setTimeout(r, LOOP_MS));
+    }
+    let confirmed = true;
+    if (this.retiring) {
+      // Out of time: close it anyway, and say the STOP was not confirmed.
+      this.close(this.retiring.engine);
+      this.retiring = null;
+      confirmed = false;
+    } else if (!this.lastRetireConfirmed) confirmed = false;
+    if (this.bench) {
+      if (this.bench.running() || (benchWasRunning && this.bench.stopConfirmed?.() !== true)) confirmed = false;
+      if (!this.bench.running()) {
+        this.bench.close();
+        this.bench = null;
+      }
+    }
+    return confirmed ? 'confirmed' : 'unconfirmed';
+  }
+
+  /**
+   * One path for every close, before the core stops. Stop All goes first when a robot
+   * is active; then robot control turns off and the STOP settles.
+   * - `abortMatches: true` (an event switch or close): Stop All runs even with
+   *   no robot when a match is running, and running matches are aborted.
+   * - `abortMatches: false` (quit, restart): matches are left running for the
+   *   match timer to resume, and nothing is logged when no robot is active.
+   */
+  async stopForClose(opts: { abortMatches: boolean; actor?: RobotActor; reason?: string; maxMs?: number }): Promise<StopForCloseResult> {
+    const actor = opts.actor ?? LOOPBACK_ACTOR;
+    const wasActive = this.active();
+    const runningBefore = new Set(Object.entries(this.deps.getState().matches.byKey).filter(([, r]) => r.state === 'running').map(([k]) => k));
+    if (opts.abortMatches) {
+      if (wasActive || runningBefore.size > 0) this.stopAll(actor.label, undefined, 'eventClosed');
+    } else if (wasActive) {
+      // STOP the robot without the match loop: running matches stay for the match timer.
+      this.stopBench(actor.label);
+      const c = this.engine?.controller;
+      if (c) c.stopAll(actor.label, c.runner.state.matchKey);
+    }
+    const matchesAborted = opts.abortMatches
+      ? [...runningBefore].filter((k) => this.deps.getState().matches.byKey[k]?.state === 'aborted')
+      : [];
+    if (!wasActive) return { robotStop: 'none', matchesAborted };
+    if (this.engine) await this.act('setting', { value: 'off', reason: opts.reason ?? (opts.abortMatches ? 'The event was closed.' : 'OpenArena stopped or restarted.') }, actor);
+    const robotStop = await this.settle(opts.maxMs);
+    return { robotStop, matchesAborted };
+  }
+
   private async startEngine(transport: RobotTransportKind, team: string | null, hubAddress: string | null): Promise<Engine> {
     const match = this.deps.matchTiming?.() ?? null;
+    // The hub sets its clock and time zone from the Driver Station heartbeat; the link alone would send UTC.
+    const timeZone = this.timeZone();
     if (transport === 'sim') {
-      const world = new ModeDWorld({ station: STATION_ID, team: team ?? '1001', onLog: this.log, stepMs: 2, ...(match ? { match } : {}) });
+      // The simulator's fake hub sends battery and telemetry, so the hub panel shows in full.
+      const world = new ModeDWorld({ station: STATION_ID, team: team ?? '1001', onLog: this.log, stepMs: 2, timeZone, rc: { telemetry: { batteryVolts: 12.6, linesWhileActive: true } }, ...(match ? { match } : {}) });
       world.ds.start();
-      return { transport, controller: world.ds, world, socket: null, lastPumpAt: systemClock.now() };
+      return { transport, controller: world.ds, world, socket: null, lastPumpAt: systemClock.now(), thisComputer: null };
     }
     // Bound to this computer's address on the hub network only; never 0.0.0.0.
     if (!hubAddress) throw new Error('No hub network address.');
     const socket = await (this.deps.openUdp ?? openUdpTransport)({ address: hubAddress, port: 20884 });
-    const controller = new ModeDController({ transport: socket, clock: systemClock, station: STATION_ID, team, log: this.log, ...(match ? { match } : {}) });
+    const controller = new ModeDController({ transport: socket, clock: systemClock, station: STATION_ID, team, log: this.log, timeZone, ...(match ? { match } : {}) });
     controller.start();
-    return { transport, controller, world: null, socket, lastPumpAt: systemClock.now() };
+    return { transport, controller, world: null, socket, lastPumpAt: systemClock.now(), thisComputer: hubAddress };
   }
 
   /** Stops the robot, then lets the link finish its STOP before closing. */
@@ -389,6 +782,10 @@ export class RobotService {
     const e = this.engine;
     if (!e) return;
     this.engine = null;
+    this.retireEngine(e, byRole);
+  }
+
+  private retireEngine(e: Engine, byRole: string): void {
     e.controller.disable(byRole);
     if (this.retiring) this.close(this.retiring.engine);
     this.retiring = { engine: e, until: systemClock.now() + RETIRE_MS };
@@ -417,11 +814,20 @@ export class RobotService {
       this.pumpEngine(r.engine, now);
       const st = r.engine.controller.runner.state;
       if (now >= r.until || st.opModeEnded || st.silent || !r.engine.controller.link.ready) {
+        this.lastRetireConfirmed = st.opModeEnded;
         this.close(r.engine);
         this.retiring = null;
       }
     }
-    if (!this.engine && !this.retiring && this.timer) {
+    const bench = this.bench;
+    if (bench) {
+      try {
+        bench.tick?.(now);
+      } catch {
+        // A bench failure never holds up the loop that carries the STOPs.
+      }
+    }
+    if (!this.engine && !this.retiring && !bench?.running() && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
     }
@@ -434,10 +840,14 @@ export class RobotService {
 
   /** At shutdown: stop the robot and close the socket. */
   shutdown(): void {
+    this.stopBench('admin');
+    this.benchSvc?.close();
     this.retire('admin');
     this.pump();
     if (this.retiring) this.close(this.retiring.engine);
     this.retiring = null;
+    this.bench?.close();
+    this.bench = null;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -452,6 +862,18 @@ export function matchTimingFromPack(pack: Pick<SeasonPack, 'periods'>): MatchTim
   const t = robotPhaseTimes(pack);
   if (t.autoEndSec === null || t.teleopStartSec === null) return null;
   return { autoLengthMs: t.autoEndSec * 1000, transitionMs: (t.teleopStartSec - t.autoEndSec) * 1000, teleopLengthMs: (t.matchEndSec - t.teleopStartSec) * 1000 };
+}
+
+declare const __OPENARENA_ROBOT_DIGEST__: string | undefined;
+
+/**
+ * The build the bench gate keys on: the version plus a digest of the robot
+ * code baked in at build time, so a rebuild with robot code changes re-locks
+ * every hub even when the version string stays the same. "dev" from source.
+ */
+export function robotBuildVersion(version: string): string {
+  const digest = typeof __OPENARENA_ROBOT_DIGEST__ === 'string' ? __OPENARENA_ROBOT_DIGEST__ : 'dev';
+  return `${version}+robot.${digest}`;
 }
 
 /** A fixed verifier for tests. */

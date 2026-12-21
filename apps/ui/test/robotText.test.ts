@@ -1,7 +1,21 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const files = ['../src/pages/Robot.tsx', '../src/pages/Settings.tsx', '../src/pages/robotApi.ts', '../../core/src/robot.ts'].map((f) => ({
+const files = [
+  '../src/pages/Robot.tsx',
+  '../src/pages/Settings.tsx',
+  '../src/pages/robotApi.ts',
+  '../../core/src/robot.ts',
+  '../src/pages/robot/HubStatus.tsx',
+  '../src/pages/robot/Bench.tsx',
+  '../../core/src/bench/service.ts',
+  '../../core/src/bench/report.ts',
+  '../../core/src/bench/store.ts',
+  '../../core/src/bench/wifi.ts',
+  '../../../packages/domain/src/bench.ts',
+  '../../../packages/robocol/src/bench/scripts.ts',
+  '../../../packages/robocol/src/bench/session.ts',
+].map((f) => ({
   f,
   text: readFileSync(new URL(f, import.meta.url), 'utf8'),
 }));
@@ -21,6 +35,14 @@ describe('robot control wording', () => {
     // Operator buttons are sentence case: the label matches the event bar's Stop All (guide C4, 3.5).
     expect(page).toContain('<span aria-hidden="true">✕</span> Stop All');
     expect(page).not.toContain('STOP ALL');
+  });
+
+  it('Team STOP stays above the view switch, and Stop test never asks to confirm', () => {
+    const page = files[0]!.text;
+    expect(page.indexOf('Team STOP')).toBeLessThan(page.indexOf('robot-view-switch'));
+    const bench = files.find((x) => x.f.endsWith('Bench.tsx'))!.text;
+    expect(bench).not.toMatch(/confirm\(/);
+    expect(bench).toContain("act('bench-abort')");
   });
 });
 

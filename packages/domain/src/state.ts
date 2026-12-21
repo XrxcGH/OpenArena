@@ -129,12 +129,21 @@ export interface RobotControlSettingState {
   transport: 'sim' | 'udp' | null;
   acknowledgedUnverified: boolean;
   changedAt: string | null;
+  /** Mode D only: bench tests on one hub, or practice matches with a bench-passed hub. Absent before bench tests existed. */
+  purpose?: 'bench' | 'practice';
 }
 
 export interface RobotSlice {
   stations: Record<string, RobotStationState>;
   lastStopAllAt: string | null;
   setting: RobotControlSettingState;
+}
+
+/** Practice matches: numbers handed out so far, and how many were discarded. */
+export interface PracticeSlice {
+  /** The highest practice number used. A discarded number is never reused. */
+  lastNumber: number;
+  discarded: number;
 }
 
 export interface OpenArenaState {
@@ -149,6 +158,7 @@ export interface OpenArenaState {
   teams: TeamsSlice;
   schedule: ScheduleSlice;
   ops: OpsSlice;
+  practice: PracticeSlice;
 }
 
 export function initialState(): OpenArenaState {
@@ -164,5 +174,6 @@ export function initialState(): OpenArenaState {
     teams: { byNumber: {}, order: [] },
     schedule: { drafts: {}, latestDraftId: null, publishedLevels: [] },
     ops: { lastBackup: null, lastGoodBackup: null, restoredAwaitingConfirm: false, startOverrides: [] },
+    practice: { lastNumber: 0, discarded: 0 },
   };
 }

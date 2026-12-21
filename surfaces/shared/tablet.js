@@ -132,6 +132,52 @@ export function yesNo(settings = {}) {
 }
 
 /**
+ * Yes and No as two buttons, one pressed. A tap sets the value; it never
+ * flips it, so a double tap on Yes stays Yes. `set` updates the buttons in
+ * place, so a page can keep the same control across polls.
+ * @param {(value: boolean) => void} onPick
+ * @param {string} label the scoring field the pair answers, read out by a screen reader
+ * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
+ */
+export function yesNoControl(onPick, label) {
+  const no = /** @type {HTMLButtonElement} */ (h('button', { type: 'button' }, 'No'));
+  const yes = /** @type {HTMLButtonElement} */ (h('button', { type: 'button' }, 'Yes'));
+  no.addEventListener('click', () => onPick(false));
+  yes.addEventListener('click', () => onPick(true));
+  const el = h('div', { class: 'seg', role: 'group', 'aria-label': label }, no, yes);
+  return {
+    el,
+    set(value, open) {
+      no.setAttribute('aria-pressed', String(value !== true));
+      yes.setAttribute('aria-pressed', String(value === true));
+      no.disabled = !open;
+      yes.disabled = !open;
+    },
+  };
+}
+
+/** @type {any} The last public state the tablet shell saw, or null before the first. */
+let tabletPub = null;
+/** @type {Set<(state: any) => void>} */
+const tabletListeners = new Set();
+
+/** The last public state, or null before it loads. Pages use it for start times and the event key. */
+export function tabletState() {
+  return tabletPub;
+}
+
+/**
+ * Calls `fn` with every public state the shell sees. Returns the unsubscribe.
+ * @param {(state: any) => void} fn
+ */
+export function onTabletState(fn) {
+  tabletListeners.add(fn);
+  return () => {
+    tabletListeners.delete(fn);
+  };
+}
+
+/**
  * Starts the shell: the link state in the bar and the emergency band. Calls
  * `onState` with each public state.
  * @param {{ onState: (state: any, status: keyof typeof LINK_WORDS) => void }} options
@@ -145,8 +191,17 @@ export function startTablet(options) {
   connect({
     onState: (state) => {
       last = state;
+      tabletPub = state;
+      // The safety band first, before anything below can throw.
       if (emergency) showEmergency(emergency, state.alerts.emergency);
       options.onState(state, status);
+      for (const fn of tabletListeners) {
+        try {
+          fn(state);
+        } catch {
+          // One page's listener never stops the shell.
+        }
+      }
     },
     onStatus: (s) => {
       status = s;

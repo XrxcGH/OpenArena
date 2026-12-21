@@ -4,13 +4,15 @@
  * this page's memory after sign-in.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface Reply {
   status: number;
   ok: boolean;
   says?: string;
   problems?: string[];
+  /** On a refusal: the role that may do this, so the page can offer its sign-in in place. */
+  signIn?: string;
   [key: string]: unknown;
 }
 
@@ -42,18 +44,22 @@ export async function get(path: string): Promise<Reply> {
   }
 }
 
-/** One action button's state: busy while it runs, then the core's reply. */
+/** One action button's state: busy while it runs, then the core's reply. `retry` runs the last action again (after a sign-in). */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
+  const last = useRef<{ path: string; body: unknown } | null>(null);
   const run = useCallback(async (path: string, body: unknown = {}) => {
+    last.current = { path, body };
     setBusy(true);
     const r = await post(path, body);
     setReply(r);
     setBusy(false);
     return r;
   }, []);
-  return { busy, reply, run, clear: () => setReply(null) };
+  const retry = useCallback(async (): Promise<Reply | null> => (last.current ? run(last.current.path, last.current.body) : null), [run]);
+  const clear = useCallback(() => setReply(null), []);
+  return { busy, reply, run, retry, clear };
 }
 
 /** Polls a GET route while the page is open. */

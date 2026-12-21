@@ -7,6 +7,9 @@ import { Modal, Problems } from '../shell/Modal.js';
 import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
+/** The core's whole-network and this-computer lockout rows, in words. */
+const LOCKOUT_DEVICE_WORDS: Record<string, string> = { network: 'Every device on the network', 'this-computer': 'This computer' };
+
 export function RolesPage(_props: PageProps) {
   return (
     <>
@@ -123,7 +126,7 @@ function RolesBody() {
         }
       >
         {desk.lockouts.length === 0 ? (
-          <p className="muted">No device is locked out. Five wrong codes lock one device at one door for a minute, longer each time.</p>
+          <p className="muted">No device is locked out. Five wrong codes lock one device at one door for a minute, longer each time. Fifteen from one address lock that address, and thirty from the network close the door to the network for 10 minutes. This computer is never locked out by the network.</p>
         ) : (
           <TableBox>
             <table className="table">
@@ -138,7 +141,7 @@ function RolesBody() {
               <tbody>
                 {desk.lockouts.map((l) => (
                   <tr key={`${l.device}-${l.door}`}>
-                    <td className="mono">{l.device}</td>
+                    {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
                     <td>{ROLE_LABELS[l.door]}</td>
                     <td>{l.misses}</td>
                     <td>{new Date(l.until).toLocaleTimeString()}</td>

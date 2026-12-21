@@ -92,6 +92,8 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
     state.endpoints.push(endpoint);
     if (!present.has(b.address)) {
       endpoint.problem = says('net.addressGone');
+      // A restart serves it once the network is back (the desk's networkBack restart reason).
+      endpoint.goneAtStart = true;
       continue;
     }
     if (b.category === 'teamFacing') {
@@ -115,6 +117,8 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
       state.servers.push(server);
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
+      // An address listed but not ready yet (a network still coming up) counts as gone at start, so the restart is offered once it works.
+      if (code === 'EADDRNOTAVAIL') endpoint.goneAtStart = true;
       endpoint.problem =
         code === 'EADDRINUSE'
           ? `Another program is using port ${deps.port} on ${b.address}. Pick another port on the Displays page.`
