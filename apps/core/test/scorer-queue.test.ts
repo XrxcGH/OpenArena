@@ -1,9 +1,11 @@
 /**
  * Scorer stations bound to one tablet, and refusals a tablet can act on.
  * A station belongs to the device that last sent for it; another device is
- * refused with 'stationTaken' until the first goes quiet for 30 s or the desk
- * frees it. A duplicate always answers 200, and Stop All never waits on any of
- * this. Every refusal a scorer tablet sees carries a code.
+ * refused with 'stationTaken' until the first goes quiet for 30 s and the other
+ * sends an entry, or the desk frees it. Presence alone never moves a station, so
+ * a tablet back from a Wi-Fi gap keeps its own. A duplicate always answers 200,
+ * and Stop All never waits on any of this. Every refusal a scorer tablet sees
+ * carries a code.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -140,9 +142,15 @@ describe('a scorer station bound to one tablet', () => {
     expect(res.status).toBe(200);
   });
 
-  it('lets another tablet take over after 30 s of quiet, and still answers a duplicate', async () => {
+  it('lets another tablet take over by an entry after 30 s of quiet, and still answers a duplicate', async () => {
     skew += CLAIM_LIVE_MS + 1_000;
     expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('free');
+    // Stop All above closed entries, but sending one still takes the station.
+    const took = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 1, values: {} });
+    expect(took.status).toBe(409);
+    expect(took.body.code).toBe('entriesClosed');
+    expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
     const a = d.tablets.red;
     const refused = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 6, values: {} });
     expect(refused.status).toBe(409);
@@ -184,6 +192,82 @@ describe('a scorer station bound to one tablet', () => {
     expect((await t.post('/api/score/presence', { stationId: 'blue', queued: 'x', held: -5 })).status).toBe(200);
     view = await d.desk.get('/api/match/console?match=qm1');
     expect(view.body.stations.find((s: { stationId: string }) => s.stationId === 'blue')).toMatchObject({ queued: 0, held: 0 });
+  });
+});
+
+describe('a tablet back from a Wi-Fi gap', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  let b: Device;
+  const red = async () => (await d.desk.get('/api/match/console?match=qm1')).body.stations.find((s: { stationId: string }) => s.stationId === 'red');
+  beforeAll(async () => {
+    skew = 0;
+    core = await boot('gap');
+    d = await setUp(core);
+    b = await d.scorer();
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+  });
+  afterAll(async () => {
+    skew = 0;
+    await core.close();
+  });
+
+  it('keeps the station for its own tablet across a Wi-Fi gap while another only heartbeats', async () => {
+    const a = d.tablets.red;
+    expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(409);
+    // The red tablet is off Wi-Fi for 45 s; the spare keeps sending presence every 5 s.
+    skew += CLAIM_LIVE_MS + 1_000;
+    for (let i = 0; i < 3; i++) {
+      const hb = await b.post('/api/score/presence', { stationId: 'red' });
+      expect(hb.status, JSON.stringify(hb.body)).toBe(200);
+      expect(hb.body.result.known).toBe(true);
+      expect(await red()).toMatchObject({ claimed: false, contested: false });
+      skew += 5_000;
+    }
+    const back = await a.post('/api/score/presence', { stationId: 'red' });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect((await a.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
+    const spare = await b.post('/api/score/presence', { stationId: 'red' });
+    expect(spare.status).toBe(409);
+    expect(spare.body.code).toBe('stationTaken');
+    expect(spare.body.says).toBe('Another tablet is already the Red scorer. If that tablet is off, this one takes over once it sends an entry after 30 s of quiet, or the desk can free the station on Matches.');
+    const entry = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 1, values: {} });
+    expect(entry.status, JSON.stringify(entry.body)).toBe(200);
+  });
+
+  it('another tablet takes over only by sending an entry after 30 s', async () => {
+    const a = d.tablets.red;
+    skew += CLAIM_LIVE_MS + 1_000;
+    expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    const took = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 1, values: {} });
+    expect(took.status, JSON.stringify(took.body)).toBe(200);
+    expect(core.state().scoring.entries.qm1?.red?.rev).toBe(2);
+    expect(await red()).toMatchObject({ claimed: true, contested: false });
+    const hb = await a.post('/api/score/presence', { stationId: 'red' });
+    expect(hb.status).toBe(409);
+    expect(hb.body.code).toBe('stationTaken');
+    const refused = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 2, values: {} });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('stationTaken');
+    expect(core.state().scoring.entries.qm1?.red?.rev).toBe(2);
+    expect(await red()).toMatchObject({ claimed: true, contested: true });
+    expect((await a.get('/api/score/context?station=red')).body.stationClaim).toBe('other');
+    expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
+  });
+
+  it('a freed station goes to the next presence', async () => {
+    const a = d.tablets.red;
+    const freed = await d.desk.post('/api/score/release', { stationId: 'red' });
+    expect(freed.status, JSON.stringify(freed.body)).toBe(200);
+    expect(freed.body.result.released).toBe(true);
+    expect(await red()).toMatchObject({ claimed: false, contested: false });
+    expect((await a.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    expect((await a.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
+    const late = await b.post('/api/score/presence', { stationId: 'red' });
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe('stationTaken');
   });
 });
 
