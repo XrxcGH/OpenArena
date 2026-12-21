@@ -34,6 +34,7 @@ body { background: var(--bg); color: var(--text); font-family: var(--font-ui); f
 .links.sub > li + li { border-top: 0; }
 .links.sub .link-note { display: none; }
 
+.links .link-head { font-weight: 600; }
 .front a { color: var(--accent); font-weight: 600; text-underline-offset: 3px; }
 .front a:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); border-radius: var(--radius-xs); }
 .front code { font-family: var(--font-mono); font-size: 13px; background: var(--panel-2); padding: 0 var(--space-1); border-radius: var(--radius-xs); white-space: nowrap; }

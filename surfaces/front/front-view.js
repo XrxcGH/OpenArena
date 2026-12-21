@@ -29,6 +29,8 @@ export const FRONT_WORDS = {
   testcardNote: 'Checks a display for cropping, stretching, color, and type size.',
   referee: 'Head referee',
   refereeNote: 'Review and commit.',
+  scorers: 'Scorers',
+  scorersNote: 'Score entry, one tablet per station.',
   scorerNote: 'Score entry for this station.',
   fieldScorer: 'Field scorer',
   stationTimerNote: 'The station screen for this driver station.',
