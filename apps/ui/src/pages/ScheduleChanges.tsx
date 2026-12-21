@@ -180,7 +180,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             </select>
           </Labeled>
         ) : null}
-        <Labeled label="Reason">
+        <Labeled label="Reason (at least 3 characters)">
           <input className="input" required value={reason} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
       </div>
@@ -201,7 +201,9 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           Apply the change
         </button>
       </div>
-      <ReplyLine reply={preview.reply} done="Nothing has changed yet." />
+      {/* A preview stands only for the change it was asked about: a changed form hides it and says why Apply waits. */}
+      <ReplyLine reply={previewed === bodyKey ? preview.reply : null} done="Nothing has changed yet." />
+      {needsPreview && previewed !== null && previewed !== bodyKey && preview.reply ? <p className="aio-muted">The change is different now. Preview it again.</p> : null}
       <ReplyLine reply={apply.reply} done="Schedule changed." />
     </>
   );
