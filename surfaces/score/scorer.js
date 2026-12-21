@@ -11,11 +11,11 @@ import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { onTabletState, setBar, tabletNow, tabletState, yesNoControl } from '../shared/tablet.js';
 import { countBox, countHeld, typedCount } from '../shared/count.js';
-import { PRACTICE_LINE, STRIP_WORDS } from '../shared/says.js';
+import { PRACTICE_LINE, SAYS, STRIP_WORDS } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
-import { matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentSteps, shownValue, stripWho, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, SENT_BACK_BAND, opensAt, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
@@ -488,7 +488,13 @@ function draw() {
   if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
   if (context.says) lines.push([context.says, false]);
   else if (!station) lines.push(['Choose the station this tablet scores.', false]);
-  else if (shown.length === 0) lines.push(['No match is loaded yet. The desk loads the next match from the console.', false]);
+  else if (shown.length === 0) {
+    // A stopped match stays on the field with nothing to score: say so, not that no match is loaded.
+    const pub = tabletState();
+    const onField = pub ? matchOnField(pub, new URLSearchParams(location.search).get('field')) : null;
+    const stopped = onField?.state === 'aborted' ? (isPractice(onField.match) ? SAYS.practiceStopped : SAYS.aborted) : null;
+    lines.push([stopped ? `${stopped.what} ${stopped.todo}` : 'No match is loaded yet. The desk loads the next match from the console.', false]);
+  }
   patch(p.notices, JSON.stringify(lines), () => lines.map(([text, bad]) => h('p', bad ? { class: 'fs-line bad', role: 'alert' } : { class: 'fs-line' }, [text])));
 
   const eventKey = tabletState()?.meta?.eventKey ?? '';
