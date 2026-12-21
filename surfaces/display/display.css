@@ -1,48 +1,82 @@
-/* Audience display: the match on a field, read from the stands. */
-#match-view { display: grid; grid-template-rows: 1fr auto auto; }
-.match-grid {
-  display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--d-gap);
-  align-items: stretch;
+/* Audience display: the arena frame (shared/surface.css) and the few pieces
+   only this screen has: the panel slot the rotation fades through, the
+   status card panel, the frame rows when the rail or the says-why row is
+   not shown, the reconnect band, and the standby with the first match. */
+
+/* The panel slot: every panel sits in the stage row and fills it. */
+.arena .arena-body { position: relative; min-height: 0; min-width: 0; }
+.arena .arena-body > .panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.arena .arena-body > #alliance-view, .arena .arena-body > #bracket-view { grid-template-rows: auto; align-content: start; }
+
+/* The live, review, and stopped stages narrow the center to 540 px (the review steps still fit)
+   and trim the half padding, so a two-digit team name fits beside its number; the final keeps
+   600 for the breakdown. */
+.arena .stage:not(.final) { grid-template-columns: minmax(0, 1fr) calc(540 * var(--px)) minmax(0, 1fr); }
+.arena .stage:not(.final) .half[data-side='red'] { padding-left: calc(28 * var(--px) + var(--a-bar)); padding-right: calc(28 * var(--px)); }
+.arena .stage:not(.final) .half[data-side='blue'] { padding-right: calc(28 * var(--px) + var(--a-bar)); padding-left: calc(28 * var(--px)); }
+.arena .stage:not(.final) .half .teams { column-gap: calc(12 * var(--px)); }
+
+/* With neither the rail nor the says-why row: head, panel, foot. */
+.arena.no-rail.no-says { grid-template-rows: var(--a-head) minmax(0, 1fr) var(--a-foot); }
+
+/* Center words a view leaves empty take no room. */
+.arena .center > :empty { display: none; }
+.arena .bkc[hidden] { display: none; }
+/* The center STOP word carries its icon at the word's size. */
+.arena .center.stop .big-word .ic { width: 0.7em; height: 0.7em; }
+
+/* While the feed is down the clock dims: the time shown may be old. */
+.arena[data-stale] .clock { color: var(--theme-ink-muted); }
+
+/* Reconnecting: a 48 px Gold band across the top; the picture stays up under it. */
+.fs-reconnect { top: 0; bottom: auto; height: calc(48 * var(--px)); padding-top: 0; padding-bottom: 0; display: flex; align-items: center; font-size: var(--d-fine); }
+
+/* A status card with no match on the field: the kind, the message, the return time. */
+.arena .card { display: grid; align-content: center; gap: var(--a-gap); }
+.arena .card p { margin: 0; }
+.arena .card-message { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; letter-spacing: -0.02em; max-width: 24ch; }
+.arena .card-return { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); line-height: 1; }
+
+/* Header slots a view leaves empty (the page dots, the page note, the tag, the field) take no room. */
+.arena .head .right > :empty { display: none; }
+
+/* The credit slot sits at the far right of the foot. */
+.arena .foot > #credit { margin-left: auto; }
+
+/* The line under the center clock stays on one line. */
+.arena .center .sub { white-space: nowrap; }
+
+/* ======================================================================
+   Standby with an event open: the drafting grid (allowed on standby
+   backdrops only), the event name, the time now, and the first match card.
+   The foot carries the name-only line, never the mark and caps lockup.
+   ====================================================================== */
+.arena.idle {
+  grid-template-rows: auto minmax(0, 1fr) auto var(--a-foot);
+  background-color: var(--theme-surface);
+  background-image: url('/s/shared/brand/drafting-grid.svg');
+  background-size: calc(200 * var(--px)) calc(200 * var(--px));
+  background-position: center;
 }
-:root[data-reversed] .match-grid, :root[data-reversed] .next-grid { direction: rtl; }
-:root[data-reversed] .match-grid > *, :root[data-reversed] .next-grid > * { direction: ltr; }
-.center { display: grid; align-content: center; justify-items: center; gap: calc(12 * var(--px)); min-width: calc(520 * var(--px)); }
-.skip { min-height: 1.2em; }
-.score-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--d-gap); margin-top: calc(16 * var(--px)); }
-.side-plate { display: flex; flex-direction: column; }
-.side-plate .score-row { margin-top: auto; }
-.side-plate[data-edge='right'] .score-row { flex-direction: row-reverse; }
-.score { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-score); line-height: 0.9; }
-.verdict { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: 0.15em; text-transform: uppercase; min-height: 1.2em; }
-.side-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--d-gap); margin-bottom: calc(12 * var(--px)); }
-.side-plate[data-edge='right'] .side-head { flex-direction: row-reverse; }
-#says { margin-top: var(--d-gap); min-height: 2.2em; }
-#card-band { margin-top: var(--d-gap); }
-
-.next-time { font-size: var(--d-primary); margin: 0 0 var(--d-gap); }
-.next-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--d-gap); }
-.now-line { font-size: var(--d-primary); margin: var(--d-gap) 0 0; }
-.panel > .label { margin: 0; }
-
-.card-message { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; margin: var(--d-gap) 0; max-width: 24ch; }
-.card-return { font-size: var(--d-clock); margin: 0; }
-
-#rank-table col.c-rank { width: calc(150 * var(--px)); }
-#rank-table col.c-team { width: calc(260 * var(--px)); }
-#rank-table col.c-score { width: calc(220 * var(--px)); }
-#rank-table col.c-record { width: calc(320 * var(--px)); }
-#rank-table col.c-played { width: calc(200 * var(--px)); }
-
-/* Inside the match plates the team number steps down one size so two teams,
-   their names, and the score fit; it stays above the primary floor. */
-#match-view .team-number, #next-view .team-number { font-size: var(--d-title); }
-#match-view .side-plate { padding-top: calc(16 * var(--px)); padding-bottom: calc(16 * var(--px)); }
-#match-view .side-head { margin-bottom: 0; }
-
-/* Three teams a side (FRC): each team on one line, number then name, so the
-   plate keeps its score in view at 1080. The number stays at the primary size. */
-#match-view .side-plate[data-teams='3'] .team { flex-direction: row; align-items: baseline; gap: calc(16 * var(--px)); margin-top: calc(4 * var(--px)); }
-#match-view .side-plate[data-edge='right'][data-teams='3'] .team { flex-direction: row-reverse; }
-#match-view .side-plate[data-teams='3'] .team-number { font-size: var(--d-primary); }
-#match-view .side-plate[data-teams='3'] .team-name { font-size: var(--d-secondary); }
-#match-view .side-plate[data-teams='3'] .score { font-size: var(--d-score); }
+.arena .idle-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
+.arena .idle-name { min-width: 0; }
+.arena .idle-event { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); letter-spacing: -0.02em; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.arena .idle-game { font-size: var(--d-secondary); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arena .idle-now { text-align: right; flex: none; }
+.arena .idle-now .wall { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-title); line-height: 1; }
+.arena .idle-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 0; }
+.arena .first {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(48 * var(--px));
+  background: var(--theme-surface-alt); border: var(--d-rule) solid var(--theme-rule); border-radius: var(--d-corner);
+  padding: calc(44 * var(--px)) calc(56 * var(--px));
+}
+.arena .first-what { display: grid; gap: calc(20 * var(--px)); min-width: 0; }
+.arena .first-title { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-title); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arena .first-sides { display: flex; flex-wrap: wrap; gap: calc(16 * var(--px)) calc(48 * var(--px)); }
+.arena .first-side { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); white-space: nowrap; }
+.arena .first-side em { font-style: normal; font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); margin-right: calc(32 * var(--px)); }
+.arena .first-side[data-side='red']::before { content: ''; width: calc(14 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-red); }
+.arena .first-side[data-side='blue']::before { content: ''; width: calc(14 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-blue); }
+.arena .first-when { display: grid; gap: calc(8 * var(--px)); justify-items: end; text-align: right; }
+.arena.idle .foot { justify-content: center; }
+.arena .name-only { font-size: var(--d-fine); color: var(--theme-ink-muted); white-space: nowrap; }

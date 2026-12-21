@@ -33,10 +33,16 @@ describe('pit deck at 1920', () => {
 });
 
 describe('audience plates', () => {
-  it('lays three teams on one line each with the number at the primary size', () => {
-    const css = read('display/display.css');
-    expect(css).toMatch(/\.side-plate\[data-teams='3'\] \.team-number\s*\{\s*font-size:\s*var\(--d-primary\)/);
-    expect(css).toMatch(/\.side-plate\[data-teams='3'\] \.team\s*\{\s*flex-direction:\s*row/);
+  it('lays three teams on one line each, the name column giving way first', () => {
+    const css = read('shared/surface.css');
+    expect(css).toMatch(/\.arena \.half\[data-teams='3'\] \.teams\s*\{\s*grid-template-columns:\s*auto auto minmax\(0, auto\)/);
+    expect(css).toMatch(/\.arena \.nm\s*\{[^}]*text-overflow:\s*ellipsis/);
     expect(read('shared/views.js')).toContain('el.dataset.teams = String(side.teams.length)');
+  });
+
+  it('gives the display halves room for a two-digit team name beside its number', () => {
+    const css = read('display/display.css');
+    expect(css).toMatch(/\.arena \.stage:not\(\.final\)\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\) calc\(540 \* var\(--px\)\) minmax\(0, 1fr\)/);
+    expect(css).toMatch(/\.arena \.stage:not\(\.final\) \.half \.teams\s*\{\s*column-gap:\s*calc\(12 \* var\(--px\)\)/);
   });
 });
