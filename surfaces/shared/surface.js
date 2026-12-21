@@ -22,6 +22,7 @@ import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
  *   season: Season,
  *   live: LiveScores,
  *   posted: Record<string, number>,
+ *   stopped: Record<string, number>,
  *   now: () => number,
  *   status: 'connecting' | 'live' | 'reconnecting',
  *   lostForMs: number,
@@ -66,6 +67,11 @@ export function startSurface(options) {
   const live = {};
   /** @type {Record<string, number>} When each match was posted, in core ms, so a screen can hold its final score. */
   const posted = {};
+  /**
+   * @type {Record<string, number>} When each match was stopped, in core ms, from the public match.aborted event,
+   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has none.
+   */
+  const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
   let lostAt = 0;
@@ -75,7 +81,7 @@ export function startSurface(options) {
   /** @returns {SurfaceContext | null} */
   const ctx = () =>
     state
-      ? { state, season, live, posted, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
+      ? { state, season, live, posted, stopped, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
       : null;
 
   const draw = () => {
@@ -123,12 +129,17 @@ export function startSurface(options) {
       if (ev.type === 'match.posted') {
         const at = Date.parse(ev.at ?? '');
         posted[k] = Number.isFinite(at) ? at : now();
+      } else if (ev.type === 'match.aborted') {
+        const at = Date.parse(ev.at ?? '');
+        stopped[k] = Number.isFinite(at) ? at : now();
       } else if (ev.type === 'match.loaded') {
-        // A replay never shows the last attempt's live score or final.
+        // A replay never shows the last attempt's live score, final, or stop.
         delete live[k];
         delete posted[k];
+        delete stopped[k];
       } else if (ev.type === 'match.started') {
         delete live[k];
+        delete stopped[k];
       }
     },
     onStatus: (s) => {

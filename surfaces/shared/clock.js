@@ -60,18 +60,29 @@ function mainClock(timing, playedSec) {
 /**
  * The clock for a match.
  *
+ * A stopped (aborted) match shows the time left when it was stopped, from
+ * `stoppedAt` (the public `match.aborted` event's time, kept by surface.js).
+ * A screen that joined after the stop does not know it, so its text is empty
+ * and the screen says Stopped with no time. Never 0:00 for a stop.
+ *
  * @param {Timing | null} timing The season's periods and clock axis, or null when no season is loaded.
  * @param {{ state: string, startedAt: string | null, period: string | null }} record The match record from public state.
  * @param {number} nowMs The core's clock, in ms since the epoch.
+ * @param {number} [stoppedAt] When the match was stopped, in core ms, if this screen saw it.
  * @returns {ClockView}
  */
-export function clockView(timing, record, nowMs) {
+export function clockView(timing, record, nowMs, stoppedAt) {
   const started = record.startedAt ? Date.parse(record.startedAt) : NaN;
   const elapsed = Number.isFinite(started) ? (nowMs - started) / 1000 : 0;
 
   if (!timing || timing.periods.length === 0) {
     // No season: count up from the start so the screen still moves.
     const running = record.state === 'running';
+    if (record.state === 'aborted') {
+      const known = stoppedAt !== undefined && Number.isFinite(stoppedAt) && Number.isFinite(started);
+      const at = known ? Math.max(0, (/** @type {number} */ (stoppedAt) - started) / 1000) : 0;
+      return { text: known ? formatClock(at) : '', seconds: Math.floor(at), phase: 'stopped', periodId: record.period, periodLabel: '', robotPhase: null, skipText: null };
+    }
     return {
       text: running ? formatClock(elapsed) : '0:00',
       seconds: running ? Math.floor(Math.max(0, elapsed)) : 0,
@@ -91,7 +102,14 @@ export function clockView(timing, record, nowMs) {
     return { ...c, phase: 'pre', periodId: null, periodLabel: '', robotPhase: null, skipText: null };
   }
   if (record.state === 'aborted') {
-    return { text: '0:00', seconds: 0, phase: 'stopped', periodId: null, periodLabel: '', robotPhase: null, skipText: null };
+    if (stoppedAt === undefined || !Number.isFinite(stoppedAt) || !Number.isFinite(started)) {
+      return { text: '', seconds: 0, phase: 'stopped', periodId: null, periodLabel: '', robotPhase: null, skipText: null };
+    }
+    // The main clock as it read at the stop: time left counting down, time played counting up.
+    const t = Math.min(Math.max(0, (stoppedAt - started) / 1000), length);
+    const period = timing.periods.find((p) => t >= p.startSec && t < p.endSec) ?? null;
+    const c = mainClock(timing, t - skippedBefore(timing, t));
+    return { ...c, phase: 'stopped', periodId: period?.id ?? null, periodLabel: period?.label ?? '', robotPhase: null, skipText: null };
   }
   if (record.state !== 'running' || elapsed >= length) {
     const c = mainClock(timing, timing.clockAxis.playSeconds);

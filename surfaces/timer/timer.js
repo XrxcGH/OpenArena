@@ -59,7 +59,7 @@ function render(ctx) {
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
-  const clock = record ? clockView(season.pack, record, ctx.now()) : null;
+  const clock = record ? clockView(season.pack, record, ctx.now(), ctx.stopped[record.match.matchKey]) : null;
   const plate = timerPlate(record, clock, ctx.lostForMs);
   playCues(ctx, record);
 

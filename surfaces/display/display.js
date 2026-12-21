@@ -182,7 +182,7 @@ function renderMatch(ctx, record, labels) {
  * @param {import('../shared/model.js').MatchRecord} record
  */
 function renderClock(ctx, record) {
-  const clock = clockView(ctx.season.pack, record, ctx.now());
+  const clock = clockView(ctx.season.pack, record, ctx.now(), ctx.stopped[record.match.matchKey]);
   setText(byId('clock'), clock.text);
   const word = clock.phase === 'pre' ? 'Setting up' : clock.phase === 'over' ? 'Match over' : clock.phase === 'stopped' ? 'Stopped' : clock.periodLabel;
   setText(byId('period'), word);
