@@ -202,11 +202,13 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
 }
 
 /**
- * A public event as viewers get it. A correction's reason is the Official's
- * own words and may name a person, so it stays in the log and off the feed.
+ * A public event as viewers get it. A correction's reason, and a send back's,
+ * are the reviewer's own words and may name a person, so they stay in the log
+ * and off the feed. The scorer tablets get a send back's reason from their own route.
  */
 export function forViewers(e: AnyEnvelope): AnyEnvelope {
-  if (e.type !== 'score.corrected') return e;
+  if (e.type !== 'score.corrected' && e.type !== 'score.review.decided') return e;
+  if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
   return { ...e, data } as unknown as AnyEnvelope;
 }

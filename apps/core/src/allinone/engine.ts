@@ -860,16 +860,25 @@ export class Engine {
     return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
-  returnToScorers(actor: Actor, input: { matchKey?: unknown }): CommandResult {
+  /** Sends a match back to its scorers, with what to check: the scorer tablets show the reason. */
+  returnToScorers(actor: Actor, input: { matchKey?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'return');
     if (why) return refuse(why);
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
     return {
       ok: true,
-      events: [this.#write('score.review.decided', { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })],
+      events: [
+        this.#write(
+          'score.review.decided',
+          { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role, ...(reason ? { reason } : {}) },
+          { visibility: 'public', by: role, matchKey: record.match.matchKey },
+        ),
+      ],
       says: `${matchName(record.match)} went back to the scorers.`,
     };
   }

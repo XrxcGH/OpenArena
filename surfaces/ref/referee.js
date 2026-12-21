@@ -28,6 +28,7 @@ import {
   pickerLabel,
   refBreakdown,
   refCells,
+  returnWords,
   reviewBand,
   settleReason,
   settledLine,
@@ -72,6 +73,10 @@ let last = null;
 let lastShape = '';
 /** @type {{ matchKey: string, totals: string, dq: string[] } | null} The commit sheet, open after the first tap on Commit. */
 let confirming = null;
+/** @type {{ matchKey: string } | null} The send-back sheet, open after a tap on Send back to scorers. */
+let returning = null;
+/** What the head referee asks the scorers to check, kept while the sheet redraws. */
+let backReason = '';
 /** @type {{ matchKey: string, totals: Record<string, number> } | null} The open match the action bar acts on. */
 let current = null;
 /** @type {{ pack: any, profile: any }} */
@@ -274,6 +279,11 @@ function draw() {
     app.append(h('label', { class: 'pick' }, [h('span', { class: 'label' }, ['Match']), pick]));
   }
 
+  // The send-back sheet stands only while its match is open.
+  if (returning) {
+    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview') && !v.result;
+    if (!open || returning.matchKey !== r.matchKey) returning = null;
+  }
   // The commit sheet stands only for the scores and disqualifications it showed.
   if (confirming) {
     const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview') && !v.result;
@@ -591,19 +601,66 @@ function draw() {
     blockers: v.blockers.length,
     pending: Object.keys(pending).length + Object.keys(inflight).length,
   });
-  actions.classList.toggle('fs-hidden', !open || confirming !== null);
+  actions.classList.toggle('fs-hidden', !open || confirming !== null || returning !== null);
   hint.textContent = '';
   backBtn.disabled = !open;
   commitBtn.textContent = action.label;
   commitBtn.disabled = !open || !action.ready || confirming !== null;
   current = open ? { matchKey: r.matchKey, totals: v.totals } : null;
   if (confirming) app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), v.totals, confirming.dq));
+  else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
+// The first tap opens the send-back sheet, which asks what the scorers should check.
 backBtn.addEventListener('click', () => {
   if (!current) return;
-  void act('Sent back to scorers.', post('/api/review/return', { matchKey: current.matchKey }));
+  returning = { matchKey: current.matchKey };
+  confirming = null;
+  line = '';
+  lastShape = '';
+  render();
+  document.getElementById('return-reason')?.focus();
 });
+
+/**
+ * The send-back sheet: like the commit sheet, under the bar and the emergency
+ * band, a group and not a dialog. The reason goes to every scorer tablet.
+ * @param {string} matchKey
+ * @param {string} title
+ */
+function returnSheet(matchKey, title) {
+  const words = returnWords(title);
+  const input = h('input', { id: 'return-reason', type: 'text', maxlength: '200', placeholder: words.placeholder });
+  input.value = backReason;
+  input.addEventListener('input', () => {
+    backReason = input.value;
+  });
+  const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
+  yes.addEventListener('click', () => {
+    const reason = backReason.trim();
+    returning = null;
+    backReason = '';
+    void act(words.done, post('/api/review/return', { matchKey, reason }));
+  });
+  const cancel = () => {
+    returning = null;
+    lastShape = '';
+    render();
+  };
+  const back = h('button', { type: 'button', class: 'big' }, [words.back]);
+  back.addEventListener('click', cancel);
+  const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true' });
+  scrim.addEventListener('click', cancel);
+  return [
+    scrim,
+    h('div', { class: 'fs-confirm', role: 'group', 'aria-labelledby': 'return-title' }, [
+      h('h2', { id: 'return-title' }, [words.title]),
+      h('label', { class: 'reason', for: 'return-reason' }, [h('span', { class: 'label' }, [words.label]), input]),
+      h('p', { class: 'fs-muted' }, [words.note]),
+      h('div', { class: 'fs-confirm-actions' }, [back, yes]),
+    ]),
+  ];
+}
 // The first tap opens the sheet; only the sheet commits.
 commitBtn.addEventListener('click', () => {
   if (!current) return;

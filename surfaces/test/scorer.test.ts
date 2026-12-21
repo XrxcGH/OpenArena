@@ -24,7 +24,7 @@ import {
   valueText,
   type Row,
 } from '../score/cards.js';
-import { CHECK_BAND, SCORER_WORDS, pointsHint, sendFinalOpensAt, sentBand, signInTitle } from '../score/words.js';
+import { CHECK_BAND, SCORER_WORDS, pointsHint, sendFinalOpensAt, sentBackBand, sentBand, signInTitle } from '../score/words.js';
 import { read, rules, stripComments } from './css.js';
 
 const LABELS = [
@@ -227,6 +227,8 @@ describe('tablet states', () => {
 
   it('words the bands: zero is an answer, and the sent time with its revision', () => {
     expect(CHECK_BAND.todo).toContain('Send final works with nothing entered: zero is an answer.');
+    expect(sentBackBand('Recount Red gears in AUTO.').what).toBe('The head referee sent this back: Recount Red gears in AUTO.');
+    expect(sentBackBand('').what).toBe('The head referee sent this back.');
     expect(sentBand('10:41:07', 3)).toEqual({ what: 'Sent to the head referee at 10:41:07.', todo: expect.stringMatching(/^Revision 3\. Entry is locked/) });
   });
 });

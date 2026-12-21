@@ -347,6 +347,8 @@ function FieldConsole({
   const startWhyId = useId();
   const [choice, setChoice] = useState('');
   const [lostReason, setLostReason] = useState('');
+  // What the scorers should check when the match goes back to them; every scorer tablet shows it.
+  const [backReason, setBackReason] = useState('');
   const key = record?.match.matchKey ?? null;
   const name = record ? matchName(record.match) : '';
   const practice = record ? isPracticeMatch(record.match) : false;
@@ -693,12 +695,26 @@ function FieldConsole({
                 </button>
               </div>
             ) : null}
+            <div className="aio-row">
+              <Labeled label="What should the scorers check? (shown on every scorer tablet if you send it back)">
+                <input className="input" size={40} maxLength={200} value={backReason} onChange={(e) => setBackReason(e.target.value)} />
+              </Labeled>
+            </div>
             <div className="mc-actions">
               <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
                 Open the head referee panel
               </a>
               <span className="spacer" />
-              <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/review/return', { matchKey: key })}>
+              <button
+                type="button"
+                className="btn"
+                disabled={act.busy}
+                onClick={() =>
+                  void run('/api/review/return', { matchKey: key, reason: backReason.trim() }).then((r) => {
+                    if (r.ok) setBackReason('');
+                  })
+                }
+              >
                 Send back to scorers
               </button>
               <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void run('/api/review/commit', { matchKey: key })}>

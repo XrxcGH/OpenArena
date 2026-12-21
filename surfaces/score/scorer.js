@@ -17,7 +17,7 @@ import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentSteps, shownValue, stripWho, valueText } from './cards.js';
-import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, SENT_BACK_BAND, opensAt, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
+import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
 import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, valueLines } from './queue.js';
 
@@ -682,6 +682,8 @@ function updateView(v, m) {
   const run = record?.startedAt ?? '';
   const sentBack = m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
   const phase = scorerPhase({ state: m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
+  // The sent-back band: the core says so with the reason, so a tablet that never saw the review shows it too.
+  const backBand = m.state === 'scoring' && (Boolean(m.sentBack) || sentBack);
   v.m = m;
   v.phase = phase;
   v.finalQueued = finalQueued;
@@ -717,7 +719,7 @@ function updateView(v, m) {
   /** @type {{ tone: string, icon: import('../shared/icons.js').IconName, line: { what: string, todo: string } } | null} */
   let band = null;
   if (phase === 'closed' && m.state === 'loaded') band = { tone: 'info', icon: 'clock', line: CLOSED_BAND };
-  else if (phase === 'check') band = sentBack ? { tone: 'warn', icon: 'bang', line: SENT_BACK_BAND } : { tone: 'info', icon: 'arrow', line: CHECK_BAND };
+  else if (phase === 'check') band = backBand ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: CHECK_BAND };
   else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand(st.text) } : { tone: 'go', icon: 'check', line: sentBand(sentTime(m.myEntry?.enteredAt ?? ''), m.myEntry?.rev ?? 0) };
   else if (phase === 'review') band = { tone: 'info', icon: 'clock', line: REVIEW_BAND };
   v.band.className = band ? `band ${band.tone}` : 'band fs-hidden';

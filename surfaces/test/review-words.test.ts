@@ -21,6 +21,7 @@ import {
   pickerLabel,
   refBreakdown,
   refCells,
+  returnWords,
   reviewBand,
   settleReason,
   settledLine,
@@ -252,6 +253,13 @@ describe('referee.js', () => {
     expect(posts).toHaveLength(1);
     const sheet = src.slice(src.indexOf('function commitSheet'));
     expect(sheet).toContain('/api/review/commit');
+  });
+  it('asks what the scorers should check before it sends a match back, and posts the reason', () => {
+    const posts = [...src.matchAll(/\/api\/review\/return/g)];
+    expect(posts).toHaveLength(1);
+    const sheet = src.slice(src.indexOf('function returnSheet'));
+    expect(sheet).toContain("post('/api/review/return', { matchKey, reason })");
+    expect(returnWords('Qualification 14')).toMatchObject({ title: 'Send Qualification 14 back to the scorers?', label: 'What should the scorers check?' });
   });
   it('keeps the sheet a group under the emergency band, never a modal dialog', () => {
     expect(src).toContain("class: 'fs-confirm', role: 'group'");

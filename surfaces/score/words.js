@@ -36,11 +36,18 @@ export const CHECK_BAND = {
   todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.',
 };
 
-/** The head referee sent the match back to the scorers. @type {Line} */
-export const SENT_BACK_BAND = {
-  what: 'The head referee sent this back.',
-  todo: 'Check every value against the field, change anything that is wrong, then send final again.',
-};
+/**
+ * The head referee sent the match back to the scorers, with what to check when they said.
+ * @param {string} [reason]
+ * @returns {Line}
+ */
+export function sentBackBand(reason = '') {
+  const why = reason.trim().replace(/[.!?]+$/, '');
+  return {
+    what: why ? `The head referee sent this back: ${why}.` : 'The head referee sent this back.',
+    todo: 'Check every value against the field, change anything that is wrong, then send final again.',
+  };
+}
 
 /** Under review, and this tablet never sent final. @type {Line} */
 export const REVIEW_BAND = {

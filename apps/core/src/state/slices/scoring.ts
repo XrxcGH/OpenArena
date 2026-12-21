@@ -66,19 +66,23 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       // A replay is scored fresh.
       const d = ev.data as unknown as MatchLoaded;
       if (!d.isReplay) return slice;
-      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
+      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey), returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
     }
+    case 'score.review.started':
+      return { ...slice, returned: withoutMatch(slice.returned ?? {}, (ev.data as { matchKey: string }).matchKey) };
     case 'score.review.decided': {
-      // Sent back to the scorers: every station is working again, so no entry still counts as sent final.
       const d = ev.data as unknown as ScoreReviewDecided;
+      if (d.decision !== 'returned') return { ...slice, returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
+      // Sent back to the scorers: every station is working again, so no entry still counts as sent final.
+      const returned = { ...(slice.returned ?? {}), [d.matchKey]: typeof d.reason === 'string' ? d.reason : '' };
       const byStation = slice.entries[d.matchKey];
-      if (d.decision !== 'returned' || !byStation) return slice;
+      if (!byStation) return { ...slice, returned };
       const reopened: Record<string, StationEntry> = {};
       for (const [stationId, entry] of Object.entries(byStation)) {
         const { final: _final, ...rest } = entry;
         reopened[stationId] = rest;
       }
-      return { ...slice, entries: { ...slice.entries, [d.matchKey]: reopened } };
+      return { ...slice, returned, entries: { ...slice.entries, [d.matchKey]: reopened } };
     }
     case 'event.mode.set': {
       const d = ev.data as unknown as EventModeSet;

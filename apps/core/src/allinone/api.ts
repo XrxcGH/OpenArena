@@ -191,6 +191,8 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       sides: m.match.sides,
       paths: station && pack ? Object.fromEntries([...pathsForStation(pack, station, m.match.sides)].map(([p, info]) => [p, { label: info.label, kind: info.field.kind, min: info.field.min ?? null, max: info.field.max ?? null, choices: info.field.choices ?? null, side: info.side, entry: info.field.entry }])) : {},
       myEntry: station ? (state.scoring.entries[m.match.matchKey]?.[station.stationId] ?? null) : null,
+      // Sent back by the head referee and not in review again: the reason, '' when none was given.
+      sentBack: m.state === 'scoring' && state.scoring.returned?.[m.match.matchKey] !== undefined ? { reason: state.scoring.returned[m.match.matchKey]! } : null,
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device) : 'free';

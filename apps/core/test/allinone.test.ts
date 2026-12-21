@@ -7,6 +7,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
+import { forViewers } from '../src/http.js';
 import { replay } from '../src/state/reduce.js';
 import { PackRegistry, BUILTIN_PACKS } from '../src/allinone/packs.js';
 import { restoreFromBackup, backupFolderName } from '../src/allinone/backup.js';
@@ -479,8 +480,15 @@ describe('send final, review counts, and points by part', () => {
       d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true });
     expect((await d.ref.get('/api/review?match=qm1')).body.view.counts).toEqual({ sentFinal: 3, stations: 3 });
     expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
-    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'x'.repeat(201) })).status).toBe(422);
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: '  Recount Red gears in AUTO.  ' })).status).toBe(200);
     expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    // Each scorer tablet gets the reason from its own route; the public feed never carries it.
+    const ctx = (await d.tablets.red.get('/api/score/context?station=red')).body;
+    expect(ctx.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1').sentBack).toEqual({ reason: 'Recount Red gears in AUTO.' });
+    const decided = core.log.events.filter((e) => e.type === 'score.review.decided').at(-1)!;
+    expect(decided.data).toMatchObject({ decision: 'returned', reason: 'Recount Red gears in AUTO.' });
+    expect(forViewers(decided).data).not.toHaveProperty('reason');
     const entries = core.state().scoring.entries.qm1!;
     // Values, revisions, and sequences stay; only the final mark goes.
     expect(Object.values(entries).map((e) => e.final)).toEqual([undefined, undefined, undefined]);
@@ -494,6 +502,9 @@ describe('send final, review counts, and points by part', () => {
     expect((await send('blue', 2, {})).status).toBe(200);
     expect((await send('field', 3, {})).status).toBe(200);
     expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
+    // Review again clears the send back.
+    expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().scoring.returned.qm1).toBeUndefined();
   });
 
   it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {

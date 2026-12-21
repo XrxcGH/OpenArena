@@ -128,6 +128,23 @@ export function commitSummary(title, totals, side, dq) {
   };
 }
 
+/**
+ * The send-back sheet: what the head referee asks the scorers to check. The
+ * reason shows on every scorer tablet; it may be left empty.
+ * @param {string} title the match name, such as "Qualification 14"
+ */
+export function returnWords(title) {
+  return {
+    title: `Send ${title} back to the scorers?`,
+    label: 'What should the scorers check?',
+    placeholder: 'Such as: recount Red gears in AUTO',
+    note: 'Every scorer tablet unlocks and shows this. Each station checks its values and sends final again.',
+    back: 'Go back',
+    yes: 'Send back',
+    done: 'Sent back to the scorers.',
+  };
+}
+
 /** Shown when the scores move while the commit sheet is open. */
 export const SCORES_CHANGED = 'The scores changed. Check them and commit again.';
 
