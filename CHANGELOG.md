@@ -2,6 +2,22 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Front page**: the screens page shows Reconnecting only while the link is down, then names the event again. It lists each screen, scorer tablet, and timer once: one field timer link with the station timers under it, and the scorers under one Scorers heading. A status card says whether the page is live, connecting, or reconnecting, and why.
+- **Committed match**: once the head referee commits, the screens say "The head referee committed the score." and that the final score shows when the desk posts it. The review steps say what is true: Scorers are entering while the match is scored, and a committed match shows the commit done and the post next. The note on Matches says the same.
+- **Pit display**: in the playoffs, the match on the field, the last result, and the schedule name each side's alliance in its side bar, for example A1, and the strip and schedule still fit at 1080.
+- **Reconnecting band**: the band's icon keeps a space before its words, and the field timer keeps its bottom line above the band, so "No match is loaded yet." stays in view.
+- **Empty schedule**: a screen with no schedule says the desk publishes it on the Schedule page.
+- **Test card**: the test card draws the arena frame's margin, header band, and foot band as labeled guides, and samples the score, clock, and title type at their real sizes on the screen theme.
+- **Scorer and head referee tablets**: the link line reads "Desk: connecting", "Desk: connected", or "Desk: reconnecting" with an icon beside it, and the empty states use the same icons.
+- **Preview**: `?preview=1` on a scorer tablet lays out the real cards, one per period, with totals that add up on that page and are never sent. On the head referee panel it shows the score tiles, the fouls grid, and the stations table, with Commit off.
+- **Owner credit**: a count credited to the side that owns a field element adds nothing while its owner is None.
+- **Send back**: a scorer tablet that was off Wi-Fi when the head referee sent its match back asks you to check again, and a final it had waiting from before the send back goes to the desk as a plain entry.
+- **Scorer stations**: a tablet back from a Wi-Fi gap keeps its station. Another tablet left open on the same station waits, and takes over only when it sends an entry after 30 s of quiet. A station the desk frees goes to the next tablet that checks in.
+- **Results**: Results lists qualification results and playoff results in their own sections, practice matches stay out, and once playoffs exist the rankings say Qualification rankings.
+- **Exports**: alliances.csv lists each alliance's captain, picks, backup, and lineup, and playoffs.csv lists each series with its alliances, matches, results, winner, and status. Reports lists both, and bundle.json has the playoffs.
+
 ## 0.1.0-beta.5
 
 Released 2026-12-21.
