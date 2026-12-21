@@ -1,0 +1,170 @@
+/**
+ * The audience display's view models: which header, halves, center column,
+ * rail, says-why line, and foot each screen shows, from public state.
+ */
+import { describe, expect, it } from 'vitest';
+import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
+import type { Timing } from '../shared/clock.js';
+import type { MatchResult } from '../shared/model.js';
+import { ARENA_WORDS, PRACTICE_LINE, SAYS } from '../shared/says.js';
+import { beforeFirstMatch, clockTime, fieldWord, headTag, matchFrame, matchOf, standbyFrame, upNextFrame } from '../display/frame.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
+
+const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
+const start = T0 + 60 * 60_000;
+const red = ['99901', '99902'];
+const blue = ['99903', '99904'];
+const running = (extra = {}) => record(1, 'running', red, blue, { startedAt: iso(start), period: 'auto', ...extra });
+
+const result = (extra: Partial<MatchResult> = {}): MatchResult => ({
+  matchKey: 'demo:qm1',
+  official: true,
+  source: 'openarena',
+  sides: [
+    { id: 'red', teams: red, score: 87, rankingPoints: { win: 2, bonus: 1 }, parts: [{ period: 'auto', points: 30 }, { period: 'teleop', points: 47 }, { period: 'penalty', points: 10 }] },
+    { id: 'blue', teams: blue, score: 64, rankingPoints: { win: 0, bonus: 1 }, parts: [{ period: 'auto', points: 20 }, { period: 'teleop', points: 44 }, { period: 'penalty', points: 0 }] },
+  ],
+  result: { winner: 'red', tie: false },
+  ...extra,
+});
+
+describe('the match frame', () => {
+  it('sets up with teams only, the match length, and the event in the foot', () => {
+    const r = record(1, 'loaded', red, blue);
+    const f = matchFrame(stateWith([r, record(2, 'scheduled', blue, red)], { event: { name: 'Demo Scrimmage' } }), r, { timing, nowMs: start });
+    expect(f).toMatchObject({ kind: 'setup', title: 'Qualification 1', of: 'of 2', field: 'Field 1', final: false, rec: 'Demo Scrimmage' });
+    expect(f.center).toMatchObject({ mode: 'clock', phase: ARENA_WORDS.settingUp, quiet: true, clock: '2:30', sub: ARENA_WORDS.matchLength });
+    expect(f.halves.map((h) => h.opts)).toEqual([{ teamsOnly: true }, { teamsOnly: true }]);
+    expect(f.rail?.segments.length).toBeGreaterThan(0);
+  });
+
+  it('shows the live score on the washes with a leading pill, the period, and what comes next', () => {
+    const r = running();
+    const f = matchFrame(stateWith([r]), r, { timing, nowMs: start + 10_000, live: { 'demo:qm1': [{ id: 'red', score: 12 }, { id: 'blue', score: 30 }] } });
+    expect(f.kind).toBe('live');
+    expect(f.center).toMatchObject({ mode: 'clock', phase: 'AUTO', clock: '2:20', quiet: false });
+    expect(f.center.sub).not.toBe('');
+    expect(f.halves.map((h) => h.opts.score)).toEqual([true, true]);
+    expect(f.halves[0]!.opts.pill ?? null).toBeNull();
+    expect(f.halves[1]!.opts.pill?.word).toBe(ARENA_WORDS.leading);
+  });
+
+  it('keeps teams only while a live match has no score yet', () => {
+    const r = running();
+    const f = matchFrame(stateWith([r]), r, { timing, nowMs: start + 10_000 });
+    expect(f.kind).toBe('live');
+    expect(f.halves.map((h) => h.opts)).toEqual([{ teamsOnly: true }, { teamsOnly: true }]);
+  });
+
+  it('shows Practice score under the clock and the practice line in the foot', () => {
+    const r = record(1, 'running', red, blue, { startedAt: iso(start), period: 'auto', match: { ...record(1, 'running', red, blue).match, matchKey: 'demo:pm1', level: 'practice' } });
+    const f = matchFrame(stateWith([r]), r, { timing, nowMs: start + 10_000 });
+    expect(f.center.sub).toBe(ARENA_WORDS.practiceScore);
+    expect(f.of).toBe('');
+    expect(f.rec).toBe(PRACTICE_LINE);
+  });
+
+  it('marks review halves plain and Unofficial, with the review steps in the center', () => {
+    const r = running({ state: 'scoring' });
+    const f = matchFrame(stateWith([r]), r, { timing, nowMs: start + 200_000, live: { 'demo:qm1': [{ id: 'red', score: 50 }, { id: 'blue', score: 40 }] } });
+    expect(f.kind).toBe('review');
+    expect(f.center).toMatchObject({ mode: 'review', phase: ARENA_WORDS.matchOver, quiet: true });
+    expect(f.center.steps?.map((s) => s.state)).toEqual(['now', 'next', 'next']);
+    expect(f.halves.map((h) => h.opts)).toEqual([
+      { score: true, plain: true, tag: ARENA_WORDS.unofficial },
+      { score: true, plain: true, tag: ARENA_WORDS.unofficial },
+    ]);
+  });
+
+  it('shows the final with the headline, the breakdown, no rail, and the result line', () => {
+    const r = record(1, 'posted', red, blue, { startedAt: iso(start) });
+    const f = matchFrame(stateWith([r], { results: { 'demo:qm1': result() } }), r, { timing, nowMs: start + 300_000 });
+    expect(f.kind).toBe('final');
+    expect(f.final).toBe(true);
+    expect(f.rail).toBeNull();
+    expect(f.center.mode).toBe('final');
+    expect(f.center.headline).toBe('Red wins');
+    expect(f.center.breakdown?.rows.length).toBeGreaterThan(0);
+    expect(f.halves[0]!.opts.pill?.word).toBeTruthy();
+    expect(f.rec).not.toBe('');
+    expect(f.says).toEqual(expect.objectContaining({ what: expect.any(String) }));
+  });
+
+  it('stops with the time left when this screen saw the stop, and no word when it did not', () => {
+    const r = running({ state: 'aborted' });
+    const seen = matchFrame(stateWith([r]), r, { timing, nowMs: start + 90_000, stoppedAt: start + 60_000 });
+    expect(seen.kind).toBe('stopped');
+    expect(seen.center).toMatchObject({ mode: 'stop', clock: '1:38', sub: ARENA_WORDS.timeLeft });
+    expect(seen.halves.map((h) => h.opts)).toEqual([{ plain: true, teamsOnly: true }, { plain: true, teamsOnly: true }]);
+    const late = matchFrame(stateWith([r]), r, { timing, nowMs: start + 90_000 });
+    expect(late.center).toMatchObject({ clock: '', sub: '' });
+  });
+
+  it('names a linked screen as a copy of its field', () => {
+    const r = record(1, 'loaded', red, blue);
+    const state = stateWith([r], { mode: { fieldMode: 'linked', fieldSystem: null, official: false } });
+    expect(headTag(state, 'setup', r)).toEqual({ word: 'Copy of Field 1', icon: null, tone: 'out' });
+    expect(headTag(stateWith([r]), 'setup', r)?.word).toBe(ARENA_WORDS.settingUp);
+  });
+});
+
+describe('header words', () => {
+  it('counts matches at the same level, and none for a single match', () => {
+    const a = record(1, 'loaded', red, blue);
+    expect(matchOf(stateWith([a]), a)).toBe('');
+    expect(matchOf(stateWith([a, record(2, 'scheduled', red, blue), record(3, 'scheduled', red, blue)]), a)).toBe('of 3');
+  });
+
+  it('takes the field label from the event, else Field N', () => {
+    const state = stateWith([], { event: { name: 'Demo', fields: [{ fieldId: '2', label: 'North field' }] } });
+    expect(fieldWord(state, '2')).toBe('North field');
+    expect(fieldWord(state, '3')).toBe('Field 3');
+    expect(fieldWord(state, null)).toBe('');
+  });
+
+  it('writes a clock time with no day period', () => {
+    expect(clockTime(T0)).toMatch(/^\d{1,2}:\d{2}$/);
+  });
+});
+
+describe('up next', () => {
+  it('shows the next match on the halves, its start, and the rows after it', () => {
+    const state = stateWith([record(1, 'posted', red, blue), record(2, 'scheduled', blue, red), record(3, 'scheduled', red, blue), record(4, 'scheduled', blue, red)]);
+    const f = upNextFrame(state, T0 - 10 * 60_000);
+    expect(f).not.toBeNull();
+    expect(f!.title).toBe('Qualification 2');
+    expect(f!.tag.word).toBe(ARENA_WORDS.upNext);
+    expect(f!.halves.map((h) => h.opts)).toEqual([{ teamsOnly: true }, { teamsOnly: true }]);
+    expect(f!.time).toMatch(/^\d{1,2}:\d{2}$/);
+    expect(f!.rows.map((r) => r.record.match.matchKey)).not.toContain('demo:qm2');
+    expect(f!.rows.length).toBeLessThanOrEqual(3);
+  });
+
+  it('is null when nothing is left to play', () => {
+    expect(upNextFrame(stateWith([record(1, 'posted', red, blue)]), T0)).toBeNull();
+  });
+});
+
+describe('standby', () => {
+  const standby = SAYS.noMatch;
+
+  it('shows the first match card only before any match is loaded', () => {
+    const before = stateWith([record(1, 'scheduled', red, blue), record(2, 'scheduled', blue, red)], { event: { name: 'Demo Scrimmage' } });
+    expect(beforeFirstMatch(before)).toBe(true);
+    const f = standbyFrame(before, T0 - 30 * 60_000, { game: 'Demo game', standby });
+    expect(f).toMatchObject({ event: 'Demo Scrimmage', game: 'Demo game', field: 'Field 1' });
+    expect(f.first?.title).toBe('Qualification 1');
+    expect(f.first?.sides.map((s) => s.teams)).toEqual([red, blue]);
+    expect(f.says.todo).toContain(f.first!.time);
+    expect(f.says.icon).toBe('clock');
+  });
+
+  it('falls back to the standby line once play has begun or nothing is published', () => {
+    const played = stateWith([record(1, 'posted', red, blue)]);
+    expect(beforeFirstMatch(played)).toBe(false);
+    expect(beforeFirstMatch(stateWith([]))).toBe(false);
+    const f = standbyFrame(played, T0, { standby });
+    expect(f.first).toBeNull();
+    expect(f.says).toMatchObject({ what: standby.what, todo: standby.todo, icon: 'clock' });
+  });
+});

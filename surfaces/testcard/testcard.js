@@ -22,16 +22,38 @@ for (let i = 0; i <= 10; i += 1) {
   ramp.append(step);
 }
 
-$('theme').textContent = document.documentElement.getAttribute('data-event-theme') === 'graphite' ? 'Graphite event theme' : 'Iris event theme';
+const graphite = document.documentElement.getAttribute('data-event-theme') === 'graphite';
+$('theme').textContent = graphite ? 'Graphite event theme' : 'Iris event theme';
+$('swatch-label').textContent = graphite ? 'Graphite event theme and fixed colors' : 'Iris event theme and fixed colors';
 
+/** Each swatch: its token, the name on the card, and whether its words go dark (on a light color). */
+const SWATCHES = /** @type {Array<[string, string, boolean]>} */ ([
+  ['--theme-surface', 'Surface', false],
+  ['--theme-surface-alt', 'Plate', false],
+  ['--theme-rule', 'Rule', false],
+  ['--theme-accent-fill', 'Accent fill', false],
+  ['--theme-accent', 'Accent', true],
+  ['--theme-positive', 'Positive', false],
+  ['--red-wash', 'Red wash', false],
+  ['--blue-wash', 'Blue wash', false],
+  ['--alliance-red', 'Alliance red', false],
+  ['--alliance-blue', 'Alliance blue', false],
+  ['--plate-stop', 'Stop', false],
+  ['--emergency-fill', 'Emergency', true],
+  ['--theme-ink-muted', 'Ink muted', true],
+  ['--theme-ink', 'Ink', true],
+]);
 const swatches = $('swatches');
-const names = ['--theme-surface', '--theme-surface-alt', '--theme-accent-fill', '--theme-accent', '--theme-positive', '--alliance-red', '--alliance-blue', '--plate-stop', '--emergency-fill', '--theme-ink-muted', '--theme-ink'];
 const css = getComputedStyle(document.documentElement);
-for (const name of names) {
+for (const [name, word, dark] of SWATCHES) {
   const s = document.createElement('span');
   s.style.background = `var(${name})`;
-  s.style.color = name === '--theme-ink' || name === '--theme-ink-muted' || name === '--emergency-fill' ? 'rgb(28, 33, 38)' : 'rgb(247, 244, 239)';
-  s.textContent = css.getPropertyValue(name).trim();
+  s.style.color = dark ? 'rgb(28, 33, 38)' : 'rgb(247, 244, 239)';
+  const b = document.createElement('b');
+  b.textContent = word;
+  const v = document.createElement('span');
+  v.textContent = css.getPropertyValue(name).trim();
+  s.append(b, v);
   swatches.append(s);
 }
 

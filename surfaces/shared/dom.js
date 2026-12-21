@@ -53,6 +53,9 @@ export function groundworkMark() {
 /** The software credit line, product name first so it reads as software, not as who runs the event. */
 export const CREDIT_LINE = 'OPENARENA \u00b7 A GROUNDWORK ROBOTICS PROJECT';
 
+/** The name-only line standby screens carry instead of the mark and the caps line (the domain's STARTUP_CREDIT). */
+export const STARTUP_CREDIT = 'OpenArena by Groundwork Robotics';
+
 /**
  * Whether the credit shows: on unless the host turned it off (Setup >
  * Displays), and `?credit=off` turns it off on one screen.
