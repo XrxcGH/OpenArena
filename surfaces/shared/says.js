@@ -97,7 +97,7 @@ export const STRIP_WORDS = {
   stopped: 'Stopped',
   scoring: 'Scoring',
   underReview: 'Under review',
-  committed: 'Final score',
+  committed: 'Committed',
   live: 'Live total',
   final: 'Final score',
 };

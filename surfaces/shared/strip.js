@@ -101,6 +101,8 @@ export function mountStrip(el) {
         chip.dataset.side = s.id;
         chip.dataset.own = String(s.own);
         chip.textContent = chipText(s);
+        // The outline marks this tablet's side by sight; a screen reader hears it in words.
+        if (s.own) chip.setAttribute('aria-label', `${chipText(s)}, this tablet's side`);
         return chip;
       }),
     );

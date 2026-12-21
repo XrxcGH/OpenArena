@@ -37,6 +37,12 @@ describe('stripView', () => {
     expect(stripView(stateWith([record(1, 'aborted', ['99901'], ['99903'], { startedAt: iso(T0) })]), season, {}, T0 + 5_000, opts).period).toBe(STRIP_WORDS.stopped);
   });
 
+  it('reads Committed after the commit, never the totals label twice', () => {
+    const v = stripView(stateWith([record(1, 'committed', ['99901'], ['99903'], { startedAt: iso(T0) })]), season, {}, T0 + 300_000, opts);
+    expect(v.period).toBe('Committed');
+    expect(STRIP_WORDS.committed).not.toBe(STRIP_WORDS.final);
+  });
+
   it('shows the live totals with this tablet side marked, and none when totals are off', () => {
     const state = stateWith([running()]);
     const live = { 'demo:qm1': [{ id: 'red', score: 12 }, { id: 'blue', score: 3 }] };
