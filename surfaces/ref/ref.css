@@ -106,6 +106,8 @@ body.tablet .fs-emergency { top: 60px; }
 .scrim { position: fixed; inset: 0; z-index: 17; background: var(--overlay); }
 .fs-work .fs-confirm { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; display: grid; gap: 14px; padding: 22px 24px 20px; background: var(--panel); border: 0; border-top: 1px solid var(--border-strong); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .fs-work .fs-confirm h2 { margin: 0; font-family: var(--font-head); font-weight: 800; font-size: 24px; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
+/* The heading takes focus only so a screen reader announces the sheet; it is not a control, so no ring. */
+.fs-work .fs-confirm h2:focus { outline: none; box-shadow: none; }
 .fs-work .fs-confirm .sum { margin: 0; font: 700 22px/1.2 var(--font-mono); }
 .fs-work .fs-confirm p { margin: 0; font-size: 15px; }
 .fs-work .fs-confirm .fs-confirm-actions { display: flex; gap: var(--space-3); justify-content: space-between; }
