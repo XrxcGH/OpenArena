@@ -184,7 +184,8 @@ describe('the typed count box', () => {
       const src = readFileSync(new URL(file, import.meta.url), 'utf8');
       expect(src, file).toContain("from '../shared/count.js'");
       expect(src, file).toMatch(/typedCount\(info\) \? countBox\(/);
-      expect(src, file).toMatch(/function render\(\) \{\s*(if \(!)?redraw\(document, app, draw\)/);
+      // The head referee panel first holds a rebuild under a finger or a keyboard (shared/guard.js).
+      expect(src, file).toMatch(/function render\(\) \{\s*(if \(guard\.busy\(\)\) \{[^}]*\}\s*)?(if \(!)?redraw\(document, app, draw\)/);
     }
   });
 });

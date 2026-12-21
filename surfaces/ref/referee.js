@@ -11,10 +11,16 @@ import { countBox, redraw, typedCount } from '../shared/count.js';
 import { tabletState, yesNoControl } from '../shared/tablet.js';
 import { matchTitle } from '../shared/model.js';
 import { SCORES_CHANGED, commitSummary, dqLabel, stateWord } from './review-words.js';
+import { touchGuard } from '../shared/guard.js';
 
 restartOnError();
 
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
+// No rebuild under a finger or a keyboard; the held one runs when the touch or the focus ends.
+const guard = touchGuard(app, document, () => {
+  lastShape = '';
+  render();
+});
 /** @type {string | null} */
 let chosen = null;
 /** @type {Record<string, unknown>} */
@@ -108,6 +114,10 @@ function control(path, info, value) {
 
 /** Redraws, but never while a count box holds a half-typed number; a skipped poll draws on the next one. */
 function render() {
+  if (guard.busy()) {
+    lastShape = '';
+    return;
+  }
   if (!redraw(document, app, draw)) lastShape = '';
 }
 
