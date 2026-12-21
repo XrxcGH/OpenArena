@@ -77,10 +77,53 @@ describe('results read in words', () => {
     expect(html).toContain('Requests for review (1 open)');
     expect(html).toContain('Requested');
     expect(html).toContain('Rankings after Qualification 1');
+    expect(html).toContain('Qualification results (1)');
+    expect(html).not.toContain('Playoff results');
+    expect(html).not.toContain('Qualification rankings');
     expect(html).not.toContain('>qm1<');
     expect(html).not.toContain('rankingScore');
     expect(html).not.toContain('48 to 39');
     expect(html).not.toContain('Leading');
+  });
+
+  it('splits qualification and playoff results, and names the qualification rankings once playoffs exist', () => {
+    const s = eventState();
+    s.matches.byKey.f1m1 = {
+      match: { matchKey: 'f1m1', level: 'final', set: 1, number: 1, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }] },
+      state: 'scheduled',
+      isReplay: false,
+      period: null,
+      startedAt: null,
+    };
+    s.matches.order.push('f1m1');
+    const waiting = render('results', s);
+    expect(waiting).toContain('Qualification results (1)');
+    expect(waiting).not.toContain('Playoff results');
+    expect(waiting).toContain('Qualification rankings after Qualification 1');
+
+    s.scoring.results.f1m1 = { ...s.scoring.results.qm1!, matchKey: 'f1m1', eventId: 'e2', sides: [side('red', ['99901'], 30), side('blue', ['99902'], 52)], result: { winner: 'blue', tie: false } };
+    s.matches.byKey.f1m1!.state = 'committed';
+    const html = render('results', s);
+    expect(html).toContain('Qualification results (1)');
+    expect(html).toContain('Playoff results (1)');
+    expect(html).toContain('<strong>Blue 52</strong>');
+    expect(html.indexOf('Qualification results')).toBeLessThan(html.indexOf('Playoff results'));
+    expect(html.indexOf('Playoff results')).toBeLessThan(html.indexOf('Qualification rankings after'));
+    expect(html).not.toContain('>Rankings after');
+
+    s.rankings.standings!.asOfMatch = null as unknown as string;
+    expect(render('results', s)).toContain('>Qualification rankings<');
+  });
+
+  it('keeps practice out of both result sections', () => {
+    const s = eventState();
+    s.matches.byKey.pm1 = { ...s.matches.byKey.qm1!, match: { ...s.matches.byKey.qm1!.match, matchKey: 'pm1', level: 'practice' } };
+    s.matches.order.unshift('pm1');
+    s.scoring.results.pm1 = { ...s.scoring.results.qm1!, matchKey: 'pm1', eventId: 'e3', official: false };
+    const html = render('results', s);
+    expect(html).toContain('Qualification results (1)');
+    expect(html).not.toContain('Playoff results');
+    expect(html).not.toContain('Qualification rankings');
   });
 
   it('shows the pack tiebreakers by name, one format per column', () => {
