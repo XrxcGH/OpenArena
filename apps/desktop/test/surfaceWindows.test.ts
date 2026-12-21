@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from '../src/surfaceWindows.js';
+import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from '../src/surfaceWindows.js';
 
 const CORE = 'http://127.0.0.1:8720';
 const DEV = 'http://localhost:5173';
@@ -62,5 +62,15 @@ describe('screenChoices', () => {
   it('leaves out the display that holds the main window', () => {
     expect(screenChoices(displays, 10, 10).map((c) => c.id)).toEqual([20]);
     expect(screenChoices(displays, 10, 20).map((c) => c.id)).toEqual([10]);
+  });
+});
+
+describe('coversMainWindow', () => {
+  it('takes a full-screen surface out of full screen only on the main window display', () => {
+    // A projector unplugged: the full-screen audience display lands on display 10, which holds the main window.
+    expect(coversMainWindow(true, 10, 10)).toBe(true);
+    expect(coversMainWindow(true, 20, 10)).toBe(false);
+    expect(coversMainWindow(false, 10, 10)).toBe(false);
+    expect(coversMainWindow(true, 10, null)).toBe(false);
   });
 });

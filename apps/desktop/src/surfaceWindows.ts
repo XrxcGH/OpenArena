@@ -74,3 +74,11 @@ export function screenChoices(displays: Array<{ id: number; label?: string; size
     .map((d, i) => ({ id: d.id, label: d.label || `Display ${i + 1}`, primary: d.id === primaryId, width: d.size.width, height: d.size.height }))
     .filter((c) => c.id !== mainWindowDisplayId);
 }
+
+/**
+ * True when a surface window must leave full screen: it is full screen on the display that holds the main
+ * window, so it would cover the event bar's Stop All. Checked again whenever a display or a window moves.
+ */
+export function coversMainWindow(fullScreen: boolean, surfaceDisplayId: number, mainWindowDisplayId: number | null): boolean {
+  return fullScreen && mainWindowDisplayId !== null && surfaceDisplayId === mainWindowDisplayId;
+}

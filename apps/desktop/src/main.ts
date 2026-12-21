@@ -11,7 +11,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocke
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
-import { screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
+import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 
 const isPackaged = app.isPackaged;
@@ -164,6 +164,18 @@ function mainDisplayId(): number | null {
   return win ? screen.getDisplayMatching(win.getBounds()).id : null;
 }
 
+/**
+ * Takes every surface window out of full screen that now sits on the main window's display. A projector
+ * unplugged mid-event, a display change, or a dragged window can move a full-screen surface there.
+ */
+function unfullOverMain(): void {
+  const main = mainDisplayId();
+  for (const s of surfaceWins.values()) {
+    if (s.isDestroyed()) continue;
+    if (coversMainWindow(s.isFullScreen(), screen.getDisplayMatching(s.getBounds()).id, main)) s.setFullScreen(false);
+  }
+}
+
 /** Opens one of OpenArena's own screens in an app window, full screen on a picked display that is not the main window's. */
 function openSurfaceWindow(path: string, displayId: number | null): { ok: boolean; says?: string } {
   if (!coreOrigin) return { ok: false, says: 'The core is not running yet.' };
@@ -205,6 +217,8 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   surface.on('enter-full-screen', () => {
     if (onMainDisplay()) surface.setFullScreen(false);
   });
+  surface.on('move', unfullOverMain);
+  surface.on('moved', unfullOverMain);
   surface.on('closed', () => {
     if (surfaceWins.get(key) === surface) surfaceWins.delete(key);
   });
@@ -260,6 +274,8 @@ function createWindow(): void {
       if (stop) void stopAndQuit();
     });
   });
+  win.on('move', unfullOverMain);
+  win.on('moved', unfullOverMain);
   win.on('closed', () => {
     win = null;
     for (const s of surfaceWins.values()) if (!s.isDestroyed()) s.destroy();
@@ -379,6 +395,13 @@ if (!app.requestSingleInstanceLock()) {
     colors = readSavedColors();
     nativeTheme.themeSource = theme;
     createWindow();
+    // A display that goes away or changes can move a full-screen surface onto the main window's display.
+    screen.on('display-removed', () => {
+      unfullOverMain();
+      // Windows moves the stranded windows a moment after the event.
+      setTimeout(unfullOverMain, 500);
+    });
+    screen.on('display-metrics-changed', unfullOverMain);
     setUpStopKey();
     supervisor.start();
   });
