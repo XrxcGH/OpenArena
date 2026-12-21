@@ -8,7 +8,7 @@
  * never gated, confirmed, signed in, or delayed.
  */
 
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { post, useDesk } from '../../desk.js';
 import './allinone.css';
 
@@ -80,8 +80,18 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
     <div className="aio-official" role="group" aria-label="Official sign-in">
       <span className="aio-official-role">Role: Official</span>
       <label className="aio-field" htmlFor={inputId}>
-        <span>Official code</span>
-        <input id={inputId} className="input" type="password" autoComplete="off" autoFocus value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={onKey} />
+        <span>Official code (needed to abort a match or correct a score)</span>
+        <input
+          id={inputId}
+          className="input"
+          type="password"
+          autoComplete="off"
+          autoFocus
+          aria-label="Official code (needed to abort a match or correct a score)"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          onKeyDown={onKey}
+        />
       </label>
       <button type="button" className="btn primary" disabled={busy || !code} onClick={() => void submit()}>
         {`Sign in and ${verb}`}
@@ -109,9 +119,12 @@ export function OfficialButton({
   busy,
   className = 'btn',
   title,
+  icon,
   onRun,
 }: {
   label: string;
+  /** An icon before the label, from the desk's set. Decoration only: the label carries the meaning. */
+  icon?: ReactNode;
   verb: string;
   needsOfficial: boolean;
   busy?: boolean;
@@ -126,6 +139,7 @@ export function OfficialButton({
   if (!needsOfficial) {
     return (
       <button ref={trigger} type="button" className={className} disabled={busy} title={title} onClick={() => void onRun()}>
+        {icon}
         {label}
       </button>
     );
@@ -133,6 +147,7 @@ export function OfficialButton({
   return (
     <>
       <button ref={trigger} type="button" className={className} disabled={busy} title={title} aria-expanded={open} aria-controls={slotId} onClick={() => setOpen((o) => !o)}>
+        {icon}
         {`${label} (Official)`}
       </button>
       {open ? (

@@ -85,6 +85,8 @@ export function connect(options) {
       const v = q.get(k);
       if (v) id.set(k, v);
     }
+    // The desk's projector preview says so, and the core leaves it out of the screen count.
+    if (q.get('preview') === '1') id.set('preview', '1');
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
     ws.addEventListener('message', (e) => {
       /** @type {any} */

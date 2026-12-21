@@ -135,3 +135,305 @@
   background: var(--warn-soft);
   color: var(--warn);
 }
+
+/* ---------------------------------------------------------------- the match console (Matches)
+   A field card (clock, score tiles, mini rail, stations, actions) beside a side column (projector, screens, up next).
+   Tokens only; the clock and the scores are display sizes. */
+.mc-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 362px;
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .mc-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.mc-stack {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+.mc-card .card-head .badge {
+  flex: none;
+}
+.mc-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.mc-body > * {
+  margin: 0;
+}
+.mc-body > .table-box {
+  margin: 0;
+}
+.mc-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 18px;
+}
+.mc-phase {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.mc-clock {
+  font-family: var(--font-mono);
+  font-size: 60px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+.mc-winner {
+  font-family: var(--font-head);
+  font-size: var(--t-h2);
+  font-weight: 800;
+  line-height: 1.2;
+  margin-top: 6px;
+}
+.mc-sub {
+  color: var(--muted);
+  font-size: var(--t-body);
+}
+/* A side's score tile: the alliance bar on its outer edge and the side word, never color alone. */
+.mc-tile {
+  position: relative;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  min-width: 120px;
+  padding: 6px 14px 6px 22px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.mc-tile::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+}
+.mc-tile[data-side='red'] {
+  background: var(--red-soft);
+}
+.mc-tile[data-side='blue'] {
+  background: var(--blue-soft);
+}
+.mc-tile[data-side='red']::before {
+  background: var(--alliance-red);
+}
+.mc-tile[data-side='blue']::before {
+  background: var(--alliance-blue);
+}
+.mc-tile:not([data-side='red']):not([data-side='blue']) {
+  background: var(--panel-2);
+}
+.mc-tile:not([data-side='red']):not([data-side='blue'])::before {
+  background: var(--border-strong);
+}
+.mc-tile-word {
+  justify-self: start;
+  font-family: var(--font-mono);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.mc-tile-score {
+  font-family: var(--font-mono);
+  font-size: 44px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.mc-tile-teams {
+  font-family: var(--font-mono);
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+/* The mini rail: periods sized by length, a transition as a dashed gap, a playhead on the period now. */
+.mc-rail {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+}
+.mc-seg {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.mc-seg-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 1em;
+  font-family: var(--font-mono);
+  font-size: var(--t-label);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mc-seg[data-now] .mc-seg-l {
+  color: var(--text);
+}
+.mc-seg:last-child:not(:first-child) .mc-seg-l {
+  justify-content: flex-end;
+}
+.mc-seg-t {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+}
+.mc-seg[data-gap] .mc-seg-t {
+  background: transparent;
+  border-top: 2px dashed var(--border-strong);
+  height: 0;
+  margin-bottom: 3px;
+}
+.mc-seg[data-gap] .mc-seg-f {
+  display: none;
+}
+.mc-seg-f {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+}
+.mc-rail[data-done] .mc-seg-f {
+  background: var(--muted);
+}
+.mc-head {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--text);
+}
+/* Stations: the tablet's state in words with an icon, and the values it has set. */
+.mc-stations td {
+  white-space: nowrap;
+}
+.mc-tablet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  white-space: normal;
+}
+.mc-tablet.ok {
+  color: var(--go);
+}
+.mc-tablet.warn {
+  color: var(--warn);
+}
+.mc-tablet.off {
+  color: var(--muted);
+}
+.mc-vals {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mc-vals.lo {
+  color: var(--warn);
+}
+.mc-stations .num,
+.mc-breakdown .num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mc-breakdown tr.tot td {
+  background: var(--panel-2);
+  font-weight: 700;
+}
+/* A station chip with its alliance bar. */
+.chip.mc-bar::before {
+  content: '';
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.chip.red.mc-bar::before {
+  background: var(--alliance-red);
+}
+.chip.blue.mc-bar::before {
+  background: var(--alliance-blue);
+}
+.mc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.mc-note {
+  flex: 1 1 10rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-small);
+}
+/* The projector preview: the audience display itself, at one sixth. Never focusable, never clickable. */
+.mc-preview {
+  position: relative;
+  width: 320px;
+  height: 180px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.mc-preview iframe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  transform: scale(calc(1 / 6));
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.mc-kv {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  font-size: var(--t-dense);
+}
+.mc-kv dt {
+  color: var(--muted);
+}
+.mc-kv dd {
+  margin: 0;
+}
+.mc-qline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}

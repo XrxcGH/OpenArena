@@ -188,6 +188,6 @@ describe('FRC: rankings and practice', () => {
     expect(t).toContain('Red 3');
     expect(t).toContain('Blue 3');
     expect(t).not.toContain('Red 4');
-    expect(t).toContain('Pick up to 6 teams. Empty stations are fine. Practice matches are never ranked.');
+    expect(t).toContain('Pick up to 6 teams. Every slot is optional: leave one open to run without that robot.');
   });
 });

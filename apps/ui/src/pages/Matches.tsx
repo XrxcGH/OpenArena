@@ -2,28 +2,43 @@ import { Fragment, useEffect, useId, useState } from 'react';
 import {
   MATCH_STATE_LABELS,
   MATCH_STATE_TONE,
-  STATE_WORDS,
-  formatClock,
   isPracticeMatch,
-  liveComparisonWord,
   matchName,
   matchShort,
   message,
-  readClock,
   resultWords,
   winningSide,
   type MatchRecord,
   type MatchResult,
+  type OpenArenaState,
+  type ScorerStationDefinition,
+  type ScreenSeen,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Icon } from '../shell/icons.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
+import {
+  breakdownRows,
+  consoleClock,
+  miniRail,
+  projectorThen,
+  reviewHeading,
+  screenRows,
+  startWhy as consoleStartWhy,
+  stationTeams,
+  stationValues,
+  tabletLine,
+  winnerLine,
+  type FieldNow,
+} from './allinone/console.js';
+import { EndEarlyButton } from './allinone/EndEarly.js';
 import { OfficialButton, OfficialStatus, useOfficial } from './allinone/OfficialAccess.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
-import { PracticeActions, PracticeCard, practiceTitle } from './allinone/Practice.js';
+import { PracticeActions, PracticeCard } from './allinone/Practice.js';
 
 /** GET /api/match/console: tablet presence, what blocks a start, and who decides a stopped match. */
 export interface ConsoleReply {
@@ -37,12 +52,8 @@ export interface ConsoleReply {
   stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null;
 }
 
-/** Why Start match is off, in sentences. Empty when it may start (or while the console view is unknown: the core still refuses then). */
-export function startWhy(start: ConsoleReply['start'] | undefined): string[] {
-  if (!start) return [];
-  const missing = start.missing.length > 0 ? `Start waits for these tablets to sign in: ${start.missing.map((m) => m.label).join(', ')}.` : '';
-  return [...start.blockers, missing].filter((s) => s !== '');
-}
+/** Why Start match is off, in sentences: tablets to sign in, tablets to wake up, and anything else that blocks. */
+export const startWhy = consoleStartWhy;
 
 /** The line that says how a stopped match was stopped. */
 export function stoppedLine(stopped: ConsoleReply['stopped'] | undefined): string {
@@ -78,7 +89,16 @@ interface ReviewReply {
   ok: boolean;
   status: number;
   matchKey: string | null;
-  view: { blockers: string[]; totals: Record<string, number>; missing: string[]; differences: unknown[] } | null;
+  view: {
+    blockers: string[];
+    totals: Record<string, number>;
+    missing: string[];
+    differences: unknown[];
+    /** Scorer stations whose newest entry was sent final. */
+    sentFinal?: string[];
+    counts?: { sentFinal: number; stations: number };
+    lost?: Record<string, string>;
+  } | null;
   stations: Array<{ stationId: string; label?: string; side: string; lastSeenMsAgo: number | null }>;
   restoredAwaitingConfirm: boolean;
   nextUnplayed: string | null;
@@ -86,14 +106,36 @@ interface ReviewReply {
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
 
+/** The scheduled time of a match, as the event's clock reads it. */
+function timeOf(iso: string, timeZone: string | undefined): string {
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(new Date(at));
+}
+
+/** The next match waiting for a field: scheduled or set for a replay, practice left out. */
+function nextOnField(state: OpenArenaState, fieldId: string, skip: string | null): MatchRecord | null {
+  for (const k of state.matches.order) {
+    const m = state.matches.byKey[k]!;
+    if (k === skip || m.match.fieldId !== fieldId || isPracticeMatch(m.match)) continue;
+    if (m.state === 'scheduled' || m.state === 'replayPending') return m;
+  }
+  return null;
+}
+
 /** The match console: load, start, and end matches, watch the clock, and commit results. */
 export function MatchesPage({ state }: PageProps) {
-  const { go } = useDesk();
+  const { go, desk } = useDesk();
   const official = useOfficial();
+  const now = useNow();
   const [pack, setPack] = useState<SeasonPack | null>(null);
+  const [packStations, setPackStations] = useState<ScorerStationDefinition[]>([]);
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
-    void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
+    void get('/api/pack').then((r) => {
+      setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null);
+      setPackStations(r.ok && Array.isArray(r.stations) ? (r.stations as ScorerStationDefinition[]) : []);
+    });
   }, [packId]);
 
   const onField = Object.entries(state.matches.onField);
@@ -102,73 +144,94 @@ export function MatchesPage({ state }: PageProps) {
   // Practice matches have their own card and console buttons; the tables list scheduled matches only.
   const scheduled = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const anyOnField = Object.values(state.matches.onField).some(Boolean);
+  const fieldIds = fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f);
+  const fieldsNow: FieldNow[] = fieldIds.map((fieldId) => {
+    const key = state.matches.onField[fieldId] ?? null;
+    const record = key ? (state.matches.byKey[key] ?? null) : null;
+    const clock = consoleClock(pack, record, now);
+    return {
+      fieldId,
+      fieldLabel: fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`,
+      record,
+      clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
+      next: nextOnField(state, fieldId, key),
+    };
+  });
+  const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
 
   return (
     <>
-      <PageHeader title="Matches" sub="The match console: load, start, and end each field's match, watch the clock, and commit results.">
+      <PageHeader title="Matches" sub="Run matches on each field. Screens follow what you do here.">
         {official.has ? <OfficialStatus /> : null}
       </PageHeader>
       {!allInOne ? <Callout>{message('aio.notAllInOne').what}</Callout> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
-      {allInOne && state.event.settings ? <PracticeCard state={state} /> : null}
       {scheduled.length === 0 && !anyOnField ? (
-        <EmptyState
-          icon="schedule"
-          title="No scheduled matches yet"
-          actions={
-            <button type="button" className="btn" onClick={() => go('schedule')}>
-              Go to Schedule
-            </button>
-          }
-        >
-          {allInOne && state.event.settings ? 'Publish a qualification schedule, or run a practice match above.' : 'Publish a qualification schedule first.'}
-        </EmptyState>
+        <>
+          {practiceCard}
+          <EmptyState
+            icon="schedule"
+            title="No scheduled matches yet"
+            actions={
+              <button type="button" className="btn" onClick={() => go('schedule')}>
+                Go to Schedule
+              </button>
+            }
+          >
+            {allInOne && state.event.settings ? 'Publish a qualification schedule, or run a practice match above.' : 'Publish a qualification schedule first.'}
+          </EmptyState>
+        </>
       ) : (
         <>
-      {(fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f)).map((fieldId) => {
-        const key = state.matches.onField[fieldId] ?? null;
-        const record = key ? state.matches.byKey[key] : undefined;
-        const label = fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`;
-        return <FieldConsole key={fieldId} label={label} fieldId={fieldId} record={record} pack={pack} state={state} />;
-      })}
-      {scheduled.length > 0 ? (
-      <Section title="Scheduled matches">
-        <div className="table-box">
-        <table className="table aio">
-          <thead>
-            <tr>
-              <th>Match</th>
-              <th>Field</th>
-              <th>Sides</th>
-              <th>State</th>
-              <th>Score</th>
-            </tr>
-          </thead>
-          <tbody>
-            {scheduled.map((k) => {
-              const m = state.matches.byKey[k]!;
-              const r = state.scoring.results[k];
-              return (
-                <tr key={k} className={ACTIVE.has(m.state) ? 'current' : undefined}>
-                  <td className="num">{matchShort(m.match)}</td>
-                  <td>{m.match.fieldId}</td>
-                  <td>
-                    {m.match.sides.map((s) => (
-                      <SideTeams key={s.id} id={s.id} teams={s.teams} />
-                    ))}
-                  </td>
-                  <td>
-                    <span className={`badge ${MATCH_STATE_TONE[m.state]}`}>{MATCH_STATE_LABELS[m.state]}</span>
-                  </td>
-                  <td className="num">{r ? <ScoreCell result={r} /> : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-      </Section>
-      ) : null}
+          {fieldsNow.map((f, i) => (
+            <div key={f.fieldId} className="mc-cols">
+              <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
+              <div className="mc-stack">
+                <ProjectorCard field={f} />
+                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} /> : null}
+                <UpNextCard field={f} timeZone={state.event.settings?.timeZone} />
+              </div>
+            </div>
+          ))}
+          {practiceCard}
+          {scheduled.length > 0 ? (
+            <Section title="Scheduled matches">
+              <div className="table-box">
+                <table className="table aio">
+                  <thead>
+                    <tr>
+                      <th>Match</th>
+                      <th>Field</th>
+                      <th>Sides</th>
+                      <th>State</th>
+                      <th>Score</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {scheduled.map((k) => {
+                      const m = state.matches.byKey[k]!;
+                      const r = state.scoring.results[k];
+                      return (
+                        <tr key={k} className={ACTIVE.has(m.state) ? 'current' : undefined}>
+                          <td className="num">{matchShort(m.match)}</td>
+                          <td>{m.match.fieldId}</td>
+                          <td>
+                            {m.match.sides.map((s) => (
+                              <SideTeams key={s.id} id={s.id} teams={s.teams} />
+                            ))}
+                          </td>
+                          <td>
+                            <span className={`badge ${MATCH_STATE_TONE[m.state]}`}>{MATCH_STATE_LABELS[m.state]}</span>
+                          </td>
+                          <td className="num">{r ? <ScoreCell result={r} /> : ''}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Section>
+          ) : null}
         </>
       )}
     </>
@@ -193,11 +256,92 @@ function RestoreConfirm() {
   );
 }
 
-function FieldConsole({ label, fieldId, record, pack, state }: { label: string; fieldId: string; record: MatchRecord | undefined; pack: SeasonPack | null; state: PageProps['state'] }) {
+/** The badge in the field card's head: the match state in words, with an icon from the desk's set. */
+function StateBadge({ record, heading, practice }: { record: MatchRecord | undefined; heading: string; practice: boolean }) {
+  if (!record) return null;
+  const s = record.state;
+  if (s === 'running')
+    return (
+      <span className="badge ok">
+        <span className="dot ok" aria-hidden="true" /> Running
+      </span>
+    );
+  if ((s === 'scoring' || s === 'underReview') && heading) {
+    const ready = heading.startsWith('Ready');
+    return (
+      <span className={`badge ${ready ? 'ok' : 'warn'}`}>
+        {ready ? <Icon name="check" size={14} /> : null}
+        {heading}
+      </span>
+    );
+  }
+  if (s === 'committed')
+    return (
+      <span className="badge ok">
+        <Icon name="check" size={14} /> {practice ? 'Final score' : 'Committed, not posted'}
+      </span>
+    );
+  if (s === 'aborted')
+    return (
+      <span className="badge err">
+        <Icon name="x" size={14} /> Stopped
+      </span>
+    );
+  return <span className={`badge ${MATCH_STATE_TONE[s]}`}>{MATCH_STATE_LABELS[s]}</span>;
+}
+
+/** A side's score tile: the alliance bar, the side word (and Leading or Winner), and the score or the teams. */
+function ScoreTile({ id, word, score, teams }: { id: string; word: string; score: number | null; teams: string[] }) {
+  return (
+    <div className="mc-tile" data-side={id}>
+      <span className="mc-tile-word">{word}</span>
+      {score !== null ? <span className="mc-tile-score">{score}</span> : <span className="mc-tile-teams">{teams.length > 0 ? teams.join(' ') : 'No teams'}</span>}
+    </div>
+  );
+}
+
+/** The mini rail under the clock. Decoration: the clock and the period word say the same in text. */
+function MiniRail({ pack, record, now }: { pack: SeasonPack | null; record: MatchRecord; now: number }) {
+  const rail = miniRail(pack, record, now);
+  if (rail.segments.length === 0) return null;
+  return (
+    <div className="mc-rail" data-done={rail.done ? '' : undefined} aria-hidden="true">
+      {rail.segments.map((seg, i) => (
+        <div key={seg.id} className="mc-seg" style={{ flex: `${seg.flex} 1 0` }} data-gap={seg.gap ? '' : undefined} data-now={i === rail.current ? '' : undefined}>
+          <span className="mc-seg-l">
+            {seg.label}
+            {seg.state === 'done' && seg.label ? <Icon name="check" size={12} /> : null}
+          </span>
+          <div className="mc-seg-t">
+            <div className="mc-seg-f" style={{ width: `${seg.fill * 100}%` }} />
+            {i === rail.current ? <i className="mc-head" style={{ left: `${seg.fill * 100}%` }} /> : null}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function FieldConsole({
+  label,
+  fieldId,
+  record,
+  pack,
+  packStations,
+  state,
+  now,
+}: {
+  label: string;
+  fieldId: string;
+  record: MatchRecord | undefined;
+  pack: SeasonPack | null;
+  packStations: ScorerStationDefinition[];
+  state: PageProps['state'];
+  now: number;
+}) {
   const act = useAction();
-  const { toast } = useDesk();
+  const { toast, go } = useDesk();
   const official = useOfficial();
-  const now = useNow();
   const startWhyId = useId();
   const [choice, setChoice] = useState('');
   const [lostReason, setLostReason] = useState('');
@@ -223,14 +367,22 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
   const loadKey = (choice && loadable.includes(choice) ? choice : '') || (record?.state === 'replayPending' && key ? key : next) || '';
   const showPicker = !record || ['posted', 'scheduled', 'replayPending'].includes(record.state);
 
-  const started = record?.startedAt ? Date.parse(record.startedAt) : null;
-  const clock = pack && started !== null && record?.state === 'running' ? readClock(pack, now - started) : null;
-  const readyClock = pack && std?.state === 'loaded' ? readClock(pack, 0) : null;
+  const clock = consoleClock(pack, record, now);
   const totals = review?.view?.totals ?? null;
   const committed = key ? state.scoring.results[key] : undefined;
   const missing = review?.view?.missing ?? [];
   const missingTablets = std?.state === 'loaded' ? (view?.start?.missing ?? []) : [];
-  const why = std?.state === 'loaded' ? startWhy(view?.start) : [];
+  const why = std?.state === 'loaded' ? startWhy(view?.start, view?.stations ?? []) : [];
+  const waiting = record?.state === 'scoring' || record?.state === 'underReview';
+  const heading =
+    waiting && review?.ok && review.view
+      ? reviewHeading({
+          sentFinal: review.view.sentFinal ?? [],
+          stations: review.view.counts?.stations ?? review.stations.filter((s) => s.stationId !== 'headReferee').length,
+          lost: Object.keys(review.view.lost ?? state.scoring.lost[key!] ?? {}),
+          blockers: review.view.blockers,
+        })
+      : '';
 
   // An old refusal goes once the match moves on.
   const clear = act.clear;
@@ -263,68 +415,200 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
     toast(`${labels.join(', ')} marked lost for ${name}.`, 'ok');
   };
 
+  // Scores: the committed result, else the live totals while the match runs or waits for review.
+  const scores: Record<string, number> | null = committed ? Object.fromEntries(committed.sides.map((s) => [s.id, s.score])) : reviewing && totals ? totals : null;
+  const leader = (() => {
+    if (!scores) return null;
+    const list = Object.entries(scores);
+    if (list.length < 2) return null;
+    const top = Math.max(...list.map(([, v]) => v));
+    const leaders = list.filter(([, v]) => v === top);
+    return leaders.length === 1 ? leaders[0]![0] : null;
+  })();
+  const winner = committed ? winningSide(committed) : null;
+  const tileWord = (id: string) => {
+    if (committed) return id === winner ? `${sideLabel(id)} · winner` : sideLabel(id);
+    if (record?.state === 'running' && id === leader) return `${sideLabel(id)} · leading`;
+    return sideLabel(id);
+  };
+  const rows = committed && pack && !practice ? breakdownRows(pack, committed) : null;
+  const stations = view?.stations ?? [];
+  const showStations = Boolean(std && ['loaded', 'running', 'scoring', 'underReview'].includes(std.state) && stations.length > 0);
+  const entries = key ? (state.scoring.entries[key] ?? {}) : {};
+  const lostHere = key ? (state.scoring.lost[key] ?? {}) : {};
+  const sentFinal = new Set(review?.view?.sentFinal ?? []);
+  const committedAt = committed?.committedAt ? new Date(committed.committedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
+
   return (
-    <Section title={practice ? <>{practiceTitle(label, record!)} <span className="badge info">Practice</span></> : `${label}: ${record ? `${name}, ${STATE_WORDS[record.state]}` : 'no match loaded'}`}>
-      {record ? (
-        <div className="aio-row">
-          {record.match.sides.map((s) => (
-            <SideTeams key={s.id} id={s.id} teams={s.teams} />
-          ))}
-        </div>
-      ) : null}
-      {clock ? (
-        <div className="aio-row">
-          <span className="aio-clock">{formatClock(clock.displaySec)}</span>
-          <span className="aio-period">{clock.period?.label ?? ''}</span>
-        </div>
-      ) : null}
-      {readyClock ? (
-        <div className="aio-row">
-          <span className="aio-clock">{formatClock(readyClock.displaySec)}</span>
-          <span className="aio-period">Ready</span>
-        </div>
-      ) : null}
-      {std && ['loaded', 'running', 'scoring', 'underReview'].includes(std.state) && view ? <StationPresence stations={view.stations} onFree={(stationId) => void run('/api/score/release', { stationId })} /> : null}
-      {std?.state === 'aborted' ? (
-        <>
-          <p>{stoppedLine(view?.stopped)}</p>
-          <p className="aio-muted">
+    <section className="card mc-card">
+      <div className="card-head">
+        <h2 className="card-title truncate">{`${label} · ${record ? name : 'No match loaded'}`}</h2>
+        <span className="spacer" />
+        {practice ? <span className="badge info">Practice</span> : null}
+        <StateBadge record={record} heading={heading} practice={practice} />
+      </div>
+      <div className="card-body mc-body">
+        {record ? (
+          <div className="mc-top">
+            <div>
+              {committed ? (
+                <>
+                  <div className="mc-phase">Final</div>
+                  <div className="mc-winner">{winnerLine(committed, sideLabel)}</div>
+                  {committedAt && !practice ? <div className="mc-sub">{`Committed by the head referee at ${committedAt}`}</div> : null}
+                </>
+              ) : waiting ? (
+                <>
+                  <div className="mc-phase">Match over</div>
+                  <div className="mc-winner">{heading || 'Waiting for the head referee'}</div>
+                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Level'}, unofficial. The final score shows when the head referee commits it.`}</div> : null}
+                </>
+              ) : record.state === 'aborted' ? (
+                <>
+                  <div className="mc-phase">Stopped</div>
+                  <div className="mc-sub">{std ? stoppedLine(view?.stopped) : 'This practice match was stopped.'}</div>
+                </>
+              ) : clock ? (
+                <>
+                  <div className="mc-phase">{clock.word}</div>
+                  <div className="mc-clock">{clock.time}</div>
+                </>
+              ) : (
+                <div className="mc-phase">{MATCH_STATE_LABELS[record.state]}</div>
+              )}
+            </div>
+            <div />
+            {record.match.sides.map((s) => (
+              <ScoreTile key={s.id} id={s.id} word={tileWord(s.id)} score={scores ? (scores[s.id] ?? 0) : null} teams={s.teams} />
+            ))}
+          </div>
+        ) : null}
+        {record && (record.state === 'running' || waiting) ? <MiniRail pack={pack} record={record} now={now} /> : null}
+        {record?.state === 'running' && !practice ? <p className="mc-sub">Live score from the scorer tablets. Unofficial until the head referee commits it.</p> : null}
+
+        {showStations ? (
+          <div className="table-box">
+            <table className="table aio mc-stations">
+              <thead>
+                <tr>
+                  <th>Station</th>
+                  <th>Team</th>
+                  <th>Tablet</th>
+                  <th>Values</th>
+                  <th>Entry</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stations.map((s) => {
+                  const def = packStations.find((d) => d.stationId === s.stationId) ?? { stationId: s.stationId, side: s.side, fields: [] };
+                  const entry = entries[s.stationId];
+                  const line = tabletLine(s);
+                  const vals = pack && record ? stationValues(pack, def, record.match.sides, entry) : null;
+                  const side = s.side === 'red' || s.side === 'blue' ? ` ${s.side}` : '';
+                  return (
+                    <tr key={s.stationId}>
+                      <td>
+                        <span className={`chip mc-bar${side}`}>{s.label}</span>
+                      </td>
+                      <td className="mono">{record ? stationTeams(def, record.match.sides) : ''}</td>
+                      <td>
+                        <span className={`mc-tablet ${line.tone}`}>
+                          <Icon name={line.tone === 'ok' ? 'check' : line.tone === 'warn' ? 'alert' : 'x'} size={14} />
+                          {line.text}
+                        </span>
+                        {s.contested ? (
+                          <>
+                            {' '}
+                            <button type="button" className="btn small" onClick={() => void run('/api/score/release', { stationId: s.stationId })}>
+                              {`Free ${s.label}`}
+                            </button>
+                          </>
+                        ) : null}
+                      </td>
+                      <td>{record?.state === 'loaded' ? 'Not started' : vals ? <span className={`mc-vals${line.tone === 'ok' ? '' : ' lo'}`}>{`${vals.entered} of ${vals.total}`}</span> : ''}</td>
+                      <td>
+                        {entry
+                          ? sentFinal.has(s.stationId) || entry.final
+                            ? `Sent final, revision ${entry.rev}`
+                            : `Revision ${entry.rev}`
+                          : lostHere[s.stationId]
+                            ? 'Marked lost'
+                            : record?.state === 'loaded'
+                              ? 'None yet'
+                              : 'Waiting'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
+        {rows ? (
+          <div className="table-box">
+            <table className="table aio mc-breakdown">
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  {committed!.sides.map((s) => (
+                    <th key={s.id} className="num">
+                      {sideLabel(s.id)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className={r.total ? 'tot' : undefined}>
+                    <td>{r.label}</td>
+                    {r.values.map((v, i) => (
+                      <td key={i} className="num">
+                        {v}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
+        {std?.state === 'aborted' ? (
+          <p className="mc-sub">
             {deskDecides
               ? 'The desk decides what happens next: set it for a replay, score what was played, or unload it.'
               : 'An Official decides what happens next: set it for a replay, score what was played, or unload it. Each asks for the Official code on this computer.'}
           </p>
-        </>
-      ) : null}
+        ) : null}
 
-      {practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
-      <div className="aio-actions">
-        {showPicker && loadable.length === 0 ? <p className="muted">No match is waiting for this field.</p> : null}
-        {showPicker && loadable.length > 0 ? (
-          <>
-            <Labeled label="Match to load">
-              <select className="select" value={loadKey} onChange={(e) => setChoice(e.target.value)}>
-                {loadable.map((k) => (
-                  <option key={k} value={k}>
-                    {`${matchName(state.matches.byKey[k]!.match)}${state.matches.byKey[k]!.state === 'replayPending' ? ' (replay)' : ''}`}
-                  </option>
-                ))}
-              </select>
-            </Labeled>
-            <button type="button" className="btn primary" disabled={act.busy || !loadKey} onClick={() => void run('/api/match/load', { matchKey: loadKey, fieldId })}>
-              Load
-            </button>
-          </>
+        {practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
+        {showPicker ? (
+          <div className="aio-actions">
+            {loadable.length === 0 ? <p className="muted">No match is waiting for this field.</p> : null}
+            {loadable.length > 0 ? (
+              <>
+                <Labeled label="Match to load">
+                  <select className="select" value={loadKey} onChange={(e) => setChoice(e.target.value)}>
+                    {loadable.map((k) => (
+                      <option key={k} value={k}>
+                        {`${matchName(state.matches.byKey[k]!.match)}${state.matches.byKey[k]!.state === 'replayPending' ? ' (replay)' : ''}`}
+                      </option>
+                    ))}
+                  </select>
+                </Labeled>
+                <button type="button" className="btn primary" disabled={act.busy || !loadKey} onClick={() => void run('/api/match/load', { matchKey: loadKey, fieldId })}>
+                  Load
+                </button>
+              </>
+            ) : null}
+          </div>
         ) : null}
         {std?.state === 'loaded' ? (
-          <>
-            <button
-              type="button"
-              className="btn primary"
-              disabled={act.busy || why.length > 0}
-              aria-describedby={why.length > 0 ? startWhyId : undefined}
-              onClick={() => void run('/api/match/start', { matchKey: key })}
-            >
-              Start match
+          <div className="mc-actions">
+            <p className="mc-note">{missingTablets.length > 0 ? (deskDecides ? 'The desk can start without them.' : 'An Official can start without them.') : 'Every scorer tablet is here.'}</p>
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
+              Unload
             </button>
             {missingTablets.length > 0 ? (
               <OfficialButton
@@ -336,21 +620,35 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
                 onRun={() => run('/api/match/start', { matchKey: key, override: true })}
               />
             ) : null}
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
-              Unload
+            <button
+              type="button"
+              className="btn primary"
+              disabled={act.busy || why.length > 0}
+              aria-describedby={why.length > 0 ? startWhyId : undefined}
+              onClick={() => void run('/api/match/start', { matchKey: key })}
+            >
+              Start match
             </button>
-          </>
+          </div>
+        ) : null}
+        {why.length > 0 ? (
+          <div id={startWhyId}>
+            {why.map((w) => (
+              <p key={w} className="aio-check fail">
+                {w}
+              </p>
+            ))}
+          </div>
         ) : null}
         {std?.state === 'running' ? (
-          <>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/match/end', { matchKey: key })}>
-              End early
-            </button>
-            <OfficialButton label="Abort" verb="abort" className="btn abort" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/abort', { matchKey: key })} />
-          </>
+          <div className="mc-actions">
+            <p className="mc-note">{needsOfficial ? 'End early asks you to confirm, then scores what was played. Abort asks for the Official code.' : 'End early asks you to confirm, then scores what was played.'}</p>
+            <EndEarlyButton name={name} busy={act.busy} onEnd={() => run('/api/match/end', { matchKey: key })} />
+            <OfficialButton label="Abort" verb="abort" className="btn abort" icon={<Icon name="x" size={16} />} needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/abort', { matchKey: key })} />
+          </div>
         ) : null}
         {std?.state === 'aborted' ? (
-          <>
+          <div className="aio-actions">
             <OfficialButton label="Set for replay" verb="set for replay" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/replay', { matchKey: key })} />
             <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
             <OfficialButton
@@ -361,112 +659,133 @@ function FieldConsole({ label, fieldId, record, pack, state }: { label: string; 
               busy={act.busy}
               onRun={() => run('/api/match/unload', { matchKey: key })}
             />
-          </>
+          </div>
         ) : null}
         {std?.state === 'committed' ? (
-          <button type="button" className="btn primary" disabled={act.busy} onClick={() => void run('/api/match/post', { matchKey: key })}>
-            Post to screens
-          </button>
-        ) : null}
-      </div>
-      {why.length > 0 ? (
-        <div id={startWhyId}>
-          {why.map((w) => (
-            <p key={w} className="aio-check fail">
-              {w}
-            </p>
-          ))}
-          {missingTablets.length > 0 ? <p className="aio-muted">{deskDecides ? 'The desk can start without them.' : 'An Official can start without them.'}</p> : null}
-        </div>
-      ) : null}
-
-      {reviewing && review?.ok ? (
-        <>
-          <div className="aio-row">
-            {Object.entries(committed ? Object.fromEntries(committed.sides.map((s) => [s.id, s.score])) : (totals ?? {})).map(([side, score]) => (
-              <span key={side} className={`chip aio-side${side === 'red' || side === 'blue' ? ` ${side}` : ''}`}>
-                <strong>{sideLabel(side)}</strong> <span className="mono">{score}</span>
-              </span>
-            ))}
-            <strong>
-              {committed
-                ? committed.result?.tie
-                  ? `Tie${practice ? '' : ', committed'}`
-                  : `${sideLabel(committed.result?.winner ?? '')} wins${practice ? '' : ', committed'}`
-                : totals
-                  ? liveComparisonWord(Object.values(totals))
-                  : ''}
-            </strong>
+          <div className="mc-actions">
+            <p className="mc-note">Screens show Under review until you post. Post shows the final score for 30 s, then Up next.</p>
+            <button type="button" className="btn" title="Corrections are on Results and rankings, with the Official code." onClick={() => go('results')}>
+              Correct score…
+            </button>
+            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void run('/api/match/post', { matchKey: key })}>
+              Post to screens
+            </button>
           </div>
-          {!committed && !practice ? <p className="aio-muted">{message('aio.reviewWaiting').what}</p> : null}
-          <div className="table-box">
-        <table className="table aio">
-            <thead>
-              <tr>
-                <th>Station</th>
-                <th>Side</th>
-                <th>Tablet</th>
-                <th>Entry</th>
-              </tr>
-            </thead>
-            <tbody>
-              {review.stations.map((s) => (
-                <tr key={s.stationId}>
-                  <td>{s.label ?? s.stationId}</td>
-                  <td>{sideLabel(s.side)}</td>
-                  <td>{s.lastSeenMsAgo === null ? 'Not signed in' : s.lastSeenMsAgo < 20_000 ? 'Here' : `Last seen ${Math.round(s.lastSeenMsAgo / 1000)} s ago`}</td>
-                  <td>
-                    {state.scoring.entries[key!]?.[s.stationId]
-                      ? `Received, revision ${state.scoring.entries[key!]![s.stationId]!.rev}`
-                      : state.scoring.lost[key!]?.[s.stationId]
-                        ? 'Marked lost'
-                        : 'Waiting'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-          {!committed && !practice && (record.state === 'scoring' || record.state === 'underReview') ? (
-            <>
-              {(review.view?.blockers ?? []).map((b) => (
-                <p key={b} className="aio-check fail">
-                  {b}
-                </p>
-              ))}
-              {missing.length > 0 ? (
-                <div className="aio-row">
-                  <Labeled label={`Reason ${missing.join(' and ')} cannot sync`}>
-                    <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
-                  </Labeled>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={act.busy || !lostReason.trim()}
-                    onClick={() => void markLost()}
-                  >
-                    Mark lost
-                  </button>
-                </div>
-              ) : null}
-              <div className="aio-actions">
-                <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
-                  Open the head referee panel
-                </a>
-                <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/review/return', { matchKey: key })}>
-                  Send back to scorers
-                </button>
-                <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void run('/api/review/commit', { matchKey: key })}>
-                  Commit result
+        ) : null}
+
+        {waiting && !practice && review?.ok && !committed ? (
+          <>
+            {(review.view?.blockers ?? []).map((b) => (
+              <p key={b} className="aio-check fail">
+                {b}
+              </p>
+            ))}
+            {missing.length > 0 ? (
+              <div className="aio-row">
+                <Labeled label={`Reason ${missing.join(' and ')} cannot sync`}>
+                  <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
+                </Labeled>
+                <button type="button" className="btn" disabled={act.busy || !lostReason.trim()} onClick={() => void markLost()}>
+                  Mark lost
                 </button>
               </div>
+            ) : null}
+            <div className="mc-actions">
+              <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+                Open the head referee panel
+              </a>
+              <span className="spacer" />
+              <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/review/return', { matchKey: key })}>
+                Send back to scorers
+              </button>
+              <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void run('/api/review/commit', { matchKey: key })}>
+                Commit result
+              </button>
+            </div>
+          </>
+        ) : reviewing && review && !review.ok ? (
+          <ReplyLine reply={reviewReply as Reply} />
+        ) : null}
+        <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} onRetry={act.retry} />
+      </div>
+    </section>
+  );
+}
+
+/** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
+function ProjectorCard({ field }: { field: FieldNow }) {
+  const then = projectorThen(field.record?.state ?? null);
+  return (
+    <Section title="On the projector">
+      <div className="mc-preview">
+        <iframe src={`/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`} title={`Audience display preview, ${field.fieldLabel}`} tabIndex={-1} />
+      </div>
+      {then ? (
+        <dl className="mc-kv">
+          <dt>Then</dt>
+          <dd>{then}</dd>
+        </dl>
+      ) : null}
+    </Section>
+  );
+}
+
+/** What each connected screen shows now, from the live feed sockets. */
+function ScreensCard({ screens, fields }: { screens: readonly ScreenSeen[]; fields: FieldNow[] }) {
+  const rows = screenRows(screens, fields);
+  return (
+    <Section title="Screens">
+      {rows.length === 0 ? (
+        <p className="mc-sub">No screens are connected. Open a display, the pit, or a timer to see it here.</p>
+      ) : (
+        <dl className="mc-kv">
+          {rows.map((r) => (
+            <Fragment key={r.key}>
+              <dt>{r.label}</dt>
+              <dd>{r.shows}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+    </Section>
+  );
+}
+
+/** The next match for this field, its time and sides. Load waits until the committed match on the field is posted. */
+function UpNextCard({ field, timeZone }: { field: FieldNow; timeZone: string | undefined }) {
+  const next = field.next;
+  const holding = field.record && field.record.state === 'committed' && !isPracticeMatch(field.record.match) ? field.record : null;
+  return (
+    <Section title="Up next">
+      {next ? (
+        <>
+          <dl className="mc-kv">
+            <dt className="mono">{matchShort(next.match)}</dt>
+            <dd>
+              {[timeOf(next.match.scheduledStart, timeZone), 'scheduled'].filter(Boolean).join(' ')}
+              <div className="mc-qline">
+                {next.match.sides.map((s) => (
+                  <span key={s.id} className={`chip mc-bar${s.id === 'red' || s.id === 'blue' ? ` ${s.id}` : ''}`}>
+                    {s.teams.length > 0 ? `${sideLabel(s.id)} ${s.teams.join(' ')}` : `${sideLabel(s.id)} open`}
+                  </span>
+                ))}
+              </div>
+            </dd>
+          </dl>
+          {holding ? (
+            <>
+              <div>
+                <button type="button" className="btn" disabled>
+                  {`Load ${matchShort(next.match)}`}
+                </button>
+              </div>
+              <p className="mc-sub">{`Loads after you post ${matchName(holding.match)}.`}</p>
             </>
           ) : null}
         </>
-      ) : reviewing && review && !review.ok ? (
-        <ReplyLine reply={reviewReply as Reply} />
-      ) : null}
-      <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} onRetry={act.retry} />
+      ) : (
+        <p className="mc-sub">No match is waiting for this field.</p>
+      )}
     </Section>
   );
 }
