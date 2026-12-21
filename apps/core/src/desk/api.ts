@@ -35,6 +35,7 @@ import {
   type NetworkCategory,
   type RestartReason,
   type Role,
+  type ScreenSeen,
   type StoredEvent,
   type Team,
 } from '@openarena/domain';
@@ -62,6 +63,8 @@ export interface DeskDeps {
   /** The port this core is serving on now. */
   port: () => number;
   clients: Set<object>;
+  /** Each live feed socket's surface, for the ready check. */
+  screens?: () => ScreenSeen[];
   loop: () => { lagMs: number; maxLagMs: number };
   startedAt: string;
   restarts: number | null;
@@ -300,6 +303,7 @@ export function createDeskApi(deps: DeskDeps) {
       ...(library ? { library } : {}),
       accessFault: deps.access.codesFault() ?? deps.access.codesNote(),
       deskAccess: { trusted: ctx.deskTrusted, window: ctx.deskWindow, trustBrowsers: ms.trustBrowsersOnThisComputer, windowRequired: trust.windowRequired },
+      ...(deps.screens ? { screens: deps.screens() } : {}),
     };
   };
 

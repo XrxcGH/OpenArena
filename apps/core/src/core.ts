@@ -8,7 +8,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
@@ -401,6 +401,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   };
 
   const clients = new Set<object>();
+  const screens = new Map<object, ScreenSeen>();
   const startedAt = nowFn().toISOString();
   let lanState: LanState = { endpoints: [], tls: null, servers: [] };
   let servingPort = 0;
@@ -420,6 +421,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     lan: () => lanState,
     port: () => servingPort,
     clients,
+    screens: () => [...screens.values()],
     loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
     startedAt,
     restarts: config.restarts ?? null,
@@ -470,6 +472,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     getStream: () => log.stream,
     startedAt,
     clients,
+    screens,
     api,
     // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
