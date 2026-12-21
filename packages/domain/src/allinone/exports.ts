@@ -11,6 +11,8 @@ import type { StationEntry } from '../scoring.js';
 import { toCsv, type CsvCell } from './csv.js';
 import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
+import type { ScheduleEdit } from '../schedule.js';
+import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
@@ -21,12 +23,12 @@ export function teamsCsv(teams: TeamRecord[]): string {
   ]);
 }
 
-export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number): string {
+export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number, changed: ReadonlySet<string> = new Set()): string {
   const cols: string[] = [];
   for (const s of sideIds) for (let i = 1; i <= teamsPerSide; i += 1) cols.push(`${s}${i}`);
   return toCsv([
     ...head('Schedule'),
-    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates'],
+    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates', 'noShows', 'changed'],
     ...matches.map((m) => {
       const cells: CsvCell[] = [m.matchKey, matchName(m), m.level, m.number, m.fieldId, m.scheduledStart];
       for (const s of sideIds) {
@@ -34,8 +36,30 @@ export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsP
         for (let i = 0; i < teamsPerSide; i += 1) cells.push(side?.teams[i] ?? '');
       }
       cells.push(m.sides.flatMap((s) => s.surrogates ?? []).join(' '));
+      cells.push(m.sides.flatMap((s) => (s.noShows ?? []).map((n) => n.team)).join(' '));
+      cells.push(changed.has(m.matchKey) ? 'yes' : '');
       return cells;
     }),
+  ]);
+}
+
+/** Every change to the published schedule, oldest first, with who made it and why. */
+export function scheduleChangesCsv(edits: ScheduleEdit[], names: Record<string, string>): string {
+  return toCsv([
+    ...head('Schedule changes'),
+    ['at', 'change', 'matches', 'matchNames', 'team', 'replacement', 'counts', 'surrogate', 'role', 'reason'],
+    ...edits.map((e) => [
+      e.at,
+      SCHEDULE_EDIT_WORDS[e.kind] ?? e.kind,
+      e.matchKeys.join(' '),
+      e.matchKeys.map((k) => names[k] ?? k).join('; '),
+      e.team,
+      e.replacement ?? '',
+      e.counts ? NO_SHOW_WORDS[e.counts] : '',
+      e.surrogate ? 'yes' : '',
+      e.byRole,
+      e.reason,
+    ]),
   ]);
 }
 

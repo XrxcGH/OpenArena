@@ -25,9 +25,18 @@ import type { SideTeams, TeamNumber } from '@openarena/event-log';
 
 export type { MatchLevel, SideTeams };
 
+export type NoShowCount = 'zero' | 'notCounted';
+
+export interface NoShow {
+  team: TeamNumber;
+  counts: NoShowCount;
+}
+
 export interface Side extends SideTeams {
   /** Teams on this side playing as surrogates in this match. */
   surrogates?: TeamNumber[];
+  /** Teams marked absent for this match, and how each counts. */
+  noShows?: NoShow[];
 }
 
 export interface ScheduledMatch {

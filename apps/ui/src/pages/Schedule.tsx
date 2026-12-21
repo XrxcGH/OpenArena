@@ -7,6 +7,7 @@ import type { PageProps } from './index.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
+import { ScheduleChangeLog, ScheduleChanges } from './ScheduleChanges.js';
 
 function localToIso(local: string): string | undefined {
   if (!local) return undefined;
@@ -48,7 +49,7 @@ export function SchedulePage({ state }: PageProps) {
     <>
       <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
       {published ? (
-        <Callout>The qualification schedule is published, so it cannot be generated again.</Callout>
+        <Callout>The qualification schedule is published, so it cannot be generated again. For a no-show, a withdrawal, or a late team, use Change the schedule below.</Callout>
       ) : noTeams ? (
         <EmptyState
           icon="teams"
@@ -128,6 +129,13 @@ export function SchedulePage({ state }: PageProps) {
           <MatchTable state={state} withState matches={state.matches.order.map((k) => state.matches.byKey[k]!.match).filter((m) => !isPracticeMatch(m))} />
         </Section>
       ) : null}
+
+      {published ? (
+        <>
+          <ScheduleChanges state={state} />
+          <ScheduleChangeLog state={state} />
+        </>
+      ) : null}
     </>
   );
 }
@@ -137,6 +145,8 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
   const showField = fields.length > 1 || new Set(matches.map((m) => m.fieldId)).size > 1;
   const fieldLabel = (id: string): string => fields.find((f) => f.fieldId === id)?.label ?? `Field ${id}`;
   const anySurrogate = matches.some((m) => m.sides.some((s) => (s.surrogates ?? []).length > 0));
+  const anyNoShow = matches.some((m) => m.sides.some((s) => (s.noShows ?? []).length > 0));
+  const changed = new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys));
   return (
     <>
       <div className="table-box">
@@ -155,12 +165,20 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
               const st = state.matches.byKey[m.matchKey]?.state;
               return (
                 <tr key={m.matchKey}>
-                  <td className="num">{matchShort(m)}</td>
+                  <td className="num">
+                    {matchShort(m)}
+                    {changed.has(m.matchKey) ? (
+                      <>
+                        {' '}
+                        <span className="badge info">Changed</span>
+                      </>
+                    ) : null}
+                  </td>
                   {showField ? <td>{fieldLabel(m.fieldId)}</td> : null}
                   <td>{clockTime(m.scheduledStart)}</td>
                   <td>
                     {m.sides.map((s) => (
-                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.surrogates?.includes(t) ? `${t}*` : t)} />
+                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.surrogates?.includes(t) ? `${t}*` : t)} />
                     ))}
                   </td>
                   {withState ? <td>{st ? <span className={`badge ${MATCH_STATE_TONE[st]}`}>{MATCH_STATE_LABELS[st]}</span> : null}</td> : null}
@@ -171,6 +189,7 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
         </table>
       </div>
       {anySurrogate ? <p className="aio-muted">* Plays as a surrogate. This match does not count toward that team&apos;s ranking.</p> : null}
+      {anyNoShow ? <p className="aio-muted">(no-show) The team did not come to the field. Schedule changes says how it counts.</p> : null}
     </>
   );
 }

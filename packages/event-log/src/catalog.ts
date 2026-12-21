@@ -585,6 +585,19 @@ export interface DeskPracticeOpened {
   repeatOf: string | null;
 }
 
+/** A change to the published schedule. Private: the reason may name a person. */
+export interface DeskScheduleEdited {
+  kind: 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam';
+  team: TeamNumber;
+  replacement: TeamNumber | null;
+  counts: 'zero' | 'notCounted' | null;
+  surrogate: boolean;
+  matchKeys: string[];
+  changes: Array<{ matchKey: string; before: SideTeams[]; after: SideTeams[] }>;
+  reason: string;
+  byRole: string;
+}
+
 export type PracticeOutcome = 'kept' | 'discarded';
 
 /** A practice match was kept or discarded. Public, so every screen drops a discarded one. */
@@ -682,6 +695,7 @@ export interface EventPayloads {
   'desk.event.opened': DeskEventOpened;
   'desk.practice.opened': DeskPracticeOpened;
   'desk.practice.closed': DeskPracticeClosed;
+  'desk.schedule.edited': DeskScheduleEdited;
 }
 
 export type EventType = keyof EventPayloads;
@@ -769,6 +783,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.event.opened': 'private',
   'desk.practice.opened': 'private',
   'desk.practice.closed': 'public',
+  'desk.schedule.edited': 'private',
 };
 
 /** Every catalog type name. */
@@ -848,6 +863,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.event.opened': ['byRole', 'fromEventKey'],
   'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
+  'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

@@ -1,4 +1,4 @@
-import type { AnyEnvelope, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
 import type { QualityCheck, ScheduleDraft, ScheduleRequest, ScheduleSlice, ScheduledMatch } from '@openarena/domain';
 
 /** Drafts kept in state; older ones stay in the log. */
@@ -24,6 +24,12 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
   if (ev.type === 'schedule.published') {
     const data = ev.data as unknown as SchedulePublished;
     return slice.publishedLevels.includes(data.level) ? slice : { ...slice, publishedLevels: [...slice.publishedLevels, data.level] };
+  }
+  if (ev.type === 'desk.schedule.edited') {
+    // The matches slice takes the new sides from match.scheduled; this keeps the record of the change.
+    const d = ev.data as unknown as DeskScheduleEdited;
+    const edit = { seq: ev.seq, at: ev.at, kind: d.kind, team: d.team, replacement: d.replacement ?? null, counts: d.counts ?? null, surrogate: d.surrogate === true, matchKeys: d.matchKeys, reason: d.reason, byRole: d.byRole };
+    return { ...slice, edits: [...(slice.edits ?? []), edit] };
   }
   return slice;
 }

@@ -11,6 +11,7 @@ import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 const EXPORTS: Array<[string, string]> = [
   ['teams.csv', 'Team list'],
   ['schedule.csv', 'Schedule, with match names'],
+  ['schedule-changes.csv', 'Schedule changes: swaps, no-shows, withdrawals, and late teams'],
   ['results.csv', 'Results with every scoring value'],
   ['rankings.csv', 'Rankings, with team names and named tiebreakers'],
   ['corrections.csv', 'Corrections and requests for review'],
