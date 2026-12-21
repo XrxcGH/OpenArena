@@ -1,0 +1,111 @@
+/* Scorer tablet (800 x 1280 portrait): the side strip, period cards with
+   subtotals, segmented choices, the check-then-send-final list, the locked
+   list, and the bottom bar. Needs brand/fonts.css, brand/tokens.css,
+   tablet.css, and work.css first. Tokens only, never hex; flat; controls at
+   least 48 px. Every rule is scoped under .scorer so the head referee
+   panel keeps its own look. */
+
+/* Top bar: the mark, the product, the station chip on its side's tint. */
+.scorer .tb-bar { min-height: 60px; padding: 0 var(--space-5); gap: var(--space-3); }
+.scorer .tb-mark { width: 28px; height: 28px; color: var(--text); flex: none; }
+.scorer .tb-mark rect { fill: var(--mark-square); }
+.scorer .tb-product { font-size: 19px; }
+.scorer .tb-bar .chip { min-height: 30px; padding: 0 var(--space-3); font: 600 14px/1 var(--font-mono); border-radius: var(--radius-pill); }
+.scorer .tb-bar .chip[data-side='red'] { background: var(--red-soft); color: var(--red-ink); }
+.scorer .tb-bar .chip[data-side='blue'] { background: var(--blue-soft); color: var(--blue-ink); }
+.scorer .tb-bar .chip[data-side='red']::before, .scorer .tb-bar .chip[data-side='blue']::before { content: ''; width: 4px; height: 16px; margin: 0; align-self: center; }
+
+.scorer .tb-page { max-width: 1100px; padding: var(--space-4) var(--space-5) 120px; gap: 14px; }
+.scorer .sc-list, .scorer .sc-match { display: grid; gap: 14px; }
+.scorer .sc-list:empty, .scorer .fs-notices:empty { display: none; }
+.scorer .sc-pick:has(> .fs-hidden + .fs-hidden) { display: none; }
+
+.scorer .tlabel { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); }
+.scorer .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Side strip: whose side this tablet scores, the period and clock, and the entry in points. */
+.scorer .mstrip { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); padding: 14px var(--space-5) 14px 32px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); overflow: hidden; }
+.scorer .mstrip::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; background: var(--accent); }
+.scorer .mstrip[data-side='red']::before { content: ''; background: var(--alliance-red); }
+.scorer .mstrip[data-side='blue']::before { content: ''; background: var(--alliance-blue); }
+.scorer .mstrip .who { display: grid; gap: 2px; min-width: 0; }
+.scorer .mstrip .who .tlabel { font-size: 15px; color: var(--text-2); }
+.scorer .mstrip .who b { font-family: var(--font-head); font-weight: 800; font-size: 22px; letter-spacing: -0.01em; }
+.scorer .mstrip .who > span:last-child { font-family: var(--font-mono); font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scorer .mstrip .right { display: flex; align-items: center; gap: var(--space-5); }
+.scorer .mstrip .when { display: grid; justify-items: end; gap: 2px; }
+.scorer .mstrip .when .tlabel[data-live='true'] { color: var(--accent); }
+.scorer .mstrip .when .mono { font-weight: 700; font-size: 34px; line-height: 1; }
+.scorer .mstrip .total { display: grid; justify-items: end; gap: 2px; padding-left: var(--space-5); border-left: 1px solid var(--border); }
+.scorer .mstrip .total .mono { font-weight: 700; font-size: 44px; line-height: 1; }
+
+/* Period cards: the period in mono caps, when it opens or Locked, and its subtotal. */
+.scorer .card { border-radius: var(--radius); }
+.scorer .card-head { min-height: 46px; padding: 0 var(--space-4); gap: var(--space-3); font-size: 16px; }
+.scorer .card-head .ph { font: 600 13px/1 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; }
+.scorer .card-head .gate { display: inline-flex; align-items: center; gap: 6px; margin-left: var(--space-1); color: var(--card-head-text); }
+.scorer .card-head .gate .ic { width: 12px; height: 12px; }
+.scorer .card-head .sum { margin-left: auto; font: 700 16px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.scorer .card-body { display: block; padding: 4px var(--space-4); }
+.scorer .card-body.off { opacity: 0.5; }
+
+/* Rows: side label, field, then the control (entering) or the value (checking, locked). */
+.scorer .frow { display: flex; align-items: center; gap: var(--space-3); min-height: 68px; border-bottom: 1px solid var(--border); }
+.scorer .frow:last-child { border-bottom: 0; }
+.scorer .frow .side-tag { flex: 0 0 150px; display: inline-flex; flex-direction: column; min-width: 0; }
+.scorer .frow .side-tag b { font: 700 18px/1.1 var(--font-mono); }
+.scorer .frow .side-tag span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scorer .frow .fl { flex: 1 1 auto; min-width: 0; font-size: 17px; font-weight: 500; }
+.scorer .frow .fl small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.scorer .frow .ctl { flex: none; display: inline-flex; }
+.scorer .frow .v { flex: none; min-width: 3ch; font: 700 22px/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
+.scorer .frow[data-mode='edit'] .v, .scorer .frow[data-mode='read'] .ctl, .scorer .frow[data-mode='lock'] .ctl, .scorer .frow[data-mode='lock'] .chg { display: none; }
+.scorer .frow[data-mode='read'] .fl small, .scorer .frow[data-mode='lock'] .fl small { display: none; }
+.scorer .rlist .frow { min-height: 54px; }
+.scorer .rlist[data-locked] .v { color: var(--text-2); }
+.scorer .fs-work .frow button.chg, .scorer .frow button.chg { min-height: 48px; padding: 0 var(--space-4); background: transparent; border-color: transparent; color: var(--accent); font: 600 16px/1 var(--font-ui); }
+
+/* Counter: minus, value, plus. */
+.scorer .fs-count button { min-width: 64px; min-height: 56px; font-size: 26px; padding: 0; }
+.scorer .fs-count output { min-width: 80px; font-size: 28px; }
+
+/* Segmented choice and Yes / No: the pack's words, one pressed. */
+.scorer .seg { gap: 3px; padding: 3px; border-radius: var(--radius-md); }
+.scorer .fs-work .seg button { min-height: 50px; min-width: 78px; padding: 0 var(--space-4); font: 600 16px/1 var(--font-ui); color: var(--text-2); border-radius: var(--radius-xs); }
+.scorer .fs-work .seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
+
+/* Bands: check, sent, sent back, closed. */
+.scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; }
+.scorer .band b { display: block; font-size: 17px; }
+.scorer .band .g { display: inline-flex; padding-top: 3px; }
+.scorer .band .g .ic { width: 20px; height: 20px; }
+.scorer .band.info { background: var(--info-soft); border: 1px solid var(--accent); }
+.scorer .band.go { background: var(--go-soft); border: 1px solid var(--go); }
+.scorer .band.go .g { color: var(--go); }
+.scorer .band.warn { background: var(--warn-soft); border: 1px solid var(--warn); }
+.scorer .band.warn .g { color: var(--warn); }
+
+/* Steps after Send final: sent, reviewing, final score. */
+.scorer .progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.scorer .progress span { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-sm); background: var(--panel); border: 1px solid var(--border); font-size: 14px; color: var(--muted); }
+.scorer .progress span b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); font: 700 12px/1 var(--font-mono); flex: none; }
+.scorer .progress span b .ic { width: 14px; height: 14px; }
+.scorer .progress span[data-done] { color: var(--text); }
+.scorer .progress span[data-done] b { background: var(--go); color: var(--on-go); border-color: var(--go); }
+.scorer .progress span[data-now] { color: var(--text); border-color: var(--accent); font-weight: 600; }
+.scorer .progress span[data-now] b { border-color: var(--accent); color: var(--accent); }
+
+.scorer .note { margin: 0; font-size: 14px; color: var(--text-2); display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-1); }
+.scorer .note .ic { width: 16px; height: 16px; color: var(--accent); }
+
+/* Bottom bar: the status, and Send final. */
+.scorer .tb-actions { padding: 14px var(--space-5); gap: 14px; }
+.scorer .tb-actions .tb-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 15px; }
+.scorer .tb-hint .hi { display: inline-flex; }
+.scorer .tb-hint .ic { width: 16px; height: 16px; }
+.scorer .tb-hint[data-tone='sent'] .hi { color: var(--go); }
+.scorer .tb-hint[data-tone='bad'] .hi { color: var(--stop); }
+.scorer .tb-hint[data-tone='wait'] .hi, .scorer .tb-hint[data-tone='note'] .hi { color: var(--warn); }
+.scorer .tb-actions .btn.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
+.scorer .tb-actions .btn.primary.big { min-width: 260px; }
+.scorer .tb-actions .btn .ic { width: 16px; height: 16px; }
