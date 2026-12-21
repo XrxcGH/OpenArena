@@ -2,7 +2,9 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.4
+
+Released 2026-12-21.
 
 - **Scorer tablets**: a scorer tablet never drops an entry the desk did not take. A refused entry stays in a Not sent list with the desk's reason, Send again, and a two-tap Discard, and it survives a reload. Each match shows one status line: Saved, Waiting, Sent, or Refused. The tablet draws in place, so a tap lands on the button it started on, a menu stays open, and a typed count keeps its focus and number.
 - **Scorer stations**: each scorer station binds to the one tablet that sends for it, and the claim lapses after 30 s of quiet. A second tablet is told another tablet has the station. The Matches row stays up while a match runs and is reviewed, says how many entries each tablet has waiting or not sent, and offers Free beside a station another tablet is waiting for.
