@@ -40,6 +40,34 @@ describe('pit schedule at 1920', () => {
   });
 });
 
+describe('pit playoff alliances at 1920', () => {
+  const pit = read('pit/pit.css');
+  const pct = (selector: string) => Number(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{\\s*width:\\s*(\\d+)%`).exec(pit)?.[1]) / 100;
+  const column = (1920 - 2 * 48 - 40) / 2.1;
+  const mono = 0.6;
+
+  it('carries the alliance in the side bar, "A1" with two teams and the number alone with three', () => {
+    expect(pit).toMatch(/\.pit \.tbl \.sd\[data-alliance\]::before \{ content: attr\(data-alliance\); \}/);
+    expect(pit).toMatch(/#sched-table\[data-teams='3'\] \.sd\[data-alliance\]::before \{ content: attr\(data-alliance-n\);/);
+    expect(pit).toMatch(/\.pit \.mini-score \.chipbar\[data-alliance\]::before \{ content: attr\(data-alliance\); \}/);
+    expect(read('pit/pit.js')).toMatch(/'data-alliance': alliance === null \? undefined : allianceTag\(alliance\)/);
+  });
+
+  it('fits "A1" and two five-digit teams at 28 px, and the number and three teams at 28 px', () => {
+    const two = (column * (1 - pct('#sched-table col.c-match') - pct('#sched-table col.c-time'))) / 2;
+    // Chip ("A1" and 5 px each side), two 8 px gaps, two numbers with a 0.3 em space, 12 px padding each side.
+    expect(2 * mono * 28 + 10 + 2 * 8 + 2 * 5 * mono * 28 + 0.3 * 28 + 24).toBeLessThanOrEqual(two);
+    const three = (column * (1 - pct("#sched-table[data-teams='3'] col.c-match") - pct("#sched-table[data-teams='3'] col.c-time"))) / 2;
+    // Chip (one digit and 2 px each side), three 5 px gaps, three numbers, 3 px padding each side.
+    expect(mono * 28 + 4 + 3 * 5 + 3 * 5 * mono * 28 + 6).toBeLessThanOrEqual(three);
+  });
+
+  it('fits the now strip with two three-digit scores, the chips, and the clock', () => {
+    expect(pit).toMatch(/\.pit \.nowcard \.nr \{[^}]*gap:\s*calc\(16 \* var\(--px\)\)/);
+    expect(pit).toMatch(/\.pit \.mini-score \{[^}]*gap:\s*calc\(10 \* var\(--px\)\)/);
+  });
+});
+
 describe('audience plates', () => {
   it('lays three teams on one line each, the name column giving way first', () => {
     const css = read('shared/surface.css');

@@ -13,22 +13,15 @@
   min-width: 0; overflow: hidden;
 }
 .pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(24 * var(--px)); min-width: 0; white-space: nowrap; }
+.pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(16 * var(--px)); min-width: 0; white-space: nowrap; }
 .pit .nowcard .qt { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1; flex: none; }
 .pit .nowcard .lbl { white-space: nowrap; }
 .pit .nowcard .pt { display: inline-flex; align-items: baseline; gap: calc(14 * var(--px)); flex: none; }
 .pit .nowcard .pt b { font-family: var(--theme-font-mono); font-size: var(--d-primary); font-weight: 700; line-height: 1; }
 .pit .nowcard .nline { flex: 1; min-width: 0; font-size: var(--d-secondary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.pit .mini-score { display: flex; align-items: center; gap: calc(16 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
+.pit .mini-score { display: flex; align-items: center; gap: calc(10 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
 .pit .mini-score .chipbar { display: inline-flex; }
 .pit .mini-score .chipbar::before { content: ''; width: calc(12 * var(--px)); height: calc(56 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
-/* A playoff alliance tag ("A1"): mono at the pit's head size, an outline in the muted ink, beside the side word or the teams. */
-.pit .al {
-  display: inline-grid; place-items: center; flex: none;
-  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-head); line-height: 1; letter-spacing: 0;
-  padding: calc(4 * var(--px)) calc(6 * var(--px));
-  border: var(--d-rule) solid currentColor; border-radius: var(--d-corner-xs);
-}
 .pit .mini-score .vsep { width: var(--d-rule); height: calc(56 * var(--px)); background: var(--theme-ink-muted); margin: 0 calc(6 * var(--px)); }
 
 /* The software credit at the far right of the foot. */
@@ -82,3 +75,17 @@
 #sched-table[data-teams='3'] td { padding: 0 calc(6 * var(--px)); }
 #sched-table[data-teams='3'] .sd { font-size: var(--pit-head); gap: calc(6 * var(--px)); }
 #sched-table[data-teams='3'] .sd .sn + .sn { margin-left: 0; }
+/* Playoffs: the side's bar widens into a chip that carries its alliance, in plate ink on the alliance color (bold at
+   28 px, large text). The schedule's teams step down to the pit's head size to make room for "A1"; with three teams a
+   side the chip carries the number alone. The now strip's chip carries the number, beside the side word. The now
+   strip's gaps leave room for two three-digit scores, the chips, and the clock at 1080. */
+.pit .mini-score .chipbar[data-alliance]::before, .pit .tbl .sd[data-alliance]::before {
+  width: auto; display: inline-grid; place-items: center; padding: 0 calc(5 * var(--px));
+  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-head); line-height: 1; letter-spacing: 0; color: var(--plate-ink);
+}
+.pit .mini-score .chipbar[data-alliance]::before { content: attr(data-alliance); }
+.pit .tbl .sd[data-alliance]::before { content: attr(data-alliance); }
+.pit .tbl .sd[data-alliance] { font-size: var(--pit-head); gap: calc(8 * var(--px)); }
+#sched-table[data-teams='3'] .sd[data-alliance]::before { content: attr(data-alliance-n); padding: 0 calc(2 * var(--px)); }
+#sched-table[data-teams='3'] .sd[data-alliance] { gap: calc(5 * var(--px)); }
+#sched-table[data-teams='3'] td:has(.sd[data-alliance]) { padding: 0 calc(3 * var(--px)); }
