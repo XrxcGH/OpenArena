@@ -1,0 +1,165 @@
+/**
+ * The ready check: what to look at before the first match, one row each.
+ * Pure, so the wizard's last step and the Overview card read the same
+ * words. Display only: no core route reads it, and it never blocks a
+ * start, Stop All, Emergency, Disable, or a team STOP.
+ */
+
+import type { ScreenSeen } from './desk.js';
+import { isPracticeMatch } from './match.js';
+import type { MatchRecord, OpenArenaState } from './state.js';
+
+export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'codes' | 'scorers' | 'screens' | 'backup' | 'robot';
+
+export interface ReadyItem {
+  id: ReadyId;
+  label: string;
+  tone: ReadyTone;
+  says: string;
+  /** The operator page that fixes it, or null. */
+  page: string | null;
+}
+
+export interface ReadinessInput {
+  teams: number;
+  qualMatches: number;
+  published: boolean;
+  lan: { listening: string[]; pending: string[]; problem: string | null };
+  codes: { scorer: boolean; official: boolean };
+  /** Scorer stations and whether a tablet is here; null before the core serves the network. */
+  scorers: Array<{ label: string; here: boolean }> | null;
+  /** Open live feed sockets; null from an older core or before the network is served. */
+  screens: Array<Pick<ScreenSeen, 'kind' | 'station'>> | null;
+  backup: { label: string; sameDrive: boolean; lastOk: boolean | null } | null;
+  /** offered is false for a program with no robot control (FRC), so that row never shows. */
+  robot: { offered: boolean; setting: 'off' | 'test' | 'on' };
+}
+
+export const READY_GLYPH: Record<ReadyTone, string> = { ok: '✓', warn: '!', err: '✕', wait: '…' };
+export const READY_TONE_WORD: Record<ReadyTone, string> = { ok: 'OK', warn: 'Check', err: 'Problem', wait: 'Waiting' };
+
+const WAIT_NETWORK = 'Checked once OpenArena serves the network.';
+
+/** 'Red', 'Red and Blue', 'Red, Blue, and Field'. */
+export function andList(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+const upFirst = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+
+const SCREEN_WORDS: Array<{ kind: ScreenSeen['kind']; one: string; many: string }> = [
+  { kind: 'display', one: 'audience display', many: 'audience displays' },
+  { kind: 'timer', one: 'field timer', many: 'field timers' },
+  { kind: 'pit', one: 'pit display', many: 'pit displays' },
+  { kind: 'testcard', one: 'test card', many: 'test cards' },
+];
+
+function teamsItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'teams', label: 'Teams', page: 'teams' } as const;
+  if (i.teams <= 0) return { ...base, tone: 'warn', says: 'No teams yet.' };
+  return { ...base, tone: 'ok', says: i.teams === 1 ? '1 team.' : `${i.teams} teams.` };
+}
+
+function scheduleItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'schedule', label: 'Schedule', page: 'schedule' } as const;
+  if (!i.published) return { ...base, tone: 'warn', says: 'Not published yet. Practice matches work without one.' };
+  return { ...base, tone: 'ok', says: `Published: ${i.qualMatches} qualification ${i.qualMatches === 1 ? 'match' : 'matches'}.` };
+}
+
+function networkItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'network', label: 'Network', page: 'displays' } as const;
+  if (i.lan.problem) return { ...base, tone: 'err', says: i.lan.problem };
+  if (i.lan.listening.length > 0) return { ...base, tone: 'ok', says: `Serving ${andList(i.lan.listening)}.` };
+  if (i.lan.pending.length > 0) return { ...base, tone: 'wait', says: `Serves ${andList(i.lan.pending)} after Finish.` };
+  return { ...base, tone: 'warn', says: 'This computer only. Tablets cannot join until you pick the event network.' };
+}
+
+function codesItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'codes', label: 'Crew codes', page: 'roles' } as const;
+  if (i.codes.scorer && i.codes.official) return { ...base, tone: 'ok', says: 'Scorer and Official codes are set.' };
+  const parts: string[] = [];
+  if (!i.codes.scorer) parts.push('Scorer code not set: scorer tablets cannot sign in.');
+  if (!i.codes.official) parts.push('Official code not set: no one can unload a stopped match, set a replay, or correct a score.');
+  return { ...base, tone: 'warn', says: parts.join(' ') };
+}
+
+function scorersItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'scorers', label: 'Scorer tablets', page: 'join' } as const;
+  if (i.scorers === null) return { ...base, tone: 'wait', says: WAIT_NETWORK };
+  if (i.scorers.length === 0) return { ...base, tone: 'wait', says: 'Pick a season pack to get scorer stations.' };
+  const here = i.scorers.filter((s) => s.here).map((s) => s.label);
+  const missing = i.scorers.filter((s) => !s.here).map((s) => s.label);
+  if (missing.length === 0) return { ...base, tone: 'ok', says: `${andList(here)} here.` };
+  if (here.length === 0) return { ...base, tone: 'warn', says: `None here yet. Waiting for ${andList(missing)}.` };
+  return { ...base, tone: 'warn', says: `${andList(here)} here. Waiting for ${andList(missing)}.` };
+}
+
+function screensItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'screens', label: 'Screens', page: 'join' } as const;
+  if (i.screens === null) return { ...base, tone: 'wait', says: WAIT_NETWORK };
+  const parts: string[] = [];
+  for (const w of SCREEN_WORDS) {
+    const n = i.screens.filter((s) => s.kind === w.kind).length;
+    if (n === 1) parts.push(w.one);
+    else if (n > 1) parts.push(`${n} ${w.many}`);
+  }
+  if (parts.length === 0) return { ...base, tone: 'warn', says: 'No screen is open yet. Open the audience display from Join codes.' };
+  const ref = i.screens.some((s) => s.kind === 'ref') ? ' Head referee panel open.' : '';
+  return { ...base, tone: 'ok', says: `${upFirst(andList(parts))}.${ref}` };
+}
+
+function backupItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'backup', label: 'Backup', page: 'reports' } as const;
+  const b = i.backup;
+  if (b === null) return { ...base, tone: 'wait', says: 'Starts after setup, to a folder on this computer.' };
+  if (b.lastOk === false) return { ...base, tone: 'err', says: 'The last backup failed. Open Reports and backup to see why.' };
+  if (b.sameDrive) return { ...base, tone: 'warn', says: `On, to ${b.label}, on this computer's own drive. A USB drive survives a broken laptop.` };
+  return { ...base, tone: 'ok', says: `On, to ${b.label}.` };
+}
+
+function robotItem(i: ReadinessInput): ReadyItem {
+  const base = { id: 'robot', label: 'Robot control', page: 'robot' } as const;
+  if (i.robot.setting === 'test') return { ...base, tone: 'warn', says: 'Test, adults only. Read the bench rules aloud before anything moves.' };
+  if (i.robot.setting === 'on') return { ...base, tone: 'warn', says: 'On. Stop All stops every robot.' };
+  return { ...base, tone: 'ok', says: 'Off. No robot gets commands from OpenArena.' };
+}
+
+/** The ready check rows, in order. The robot row is there only when the program offers robot control. */
+export function readinessItems(i: ReadinessInput): ReadyItem[] {
+  const items = [teamsItem(i), scheduleItem(i), networkItem(i), codesItem(i), scorersItem(i), screensItem(i), backupItem(i)];
+  if (i.robot.offered) items.push(robotItem(i));
+  return items;
+}
+
+/** One line over the list. Rows still waiting do not count. */
+export function readinessHeadline(items: ReadyItem[]): string {
+  const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
+  if (n === 0) return 'Ready for the first match.';
+  return `${n} ${n === 1 ? 'thing' : 'things'} to check before the first match.`;
+}
+
+/** The next scheduled match to play: not practice, scheduled or waiting for a replay, and not on a field now. */
+export function nextMatch(state: OpenArenaState): MatchRecord | null {
+  const onField = new Set(Object.values(state.matches.onField).filter((k): k is string => k != null));
+  for (const key of state.matches.order) {
+    const r = state.matches.byKey[key];
+    if (!r || isPracticeMatch(r.match) || onField.has(key)) continue;
+    if (r.state === 'scheduled' || r.state === 'replayPending') return r;
+  }
+  return null;
+}
+
+/** 'On time' within 2 minutes late (or early), otherwise '6 min behind' or '1 h 5 min behind'. */
+export function paceWords(scheduledStart: string, nowMs: number): string {
+  const at = Date.parse(scheduledStart);
+  if (!Number.isFinite(at)) return 'On time';
+  const late = Math.floor((nowMs - at) / 60_000);
+  if (late <= 2) return 'On time';
+  if (late < 60) return `${late} min behind`;
+  const h = Math.floor(late / 60);
+  const m = late % 60;
+  return m === 0 ? `${h} h behind` : `${h} h ${m} min behind`;
+}

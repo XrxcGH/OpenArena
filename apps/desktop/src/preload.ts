@@ -1,8 +1,8 @@
 /**
  * The only bridge from the operator UI to the desktop app: a version string,
  * the platform, a Stop OpenArena request (which still asks for confirmation),
- * a core restart after a setup change, and the theme and color theme for the
- * native title bar buttons.
+ * a core restart after a setup change, the theme and color theme for the
+ * native title bar buttons, and opening OpenArena's own screens in a window.
  */
 
 import { contextBridge, ipcRenderer } from 'electron';
@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('openarena', {
     stop: () => ipcRenderer.invoke('openarena:stop') as Promise<void>,
     restartCore: () => ipcRenderer.invoke('openarena:restart-core') as Promise<void>,
     setTheme: (theme: 'dark' | 'light', colors?: 'iris' | 'graphite') => ipcRenderer.invoke('openarena:set-theme', theme, colors) as Promise<void>,
+    // Opens a /s/ screen in an app window, full screen on a picked display. The main process checks the path.
+    openSurface: (path: string, displayId?: number | null) => ipcRenderer.invoke('openarena:open-surface', path, displayId ?? null) as Promise<{ ok: boolean; says?: string }>,
+    screens: () => ipcRenderer.invoke('openarena:screens') as Promise<Array<{ id: number; label: string; primary: boolean; width: number; height: number }>>,
     // The desktop Stop All key (F13 to F24): learn, test, arm, and turn off. Presses come back through onPressed.
     stopKey: {
       get: () => ipcRenderer.invoke('openarena:stop-key:get') as Promise<unknown>,

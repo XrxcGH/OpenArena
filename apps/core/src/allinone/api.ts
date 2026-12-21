@@ -16,6 +16,7 @@ import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
+import { READINESS_API_ROUTES } from './readiness-api.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
@@ -163,6 +164,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   ...BACKUP_API_ROUTES,
+  ...READINESS_API_ROUTES,
 ];
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {

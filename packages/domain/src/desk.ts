@@ -175,6 +175,20 @@ export interface DeskInfo {
   accessFault?: string | null;
   /** Whether this browser is the desk without a session, and why. Absent from an older core. */
   deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
+  /** Live feed sockets by surface. Absent from an older core. */
+  screens?: ScreenSeen[];
+}
+
+/** Which surface a live feed socket belongs to, from its ?surface= query. */
+export type ScreenKind = 'display' | 'timer' | 'pit' | 'testcard' | 'score' | 'ref' | 'front' | 'other';
+
+/** One open live feed socket, for the ready check. */
+export interface ScreenSeen {
+  kind: ScreenKind;
+  station: string | null;
+  field: string | null;
+  address: string;
+  since: string;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */
@@ -223,8 +237,8 @@ export interface EventLibraryInfo {
 // Wizard
 // ---------------------------------------------------------------------------
 
-/** The wizard's steps, in order (first-run wizard, steps 1 to 6). */
-export const WIZARD_STEPS = ['adminCode', 'host', 'program', 'event', 'network', 'teams'] as const;
+/** The wizard's steps, in order (first-run wizard, steps 1 to 8). */
+export const WIZARD_STEPS = ['adminCode', 'host', 'program', 'event', 'network', 'teams', 'codes', 'ready'] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 
 export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
@@ -234,6 +248,8 @@ export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
   event: 'Name and dates',
   network: 'Network',
   teams: 'Teams',
+  codes: 'Crew codes',
+  ready: 'Ready check',
 };
 
 /** A blank event for the wizard. Settings with no default stay null until a person chooses. */

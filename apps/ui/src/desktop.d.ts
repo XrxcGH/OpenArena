@@ -9,6 +9,10 @@ interface OpenArenaDesktopBridge {
   setTheme?(theme: 'dark' | 'light', colors?: 'iris' | 'graphite'): Promise<void>;
   /** The desktop Stop All key (F13 to F24), read by the main process even when OpenArena is not in front. */
   stopKey?: OpenArenaStopKeyBridge;
+  /** Opens one of OpenArena's own /s/ screens in an app window, full screen on a picked display. */
+  openSurface?(path: string, displayId?: number | null): Promise<{ ok: boolean; says?: string }>;
+  /** Displays a screen can open full screen on. The one holding the main window is left out. */
+  screens?(): Promise<Array<{ id: number; label: string; primary: boolean; width: number; height: number }>>;
 }
 
 interface OpenArenaStopKeySnapshot {

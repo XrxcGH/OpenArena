@@ -1,0 +1,45 @@
+/* The ready check: one row per thing to look at, a glyph and a word so color is never the only cue. Tokens only. */
+.ready-headline {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+}
+.ready-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ready-item {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.ready-glyph {
+  width: 1.2em;
+  flex: none;
+  font-weight: 700;
+  text-align: center;
+}
+.ready-item.ok .ready-glyph {
+  color: var(--go);
+}
+.ready-item.warn .ready-glyph {
+  color: var(--warn);
+}
+.ready-item.err .ready-glyph {
+  color: var(--stop);
+}
+.ready-item.wait .ready-glyph,
+.ready-item.wait .ready-says {
+  color: var(--muted);
+}
+.ready-text {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+.ready-text strong {
+  margin-right: var(--space-2);
+}

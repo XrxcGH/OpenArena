@@ -20,7 +20,7 @@ export function QrCode({ text, label }: { text: string; label: string }) {
 }
 
 export function DisplaysPage(_props: PageProps) {
-  const { desk } = useDesk();
+  const { desk, go } = useDesk();
   const { lan } = desk;
   const listening = lan.endpoints.filter((e) => e.listening);
   return (
@@ -57,6 +57,14 @@ export function DisplaysPage(_props: PageProps) {
           </section>
         ))}
       </div>
+      <Card title="Screens and tablets">
+        <p>Open the audience display, field timer, pit display, or test card on this computer, or get a join code for each tablet.</p>
+        <div className="actions">
+          <button type="button" className="btn primary" onClick={() => go('join')}>
+            Go to Join codes
+          </button>
+        </div>
+      </Card>
       {listening.length > 0 ? <CertificateSteps /> : null}
       <Card title="Networks">
         <AdminGate what="pick the networks OpenArena serves">

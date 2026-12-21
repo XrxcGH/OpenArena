@@ -15,3 +15,4 @@ export * from './allinone/index.js';
 export * from './names.js';
 export * from './desk.js';
 export * from './labels.js';
+export * from './readiness.js';
