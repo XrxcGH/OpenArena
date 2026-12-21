@@ -312,7 +312,7 @@ describe('practice beside qualification corrections', () => {
       expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
       expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
       for (const st of ['red', 'blue', 'field']) {
-        const r = await tablets[st]!.post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq: 1, values: st === 'red' ? { 's.red.autoGears': 1 } : {} });
+        const r = await tablets[st]!.post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq: 1, values: st === 'red' ? { 's.red.autoGears': 1 } : {}, final: true });
         expect(r.status, JSON.stringify(r.body)).toBe(200);
       }
       const commit = await official.post('/api/review/commit', { matchKey: 'qm1' });

@@ -86,7 +86,7 @@ async function playAndCommit(d: Devices, matchKey: string, red: Record<string, u
   expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
   expect((await d.desk.post('/api/match/end', { matchKey })).status).toBe(200);
   for (const [st, values] of [['red', red], ['blue', blue]] as const) {
-    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq, values });
+    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq, values, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
   const c = await d.ref.post('/api/review/commit', { matchKey });

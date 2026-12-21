@@ -118,7 +118,7 @@ async function playAndScore(core: RunningCore, d: Awaited<ReturnType<typeof setU
   const seq = (core.state().scoring.stationSeq ?? {}) as Record<string, number>;
   const next = (st: string) => (Object.entries(seq).filter(([k]) => k.startsWith(`${st}|`)).reduce((m, [, v]) => Math.max(m, v), 0) || 0) + 1;
   for (const [st, values] of [['red', red], ['blue', blue], ['field', field]] as const) {
-    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: next(st), values });
+    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: next(st), values, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
   const c = await d.ref.post('/api/review/commit', { matchKey });
@@ -220,7 +220,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
 
     const send = (st: 'red' | 'blue' | 'field', seq: number, values: Record<string, unknown>) =>
-      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values });
+      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true });
     // Red's tablet sends a first entry, drops, keeps scoring offline (seq 2, 3), then resends everything on rejoin.
     expect((await send('red', 1, { 's.red.autoGears': 1 })).body.result).toEqual({ duplicate: false, rev: 1 });
     expect((await send('blue', 1, { 's.blue.teleopGears': 5, 'r.blue.blue1.park': true })).status).toBe(200);
@@ -465,6 +465,35 @@ describe('send final, review counts, and points by part', () => {
     // A later working entry is the newest, so that station is no longer final.
     expect((await send('red', 3, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
     expect((await d.ref.get('/api/review?match=qm1')).body.view.counts.sentFinal).toBe(1);
+    // A station still working holds the commit until it sends final.
+    const held = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
+    expect(held.status).toBe(409);
+    expect(held.body.problems).toEqual(['Waiting for red, field to send final. Ask the scorer to send final, or mark the station lost with a reason.']);
+    expect((await send('red', 4, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }, true)).status).toBe(200);
+    expect((await send('field', 2, {}, true)).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
+  });
+
+  it('clears every final when the head referee sends a match back, so each tablet reopens', async () => {
+    const send = (st: 'red' | 'blue' | 'field', seq: number, values: Record<string, unknown>) =>
+      d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true });
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.counts).toEqual({ sentFinal: 3, stations: 3 });
+    expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    const entries = core.state().scoring.entries.qm1!;
+    // Values, revisions, and sequences stay; only the final mark goes.
+    expect(Object.values(entries).map((e) => e.final)).toEqual([undefined, undefined, undefined]);
+    expect(entries.red!.flat).toEqual({ 's.red.autoGears': 2, 's.red.teleopGears': 3 });
+    expect(entries.red!.rev).toBe(4);
+    const view = (await d.ref.get('/api/review?match=qm1')).body.view;
+    expect(view.counts).toEqual({ sentFinal: 0, stations: 3 });
+    expect(view.notFinal).toEqual(['red', 'blue', 'field']);
+    // Each station sends final again, and the match can be committed.
+    expect((await send('red', 5, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
+    expect((await send('blue', 2, {})).status).toBe(200);
+    expect((await send('field', 3, {})).status).toBe(200);
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
   });
 
   it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {

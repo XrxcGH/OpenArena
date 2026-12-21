@@ -319,7 +319,8 @@ function draw() {
   const settled = v.differences.filter((/** @type {any} */ d) => d.settled);
   const missing = v.practice ? [] : v.missing.map(stationName);
   const sentFinal = new Set(v.sentFinal ?? []);
-  const notFinal = (r.stations ?? []).filter((/** @type {any} */ s) => v.entries[s.stationId] && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => stationName(s.stationId));
+  // Stations still working: an entry, but not its newest final, and not marked lost.
+  const notFinal = (r.stations ?? []).filter((/** @type {any} */ s) => v.entries[s.stationId] && !sentFinal.has(s.stationId) && v.lost[s.stationId] === undefined).map((/** @type {any} */ s) => stationName(s.stationId));
   if (open || committed) {
     app.append(
       band(
@@ -332,6 +333,7 @@ function draw() {
           blockers: v.blockers,
           counts: v.counts ?? { sentFinal: 0, stations: 0 },
           notFinal,
+          practice: Boolean(v.practice),
         }),
       ),
     );
@@ -409,7 +411,9 @@ function draw() {
   // Stations: each tablet, its entry, and when it sent final.
   /** @type {Node[]} */
   const lostTools = [];
-  const reasonNeeded = open && ((r.stations ?? []).some((/** @type {any} */ s) => !v.entries[s.stationId] && v.lost[s.stationId] === undefined) || (v.lostUnset ?? []).length > 0);
+  // A station can be marked lost when it sent nothing, or never sent final, so a dead tablet never holds the commit.
+  const canMarkLost = (/** @type {any} */ s) => v.lost[s.stationId] === undefined && (!v.entries[s.stationId] || (!v.practice && !sentFinal.has(s.stationId)));
+  const reasonNeeded = open && ((r.stations ?? []).some(canMarkLost) || (v.lostUnset ?? []).length > 0);
   /** @param {string} msg */
   const needReason = (msg) => {
     line = msg;
@@ -423,7 +427,7 @@ function draw() {
     const row = stationRow(s, entry, lost, timeOf);
     /** @type {Array<Node | string>} */
     const entryCell = [row.entry];
-    if (open && !entry && lost === undefined) {
+    if (open && canMarkLost(s)) {
       const b = h('button', { type: 'button', class: 'small' }, ['Mark lost']);
       b.addEventListener('click', () => {
         const why = reason.trim();
@@ -582,6 +586,7 @@ function draw() {
   const action = commitAction({
     unsettled: unsettled.length,
     missing,
+    notFinal: v.practice ? [] : notFinal,
     lostUnset: (v.lostUnset ?? []).length,
     blockers: v.blockers.length,
     pending: Object.keys(pending).length + Object.keys(inflight).length,

@@ -114,8 +114,13 @@ describe('the review band', () => {
     expect(reviewBand({ ...base, settled: 1 })).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: 'The one difference is settled.' });
   });
 
-  it('notes the stations that have not sent final, without blocking', () => {
-    const b = reviewBand({ ...base, counts: { sentFinal: 3, stations: 4 }, notFinal: ['Blue 2'] });
+  it('waits for a station that has an entry but has not sent final', () => {
+    const b = reviewBand({ ...base, counts: { sentFinal: 3, stations: 4 }, notFinal: ['Blue 2'], blockers: ['x'] });
+    expect(b).toEqual({ tone: 'warn', icon: 'bang', what: 'Waiting for Blue 2 to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' });
+  });
+
+  it('in practice, notes the stations that have not sent final, without blocking', () => {
+    const b = reviewBand({ ...base, counts: { sentFinal: 3, stations: 4 }, notFinal: ['Blue 2'], practice: true });
     expect(b.tone).toBe('info');
     expect(b.what).toBe('3 of 4 stations sent final.');
     expect(b.todo).toContain('Blue 2 has not sent final.');
@@ -132,6 +137,8 @@ describe('the review band', () => {
     expect(commitAction({ ...none, missing: ['Blue 2'], blockers: 1 })).toEqual({ label: 'Waiting for Blue 2 to send final', ready: false });
     // The same order as the band: a missing station before a difference.
     expect(commitAction({ ...none, missing: ['Blue 2'], unsettled: 1, blockers: 2 }).label).toBe('Waiting for Blue 2 to send final');
+    expect(commitAction({ ...none, notFinal: ['Red scorer'], blockers: 1 })).toEqual({ label: 'Waiting for Red scorer to send final', ready: false });
+    expect(commitAction({ ...none, notFinal: ['Red scorer', 'Blue scorer'], blockers: 1 })).toEqual({ label: 'Waiting for 2 stations to send final', ready: false });
     expect(commitAction({ ...none, pending: 1 }).ready).toBe(false);
     expect(commitAction(none)).toEqual({ label: 'Commit score', ready: true });
     expect(commitAction({ ...none, blockers: 1 })).toEqual({ label: 'Commit score', ready: false });

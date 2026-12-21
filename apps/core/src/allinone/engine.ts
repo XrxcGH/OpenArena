@@ -774,9 +774,9 @@ export class Engine {
     if (!record || !pack) return null;
     const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {});
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
-    // In practice a station with no entry counts as zero; station differences still block.
+    // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
-    const blockers = commitBlockers(practice ? { ...merged, missing: [] } : merged);
+    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged);
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
     const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
     return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows };

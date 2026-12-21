@@ -145,6 +145,7 @@ export const COMMITTED = 'Committed. This result is now the event record.';
  *   blockers: string[],
  *   counts: { sentFinal: number, stations: number },
  *   notFinal: string[],
+ *   practice?: boolean,
  * }} BandInput
  */
 
@@ -159,6 +160,10 @@ export function reviewBand(i) {
   if (i.committed) return { tone: 'go', icon: 'check', what: COMMITTED, todo: 'The desk posts it to the screens.' };
   if (i.missing.length > 0) {
     return { tone: 'warn', icon: 'bang', what: `Waiting for ${andList(i.missing)} to send final.`, todo: 'Wait for the entry to sync, or mark the station lost with a reason.' };
+  }
+  // A station counts as done only on its newest final entry. Practice commits what was sent.
+  if (!i.practice && i.notFinal.length > 0) {
+    return { tone: 'warn', icon: 'bang', what: `Waiting for ${andList(i.notFinal)} to send final.`, todo: 'Ask the scorer to send final, or mark the station lost with a reason.' };
   }
   const n = i.unsettled.length;
   if (n > 0) {
@@ -195,13 +200,16 @@ export function reviewBand(i) {
 /**
  * The commit button's words, and whether it may be tapped. The words say
  * what is in the way, so a disabled button is never a dead end.
- * @param {{ unsettled: number, missing: string[], lostUnset: number, blockers: number, pending: number }} i
+ * @param {{ unsettled: number, missing: string[], notFinal?: string[], lostUnset: number, blockers: number, pending: number }} i
  * @returns {{ label: string, ready: boolean }}
  */
 export function commitAction(i) {
-  // The same order as the band: a station that has not sent comes first.
+  // The same order as the band: a station that has not sent comes first, then one that has not sent final.
   if (i.missing.length === 1) return { label: `Waiting for ${i.missing[0]} to send final`, ready: false };
   if (i.missing.length > 1) return { label: `Waiting for ${i.missing.length} stations to send final`, ready: false };
+  const notFinal = i.notFinal ?? [];
+  if (notFinal.length === 1) return { label: `Waiting for ${notFinal[0]} to send final`, ready: false };
+  if (notFinal.length > 1) return { label: `Waiting for ${notFinal.length} stations to send final`, ready: false };
   if (i.unsettled > 0) return { label: `Settle ${i.unsettled} ${i.unsettled === 1 ? 'difference' : 'differences'} to commit`, ready: false };
   if (i.lostUnset > 0) return { label: 'Set the lost values to commit', ready: false };
   if (i.pending > 0) return { label: 'Save your changes to commit', ready: false };

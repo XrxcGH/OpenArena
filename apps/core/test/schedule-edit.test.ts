@@ -159,7 +159,7 @@ describe('changing a published schedule', () => {
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
     const values = { red: { 's.red.autoGears': 2 }, blue: { 's.blue.teleopGears': 3 }, field: { 'f.planterOwner.0': 'red', 'f.planterGears.0': 4 } } as const;
     for (const st of ['red', 'blue', 'field'] as const) {
-      const r = await d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq: 1, values: values[st] });
+      const r = await d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq: 1, values: values[st], final: true });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
     const review = await d.ref.get('/api/review?match=qm1');

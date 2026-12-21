@@ -209,6 +209,8 @@ export interface MergedEntries {
   lostUnset: Array<{ stationId: string; paths: string[]; zeros: FlatValues }>;
   /** Station ids whose newest entry was sent as final, in station order. */
   sentFinal: string[];
+  /** Scorer station ids with an entry whose newest one is not final, and not marked lost: they are still working. */
+  notFinal: string[];
   /** How many scorer stations sent final, of how many there are: the desk's heading ("2 of 4 stations sent final"). */
   counts: ReviewCounts;
 }
@@ -267,7 +269,8 @@ export function mergeEntries(
   }
   const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
   const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length } };
+  const notFinal = scorers.map((s) => s.stationId).filter((id) => entries[id] && entries[id]!.final !== true && !(id in lost));
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length } };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. */
@@ -275,6 +278,10 @@ export function commitBlockers(merged: MergedEntries): string[] {
   const out: string[] = [];
   if (merged.missing.length > 0) {
     out.push(`Waiting for ${merged.missing.join(', ')}. Wait for the entry to sync, or mark the station lost with a reason.`);
+  }
+  // A station counts as done only on its newest final entry.
+  if ((merged.notFinal ?? []).length > 0) {
+    out.push(`Waiting for ${merged.notFinal.join(', ')} to send final. Ask the scorer to send final, or mark the station lost with a reason.`);
   }
   for (const d of merged.differences.filter((x) => !x.settled)) {
     out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${v.stationId}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);

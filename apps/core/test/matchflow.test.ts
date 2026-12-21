@@ -102,7 +102,7 @@ async function playToPosted(d: Awaited<ReturnType<typeof setUp>>, official: Devi
   expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
   expect((await d.desk.post('/api/match/end', { matchKey })).status).toBe(200);
   for (const st of ['red', 'blue', 'field'] as const) {
-    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: Date.now() + Math.floor(Math.random() * 1000), values: {} });
+    const r = await d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: Date.now() + Math.floor(Math.random() * 1000), values: {}, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
   const c = await official.post('/api/review/commit', { matchKey });
