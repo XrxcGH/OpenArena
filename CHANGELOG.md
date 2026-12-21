@@ -2,6 +2,17 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Scorer tablets**: a scorer tablet never drops an entry the desk did not take. A refused entry stays in a Not sent list with the desk's reason, Send again, and a two-tap Discard, and it survives a reload. Each match shows one status line: Saved, Waiting, Sent, or Refused. The tablet draws in place, so a tap lands on the button it started on, a menu stays open, and a typed count keeps its focus and number.
+- **Scorer stations**: each scorer station binds to the one tablet that sends for it, and the claim lapses after 30 s of quiet. A second tablet is told another tablet has the station. The Matches row stays up while a match runs and is reviewed, says how many entries each tablet has waiting or not sent, and offers Free beside a station another tablet is waiting for.
+- **Head referee**: the head referee panel holds its rebuild while a finger is down or a text box has focus, so taps land and a half-typed reason keeps its keyboard.
+- **Live score**: the audience display, pit display, and scorer tablets show a live score during a match, and both tablets show the match clock and period. The pit deck shows each on-field score. The core writes the live score at most once a second per match, and never after a stop.
+- **Schedule changes**: after publishing, an admin can swap a team in one match, mark or clear a no-show (counted as a zero by the season rules, or not counted, like a surrogate), withdraw a team from its remaining matches, and add a late team in the places of withdrawn teams and surrogates. Each change asks for a reason, goes in the event log with who made it, shows on Schedule with a Changed badge, and is in schedule-changes.csv. A commit says when a team is a no-show that counts as a zero. Screens show the new teams at once. Side sizes follow the program: 2 a side for FTC, 3 for FRC. Once alliance selection starts, the qualification schedule stays.
+- **Ready check**: a Ready check on the Overview and as the last setup step lists what is set and what is missing, and it never blocks a start, Stop All, or Emergency. Setup also asks for crew codes. The Overview has a Now card with the match on the field and the next match.
+- **Open screens here**: open any screen or tablet page from Join codes and the Overview. In the desktop app it opens in its own window, full screen on a second display and never over the main window, and the head referee panel opens there too. The status bar names the match on the field in all-in-one mode.
+- **Alliances and playoffs**: in all-in-one mode, a new Alliances and playoffs page runs serpentine alliance selection from the rankings with captain promotion, declines, and undo. The season pack's bracket is scheduled and advanced from committed results, with tie replays. The audience display shows the alliances and the bracket, and playoff plates read "Red, alliance 1". FRC events can call in backup teams. `npm run demo -- --play-all` plays every qualification so selection can start at once. A correction that would change who won a playoff match is refused, because the bracket has already moved.
+
 ## 0.1.0-beta.3
 
 Released 2026-12-21.
