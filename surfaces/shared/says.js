@@ -23,7 +23,7 @@ export const SAYS = {
   committed: { what: 'Final score, committed by the head referee.', todo: '' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
-  replayPending: { what: 'This match will be replayed.', todo: 'Watch for the replay to load on this field.' },
+  replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
   liveScore: { what: 'Live score.', todo: 'It is unofficial until the head referee commits it.' },
   clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
   tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
@@ -32,6 +32,8 @@ export const SAYS = {
   practiceScoring: { what: 'Scorers are entering this practice match.', todo: 'The final score shows when the desk is done.' },
   practiceFinal: { what: 'Practice match, final score.', todo: 'It does not count toward rankings or results.' },
   practiceStopped: { what: 'This practice match was stopped.', todo: 'The desk runs it again or discards it.' },
+  upNextEstimated: { what: 'Times are estimates from the pace of play.', todo: '' },
+  upNextScheduled: { what: 'Times are from the published schedule.', todo: '' },
 };
 
 /** The linked-mode standby, from the catalog's `mode.linkedStandby`. */
@@ -127,3 +129,78 @@ export const crashLine = (seconds) => ({
 
 /** One line from a what and a todo, for places with room for a single string. @param {Line} line */
 export const oneLine = (line) => (line.todo ? `${line.what} ${line.todo}` : line.what);
+
+/**
+ * Words on the arena frame (the redesigned audience display, pit, and field
+ * timer): status tags, center words, the rail, queue rows, and the pit's now
+ * strip. Short labels; the sentences are in SAYS.
+ */
+export const ARENA_WORDS = {
+  liveScore: 'Live score',
+  settingUp: 'Setting up',
+  matchOver: 'Match over',
+  underReview: 'Under review',
+  unofficial: 'Unofficial',
+  final: 'Final',
+  finalScore: 'Final score',
+  stopped: 'Stopped',
+  stop: 'STOP',
+  replay: 'Replay',
+  practiceTag: 'Practice \u00b7 does not count',
+  practiceScore: 'Practice score',
+  timeLeft: 'Time left',
+  matchLength: 'Match length',
+  rankPts: 'Rank pts',
+  penalty: 'Penalty',
+  points: 'Points',
+  upNext: 'Up next',
+  onDeck: 'On deck',
+  then: 'Then',
+  startsAt: 'Starts at',
+  firstMatch: 'First match',
+  nextOnStation: 'Next on this station',
+  reportToQueuing: 'Report to queuing',
+  now: 'Now',
+  leading: 'Leading',
+  tied: 'Tied',
+  reconnecting: 'Reconnecting. The scores shown may be old.',
+};
+
+/** The three review steps on the air while the head referee reviews. */
+export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is reviewing', 'Final score'];
+
+/** "Qualification 15 of 48" style note beside the title: "of 48". @param {number} total */
+export const ofTotal = (total) => `of ${total}`;
+
+/** The standby line when the first match has a time. @param {string} time */
+export const firstMatchLine = (time) => ({ what: SAYS.noMatch.what, todo: `The first match starts at ${time}.` });
+
+/** The center line under a running clock: "ENDGAME in 0:42". @param {string} label @param {string} time */
+export const nextPeriodIn = (label, time) => `${label} in ${time}`;
+
+/** The center line when a transition comes first: "TELEOP next". @param {string} label */
+export const nextPeriodNext = (label) => `${label} next`;
+
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". @param {string} kind ESTIMATE or SCHEDULED @param {number} minutes */
+export const startsIn = (kind, minutes) => (minutes < 1 ? `${kind} \u00b7 in under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+
+/** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
+export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
+
+/** "Red wins". @param {string} side */
+export const winsWord = (side) => `${side} wins`;
+
+/** "by 23 points", "by 1 point". @param {number} n */
+export const byPoints = (n) => `by ${n} ${n === 1 ? 'point' : 'points'}`;
+
+/** A tie's line: "87 each". @param {number} score */
+export const tiedLine = (score) => `${score} each`;
+
+/** "Last result: Qualification 14, Red 87, Blue 64". @param {string} title @param {Array<{ label: string, score: number }>} sides */
+export const lastResultLine = (title, sides) => `Last result: ${title}, ${sides.map((s) => `${s.label} ${s.score}`).join(', ')}`;
+
+/** The header tag on a linked copy of another field's screen. @param {string} fieldId */
+export const copyOfField = (fieldId) => `Copy of Field ${fieldId}`;
+
+/** The pit's now card line: "Now \u00b7 TELEOP \u00b7 score unofficial". @param {string[]} parts */
+export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');

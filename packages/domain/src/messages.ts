@@ -33,7 +33,7 @@ export const MESSAGES = {
   'surface.committed': m('surface.committed', 'Final score, committed by the head referee.', ''),
   'surface.posted': m('surface.posted', 'Final score.', ''),
   'surface.aborted': m('surface.aborted', 'This match was stopped.', 'The head referee decides what happens next.'),
-  'surface.replayPending': m('surface.replayPending', 'This match will be replayed.', 'Watch for the replay to load on this field.'),
+  'surface.replayPending': m('surface.replayPending', 'This match will be played again.', 'The earlier result does not count.'),
   'surface.liveScore': m('surface.liveScore', 'Live score.', 'It is unofficial until the head referee commits it.'),
   'surface.clockLost': m('surface.clockLost', 'Clock lost: stop your robot.', 'Wait for the head referee before you start again.'),
   'surface.tabletClosed': m('surface.tabletClosed', 'Score entry is not open on this tablet.', 'It opens when the desk loads a match for this station.'),
@@ -42,6 +42,8 @@ export const MESSAGES = {
   'surface.practiceScoring': m('surface.practiceScoring', 'Scorers are entering this practice match.', 'The final score shows when the desk is done.'),
   'surface.practiceFinal': m('surface.practiceFinal', 'Practice match, final score.', 'It does not count toward rankings or results.'),
   'surface.practiceStopped': m('surface.practiceStopped', 'This practice match was stopped.', 'The desk runs it again or discards it.'),
+  'surface.upNextEstimated': m('surface.upNextEstimated', 'Times are estimates from the pace of play.', ''),
+  'surface.upNextScheduled': m('surface.upNextScheduled', 'Times are from the published schedule.', ''),
 
   // Operator UI.
   'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
