@@ -15,15 +15,20 @@ import {
   endClockText,
   entryTotal,
   parsePath,
+  previewPaths,
   rowPoints,
   scorerCards,
   scorerPhase,
+  sentBackNow,
   sentSteps,
   shownValue,
   stripWho,
+  unfinalStale,
   valueText,
   type Row,
+  type SeasonField,
 } from '../score/cards.js';
+import type { Queued } from '../score/drafts.js';
 import { CHECK_BAND, SCORER_WORDS, pointsHint, sendFinalOpensAt, sentBackBand, sentBand, signInTitle } from '../score/words.js';
 import { read, rules, stripComments } from './css.js';
 
@@ -142,11 +147,74 @@ describe('points', () => {
   });
 
   it('counts a choice when it names a side, and never counts a foul', () => {
-    const row = (kind: string, credit = 'self', points = 10): Row => ({ path: 'p', fieldId: 'f', label: 'l', kind, min: 0, max: null, choices: [], points, credit, hint: '', tag: null });
+    const row = (kind: string, credit = 'self', points = 10): Row => ({ path: 'p', fieldId: 'f', label: 'l', kind, min: 0, max: null, choices: [], points, credit, hint: '', tag: null, ownerPath: null });
     expect(rowPoints(row('choice', 'choice'), 'red')).toBe(10);
     expect(rowPoints(row('choice', 'choice'), 'none')).toBe(0);
     expect(rowPoints(row('count', 'opponent'), 4)).toBe(0);
     expect(rowPoints(row('count'), 'x')).toBe(0);
+  });
+});
+
+describe('owner-credited counts', () => {
+  const packs = ['demo-fictional-ftc', 'ftc-2026-27-biobuzz'].map((id) => {
+    const pack = JSON.parse(readFileSync(new URL(`../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as { packId: string; periods: typeof PERIODS; stations: string[]; scoringSchema: { fields: SeasonField[] } };
+    return pack;
+  });
+
+  it.each(packs.map((p) => [p.packId, p] as const))('%s adds nothing while the owner is None, and the points once a side owns it', (_id, pack) => {
+    const fields = pack.scoringSchema.fields;
+    const owned = fields.find((f) => f.credit?.to === 'owner')!;
+    const ownerField = owned.credit!.ownerField!;
+    const c = scorerCards(previewPaths(fields, { side: 'field', stations: pack.stations }), { fields, periods: pack.periods, sides: SIDES, stations: pack.stations, labels: LABELS });
+    const rows = c.flatMap((x) => x.rows);
+    const row = rows.find((r) => r.path === `f.${owned.id}.1`)!;
+    expect(row.credit).toBe('owner');
+    expect(row.ownerPath).toBe(`f.${ownerField}.1`);
+    expect(rowPoints(row, 4, { [`f.${ownerField}.1`]: 'none' })).toBe(0);
+    expect(rowPoints(row, 4, { [`f.${ownerField}.1`]: '' })).toBe(0);
+    expect(rowPoints(row, 4, {})).toBe(0);
+    expect(rowPoints(row, 4, { [`f.${ownerField}.1`]: 'red' })).toBe(4 * owned.points!);
+    // Another instance's owner never counts for this one.
+    expect(rowPoints(row, 4, { [`f.${ownerField}.0`]: 'red' })).toBe(0);
+    const card = c.find((x) => x.rows.includes(row))!;
+    expect(cardTotal(card, { [row.path]: 4, [`f.${ownerField}.1`]: 'none' })).toBe(0);
+    expect(entryTotal(c, { [row.path]: 4, [`f.${ownerField}.1`]: 'blue' })).toBe(4 * owned.points!);
+  });
+});
+
+describe('the preview layout', () => {
+  const STATIONS = ['red1', 'red2', 'blue1', 'blue2'];
+
+  it('gives one path per robot, side, and field instance, never the head referee\'s fields', () => {
+    const red = previewPaths(FIELDS as SeasonField[], { side: 'red', stations: STATIONS });
+    expect(Object.keys(red)).toEqual(['r.red.red1.autoLeave', 'r.red.red2.autoLeave', 's.red.autoGears', 's.red.teleopGears', 's.red.bonus']);
+    for (const path of Object.keys(red)) expect(parsePath(path), path).not.toBeNull();
+    expect(red['s.red.autoGears']).toMatchObject({ kind: 'count', min: 0, side: 'red', entry: 'endOfAuto' });
+    const field = previewPaths(FIELDS as SeasonField[], { side: 'field', stations: STATIONS });
+    expect(Object.keys(field)).toEqual(['f.owner.0', 'f.owner.1']);
+    expect(field['f.owner.0']).toMatchObject({ kind: 'choice', choices: null, side: null });
+    expect(previewPaths([{ ...FIELDS[3]!, choices: ['red', 'none'] }], { side: 'field', stations: STATIONS })['f.owner.0']!.choices).toEqual(['red', 'none']);
+    const all = Object.keys(previewPaths(FIELDS as SeasonField[], { side: null, stations: STATIONS }));
+    expect(all).toHaveLength(4 + 3 * 2 + 2);
+    expect(all.some((p) => p.endsWith('.fouls'))).toBe(false);
+  });
+
+  it('lays the preview out as the period cards', () => {
+    const paths = previewPaths(FIELDS as SeasonField[], { side: 'red', stations: STATIONS });
+    const c = scorerCards(paths, { fields: FIELDS, periods: PERIODS, sides: SIDES, stations: STATIONS, labels: LABELS });
+    expect(c.map((x) => x.id)).toEqual(['auto', 'teleop', 'any']);
+    expect(c[0]!.rows.map((r) => r.path)).toEqual(['r.red.red1.autoLeave', 'r.red.red2.autoLeave', 's.red.autoGears']);
+    expect(c[0]!.rows[0]!.tag).toEqual({ big: '99901', small: 'Red 1' });
+    expect(c.map((x) => cardTotal(x, {}))).toEqual([0, 0, 0]);
+  });
+
+  it('draws the preview with the scorer\'s classes and never posts', () => {
+    const src = readFileSync(new URL('../score/score.js', import.meta.url), 'utf8');
+    for (const cls of ['sc-match', 'mstrip', 'card-head', "'ph'", "'sum'", 'frow', 'side-tag']) expect(src, cls).toContain(cls);
+    expect(src).toContain('SCORER_WORDS.yourEntry');
+    expect(src).toContain('SAYS.preview');
+    expect(src).not.toMatch(/\bpost\(|fetch\(/);
+    expect(src).not.toContain('fieldRow');
   });
 });
 
@@ -213,6 +281,41 @@ describe('tablet states', () => {
   it('unlocks when the head referee sends it back, and locks again on a new final', () => {
     expect(phase('scoring', { final: true, sentBack: true })).toBe('check');
     expect(phase('scoring', { final: true, sentBack: true, finalQueued: true })).toBe('sent');
+  });
+
+  it('checks again when the core says sent back, even with no review seen here', () => {
+    const back = (o: Partial<{ coreSentBack: boolean; final: boolean; seenHere: boolean; state: string }>) => sentBackNow({ state: 'scoring', coreSentBack: false, final: false, seenHere: false, ...o });
+    expect(back({ coreSentBack: true })).toBe(true);
+    expect(phase('scoring', { sentBack: back({ coreSentBack: true }) })).toBe('check');
+    // A final the desk has while it still says sent back is this station's answer: it stays sent.
+    expect(phase('scoring', { final: true, sentBack: back({ coreSentBack: true, final: true }) })).toBe('sent');
+    expect(phase('scoring', { final: true, sentBack: back({ seenHere: true, final: true }) })).toBe('check');
+    expect(back({ coreSentBack: true, state: 'underReview' })).toBe(false);
+    expect(back({})).toBe(false);
+  });
+
+  it('turns a final queued before the send-back was seen into an ordinary entry', () => {
+    const item = (o: Partial<Queued>): Queued => ({ matchKey: 'm1', stationId: 'red', device: 'd', seq: 4, values: { 's.red.autoGears': 2 }, enteredAt: '2026-12-20T17:05:00.000Z', ...o });
+    let n = 10;
+    const seq = () => (n += 1);
+    const stale = item({ final: true });
+    const other = item({ matchKey: 'm2', final: true, seq: 5 });
+    const u = unfinalStale([stale, other], { matchKey: 'm1', stationId: 'red', seenAt: '2026-12-20T17:06:00.000Z' }, seq);
+    expect(u.changed).toBe(true);
+    expect(u.queue[0]).toEqual({ matchKey: 'm1', stationId: 'red', device: 'd', seq: 11, values: { 's.red.autoGears': 2 }, enteredAt: '2026-12-20T17:05:00.000Z' });
+    expect(u.queue[0]).not.toHaveProperty('final');
+    expect(u.queue[1]).toBe(other);
+    // A final queued after the send-back answers it, and an ordinary entry stays as it is.
+    const fresh = [item({ final: true, enteredAt: '2026-12-20T17:07:00.000Z' }), item({ stationId: 'blue' })];
+    const v = unfinalStale(fresh, { matchKey: 'm1', stationId: 'red', seenAt: '2026-12-20T17:06:00.000Z' }, seq);
+    expect(v).toEqual({ queue: fresh, changed: false });
+    expect(n).toBe(11);
+  });
+
+  it('trusts the core for sent back on the scorer page, and checks the queue against when it saw it', () => {
+    const src = readFileSync(new URL('../score/scorer.js', import.meta.url), 'utf8');
+    expect(src).toMatch(/sentBackNow\(\{ state: m\.state, coreSentBack: Boolean\(m\.sentBack\)/);
+    expect(src).toMatch(/unfinalStale\(queue, \{ matchKey: m\.matchKey, stationId: st, seenAt: [^}]+\}, \(\) => nextSeq\(st\)\)/);
   });
 
   it('steps through sent, reviewing, and the final score', () => {

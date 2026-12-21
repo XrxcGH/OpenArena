@@ -16,7 +16,7 @@ import { wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
-import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentSteps, shownValue, stripWho, valueText } from './cards.js';
+import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
 import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, valueLines } from './queue.js';
@@ -90,6 +90,8 @@ let season = { pack: null, profile: null };
 let seasonFor = /** @type {string | null} */ (null);
 /** @type {Record<string, string>} Matches this tablet saw under review, by key, with the run's start: back to scoring then means sent back. */
 const reviewSeen = load('reviewSeen', {});
+/** @type {Record<string, string>} When this tablet first knew a match in scoring was sent back, by key, as an ISO time. */
+const backSeen = load('backSeen', {});
 /** @type {Set<string>} Rows opened with Change on the check screen, as match key and path. */
 const editing = new Set();
 /** @type {{ m: any, values: Record<string, unknown> } | null} The last match sent final, kept on screen once committed until the next match loads. */
@@ -502,6 +504,7 @@ function draw() {
   patch(p.held, JSON.stringify([held.map(heldKey), held.map((x) => x.says), confirmDiscard, eventKey]), () => heldParts(eventKey));
 
   noteReviews(shown);
+  noteSentBack(matches);
   for (const [key, v] of views) {
     if (shown.some((m) => m.matchKey === key)) continue;
     v.el.remove();
@@ -556,6 +559,44 @@ function noteReviews(shown) {
     changed = true;
   }
   if (changed) save('reviewSeen', reviewSeen);
+}
+
+/** True when this tablet saw the match under review and it is back in scoring for the same run. @param {any} m */
+function seenBackHere(m) {
+  const run = recordOf(m.matchKey)?.startedAt ?? '';
+  return m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
+}
+
+/**
+ * Notes when this tablet first knew each match was sent back (the core's word,
+ * or its own sight of the review), and turns a final queued before then into
+ * an ordinary entry, so the scorer checks against the head referee's reason
+ * and sends final again. Forgets a match once it leaves scoring.
+ * @param {any[]} open the open matches from the desk
+ */
+function noteSentBack(open) {
+  let changed = false;
+  for (const key of Object.keys(backSeen)) {
+    const m = open.find((x) => x.matchKey === key);
+    if (m && m.state === 'scoring') continue;
+    delete backSeen[key];
+    changed = true;
+  }
+  for (const m of open) {
+    if (m.state !== 'scoring' || !(m.sentBack || seenBackHere(m))) continue;
+    if (backSeen[m.matchKey] === undefined) {
+      backSeen[m.matchKey] = new Date().toISOString();
+      changed = true;
+    }
+    if (!station) continue;
+    const st = station;
+    const u = unfinalStale(queue, { matchKey: m.matchKey, stationId: st, seenAt: backSeen[m.matchKey] ?? '' }, () => nextSeq(st));
+    if (u.changed) {
+      queue = u.queue;
+      save('queue', queue);
+    }
+  }
+  if (changed) save('backSeen', backSeen);
 }
 
 /** Send final: the draft as it stands, even with nothing entered. @param {string} matchKey */
@@ -679,8 +720,8 @@ function updateView(v, m) {
   const values = (committed ? kept?.values : drafts[m.matchKey]?.values) ?? {};
   const mine = (/** @type {import('./drafts.js').Queued} */ q) => q.matchKey === m.matchKey && q.stationId === station;
   const finalQueued = queue.some((q) => mine(q) && q.final === true);
-  const run = record?.startedAt ?? '';
-  const sentBack = m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
+  // Sent back: the core says so, so a tablet offline through the review knows too; or this tablet saw the review itself.
+  const sentBack = sentBackNow({ state: m.state, coreSentBack: Boolean(m.sentBack), final: m.myEntry?.final === true, seenHere: seenBackHere(m) });
   const phase = scorerPhase({ state: m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
   // The sent-back band: the core says so with the reason, so a tablet that never saw the review shows it too.
   const backBand = m.state === 'scoring' && (Boolean(m.sentBack) || sentBack);

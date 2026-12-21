@@ -2,8 +2,8 @@
 /**
  * Head referee tablet shell. Shows the match on the field, its state in
  * words, the link state, and a line that says why review is not open.
- * `?preview=1` lays out the review page (each side's teams and entry state,
- * and the head referee's own fields) so the look can be checked on the
+ * `?preview=1` lays out the review page in its own look (the score tiles,
+ * the fouls grid, and the stations table) so it can be checked on the
  * tablet; nothing entered there is saved or sent. Otherwise referee.js runs
  * review, adjust, send back, and commit in the same page, and this shell
  * keeps the bar and the emergency band.
@@ -13,9 +13,12 @@
 
 import { fetchSeason } from '../shared/client.js';
 import { h } from '../shared/dom.js';
-import { matchOnField, matchShort, matchStatusLine, matchTitle, plainSides, sideLabel } from '../shared/model.js';
+import { icon } from '../shared/icons.js';
+import { matchOnField, matchShort, matchStatusLine, sideLabel, stationLabel } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS } from '../shared/says.js';
-import { card, counter, emptyState, fieldRow, setBar, startTablet } from '../shared/tablet.js';
+import { emptyState, setBar, startTablet } from '../shared/tablet.js';
+import { PREVIEW_WORDS, finalCount } from '../score/words.js';
+import { leadWords, refCells, stationRow } from './review-words.js';
 
 const params = new URLSearchParams(location.search);
 const preview = params.get('preview') === '1';
@@ -29,35 +32,101 @@ let shownKey = '';
 let lastState = null;
 
 /**
+ * @typedef {{ id: string, label: string, scope: string, kind: string, min?: number, max?: number, choices?: string[], instances?: number, entry: string, points?: number, credit?: { to: string } }} PublicField
+ */
+
+/** A card with its head, and a sum at the head's right, as the review page draws it. @param {string} title @param {string | null} sum @param {...Node} body */
+function card(title, sum, ...body) {
+  return h('section', { class: 'card' }, h('div', { class: 'card-head' }, title, sum ? h('span', { class: 'sum' }, sum) : null), ...body);
+}
+
+/** Minus, count, plus; a tap changes only this page. @param {string} label @param {number} min @param {number | null} max */
+function previewCount(label, min, max) {
+  let n = min;
+  const out = h('output', {}, String(n));
+  const minus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One less: ${label}` }, '\u2212'));
+  const plus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One more: ${label}` }, '+'));
+  const set = (/** @type {number} */ v) => {
+    n = Math.max(min, max === null ? v : Math.min(v, max));
+    out.textContent = String(n);
+    minus.disabled = n <= min;
+    plus.disabled = max !== null && n >= max;
+  };
+  minus.addEventListener('click', () => set(n - 1));
+  plus.addEventListener('click', () => set(n + 1));
+  set(min);
+  return h('span', { class: 'fs-count' }, minus, out, plus);
+}
+
+/**
+ * The head referee's own paths, as the review view names them: one per side
+ * for a side field, one per instance for a shared field.
+ * @param {PublicField[]} fields
+ * @param {string[]} sideIds
+ */
+function refPaths(fields, sideIds) {
+  /** @type {Record<string, { label: string, kind: string, side: string | null, entry: string, min?: number | null, max?: number | null }>} */
+  const out = {};
+  for (const f of fields) {
+    if (f.entry !== 'headReferee') continue;
+    const info = (/** @type {string | null} */ side) => ({ label: f.label, kind: f.kind, side, entry: f.entry, min: f.min ?? 0, max: f.max ?? null });
+    if (f.scope === 'side') for (const id of sideIds) out[`s.${id}.${f.id}`] = info(id);
+    else if (f.scope === 'field') for (let i = 0; i < (f.instances ?? 1); i += 1) out[`f.${f.id}.${i}`] = info(null);
+  }
+  return out;
+}
+
+/**
+ * The review page as the head referee sees it, from the season alone: the
+ * score tiles with who leads (every side at 0), the fouls as a grid of
+ * counters, and the stations table. Nothing here is sent; commit stays off.
  * @param {any} state
  * @param {import('../shared/model.js').MatchRecord | null} record
  * @param {import('../shared/model.js').SideLabel[]} labels
  */
 function renderPreview(state, record, labels) {
-  const fields = /** @type {Array<{ id: string, label: string, scope: string, kind: string, min?: number, max?: number, entry: string }>} */ (/** @type {unknown} */ (season.pack?.scoringFields ?? [])).filter((f) => f.entry === 'headReferee' && f.kind === 'count');
-  const sideIds = record ? record.match.sides.map((s) => s.id) : (season.profile?.sides ?? []).map((s) => s.id);
-  const sides = record ? plainSides(state, record, labels) : sideIds.map((id) => ({ id, label: sideLabel(id, labels), teams: [], score: null, word: '' }));
+  const fields = /** @type {PublicField[]} */ (/** @type {unknown} */ (season.pack?.scoringFields ?? []));
+  const sides = record ? record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams] })) : (season.profile?.sides ?? []).map((s) => ({ id: s.id, teams: /** @type {string[]} */ ([]) }));
+  const sideIds = sides.map((s) => s.id);
+  const word = (/** @type {string} */ id) => sideLabel(id, labels);
 
-  const review = h(
-    'table',
-    { class: 'table' },
-    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Side'), h('th', { scope: 'col' }, 'Teams'), h('th', { scope: 'col' }, 'Scorer entry'), h('th', { class: 'num', scope: 'col' }, 'Score'))),
-    h(
-      'tbody',
+  const totals = Object.fromEntries(sideIds.map((id) => [id, 0]));
+  const lead = leadWords(totals, word);
+  const tiles = h('div', { class: 'totals' }, ...sides.map((s) => h('div', { class: 'tside', 'data-side': s.id }, h('span', { class: 'label' }, lead[s.id] ?? word(s.id)), h('span', { class: 'n' }, '0'), h('span', { class: 'tm' }, s.teams.join(' \u00b7 ')))));
+
+  const cells = refCells(refPaths(fields, sideIds), /** @type {any} */ (fields), sideIds, labels);
+  const grid = cells.map((c) => h('div', { class: 'frow' }, h('span', { class: 'fl' }, c.label, c.hint ? h('small', {}, c.hint) : null), previewCount(c.label, c.min, c.max)));
+
+  // The stations the desk sets up: one per side, and one for the shared field when the pack has one.
+  const field = fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee');
+  const stations = [...sideIds.map((id) => ({ stationId: id, side: id })), ...(field ? [{ stationId: 'field', side: 'field' }] : [])];
+  const rows = stations.map((s) => {
+    const row = stationRow({ lastSeenMsAgo: null }, undefined, undefined, () => '');
+    const tone = s.side === 'red' || s.side === 'blue' ? s.side : '';
+    return h(
+      'tr',
       {},
-      ...sides.map((s) =>
-        h('tr', {}, h('td', {}, h('span', { class: 'chip', 'data-side': s.id }, s.label)), h('td', { class: 'num' }, s.teams.map((t) => t.number).join('  ')), h('td', {}, h('span', { class: 'badge warn' }, '! Waiting')), h('td', { class: 'num' }, '0')),
-      ),
-    ),
+      h('td', {}, h('span', { class: `chip${tone ? ` ${tone}` : ''}`, ...(tone ? { 'data-side': tone } : {}) }, stationLabel(s.stationId, labels))),
+      h('td', { class: row.tablet.ok ? 'st-ok' : 'st-warn' }, icon(row.tablet.ok ? 'check' : 'bang'), ' ', row.tablet.text),
+      h('td', {}, row.entry),
+      h('td', { class: 'r' }, h('span', { class: 'sent' }, row.sent)),
+    );
+  });
+  const table = h(
+    'table',
+    { class: 'ttable tight' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, PREVIEW_WORDS.station), h('th', { scope: 'col' }, PREVIEW_WORDS.tablet), h('th', { scope: 'col' }, PREVIEW_WORDS.entry), h('th', { scope: 'col', class: 'r' }, PREVIEW_WORDS.sentFinal))),
+    h('tbody', {}, ...rows),
   );
-  const fouls = sideIds.flatMap((id) => fields.map((f) => fieldRow(f.label, counter({ min: f.min ?? 0, ...(f.max !== undefined ? { max: f.max } : {}) }), sideLabel(id, labels))));
+
   page.replaceChildren(
     h('p', { class: 'tb-note', role: 'note' }, `${SAYS.preview.what} ${SAYS.preview.todo}`),
-    card(record ? `Review: ${matchTitle(record.match)}` : 'Review', review),
-    ...(fouls.length ? [card('Head referee entries', ...fouls)] : []),
+    tiles,
+    ...(grid.length ? [card(PREVIEW_WORDS.fouls, null, h('div', { class: 'card-body fgrid' }, ...grid))] : []),
+    card(PREVIEW_WORDS.stations, finalCount(0, stations.length), table),
   );
   actions.classList.remove('fs-hidden');
-  /** @type {HTMLElement} */ (document.getElementById('hint')).textContent = 'Preview: commit is off.';
+  /** @type {HTMLElement} */ (document.getElementById('hint')).textContent = PREVIEW_WORDS.commitOff;
 }
 
 /** @param {any} state */
@@ -74,7 +143,7 @@ function paint(state) {
   shownKey = key;
   if (linked) {
     actions.classList.add('fs-hidden');
-    page.replaceChildren(emptyState(LINKED_STANDBY, '\u2298'));
+    page.replaceChildren(emptyState(LINKED_STANDBY, 'x'));
     return;
   }
   if (preview) {
