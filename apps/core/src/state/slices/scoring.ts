@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreScorerCommitted } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
 import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
@@ -67,6 +67,18 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const d = ev.data as unknown as MatchLoaded;
       if (!d.isReplay) return slice;
       return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
+    }
+    case 'score.review.decided': {
+      // Sent back to the scorers: every station is working again, so no entry still counts as sent final.
+      const d = ev.data as unknown as ScoreReviewDecided;
+      const byStation = slice.entries[d.matchKey];
+      if (d.decision !== 'returned' || !byStation) return slice;
+      const reopened: Record<string, StationEntry> = {};
+      for (const [stationId, entry] of Object.entries(byStation)) {
+        const { final: _final, ...rest } = entry;
+        reopened[stationId] = rest;
+      }
+      return { ...slice, entries: { ...slice.entries, [d.matchKey]: reopened } };
     }
     case 'event.mode.set': {
       const d = ev.data as unknown as EventModeSet;
