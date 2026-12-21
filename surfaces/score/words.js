@@ -2,8 +2,11 @@
 /**
  * Words on the scorer tablet: the side strip, the period cards, the bands
  * for match over, sent, sent back, and closed, and the Send final button.
- * The surface sentences shared with the catalog stay in shared/says.js.
+ * Every full sentence comes from the message catalog through shared/says.js;
+ * only short labels and the templates that fill catalog lines live here.
  */
+
+import { PANEL_SAYS, fill } from '../shared/says.js';
 
 export const SCORER_WORDS = {
   youScore: 'you score this side',
@@ -31,10 +34,7 @@ export const SCORER_WORDS = {
 /** @typedef {{ what: string, todo: string }} Line */
 
 /** At the end of the match: check, then send final. @type {Line} */
-export const CHECK_BAND = {
-  what: 'Check every value against the field.',
-  todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.',
-};
+export const CHECK_BAND = PANEL_SAYS['scorer.check'];
 
 /**
  * The head referee sent the match back to the scorers, with what to check when they said.
@@ -43,20 +43,15 @@ export const CHECK_BAND = {
  */
 export function sentBackBand(reason = '') {
   const why = reason.trim().replace(/[.!?]+$/, '');
-  return {
-    what: why ? `The head referee sent this back: ${why}.` : 'The head referee sent this back.',
-    todo: 'Check every value against the field, change anything that is wrong, then send final again.',
-  };
+  const line = PANEL_SAYS[why ? 'scorer.sentBackWhy' : 'scorer.sentBack'];
+  return { what: fill(line.what, { reason: why }), todo: line.todo };
 }
 
 /** Under review, and this tablet never sent final. @type {Line} */
-export const REVIEW_BAND = {
-  what: 'The head referee is reviewing this match.',
-  todo: 'Entries are closed. If something is wrong, tell the head referee.',
-};
+export const REVIEW_BAND = PANEL_SAYS['scorer.review'];
 
 /** A loaded match: entry waits for the start. @type {Line} */
-export const CLOSED_BAND = { what: 'Entry opens when the match starts.', todo: '' };
+export const CLOSED_BAND = PANEL_SAYS['scorer.closed'];
 
 /**
  * After Send final, once the desk has it.
@@ -64,17 +59,17 @@ export const CLOSED_BAND = { what: 'Entry opens when the match starts.', todo: '
  * @param {number} rev the entry's revision
  * @returns {Line}
  */
-export const sentBand = (time, rev) => ({
-  what: time ? `Sent to the head referee at ${time}.` : 'Sent to the head referee.',
-  todo: `${rev > 0 ? `Revision ${rev}. ` : ''}Entry is locked while they review it. If something is wrong, tell the head referee; they can send it back.`,
-});
+export const sentBand = (time, rev) => {
+  const line = PANEL_SAYS[time ? 'scorer.sentAt' : 'scorer.sent'];
+  return { what: fill(line.what, { time }), todo: `${rev > 0 ? `Revision ${rev}. ` : ''}${line.todo}` };
+};
 
 /**
  * Send final, saved here and not yet at the desk.
  * @param {string} status the queue's line, such as the offline line
  * @returns {Line}
  */
-export const sendingBand = (status) => ({ what: 'Sending final to the head referee.', todo: status });
+export const sendingBand = (status) => ({ what: PANEL_SAYS['scorer.sending'].what, todo: status });
 
 /** "Red alliance · you score this side". @param {string} side */
 export const sideStripLabel = (side) => `${side} alliance \u00b7 ${SCORER_WORDS.youScore}`;

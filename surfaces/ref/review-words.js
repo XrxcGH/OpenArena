@@ -7,6 +7,10 @@
  */
 
 import { breakdownView, sideLabel, stationLabel } from '../shared/model.js';
+import { PANEL_SAYS, fill } from '../shared/says.js';
+
+/** A catalog line by id. @param {string} id */
+const say = (id) => /** @type {{ what: string, todo: string }} */ (PANEL_SAYS[id]);
 
 /** Match states in words, never the raw ids. @type {Record<string, string>} */
 export const STATE_WORDS = {
@@ -122,7 +126,7 @@ export function commitSummary(title, totals, side, dq) {
     title: `Commit ${title}?`,
     scores: `${scores}.${outcome}`,
     dq: dq.length ? `Disqualified: ${dq.join(', ')}. ${dq.length === 1 ? 'That team gets' : 'Those teams get'} 0 points and 0 ranking points for this match.` : 'No team disqualified.',
-    note: "Commit makes this the event's record. A change after this is a correction with a written reason.",
+    note: `${say('review.commitNote').what} ${say('review.commitNote').todo}`,
     back: 'Go back',
     yes: 'Commit score',
   };
@@ -148,8 +152,8 @@ export function returnWords(title) {
 /** Shown when the scores move while the commit sheet is open. */
 export const SCORES_CHANGED = 'The scores changed. Check them and commit again.';
 
-/** Shown once a commit lands. */
-export const COMMITTED = 'Committed. This result is now the event record.';
+/** Shown once a commit lands; the desk toast says the same. */
+export const COMMITTED = say('review.committed').what;
 
 /**
  * @typedef {{ tone: 'go' | 'warn' | 'info', icon: 'check' | 'bang' | 'clock', what: string, todo: string }} Band
@@ -174,44 +178,47 @@ export const COMMITTED = 'Committed. This result is now the event record.';
  * @returns {Band}
  */
 export function reviewBand(i) {
-  if (i.committed) return { tone: 'go', icon: 'check', what: COMMITTED, todo: 'The desk posts it to the screens.' };
+  if (i.committed) return { tone: 'go', icon: 'check', ...say('review.committed') };
   if (i.missing.length > 0) {
-    return { tone: 'warn', icon: 'bang', what: `Waiting for ${andList(i.missing)} to send final.`, todo: 'Wait for the entry to sync, or mark the station lost with a reason.' };
+    const line = say('review.waitingSync');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.missing) }), todo: line.todo };
   }
   // A station counts as done only on its newest final entry. Practice commits what was sent.
   if (!i.practice && i.notFinal.length > 0) {
-    return { tone: 'warn', icon: 'bang', what: `Waiting for ${andList(i.notFinal)} to send final.`, todo: 'Ask the scorer to send final, or mark the station lost with a reason.' };
+    const line = say('review.waitingFinal');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.notFinal) }), todo: line.todo };
   }
   const n = i.unsettled.length;
   if (n > 0) {
     const others = i.lostUnset.length > 0 || i.blockers.length > n;
+    /** @param {string} todo */
+    const agrees = (todo) => (others ? todo : `${todo} ${say('review.elseAgrees').what}`);
     if (n === 1) {
       const between = i.unsettled[0]?.stations ?? [];
-      return {
-        tone: 'warn',
-        icon: 'bang',
-        what: between.length > 1 ? `One value differs between ${andList(between)}.` : 'One value differs between stations.',
-        todo: others ? 'Settle it, then commit.' : 'Settle it, then commit. Everything else agrees.',
-      };
+      const line = say(between.length > 1 ? 'review.diffOne' : 'review.diffOneStations');
+      return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(between) }), todo: agrees(line.todo) };
     }
-    return { tone: 'warn', icon: 'bang', what: `${upFirst(numberWord(n))} values differ between stations.`, todo: others ? 'Settle each one, then commit.' : 'Settle each one, then commit. Everything else agrees.' };
+    const line = say('review.diffMany');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { count: upFirst(numberWord(n)) }), todo: agrees(line.todo) };
   }
   const lost = i.lostUnset[0];
   if (lost) {
-    return { tone: 'warn', icon: 'bang', what: `${lost.station} was marked lost: ${lost.count} of its ${lost.count === 1 ? 'values is' : 'values are'} not set.`, todo: 'Set them below, or score them as zero with a reason.' };
+    const line = say('review.lost');
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { station: lost.station, count: lost.count, values: lost.count === 1 ? 'values is' : 'values are' }), todo: line.todo };
   }
   if (i.blockers.length > 0) return { tone: 'warn', icon: 'bang', what: i.blockers[0] ?? '', todo: '' };
-  const settledLine = i.settled === 1 ? 'The one difference is settled.' : i.settled > 1 ? `All ${numberWord(i.settled)} differences are settled.` : 'No values differed between stations.';
+  const settledLine = i.settled === 1 ? say('review.settledOne').what : i.settled > 1 ? fill(say('review.settledAll').what, { count: numberWord(i.settled) }) : say('review.noDiffs').what;
   if (i.notFinal.length > 0 && i.counts.stations > 0) {
+    const line = say('review.sentCount');
     return {
       tone: 'info',
       icon: 'clock',
-      what: `${i.counts.sentFinal} of ${i.counts.stations} stations sent final.`,
-      todo: `${andList(i.notFinal)} ${i.notFinal.length === 1 ? 'has' : 'have'} not sent final. The newest entry from each is in the totals.`,
+      what: fill(line.what, { sent: i.counts.sentFinal, stations: i.counts.stations }),
+      todo: fill(line.todo, { names: andList(i.notFinal), have: i.notFinal.length === 1 ? 'has' : 'have' }),
     };
   }
-  const all = i.counts.stations === 1 ? 'The station sent final.' : i.counts.stations > 1 ? `All ${numberWord(i.counts.stations)} stations sent final.` : '';
-  return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}Nothing blocks the commit.`, todo: settledLine };
+  const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations > 1 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
+  return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}${say('review.ready').what}`, todo: settledLine };
 }
 
 /**

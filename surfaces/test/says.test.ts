@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EMERGENCY_LABELS as DOMAIN_EMERGENCY, MESSAGES, RECORD_LINE as DOMAIN_RECORD, copiedLabel as domainCopied, unofficialLabel as domainUnofficial } from '@openarena/domain';
-import { EMERGENCY_LABELS, LINKED_STANDBY, RECORD_LINE, SAYS, copiedLabel, oneLine, unofficialLabel } from '../shared/says.js';
+import { EMERGENCY_LABELS, LINKED_STANDBY, PANEL_SAYS, RECORD_LINE, SAYS, copiedLabel, fill, firstMatchLine, oneLine, unofficialLabel } from '../shared/says.js';
 import { CREDIT_LINE, creditOn } from '../shared/dom.js';
 
 describe('surface sentences', () => {
@@ -17,6 +17,30 @@ describe('surface sentences', () => {
   it('cover every surface line in the catalog', () => {
     const catalog = Object.keys(MESSAGES).filter((id) => id.startsWith('surface.')).map((id) => id.slice('surface.'.length));
     expect(Object.keys(SAYS).sort()).toEqual(catalog.sort());
+  });
+
+  it('keep every scorer tablet and head referee panel line word for word with the catalog, both ways', () => {
+    for (const [id, line] of Object.entries(PANEL_SAYS)) {
+      const msg = MESSAGES[id as keyof typeof MESSAGES];
+      expect(msg, `catalog has ${id}`).toBeDefined();
+      expect(line).toEqual({ what: msg.what, todo: msg.todo });
+    }
+    const catalog = Object.keys(MESSAGES).filter((id) => id.startsWith('scorer.') || id.startsWith('review.'));
+    expect(Object.keys(PANEL_SAYS).sort()).toEqual(catalog.sort());
+  });
+
+  it('keep full sentences out of the scorer and referee word files: they come from the catalog', () => {
+    const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const sentences = Object.values(PANEL_SAYS).flatMap((l) => [l.what, l.todo]).filter((t) => t && !t.includes('{'));
+    for (const file of ['score/words.js', 'ref/review-words.js']) {
+      const text = read(file);
+      for (const t of sentences) expect(text, `${file} repeats "${t}"`).not.toContain(t);
+    }
+  });
+
+  it('fill catalog values in, and the first-match standby line from the catalog', () => {
+    expect(fill('Sent to the head referee at {time}.', { time: '10:41:07' })).toBe('Sent to the head referee at 10:41:07.');
+    expect(firstMatchLine('10:42')).toEqual({ what: 'No match is loaded yet.', todo: 'The first match starts at 10:42.' });
   });
 
   it('use the domain labels for records and emergencies', () => {

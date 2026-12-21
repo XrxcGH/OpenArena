@@ -14,6 +14,7 @@ export const SAYS = {
   reconnectingScores: { what: 'Reconnecting. The scores shown may be old.', todo: 'The last picture stays up while this screen reconnects on its own.' },
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
+  firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
@@ -166,6 +167,47 @@ export const ARENA_WORDS = {
   tied: 'Tied',
 };
 
+/**
+ * Lines on the scorer tablet and the head referee panel, keyed by catalog id.
+ * `{name}` marks a value the page fills in with `fill`.
+ * @type {Record<string, Line>}
+ */
+export const PANEL_SAYS = {
+  'review.allSent': { what: 'All {count} stations sent final.', todo: '' },
+  'review.commitNote': { what: 'Commit makes this the event\'s record.', todo: 'A change after this is a correction with a written reason.' },
+  'review.committed': { what: 'Committed. This result is now the event record.', todo: 'The desk posts it to the screens.' },
+  'review.diffMany': { what: '{count} values differ between stations.', todo: 'Settle each one, then commit.' },
+  'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
+  'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
+  'review.elseAgrees': { what: 'Everything else agrees.', todo: '' },
+  'review.lost': { what: '{station} was marked lost: {count} of its {values} not set.', todo: 'Set them below, or score them as zero with a reason.' },
+  'review.noDiffs': { what: 'No values differed between stations.', todo: '' },
+  'review.oneSent': { what: 'The station sent final.', todo: '' },
+  'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
+  'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
+  'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
+  'review.settledOne': { what: 'The one difference is settled.', todo: '' },
+  'review.waitingFinal': { what: 'Waiting for {stations} to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' },
+  'review.waitingSync': { what: 'Waiting for {stations} to send final.', todo: 'Wait for the entry to sync, or mark the station lost with a reason.' },
+  'scorer.check': { what: 'Check every value against the field.', todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.' },
+  'scorer.closed': { what: 'Entry opens when the match starts.', todo: '' },
+  'scorer.review': { what: 'The head referee is reviewing this match.', todo: 'Entries are closed. If something is wrong, tell the head referee.' },
+  'scorer.sending': { what: 'Sending final to the head referee.', todo: '' },
+  'scorer.sent': { what: 'Sent to the head referee.', todo: 'Entry is locked while they review it. If something is wrong, tell the head referee; they can send it back.' },
+  'scorer.sentAt': { what: 'Sent to the head referee at {time}.', todo: 'Entry is locked while they review it. If something is wrong, tell the head referee; they can send it back.' },
+  'scorer.sentBack': { what: 'The head referee sent this back.', todo: 'Check every value against the field, change anything that is wrong, then send final again.' },
+  'scorer.sentBackWhy': { what: 'The head referee sent this back: {reason}.', todo: 'Check every value against the field, change anything that is wrong, then send final again.' },
+};
+
+/**
+ * A catalog line with its `{name}` values filled in.
+ * @param {string} text
+ * @param {Record<string, string | number>} values
+ */
+export function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ''));
+}
+
 /** The three review steps on the air while the head referee reviews. */
 export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is reviewing', 'Final score'];
 
@@ -173,7 +215,7 @@ export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is revi
 export const ofTotal = (total) => `of ${total}`;
 
 /** The standby line when the first match has a time. @param {string} time */
-export const firstMatchLine = (time) => ({ what: SAYS.noMatch.what, todo: `The first match starts at ${time}.` });
+export const firstMatchLine = (time) => ({ what: SAYS.firstMatch.what, todo: fill(SAYS.firstMatch.todo, { time }) });
 
 /** The center line under a running clock: "ENDGAME in 0:42". @param {string} label @param {string} time */
 export const nextPeriodIn = (label, time) => `${label} in ${time}`;
