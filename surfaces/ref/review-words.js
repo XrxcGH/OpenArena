@@ -9,8 +9,8 @@
 import { breakdownView, sideLabel, stationLabel } from '../shared/model.js';
 import { PANEL_SAYS, fill } from '../shared/says.js';
 
-/** A catalog line by id. @param {string} id */
-const say = (id) => /** @type {{ what: string, todo: string }} */ (PANEL_SAYS[id]);
+/** A catalog line by id. @param {keyof typeof PANEL_SAYS} id @returns {{ what: string, todo: string }} */
+const say = (id) => PANEL_SAYS[id];
 
 /** Match states in words, never the raw ids. @type {Record<string, string>} */
 export const STATE_WORDS = {

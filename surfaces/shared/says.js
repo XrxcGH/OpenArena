@@ -170,7 +170,6 @@ export const ARENA_WORDS = {
 /**
  * Lines on the scorer tablet and the head referee panel, keyed by catalog id.
  * `{name}` marks a value the page fills in with `fill`.
- * @type {Record<string, Line>}
  */
 export const PANEL_SAYS = {
   'review.allSent': { what: 'All {count} stations sent final.', todo: '' },
