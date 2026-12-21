@@ -648,7 +648,7 @@ export class Engine {
   heartbeat(actor: Actor, stationId: unknown, report?: { queued?: unknown; held?: unknown }): CommandResult<{ known: boolean }> {
     if (!has(actor, 'scorer', 'desk', 'official')) return refuse(says('auth.needRole'), 403);
     if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
-    const c = this.#claim(actor, stationId);
+    const c = this.#claim(actor, stationId, 'presence');
     if (c) return c;
     const t = this.d.now().getTime();
     this.presence.set(stationId, t);
@@ -659,11 +659,17 @@ export class Engine {
 
   /** The refusal a tablet gets when another tablet holds its station. */
   stationTakenSays(stationId: string): string {
-    return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over within 30 s, or the desk can free the station on Matches.`;
+    return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over once it sends an entry after 30 s of quiet, or the desk can free the station on Matches.`;
   }
 
-  /** Binds a station to the actor's device, or refuses when another live device holds it. */
-  #claim(actor: Actor, stationId: string): CommandResult<never> | null {
+  /**
+   * Binds a station to the actor's device, or refuses when another live device
+   * holds it. The holder always takes its own claim back. Presence takes only a
+   * station no device holds, so a tablet left open on the same link never takes
+   * one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
+   * An entry takes a station whose holder has been quiet for 30 s.
+   */
+  #claim(actor: Actor, stationId: string, how: 'entry' | 'presence'): CommandResult<never> | null {
     if (!STATION_CLAIMS || !actor.device) return null;
     const t = this.d.now().getTime();
     const h = this.claims.get(stationId);
@@ -671,6 +677,7 @@ export class Engine {
       this.contested.set(stationId, t);
       return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
     }
+    if (h && h.device !== actor.device && how === 'presence') return null;
     if (h?.device !== actor.device) this.contested.delete(stationId);
     this.claims.set(stationId, { device: actor.device, seenAt: t });
     return null;
@@ -736,7 +743,7 @@ export class Engine {
     // A duplicate is already logged, so it answers 200 even from a tablet that no longer holds the station.
     const seen = this.state.scoring.stationSeq[seqKey(station.stationId, device)] ?? 0;
     if (seq <= seen) return { ok: true, events: [], body: { duplicate: true, rev: this.state.scoring.entries[String(input.matchKey)]?.[station.stationId]?.rev ?? 0 } };
-    const c = this.#claim(actor, station.stationId);
+    const c = this.#claim(actor, station.stationId, 'entry');
     if (c) return c;
     this.presence.set(station.stationId, this.d.now().getTime());
     const record = this.#match(input.matchKey);
