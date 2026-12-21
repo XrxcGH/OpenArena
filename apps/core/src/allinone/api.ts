@@ -105,6 +105,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: (d, c) => fromCommand(d.engine.generateSchedule(c.actor, c.body as never)) },
   { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
+  {
+    method: 'POST',
+    path: '/api/schedule/edit',
+    roles: ADMIN,
+    loopbackOnly: false,
+    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, or a late team, with a reason.',
+    handle: (d, c) => (c.body.dryRun === true ? fromCommand(d.engine.editSchedule(c.actor, c.body)) : withBackup(d, d.engine.editSchedule(c.actor, c.body))),
+  },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(d.engine.unloadMatch(c.actor, c.body)) },

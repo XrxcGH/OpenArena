@@ -24,8 +24,11 @@ import {
   matchName,
   mergeEntries,
   nextMatchState,
+  noShowCommit,
+  planScheduleEdit,
   says,
   shapeFromProfile,
+  SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
   HEAD_REFEREE_STATION,
   FIELD_STATION_SIDE,
@@ -33,7 +36,9 @@ import {
   type OpenArenaState,
   type MatchAction,
   type MatchRecord,
+  type NoShowCount,
   type Role,
+  type ScheduleEditKind,
   type ScheduleRequest,
   type ScorerStationDefinition,
   type Side,
@@ -229,7 +234,7 @@ export class Engine {
         .flatMap((m) => m.sides.flatMap((x) => x.teams)),
     );
     const dropped = [...scheduled].filter((t) => !keep.has(t));
-    return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list.`] : [];
+    return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list. To take a team out of its remaining matches, use Withdraw a team on Schedule.`] : [];
   }
 
   // -------------------------------------------------------------------------
@@ -303,6 +308,74 @@ export class Engine {
     }
     const ev = this.#write('schedule.published', { level, matches: draft.matches }, { visibility: 'public', by: 'admin' });
     return { ok: true, events: [ev] };
+  }
+
+  /**
+   * Changes the published qualification schedule: a swap, a no-show, a
+   * withdrawal, or a late team. Each changed match gets a public
+   * match.scheduled with its new sides, which keeps the match's state; one
+   * private record keeps the reason. A dry run writes nothing.
+   */
+  editSchedule(
+    actor: Actor,
+    input: { kind?: unknown; matchKey?: unknown; team?: unknown; replacement?: unknown; counts?: unknown; surrogate?: unknown; reason?: unknown; dryRun?: unknown },
+  ): CommandResult<{ matchKeys: string[]; notes: string[]; dryRun: boolean }> {
+    if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#scoringGate();
+    if (gate) return gate;
+    const state = this.state;
+    if (!state.schedule.publishedLevels.includes('qualification')) return refuse('Publish a qualification schedule first.');
+    // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
+    const selection = (state as unknown as { playoffs?: { selection: { status: string } } }).playoffs?.selection.status ?? 'none';
+    if (selection !== 'none') return refuse('Alliance selection has started, so the qualification schedule stays.');
+    const kind = input.kind as ScheduleEditKind;
+    if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, or lateTeam.', 422);
+    const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+    const team = text(input.team);
+    const replacement = text(input.replacement) || null;
+    const reason = (typeof input.reason === 'string' ? input.reason.trim() : '').slice(0, 200);
+    const dryRun = input.dryRun === true;
+    if (!dryRun && reason.length < 3) return refuse('Give a reason. It goes in the log with the change.', 422);
+    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification');
+    const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
+    const counted = new Map<string, number>();
+    for (const r of records) {
+      for (const s of r.match.sides) {
+        for (const t of s.teams) if (!(s.surrogates ?? []).includes(t) && !(s.noShows ?? []).some((n) => n.team === t)) counted.set(t, (counted.get(t) ?? 0) + 1);
+      }
+    }
+    const counts = input.counts === undefined || input.counts === null ? undefined : (input.counts as NoShowCount);
+    const surrogate = input.surrogate === true && (kind === 'swap' || (kind === 'withdraw' && replacement !== null));
+    const plan = planScheduleEdit(
+      {
+        records,
+        teams: state.teams.order,
+        teamsPerSide: this.practiceShape().teamsPerSide,
+        minGapMatches: draft?.request.minGapMatches ?? 1,
+        matchesPerTeam: draft?.request.matchesPerTeam ?? Math.max(0, ...counted.values()),
+      },
+      { kind, team, replacement, surrogate, ...(typeof input.matchKey === 'string' ? { matchKey: input.matchKey } : {}), ...(counts ? { counts } : {}) },
+    );
+    if (!plan.ok) return refuse(plan.says, plan.status, plan.problems);
+    const matchKeys = plan.changes.map((c) => c.matchKey);
+    if (dryRun) {
+      return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
+    }
+    const byRole = byOf(actor, ['admin']);
+    const events: AnyEnvelope[] = [];
+    for (const c of plan.changes) {
+      const m = state.matches.byKey[c.matchKey]!.match;
+      events.push(
+        this.#write(
+          'match.scheduled',
+          { matchKey: m.matchKey, level: m.level, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: c.after },
+          { visibility: 'public', by: 'admin', matchKey: m.matchKey },
+        ),
+      );
+    }
+    const recorded = kind === 'noShow' ? (counts ?? 'zero') : kind === 'withdraw' && !replacement ? 'notCounted' : null;
+    events.push(this.#write('desk.schedule.edited', { kind, team, replacement, counts: recorded, surrogate, matchKeys, changes: plan.changes, reason, byRole }, { visibility: 'private', by: byRole }));
+    return { ok: true, events, body: { matchKeys, notes: plan.notes, dryRun: false }, says: [plan.says, ...plan.notes].join(' ') };
   }
 
   // -------------------------------------------------------------------------
@@ -601,7 +674,9 @@ export class Engine {
   // -------------------------------------------------------------------------
 
   /** Everything the head referee panel shows for one match. */
-  reviewView(matchKey: string): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean }) | null {
+  reviewView(
+    matchKey: string,
+  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }> }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
@@ -610,7 +685,9 @@ export class Engine {
     // In practice a station with no entry counts as zero; station differences still block.
     const practice = this.#practice(record);
     const blockers = commitBlockers(practice ? { ...merged, missing: [] } : merged);
-    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice };
+    // No-shows the admin marked on Schedule, so the head referee sees them before committing.
+    const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
+    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows };
   }
 
   #reviewer(actor: Actor): string | null {
@@ -714,7 +791,8 @@ export class Engine {
     const matchKey = record.match.matchKey;
     const events: AnyEnvelope[] = [];
     if (record.state === 'scoring') events.push(this.#write('score.review.started', { matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
-    const c = buildCommit(pack, record.match.sides, view.breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
+    const ns = noShowCommit(record.match.sides);
+    const c = buildCommit(pack, ns.sides, view.breakdown, { dq: [...new Set([...dq.teams, ...ns.dq])], headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     // A practice score is never the event's record.
     const official = !this.#practice(record);
@@ -725,7 +803,8 @@ export class Engine {
     const scores = c.sides.map((x) => `${this.#sideWord(x.id)} ${x.score}`).join(', ');
     const outcome = c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
     const name = matchName(record.match);
-    return { ok: true, events, says: `${official ? `${name} is committed.` : `Final score for ${name}.`} ${scores}.${outcome}` };
+    const noShowWords = ns.dq.map((t) => ` Team ${t} is a no-show and counts as a zero.`).join('');
+    return { ok: true, events, says: `${official ? `${name} is committed.` : `Final score for ${name}.`} ${scores}.${outcome}${noShowWords}` };
   }
 
   // -------------------------------------------------------------------------
@@ -941,7 +1020,8 @@ export class Engine {
     if (problems.length > 0 || 'problems' in dq) return refuse('The correction was not saved.', 422, problems);
     const flat = { ...flattenBreakdown(before.breakdown), ...(values as Record<string, never>) };
     const breakdown = breakdownFromFlat(pack, record.match.sides, flat);
-    const c = buildCommit(pack, record.match.sides, breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
+    // Only the surrogate merge: dq comes from the committed result, so the Official can still remove a mistaken zero no-show.
+    const c = buildCommit(pack, noShowCommit(record.match.sides).sides, breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     const unchanged = JSON.stringify(c.pack.breakdown) === JSON.stringify(before.breakdown) && JSON.stringify(c.pack.dq) === JSON.stringify(Object.fromEntries(before.sides.map((s) => [s.id, s.disqualified])));
     if (unchanged) return refuse('The correction changes nothing.', 422);
 
