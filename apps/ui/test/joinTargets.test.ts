@@ -44,6 +44,17 @@ describe('join codes', () => {
     expect(stationSides(['red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3'])).toEqual(['red', 'blue']);
   });
 
+  it('give each target a root-relative path that the address ends with', () => {
+    for (const base of ['https://10.0.0.2:8720/', 'https://10.0.0.2:8720']) {
+      const root = base.endsWith('/') ? base : `${base}/`;
+      for (const x of joinTargets(base, STATIONS, 'A 2', ['red', 'blue', 'field'])) {
+        expect(x.path.startsWith('/s/')).toBe(true);
+        expect(x.url).toBe(root + x.path.slice(1));
+      }
+    }
+    expect(joinTargets('/', STATIONS, null).find((x) => x.id === 'score-red')?.path).toBe('/s/score/?station=red');
+  });
+
   it('names stations like the surfaces do', () => {
     expect(stationWords('red1')).toBe('Red 1');
     expect(stationWords('blue3')).toBe('Blue 3');

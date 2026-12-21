@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FIELD_STATION_SIDE, says } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { JOIN_GROUPS, joinTargets, stationSides, type JoinTarget } from '../lib/joinTargets.js';
+import { loadScreenChoices, openSurface, type ScreenChoice } from '../lib/openSurface.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
@@ -22,6 +23,18 @@ export function JoinPage({ state }: PageProps) {
   const [stations, setStations] = useState<string[]>([]);
   const [fieldScorer, setFieldScorer] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
+  // Displays a screen can open full screen on (desktop app only; the one holding this window is left out).
+  const [choices, setChoices] = useState<ScreenChoice[]>([]);
+  const [displayId, setDisplayId] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadScreenChoices().then((c) => {
+      if (!cancelled) setChoices(c);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +55,26 @@ export function JoinPage({ state }: PageProps) {
   const custom = (state.event.settings?.scorerStations ?? []).map((s) => s.stationId);
   const scorers = custom.length > 0 ? custom : [...stationSides(stations), ...(fieldScorer ? [FIELD_STATION_SIDE] : [])];
   const targets = endpoint ? joinTargets(endpoint.url, stations, field, scorers) : [];
+  const picked = choices.find((c) => c.id === displayId) ?? null;
+  const openLabel = picked ? `Open on ${picked.label}` : 'Open here';
+  const openHere = (t: JoinTarget) =>
+    void openSurface(t.path, picked?.id ?? null).then((said) => {
+      if (said) notify(said, 'err');
+    });
+  const screenPicker =
+    choices.length > 0 ? (
+      <label className="join-control">
+        <span className="label">Open screens on</span>
+        <select className="select" value={picked ? String(picked.id) : ''} onChange={(e) => setDisplayId(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">A window here</option>
+          {choices.map((c) => (
+            <option key={c.id} value={String(c.id)}>
+              {`${c.label}, ${c.width} by ${c.height}, full screen`}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null;
 
   return (
     <div className="join">
@@ -55,6 +88,18 @@ export function JoinPage({ state }: PageProps) {
             </button>
           </div>
         </Callout>
+      ) : null}
+      {!endpoint ? (
+        <>
+          <h2 className="join-section">On this computer</h2>
+          <p className="hint">Open a screen here for a TV on this computer. Tablets need the event network.</p>
+          {screenPicker ? <div className="join-controls">{screenPicker}</div> : null}
+          <div className="join-grid">
+            {joinTargets(desk.lan.loopbackUrl ?? '/', stations, field, scorers).map((t) => (
+              <JoinCard key={t.id} target={t} qr={false} openLabel={openLabel} onOpen={() => openHere(t)} />
+            ))}
+          </div>
+        </>
       ) : (
         <>
           <div className="join-controls">
@@ -82,6 +127,7 @@ export function JoinPage({ state }: PageProps) {
                 </select>
               </label>
             ) : null}
+            {screenPicker}
             <span className="spacer" />
             <button type="button" className="btn" onClick={() => window.print()}>
               Print
@@ -93,7 +139,7 @@ export function JoinPage({ state }: PageProps) {
 
           <h2 className="join-section">First, on each tablet</h2>
           <div className="join-grid">
-            <JoinCard target={{ id: 'cert', group: 'screens', title: 'Trust the certificate', purpose: 'Steps for each device are on the Displays page.', url: `${endpoint.url}cert/openarena-local-ca.cer` }}>
+            <JoinCard target={{ id: 'cert', group: 'screens', title: 'Trust the certificate', purpose: 'Steps for each device are on the Displays page.', url: `${endpoint.url}cert/openarena-local-ca.cer`, path: '/cert/openarena-local-ca.cer' }}>
               <button type="button" className="btn small" onClick={() => go('displays')}>
                 Go to Displays
               </button>
@@ -108,7 +154,7 @@ export function JoinPage({ state }: PageProps) {
                 <h2 className="join-section">{title}</h2>
                 <div className="join-grid">
                   {list.map((t) => (
-                    <JoinCard key={t.id} target={t} />
+                    <JoinCard key={t.id} target={t} openLabel={openLabel} onOpen={() => openHere(t)} />
                   ))}
                 </div>
               </div>
@@ -123,7 +169,8 @@ export function JoinPage({ state }: PageProps) {
   );
 }
 
-function JoinCard({ target, children }: { target: JoinTarget; children?: ReactNode }) {
+/** One join code. qr false draws no code (this computer only). onOpen adds the Open button; the certificate card has none. */
+function JoinCard({ target, children, qr = true, onOpen, openLabel = 'Open here' }: { target: JoinTarget; children?: ReactNode; qr?: boolean; onOpen?: () => void; openLabel?: string }) {
   return (
     <section className="card join-card">
       <div className="card-head">
@@ -131,11 +178,16 @@ function JoinCard({ target, children }: { target: JoinTarget; children?: ReactNo
       </div>
       <div className="card-body join-card-body">
         <p className="join-purpose">{target.purpose}</p>
-        <QrCode text={target.url} label={`QR code for ${target.title}`} />
+        {qr ? <QrCode text={target.url} label={`QR code for ${target.title}`} /> : null}
         <span className="join-url mono">
           <UrlText url={target.url} />
         </span>
         <div className="join-card-actions">
+          {onOpen ? (
+            <button type="button" className="btn small primary" onClick={onOpen}>
+              {openLabel}
+            </button>
+          ) : null}
           <button type="button" className="btn small" onClick={() =>
               void navigator.clipboard?.writeText(target.url).then(
                 () => notify('Address copied.', 'ok'),

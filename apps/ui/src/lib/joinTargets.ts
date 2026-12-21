@@ -13,6 +13,8 @@ export interface JoinTarget {
   title: string;
   purpose: string;
   url: string;
+  /** The root-relative path and query, such as '/s/score/?station=red', for opening it on this computer. */
+  path: string;
 }
 
 /** "Red 1" for red1, like the surfaces' stationLabel. */
@@ -23,10 +25,16 @@ export function stationWords(station: string): string {
   return m ? `${word} ${m[2]}` : word;
 }
 
-function address(base: string, path: string, params: Array<[string, string | null]>): string {
-  const root = base.endsWith('/') ? base : `${base}/`;
+function pathOf(path: string, params: Array<[string, string | null]>): string {
   const q = params.filter((p): p is [string, string] => p[1] != null && p[1] !== '').map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
-  return `${root}${path}${q.length > 0 ? `?${q.join('&')}` : ''}`;
+  return `/${path}${q.length > 0 ? `?${q.join('&')}` : ''}`;
+}
+
+/** The address on one network and the root-relative path, from the same parts. */
+function address(base: string, path: string, params: Array<[string, string | null]>): { url: string; path: string } {
+  const root = base.endsWith('/') ? base : `${base}/`;
+  const p = pathOf(path, params);
+  return { url: `${root}${p.slice(1)}`, path: p };
 }
 
 /** The pack's sides from its driver stations: red1 and red2 give red. */
@@ -43,18 +51,18 @@ export function stationSides(stations: readonly string[]): string[] {
 export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null, scorers?: readonly string[]): JoinTarget[] {
   const field: [string, string | null] = ['field', fieldId];
   const out: JoinTarget[] = [
-    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match, then rankings and the next match.', url: address(baseUrl, 's/display/', [field]) },
-    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drivers and referees.', url: address(baseUrl, 's/timer/', [field]) },
-    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'Next matches and rankings for the pits.', url: address(baseUrl, 's/pit/', []) },
-    { id: 'testcard', group: 'screens', title: 'Test card', purpose: 'Checks a screen for cropping, stretching, and color.', url: address(baseUrl, 's/testcard/', []) },
+    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match, then rankings and the next match.', ...address(baseUrl, 's/display/', [field]) },
+    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drivers and referees.', ...address(baseUrl, 's/timer/', [field]) },
+    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'Next matches and rankings for the pits.', ...address(baseUrl, 's/pit/', []) },
+    { id: 'testcard', group: 'screens', title: 'Test card', purpose: 'Checks a screen for cropping, stretching, and color.', ...address(baseUrl, 's/testcard/', []) },
   ];
   for (const s of stations) {
-    out.push({ id: `timer-${s}`, group: 'stations', title: `Field timer, ${stationWords(s)}`, purpose: `The match clock with ${stationWords(s)} in the corner.`, url: address(baseUrl, 's/timer/', [['station', s], field]) });
+    out.push({ id: `timer-${s}`, group: 'stations', title: `Field timer, ${stationWords(s)}`, purpose: `The match clock with ${stationWords(s)} in the corner.`, ...address(baseUrl, 's/timer/', [['station', s], field]) });
   }
   for (const s of scorers ?? stationSides(stations)) {
-    out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the scorer code on the tablet. Codes never go in a join code.', url: address(baseUrl, 's/score/', [['station', s], field]) });
+    out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the scorer code on the tablet. Codes never go in a join code.', ...address(baseUrl, 's/score/', [['station', s], field]) });
   }
-  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the Official code on the tablet.', url: address(baseUrl, 's/ref/', [field]) });
+  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the Official code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
   return out;
 }
 

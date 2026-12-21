@@ -8,6 +8,7 @@ import {
   blankEvent,
   codeProblems,
   eventSettingsProblems,
+  readinessItems,
   says,
   suggestEventKey,
   type HostKind,
@@ -17,11 +18,12 @@ import {
 import { post, useDesk } from '../desk.js';
 import { BackToEvents } from '../events/BackToEvents.js';
 import { Problems } from '../shell/Modal.js';
+import { ReadinessList, wizardReadinessInput } from '../shell/Readiness.js';
 import { NetworkPicker } from '../pages/Displays.js';
 import { TeamImport } from '../pages/Teams.js';
 
 /**
- * The first-run wizard: six steps, saved as it goes. Nothing has a default
+ * The first-run wizard: eight steps, saved as it goes. Nothing has a default
  * where the person must choose (whose event, the program, the field system
  * mode, and the codes). Every other page opens after Finish.
  */
@@ -224,12 +226,18 @@ export function Wizard() {
               Back
             </button>
             <span className="spacer" />
-            <button type="button" className="btn primary" onClick={() => void finish()} disabled={busy}>
-              Finish setup
+            <button type="button" className="btn primary" onClick={next} disabled={busy}>
+              Save and continue
             </button>
           </div>
         </>
       );
+      break;
+    case 'codes':
+      content = <CrewCodesStep onDone={next} onBack={back} />;
+      break;
+    case 'ready':
+      content = <ReadyStep onBack={back} onFinish={() => void finish()} busy={busy} />;
       break;
   }
 
@@ -274,6 +282,119 @@ function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: (() => void) | n
         Save and continue
       </button>
     </div>
+  );
+}
+
+type CrewRole = 'scorer' | 'official';
+
+/** Wizard step 7: the scorer and Official codes, each typed twice, with the admin code once. Skippable. */
+export function CrewCodesStep({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const { desk, refresh } = useDesk();
+  const [codes, setCodes] = useState<Record<CrewRole, { code: string; confirm: string }>>({ scorer: { code: '', confirm: '' }, official: { code: '', confirm: '' } });
+  const [adminCode, setAdminCode] = useState('');
+  const [problems, setProblems] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const isSet = (role: CrewRole) => desk.roles.some((r) => r.role === role && r.codeSet);
+  const typed = (['scorer', 'official'] as const).filter((r) => codes[r].code !== '' || codes[r].confirm !== '');
+  const bothSet = isSet('scorer') && isSet('official');
+  const setCode = (role: CrewRole, patch: Partial<{ code: string; confirm: string }>) => setCodes((c) => ({ ...c, [role]: { ...c[role], ...patch } }));
+
+  const submit = async () => {
+    if (typed.length === 0) {
+      if (bothSet) return onDone();
+      return setProblems(['Type a scorer code or an Official code, or press Skip for now.']);
+    }
+    const p: string[] = [];
+    for (const role of typed) {
+      p.push(...codeProblems(role, codes[role].code));
+      if (codes[role].code !== codes[role].confirm) p.push('The two codes do not match. Type the same code twice.');
+    }
+    if (!adminCode) p.push('Type the admin code.');
+    if (p.length > 0) return setProblems(p);
+    setBusy(true);
+    for (const role of typed) {
+      const r = await post('/api/codes/set', { role, code: codes[role].code, confirm: codes[role].confirm, adminCode });
+      if (!r.ok) {
+        setBusy(false);
+        setProblems(r.problems ?? [r.says]);
+        await refresh();
+        return;
+      }
+      setCode(role, { code: '', confirm: '' });
+    }
+    setBusy(false);
+    setAdminCode('');
+    setProblems([]);
+    await refresh();
+    onDone();
+  };
+
+  const row = (role: CrewRole, label: string) => (
+    <div className="field-grid" key={role}>
+      <div className="field-row">
+        <label htmlFor={`${role}-code`}>
+          {label} <span className={`badge ${isSet(role) ? 'ok' : 'off'}`}>{isSet(role) ? '✓ Set' : 'Not set'}</span>
+        </label>
+        <input id={`${role}-code`} className="input" type="password" autoComplete="new-password" value={codes[role].code} onChange={(e) => setCode(role, { code: e.target.value })} />
+      </div>
+      <div className="field-row">
+        <label htmlFor={`${role}-confirm`}>Type it again</label>
+        <input id={`${role}-confirm`} className="input" type="password" autoComplete="new-password" value={codes[role].confirm} onChange={(e) => setCode(role, { confirm: e.target.value })} />
+      </div>
+    </div>
+  );
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <p>Scorer tablets sign in with the scorer code. The head referee signs in with the Official code, which also unloads a stopped match, sets a replay, and corrects a score. Codes belong to this computer and every event on it.</p>
+      <Problems items={problems} />
+      {row('scorer', 'Scorer code')}
+      {row('official', 'Official code (head referee)')}
+      <div className="field-grid">
+        <div className="field-row">
+          <label htmlFor="crew-admin">Admin code</label>
+          <input id="crew-admin" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+        </div>
+      </div>
+      <p className="hint">You can set them later on Roles and access.</p>
+      <div className="actions" style={{ marginTop: 16 }}>
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn" onClick={onDone} disabled={busy}>
+          Skip for now
+        </button>
+        <button type="submit" className="btn primary" disabled={busy}>
+          {bothSet && typed.length === 0 ? 'Continue' : 'Set the codes and continue'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Wizard step 8: the ready check before Finish. Its rows have no Go to buttons: the pages open after Finish. */
+export function ReadyStep({ onBack, onFinish, busy }: { onBack: () => void; onFinish: () => void; busy: boolean }) {
+  const { desk } = useDesk();
+  return (
+    <>
+      <p>What to check before the first match. Overview keeps this list up to date once the event is running.</p>
+      <ReadinessList items={readinessItems(wizardReadinessInput(desk))} />
+      <div className="actions" style={{ marginTop: 16 }}>
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn primary" onClick={onFinish} disabled={busy}>
+          Finish setup
+        </button>
+      </div>
+    </>
   );
 }
 
