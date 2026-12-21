@@ -18,7 +18,7 @@
 
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit, wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
-import { RANK_PAGE, displayRecord, idlePlan, pages, queueRows, rankingsView, resultHoldMs, returnLine } from '../shared/model.js';
+import { RANK_PAGE, displayRecord, idlePlan, pages, queueRows, rankingsView, resultHoldMs, returnLine, showReconnecting } from '../shared/model.js';
 import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, renderAllianceTable, renderBracket, selectionHead } from '../shared/playoffs.js';
 import { ARENA_WORDS, STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
@@ -89,10 +89,8 @@ function render(ctx) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit);
   setText(byId('idle-credit'), credit ? STARTUP_CREDIT : '');
-  // While the feed is down the last picture stays up, the band says the scores may be old, and the clock dims.
-  const stale = ctx.status !== 'live';
-  byId('arena').toggleAttribute('data-stale', stale);
-  if (stale) setText(byId('reconnect'), ARENA_WORDS.reconnecting);
+  // Once the feed has been down past the threshold the last picture stays up and the clock dims; surface.js shows the band.
+  byId('arena').toggleAttribute('data-stale', showReconnecting(ctx));
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
   const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));

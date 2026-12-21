@@ -510,6 +510,17 @@ function defaultClockText(ms) {
 /** How long a running match may go without the feed before the timer says the clock is lost. */
 export const CLOCK_LOST_AFTER_MS = 3000;
 
+/** How long the feed may be down before a screen shows the Reconnecting band and dims its clock, so a brief blip shows nothing. */
+export const RECONNECT_BAND_AFTER_MS = 3000;
+
+/**
+ * Whether a screen shows the Reconnecting band: it has a picture and the feed has been down longer than the threshold.
+ * @param {{ status: string, lostForMs: number }} ctx
+ */
+export function showReconnecting(ctx) {
+  return ctx.status !== 'live' && ctx.lostForMs > RECONNECT_BAND_AFTER_MS;
+}
+
 /**
  * What the field timer shows: the plate state, its word with a glyph, and the
  * says-why line. Never blank.

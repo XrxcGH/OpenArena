@@ -26,6 +26,13 @@ describe('surface sentences', () => {
     expect(EMERGENCY_LABELS).toEqual(DOMAIN_EMERGENCY);
   });
 
+  it('give every screen one Reconnecting line from the catalog, written only by surface.js', () => {
+    expect(SAYS.reconnectingScores.what).toBe('Reconnecting. The scores shown may be old.');
+    const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    expect(read('shared/surface.js')).toContain('SAYS.reconnectingScores.what');
+    for (const file of ['display/display.js', 'pit/pit.js', 'timer/timer.js']) expect(read(file), file).not.toMatch(/setText\(byId\('reconnect'\)|reconnectingScores|ARENA_WORDS\.reconnecting/);
+  });
+
   it('never leave a line empty', () => {
     for (const line of Object.values(SAYS)) expect(oneLine(line).trim().length).toBeGreaterThan(0);
   });

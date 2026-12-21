@@ -8,6 +8,7 @@
 
 import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
+import { showReconnecting } from './model.js';
 
 /**
  * @typedef {import('./model.js').PublicState} PublicState
@@ -84,6 +85,15 @@ export function startSurface(options) {
       ? { state, season, live, posted, stopped, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
       : null;
 
+  /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
+  const syncReconnect = () => {
+    const strip = options.reconnectStrip;
+    if (!strip) return;
+    const c = ctx();
+    strip.classList.toggle('fs-hidden', !c || !showReconnecting(c));
+    if (strip.textContent !== SAYS.reconnectingScores.what) strip.textContent = SAYS.reconnectingScores.what;
+  };
+
   const draw = () => {
     const c = ctx();
     if (!c) return;
@@ -151,16 +161,14 @@ export function startSurface(options) {
       if (s === 'connecting') lostAt = Date.now();
       status = s;
       if (s === 'live') void sync();
-      if (options.reconnectStrip) {
-        options.reconnectStrip.classList.toggle('fs-hidden', s === 'live' || !state);
-        options.reconnectStrip.textContent = SAYS.reconnecting.what;
-      }
+      syncReconnect();
       if (!state && options.standby) showStandby(options.standby, SAYS.connecting);
       draw();
     },
   });
 
   setInterval(() => {
+    syncReconnect();
     const c = ctx();
     if (c && options.tick) options.tick(c);
   }, 250);

@@ -11,6 +11,7 @@
 export const SAYS = {
   connecting: { what: 'Connecting to OpenArena.', todo: 'This screen joins on its own. If it stays here, check that this device is on the event network.' },
   reconnecting: { what: 'Reconnecting to the desk.', todo: 'The last picture stays up while this screen reconnects on its own.' },
+  reconnectingScores: { what: 'Reconnecting. The scores shown may be old.', todo: 'The last picture stays up while this screen reconnects on its own.' },
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
@@ -163,7 +164,6 @@ export const ARENA_WORDS = {
   now: 'Now',
   leading: 'Leading',
   tied: 'Tied',
-  reconnecting: 'Reconnecting. The scores shown may be old.',
 };
 
 /** The three review steps on the air while the head referee reviews. */

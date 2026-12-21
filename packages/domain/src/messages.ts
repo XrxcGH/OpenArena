@@ -21,6 +21,7 @@ export const MESSAGES = {
   // Surfaces: waiting states. A surface is never blank; it always says why.
   'surface.connecting': m('surface.connecting', 'Connecting to OpenArena.', 'This screen joins on its own. If it stays here, check that this device is on the event network.'),
   'surface.reconnecting': m('surface.reconnecting', 'Reconnecting to the desk.', 'The last picture stays up while this screen reconnects on its own.'),
+  'surface.reconnectingScores': m('surface.reconnectingScores', 'Reconnecting. The scores shown may be old.', 'The last picture stays up while this screen reconnects on its own.'),
   'surface.restarted': m('surface.restarted', 'This screen hit an error and restarted.', 'Nothing to do. If it keeps happening, tell the desk.'),
   'surface.noMatch': m('surface.noMatch', 'No match is loaded yet.', 'The desk loads the next match from the console.'),
   'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
