@@ -11,11 +11,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
-import { ROLE_LABELS, message, says, type Role } from '@openarena/domain';
+import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
+import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
+import type { Playoffs } from './playoffs.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
@@ -41,6 +43,8 @@ export interface ApiDeps {
   /** Logs that a setting section changed (never values). */
   configChanged: (section: string, byRole: string) => void;
   now: () => number;
+  /** Alliance selection and playoffs; absent where the core runs none. */
+  playoffs?: Playoffs;
 }
 
 interface Ctx {
@@ -153,6 +157,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     handle: (d) => ok({ ok: true, written: writeExports(d.engine, d.folder, d.events) }),
   },
 
+  ...PLAYOFF_API_ROUTES,
   ...BACKUP_API_ROUTES,
 ];
 
@@ -250,7 +255,18 @@ function withBackup(d: ApiDeps, r: CommandResult): Reply {
 }
 
 function commit(d: ApiDeps, c: Ctx): Reply {
-  return withBackup(d, d.engine.commit(c.actor, c.body));
+  const r = d.engine.commit(c.actor, c.body);
+  if (r.ok && d.playoffs) {
+    // The result is already on record: a bracket that fails to follow never turns the commit into an error.
+    try {
+      const p = d.playoffs.afterResult(c.actor);
+      r.events.push(...p.events);
+      if (p.says) r.says = [r.says, p.says].filter(Boolean).join(' ');
+    } catch {
+      r.says = [r.says, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
+    }
+  }
+  return withBackup(d, r);
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {

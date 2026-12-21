@@ -20,6 +20,7 @@ import { teamsSlice } from './slices/teams.js';
 import { scheduleSlice } from './slices/schedule.js';
 import { opsSlice } from './slices/ops.js';
 import { practiceSlice } from './slices/practice.js';
+import { playoffsSlice } from './slices/playoffs.js';
 
 type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope) => OpenArenaState[K] };
 
@@ -36,6 +37,7 @@ export const SLICES: Slices = {
   schedule: scheduleSlice,
   ops: opsSlice,
   practice: practiceSlice,
+  playoffs: playoffsSlice,
 };
 
 export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {

@@ -33,6 +33,7 @@ import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
+import { Playoffs } from './allinone/playoffs.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
@@ -221,7 +222,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   };
 
   const packs = options.packs ?? new PackRegistry();
-  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey });
+  let playoffs: Playoffs | null = null;
+  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey, resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null });
+  playoffs = new Playoffs({ append, state: () => state, now: nowFn }, engine);
 
   // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.
   const robot = new RobotService({
@@ -343,6 +346,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
+    playoffs,
   };
 
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
