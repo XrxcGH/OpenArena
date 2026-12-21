@@ -78,6 +78,7 @@ export const PLAYOFF_SAYS = {
     `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it. Note the correct score on the match record and tell the event lead.`,
   bracketBehind: 'The result is committed. The bracket did not update; open Alliances and playoffs.',
   bracketCaughtUp: 'The bracket is up to date.',
+  behind: 'The bracket has not followed the last result yet.',
   noBackups: 'This season has no backup teams.',
   backupDone: (backup: string, replaced: string, alliance: number) => `Team ${backup} replaces team ${replaced} on alliance ${alliance} for the rest of the playoffs.`,
   backupTwice: (alliance: number) => `Alliance ${alliance} has already called in a backup.`,

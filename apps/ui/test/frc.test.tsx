@@ -127,7 +127,8 @@ describe('FRC: no robot control', () => {
     expect(robot.shown?.(stubDesk('frc'), stubState())).toBe(false);
     expect(robot.shown?.(stubDesk('frc'), stubState('test'))).toBe(true);
     expect(robot.shown?.(stubDesk('ftc'), stubState())).toBe(true);
-    expect(PAGES.filter((p) => p.id !== 'robot').every((p) => p.shown === undefined)).toBe(true);
+    // Alliances and playoffs shows only in all-in-one mode, whatever the program.
+    expect(PAGES.filter((p) => p.id !== 'robot' && p.id !== 'playoffs').every((p) => p.shown === undefined)).toBe(true);
   });
 
   it('the event bar on an FRC event: no robot badge even with the switch on, and the stop slot reads Stop match', () => {
