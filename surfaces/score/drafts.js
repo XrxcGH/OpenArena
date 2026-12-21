@@ -9,7 +9,7 @@
 
 /**
  * @typedef {{ attempt: string, values: Record<string, unknown> }} Draft
- * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string }} Queued
+ * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string, final?: true }} Queued
  * @typedef {{ meta: { eventKey: string | null }, matches: { byKey: Record<string, { state: string, startedAt: string | null } | undefined> } }} PubLike
  */
 

@@ -10,9 +10,11 @@
     <link rel="stylesheet" href="/s/shared/brand/tokens.css" />
     <link rel="stylesheet" href="/s/shared/tablet.css" />
     <link rel="stylesheet" href="/s/shared/work.css" />
+    <link rel="stylesheet" href="/s/score/score.css" />
   </head>
-  <body class="tablet">
+  <body class="tablet scorer">
     <header class="tb-bar">
+      <svg class="tb-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M5,32 V5 H32 M68,5 H95 V32 M95,68 V95 H68 M32,95 H5 V68" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="butt" /><rect x="38" y="38" width="24" height="24" /></svg>
       <span class="tb-product">OpenArena</span>
       <span class="tb-sep" aria-hidden="true"></span>
       <span class="label">Scorer</span>
@@ -21,13 +23,12 @@
       <span id="tb-status" class="tb-status" data-state="connecting" role="status" aria-live="polite">&#8230; Desk: connecting</span>
     </header>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
-    <div id="tb-strip" class="tb-strip fs-hidden" role="group" aria-label="Match clock and score"></div>
     <main id="app" class="tb-page fs-work">
       <div class="empty" role="status"><p class="empty-title">Connecting to OpenArena.</p></div>
     </main>
     <footer id="actions" class="tb-actions fs-hidden">
       <span id="hint" class="tb-hint"></span>
-      <button id="send" class="btn primary" type="button" disabled>Send to the head referee</button>
+      <button id="send" class="btn big" type="button" disabled>Send final to the head referee</button>
     </footer>
     <script type="module" src="/s/score/score.js"></script>
   </body>
