@@ -56,6 +56,12 @@ body {
   cursor: none;
   user-select: none;
 }
+/* The Iris glow (guide 6.2): the page background of the audience display,
+   the pit display, and the field timer, which opt in with body data-glow.
+   Plates and blocks stay opaque over it. Never on a station plate, the test
+   card, or a keyed or luma page. Graphite sets the grain to none. */
+body[data-glow] { background-image: var(--paper-grain); background-attachment: fixed; background-repeat: no-repeat; }
+:root[data-station-plate] body { background-image: none; }
 
 /* Says-why standby: never a blank screen. */
 .fs-standby {

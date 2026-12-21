@@ -7,6 +7,7 @@
  */
 
 import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
+import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
 
 /**
  * @typedef {import('./model.js').PublicState} PublicState
@@ -82,6 +83,7 @@ export function startSurface(options) {
     if (!c) return;
     // The safety plate first, before anything below can throw.
     if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
+    applyEventTheme(eventThemeOf(c.state.display, c.params), toEventTheme(c.state.display?.theme));
     options.render(c);
   };
 

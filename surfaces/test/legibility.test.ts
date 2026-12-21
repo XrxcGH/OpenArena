@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { themeTokens } from './css.js';
+import { eventTheme, themeTokens } from './css.js';
 
 const root = new URL('..', import.meta.url);
 const rootPath = fileURLToPath(root);
@@ -41,12 +41,12 @@ export function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const theme = vars(read('shared/brand/theme.css'));
 // The tablets run in the default theme, Iris dark; the light block must not stand in for it.
 const tokens = themeTokens(read('shared/brand/tokens.css'), 'dark');
 const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'display/playoffs.css', 'timer/timer.css', 'pit/pit.css'];
 
-describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {
+describe.each(['iris', 'graphite'] as const)('theme contrast, %s (all text on venue surfaces at 4.5:1 or more)', (name) => {
+  const theme = eventTheme(read('shared/brand/theme.css'), name);
   const pairs: Array<[string, string, string]> = [
     ['ink on surface', '--theme-ink', '--theme-surface'],
     ['ink on plates', '--theme-ink', '--theme-surface-alt'],
@@ -58,6 +58,13 @@ describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {
     ['ink on the ready plate', '--theme-ink', '--plate-ready'],
     ['emergency ink on its fill', '--emergency-ink', '--emergency-fill'],
     ['warning ink on its fill', '--plate-warn-ink', '--plate-warn'],
+    ['plate ink on station plates', '--plate-ink', '--theme-surface-alt'],
+    ['plate ink on the ready plate', '--plate-ink', '--plate-ready'],
+    ['plate ink on the stop plate', '--plate-ink', '--plate-stop'],
+    ['ink on the red wash', '--theme-ink', '--red-wash'],
+    ['ink on the blue wash', '--theme-ink', '--blue-wash'],
+    ['muted ink on the red wash', '--theme-ink-muted', '--red-wash'],
+    ['muted ink on the blue wash', '--theme-ink-muted', '--blue-wash'],
   ];
   for (const [name, fg, bg] of pairs) {
     it(name, () => {

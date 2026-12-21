@@ -5,7 +5,7 @@
  * the theme's token file, touch targets, and corners.
  */
 import { describe, expect, it } from 'vitest';
-import { contrast, over, parseColor, read, rules, rulesFor, stripComments, themeTokens, vars } from './css.js';
+import { blockOf, contrast, eventTheme, over, parseColor, read, rules, rulesFor, stripComments, themeTokens, vars } from './css.js';
 
 const TOKENS = read('shared/brand/tokens.css');
 const SURFACES = ['--bg', '--bg-2', '--panel', '--panel-2', '--panel-hover'] as const;
@@ -231,11 +231,40 @@ describe('measured contrast pairs, Graphite, pinned', () => {
   });
 });
 
-describe('display theme and fixed plate colors', () => {
-  const t = vars(read('shared/brand/theme.css'));
+describe.each(['iris', 'graphite'] as const)('display theme and fixed plate colors, %s', (name) => {
+  const t = eventTheme(read('shared/brand/theme.css'), name);
 
   it('matches the measured display pairs', () => {
-    const cases: Array<[string, string, number]> = [
+    const iris: Array<[string, string, number]> = [
+      ['--theme-ink', '--theme-surface', 16.75],
+      ['--theme-ink', '--theme-surface-alt', 15.27],
+      ['--theme-ink-muted', '--theme-surface', 7.5],
+      ['--theme-ink-muted', '--theme-surface-alt', 6.84],
+      ['--theme-accent', '--theme-surface', 7.86],
+      ['--theme-accent', '--theme-surface-alt', 7.16],
+      ['--theme-accent-ink', '--theme-accent-fill', 6.59],
+      ['--theme-ink', '--theme-accent-fill', 6.22],
+      ['--theme-ink', '--plate-ready', 4.97],
+      ['--theme-ink', '--alliance-blue', 5.31],
+      ['--theme-ink', '--alliance-red', 3.93],
+      ['--plate-ink', '--theme-surface-alt', 15.5],
+      ['--plate-ink', '--plate-ready', 5.04],
+      ['--plate-ink', '--plate-stop', 4.88],
+      ['--emergency-ink', '--emergency-fill', 9.36],
+      ['--alliance-red', '--theme-surface', 4.26],
+      ['--alliance-red', '--theme-surface-alt', 3.88],
+      ['--alliance-blue', '--theme-surface', 3.15],
+      ['--alliance-blue', '--theme-surface-alt', 2.88],
+      ['--theme-rule', '--theme-surface', 1.54],
+      ['--theme-rule', '--theme-surface-alt', 1.4],
+      ['--theme-accent-fill', '--theme-surface', 2.69],
+      // The alliance wash: the plate of a loaded, live, or final match.
+      ['--theme-ink', '--red-wash', 12.4],
+      ['--theme-ink', '--blue-wash', 12.54],
+      ['--theme-ink-muted', '--red-wash', 5.55],
+      ['--theme-ink-muted', '--blue-wash', 5.62],
+    ];
+    const graphite: Array<[string, string, number]> = [
       ['--theme-ink', '--theme-surface', 14.78],
       ['--theme-ink-muted', '--theme-surface', 7.28],
       ['--theme-accent', '--theme-surface', 5.68],
@@ -246,19 +275,56 @@ describe('display theme and fixed plate colors', () => {
       ['--emergency-ink', '--emergency-fill', 9.36],
       ['--alliance-red', '--theme-surface', 3.7],
       ['--alliance-blue', '--theme-surface', 2.74],
+      ['--plate-ink', '--theme-surface-alt', 13.54],
+      // The Graphite wash, measured in this build.
+      ['--theme-ink', '--red-wash', 11.46],
+      ['--theme-ink', '--blue-wash', 11.24],
+      ['--theme-ink-muted', '--red-wash', 5.65],
+      ['--theme-ink-muted', '--blue-wash', 5.54],
     ];
-    for (const [fg, bg, expected] of cases) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeCloseTo(expected, 2);
+    for (const [fg, bg, expected] of name === 'iris' ? iris : graphite) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeCloseTo(expected, 2);
   });
 
+  it('lays the alliance wash as 24% of the alliance color over the plate color', () => {
+    for (const side of ['red', 'blue']) {
+      const [r, g, b] = parseColor(t[`--alliance-${side}`]!);
+      expect(parseColor(t[`--${side}-wash`]!), side).toEqual(parseColor(over(`rgba(${r}, ${g}, ${b}, 0.24)`, t['--theme-surface-alt']!)));
+    }
+  });
+
+  if (name === 'iris') {
+    it('keeps text readable over the full Iris glow, the worst case', () => {
+      const glow = over(t['--bg-glow']!, t['--theme-surface']!);
+      expect(glow).toBe('rgb(38, 28, 54)');
+      const cases: Array<[string, number]> = [
+        ['--theme-ink', 14.49],
+        ['--theme-ink-muted', 6.49],
+        ['--theme-accent', 6.79],
+        ['--alliance-red', 3.68],
+        ['--alliance-blue', 2.73],
+      ];
+      for (const [fg, expected] of cases) expect(contrast(t[fg]!, glow), fg).toBeCloseTo(expected, 2);
+    });
+  }
+
   it('keeps every plate state at 4.5:1 for all text, as venue surfaces need', () => {
-    for (const [fg, bg] of [
+    const pairs: Array<[string, string]> = [
+      ['--plate-ink', '--theme-surface-alt'],
+      ['--plate-ink', '--plate-ready'],
+      ['--plate-ink', '--plate-stop'],
       ['--theme-ink', '--theme-surface'],
-      ['--theme-ink', '--plate-ready'],
       ['--theme-ink', '--plate-stop'],
+      ['--theme-ink', '--red-wash'],
+      ['--theme-ink', '--blue-wash'],
+      ['--theme-ink-muted', '--red-wash'],
+      ['--theme-ink-muted', '--blue-wash'],
       ['--plate-warn-ink', '--plate-warn'],
       ['--emergency-ink', '--emergency-fill'],
-    ]) {
-      expect(contrast(t[fg!]!, t[bg!]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    ];
+    for (const [fg, bg] of pairs) expect(contrast(t[fg]!, t[bg]!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    if (name === 'iris') {
+      const glow = over(t['--bg-glow']!, t['--theme-surface']!);
+      for (const fg of ['--theme-ink', '--theme-ink-muted', '--theme-accent']) expect(contrast(t[fg]!, glow), fg).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -284,32 +350,79 @@ describe('display theme and fixed plate colors', () => {
   });
 });
 
-describe('the Groundwork theme token file', () => {
-  const json = JSON.parse(read('shared/brand/groundwork.theme.json')) as {
+describe.each([
+  ['groundwork.theme.json', 'iris'],
+  ['groundwork-graphite.theme.json', 'graphite'],
+] as const)('the event theme token file %s', (file, name) => {
+  const json = JSON.parse(read(`shared/brand/${file}`)) as {
     color: Record<string, { $value: string } | string>;
     font: Record<string, { $value: string[] } | string>;
     shape: { corner: { $value: string } };
     motion: { level: { $value: string } };
   };
-  const css = vars(read('shared/brand/theme.css'));
+  const css = eventTheme(read('shared/brand/theme.css'), name);
   const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   /** The tokens of a group, without its `$type`. */
   const tokensOf = <T>(group: Record<string, { $value: T } | string>) => Object.entries(group).flatMap(([k, v]) => (typeof v === 'string' ? [] : [[k, v.$value] as const]));
 
-  it('carries the same colors as theme.css', () => {
+  it('carries the same colors as its theme.css block', () => {
     expect(tokensOf(json.color)).toHaveLength(9);
-    for (const [name, $value] of tokensOf(json.color)) {
-      const fromCss = parseColor(css[`--theme-${kebab(name)}`]!);
+    for (const [key, $value] of tokensOf(json.color)) {
+      const fromCss = parseColor(css[`--theme-${kebab(key)}`]!);
       const fromJson = parseColor($value);
-      expect(fromCss.slice(0, 3), name).toEqual(fromJson.slice(0, 3));
-      expect(fromCss[3], name).toBeCloseTo(fromJson[3], 2);
+      expect(fromCss.slice(0, 3), key).toEqual(fromJson.slice(0, 3));
+      expect(fromCss[3], key).toBeCloseTo(fromJson[3], 2);
     }
   });
 
   it('carries the same fonts, corner, and motion', () => {
-    for (const [name, $value] of tokensOf(json.font)) expect(css[`--theme-font-${name}`], name).toContain(`'${$value[0]}'`);
+    for (const [key, $value] of tokensOf(json.font)) expect(css[`--theme-font-${key}`], key).toContain(`'${$value[0]}'`);
     expect(css['--theme-corner']).toBe(json.shape.corner.$value);
     expect(css['--theme-motion']).toBe(json.motion.level.$value);
+  });
+
+  it('pins its colors', () => {
+    const colors = tokensOf(json.color).map(([, v]) => v);
+    expect(colors).toEqual(
+      name === 'iris'
+        ? ['#15101F', '#1F1832', '#F5F1FB', '#AA9FC2', '#B79CE0', '#FBF8FF', '#6B4A94', '#3B2F58', '#3F7355']
+        : ['#1C2126', '#222830', '#F7F4EF', '#B3ADA4', '#A98CD1', '#F7F4EF', '#4E356E', '#7A756C59', '#3F7355'],
+    );
+  });
+});
+
+describe('the Iris event theme', () => {
+  it("copies Kinetic's Iris Ink dark operator tokens", () => {
+    const json = JSON.parse(read('shared/brand/groundwork.theme.json')) as { color: Record<string, { $value: string }> };
+    const ops = themeTokens(TOKENS, 'dark');
+    const map: Array<[string, string]> = [
+      ['surface', '--bg'],
+      ['surfaceAlt', '--panel'],
+      ['ink', '--text'],
+      ['inkMuted', '--muted'],
+      ['accent', '--accent'],
+      ['accentInk', '--card-head-text'],
+      ['accentFill', '--card-head-bg'],
+      ['rule', '--border'],
+    ];
+    for (const [key, token] of map) expect(json.color[key]!.$value.toLowerCase(), key).toBe(ops[token]!.toLowerCase());
+  });
+
+  it('carries the operator glow on Iris and none on Graphite', () => {
+    const css = read('shared/brand/theme.css');
+    expect(eventTheme(css, 'iris')['--paper-grain']).toBe(themeTokens(TOKENS, 'dark')['--paper-grain']);
+    expect(eventTheme(css, 'iris')['--bg-glow']).toBe('rgba(107, 74, 148, 0.2)');
+    expect(eventTheme(css, 'graphite')['--paper-grain']).toBe('none');
+  });
+
+  it('defines every themed token in Graphite too, so no Iris value leaks into Graphite', () => {
+    const graphite = vars(`x{${blockOf(stripComments(read('shared/brand/theme.css')), /^:root\[data-event-theme='graphite'\]\s*\{/m)}}`);
+    for (const k of Object.keys(eventTheme(read('shared/brand/theme.css'), 'iris'))) {
+      if (k.startsWith('--theme-') || k.endsWith('-wash') || k === '--bg-glow' || k === '--paper-grain') {
+        if (k.startsWith('--theme-font') || k === '--theme-corner' || k === '--theme-motion') continue;
+        expect(graphite[k], k).toBeDefined();
+      }
+    }
   });
 });
 
@@ -317,7 +430,7 @@ describe('shape', () => {
   it("uses Kinetic's radii in the operator tokens", () => {
     const t = themeTokens(TOKENS, 'dark');
     expect([t['--radius-xs'], t['--radius-sm'], t['--radius-md'], t['--radius'], t['--radius-lg'], t['--radius-pill']]).toEqual(['6px', '8px', '10px', '12px', '16px', '999px']);
-    expect(vars(read('shared/brand/theme.css'))['--theme-corner']).toBe(t['--radius']);
+    expect(eventTheme(read('shared/brand/theme.css'))['--theme-corner']).toBe(t['--radius']);
   });
 
   it('sets corners only through the radius tokens', () => {

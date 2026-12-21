@@ -22,6 +22,8 @@ for (let i = 0; i <= 10; i += 1) {
   ramp.append(step);
 }
 
+$('theme').textContent = document.documentElement.getAttribute('data-event-theme') === 'graphite' ? 'Graphite event theme' : 'Iris event theme';
+
 const swatches = $('swatches');
 const names = ['--theme-surface', '--theme-surface-alt', '--theme-accent-fill', '--theme-accent', '--theme-positive', '--alliance-red', '--alliance-blue', '--plate-stop', '--emergency-fill', '--theme-ink-muted', '--theme-ink'];
 const css = getComputedStyle(document.documentElement);

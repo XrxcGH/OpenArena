@@ -27,7 +27,7 @@ import { ESTIMATE, FIELD_NOW, LINKED_STANDBY, NOW_PLAYING, TIMES_ESTIMATED, TIME
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, fields?: unknown } | null,
- *   display?: { credit?: boolean, resultHoldSec?: number },
+ *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
  * }} PublicState

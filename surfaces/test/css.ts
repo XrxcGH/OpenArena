@@ -35,6 +35,25 @@ export function rules(css: string): Array<[string, string]> {
   return [...stripComments(css).matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!]);
 }
 
+/** The declarations of the first block whose head matches `head`, in CSS without comments. */
+export function blockOf(text: string, head: RegExp): string {
+  const m = head.exec(text);
+  if (!m) throw new Error(`no block for ${head}`);
+  const start = text.indexOf('{', m.index) + 1;
+  return text.slice(start, text.indexOf('}', start));
+}
+
+/** The two built-in event themes for display surfaces: Iris (the default) and Graphite (`<html data-event-theme='graphite'>`). */
+export type EventTheme = 'iris' | 'graphite';
+
+/** The display theme tokens (theme.css) for one event theme: the `:root` block, with the Graphite block laid over it for Graphite. */
+export function eventTheme(css: string, theme: EventTheme = 'iris'): Record<string, string> {
+  const text = stripComments(css);
+  const out = vars(`x{${blockOf(text, /^:root\s*\{/m)}}`);
+  if (theme === 'graphite') Object.assign(out, vars(`x{${blockOf(text, /^:root\[data-event-theme='graphite'\]\s*\{/m)}}`));
+  return out;
+}
+
 /** The two operator color themes: Iris (the default) and Graphite (`<html data-colors='graphite'>`). */
 export type Colors = 'iris' | 'graphite';
 
@@ -46,12 +65,7 @@ export type Colors = 'iris' | 'graphite';
  */
 export function themeTokens(css: string, theme: 'dark' | 'light', colors: Colors = 'iris'): Record<string, string> {
   const text = stripComments(css);
-  const block = (head: RegExp) => {
-    const m = head.exec(text);
-    if (!m) throw new Error(`no block for ${head}`);
-    const start = text.indexOf('{', m.index) + 1;
-    return text.slice(start, text.indexOf('}', start));
-  };
+  const block = (head: RegExp) => blockOf(text, head);
   const heads = [/^:root\s*\{/m, /^:root,\s*:root\[data-theme='dark'\]\s*\{/m];
   if (theme === 'light') heads.push(/^:root\[data-theme='light'\]\s*\{/m);
   if (colors === 'graphite') heads.push(/^:root\[data-colors='graphite'\]\s*\{/m);
