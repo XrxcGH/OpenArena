@@ -65,9 +65,9 @@ function paint(state) {
   lastState = state;
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
-  setBar({ match: record ? matchShort(record.match) : null, labels });
-  // Live review belongs to referee.js, which draws the page itself.
+  // Live review belongs to referee.js, which draws the page and names the match in review in the bar itself.
   if (!preview) return;
+  setBar({ match: record ? matchShort(record.match) : null, labels });
   const linked = state.mode.fieldMode === 'linked';
   const key = `${linked}|${preview}|${season.pack?.packId ?? ''}|${record?.match.matchKey ?? ''}|${record?.state ?? ''}`;
   if (key === shownKey) return;

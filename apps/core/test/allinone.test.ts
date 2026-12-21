@@ -467,6 +467,16 @@ describe('send final, review counts, and points by part', () => {
     expect((await d.ref.get('/api/review?match=qm1')).body.view.counts.sentFinal).toBe(1);
   });
 
+  it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {
+    const r = (await d.ref.get('/api/review?match=qm1')).body;
+    expect(r.candidates.find((c: { matchKey: string }) => c.matchKey === 'qm1')).toEqual({ matchKey: 'qm1', state: expect.any(String), title: 'Qualification 1' });
+    // Red: 2 AUTO gears at 4 and 3 TELEOP gears at 2; blue sent nothing. Fouls are the penalty part.
+    expect(r.view.parts).toEqual({
+      red: [{ period: 'auto', points: 8 }, { period: 'teleop', points: 6 }, { period: 'penalty', points: 0 }],
+      blue: [{ period: 'auto', points: 0 }, { period: 'teleop', points: 0 }, { period: 'penalty', points: 0 }],
+    });
+  });
+
   it('serves each committed side its points by part, and nothing about a station', async () => {
     const c = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
     expect(c.status, JSON.stringify(c.body)).toBe(200);

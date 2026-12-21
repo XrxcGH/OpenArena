@@ -10,14 +10,17 @@
     <link rel="stylesheet" href="/s/shared/brand/tokens.css" />
     <link rel="stylesheet" href="/s/shared/tablet.css" />
     <link rel="stylesheet" href="/s/shared/work.css" />
+    <link rel="stylesheet" href="/s/ref/ref.css" />
   </head>
   <body class="tablet">
     <header class="tb-bar">
+      <svg class="tb-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M5,32 V5 H32 M68,5 H95 V32 M95,68 V95 H68 M32,95 H5 V68" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="butt" /><rect class="tb-mark-square" x="38" y="38" width="24" height="24" /></svg>
       <span class="tb-product">OpenArena</span>
       <span class="tb-sep" aria-hidden="true"></span>
       <span class="label">Head referee</span>
       <span id="tb-station" class="chip fs-hidden"></span>
       <span id="tb-match" class="chip fs-hidden"></span>
+      <span id="tb-field" class="chip fs-hidden"></span>
       <span id="tb-status" class="tb-status" data-state="connecting" role="status" aria-live="polite">&#8230; Desk: connecting</span>
     </header>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
@@ -27,7 +30,7 @@
     </main>
     <footer id="actions" class="tb-actions fs-hidden">
       <span id="hint" class="tb-hint"></span>
-      <button id="return" class="btn" type="button" disabled>Send back to scorers</button><button id="commit" class="btn primary" type="button" disabled>Commit score</button>
+      <button id="return" class="btn big" type="button" disabled>Send back to scorers</button><button id="commit" class="btn primary big" type="button" disabled>Commit score</button>
     </footer>
     <script type="module" src="/s/ref/ref.js"></script>
   </body>
