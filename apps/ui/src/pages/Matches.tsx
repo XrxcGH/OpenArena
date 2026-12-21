@@ -93,6 +93,8 @@ interface ReviewReply {
     blockers: string[];
     totals: Record<string, number>;
     missing: string[];
+    /** Scorer stations with an entry that is not final, and not marked lost: commit waits for them too. */
+    notFinal?: string[];
     differences: unknown[];
     /** Scorer stations whose newest entry was sent final. */
     sentFinal?: string[];
@@ -370,7 +372,8 @@ function FieldConsole({
   const clock = consoleClock(pack, record, now);
   const totals = review?.view?.totals ?? null;
   const committed = key ? state.scoring.results[key] : undefined;
-  const missing = review?.view?.missing ?? [];
+  // Stations that hold the commit: no entry yet, or an entry not sent final. Either can be marked lost.
+  const missing = [...(review?.view?.missing ?? []), ...(review?.view?.notFinal ?? [])];
   const missingTablets = std?.state === 'loaded' ? (view?.start?.missing ?? []) : [];
   const why = std?.state === 'loaded' ? startWhy(view?.start, view?.stations ?? []) : [];
   const waiting = record?.state === 'scoring' || record?.state === 'underReview';
@@ -682,7 +685,7 @@ function FieldConsole({
             ))}
             {missing.length > 0 ? (
               <div className="aio-row">
-                <Labeled label={`Reason ${missing.join(' and ')} cannot sync`}>
+                <Labeled label={`Reason ${missing.join(' and ')} cannot send final`}>
                   <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
                 </Labeled>
                 <button type="button" className="btn" disabled={act.busy || !lostReason.trim()} onClick={() => void markLost()}>
