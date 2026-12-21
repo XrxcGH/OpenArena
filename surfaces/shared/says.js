@@ -204,3 +204,23 @@ export const copyOfField = (fieldId) => `Copy of Field ${fieldId}`;
 
 /** The pit's now card line: "Now \u00b7 TELEOP \u00b7 score unofficial". @param {string[]} parts */
 export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');
+
+/** Words on the pit screen's header and now strip. */
+export const PIT_WORDS = {
+  lastResult: 'Last result',
+  scoreUnofficial: 'Score unofficial',
+};
+
+/** The pit schedule's head note: "Q15 on deck". @param {string} short */
+export const onDeckNote = (short) => `${short} on deck`;
+
+/** A page count: "1 of 2". @param {number} page @param {number} total */
+export const pageOf = (page, total) => `${page} of ${total}`;
+
+/** Words on the field timer's plates. The sentences are in SAYS. */
+export const TIMER_WORDS = {
+  waiting: 'Waiting',
+  clockLost: 'Clock lost',
+  stopYourRobot: 'Stop your robot.',
+  matchClock: 'Match clock',
+};

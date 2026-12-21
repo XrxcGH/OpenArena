@@ -15,21 +15,25 @@
   <body data-glow>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to OpenArena.</h1></div>
-    <main id="plate" class="timer-plate fs-hidden" data-state="waiting">
+    <div id="lost-top" class="lostband top fs-hidden"></div>
+    <div id="lost-bot" class="lostband bot fs-hidden"></div>
+    <main id="plate" class="arena timer fs-hidden" data-state="waiting">
       <div class="timer-top">
-        <span id="match" class="label"></span>
-        <span id="station" class="label station"></span>
+        <div class="timer-title"><div id="field" class="lbl"></div><div id="match" class="timer-match"></div></div>
+        <button id="sound" type="button" class="timer-sound">Turn on sound</button>
+        <div id="station" class="station fs-hidden"></div>
       </div>
-      <div class="timer-mid">
-        <div id="word" class="timer-word"></div>
-        <div id="clock" class="timer-clock">0:00</div>
-        <div id="main-clock" class="timer-main label"></div>
+      <div id="mid" class="timer-mid">
+        <span id="word" class="timer-word"></span>
+        <span id="headline" class="timer-headline fs-hidden"></span>
+        <span id="clock" class="timer-clock"></span>
+        <span id="clock-label" class="lbl timer-clock-label"></span>
+        <div id="next" class="timer-next fs-hidden"></div>
       </div>
       <p id="sub" class="timer-sub" aria-live="polite"></p>
-      <div id="teams" class="timer-teams"></div>
+      <div id="rail" class="rail"></div>
     </main>
     <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
-    <button id="sound" type="button" class="timer-sound">Turn on sound</button>
     <script type="module" src="/s/timer/timer.js"></script>
   </body>
 </html>

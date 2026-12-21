@@ -127,6 +127,17 @@ export function teamName(state, team) {
 }
 
 /**
+ * A field's words from the event ("Field 1" or the name the host gave it).
+ * @param {PublicState} state
+ * @param {string} fieldId
+ */
+export function fieldLabel(state, fieldId) {
+  const fields = Array.isArray(state.event?.fields) ? /** @type {Array<{ fieldId?: unknown, label?: unknown }>} */ (state.event.fields) : [];
+  const found = fields.find((f) => f && f.fieldId === fieldId);
+  return typeof found?.label === 'string' && found.label ? found.label : `Field ${fieldId}`;
+}
+
+/**
  * The match a screen should show: the one on its field, or the first field's.
  * @param {PublicState} state
  * @param {string | null} [fieldId]

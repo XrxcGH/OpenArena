@@ -84,3 +84,15 @@ export function syncCredit(slot, on) {
 export function wallClock(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
+
+/**
+ * Wall time with no AM or PM, as "10:42", for tight venue rows where the
+ * time of day is plain from the event. A 24-hour locale reads "14:42".
+ * @param {number} ms
+ */
+export function shortClock(ms) {
+  const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(ms));
+  const from = parts.findIndex((p) => p.type === 'hour');
+  const to = parts.findIndex((p) => p.type === 'minute');
+  return from >= 0 && to >= from ? parts.slice(from, to + 1).map((p) => p.value).join('') : wallClock(ms);
+}

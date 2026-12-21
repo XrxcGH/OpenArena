@@ -1,0 +1,185 @@
+/**
+ * The pit screen's now strip, on-deck card, schedule, and rankings pages,
+ * and the field timer's plates: running with a station chip, waiting with
+ * the next match at this station, clock lost, and stopped with time left.
+ */
+import { describe, expect, it } from 'vitest';
+import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
+import type { Timing } from '../shared/clock.js';
+import { PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
+import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, stationNextLine } from '../shared/says.js';
+import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
+import { stationChip, timerView } from '../timer/timer-view.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
+
+const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
+const labels = [
+  { id: 'red', label: 'Red' },
+  { id: 'blue', label: 'Blue' },
+];
+const season = { pack: timing, profile: { sides: labels } };
+const clockText = (ms: number) => `t+${Math.round((ms - T0) / 60_000)}`;
+const start = T0 + 60 * 60_000;
+
+const result = (key: string, red: number, blue: number): MatchResult => ({
+  matchKey: key,
+  official: true,
+  source: 'openarena',
+  sides: [
+    { id: 'red', teams: [], score: red },
+    { id: 'blue', teams: [], score: blue },
+  ],
+  result: { winner: red > blue ? 'red' : 'blue', tie: false },
+  committedAt: iso(T0),
+});
+
+/** Matches 1 to 14: 1 posted, `n` in `state`, the rest scheduled. */
+function schedule(n: number, state: string, extra: Record<string, unknown> = {}) {
+  const recs = Array.from({ length: 14 }, (_, i) => {
+    const k = i + 1;
+    const st = k === 1 ? 'posted' : k === n ? state : 'scheduled';
+    return record(k, st, [`999${String(k).padStart(2, '0')}`, '99902'], ['99903', '99904'], k === n ? extra : {});
+  });
+  return stateWith(recs, { results: { 'demo:qm1': result('demo:qm1', 87, 64) }, event: { name: 'Demo Regional', fields: [{ fieldId: '1', label: 'Field 1' }] } });
+}
+
+describe('the pit now strip', () => {
+  it('shows the running match with its period, live score, and clock', () => {
+    const state = schedule(2, 'running', { startedAt: iso(start) });
+    const live = { 'demo:qm2': [{ id: 'red', score: 87 }, { id: 'blue', score: 64 }] };
+    const card = nowCard(state, start + 98_000, { timing, live, labels, clockText });
+    expect(card).toMatchObject({ kind: 'match', label: `Now \u00b7 TELEOP \u00b7 ${PIT_WORDS.scoreUnofficial}`, short: 'Q2', time: '1:00', timeLabel: '' });
+    expect(card.sides).toEqual([
+      { id: 'red', label: 'Red', score: 87 },
+      { id: 'blue', label: 'Blue', score: 64 },
+    ]);
+  });
+
+  it('says setting up with the match length, and stopped with the time left', () => {
+    const loaded = nowCard(schedule(2, 'loaded'), start, { timing, labels, clockText });
+    expect(loaded).toMatchObject({ label: `Now \u00b7 ${ARENA_WORDS.settingUp}`, sides: null, time: '2:30', timeLabel: ARENA_WORDS.matchLength });
+    const aborted = schedule(2, 'aborted', { startedAt: iso(start) });
+    expect(nowCard(aborted, start + 90_000, { timing, labels, clockText, stopped: { 'demo:qm2': start + 60_000 } })).toMatchObject({ label: `Now \u00b7 ${ARENA_WORDS.stopped}`, time: '1:38', timeLabel: ARENA_WORDS.timeLeft });
+    expect(nowCard(aborted, start + 90_000, { timing, labels, clockText })).toMatchObject({ time: '', timeLabel: '' });
+  });
+
+  it('shows the last result with Final between matches', () => {
+    const card = nowCard(schedule(0, 'scheduled'), T0, { timing, labels, clockText });
+    expect(card).toMatchObject({ kind: 'last', label: `${PIT_WORDS.lastResult} \u00b7 ${ARENA_WORDS.final}`, short: 'Q1' });
+    expect(card.sides?.map((s) => s.score)).toEqual([87, 64]);
+  });
+
+  it("puts the host's status card first, with its return line", () => {
+    const state = { ...schedule(2, 'running', { startedAt: iso(start) }), alerts: { emergency: null, statusCard: { kind: 'lunch', message: 'Back after lunch.', returnAt: iso(start + 30 * 60_000) } } };
+    expect(nowCard(state, start, { timing, labels, clockText })).toMatchObject({ kind: 'card', label: 'Lunch \u00b7 Back in 30:00', line: 'Back after lunch.', time: '', timeLabel: '' });
+  });
+
+  it('says no match is loaded when there is nothing to show', () => {
+    expect(nowCard(stateWith([]), T0, { clockText })).toMatchObject({ kind: 'none', line: SAYS.noMatch.what });
+  });
+});
+
+describe('the pit on-deck card and schedule', () => {
+  it('names the first match not on the field, with its time and kind', () => {
+    const state = schedule(2, 'running', { startedAt: iso(start) });
+    expect(deckCard(state, start, { clockText })).toEqual({ label: `${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`, short: 'Q3', time: clockText(T0 + 14 * 60_000), timeLabel: SCHEDULED });
+    expect(deckCard(stateWith([record(1, 'posted', ['99901'], ['99902'])]), T0, { clockText })).toBeNull();
+  });
+
+  it('lists the matches not on the field, the on-deck one marked, capped at the dense rows', () => {
+    const view = scheduleView(schedule(2, 'running', { startedAt: iso(start) }), start, { labels, clockText });
+    expect(view.rows).toHaveLength(PIT_SCHEDULE_ROWS);
+    expect(view.rows.map((r) => r.short).slice(0, 3)).toEqual(['Q3', 'Q4', 'Q5']);
+    expect(view.rows.map((r) => r.here)).toEqual([true, ...Array(PIT_SCHEDULE_ROWS - 1).fill(false)]);
+    expect(view.rows[0]?.sides).toEqual([
+      { id: 'red', teams: ['99903', '99902'] },
+      { id: 'blue', teams: ['99903', '99904'] },
+    ]);
+    expect(view.note).toBe('Field 1 \u00b7 Q3 on deck');
+    expect(view.sides).toEqual(labels);
+    expect(view.teams).toBe(2);
+    expect(view.timesNote).toBe('Scheduled times');
+  });
+
+  it('reads the field name the host gave it', () => {
+    const state = stateWith([], { event: { name: 'Demo Regional', fields: [{ fieldId: '2', label: 'North field' }] } });
+    expect(fieldLabel(state, '2')).toBe('North field');
+    expect(fieldLabel(state, '3')).toBe('Field 3');
+  });
+});
+
+describe('the pit rankings', () => {
+  const rows = Array.from({ length: 14 }, (_, i) => ({ rank: i + 1, team: String(99901 + i), rankingScore: 3 - i / 10, wins: 2, losses: 1, ties: 0, matchesCounted: 3 }));
+  const state = { ...schedule(2, 'loaded'), rankings: { standings: { rows, asOfMatch: 'demo:qm1', official: true } } };
+
+  it('pages by the dense rows and flags the top three', () => {
+    const ranks = rankingsPages(state);
+    expect(ranks?.pages.map((p) => p.length)).toEqual([PIT_RANK_ROWS, 2]);
+    expect(ranks?.pages[0]?.slice(0, 4).map((r) => r.top)).toEqual([true, true, true, false]);
+    expect(ranks?.pages[0]?.[0]).toMatchObject({ rank: 1, team: '99901', score: '3.00', record: '2-1-0' });
+    expect(ranks?.asOf).toBe('After Q1');
+    expect(rankingsNote('After Q1', 0, 2)).toBe('After Q1 \u00b7 1 of 2');
+    expect(rankingsNote('After Q1', 0, 1)).toBe('After Q1');
+  });
+
+  it('is null before the first match is committed', () => {
+    expect(rankingsPages(schedule(2, 'loaded'))).toBeNull();
+  });
+});
+
+describe('the field timer', () => {
+  const running = schedule(5, 'running', { startedAt: iso(start) });
+
+  it('runs with the period word, the clock, the next period, the rail, and the station chip', () => {
+    const v = timerView(running, season, start + 60_000, { station: 'red1' });
+    expect(v).toMatchObject({ state: 'running', field: 'Field 1', title: 'Qualification 5', word: 'TELEOP', tone: 'accent', clock: '1:38', what: SAYS.running.what, todo: '' });
+    expect(v.chip).toEqual({ side: 'red', label: 'Red 1', team: '99905', name: '' });
+    expect(v.rail?.current).toBe(2);
+    expect(timerView(running, season, start + 20_000).todo).toBe('TELEOP next');
+  });
+
+  it('counts a skipped period down on its own and keeps the match clock under it', () => {
+    const v = timerView(running, season, start + 33_000);
+    expect(v).toMatchObject({ state: 'skip', clock: '0:05', clockLabel: `${TIMER_WORDS.matchClock} 2:00`, todo: 'TELEOP in 0:05' });
+  });
+
+  it('waits with the next match at this station and the team due there, and no operator line', () => {
+    const state = { ...schedule(0, 'scheduled'), teams: { '99906': 'Demo Team 6' } };
+    const v = timerView(state, season, T0, { station: 'blue2' });
+    expect(v).toMatchObject({ state: 'waiting', word: TIMER_WORDS.waiting, icon: 'clock', title: 'Demo Regional', clock: '', what: SAYS.noMatch.what, todo: '', rail: null });
+    expect(v.next).toEqual({ label: ARENA_WORDS.nextOnStation, title: 'Qualification 2', atMs: T0 + 7 * 60_000, line: stationNextLine(SCHEDULED, '99904', 'Blue 2') });
+    expect(v.chip).toEqual({ side: 'blue', label: 'Blue 2', team: '99904', name: '' });
+    expect(timerView(state, season, T0, { station: 'red1' }).chip?.team).toBe('99902');
+  });
+
+  it('waits with the next match on the field when it has no station, and keeps the desk line', () => {
+    const v = timerView(schedule(0, 'scheduled'), season, T0);
+    expect(v.next).toMatchObject({ label: ARENA_WORDS.upNext, title: 'Qualification 2', line: SCHEDULED });
+    expect(v.todo).toBe(SAYS.noMatch.todo);
+    expect(v.chip).toBeNull();
+  });
+
+  it('says clock lost and stop your robot once the feed is gone mid-match', () => {
+    const v = timerView(running, season, start + 60_000, { station: 'red1', lostForMs: 5000 });
+    expect(v).toMatchObject({ state: 'lost', word: TIMER_WORDS.clockLost, icon: 'bang', headline: TIMER_WORDS.stopYourRobot, clock: '', what: SAYS.clockLost.todo, rail: null });
+    expect(timerView(running, season, start + 60_000, { lostForMs: 1000 }).state).toBe('running');
+  });
+
+  it('shows STOP with the time left when it saw the stop, and no time when it joined later', () => {
+    const stopped = schedule(5, 'aborted', { startedAt: iso(start) });
+    expect(timerView(stopped, season, start + 90_000, { stoppedAt: { 'demo:qm5': start + 60_000 } })).toMatchObject({ state: 'stop', word: ARENA_WORDS.stop, icon: 'x', clock: '1:38', clockLabel: ARENA_WORDS.timeLeft });
+    expect(timerView(stopped, season, start + 90_000)).toMatchObject({ state: 'stop', clock: '', clockLabel: '' });
+  });
+
+  it('shows setting up with a quiet match length', () => {
+    expect(timerView(schedule(5, 'loaded'), season, T0)).toMatchObject({ state: 'pre', word: ARENA_WORDS.settingUp, tone: 'quiet', clock: '2:30', clockQuiet: true, clockLabel: ARENA_WORDS.matchLength });
+  });
+
+  it('reads no chip from a station id with no position', () => {
+    expect(stationChip(running, 'red', null, null, labels)).toBeNull();
+  });
+
+  it('labels estimates as estimates', () => {
+    expect(stationNextLine(ESTIMATE, 'Demo Team 6', 'Red 2')).toBe('Estimate \u00b7 Demo Team 6 at Red 2');
+  });
+});
