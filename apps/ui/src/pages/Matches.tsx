@@ -34,6 +34,7 @@ import {
   tabletLine,
   winnerLine,
   type FieldNow,
+  upcomingStart,
 } from './allinone/console.js';
 import { EndEarlyButton } from './allinone/EndEarly.js';
 import { OfficialButton, OfficialStatus, useOfficial } from './allinone/OfficialAccess.js';
@@ -191,7 +192,7 @@ export function MatchesPage({ state }: PageProps) {
               <div className="mc-stack">
                 <ProjectorCard field={f} />
                 {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} /> : null}
-                <UpNextCard field={f} timeZone={state.event.settings?.timeZone} />
+                <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
               </div>
             </div>
           ))}
@@ -771,8 +772,12 @@ function ScreensCard({ screens, fields }: { screens: readonly ScreenSeen[]; fiel
 }
 
 /** The next match for this field, its time and sides. Load waits until the committed match on the field is posted. */
-function UpNextCard({ field, timeZone }: { field: FieldNow; timeZone: string | undefined }) {
+function UpNextCard({ field, timeZone, matches, now }: { field: FieldNow; timeZone: string | undefined; matches: OpenArenaState['matches']; now: number }) {
   const next = field.next;
+  // The same start time the projector, pit, and timer show: an estimate from the pace of play once there is one.
+  const start = next ? upcomingStart(matches, now, field.fieldId, next.match.matchKey) : null;
+  const startAt = start ? (start.atMs ?? NaN) : next ? Date.parse(next.match.scheduledStart) : NaN;
+  const startWords = next && Number.isFinite(startAt) ? `${timeOf(new Date(startAt).toISOString(), timeZone)} ${start?.kind ?? 'scheduled'}` : '';
   const holding = field.record && field.record.state === 'committed' && !isPracticeMatch(field.record.match) ? field.record : null;
   return (
     <Section title="Up next">
@@ -781,7 +786,7 @@ function UpNextCard({ field, timeZone }: { field: FieldNow; timeZone: string | u
           <dl className="mc-kv">
             <dt className="mono">{matchShort(next.match)}</dt>
             <dd>
-              {[timeOf(next.match.scheduledStart, timeZone), 'scheduled'].filter(Boolean).join(' ')}
+              {startWords}
               <div className="mc-qline">
                 {next.match.sides.map((s) => (
                   <span key={s.id} className={`chip mc-bar${s.id === 'red' || s.id === 'blue' ? ` ${s.id}` : ''}`}>

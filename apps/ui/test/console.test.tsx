@@ -18,9 +18,12 @@ import {
   stationTeams,
   stationValues,
   tabletLine,
+  upcomingStart,
   winnerLine,
   type FieldNow,
 } from '../src/pages/allinone/console.js';
+// @ts-expect-error The screens' model is plain JavaScript; the test holds the desk's Up next time equal to it.
+import { upcomingWithTimes } from '../../../surfaces/shared/model.js';
 import { EndEarlyDialog } from '../src/pages/allinone/EndEarly.js';
 import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
 import { sideLabel } from '../src/pages/allinone/parts.js';
@@ -237,5 +240,40 @@ describe('the screens card', () => {
     expect(projectorThen('running')).toBe('Under review, then the final after you post');
     expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
     expect(projectorThen(null)).toBe('');
+  });
+});
+
+describe('the Up next start time', () => {
+  const T0 = Date.parse('2026-12-20T09:00:00.000-08:00');
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const rec = (n: number, state: string, startedAt: string | null = null) => ({
+    match: { matchKey: `qm${n}`, level: 'qualification', number: n, fieldId: '1', scheduledStart: iso(T0 + (n - 1) * 7 * 60_000), sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }] },
+    state,
+    isReplay: false,
+    period: null,
+    startedAt,
+  });
+  const matchesOf = (records: ReturnType<typeof rec>[]) => ({ order: records.map((r) => r.match.matchKey), byKey: Object.fromEntries(records.map((r) => [r.match.matchKey, r])), onField: {} });
+
+  it('reads the published time before there is a pace of play', () => {
+    const matches = matchesOf([rec(1, 'scheduled'), rec(2, 'scheduled')]);
+    expect(upcomingStart(matches as never, T0, '1', 'qm2')).toEqual({ atMs: T0 + 7 * 60_000, kind: 'scheduled' });
+  });
+
+  it('gives the same estimate the projector, pit, and timer show once the event runs late', () => {
+    // Three matches started 9 minutes apart, 20 minutes late: the next ones are estimates.
+    const late = T0 + 20 * 60_000;
+    const records = [rec(1, 'posted', iso(late)), rec(2, 'posted', iso(late + 9 * 60_000)), rec(3, 'posted', iso(late + 18 * 60_000)), rec(4, 'scheduled'), rec(5, 'scheduled')];
+    const matches = matchesOf(records);
+    const now = late + 20 * 60_000;
+    const screens = upcomingWithTimes({ matches } as never, now, '1') as Array<{ record: { match: { matchKey: string } }; atMs: number | null; label: string }>;
+    for (const key of ['qm4', 'qm5']) {
+      const desk = upcomingStart(matches as never, now, '1', key)!;
+      const screen = screens.find((s) => s.record.match.matchKey === key)!;
+      expect(desk.kind).toBe('estimate');
+      expect(screen.label.toLowerCase()).toBe(desk.kind);
+      expect(desk.atMs).toBe(screen.atMs);
+    }
+    expect(upcomingStart(matches as never, now, '1', 'qm4')!.atMs).toBe(late + 27 * 60_000);
   });
 });

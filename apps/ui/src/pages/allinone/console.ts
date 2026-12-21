@@ -291,3 +291,58 @@ export function projectorThen(state: MatchRecord['state'] | null): string {
   if (state === 'loaded' || state === 'replayPending') return 'The live score once you start';
   return '';
 }
+
+/** Cycle limits for the pace of play, the same as the screens use: shorter or longer cycles are not real cycles. */
+const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, cycles: 8 };
+const UPCOMING_STATES = new Set(['scheduled', 'loaded', 'replayPending']);
+
+function medianOf(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+/**
+ * When a match on this field starts, as the audience display, pit, and timer
+ * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
+ * an estimate from the pace of play once there is one, never earlier than now
+ * or the published time; else the published time. Null when the match is not upcoming.
+ */
+export function upcomingStart(
+  matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
+  nowMs: number,
+  fieldId: string | null,
+  matchKey: string,
+): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
+  const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
+  const upcoming = matches.order
+    .map((k) => matches.byKey[k])
+    .filter((r): r is NonNullable<typeof r> => Boolean(r) && UPCOMING_STATES.has(r!.state) && onField(r!))
+    .sort((a, b) => Number(b.state === 'loaded') - Number(a.state === 'loaded'));
+  const starts = Object.values(matches.byKey)
+    .filter((r) => r.startedAt && onField(r))
+    .map((r) => Date.parse(r.startedAt!))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const cycles: number[] = [];
+  for (let i = 1; i < starts.length; i += 1) {
+    const sec = (starts[i]! - starts[i - 1]!) / 1000;
+    if (sec >= PACE.minCycleSec && sec <= PACE.maxCycleSec) cycles.push(sec);
+  }
+  const recent = cycles.slice(-PACE.cycles);
+  const cycle = recent.length ? medianOf(recent) : null;
+  let prev = starts.length ? starts[starts.length - 1]! : null;
+  for (const record of upcoming) {
+    const scheduled = Date.parse(record.match.scheduledStart);
+    let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
+    if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
+    else {
+      let at = Math.max(prev + cycle * 1000, nowMs);
+      if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
+      prev = at;
+      out = { atMs: at, kind: 'estimate' };
+    }
+    if (record.match.matchKey === matchKey) return out;
+  }
+  return null;
+}
