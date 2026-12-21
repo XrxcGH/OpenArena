@@ -8,6 +8,7 @@
  */
 
 import type { FieldMode, LogMode } from '@openarena/event-log';
+import type { PlayoffFormat } from '@openarena/schemas';
 import type { EmergencyState, StatusCardState } from './emergency.js';
 import type { MatchState, ScheduledMatch } from './match.js';
 import type { CardRecord, Correction, Dispute, MatchResult, Standings } from './results.js';
@@ -146,6 +147,64 @@ export interface PracticeSlice {
   discarded: number;
 }
 
+/** One invited team's answer during alliance selection. */
+export interface PlayoffAnswer {
+  eventId: string;
+  alliance: number;
+  team: string;
+  response: 'accepted' | 'declined';
+}
+
+/** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
+export interface PlayoffsSlice {
+  selection: {
+    status: 'none' | 'open' | 'final';
+    startedEventId: string | null;
+    allianceCount: number;
+    picksPerAlliance: number;
+    captainPromotion: boolean;
+    declinedCannotBePicked: boolean;
+    backupsAllowed: boolean;
+    formatId: string | null;
+    /** Teams in rank order when selection started. */
+    seedOrder: string[];
+    asOfMatch: string | null;
+    answers: PlayoffAnswer[];
+    finalEventId: string | null;
+  };
+  backups: Array<{ eventId: string; alliance: number; replaced: string; backup: string }>;
+  bracket: {
+    published: boolean;
+    format: PlayoffFormat | null;
+    fieldId: string | null;
+    dqLosesForAlliance: boolean;
+    advanced: Array<{ eventId: string; seriesId: string; winner: number; loser: number; matchKey: string }>;
+    /** Each playoff match key's bracket entry and the alliance on each side. */
+    matchSeries: Record<string, { seriesId: string; red: number; blue: number }>;
+  };
+}
+
+export function emptyPlayoffs(): PlayoffsSlice {
+  return {
+    selection: {
+      status: 'none',
+      startedEventId: null,
+      allianceCount: 0,
+      picksPerAlliance: 0,
+      captainPromotion: false,
+      declinedCannotBePicked: false,
+      backupsAllowed: false,
+      formatId: null,
+      seedOrder: [],
+      asOfMatch: null,
+      answers: [],
+      finalEventId: null,
+    },
+    backups: [],
+    bracket: { published: false, format: null, fieldId: null, dqLosesForAlliance: false, advanced: [], matchSeries: {} },
+  };
+}
+
 export interface OpenArenaState {
   meta: MetaSlice;
   mode: ModeSlice;
@@ -159,6 +218,7 @@ export interface OpenArenaState {
   schedule: ScheduleSlice;
   ops: OpsSlice;
   practice: PracticeSlice;
+  playoffs: PlayoffsSlice;
 }
 
 export function initialState(): OpenArenaState {
@@ -175,5 +235,6 @@ export function initialState(): OpenArenaState {
     schedule: { drafts: {}, latestDraftId: null, publishedLevels: [] },
     ops: { lastBackup: null, lastGoodBackup: null, restoredAwaitingConfirm: false, startOverrides: [] },
     practice: { lastNumber: 0, discarded: 0 },
+    playoffs: emptyPlayoffs(),
   };
 }
