@@ -1,0 +1,104 @@
+/**
+ * The public live score: side totals of an open match from its scorer
+ * entries, written as `score.realtime` at most once a gap per match.
+ *
+ * The bus listener only notes the match and sets a timer, so it does no
+ * scoring math inside `bus.publish` (which also runs inside the Stop All
+ * append). The totals are read and written from this feed's own timer, never
+ * from a request or the match timer. A match that closes, stops, or reloads
+ * drops its live score and any pending update.
+ */
+
+import type { AnyEnvelope } from '@openarena/event-log';
+
+/** The least time between two live score writes for one match. */
+export const LIVE_SCORE_GAP_MS = 1000;
+
+export type LiveSides = Array<{ id: string; score: number }>;
+
+export interface LiveScoreDeps {
+  /** Side totals of an open match, or null when it has none to show. */
+  totals(matchKey: string): LiveSides | null;
+  /** Writes `score.realtime`. */
+  write(matchKey: string, sides: LiveSides): void;
+  now(): number;
+  gapMs?: number;
+}
+
+/** Events that may change a match's live totals. */
+const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost']);
+
+/** Events after which a match has no live score. */
+const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.committed', 'desk.practice.closed']);
+
+function sameSides(a: LiveSides | undefined, b: LiveSides): boolean {
+  return !!a && a.length === b.length && a.every((s, i) => s.id === b[i]!.id && s.score === b[i]!.score);
+}
+
+export class LiveScoreFeed {
+  #last = new Map<string, LiveSides>();
+  #lastAt = new Map<string, number>();
+  #pending = new Map<string, ReturnType<typeof setTimeout>>();
+  #stopped = false;
+
+  constructor(private readonly d: LiveScoreDeps) {}
+
+  /** Keeps the last live score per match from the log. Never writes. */
+  track(ev: AnyEnvelope): void {
+    const k = (ev.data as { matchKey?: unknown } | undefined)?.matchKey;
+    if (typeof k !== 'string') return;
+    if (ev.type === 'score.realtime') {
+      const sides = (ev.data as unknown as { sides?: unknown }).sides;
+      if (Array.isArray(sides)) this.#last.set(k, sides.map((s: { id: string; score: number }) => ({ id: String(s.id), score: Number(s.score) })));
+    } else if (CLEARS.has(ev.type)) {
+      this.#last.delete(k);
+      this.#lastAt.delete(k);
+      const t = this.#pending.get(k);
+      if (t) clearTimeout(t);
+      this.#pending.delete(k);
+    }
+  }
+
+  /** Bus listener: O(1), no scoring math. */
+  onEvent = (ev: AnyEnvelope): void => {
+    this.track(ev);
+    if (!TRIGGERS.has(ev.type)) return;
+    const k = (ev.data as { matchKey?: unknown } | undefined)?.matchKey;
+    if (typeof k === 'string') this.#schedule(k);
+  };
+
+  #schedule(k: string): void {
+    if (this.#stopped || this.#pending.has(k)) return;
+    const gap = this.d.gapMs ?? LIVE_SCORE_GAP_MS;
+    const wait = Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now());
+    const t = setTimeout(() => {
+      this.#pending.delete(k);
+      this.#emit(k);
+    }, wait);
+    (t as { unref?: () => void }).unref?.();
+    this.#pending.set(k, t);
+  }
+
+  #emit(k: string): void {
+    if (this.#stopped) return;
+    try {
+      const sides = this.d.totals(k);
+      if (!sides || sameSides(this.#last.get(k), sides)) return;
+      this.#lastAt.set(k, this.d.now());
+      this.d.write(k, sides);
+    } catch {
+      // A failed read or write skips this update; the next entry tries again.
+    }
+  }
+
+  /** The last live score per match. */
+  snapshot(): Record<string, LiveSides> {
+    return Object.fromEntries([...this.#last].map(([k, sides]) => [k, sides.map((s) => ({ ...s }))]));
+  }
+
+  stop(): void {
+    this.#stopped = true;
+    for (const t of this.#pending.values()) clearTimeout(t);
+    this.#pending.clear();
+  }
+}

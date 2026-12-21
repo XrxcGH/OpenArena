@@ -700,6 +700,24 @@ export class Engine {
     return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice };
   }
 
+  /** Side totals of an open match from its merged scorer entries, for the live score. Null when it is not open or the engine may not score. */
+  liveTotals(matchKey: string): Array<{ id: string; score: number }> | null {
+    if (this.#scoringGate()) return null;
+    const record = this.#match(matchKey);
+    if (!record || (record.state !== 'running' && record.state !== 'scoring' && record.state !== 'underReview')) return null;
+    const view = this.reviewView(matchKey);
+    if (!view) return null;
+    return record.match.sides.map((s) => ({ id: s.id, score: view.totals[s.id] ?? 0 }));
+  }
+
+  /** Writes the public live score: side totals only, never a breakdown, a station, or a tablet. */
+  writeLiveScore(matchKey: string, sides: Array<{ id: string; score: number }>): AnyEnvelope {
+    const record = this.#match(matchKey);
+    const started = record?.state === 'running' && record.startedAt ? Date.parse(record.startedAt) : NaN;
+    const clock = Number.isFinite(started) ? Math.max(0, Math.floor((this.d.now().getTime() - started) / 1000)) : undefined;
+    return this.#write('score.realtime', { matchKey, sides }, { visibility: 'public', by: 'core', matchKey, confidence: 'derived', ...(clock !== undefined ? { matchClock: clock } : {}) });
+  }
+
   #reviewer(actor: Actor): string | null {
     if (has(actor, 'official')) return 'official';
     if (has(actor, 'desk')) return 'desk';

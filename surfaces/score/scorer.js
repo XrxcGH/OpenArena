@@ -7,7 +7,7 @@
  */
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
-import { onTabletState, setBar, tabletState, yesNoControl } from '../shared/tablet.js';
+import { onTabletState, setBar, setStripSide, tabletState, yesNoControl } from '../shared/tablet.js';
 import { countBox, countHeld, typedCount } from '../shared/count.js';
 import { PRACTICE_LINE } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
@@ -369,6 +369,7 @@ function draw() {
   if (!context) return;
   const p = ensureParts();
   setBar({ station });
+  setStripSide((context.stations ?? []).find((/** @type {any} */ s) => s.stationId === station)?.side ?? null);
 
   setText(p.pack, context.packName ?? '');
   const stations = /** @type {any[]} */ (context.stations ?? []);

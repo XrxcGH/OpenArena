@@ -34,6 +34,7 @@ import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backup
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { MatchTimer } from './allinone/match-timer.js';
+import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
 
@@ -84,6 +85,8 @@ export interface StartOptions {
   now?: () => Date;
   /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
   monitor?: LoopLagMonitor;
+  /** Least ms between live score writes per match (tests shorten it). */
+  liveScoreGapMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
   /** Season packs and program profiles; the built-in ones when absent. */
@@ -296,6 +299,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
+  const liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => { engine.writeLiveScore(k, s); }, now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) });
+  for (const ev of log.events.slice(-bus.size)) liveScores.track(ev);
+  bus.subscribe(liveScores.onEvent);
 
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : library && !options.demo ? join(dirname(library.root), 'backups') : null;
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
@@ -467,6 +473,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     uiDir: config.uiDir,
     bus,
     getState: () => state,
+    getLive: () => liveScores.snapshot(),
     getStream: () => log.stream,
     startedAt,
     clients,
@@ -489,6 +496,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     });
   } catch (err) {
     timer.stopAll();
+    liveScores.stop();
     if (!options.monitor) monitor.stop();
     robot.shutdown();
     log.close();
@@ -561,6 +569,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       clearInterval(snapTimer);
       clearInterval(backupTimer);
       timer.stopAll();
+      liveScores.stop();
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       await stopLan(lanState);

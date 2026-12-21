@@ -41,6 +41,8 @@ export interface ServerDeps {
   uiDir: string | null;
   bus: EventBus;
   getState: () => OpenArenaState;
+  /** The last live score per open match (side totals only). Absent: screens get no live score in public state. */
+  getLive?: () => Record<string, Array<{ id: string; score: number }>>;
   getStream: () => string;
   /** When this core started: screens reload when it changes, since a new core may serve another event's log under the same stream. */
   startedAt?: string;
@@ -116,9 +118,14 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
   return out;
 }
 
-/** State a viewer may see: no scorer entries, corrections, or robot state. */
-export function publicState(state: OpenArenaState) {
+/** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
+export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}) {
   const settings = state.event.settings;
+  const openLive: Record<string, Array<{ id: string; score: number }>> = {};
+  for (const [k, sides] of Object.entries(live)) {
+    const s = state.matches.byKey[k]?.state;
+    if (s === 'running' || s === 'scoring' || s === 'underReview') openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
+  }
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
@@ -133,6 +140,7 @@ export function publicState(state: OpenArenaState) {
     teams: publicTeams(state),
     // Screen settings the host chose. The software credit is on unless the host turned it off.
     display: { credit: settings?.groundworkCredit !== false },
+    live: openLive,
   };
 }
 
@@ -228,7 +236,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
-    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState()));
+    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}));
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/robot') {
