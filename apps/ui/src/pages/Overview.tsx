@@ -1,4 +1,4 @@
-import { MATCH_STATE_LABELS, isPracticeMatch, matchShort, modeBadge, nextMatch, paceWords } from '@openarena/domain';
+import { MATCH_STATE_LABELS, matchShort, modeBadge, nextMatch, paceWords } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { openSurface } from '../lib/openSurface.js';
@@ -33,7 +33,7 @@ export function OverviewPage({ state }: PageProps) {
       return iso;
     }
   };
-  const qual = state.matches.order.filter((k) => state.matches.byKey[k] && !isPracticeMatch(state.matches.byKey[k]!.match));
+  const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
   const played = qual.filter((k) => state.scoring.results[k]).length;
   const next = nextMatch(state);
   const open = (path: string) =>

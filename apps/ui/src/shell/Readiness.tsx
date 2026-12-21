@@ -8,7 +8,6 @@ import {
   READY_GLYPH,
   READY_TONE_WORD,
   isLoopbackAddress,
-  isPracticeMatch,
   readinessHeadline,
   readinessItems,
   type DeskInfo,
@@ -85,7 +84,7 @@ function lanOf(desk: DeskInfo): ReadinessInput['lan'] {
 export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: ReadinessLive | null): ReadinessInput {
   return {
     teams: desk.teams.length,
-    qualMatches: state.matches.order.filter((k) => state.matches.byKey[k] && !isPracticeMatch(state.matches.byKey[k]!.match)).length,
+    qualMatches: state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification').length,
     published: state.schedule.publishedLevels.some((l) => l !== 'practice'),
     lan: lanOf(desk),
     codes: codesOf(desk),
