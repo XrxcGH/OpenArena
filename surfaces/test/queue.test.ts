@@ -3,6 +3,7 @@
  * (audit medium 3): a refusal moves it to a held list with the reason, and
  * waiting leaves it queued. Each match shows one status line.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Queued } from '../score/drafts.js';
 import type { Held } from '../score/queue.js';
@@ -138,5 +139,20 @@ describe('entryStatus', () => {
     expect(entryStatus({ ...base, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_OPEN });
     expect(entryStatus({ ...base, open: false, myEntry, values: { a: 4 } })).toMatchObject({ tone: 'note', text: CHANGED_CLOSED });
     expect(entryStatus(base)).toMatchObject({ tone: 'none', text: NOTHING_SENT });
+  });
+});
+
+describe('the scorer page', () => {
+  const src = readFileSync(new URL('../score/scorer.js', import.meta.url), 'utf8');
+
+  it('never drops by position and sends through afterSend', () => {
+    expect(src).not.toContain('queue.shift(');
+    expect(src).toMatch(/afterSend\(\{ queue, held \}/);
+  });
+
+  it('draws in place, with one page rebuild only when the page is missing', () => {
+    expect(src).not.toMatch(/import \{[^}]*\bredraw\b[^}]*\} from '\.\.\/shared\/count\.js'/);
+    expect(src.match(/app\.replaceChildren\(/g)).toHaveLength(1);
+    expect(src).toMatch(/function ensureParts\(\) \{\s*if \(parts\?\.bar\.isConnected\) return parts;\s*app\.replaceChildren\(\)/);
   });
 });

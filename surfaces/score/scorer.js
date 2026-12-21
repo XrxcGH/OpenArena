@@ -8,7 +8,7 @@
 import { restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { onTabletState, setBar, tabletState, yesNoControl } from '../shared/tablet.js';
-import { countBox, redraw, typedCount } from '../shared/count.js';
+import { countBox, countHeld, typedCount } from '../shared/count.js';
 import { PRACTICE_LINE } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
 import { matchTitle, sideLabel } from '../shared/model.js';
@@ -79,8 +79,6 @@ let context = null;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let sendTimer = null;
 let signingIn = false;
-/** What was last drawn; the page redraws only when it changes, so a menu stays open. */
-let drawn = '';
 
 /** @param {string} stationId */
 function nextSeq(stationId) {
@@ -252,53 +250,75 @@ function setValue(matchKey, path, value) {
 }
 
 /**
+ * One field's control, built once; set() updates it in place on every draw, so
+ * a tap on a kept button always lands and a focused box keeps its number.
  * @param {string} matchKey
  * @param {string} path
  * @param {{ label: string, kind: string, min: number | null, max: number | null, choices: string[] | null }} info
- * @param {unknown} value
- * @param {boolean} open
+ * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
  */
-function control(matchKey, path, info, value, open) {
-  if (info.kind === 'boolean') {
-    const yn = yesNoControl((v) => setValue(matchKey, path, v), info.label);
-    yn.set(value, open);
-    return yn.el;
-  }
+function control(matchKey, path, info) {
+  if (info.kind === 'boolean') return yesNoControl((v) => setValue(matchKey, path, v), info.label);
   if (info.kind === 'choice') {
-    const s = h('select', {}, [h('option', { value: '' }, ['None']), ...(info.choices ?? []).map((c) => h('option', { value: c }, [c]))]);
-    s.value = typeof value === 'string' ? value : '';
-    s.disabled = !open;
+    const s = /** @type {HTMLSelectElement} */ (h('select', {}, [h('option', { value: '' }, ['None']), ...(info.choices ?? []).map((c) => h('option', { value: c }, [c]))]));
     s.addEventListener('change', () => setValue(matchKey, path, s.value === '' ? null : s.value));
-    return s;
+    return {
+      el: s,
+      set(value, open) {
+        if (document.activeElement !== s) s.value = typeof value === 'string' ? value : '';
+        s.disabled = !open;
+      },
+    };
   }
-  const n = typeof value === 'number' ? value : 0;
-  const minus = h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']);
-  const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
-  minus.disabled = !open || n <= (info.min ?? 0);
-  plus.disabled = !open || (info.max !== null && n >= info.max);
-  minus.addEventListener('click', () => setValue(matchKey, path, n - 1));
-  plus.addEventListener('click', () => setValue(matchKey, path, n + 1));
+  let cur = 0;
+  const minus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']));
+  const plus = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']));
+  minus.addEventListener('click', () => setValue(matchKey, path, cur - 1));
+  plus.addEventListener('click', () => setValue(matchKey, path, cur + 1));
   // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
-  const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min, max: info.max, disabled: !open, onCommit: (v) => setValue(matchKey, path, v) }) : h('output', {}, [String(n)]);
-  return h('span', { class: 'fs-count' }, [minus, shown, plus]);
+  const shown = typedCount(info) ? countBox({ label: info.label, path, value: 0, min: info.min, max: info.max, disabled: true, onCommit: (v) => setValue(matchKey, path, v) }) : h('output', {}, ['0']);
+  const box = shown instanceof HTMLInputElement ? shown : null;
+  return {
+    el: h('span', { class: 'fs-count' }, [minus, shown, plus]),
+    set(value, open) {
+      cur = typeof value === 'number' ? value : 0;
+      minus.disabled = !open || cur <= (info.min ?? 0);
+      plus.disabled = !open || (info.max !== null && cur >= info.max);
+      if (!box) {
+        if (shown.textContent !== String(cur)) shown.textContent = String(cur);
+        return;
+      }
+      box.disabled = !open;
+      // A focused box, or one holding a number not yet committed, keeps what the scorer typed.
+      if (document.activeElement === box || countHeld(box)) return;
+      box.value = String(cur);
+      box.dataset.committed = String(cur);
+    },
+  };
 }
 
-/** Redraws, but never while a count box holds a half-typed number; the focus stays in the box. */
+/**
+ * @typedef {{ el: HTMLElement, struct: string, handles: Map<string, { set: (value: unknown, open: boolean) => void }>, title: HTMLElement, chips: HTMLElement, practice: HTMLElement, stateLine: HTMLElement, status: HTMLElement, glyph: HTMLElement, text: HTMLElement, send: HTMLButtonElement }} View
+ * @typedef {{ bar: HTMLElement, pack: HTMLElement, pick: HTMLSelectElement, lock: HTMLElement, problem: HTMLElement, notices: HTMLElement, held: HTMLElement, list: HTMLElement, stationsKey: string }} Parts
+ */
+
+/** @type {Parts | null} The page's four sections, built once. */
+let parts = null;
+/** @type {Map<string, View>} One view per open match, kept across draws. */
+const views = new Map();
+
+/** Draws in place. Nothing a scorer is touching or typing in is rebuilt; it draws when the focus leaves. */
 function render() {
-  redraw(document, app, draw);
+  draw();
 }
 
-function draw() {
-  if (!context) return;
-  const shape = JSON.stringify([context, offline, queue, held, waitWhy, stationSays, pendingKey, confirmDiscard, station, stationProblem, drafts]);
-  if (shape === drawn) return;
-  drawn = shape;
-  setBar({ station });
+/** Builds the page's sections when they are missing (the first draw, or after the sign-in form replaced the page). */
+function ensureParts() {
+  if (parts?.bar.isConnected) return parts;
   app.replaceChildren();
-  const bar = h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), h('span', { class: 'grow' }, [context.packName ?? ''])]);
-  const pick = h('select', { 'aria-label': 'Station' }, [h('option', { value: '' }, ['Choose this tablet\'s station'])]);
-  for (const s of context.stations ?? []) pick.append(h('option', { value: s.stationId }, [s.label ?? s.stationId]));
-  pick.value = station ?? '';
+  views.clear();
+  const pack = h('span', { class: 'grow' }, []);
+  const pick = /** @type {HTMLSelectElement} */ (h('select', { 'aria-label': 'Station' }, []));
   pick.addEventListener('change', () => {
     station = pick.value || null;
     stationProblem = '';
@@ -306,68 +326,151 @@ function draw() {
     void refresh();
     void heartbeat();
   });
+  const lock = h('p', { class: 'fs-muted fs-hidden' }, [STATION_LOCKED]);
+  const problem = h('p', { class: 'fs-line bad fs-hidden', role: 'alert' }, []);
+  const bar = h('div', {}, [h('div', { class: 'fs-bar' }, [h('strong', {}, ['Scoring']), pack, pick]), lock, problem]);
+  const notices = h('div', { class: 'fs-notices' }, []);
+  const held = h('section', { class: 'fs-held-list fs-hidden' }, []);
+  const list = h('div', {}, []);
+  app.append(bar, notices, held, list);
+  parts = { bar, pack, pick, lock, problem, notices, held, list, stationsKey: '' };
+  return parts;
+}
+
+/**
+ * True while a box or menu inside `el` has focus. A focused button does not
+ * count, so Send again and Discard still change the card they are on.
+ * @param {HTMLElement} el
+ */
+function focusIn(el) {
+  const a = document.activeElement;
+  return Boolean(a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+}
+
+/**
+ * Rebuilds an element's contents only when its key changed and nothing in it is being typed in.
+ * @param {HTMLElement} el
+ * @param {string} key
+ * @param {() => Node[]} build
+ */
+function patch(el, key, build) {
+  if (el.dataset.key === key) return;
+  if (focusIn(el)) return;
+  el.replaceChildren(...build());
+  el.dataset.key = key;
+}
+
+/** @param {HTMLElement} el @param {string} text */
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function draw() {
+  if (!context) return;
+  const p = ensureParts();
+  setBar({ station });
+
+  setText(p.pack, context.packName ?? '');
+  const stations = /** @type {any[]} */ (context.stations ?? []);
+  const stationsKey = JSON.stringify(stations.map((s) => [s.stationId, s.label]));
+  if (stationsKey !== p.stationsKey && document.activeElement !== p.pick) {
+    p.pick.replaceChildren(h('option', { value: '' }, ['Choose this tablet\'s station']), ...stations.map((s) => h('option', { value: s.stationId }, [s.label ?? s.stationId])));
+    p.stationsKey = stationsKey;
+  }
+  if (document.activeElement !== p.pick) p.pick.value = station ?? '';
   // A station never changes under an open match: entries would go to the wrong side.
   const locked = Boolean(station) && (context.matches ?? []).some((/** @type {any} */ m) => m.state === 'running' || m.state === 'scoring');
-  pick.disabled = locked;
-  bar.append(pick);
-  app.append(bar);
-  if (locked) app.append(h('p', { class: 'fs-muted' }, [STATION_LOCKED]));
-  if (stationProblem) app.append(h('p', { class: 'fs-line bad', role: 'alert' }, [stationProblem]));
+  p.pick.disabled = locked;
+  p.lock.classList.toggle('fs-hidden', !locked);
+  setText(p.problem, stationProblem);
+  p.problem.classList.toggle('fs-hidden', !stationProblem);
 
-  if (offline) app.append(h('p', { class: 'fs-line bad', role: 'alert' }, [OFFLINE, ' Keep scoring. Do not close this page.']));
-  if (stationSays) app.append(h('p', { class: 'fs-line bad', role: 'alert' }, [stationSays]));
-  if (queue.length > 0) app.append(h('p', { class: 'fs-line' }, [waitingLine(queue.length)]));
-  if (held.length > 0) app.append(heldList());
-  if (context.says) {
-    app.append(h('p', { class: 'fs-line' }, [context.says]));
-    return;
-  }
-  if (!station) {
-    app.append(h('p', { class: 'fs-line' }, ['Choose the station this tablet scores.']));
-    return;
-  }
   const matches = /** @type {any[]} */ (context.matches ?? []);
-  if (matches.length === 0) {
-    app.append(h('p', { class: 'fs-line' }, ['No match is loaded yet. The desk loads the next match from the console.']));
-    return;
-  }
-  for (const m of matches) {
-    const open = m.state === 'running' || m.state === 'scoring';
-    const practice = m.level === 'practice';
-    // One chip per side, every team in it, so three-team alliances read as plainly as two.
-    const chips = m.sides.map((/** @type {any} */ s) => h('span', { class: 'chip', 'data-side': s.id }, [`${sideLabel(s.id)} ${s.teams.join(' \u00b7 ')}`]));
-    app.append(
-      h('h1', {}, [titleOf(m)]),
-      h('div', { class: 'fs-sides' }, chips),
-    );
-    if (practice) app.append(h('p', { class: 'fs-muted' }, [PRACTICE_LINE]));
-    if (m.state === 'loaded') app.append(h('p', { class: 'fs-line' }, ['Entry opens when the match starts.']));
-    if (m.state === 'underReview') app.append(h('p', { class: 'fs-line' }, ['The head referee is reviewing this match. Entries are closed.']));
-    // reconcile() seeds from what the desk already has, so a reloaded tablet shows its last entry.
-    const values = drafts[m.matchKey]?.values ?? {};
-    for (const [path, info] of Object.entries(/** @type {Record<string, any>} */ (m.paths))) {
-      const row = h('div', { class: `fs-row fs-side-${info.side ?? 'field'}` }, [h('span', {}, [info.label]), control(m.matchKey, path, info, values[path], open)]);
-      app.append(row);
-    }
-    const st = entryStatus({ matchKey: m.matchKey, stationId: station, open, queue, held, pending: pendingKey === m.matchKey, offline, why: waitWhy, myEntry: m.myEntry ?? null, values, clockText: wallClock });
-    const send = h('button', { type: 'button', class: 'primary' }, ['Send now']);
-    send.disabled = !open;
-    send.addEventListener('click', () => queueEntry(m.matchKey));
-    app.append(statusLine(st), h('div', { class: 'fs-bar' }, [h('span', { class: 'grow' }), send]));
-  }
-}
+  const showMatches = !context.says && Boolean(station) && matches.length > 0;
+  /** @type {Array<[string, boolean]>} sentence, and whether it is an alert */
+  const lines = [];
+  if (offline) lines.push([`${OFFLINE} Keep scoring. Do not close this page.`, true]);
+  if (stationSays) lines.push([stationSays, true]);
+  if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
+  if (context.says) lines.push([context.says, false]);
+  else if (!station) lines.push(['Choose the station this tablet scores.', false]);
+  else if (matches.length === 0) lines.push(['No match is loaded yet. The desk loads the next match from the console.', false]);
+  patch(p.notices, JSON.stringify(lines), () => lines.map(([text, bad]) => h('p', bad ? { class: 'fs-line bad', role: 'alert' } : { class: 'fs-line' }, [text])));
 
-/** One match's status: a glyph and a sentence, read out when it changes. @param {{ tone: string, glyph: string, text: string }} st */
-function statusLine(st) {
-  const p = h('p', { class: 'fs-status', role: 'status', 'aria-live': 'polite' }, [h('span', { class: 'fs-glyph', 'aria-hidden': 'true' }, [st.glyph]), h('span', {}, [st.text])]);
-  p.dataset.tone = st.tone;
-  return p;
-}
-
-/** The entries the desk refused, each with its reason, its values in words, Send again, and Discard. */
-function heldList() {
   const eventKey = tabletState()?.meta?.eventKey ?? '';
-  const list = h('section', { class: 'fs-held-list' }, [h('h2', {}, [HELD_HEAD]), h('p', { class: 'fs-muted' }, [HELD_NOTE])]);
+  p.held.classList.toggle('fs-hidden', held.length === 0);
+  patch(p.held, JSON.stringify([held.map(heldKey), held.map((x) => x.says), confirmDiscard, eventKey]), () => heldParts(eventKey));
+
+  const shown = showMatches ? matches : [];
+  for (const [key, v] of views) {
+    if (shown.some((m) => m.matchKey === key)) continue;
+    v.el.remove();
+    views.delete(key);
+  }
+  for (const m of shown) {
+    const struct = JSON.stringify([m.matchKey, station, Object.entries(/** @type {Record<string, any>} */ (m.paths)).map(([path, i]) => [path, i.kind, i.label, i.min, i.max, i.choices, i.side])]);
+    let v = views.get(m.matchKey);
+    if (v && v.struct !== struct && !focusIn(v.el)) {
+      v.el.remove();
+      v = undefined;
+    }
+    if (!v) {
+      v = buildView(m, struct);
+      views.set(m.matchKey, v);
+    }
+    updateView(v, m);
+  }
+  // Re-append only when the order on the page differs from the desk's.
+  const order = shown.map((m) => /** @type {View} */ (views.get(m.matchKey)).el);
+  if (order.some((el, i) => p.list.children[i] !== el) || p.list.children.length !== order.length) p.list.replaceChildren(...order);
+}
+
+/** @param {any} m @param {string} struct @returns {View} */
+function buildView(m, struct) {
+  const title = h('h1', {}, []);
+  const chips = h('div', { class: 'fs-sides' }, []);
+  const practice = h('p', { class: 'fs-muted fs-hidden' }, [PRACTICE_LINE]);
+  const stateLine = h('p', { class: 'fs-line fs-hidden' }, []);
+  /** @type {View['handles']} */
+  const handles = new Map();
+  const rows = Object.entries(/** @type {Record<string, any>} */ (m.paths)).map(([path, info]) => {
+    const c = control(m.matchKey, path, info);
+    handles.set(path, c);
+    return h('div', { class: `fs-row fs-side-${info.side ?? 'field'}` }, [h('span', {}, [info.label]), c.el]);
+  });
+  const glyph = h('span', { class: 'fs-glyph', 'aria-hidden': 'true' }, []);
+  const text = h('span', {}, []);
+  const status = h('p', { class: 'fs-status', role: 'status', 'aria-live': 'polite' }, [glyph, text]);
+  const send = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'primary' }, ['Send now']));
+  send.addEventListener('click', () => queueEntry(m.matchKey));
+  const el = h('section', { class: 'fs-match' }, [title, chips, practice, stateLine, ...rows, status, h('div', { class: 'fs-bar' }, [h('span', { class: 'grow' }, []), send])]);
+  return { el, struct, handles, title, chips, practice, stateLine, status, glyph, text, send };
+}
+
+/** @param {View} v @param {any} m */
+function updateView(v, m) {
+  const open = m.state === 'running' || m.state === 'scoring';
+  setText(v.title, titleOf(m));
+  // One chip per side, every team in it, so three-team alliances read as plainly as two.
+  patch(v.chips, JSON.stringify(m.sides), () => m.sides.map((/** @type {any} */ s) => h('span', { class: 'chip', 'data-side': s.id }, [`${sideLabel(s.id)} ${s.teams.join(' \u00b7 ')}`])));
+  v.practice.classList.toggle('fs-hidden', m.level !== 'practice');
+  const stateText = m.state === 'loaded' ? 'Entry opens when the match starts.' : m.state === 'underReview' ? 'The head referee is reviewing this match. Entries are closed.' : '';
+  setText(v.stateLine, stateText);
+  v.stateLine.classList.toggle('fs-hidden', stateText === '');
+  // reconcile() seeds from what the desk already has, so a reloaded tablet shows its last entry.
+  const values = drafts[m.matchKey]?.values ?? {};
+  for (const [path, c] of v.handles) c.set(values[path], open);
+  const st = entryStatus({ matchKey: m.matchKey, stationId: station ?? '', open, queue, held, pending: pendingKey === m.matchKey, offline, why: waitWhy, myEntry: m.myEntry ?? null, values, clockText: wallClock });
+  if (v.status.dataset.tone !== st.tone) v.status.dataset.tone = st.tone;
+  setText(v.glyph, st.glyph);
+  setText(v.text, st.text);
+  v.send.disabled = !open;
+}
+
+/** The entries the desk refused, each with its reason, its values in words, Send again, and Discard. @param {string} eventKey */
+function heldParts(eventKey) {
+  /** @type {Node[]} */
+  const out = [h('h2', {}, [HELD_HEAD]), h('p', { class: 'fs-muted' }, [HELD_NOTE])];
   for (const x of held) {
     const key = heldKey(x);
     const actions = h('div', { class: 'fs-held-actions' }, []);
@@ -379,7 +482,7 @@ function heldList() {
     const drop = h('button', { type: 'button' }, [confirmDiscard === key ? DISCARD_CONFIRM : DISCARD]);
     drop.addEventListener('click', () => discard(key));
     actions.append(drop);
-    list.append(
+    out.push(
       h('div', { class: 'fs-held' }, [
         h('strong', {}, [x.title]),
         h('p', {}, [x.says]),
@@ -389,7 +492,7 @@ function heldList() {
       ]),
     );
   }
-  return list;
+  return out;
 }
 
 async function heartbeat() {
@@ -422,3 +525,5 @@ void refresh();
 setInterval(() => void refresh(), 2000);
 setInterval(() => void heartbeat(), 5000);
 window.addEventListener('online', () => void flush());
+// Anything skipped while a control had focus draws when the focus leaves.
+app.addEventListener('focusout', () => setTimeout(render, 0));
