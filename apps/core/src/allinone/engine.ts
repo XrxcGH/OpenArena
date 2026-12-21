@@ -348,8 +348,7 @@ export class Engine {
     const state = this.state;
     if (!state.schedule.publishedLevels.includes('qualification')) return refuse('Publish a qualification schedule first.');
     // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
-    const selection = (state as unknown as { playoffs?: { selection: { status: string } } }).playoffs?.selection.status ?? 'none';
-    if (selection !== 'none') return refuse('Alliance selection has started, so the qualification schedule stays.');
+    if ((state.playoffs?.selection.status ?? 'none') !== 'none') return refuse('Alliance selection has started, so the qualification schedule stays.');
     const kind = input.kind as ScheduleEditKind;
     if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, or lateTeam.', 422);
     const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
