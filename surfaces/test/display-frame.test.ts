@@ -90,6 +90,16 @@ describe('the match frame', () => {
     expect(f.says).toEqual(expect.objectContaining({ what: expect.any(String) }));
   });
 
+  it('holds a committed score under review, with no Winner outline, until the desk posts it', () => {
+    const r = record(1, 'committed', red, blue, { startedAt: iso(start) });
+    const f = matchFrame(stateWith([r], { results: { 'demo:qm1': result() } }), r, { timing, nowMs: start + 300_000 });
+    expect(f.kind).toBe('review');
+    expect(f.tag?.word).toBe(ARENA_WORDS.underReview);
+    expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'now', 'next']);
+    expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
+    expect(f.halves[0]!.opts).toEqual({ score: true, plain: true, tag: ARENA_WORDS.unofficial });
+  });
+
   it('stops with the time left when this screen saw the stop, and no word when it did not', () => {
     const r = running({ state: 'aborted' });
     const seen = matchFrame(stateWith([r]), r, { timing, nowMs: start + 90_000, stoppedAt: start + 60_000 });

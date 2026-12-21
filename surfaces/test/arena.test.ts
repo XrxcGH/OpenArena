@@ -120,6 +120,17 @@ describe('the match view words', () => {
     expect(matchViewKind(record(1, 'posted', [], []), { kind: 'final', sides: [], label: '', plain: false })).toBe('final');
   });
 
+  it('keeps a committed all-in-one match under review until the desk posts it, but not a practice match', () => {
+    const final = { kind: 'final' as const, sides: [], label: '', plain: false };
+    const committed = record(1, 'committed', [], []);
+    expect(matchViewKind(committed, final, stateWith([committed]))).toBe('review');
+    expect(matchViewKind(record(1, 'posted', [], []), final, stateWith([committed]))).toBe('final');
+    const practice = record(1, 'committed', [], [], { match: { ...committed.match, matchKey: 'demo:p1', level: 'practice' } });
+    expect(matchViewKind(practice, final, stateWith([practice]))).toBe('final');
+    const linked = stateWith([committed], { mode: { fieldMode: 'linked', fieldSystem: 'FTC Live', official: false } });
+    expect(matchViewKind(committed, final, linked)).toBe('final');
+  });
+
   it('says why in one sentence and a reason, with an icon, and practice says it does not count', () => {
     expect(saysFor('stopped')).toEqual({ ...SAYS.aborted, icon: 'x' });
     expect(saysFor('review', { state: 'scoring' })).toEqual({ ...SAYS.scoring, icon: 'clock' });

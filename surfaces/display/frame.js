@@ -108,7 +108,7 @@ export function headTag(state, kind, record) {
 export function matchFrame(state, record, opts) {
   const timing = opts.timing ?? null;
   const view = scoreView(state, record, opts.live ?? {}, opts.labels ?? []);
-  const kind = matchViewKind(record, view);
+  const kind = matchViewKind(record, view, state);
   const practice = isPractice(record.match);
   const clock = clockView(timing, record, opts.nowMs, opts.stoppedAt);
   const hasScore = view.kind !== 'none';
@@ -140,7 +140,8 @@ export function matchFrame(state, record, opts) {
       center.mode = 'review';
       center.phase = ARENA_WORDS.matchOver;
       center.quiet = true;
-      center.steps = reviewSteps(record.state);
+      // A committed match waiting for the desk's post reads as under review, step for step.
+      center.steps = reviewSteps(record.state === 'committed' ? 'underReview' : record.state);
       half = () => (hasScore ? { score: true, plain: true, tag: ARENA_WORDS.unofficial } : { plain: true, teamsOnly: true });
       break;
     case 'final': {
@@ -171,7 +172,8 @@ export function matchFrame(state, record, opts) {
     of: matchOf(state, record),
     tag: headTag(state, kind, record),
     field: fieldWord(state, record.match.fieldId),
-    halves: view.sides.map((side) => ({ side, opts: half(side) })),
+    // Held for the post, a committed score shows no Winner outline yet.
+    halves: view.sides.map((side) => (kind === 'review' && side.word ? { ...side, word: '' } : side)).map((side) => ({ side, opts: half(side) })),
     center,
     final: kind === 'final',
     rail: rail && rail.segments.length > 0 ? rail : null,

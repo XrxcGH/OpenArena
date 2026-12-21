@@ -795,9 +795,10 @@ export function breakdownView(result, timing) {
 /**
  * @param {MatchRecord | null} record
  * @param {ScoreView | null} [view] scoreView for the record, so a committed result reads final only when it is.
+ * @param {PublicState | null} [state] With it, a committed all-in-one match stays under review until the desk posts it, as the desk says it will. Practice shows its final at once.
  * @returns {MatchViewKind}
  */
-export function matchViewKind(record, view = null) {
+export function matchViewKind(record, view = null, state = null) {
   if (!record) return 'standby';
   switch (record.state) {
     case 'scheduled':
@@ -811,6 +812,8 @@ export function matchViewKind(record, view = null) {
     case 'underReview':
       return 'review';
     case 'committed':
+      if (state?.mode?.fieldMode === 'allInOne' && !isPractice(record.match)) return 'review';
+      return view && view.kind !== 'final' ? 'review' : 'final';
     case 'posted':
       return view && view.kind !== 'final' ? 'review' : 'final';
     case 'aborted':

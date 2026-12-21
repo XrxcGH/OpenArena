@@ -77,7 +77,7 @@ export function nowCard(state, nowMs, opts) {
   if (onField) {
     const record = onField.record;
     const view = scoreView(state, record, opts.live ?? {}, labels);
-    const kind = matchViewKind(record, view);
+    const kind = matchViewKind(record, view, state);
     const practice = isPractice(record.match);
     const clock = clockView(opts.timing ?? null, record, nowMs, opts.stopped?.[record.match.matchKey]);
     const sides = view.kind === 'none' ? null : view.sides.map((s) => ({ id: s.id, label: sideLabel(s.id, labels), score: s.score ?? 0 }));
