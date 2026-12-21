@@ -541,6 +541,7 @@ export function bracketView(state: OpenArenaState): BracketView | null {
 export interface PublicPlayoffs {
   selection: {
     status: PlayoffsSlice['selection']['status'];
+    picksPerAlliance: number;
     alliances: Array<Pick<AllianceView, 'alliance' | 'captain' | 'picks' | 'backup' | 'lineup'>>;
     onClock: SelectionClock | null;
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
@@ -559,6 +560,7 @@ export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
   return {
     selection: {
       status: slice.selection.status,
+      picksPerAlliance: slice.selection.picksPerAlliance,
       alliances: view.alliances.map((a) => ({ alliance: a.alliance, captain: a.captain, picks: a.picks, backup: a.backup, lineup: a.lineup })),
       onClock: slice.selection.status === 'open' ? view.onClock : null,
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,

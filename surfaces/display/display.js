@@ -18,6 +18,7 @@ import { clockView } from '../shared/clock.js';
 import { creditOn, setText, syncCredit, wallClock } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { displayRecord, idlePlan, matchOnField, matchStatusLine, matchTitle, nowPlaying, nowPlayingLine, pages, plainSides, rankingsView, resultHoldMs, returnLine, scoreView, upcomingWithTimes } from '../shared/model.js';
+import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, renderAllianceTable, renderBracket, selectionHead } from '../shared/playoffs.js';
 import { STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderPlate, renderRankTable, showPanel } from '../shared/views.js';
@@ -31,6 +32,8 @@ const panels = {
   next: byId('next-view'),
   rankings: byId('rank-view'),
   card: byId('card-view'),
+  alliances: byId('alliance-view'),
+  bracket: byId('bracket-view'),
 };
 const rotator = new Rotator(DWELL_MS);
 
@@ -75,8 +78,14 @@ function render(ctx) {
   const ranks = rankingsView(state);
   const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
   const list = [];
-  if (plan.panels.includes('next')) list.push('next');
-  rankPages.forEach((_, i) => list.push(`rank:${i}`));
+  // Alliance selection holds the screen; once the bracket is out it takes the rankings' turn.
+  const extra = playoffPanels(state);
+  if (extra.includes('alliances')) list.push('alliances');
+  else {
+    if (plan.panels.includes('next')) list.push('next');
+    if (extra.includes('bracket')) list.push('bracket');
+    else rankPages.forEach((_, i) => list.push(`rank:${i}`));
+  }
   const active = rotator.current(list, ctx.now());
   if (!active) {
     showVenue(false);
@@ -101,6 +110,26 @@ function render(ctx) {
     if (a) renderPlate(byId('next-a'), a, { showScore: false });
     if (b) renderPlate(byId('next-b'), b, { showScore: false });
     setText(byId('record-line'), '');
+    return;
+  }
+
+  if (active === 'alliances') {
+    showPanel(panels, 'alliances');
+    setText(byId('title'), 'Alliance selection');
+    setText(byId('head-note'), selectionHead(state));
+    const choosing = state.playoffs?.selection?.onClock?.alliance ?? null;
+    renderAllianceTable(/** @type {HTMLTableElement} */ (byId('alliance-table')), allianceRows(state), choosing);
+    setText(byId('alliance-says'), lastAnswerLine(state));
+    setText(byId('record-line'), '');
+    return;
+  }
+
+  if (active === 'bracket') {
+    showPanel(panels, 'bracket');
+    setText(byId('title'), 'Playoff bracket');
+    setText(byId('head-note'), state.playoffs?.bracket?.label ?? '');
+    renderBracket(byId('bracket-grid'), bracketColumns(state));
+    setText(byId('record-line'), championLine(state));
     return;
   }
 

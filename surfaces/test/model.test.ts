@@ -11,6 +11,7 @@ import {
   median,
   nextMatchByTeam,
   pages,
+  plainSides,
   rankingsView,
   returnLine,
   scoreView,
@@ -34,7 +35,20 @@ describe('names and titles', () => {
     const r = record(12, 'scheduled', ['99901', '99902'], ['99903', '99904']);
     expect(matchTitle(r.match)).toBe('Qualification 12');
     expect(matchShort(r.match)).toBe('Q12');
-    expect(matchTitle({ ...r.match, level: 'playoff', number: 1, set: 2 })).toBe('Playoff 2-1');
+    expect(matchTitle({ ...r.match, level: 'playoff', number: 1, set: 2 })).toBe('Playoff match 2');
+    expect(matchTitle({ ...r.match, level: 'final', number: 1, set: 1 })).toBe('Final 1');
+    expect(matchTitle({ ...r.match, level: 'playoff', number: 2, set: 3 })).toBe('Playoff match 3 (tie replay)');
+    expect(matchShort({ ...r.match, level: 'playoff', number: 2, set: 3 })).toBe('M3 replay');
+    expect(matchShort({ ...r.match, level: 'final', number: 1, set: 2 })).toBe('F2');
+  });
+
+  it('names a playoff side by its alliance after the side word', () => {
+    const q = record(1, 'scheduled', ['99901', '99902'], ['99903', '99904']);
+    const p = record(2, 'scheduled', ['99901', '99905'], ['99904', '99908']);
+    p.match = { ...p.match, matchKey: 'sf1m1', level: 'playoff', set: 1, number: 1 };
+    const s = stateWith([q, p], { playoffs: { byMatch: { sf1m1: { red: 1, blue: 4 } } } });
+    expect(plainSides(s, p, labels).map((x) => x.label)).toEqual(['Red, alliance 1', 'Blue, alliance 4']);
+    expect(plainSides(s, q, labels).map((x) => x.label)).toEqual(['Red', 'Blue']);
   });
 
   it('labels sides and stations from the program, with a plain fallback', () => {

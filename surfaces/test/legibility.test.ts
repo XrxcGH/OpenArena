@@ -44,7 +44,7 @@ export function contrast(a: string, b: string): number {
 const theme = vars(read('shared/brand/theme.css'));
 // The tablets run in the default theme, Iris dark; the light block must not stand in for it.
 const tokens = themeTokens(read('shared/brand/tokens.css'), 'dark');
-const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'timer/timer.css', 'pit/pit.css'];
+const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'display/playoffs.css', 'timer/timer.css', 'pit/pit.css'];
 
 describe('theme contrast (all text on venue surfaces at 4.5:1 or more)', () => {
   const pairs: Array<[string, string, string]> = [

@@ -28,6 +28,7 @@ import { ESTIMATE, FIELD_NOW, LINKED_STANDBY, NOW_PLAYING, TIMES_ESTIMATED, TIME
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, fields?: unknown } | null,
  *   display?: { credit?: boolean, resultHoldSec?: number },
+ *   playoffs?: any,
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
@@ -72,16 +73,28 @@ export function isPractice(match) {
   return match.level === 'practice';
 }
 
-/** "Qualification 12", or "Playoff 2-1" with a set. @param {Match} match */
+/** A bracket match by its set: "Playoff match 3", then "(tie replay)" from the second attempt on. The domain's matchName says the same. @param {string} word @param {number} set @param {number} attempt */
+function bracketName(word, set, attempt) {
+  if (attempt <= 1) return `${word} ${set}`;
+  return attempt === 2 ? `${word} ${set} (tie replay)` : `${word} ${set} (tie replay ${attempt - 1})`;
+}
+
+/** "Qualification 12", "Playoff match 3", or "Final 1". @param {Match} match */
 export function matchTitle(match) {
   const word = LEVEL_WORDS[match.level] ?? 'Match';
+  if (match.set !== undefined && match.level === 'playoff') return bracketName('Playoff match', match.set, match.number);
+  if (match.set !== undefined && match.level === 'final') return bracketName('Final', match.set, match.number);
   return match.set !== undefined ? `${word} ${match.set}-${match.number}` : `${word} ${match.number}`;
 }
 
-/** "Q12". A practice match stays "Practice 3", so it never reads as a scheduled match. @param {Match} match */
+/** "Q12", "M3", "F1", "M3 replay". A practice match stays "Practice 3", so it never reads as a scheduled match. @param {Match} match */
 export function matchShort(match) {
   if (match.level === 'practice') return matchTitle(match);
   const letter = LEVEL_SHORT[match.level] ?? '';
+  if (match.set !== undefined && (match.level === 'playoff' || match.level === 'final')) {
+    const n = match.number;
+    return n <= 1 ? `${letter}${match.set}` : n === 2 ? `${letter}${match.set} replay` : `${letter}${match.set} replay ${n - 1}`;
+  }
   return match.set !== undefined ? `${letter}${match.set}-${match.number}` : `${letter}${match.number}`;
 }
 
@@ -288,9 +301,11 @@ export function recordSystem(state) {
  * @returns {SideView[]}
  */
 export function plainSides(state, record, labels = []) {
+  // A playoff side names its alliance after the side word: "Red, alliance 1".
+  const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
   return record.match.sides.map((side) => ({
     id: side.id,
-    label: sideLabel(side.id, labels),
+    label: alliances?.[side.id] ? `${sideLabel(side.id, labels)}, alliance ${alliances[side.id]}` : sideLabel(side.id, labels),
     teams: side.teams.map((number) => ({ number, name: teamName(state, number), surrogate: (side.surrogates ?? []).includes(number) })),
     score: null,
     word: '',
