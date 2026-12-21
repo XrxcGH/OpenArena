@@ -45,12 +45,20 @@ describe('public season', () => {
 
 describe('public screen settings', () => {
   it('show the software credit until the host turns it off', () => {
-    expect(publicState(initialState()).display).toEqual({ credit: true });
+    expect(publicState(initialState()).display).toEqual({ credit: true, theme: 'iris' });
     const settings = { name: 'Scrimmage', shortName: 'Scrim', programId: 'ftc', seasonPackId: 'x', fields: [] };
     const off = { ...initialState(), event: { settings: { ...settings, groundworkCredit: false } } } as never;
-    expect(publicState(off).display).toEqual({ credit: false });
+    expect(publicState(off).display).toEqual({ credit: false, theme: 'iris' });
     const on = { ...initialState(), event: { settings } } as never;
-    expect(publicState(on).display).toEqual({ credit: true });
+    expect(publicState(on).display).toEqual({ credit: true, theme: 'iris' });
+  });
+
+  it('use the Iris event theme unless the host picked Graphite', () => {
+    const settings = { name: 'Scrimmage', shortName: 'Scrim', programId: 'ftc', seasonPackId: 'x', fields: [] };
+    const graphite = { ...initialState(), event: { settings: { ...settings, eventTheme: 'graphite' } } } as never;
+    expect(publicState(graphite).display).toEqual({ credit: true, theme: 'graphite' });
+    const odd = { ...initialState(), event: { settings: { ...settings, eventTheme: 'purple' } } } as never;
+    expect(publicState(odd).display?.theme).toBe('iris');
   });
 });
 

@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
+import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type EventTheme, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
-import { Callout, Card, Switch, UrlText } from '../shell/pageKit.js';
+import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
 import type { PageProps } from './index.js';
 
@@ -75,6 +75,7 @@ export function DisplaysPage(_props: PageProps) {
         <Card title="Screens">
           <AdminGate what="change what the screens show">
             <ScreenCredit />
+            <ScreenTheme />
           </AdminGate>
         </Card>
       ) : null}
@@ -103,6 +104,45 @@ function ScreenCredit() {
       <p className="hint">
         The audience and pit screens show OPENARENA · A GROUNDWORK ROBOTICS PROJECT with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency
         plates, station plates, or the field timer. Turn it off and no screen shows the Groundwork mark or name.
+      </p>
+      {problem ? <Problems items={[problem]} /> : null}
+    </>
+  );
+}
+
+/** The event theme the audience, pit, and field timer screens use: Iris (the default) or Graphite. */
+export function ScreenTheme() {
+  const { desk, refresh, toast } = useDesk();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const value: EventTheme = desk.event?.eventTheme === 'graphite' ? 'graphite' : 'iris';
+  const set = async (next: EventTheme) => {
+    setBusy(true);
+    const r = await post('/api/event/settings', { settings: { eventTheme: next } });
+    setBusy(false);
+    if (!r.ok) return setProblem(r.says);
+    setProblem(null);
+    toast(next === 'graphite' ? 'Screens now use Graphite, neutral gray with no glow.' : 'Screens now use Iris, with a soft glow behind the page.');
+    await refresh();
+  };
+  return (
+    <>
+      <div className="form-grid">
+        <span className="label">Event theme</span>
+        <Segmented
+          label="Event theme"
+          value={value}
+          disabled={busy}
+          onChange={(v) => void set(v)}
+          options={[
+            { value: 'iris', label: 'Iris' },
+            { value: 'graphite', label: 'Graphite' },
+          ]}
+        />
+      </div>
+      <p className="hint">
+        The audience, pit, and field timer screens use this theme. Iris is purple with a soft glow behind the page. Graphite is neutral gray and flat. Open screens change at once. Station
+        plates, emergency plates, and the test card never show the glow. This computer&apos;s own theme is under Settings, Appearance.
       </p>
       {problem ? <Problems items={[problem]} /> : null}
     </>

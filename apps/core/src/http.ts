@@ -159,8 +159,8 @@ export function publicState(state: OpenArenaState, live: Record<string, Array<{ 
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
-    // Screen settings the host chose. The software credit is on unless the host turned it off.
-    display: { credit: settings?.groundworkCredit !== false },
+    // Screen settings the host chose. The software credit is on unless the host turned it off; the event theme is Iris unless the host picked Graphite.
+    display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state),
@@ -357,7 +357,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
       if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
-      // Setup changes are private, but screens show some of what they set (names, the credit): ask them to reload public state.
+      // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if (live && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });
     ws.on('message', (raw) => {

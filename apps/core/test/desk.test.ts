@@ -147,15 +147,25 @@ describe('first-run wizard', () => {
   });
 
   it("lets the host turn the screens' software credit off and on", async () => {
-    expect(publicState(core.state()).display).toEqual({ credit: true });
+    expect(publicState(core.state()).display).toEqual({ credit: true, theme: 'iris' });
     expect((await call('/api/event/settings', { settings: { groundworkCredit: 'no' } })).json.says).toBe('The credit on screens is on or off.');
     expect((await call('/api/event/settings', { settings: { groundworkCredit: false } })).status).toBe(200);
     expect(core.events.event?.groundworkCredit).toBe(false);
     // The setting reaches the log the screens read, and the public state they load.
     expect(core.state().event.settings?.groundworkCredit).toBe(false);
-    expect(publicState(core.state()).display).toEqual({ credit: false });
+    expect(publicState(core.state()).display).toEqual({ credit: false, theme: 'iris' });
     expect((await call('/api/event/settings', { settings: { groundworkCredit: true } })).status).toBe(200);
-    expect(publicState(core.state()).display).toEqual({ credit: true });
+    expect(publicState(core.state()).display).toEqual({ credit: true, theme: 'iris' });
+  });
+
+  it('lets the host pick the Graphite event theme for the screens', async () => {
+    expect(publicState(core.state()).display.theme).toBe('iris');
+    expect((await call('/api/event/settings', { settings: { eventTheme: 'purple' } })).json.says).toBe('The event theme is Iris or Graphite.');
+    expect((await call('/api/event/settings', { settings: { eventTheme: 'graphite' } })).status).toBe(200);
+    expect(core.events.event?.eventTheme).toBe('graphite');
+    expect(publicState(core.state()).display.theme).toBe('graphite');
+    expect((await call('/api/event/settings', { settings: { eventTheme: 'iris' } })).status).toBe(200);
+    expect(publicState(core.state()).display.theme).toBe('iris');
   });
 });
 
