@@ -13,6 +13,7 @@ import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
 import type { ScheduleEdit } from '../schedule.js';
 import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
+import { PLAYOFF_SAYS, type BracketView, type SelectionView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
@@ -146,5 +147,60 @@ export function heldEntriesCsv(held: StationEntry[]): string {
     [],
     ['match', 'station', 'side', 'rev', 'enteredAt', 'values'],
     ...held.map((e) => [e.matchKey, e.stationId, e.side, e.rev, e.enteredAt, JSON.stringify(e.flat ?? {})]),
+  ]);
+}
+
+/**
+ * The alliances, one row each: captain, picks, any backup, and the lineup that
+ * plays. Before selection starts it is the header alone. `picks` sets the
+ * pick columns; it defaults to the most picks any alliance has.
+ */
+export function alliancesCsv(view: SelectionView | null, teamNames: Record<string, string> = {}, picks?: number): string {
+  const alliances = view?.alliances ?? [];
+  const count = Math.max(picks ?? 0, ...alliances.map((a) => a.picks.length), 1);
+  const named = (t: string): string => (teamNames[t] ? `${t} ${teamNames[t]}` : t);
+  const pickCols = Array.from({ length: count }, (_, i) => `pick ${i + 1}`);
+  return toCsv([
+    ...head('Alliances'),
+    ['alliance', 'captain', ...pickCols, 'backup', 'lineup'],
+    ...alliances.map((a) => [
+      a.alliance,
+      named(a.captain),
+      ...pickCols.map((_, i) => (a.picks[i] !== undefined ? named(a.picks[i]!) : '')),
+      a.backup ? `${named(a.backup)}${a.replaced ? ` (replaces ${a.replaced})` : ''}` : '',
+      a.lineup.join(' '),
+    ]),
+  ]);
+}
+
+type PlayoffResult = Pick<MatchResult, 'sides'>;
+
+/**
+ * The playoff bracket, one row per series in the format's order: the
+ * alliances (or where a waiting slot comes from), each match with its score,
+ * the winner, and the status. Before the bracket is published it is the
+ * header alone.
+ */
+export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {
+  const score = (k: string): string => {
+    const r = results[k];
+    if (!r) return 'not played';
+    const of = (id: string) => r.sides.find((x) => x.id === id)?.score ?? 0;
+    return `Red ${of('red')}, Blue ${of('blue')}`;
+  };
+  return toCsv([
+    ...head(bracket ? `Playoffs: ${bracket.label}` : 'Playoffs'),
+    ['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status'],
+    ...(bracket?.series ?? []).map((s) => [
+      s.short,
+      s.title,
+      s.red ?? s.redFrom,
+      s.blue ?? s.blueFrom,
+      s.matchKeys.join(' '),
+      s.matchKeys.map((k) => names[k] ?? k).join('; '),
+      s.matchKeys.map(score).join('; '),
+      s.winner === null ? '' : PLAYOFF_SAYS.fromSeed(s.winner),
+      PLAYOFF_SAYS.status[s.status],
+    ]),
   ]);
 }

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PACK_FILES, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
 import {
+  alliancesCsv,
   allianceCountChoices,
   answerProblem,
   bracketColumn,
@@ -20,7 +21,9 @@ import {
   foldSelection,
   initialState,
   matchName,
+  parseCsv,
   playoffMatchOutcome,
+  playoffsCsv,
   playoffWrites,
   promotionPreview,
   publicPlayoffs,
@@ -445,5 +448,57 @@ describe('playoff results', () => {
     expect(p.byMatch).toEqual({ sf1m1: { red: 1, blue: 4 }, sf2m1: { red: 2, blue: 3 } });
     expect(p.selection.alliances[0]!.lineup).toEqual(['99901', '99905']);
     expect(JSON.stringify(p)).not.toContain('Demo Team');
+  });
+});
+
+describe('playoff exports', () => {
+  /** The rows after the column header: the title, the record line, and a blank row come first. */
+  const table = (csv: string) => {
+    const rows = parseCsv(csv);
+    const at = rows.findIndex((r) => r[0] === 'alliance' || r[0] === 'series');
+    return { header: rows[at]!, rows: rows.slice(at + 1) };
+  };
+
+  it('writes the header alone before selection and before the bracket', () => {
+    expect(table(alliancesCsv(null, {}, 1))).toEqual({ header: ['alliance', 'captain', 'pick 1', 'backup', 'lineup'], rows: [] });
+    expect(table(playoffsCsv(null))).toEqual({ header: ['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status'], rows: [] });
+    expect(alliancesCsv(null)).toContain('Results recorded by OpenArena for this event');
+  });
+
+  it('lists the alliances in column order, with a backup in the lineup', () => {
+    const s = initialState();
+    s.playoffs.selection = { ...s.playoffs.selection, status: 'final', allianceCount: 4, picksPerAlliance: 2, captainPromotion: true, declinedCannotBePicked: true, seedOrder: FRC_SEEDS, answers: [] };
+    s.playoffs.selection.answers = [1, 2, 3, 4, 4, 3, 2, 1].map((a, i) => ans(a, FRC_SEEDS[4 + i]!));
+    s.playoffs.backups = [{ eventId: 'b1', alliance: 2, backup: '25513', replaced: '25511' }];
+    const { header, rows } = table(alliancesCsv(selectionView(s.playoffs), { '25501': 'Fixture Team 1' }, 2));
+    expect(header).toEqual(['alliance', 'captain', 'pick 1', 'pick 2', 'backup', 'lineup']);
+    expect(rows[0]).toEqual(['1', '25501 Fixture Team 1', '25505', '25512', '', '25501 25505 25512']);
+    expect(rows[1]).toEqual(['2', '25502', '25506', '25511', '25513 (replaces 25511)', '25502 25506 25513']);
+    expect(rows.filter((r) => r[4] !== '')).toHaveLength(1);
+  });
+
+  it('writes each series with its matches, scores, winner, and status', () => {
+    const { state } = play(FINAL2, (_id, red) => red);
+    const view = bracketView(state)!;
+    const names = Object.fromEntries(state.matches.order.map((k) => [k, matchName(state.matches.byKey[k]!.match)]));
+    const { header, rows } = table(playoffsCsv(view, names, state.scoring.results));
+    expect(header).toEqual(['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status']);
+    const decided = rows.filter((r) => r[8] === 'Decided');
+    expect(decided.length).toBeGreaterThan(0);
+    expect(decided[decided.length - 1]![7]).toBe('Alliance 1');
+    expect(decided[0]!.slice(0, 4)).toEqual(['F1', 'Final 1', '1', '2']);
+    expect(decided[0]![5]).toBe(names[decided[0]![4]!]);
+    expect(decided[0]![6]).toBe('Red 50, Blue 40');
+    expect(rows.some((r) => r[8] === 'Not needed' && r[6] === '')).toBe(true);
+  });
+
+  it('names where a waiting slot comes from', () => {
+    const s = published(DOUBLE4);
+    apply(s, playoffWrites(s));
+    const { rows } = table(playoffsCsv(bracketView(s)));
+    expect(rows[0]!.slice(0, 4)).toEqual(['M1', 'Playoff match 1', '1', '4']);
+    expect(rows[0]![6]).toBe('not played');
+    expect(rows.find((r) => r[0] === 'M4')!.slice(2, 4)).toEqual(['Winner of playoff match 1', 'Winner of playoff match 2']);
+    expect(rows.find((r) => r[0] === 'M4')![8]).toBe('Waiting');
   });
 });

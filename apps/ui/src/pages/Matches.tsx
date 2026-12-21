@@ -669,7 +669,7 @@ function FieldConsole({
         ) : null}
         {std?.state === 'committed' ? (
           <div className="mc-actions">
-            <p className="mc-note">Screens show Under review until you post. Post shows the final score for 30 s, then Up next.</p>
+            <p className="mc-note">Screens say the head referee committed the score, and show it only when you post. Post shows the final score for 30 s, then Up next.</p>
             <button type="button" className="btn" title="Corrections are on Results and rankings, with the Official code." onClick={() => go('results')}>
               Correct score…
             </button>
