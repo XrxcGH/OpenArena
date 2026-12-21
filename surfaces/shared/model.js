@@ -9,14 +9,36 @@
  * person.
  */
 
-import { ESTIMATE, FIELD_NOW, LINKED_STANDBY, NOW_PLAYING, TIMES_ESTIMATED, TIMES_SCHEDULED, PRACTICE_LINE, RECORD_LINE, SAYS, SCHEDULED, copiedLabel, unofficialLabel } from './says.js';
+import { formatClock } from './clock.js';
+import {
+  ARENA_WORDS,
+  ESTIMATE,
+  FIELD_NOW,
+  LINKED_STANDBY,
+  NOW_PLAYING,
+  REVIEW_STEPS,
+  TIMES_ESTIMATED,
+  TIMES_SCHEDULED,
+  PRACTICE_LINE,
+  RECORD_LINE,
+  SAYS,
+  SCHEDULED,
+  byPoints,
+  copiedLabel,
+  lastResultLine,
+  nextPeriodIn,
+  nextPeriodNext,
+  tiedLine,
+  unofficialLabel,
+  winsWord,
+} from './says.js';
 
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[] }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null }} MatchRecord
- * @typedef {{ id: string, teams: string[], score: number }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean } }} MatchResult
+ * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
@@ -291,7 +313,7 @@ export function recordSystem(state) {
 
 /**
  * @typedef {{ id: string, label: string, teams: Array<{ number: string, name: string, surrogate: boolean }>, score: number | null, word: '' | 'Leading' | 'Level' | 'Winner' | 'Tie' }} SideView
- * @typedef {{ kind: 'final' | 'unofficial' | 'live' | 'none', sides: SideView[], label: string }} ScoreView
+ * @typedef {{ kind: 'final' | 'unofficial' | 'live' | 'none', sides: SideView[], label: string, plain: boolean }} ScoreView
  */
 
 /**
@@ -316,6 +338,11 @@ export function plainSides(state, record, labels = []) {
 /**
  * The score panel for a match. "Winner" and "Tie" appear only on an
  * official final; anything else reads "Leading" or "Level".
+ *
+ * `plain` is true when the numbers are not current: an unofficial result, a
+ * live score after the clock stopped (scoring and under review), and a
+ * stopped match. A plain half is the plate color with the bar and the word,
+ * never the alliance wash.
  * @param {PublicState} state
  * @param {MatchRecord} record
  * @param {LiveScores} [live] Last live scores by match key, from `score.realtime`.
@@ -326,6 +353,7 @@ export function scoreView(state, record, live = {}, labels = []) {
   const result = state.results[record.match.matchKey];
   const sides = plainSides(state, record, labels);
 
+  const stopped = record.state === 'aborted';
   /** @param {Array<{ id: string, score: number }>} scores */
   const fill = (scores) => {
     for (const s of sides) s.score = scores.find((x) => x.id === s.id)?.score ?? 0;
@@ -346,7 +374,7 @@ export function scoreView(state, record, live = {}, labels = []) {
       if (flag) {
         for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
       }
-      return { kind: 'final', sides, label: PRACTICE_LINE };
+      return { kind: 'final', sides, label: PRACTICE_LINE, plain: false };
     }
     if (result.official) {
       const flag = result.result;
@@ -355,30 +383,33 @@ export function scoreView(state, record, live = {}, labels = []) {
       }
       // Table play has no result flag: the scores speak for themselves.
       const label = state.mode.fieldMode === 'allInOne' || result.source === 'openarena' ? RECORD_LINE : copiedLabel(recordSystem(state));
-      return { kind: 'final', sides, label };
+      return { kind: 'final', sides, label, plain: false };
     }
     compare();
-    return { kind: 'unofficial', sides, label: unofficialLabel(recordSystem(state)) };
+    return { kind: 'unofficial', sides, label: unofficialLabel(recordSystem(state)), plain: true };
   }
 
   const liveScores = live[record.match.matchKey];
   if (liveScores && ['running', 'scoring', 'underReview'].includes(record.state)) {
     fill(liveScores);
     compare();
-    return { kind: 'live', sides, label: isPractice(record.match) ? PRACTICE_LINE : `${SAYS.liveScore.what} ${SAYS.liveScore.todo}` };
+    return { kind: 'live', sides, label: isPractice(record.match) ? PRACTICE_LINE : `${SAYS.liveScore.what} ${SAYS.liveScore.todo}`, plain: record.state !== 'running' };
   }
-  return { kind: 'none', sides, label: '' };
+  return { kind: 'none', sides, label: '', plain: stopped };
 }
 
 /**
  * Standings rows for a screen, with the line that says whose record they are.
+ * `top` marks ranks 1 to 3 (an accent-filled rank cell); `played` marks the
+ * teams of the match the standings were last worked out after (an accent edge).
  * @param {PublicState} state
- * @returns {{ rows: Array<RankingRow & { name: string, record: string, score: string }>, label: string, asOf: string } | null}
+ * @returns {{ rows: Array<RankingRow & { name: string, record: string, score: string, top: boolean, played: boolean }>, label: string, asOf: string } | null}
  */
 export function rankingsView(state) {
   const standings = state.rankings.standings;
   if (!standings || standings.rows.length === 0) return null;
   const asOfRecord = standings.asOfMatch ? state.matches.byKey[standings.asOfMatch] : undefined;
+  const played = new Set(asOfRecord ? asOfRecord.match.sides.flatMap((s) => s.teams) : []);
   return {
     rows: [...standings.rows]
       .sort((a, b) => a.rank - b.rank)
@@ -387,6 +418,8 @@ export function rankingsView(state) {
         name: teamName(state, row.team),
         record: `${row.wins}-${row.losses}-${row.ties}`,
         score: row.rankingScore.toFixed(2),
+        top: row.rank <= 3,
+        played: played.has(row.team),
       })),
     label: standings.official ? RECORD_LINE : unofficialLabel(recordSystem(state)),
     asOf: asOfRecord ? `After ${matchTitle(asOfRecord.match)}` : '',
@@ -552,16 +585,22 @@ export function nowPlayingLine(record) {
 }
 
 /**
+ * @typedef {{ record: MatchRecord, atMs: number | null, label: string, now: string, scores: Record<string, number> | null, scoreKind: 'final' | 'unofficial' | 'live' | null, onDeck: boolean }} DeckRow
+ */
+
+/**
  * The pit deck: every match on a field first (not yet posted), with what it
  * is doing in words, then the upcoming matches with their start times.
+ * `onDeck` marks the first upcoming match that is not on a field yet: the
+ * pit's on-deck card and its highlighted schedule row.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
  * @param {LiveScores} [live] Last live scores by match key; an on-field row carries its score.
- * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string, scores: Record<string, number> | null, scoreKind: 'final' | 'unofficial' | 'live' | null }>}
+ * @returns {DeckRow[]}
  */
 export function deckRows(state, nowMs, fieldId, live = {}) {
-  /** @type {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string, scores: Record<string, number> | null, scoreKind: 'final' | 'unofficial' | 'live' | null }>} */
+  /** @type {DeckRow[]} */
   const rows = [];
   const seen = new Set();
   const fields = Object.keys(state.matches.onField).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -572,12 +611,16 @@ export function deckRows(state, nowMs, fieldId, live = {}) {
     if (fieldId && record.match.fieldId !== fieldId) continue;
     const v = scoreView(state, record, live);
     const scores = v.kind === 'none' ? null : Object.fromEntries(v.sides.map((s) => [s.id, s.score ?? 0]));
-    rows.push({ record, atMs: null, label: '', now: FIELD_NOW[record.state] ?? '', scores, scoreKind: v.kind === 'none' ? null : v.kind });
+    rows.push({ record, atMs: null, label: '', now: FIELD_NOW[record.state] ?? '', scores, scoreKind: v.kind === 'none' ? null : v.kind, onDeck: false });
     seen.add(record.match.matchKey);
   }
+  let deck = false;
   for (const up of upcomingWithTimes(state, nowMs, fieldId)) {
     if (seen.has(up.record.match.matchKey)) continue;
-    rows.push({ ...up, now: up.record.state === 'loaded' ? FIELD_NOW.loaded ?? '' : '', scores: null, scoreKind: null });
+    const now = up.record.state === 'loaded' ? FIELD_NOW.loaded ?? '' : '';
+    const onDeck = !deck && !now;
+    if (onDeck) deck = true;
+    rows.push({ ...up, now, scores: null, scoreKind: null, onDeck });
   }
   return rows;
 }
@@ -590,4 +633,359 @@ export function deckTimesNote(rows) {
   if (rows.some((r) => !r.now && r.atMs !== null && r.label === ESTIMATE)) return TIMES_ESTIMATED;
   if (rows.some((r) => !r.now && r.atMs !== null)) return TIMES_SCHEDULED;
   return '';
+}
+
+// ---------------------------------------------------------------------------
+// The arena frame: views for the redesigned audience display, pit, and field
+// timer. Pure, like everything above; the surfaces turn them into elements
+// with views.js.
+// ---------------------------------------------------------------------------
+
+/** Rankings rows a page on the audience display. */
+export const RANK_PAGE = 6;
+/** Rankings rows on the pit screen at the dense tier; more teams page by this many. */
+export const PIT_RANK_ROWS = 12;
+/** Schedule rows on the pit screen at the dense tier. */
+export const PIT_SCHEDULE_ROWS = 11;
+
+/**
+ * @typedef {{ id: string, label: string, flex: number, gap: boolean, state: 'done' | 'now' | 'next', fill: number }} RailSegment
+ * @typedef {{ segments: RailSegment[], current: number, playhead: number, done: boolean, stopped: boolean }} RailView
+ */
+
+/** States in which a match has not started. */
+const NOT_STARTED = new Set(['scheduled', 'loaded', 'replayPending']);
+
+/**
+ * The period rail: one segment per pack period, as wide as its period
+ * (`flex` is its seconds). A period the clock skips (a transition with robots
+ * still) is a gap with no word. `current` is the segment the match is in and
+ * `playhead` how far through it (0 to 1); -1 before the start, after the end,
+ * and for a stop whose time this screen does not know.
+ * @param {import('./clock.js').Timing | null | undefined} timing The season pack's periods and clock axis.
+ * @param {{ state: string, startedAt: string | null } | null} record
+ * @param {number} nowMs
+ * @param {number} [stoppedAt] When the match was stopped, in core ms (surface.js `stopped`).
+ * @returns {RailView}
+ */
+export function railView(timing, record, nowMs, stoppedAt) {
+  if (!timing || timing.periods.length === 0) return { segments: [], current: -1, playhead: 0, done: false, stopped: false };
+  const skips = new Set(timing.clockAxis.skipsPeriods ?? []);
+  const periods = [...timing.periods].sort((a, b) => a.startSec - b.startSec);
+  const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
+  const started = record?.startedAt ? Date.parse(record.startedAt) : NaN;
+  const state = record?.state ?? 'scheduled';
+  const stopped = state === 'aborted';
+  /** Seconds into the match, or null when the rail shows no position. */
+  let t = null;
+  if (!record || NOT_STARTED.has(state) || !Number.isFinite(started)) t = null;
+  else if (stopped) t = stoppedAt !== undefined && Number.isFinite(stoppedAt) ? Math.max(0, (stoppedAt - started) / 1000) : null;
+  else if (state === 'running') t = Math.max(0, (nowMs - started) / 1000);
+  else t = Infinity;
+  const done = t !== null && !stopped && t >= length;
+  /** @type {RailSegment[]} */
+  const segments = periods.map((p) => {
+    const gap = skips.has(p.id);
+    const dur = Math.max(1e-9, p.endSec - p.startSec);
+    /** @type {RailSegment['state']} */
+    let st = 'next';
+    let fill = 0;
+    if (t !== null && t >= p.endSec) {
+      st = 'done';
+      fill = 1;
+    } else if (t !== null && t >= p.startSec) {
+      st = 'now';
+      fill = Math.min(1, (t - p.startSec) / dur);
+    }
+    return { id: p.id, label: gap ? '' : p.label, flex: p.endSec - p.startSec, gap, state: st, fill };
+  });
+  const current = done ? -1 : segments.findIndex((s) => s.state === 'now');
+  return { segments, current, playhead: current >= 0 ? segments[current]?.fill ?? 0 : 0, done, stopped };
+}
+
+/**
+ * The line under a running clock: the next period and when it starts
+ * ("ENDGAME in 0:42"), or "TELEOP next" when a transition comes first.
+ * Empty before the start, in the last period, and with no season.
+ * @param {import('./clock.js').Timing | null | undefined} timing
+ * @param {{ state: string, startedAt: string | null }} record
+ * @param {number} nowMs
+ */
+export function nextPeriodLine(timing, record, nowMs) {
+  if (!timing || record.state !== 'running' || !record.startedAt) return '';
+  const started = Date.parse(record.startedAt);
+  if (!Number.isFinite(started)) return '';
+  const t = Math.max(0, (nowMs - started) / 1000);
+  const skips = new Set(timing.clockAxis.skipsPeriods ?? []);
+  const periods = [...timing.periods].sort((a, b) => a.startSec - b.startSec);
+  const i = periods.findIndex((p) => t >= p.startSec && t < p.endSec);
+  if (i < 0) return '';
+  const cur = periods[i];
+  const next = periods[i + 1];
+  if (!cur || !next) return '';
+  if (skips.has(cur.id)) return nextPeriodIn(next.label, formatClock(Math.ceil(next.startSec - t - 1e-9)));
+  if (skips.has(next.id)) {
+    const after = periods.slice(i + 2).find((p) => !skips.has(p.id));
+    return after ? nextPeriodNext(after.label) : '';
+  }
+  return nextPeriodIn(next.label, formatClock(Math.ceil(next.startSec - t - 1e-9)));
+}
+
+/**
+ * @typedef {{ id: string, label: string, values: Record<string, string>, total: boolean }} BreakdownRow
+ * @typedef {{ sides: string[], rows: BreakdownRow[] }} BreakdownView
+ */
+
+/**
+ * The final's center breakdown: one row per part (each period, then
+ * Penalty shown as "+N"), then Rank pts when the result carries ranking
+ * points. Null when the result has no parts (a result copied from a field
+ * system, or a core with no pack loaded): show the totals only.
+ * @param {MatchResult | null | undefined} result
+ * @param {import('./clock.js').Timing | null | undefined} timing The pack's periods, for their words.
+ * @returns {BreakdownView | null}
+ */
+export function breakdownView(result, timing) {
+  if (!result || !result.sides.some((s) => Array.isArray(s.parts) && s.parts.length > 0)) return null;
+  /** @type {string[]} */
+  const ids = [];
+  for (const s of result.sides) for (const p of s.parts ?? []) if (!ids.includes(p.period)) ids.push(p.period);
+  /** @param {string} id */
+  const word = (id) => (id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : timing?.periods.find((p) => p.id === id)?.label ?? id);
+  /** @type {BreakdownRow[]} */
+  const rows = ids.map((id) => ({
+    id,
+    label: word(id),
+    values: Object.fromEntries(
+      result.sides.map((s) => {
+        const points = s.parts?.find((p) => p.period === id)?.points ?? 0;
+        return [s.id, id === 'penalty' ? `+${points}` : String(points)];
+      }),
+    ),
+    total: false,
+  }));
+  if (result.sides.some((s) => s.rankingPoints && Object.keys(s.rankingPoints).length > 0)) {
+    rows.push({
+      id: 'rankPts',
+      label: ARENA_WORDS.rankPts,
+      values: Object.fromEntries(result.sides.map((s) => [s.id, String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))])),
+      total: true,
+    });
+  }
+  return { sides: result.sides.map((s) => s.id), rows };
+}
+
+/**
+ * What the audience display is showing for a match, which picks the layout,
+ * the status tag, and the says-why line.
+ * @typedef {'standby' | 'setup' | 'replay' | 'live' | 'review' | 'final' | 'stopped'} MatchViewKind
+ */
+
+/**
+ * @param {MatchRecord | null} record
+ * @param {ScoreView | null} [view] scoreView for the record, so a committed result reads final only when it is.
+ * @returns {MatchViewKind}
+ */
+export function matchViewKind(record, view = null) {
+  if (!record) return 'standby';
+  switch (record.state) {
+    case 'scheduled':
+    case 'loaded':
+      return record.isReplay ? 'replay' : 'setup';
+    case 'replayPending':
+      return 'replay';
+    case 'running':
+      return 'live';
+    case 'scoring':
+    case 'underReview':
+      return 'review';
+    case 'committed':
+    case 'posted':
+      return view && view.kind !== 'final' ? 'review' : 'final';
+    case 'aborted':
+      return 'stopped';
+    default:
+      return 'standby';
+  }
+}
+
+/** @typedef {import('./icons.js').IconName} IconName */
+
+/**
+ * The says-why row: one bold sentence, one muted reason, and its icon.
+ * Practice matches say they do not count.
+ * @param {MatchViewKind} kind
+ * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring (scorers still entering) from under review.
+ * @returns {{ what: string, todo: string, icon: IconName }}
+ */
+export function saysFor(kind, opts = {}) {
+  const p = Boolean(opts.practice);
+  switch (kind) {
+    case 'setup':
+      return { ...SAYS.loaded, icon: 'clock' };
+    case 'replay':
+      return { ...SAYS.replayPending, icon: 'clock' };
+    case 'live':
+      return { ...(p ? SAYS.practiceRunning : SAYS.liveScore), icon: 'dot' };
+    case 'review':
+      return { ...(p ? SAYS.practiceScoring : opts.state === 'scoring' ? SAYS.scoring : SAYS.underReview), icon: 'clock' };
+    case 'final':
+      return { ...(p ? SAYS.practiceFinal : SAYS.committed), icon: 'check' };
+    case 'stopped':
+      return { ...(p ? SAYS.practiceStopped : SAYS.aborted), icon: 'x' };
+    default:
+      return { ...SAYS.noMatch, icon: 'clock' };
+  }
+}
+
+/**
+ * The header's status tag: a word, an icon, and its tone (`out` outline,
+ * `inv` ink fill, `fill` accent fill, `stop` Ember).
+ * @param {MatchViewKind} kind
+ * @param {{ practice?: boolean }} [opts]
+ * @returns {{ word: string, icon: IconName | null, tone: 'out' | 'inv' | 'fill' | 'stop' } | null}
+ */
+export function statusTag(kind, opts = {}) {
+  if (opts.practice && kind !== 'stopped' && kind !== 'standby') return { word: ARENA_WORDS.practiceTag, icon: null, tone: 'fill' };
+  switch (kind) {
+    case 'setup':
+      return { word: ARENA_WORDS.settingUp, icon: 'clock', tone: 'out' };
+    case 'replay':
+      return { word: ARENA_WORDS.replay, icon: 'clock', tone: 'out' };
+    case 'live':
+      return { word: ARENA_WORDS.liveScore, icon: 'dot', tone: 'out' };
+    case 'review':
+      return { word: ARENA_WORDS.underReview, icon: 'clock', tone: 'out' };
+    case 'final':
+      return { word: ARENA_WORDS.final, icon: 'check', tone: 'inv' };
+    case 'stopped':
+      return { word: ARENA_WORDS.stopped, icon: 'x', tone: 'stop' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The pill on a half: Leading (live, ahead), Winner, or Tied (a final). A
+ * level live score has no pill. Pills sit on the wash inverse: ink fill.
+ * @param {SideView} side
+ * @returns {{ word: string, icon: IconName } | null}
+ */
+export function sidePill(side) {
+  if (side.word === 'Leading') return { word: ARENA_WORDS.leading, icon: 'up' };
+  if (side.word === 'Winner') return { word: 'Winner', icon: 'star' };
+  if (side.word === 'Tie') return { word: ARENA_WORDS.tied, icon: 'equal' };
+  return null;
+}
+
+/**
+ * A half's outline mark: `winner` or `tie` on a final (the half gets an ink
+ * outline as well as the pill), else empty.
+ * @param {SideView} side
+ * @returns {'winner' | 'tie' | ''}
+ */
+export function halfWord(side) {
+  return side.word === 'Winner' ? 'winner' : side.word === 'Tie' ? 'tie' : '';
+}
+
+/**
+ * The review steps on the air: scorers, the head referee, the final score.
+ * While scorers still enter, step 1 is the current one; under review, step 2.
+ * @param {string} state The match state.
+ * @returns {Array<{ label: string, state: 'done' | 'now' | 'next' }>}
+ */
+export function reviewSteps(state) {
+  const now = state === 'scoring' ? 0 : state === 'underReview' ? 1 : state === 'committed' || state === 'posted' ? 3 : 0;
+  return REVIEW_STEPS.map((label, i) => ({ label, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
+}
+
+/**
+ * The final's center words: "Final score", then "Red wins" and "by 23
+ * points", or "Tied" and "87 each". Null for anything but a final with a
+ * result flag (table play has none).
+ * @param {ScoreView} view
+ * @param {MatchResult | null | undefined} result
+ * @returns {{ label: string, headline: string, line: string } | null}
+ */
+export function finalHeadline(view, result) {
+  if (view.kind !== 'final' || !result?.result) return null;
+  if (result.result.tie) return { label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: tiedLine(view.sides[0]?.score ?? 0) };
+  const winner = view.sides.find((s) => s.id === result.result?.winner);
+  if (!winner) return null;
+  const best = winner.score ?? 0;
+  const other = Math.max(...view.sides.filter((s) => s !== winner).map((s) => s.score ?? 0), 0);
+  // The side's word only, never its alliance: "Red wins", not "Red, alliance 1 wins".
+  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byPoints(best - other) };
+}
+
+/**
+ * Up next's queue rows under the matchup: ON DECK, then THEN rows, each
+ * with its start time. `skip` is the match already shown on the halves.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {{ fieldId?: string | null, skip?: string | null, count?: number }} [opts]
+ * @returns {Array<{ record: MatchRecord, word: string, title: string, short: string, atMs: number | null, label: string }>}
+ */
+export function queueRows(state, nowMs, opts = {}) {
+  const count = opts.count ?? 3;
+  return upcomingWithTimes(state, nowMs, opts.fieldId ?? null)
+    .filter((u) => u.record.match.matchKey !== opts.skip)
+    .slice(0, count)
+    .map((u, i) => ({ record: u.record, word: i === 0 ? ARENA_WORDS.onDeck : ARENA_WORDS.then, title: matchTitle(u.record.match), short: matchShort(u.record.match), atMs: u.atMs, label: u.label }));
+}
+
+/** Whole minutes from now until a start time, never negative. @param {number} atMs @param {number} nowMs */
+export function minutesUntil(atMs, nowMs) {
+  return Math.max(0, Math.floor((atMs - nowMs) / 60_000));
+}
+
+/**
+ * The foot line on Up next and the pit between matches: the newest official
+ * result on this field. Empty when there is none.
+ * @param {PublicState} state
+ * @param {string | null} [fieldId]
+ * @param {SideLabel[]} [labels]
+ */
+export function lastResult(state, fieldId, labels = []) {
+  /** @type {{ record: MatchRecord, result: MatchResult } | null} */
+  let best = null;
+  let bestAt = -Infinity;
+  for (const [key, result] of Object.entries(state.results)) {
+    const record = state.matches.byKey[key];
+    if (!record || !result.official || isPractice(record.match)) continue;
+    if (fieldId && record.match.fieldId !== fieldId) continue;
+    const at = Date.parse(result.committedAt ?? '');
+    const order = Number.isFinite(at) ? at : state.matches.order.indexOf(key);
+    if (order > bestAt) {
+      best = { record, result };
+      bestAt = order;
+    }
+  }
+  if (!best) return { record: null, line: '' };
+  const sides = best.record.match.sides.map((s) => ({ label: sideLabel(s.id, labels), score: best?.result.sides.find((x) => x.id === s.id)?.score ?? 0 }));
+  return { record: best.record, line: lastResultLine(matchTitle(best.record.match), sides) };
+}
+
+/**
+ * Who plays next at one station, for a field timer bound to it (Waiting):
+ * the next match on this field and the team at that position.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {string} station Such as red2.
+ * @param {string | null} [fieldId]
+ * @param {SideLabel[]} [labels]
+ * @returns {{ record: MatchRecord, title: string, team: string, name: string, station: string, atMs: number | null, label: string } | null}
+ */
+export function nextForStation(state, nowMs, station, fieldId, labels = []) {
+  const m = /^(.*?)(\d+)$/.exec(station);
+  if (!m) return null;
+  const sideId = m[1] ?? '';
+  const index = Number(m[2]) - 1;
+  for (const up of upcomingWithTimes(state, nowMs, fieldId ?? null)) {
+    const side = up.record.match.sides.find((s) => s.id === sideId);
+    const team = side?.teams[index];
+    if (!team) continue;
+    return { record: up.record, title: matchTitle(up.record.match), team, name: teamName(state, team), station: stationLabel(station, labels), atMs: up.atMs, label: up.label };
+  }
+  return null;
 }
