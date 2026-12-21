@@ -173,7 +173,7 @@ export function matchFrame(state, record, opts) {
     tag: headTag(state, kind, record),
     field: fieldWord(state, record.match.fieldId),
     // Held for the post, a committed score shows no Winner outline yet.
-    halves: view.sides.map((side) => (kind === 'review' && side.word ? { ...side, word: '' } : side)).map((side) => ({ side, opts: half(side) })),
+    halves: view.sides.map((side) => (kind === 'review' && side.word ? { ...side, word: /** @type {const} */ ('') } : side)).map((side) => ({ side, opts: half(side) })),
     center,
     final: kind === 'final',
     rail: rail && rail.segments.length > 0 ? rail : null,
