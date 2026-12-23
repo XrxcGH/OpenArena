@@ -563,9 +563,10 @@ export type PlayoffWrite =
 const DONE: readonly MatchState[] = ['committed', 'posted'];
 const WAITS: readonly MatchState[] = ['scheduled', 'replayPending'];
 
-/** Match keys of an entry's attempts, in published order. */
+/** Match keys of an entry's attempts, first to last. The match order puts the replay of a match played before its turn ahead of it. */
 function attemptsOf(state: OpenArenaState, slice: PlayoffsSlice, seriesId: string): string[] {
-  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId);
+  const number = (k: string) => state.matches.byKey[k]!.match.number;
+  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId).sort((a, b) => number(a) - number(b));
 }
 
 /** A finished attempt's outcome, or null while it is not committed. */
@@ -774,8 +775,8 @@ export function correctionInTheWay(state: OpenArenaState, matchKey: string, resu
     if (before.has(key)) continue;
     const r = state.matches.byKey[key]!;
     // Stopped and taken off the field again still counts as started.
-    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded'].includes(r.state)) started.push(key);
-    else if (r.state === 'loaded') loaded.push(key);
+    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
+    else if (r.state !== 'scheduled') loaded.push(key);
   }
   return { started, loaded };
 }
@@ -922,7 +923,7 @@ export interface PublicPlayoffs {
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
   };
   bracket: BracketView | null;
-  /** Alliance numbers on each side of every playoff match, by match key. */
+  /** Alliance numbers on each side of every playoff match on the schedule, by match key. */
   byMatch: Record<string, { red: number; blue: number }>;
 }
 
@@ -941,6 +942,6 @@ export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,
     },
     bracket: bracketView(state),
-    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
+    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
   };
 }

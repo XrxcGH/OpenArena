@@ -101,8 +101,19 @@ afterAll(async () => {
 });
 
 describe('a correction that changes who won a playoff match', () => {
+  it('takes back the replay of a tie in a match played before its turn, and the public never hears of it', async () => {
+    await commit('sf2m1', 4, 4);
+    const before = await pub();
+    expect(before.matches.byKey.sf2m2).toBeUndefined();
+    expect(alliances('sf2m2')).toEqual([2, 3]);
+    sound();
+    ok(await correct('sf2m1', gears(6, 2)));
+    expect(state().matches.byKey.sf2m2).toBeUndefined();
+    expect((await pub()).playoffs).toEqual(before.playoffs);
+    sound();
+  });
+
   it('asks first, then is taken before the match is posted, and the public sees nothing until the post', async () => {
-    await commit('sf2m1', 6, 2);
     const before = await pub();
     expect(state().playoffs.bracket.advanced).toMatchObject([{ seriesId: 'M2', winner: 2, loser: 3 }]);
     const asked = await correct('sf2m1', gears(2, 6), {});
@@ -227,6 +238,10 @@ describe('a correction that changes who won a playoff match', () => {
     expect(since(mark)).toEqual([]);
     // One that keeps the winner does not wait.
     ok(await correct('sf1m1', gears(1, 6)));
+    // Stopped before it started, it still only has to come off the field.
+    ok(await ref.post('/api/match/abort', { matchKey: 'sf3m1' }));
+    expect((await correct('sf1m1', gears(6, 2))).body.says).toBe(r.body.says);
+    ok(await desk.post('/api/session/sign-in', { role: 'official', code: CODE }));
     ok(await desk.post('/api/match/unload', { matchKey: 'sf3m1' }));
     ok(await correct('sf1m1', gears(6, 2)));
     expect(alliances('sf3m1')).toEqual([4, 2]);

@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PlayoffFormat, SeasonPack } from '@openarena/schemas';
-import { bracketView, correctionInTheWay, finalGroup, initialState, playoffOutcome, playoffWrites, withCorrectedBracket, type MatchResult, type OpenArenaState } from '../src/index.js';
+import { bracketView, correctionInTheWay, finalGroup, initialState, placeBracketMatch, playoffOutcome, playoffWrites, withCorrectedBracket, type MatchResult, type OpenArenaState } from '../src/index.js';
 
 const packs = ['ftc-2026-27-biobuzz', 'demo-fictional-ftc', 'frc-2026-rebuilt', 'frc-2026-alliance-score', 'fictional-demo'].map((f) => JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${f}.json`, import.meta.url), 'utf8')) as SeasonPack);
 
@@ -43,8 +43,9 @@ class Sim {
       } else {
         bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
         if (this.s.matches.byKey[w.matchKey]) continue;
-        this.s.matches.byKey[w.matchKey] = { match: { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '', sides: [] }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
-        this.s.matches.order.push(w.matchKey);
+        const match = { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '', sides: [] };
+        this.s.matches.order = placeBracketMatch(this.s.matches.order, this.s.matches.byKey, match);
+        this.s.matches.byKey[w.matchKey] = { match, state: 'scheduled', isReplay: false, period: null, startedAt: null };
       }
     }
     expect(playoffWrites(this.s)).toEqual([]);
