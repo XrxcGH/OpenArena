@@ -293,7 +293,7 @@ export function typedPitWords({ placed, left }: Pick<ReturnType<typeof placeType
  * Sets the areas. Teams stay in their cells. The first layout also places the
  * teams whose pit was typed or imported before; one that does not fit is asked
  * about like a pit that is lost. A change that takes a pit away
- * from a team, or gives its pit a new label, is refused with `code: 'confirm'`
+ * from a team, drops one kept for something else, or gives a team's pit a new label, is refused with `code: 'confirm'`
  * and names each one, until `allowLosing` says yes. With `draw`, everyone who
  * is not locked is placed again at random, so only locked teams count.
  */
@@ -307,14 +307,18 @@ export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosi
     const now = open.get(cellKey(p));
     return now === undefined || now === p.pit ? [] : [{ team: p.team, was: p.pit, now }];
   });
-  if (lost.length + relabeled.length > 0 && !opts.allowLosing) {
+  // Outside the new rows and columns, or in an area that goes. One opened for a team is still there.
+  const inside = new Set(pitSpots(areas).map(cellKey));
+  const kept = pitSpots(pits.areas).flatMap((s) => (s.use === 'reserved' && !inside.has(cellKey(s)) ? [{ pit: s.label || `Row ${s.row}, column ${s.column} in ${s.area}`, keptFor: s.keptFor }] : []));
+  if (lost.length + relabeled.length + kept.length > 0 && !opts.allowLosing) {
     const parts = [
       ...(lost.length > 0 ? [`takes away the pit of ${plural(lost.length, 'team', 'teams')}`] : []),
+      ...(kept.length > 0 ? [`takes away ${plural(kept.length, 'pit', 'pits')} kept for something else`] : []),
       ...(relabeled.length > 0 ? [`gives ${plural(relabeled.length, 'team', 'teams')} a new pit label`] : []),
     ];
-    const next = relabeled.length > 0 ? 'Confirm the change to go on.' : 'Move them first, or confirm the change.';
-    const each = [...lost.map((p) => `Team ${p.team} would lose pit ${p.pit}.`), ...relabeled.map((p) => `Team ${p.team} would go from pit ${p.was} to pit ${p.now}.`)];
-    return { ...no(`This change ${parts.join(' and ')}. ${next}`, 409, each), code: 'confirm' };
+    const next = relabeled.length > 0 || lost.length === 0 ? 'Confirm the change to go on.' : 'Move them first, or confirm the change.';
+    const each = [...lost.map((p) => `Team ${p.team} would lose pit ${p.pit}.`), ...kept.map((k) => `${k.pit}, kept for ${k.keptFor}, would be gone.`), ...relabeled.map((p) => `Team ${p.team} would go from pit ${p.was} to pit ${p.now}.`)];
+    return { ...no(`This change ${parts.length > 2 ? `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}` : parts.join(' and ')}. ${next}`, 409, each), code: 'confirm' };
   }
   // Later on, a team without a pit was taken out of it on purpose.
   const typed = placeTyped({ ...pits, areas, placements: pits.placements.filter((p) => open.has(cellKey(p))) }, pits.areas.length === 0 ? (opts.typed ?? []) : []);
@@ -324,8 +328,9 @@ export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosi
   const next = typed.pits;
   const gone = lost.map((p) => p.team);
   const losing = gone.length > 0 ? ` These teams have no pit now: ${named(gone)}.` : '';
+  const unkept = kept.length > 0 ? ` These kept pits are gone: ${named(kept.map((k) => `${k.pit} (${k.keptFor})`))}.` : '';
   const renamed = relabeled.length > 0 ? ` These teams have a new pit label: ${named(relabeled.map((p) => `${p.team} (${p.now})`))}.` : '';
-  if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team), ...typed.placed], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${renamed}${typedPitWords(typed)}` };
+  if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team), ...typed.placed], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${unkept}${renamed}${typedPitWords(typed)}` };
   // A locked team that lost its pit joins the draw like any other.
   return shufflePits(next, opts.draw.teams, opts.draw.seed);
 }

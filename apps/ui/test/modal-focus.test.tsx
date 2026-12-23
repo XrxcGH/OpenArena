@@ -477,6 +477,26 @@ describe('changes that take a pit away', () => {
     expect(pits.areas[0]).toMatchObject({ rows: 4, cells: [{ row: 1, column: 2, use: 'blocked' }] });
   });
 
+  it('Pits keeps a layout that is typed but not saved while another page is open', async () => {
+    core = () => Response.json({ ok: true, says: 'Done.', pits: view() });
+    const page = (at: string, eventKey = 'shop') => draw(desk({ teams, event: { ...blankEvent(), eventKey } }), () => (at === 'pits' ? <ui.PitsPage state={state} /> : <p>Teams</p>));
+    await page('pits');
+    await type(field('pit-rows-0'), '9');
+    await page('teams');
+    await page('pits');
+    expect(field('pit-rows-0').value).toBe('9');
+    // Another event starts from its own layout.
+    await page('teams');
+    await page('pits', 'other');
+    expect(field('pit-rows-0').value).toBe('2');
+    await page('teams');
+    await page('pits');
+    await click(button('Undo changes'));
+    await page('teams');
+    await page('pits');
+    expect(field('pit-rows-0').value).toBe('2');
+  });
+
   it('Pits swaps two teams and places at random without a drag, and asks before it moves placed teams', async () => {
     const asked: Array<[string, unknown]> = [];
     core = (path, b) => {

@@ -24,12 +24,20 @@ type Dialog =
   | { kind: 'shuffle' }
   | { kind: 'losing'; body: Record<string, unknown>; says: string; problems: string[] };
 
+/** A layout typed but not saved, kept while the window is open: another page takes this one off the screen. */
+let typed: { event: string; draft: AreaDraft[] } | null = null;
+
 /** The pit map: rows and columns, a random draw, and changes by hand. */
 export function PitsPage(_props: PageProps) {
   const { desk, go, toast, matchRunning } = useDesk();
   const { shown } = useAdmin();
   const { pits, problem, setPits } = usePits();
-  const [draft, setDraft] = useState<AreaDraft[] | null>(null);
+  const event = desk.event?.eventKey ?? '';
+  const [draft, setDraftState] = useState<AreaDraft[] | null>(() => (typed?.event === event ? typed.draft : null));
+  const setDraft = (next: AreaDraft[] | null) => {
+    typed = next && { event, draft: next };
+    setDraftState(next);
+  };
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ at: 'layout' | 'map'; items: string[] } | null>(null);
@@ -49,7 +57,7 @@ export function PitsPage(_props: PageProps) {
       const next = r.pits as PitsView;
       setPits(next);
       // One pit marked on the map must not undo a layout that is typed but not saved.
-      if (action === 'layout') setDraft((d) => (d && dialog?.kind === 'cell' ? withCellsOf(d, next) : null));
+      if (action === 'layout') setDraft(draft && dialog?.kind === 'cell' ? withCellsOf(draft, next) : null);
       toast(r.says ?? 'Saved.');
       setRefused(null);
       if (!stay) setDialog(null);
@@ -187,8 +195,8 @@ function CellFace({ cell: c, name }: { cell: PitCellView; name: string }) {
   return (
     <>
       <span className="pit-label mono">{c.label}</span>
-      {c.use !== 'pit' ? <span className="pit-note">{c.keptFor || 'Not usable'}</span> : c.team ? <span className="pit-team mono">{c.team}</span> : <span className="pit-note">Free</span>}
-      {c.team && name ? <span className="pit-name">{name}</span> : null}
+      {c.use !== 'pit' ? <span className="pit-note" dir="auto">{c.keptFor || 'Not usable'}</span> : c.team ? <span className="pit-team mono">{c.team}</span> : <span className="pit-note">Free</span>}
+      {c.team && name ? <span className="pit-name" dir="auto">{name}</span> : null}
     </>
   );
 }
