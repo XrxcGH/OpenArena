@@ -172,6 +172,12 @@ export function startSurface(options) {
         delete stopped[k];
       }
     },
+    onUrgent: (change) => {
+      if (state) {
+        state = change(state);
+        draw();
+      } else if (options.emergency) showEmergency(options.emergency, change({}).alerts?.emergency ?? null);
+    },
     onStatus: (s, silentMs = 0) => {
       // A link that went silent was lost when it was last heard, not when the page noticed.
       if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;

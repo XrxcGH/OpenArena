@@ -43,6 +43,8 @@ export const PLAYOFF_SAYS = {
   linkedTodo: 'OpenArena shows what the field system sends.',
   noRankings: 'Alliance selection opens after a qualification match is committed.',
   notStarted: 'Start alliance selection first.',
+  unposted: (name: string) => `${name} is committed and not posted yet. Post it first, then start alliance selection, so the screens never show rankings from a result nobody has seen.`,
+  loadAfterPost: (next: string, waiting: string) => `${next} comes from the result of ${waiting}, which is not posted yet. Post ${waiting} first.`,
   openMatches: (n: number) => `${n} qualification ${plural(n, 'match has', 'matches have')} no committed result yet.`,
   openMatchesTodo: (asOfName: string) => `Commit them first, or start anyway. Captains come from the rankings after ${asOfName}.`,
   tooFew: (teams: number, count: number) => `${teams} teams is too few for ${count} alliances.`,
@@ -667,6 +669,36 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   return writes;
 }
 
+/** The state as if the matches in `held` had no result yet and moved nothing. Matches scheduled from them go too, when named in `drop`. */
+export function withoutPlayoffResults(state: OpenArenaState, held: ReadonlySet<string>, drop: ReadonlySet<string> = new Set()): OpenArenaState {
+  const slice = state.playoffs;
+  if (!slice || ![...held].some((k) => slice.bracket.matchSeries[k])) return state;
+  const keep = <T>(map: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(map).filter(([k]) => !drop.has(k)));
+  return {
+    ...state,
+    matches: { ...state.matches, byKey: keep(state.matches.byKey), order: state.matches.order.filter((k) => !drop.has(k)) },
+    scoring: { ...state.scoring, results: Object.fromEntries(Object.entries(state.scoring.results).filter(([k]) => !held.has(k))) },
+    playoffs: { ...slice, bracket: { ...slice.bracket, matchSeries: keep(slice.bracket.matchSeries), advanced: slice.bracket.advanced.filter((a) => !held.has(a.matchKey)) } },
+  };
+}
+
+/** Matches on the schedule only because of a result in `held`: the next ones in the bracket, or a tie's replay. One already on a field is not among them. */
+export function unpostedPlayoffMatches(state: OpenArenaState, held: ReadonlySet<string>): ReadonlySet<string> {
+  const before = withoutPlayoffResults(state, held);
+  const slice = before.playoffs;
+  const format = slice?.bracket.format;
+  if (before === state || !slice || !format) return new Set();
+  const out = new Set<string>();
+  for (const plan of planEntries(format, decidedOf(slice), tiedOf(before, slice, format))) {
+    let afterHeld = false;
+    for (const k of attemptsOf(before, slice, plan.entry.id)) {
+      if (before.matches.byKey[k]!.state === 'scheduled' && (afterHeld || plan.status === 'blocked')) out.add(k);
+      afterHeld ||= held.has(k);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Views
 // ---------------------------------------------------------------------------
@@ -730,7 +762,8 @@ export function bracketView(state: OpenArenaState): BracketView | null {
     const result = last ? state.scoring.results[last] : undefined;
     let status: SeriesStatus = 'waiting';
     if (p.status === 'decided' || p.status === 'tied' || p.status === 'notNeeded') status = p.status;
-    else if (record) status = ON_FIELD.includes(record.state) ? 'onField' : 'scheduled';
+    // Committed with no result here: its score waits for the desk to post it.
+    else if (record) status = ON_FIELD.includes(record.state) || (record.state === 'committed' && !result) ? 'onField' : 'scheduled';
     const score = (side: string) => result?.sides.find((s) => s.id === side)?.score ?? 0;
     return {
       seriesId: id,

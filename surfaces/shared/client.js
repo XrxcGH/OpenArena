@@ -17,6 +17,7 @@ export { SAYS };
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
+ *   onUrgent?: (change: (state: any) => any) => void,
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
  * }} ConnectOptions
@@ -36,7 +37,9 @@ function read(name, ms = READ_MS) {
 
 /** Reads public state. @param {number} [ms] How long it may take. */
 export async function fetchPublicState(ms) {
-  return read('public-state', ms);
+  // The desk's preview of the screen after the post needs the result that waits for it; the core gives it to the desk only.
+  const q = new URLSearchParams(location.search ?? '');
+  return read(q.get('preview') === '1' && q.get('as') === 'posted' ? 'public-state?unposted=1' : 'public-state', ms);
 }
 
 /** Reads the season's public timing and the program's side labels. */
@@ -53,6 +56,25 @@ export async function measureClockOffset() {
   const body = /** @type {{ now: number }} */ (await read('time'));
   const back = Date.now();
   return body.now - (sent + back) / 2;
+}
+
+/** The events a screen draws at once, without waiting for the state that has them. */
+const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
+
+/** The public events that move a stopped match on. The state that has them draws what it became. */
+const PAST_STOP = new Set(['match.unloaded', 'match.loaded', 'match.started', 'score.review.started', 'score.review.decided']);
+
+/** `state` with one urgent event in it, as the core's own reducers put it there. @param {any} state @param {FeedEvent} ev */
+function withUrgent(state, ev) {
+  const data = /** @type {any} */ (ev.data);
+  if (ev.type === 'match.aborted') {
+    const record = state.matches?.byKey?.[data.matchKey];
+    if (record?.state !== 'running' && record?.state !== 'loaded') return state;
+    return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [data.matchKey]: { ...record, state: 'aborted', period: null } } } };
+  }
+  const up = state.alerts?.emergency ?? null;
+  if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
+  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
 }
 
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
@@ -81,6 +103,10 @@ const HELLO_MS = 8000;
  * `beatMs` is an older one, and is never given up on. A page that has a
  * picture is `live` again only once the state it missed has landed.
  *
+ * An emergency raised or cleared, and a stopped match, never wait for a fetch:
+ * `onUrgent` gets the change to make to the state on screen, at once. A state
+ * fetched before such an event has it added, so an older answer undoes nothing.
+ *
  * `onClock` gets the core's clock minus this device's from each hello, a
  * first reading until measureClockOffset answers. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
@@ -105,6 +131,12 @@ export function connect(options) {
   let loadedSeq = -1;
   /** True once a state has landed: the page has a picture, which may be old. */
   let drawn = false;
+  /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
+  let ahead = [];
+  /** @type {FeedEvent[]} Urgent events that came while more missed ones are on their way: a later one may undo them, so they wait for the last. */
+  let unsettled = [];
+  /** The last event that moved a stopped match on. A picture from before it would show the stopped match running. */
+  let movedOnSeq = 0;
   /** How many fetches have gone out. */
   let asked = 0;
   /** True from the moment a load is wanted until the newest fetch for it answers. */
@@ -128,6 +160,21 @@ export function connect(options) {
     options.onStatus?.('live');
   };
 
+  /** @param {any} state */
+  const caughtUpState = (state) => ahead.reduce(withUrgent, state);
+
+  /** Draws the urgent events that came, now. Missed events come in lots, so only where the last lot ends is drawn. */
+  const drawUrgent = () => {
+    if (unsettled.length === 0) return;
+    ahead.push(...unsettled);
+    unsettled = [];
+    try {
+      options.onUrgent?.(caughtUpState);
+    } catch {
+      // Keep the last picture; the next state draws again.
+    }
+  };
+
   const load = async () => {
     const from = log;
     const mine = ++asked;
@@ -148,8 +195,10 @@ export function connect(options) {
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
     if (from !== log) return;
-    if (state.meta.lastSeq < loadedSeq) return caughtUp(mine);
+    if (state.meta.lastSeq < loadedSeq || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    ahead = ahead.filter((ev) => ev.seq > loadedSeq);
+    unsettled = unsettled.filter((ev) => ev.seq > loadedSeq);
     drawn = true;
     lastSeq = Math.max(lastSeq, loadedSeq);
     if (mine === asked && !refresh) {
@@ -158,7 +207,7 @@ export function connect(options) {
       stopRetry();
     }
     try {
-      options.onState(state);
+      options.onState(caughtUpState(state));
     } catch {
       // Keep the last picture; the next state draws again.
     }
@@ -246,6 +295,9 @@ export function connect(options) {
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;
+          ahead = [];
+          unsettled = [];
+          movedOnSeq = 0;
           reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: msg.lastSeq }));
         } else {
@@ -259,8 +311,11 @@ export function connect(options) {
         else options.onStatus?.('live');
       } else if (msg.t === 'events') {
         for (const ev of msg.events) handle(ev);
+        // The core says when more missed events follow.
+        if (!msg.more) drawUrgent();
       } else if (msg.t === 'event') {
         handle(msg.event);
+        drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
       }
@@ -272,6 +327,14 @@ export function connect(options) {
   const handle = (ev) => {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
+    if (URGENT.has(ev.type)) unsettled.push(ev);
+    if (PAST_STOP.has(ev.type)) {
+      /** @param {FeedEvent} e */
+      const past = (e) => e.type === 'match.aborted' && e.data.matchKey === ev.data.matchKey;
+      if (ahead.some(past)) movedOnSeq = ev.seq;
+      ahead = ahead.filter((e) => !past(e));
+      unsettled = unsettled.filter((e) => !past(e));
+    }
     options.onEvent?.(ev);
     // A live score changes no state: screens take it from the event, so it never refetches.
     if (ev.type !== 'score.realtime') reloadState();

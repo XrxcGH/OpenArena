@@ -579,7 +579,8 @@ describe('send final, review counts, and points by part', () => {
   it('serves each committed side its points by part, and nothing about a station', async () => {
     const c = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
     expect(c.status, JSON.stringify(c.body)).toBe(200);
-    const pub = await new Device(d.base).get('/api/public-state');
+    expect((await new Device(d.base).get('/api/public-state')).body.results.qm1).toBeUndefined();
+    const pub = await new Device(d.base).get('/api/public-state?unposted=1');
     const red = pub.body.results.qm1.sides.find((s: { id: string }) => s.id === 'red');
     expect(red.score).toBe(14);
     expect(red.parts).toEqual([
