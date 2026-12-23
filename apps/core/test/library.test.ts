@@ -561,6 +561,39 @@ describe('EventLibrary', () => {
       expect(rows()).toEqual([['shop-a', undefined, 1]]);
     });
 
+    it('is kept when it has a file or a team list the event lacks, though the logs are the same', () => {
+      const id = 'shop-a-before-restore-1';
+      withLog('shop-a', [opened, scored(1)]);
+      withLog(id, [opened, scored(1)]);
+      const kept = (name: string) => join(root, id, name);
+      // What a stop in the middle of a write leaves is not a file of the event.
+      writeFileSync(kept('teams.json.42.tmp'), '[');
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+      // The notes of a team list that was damaged and replaced are only in this file, which no backup has.
+      writeFileSync(kept('teams-damaged-1.json'), '[{"number":"99901","notes":"Needs a ramp"}');
+      expect(rows()[1]).toEqual([id, 1, 0]);
+      rmSync(kept('teams-damaged-1.json'));
+      // A backup that stopped part way has the whole log and an older team list.
+      writeFileSync(kept('teams.json'), '[{"number":"99901","notes":"Needs a ramp"}]');
+      expect(rows()[1], 'no team list').toEqual([id, 1, 0]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[]');
+      expect(rows()[1], 'an older team list').toEqual([id, 1, 0]);
+      expect(lib().delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+    });
+
+    it('is still a copy when the team list or the settings of the event changed after the restore', () => {
+      const [teams, mode] = [house('A-t', 'desk.config.changed', { section: 'teams', byRole: 'admin' }), house('A-m', 'event.mode.set')];
+      withLog('shop-a-before-restore-1', [opened, scored(1)]);
+      writeFileSync(join(root, 'shop-a-before-restore-1', 'teams.json'), '[]');
+      withLog('shop-a', [opened, scored(1), teams]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[{"number":"99901"}]');
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+      withLog('shop-a', [opened, scored(1), mode]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[]');
+      writeFileSync(join(root, 'shop-a', 'event.json'), JSON.stringify(readyEvent('shop-a', { fieldSystemMode: 'linked' })));
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+    });
+
     it('is kept when any part of its log cannot be read', () => {
       withLog('shop-a', [opened, scored(1)]);
       const aside = 'shop-a-before-restore-1';

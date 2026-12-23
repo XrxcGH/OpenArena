@@ -69,7 +69,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
   const program = (id: string) => desk.programs.find((p) => p.programId === id)?.displayName ?? (id || 'Not chosen');
   return (
     <TableBox>
-      <table className="table">
+      <table className="table events-table">
         <thead>
           <tr>
             <th scope="col">Event</th>

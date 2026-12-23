@@ -22,7 +22,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
@@ -307,10 +307,26 @@ export function fullestBackupOf(root: string, eventDir: string, eventKey: string
   return best?.backup ?? null;
 }
 
+/** Puts a folder a restore moved aside back, as a copy when Windows does not let it move. False when neither works. */
+function putBack(movedTo: string, eventDir: string): boolean {
+  try {
+    rmSync(eventDir, { recursive: true, force: true });
+    try {
+      renameSync(movedTo, eventDir);
+    } catch {
+      cpSync(movedTo, eventDir, { recursive: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Rebuilds an event folder from a backup. The target must have no event log
  * yet (a clean machine or a fresh folder); an existing folder is moved aside
- * first when `moveAside` is set, never overwritten.
+ * first when `moveAside` is set, never overwritten. After a failure, `movedTo`
+ * is where the event still is when it could not be put back.
  */
 export function restoreFromBackup(backupDir: string, eventDir: string, options: { moveAside?: boolean; now?: Date } = {}): { ok: boolean; problems: string[]; movedTo: string | null } {
   const problems = backupProblems(backupDir);
@@ -335,17 +351,16 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
       rmSync(join(eventDir, name), { force: true });
       copyFile(join(backupDir, name), join(eventDir, name));
     }
+    atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   } catch {
     // Put the event folder back as it was. A folder that was there and not moved aside is never deleted.
     if (movedTo) {
-      rmSync(eventDir, { recursive: true, force: true });
-      renameSync(movedTo, eventDir);
+      if (putBack(movedTo, eventDir)) movedTo = null;
     } else if (!existed) {
       rmSync(eventDir, { recursive: true, force: true });
     }
-    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo };
   }
-  atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   return { ok: true, problems: [], movedTo };
 }
 
@@ -426,7 +441,7 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
     rmSync(join(machineDir, RESTORE_RESULT), { force: true });
     return { ok: true, from, problems: [] };
   }
-  atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString() }, null, 2)}\n`);
+  atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString(), ...(r.movedTo ? { keptIn: basename(r.movedTo) } : {}) }, null, 2)}\n`);
   return { ok: false, from, problems: r.problems };
 }
 
@@ -467,10 +482,11 @@ export class RestoreStager {
     return had;
   }
 
-  lastFailure(): { from: string; problems: string[]; at: string } | null {
-    const r = readJsonFile<{ from?: unknown; problems?: unknown; at?: unknown }>(this.#file(RESTORE_RESULT));
+  /** `keptIn` is the name of the folder the event is in, beside its own, when it could not be put back. */
+  lastFailure(): { from: string; problems: string[]; at: string; keptIn?: string } | null {
+    const r = readJsonFile<{ from?: unknown; problems?: unknown; at?: unknown; keptIn?: unknown }>(this.#file(RESTORE_RESULT));
     if (!r || typeof r.from !== 'string' || !Array.isArray(r.problems)) return null;
-    return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '' };
+    return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '', ...(typeof r.keptIn === 'string' ? { keptIn: r.keptIn } : {}) };
   }
 
   /** Called first on close. Only a clean stop the operator chose, with a restore armed in this run, lets the next start apply it. */

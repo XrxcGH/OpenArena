@@ -23,6 +23,7 @@ export function compareSays(c: BackupCompare, event: 'The open event' | 'This ev
     const scores = c.missingMatches.length === 0 ? '' : `the ${c.missingMatches.length === 1 ? 'score' : 'scores'} of ${named(c.missingMatches)}`;
     const rest = c.missingSince ? `everything ${scores ? 'else ' : ''}entered since ${when(c.missingSince)}` : '';
     if (scores || rest) lines.push(`${lead}: ${[scores, rest].filter(Boolean).join(', and ')}.`);
+    else if (c.eventScored !== null) lines.push(`${lead}: changes to the event settings or the team list.`);
   }
   return { alarm: c.behind || c.backupScored === null, lines };
 }

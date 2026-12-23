@@ -4,7 +4,7 @@
  * compared by content, up to the entry where they part, and never by their dates or lengths.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackupCompare } from '@openarena/domain';
 
@@ -13,6 +13,12 @@ export const HOUSEKEEPING_TYPES: readonly string[] = ['log.opened', 'log.closed'
 
 /** The settings pages whose changes are in the event folder. The other sections are this computer's own settings. */
 const EVENT_SECTIONS: readonly unknown[] = ['event', 'teams'];
+
+/** The files those pages change. Team notes are only there, not in the log. */
+const SETUP_FILES = ['event.json', 'teams.json'] as const;
+
+/** What an event folder has beside those: the log, what is made from it, and the mark of a restore. */
+const OTHER_PARTS: readonly string[] = ['logs', 'snapshots', 'audit', 'exports', 'restored-from.json'];
 
 interface Entry {
   type?: unknown;
@@ -31,6 +37,8 @@ export interface LogGap {
   unreadable: boolean;
   /** The logs start with the same entries. */
   shared: boolean;
+  /** One of the entries is a change to event.json or teams.json. */
+  setup: boolean;
 }
 
 const isHousekeeping = (e: Entry): boolean => HOUSEKEEPING_TYPES.includes(String(e.type)) || (e.type === 'desk.config.changed' && !EVENT_SECTIONS.includes(e.data?.section));
@@ -79,7 +87,7 @@ function partsAt(a: Buffer, b: Buffer): number {
 }
 
 function readGap(dir: string, other: string): LogGap {
-  const gap: LogGap = { entries: 0, matches: [], since: null, unreadable: false, shared: false };
+  const gap: LogGap = { entries: 0, matches: [], since: null, unreadable: false, shared: false, setup: false };
   try {
     for (const name of logFiles(dir)) {
       const mine = readFileSync(join(dir, 'logs', name));
@@ -96,6 +104,7 @@ function readGap(dir: string, other: string): LogGap {
       for (const e of entries) {
         if (isHousekeeping(e)) continue;
         gap.entries += 1;
+        if (e.type === 'desk.config.changed' || e.type === 'event.mode.set') gap.setup = true;
         if (typeof e.at === 'string' && (gap.since === null || Date.parse(e.at) < Date.parse(gap.since))) gap.since = e.at;
         const key = e.type === 'match.committed' ? e.data?.matchKey : null;
         if (typeof key === 'string' && !gap.matches.includes(key)) gap.matches.push(key);
@@ -143,10 +152,35 @@ export function logGap(dir: string, other: string, fresh = false): LogGap {
   }
 }
 
-/** True only when every entry in `dir` that matters is shown to be in `other` too. */
+/**
+ * True when `dir` has settings or a team list that `other` does not, and no change logged in `other` says why. A backup
+ * that stopped part way has the whole log and older files.
+ */
+function setupDiffers(dir: string, other: string, fresh = false): boolean {
+  try {
+    return SETUP_FILES.some((name) => {
+      if (!existsSync(join(dir, name))) return false;
+      if (!existsSync(join(other, name))) return true;
+      return !readFileSync(join(dir, name)).equals(readFileSync(join(other, name))) && !logGap(other, dir, fresh).setup;
+    });
+  } catch {
+    return true;
+  }
+}
+
+/** True when `dir` has a file of its own, such as a damaged team list that was replaced. */
+function hasOwnFile(dir: string, other: string): boolean {
+  try {
+    return readdirSync(dir).some((name) => !OTHER_PARTS.includes(name) && !name.endsWith('.tmp') && !existsSync(join(other, name)));
+  } catch {
+    return true;
+  }
+}
+
+/** True only when every entry and file in `dir` that matters is shown to be in `other` too. Exports are made again from the log. */
 export function addsNothing(dir: string, other: string, fresh = false): boolean {
   const gap = logGap(dir, other, fresh);
-  return gap.entries === 0 && !gap.unreadable;
+  return gap.entries === 0 && !gap.unreadable && !hasOwnFile(dir, other) && !setupDiffers(dir, other, fresh);
 }
 
 const rememberedScores = remember((dir) => {
@@ -176,7 +210,7 @@ export function compareBackup(eventDir: string, backupDir: string): BackupCompar
   // A new event on another computer, set up only to restore into, has no result to lose.
   const onlySetUp = !gap.shared && eventScored === 0;
   return {
-    behind: gap.unreadable || (gap.entries > 0 && !onlySetUp),
+    behind: gap.unreadable || (gap.entries > 0 && !onlySetUp) || (gap.shared && setupDiffers(eventDir, backupDir)),
     backupScored: scoredMatches(backupDir)?.size ?? null,
     eventScored,
     missingMatches: gap.matches,

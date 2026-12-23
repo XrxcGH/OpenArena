@@ -1,8 +1,28 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_SAYS, BackupStore, RESTORE_GO, RESTORE_MARKER, RESTORE_PENDING, RESTORE_RESULT, RestoreStager, applyStagedRestore, backupFolderName, backupInfo, isInside, restoreFromBackup, sameDrive } from '../src/allinone/backup.js';
+
+// Renames and copies can be made to fail, the way Windows refuses a folder another program has open.
+const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, copy: false }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const refused = () => Object.assign(new Error('locked'), { code: 'EPERM' });
+  const rename: typeof fs.renameSync = (from, to) => {
+    if (refuse.rename?.test(`${String(from)} > ${String(to)}`)) throw refused();
+    fs.renameSync(from, to);
+  };
+  const cp: typeof fs.cpSync = (from, to, options) => {
+    if (refuse.copy) throw refused();
+    fs.cpSync(from, to, options);
+  };
+  return { ...fs, renameSync: rename, cpSync: cp };
+});
+afterEach(() => {
+  refuse.rename = null;
+  refuse.copy = false;
+});
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-backup-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -59,6 +79,49 @@ describe('backup folders', () => {
     expect(r).toEqual({ ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null });
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
     expect(readdirSync(dir).some((n) => n.startsWith('e3-before-restore-'))).toBe(false);
+  });
+
+  /** A restore that fails while it copies, staged for `ev`. */
+  const failing = (name: string, ev: string) => {
+    const bad = join(dir, `${name}-bad`);
+    mkdirSync(join(bad, 'logs'), { recursive: true });
+    writeFileSync(join(bad, 'logs', 'openarena-shop.ndjson'), '{"seq":1}\n');
+    mkdirSync(join(bad, 'event.json'));
+    const m = join(dir, `${name}-m`);
+    mkdirSync(m, { recursive: true });
+    const stager = new RestoreStager(m, ev);
+    stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+    stager.onCleanClose(true);
+    return { stager, apply: () => applyStagedRestore(m, ev) };
+  };
+
+  it('copies the event folder back when Windows does not let it move back', () => {
+    const ev = eventFolder('e5', '{"seq":1,"original":true}\n');
+    const { stager, apply } = failing('e5', ev);
+    refuse.rename = /e5-before-restore-\d+ > /;
+    expect(apply()).toMatchObject({ ok: false, problems: [BACKUP_SAYS.copyFailed] });
+    expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
+    expect(readFileSync(join(ev, 'event.json'), 'utf8')).toContain('shop');
+    expect(stager.lastFailure()!.keptIn).toBeUndefined();
+  });
+
+  it('names the folder the event is in when it cannot be put back at all', () => {
+    const ev = eventFolder('e6', '{"seq":1,"original":true}\n');
+    const { stager, apply } = failing('e6', ev);
+    refuse.rename = /e6-before-restore-\d+ > /;
+    refuse.copy = true;
+    expect(apply()).toMatchObject({ ok: false });
+    const kept = readdirSync(dir).find((n) => n.startsWith('e6-before-restore-'))!;
+    expect(stager.lastFailure()).toMatchObject({ from: 'usb', keptIn: kept });
+    expect(readFileSync(join(dir, kept, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
+  });
+
+  it('puts the event folder back when the last step of a restore cannot be written', () => {
+    const from = eventFolder('e7-backup');
+    const ev = eventFolder('e7', '{"seq":1,"original":true}\n');
+    refuse.rename = new RegExp(`${RESTORE_MARKER}$`);
+    expect(restoreFromBackup(from, ev, { moveAside: true })).toMatchObject({ ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null });
+    expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
   });
 
   it('keeps an event folder with setup files but no log when the copy fails', () => {

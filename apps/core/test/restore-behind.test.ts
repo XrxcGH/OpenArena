@@ -186,6 +186,15 @@ describe('comparing a backup with the event', () => {
     expect(compareBackup(folder('e4', [opened(), q(1), fixed]), folder('b4', [opened(), q(1)]))).toEqual({ behind: true, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: fixed.at });
   });
 
+  it('sees a backup that stopped part way: the whole log, with an older team list', () => {
+    const [event, backup] = [folder('e7', [opened(), q(1)]), folder('b7', [opened(), q(1)])];
+    writeFileSync(join(event, 'teams.json'), '[{"number":"99901"}]');
+    writeFileSync(join(backup, 'teams.json'), '[]');
+    expect(compareBackup(event, backup)).toMatchObject({ behind: true, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: null });
+    writeFileSync(join(backup, 'teams.json'), '[{"number":"99901"}]');
+    expect(compareBackup(event, backup)).toMatchObject({ behind: false });
+  });
+
   it('never says a count it could not read', () => {
     expect(compareBackup(folder('e5', [opened(), q(1)], 'x\n'), folder('b5', [opened(), q(1)]))).toMatchObject({ behind: true, backupScored: 1, eventScored: null });
     expect(compareBackup(folder('e6', [opened(), q(1)]), folder('b6', [opened(), q(1)], '\0\0\0\n'))).toMatchObject({ behind: false, backupScored: null, eventScored: 1 });

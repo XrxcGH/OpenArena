@@ -143,6 +143,8 @@ describe('Reports, backup and restore', () => {
     expect(backupNotes({ says: null, lastBackup: null, warnings: ['Same drive.'] })).toEqual([{ kind: 'warn', text: 'Same drive.' }]);
     const restore = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '' } });
     expect(restore[0]).toMatchObject({ kind: 'err', text: 'The restore from usb did not finish: Could not copy. The event folder is as it was before.' });
+    const kept = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '', keptIn: 'shop-before-restore-1' } });
+    expect(kept[0]!.text).toBe('The restore from usb did not finish: Could not copy. OpenArena could not put the event back in its folder. Everything in it is kept beside that, in the folder shop-before-restore-1.');
   });
 
   it('lists what the backup holds', () => {
@@ -167,6 +169,10 @@ describe('the restore question', () => {
     expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
     expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
     expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('says when only the settings or the team list are older', () => {
+    expect(ask({ backupScored: 4, missingMatches: [], missingSince: null })).toContain('Missing after the restore: changes to the event settings or the team list.');
   });
 
   it('raises no alarm when the backup is equal or ahead', () => {

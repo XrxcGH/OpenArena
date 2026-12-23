@@ -37,7 +37,7 @@ interface BackupReply {
   amber: boolean;
   says: string | null;
   staged?: { label: string; armed: boolean; compare?: BackupCompare | null } | null;
-  restoreFailure?: { from: string; problems: string[]; at: string } | null;
+  restoreFailure?: { from: string; problems: string[]; at: string; keptIn?: string } | null;
 }
 
 /** What POST /api/backup/restore/check read from the backup. */
@@ -64,7 +64,11 @@ export function backupNotes(b: Pick<BackupReply, 'says' | 'lastBackup'> & Partia
   for (const w of b.warnings ?? []) notes.push({ kind: 'warn', text: w });
   if (b.says) notes.push({ kind: 'warn', text: b.says });
   if (b.lastBackup && !b.lastBackup.ok) notes.push({ kind: 'err', text: `The last backup failed at ${when(b.lastBackup.at)}: ${b.lastBackup.reason ?? 'no reason was given.'} ${message('backup.failed').todo}`.trim() });
-  if (b.restoreFailure) notes.push({ kind: 'err', text: `The restore from ${b.restoreFailure.from} did not finish: ${b.restoreFailure.problems[0] ?? ''} The event folder is as it was before.` });
+  if (b.restoreFailure) {
+    const { from, problems, keptIn } = b.restoreFailure;
+    const where = keptIn ? `OpenArena could not put the event back in its folder. Everything in it is kept beside that, in the folder ${keptIn}.` : 'The event folder is as it was before.';
+    notes.push({ kind: 'err', text: `The restore from ${from} did not finish: ${problems[0] ?? ''} ${where}` });
+  }
   return notes;
 }
 
