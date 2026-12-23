@@ -5,6 +5,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 ## Unreleased
 
 - **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
+- **After the computer sleeps**: OpenArena no longer restarts its core when the computer wakes up or stood still for a while, and no longer stops after four such pauses. A core that really hangs is still restarted after 10 seconds. The match clock keeps running while the computer sleeps, as before.
 
 ## 0.1.0-beta.9
 

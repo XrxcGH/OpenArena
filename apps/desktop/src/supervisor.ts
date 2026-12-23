@@ -9,6 +9,10 @@ export const RESTART_LIMIT = 3;
 export const RESTART_WINDOW_MS = 10 * 60_000;
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
 export const RESTART_DELAY_MS = 1_000;
+/** The watchdog counts the silence in short steps, so it sees when this app stood still too. */
+const WATCH_STEP_MS = 1_000;
+/** A step this much too long means the whole computer slept or stalled, not the core. */
+const PAUSE_MS = 1_000;
 
 export class RestartBudget {
   #times: number[] = [];
@@ -53,11 +57,14 @@ export type SupervisorEvent =
 export interface Timers {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
+  /** Milliseconds that never jump when someone sets the clock. */
+  clock(): number;
 }
 
 const realTimers: Timers = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  clock: () => performance.now(),
 };
 
 export class CoreSupervisor {
@@ -65,6 +72,10 @@ export class CoreSupervisor {
   #stopping = false;
   #gaveUp = false;
   #watchdog: unknown = null;
+  /** How long the core has been silent while this app was awake. */
+  #silentMs = 0;
+  /** True once a pause gave the core its full time again. Only once per silence, so an app that is always late still stops a core that hangs. */
+  #pardoned = false;
   #budget: RestartBudget;
   #restarts = 0;
   #planned = false;
@@ -137,11 +148,33 @@ export class CoreSupervisor {
 
   #armWatchdog(proc: CoreProcess): void {
     this.#clearWatchdog();
+    this.#silentMs = 0;
+    this.#pardoned = false;
+    this.#watch(proc);
+  }
+
+  #watch(proc: CoreProcess): void {
+    const step = Math.min(WATCH_STEP_MS, this.heartbeatTimeoutMs - this.#silentMs);
+    const from = this.timers.clock();
     this.#watchdog = this.timers.setTimeout(() => {
       if (this.#proc !== proc) return;
+      const took = this.timers.clock() - from;
+      if (took < step + PAUSE_MS) this.#silentMs += Math.max(took, step);
+      else if (this.#pardoned) this.#silentMs += step;
+      else {
+        // This app stood still as well, and the core's heartbeats may be waiting to be read.
+        this.#pardoned = true;
+        this.#silentMs = 0;
+      }
       // No heartbeat: the core is stuck. Kill it; the exit handler restarts it.
-      proc.kill();
-    }, this.heartbeatTimeoutMs);
+      if (this.#silentMs >= this.heartbeatTimeoutMs) proc.kill();
+      else this.#watch(proc);
+    }, step);
+  }
+
+  /** The system says the computer woke up: a core that is watched gets its full time to answer. */
+  woke(): void {
+    if (this.#proc && this.#watchdog !== null) this.#armWatchdog(this.#proc);
   }
 
   #clearWatchdog(): void {

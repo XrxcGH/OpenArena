@@ -13,6 +13,13 @@ class FakeTimers implements Timers {
   clearTimeout(handle: unknown): void {
     this.#queue = this.#queue.filter((t) => t.id !== handle);
   }
+  clock(): number {
+    return this.now;
+  }
+  /** The whole computer stands still: time passes and no timer runs until it is over. */
+  pause(ms: number): void {
+    this.now += ms;
+  }
   advance(ms: number): void {
     const end = this.now + ms;
     for (;;) {
@@ -20,7 +27,7 @@ class FakeTimers implements Timers {
       const next = this.#queue[0];
       if (!next || next.at > end) break;
       this.#queue.shift();
-      this.now = next.at;
+      this.now = Math.max(this.now, next.at);
       next.fn();
     }
     this.now = end;
@@ -146,6 +153,70 @@ describe('core supervisor', () => {
     await sup.stop();
     expect(procs[0]!.sent).toEqual([{ t: 'stop' }]);
     expect(events.map((e) => e.t)).toEqual(['stopped']);
+  });
+});
+
+describe('a pause of the whole computer', () => {
+  const beat = (p: FakeProc) => p.say({ t: 'heartbeat' });
+  const start = () => {
+    const s = setup();
+    s.sup.start();
+    s.procs[0]!.say({ t: 'ready', port: 1 });
+    return s;
+  };
+
+  it('does not cost a healthy core, however long and however often', () => {
+    const { timers, procs, events, sup } = start();
+    for (const ms of [12_000, 14_000, 11_000, 3_600_000, 12_000, 10_001]) {
+      beat(procs[0]!);
+      timers.advance(400);
+      timers.pause(ms);
+      // The app's own timer runs before the waiting heartbeats are read.
+      timers.advance(900);
+      beat(procs[0]!);
+      timers.advance(5_000);
+      beat(procs[0]!);
+    }
+    expect(procs[0]!.killed).toBe(false);
+    expect(procs).toHaveLength(1);
+    expect(sup.restartsInWindow).toBe(0);
+    expect(events.map((e) => e.t)).toEqual(['ready']);
+  });
+
+  it('leaves the core its full time to answer after it, and no longer', () => {
+    const { timers, procs } = start();
+    timers.advance(8_000);
+    timers.pause(20_000);
+    timers.advance(9_900);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1_200);
+    expect(procs[0]!.killed).toBe(true);
+  });
+
+  it('does not save a core that hangs while this app is slow too', () => {
+    const { timers, procs } = start();
+    for (let i = 0; i < 25 && !procs[0]!.killed; i += 1) {
+      timers.pause(3_000);
+      timers.advance(0);
+    }
+    expect(procs[0]!.killed).toBe(true);
+    expect(timers.now).toBeLessThanOrEqual(40_000);
+  });
+
+  it('the system says it woke: the count starts again, but never for a core that is stopping', () => {
+    const { timers, procs, sup } = start();
+    timers.advance(9_500);
+    sup.woke();
+    timers.advance(9_500);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(501);
+    expect(procs[0]!.killed).toBe(true);
+    timers.advance(1_000);
+    procs[1]!.send = () => undefined;
+    sup.restart(60_000);
+    sup.woke();
+    timers.advance(30_000);
+    expect(procs[1]!.killed).toBe(false);
   });
 });
 

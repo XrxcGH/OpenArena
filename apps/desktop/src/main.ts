@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
 import { freePath, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
@@ -465,6 +465,8 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     // Keep the screen awake during an event.
     powerSaveBlocker.start('prevent-display-sleep');
+    // A closed lid or the power button still puts the computer to sleep.
+    powerMonitor.on('resume', () => supervisor.woke());
     // The operator UI draws its own menus and owns Ctrl+= and Ctrl+- (UI scale), so Windows gets no native menu.
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     theme = readSavedTheme();
