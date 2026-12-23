@@ -1,4 +1,8 @@
 /** A small stand-in DOM, for running a tablet page in Node. */
+
+/** The stand-in document, when it tracks which box has the focus. */
+const focusDoc = () => (globalThis as unknown as { document?: { active?: El | null } }).document;
+
 export class El {
   children: Array<El | string> = [];
   parent: El | null = null;
@@ -71,7 +75,20 @@ export class El {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
   click() {
+    // A tapped button takes the focus from the box that had it.
+    focusDoc()?.active?.blur();
     if (!this.disabled) for (const fn of this.listeners.get('click') ?? []) fn({});
   }
-  focus() {}
+  /** Takes the focus. Only a stand-in document that names an `active` box keeps it. */
+  focus() {
+    const doc = focusDoc();
+    if (doc && 'active' in doc) doc.active = this;
+  }
+  /** Gives the focus up, and tells every element around it, as a browser does. */
+  blur() {
+    const doc = focusDoc();
+    if (doc?.active !== this) return;
+    doc.active = null;
+    for (let el: El | null = this; el; el = el.parent) for (const fn of el.listeners.get('focusout') ?? []) fn({});
+  }
 }

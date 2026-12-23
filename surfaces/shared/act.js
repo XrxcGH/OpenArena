@@ -100,11 +100,15 @@ export function signInForm(el, roles, done, title = 'Sign in') {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     button.disabled = true;
+    line.textContent = '';
     const r = await post('/api/session/sign-in', { role: select.value, code: input.value });
     input.value = '';
     button.disabled = false;
-    if (r.ok) done();
-    else line.textContent = r.says ?? 'That did not work.';
+    if (r.ok) {
+      // Sent with Enter or Go, the box still has the focus, and a page never redraws under a box in use.
+      input.blur();
+      done();
+    } else line.textContent = r.says ?? 'That did not work.';
   });
   el.append(form);
   input.focus();
