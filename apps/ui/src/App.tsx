@@ -18,7 +18,7 @@ import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
 import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
-import { printRequest } from './lib/printTab.js';
+import { printPage } from './lib/printTab.js';
 import { EventsHome } from './events/EventsHome.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { restartFromBrowser } from './events/eventsApi.js';
@@ -33,7 +33,7 @@ const DESK_POLL_MS = 3000;
 export function App() {
   const [status, setStatus] = useState<CoreStatus>({ kind: 'connecting' });
   const [desk, setDesk] = useState<DeskInfo | null>(null);
-  const [pageId, setPageId] = useState(() => (printRequest() ? 'join' : HOME_PAGE));
+  const [pageId, setPageId] = useState(() => printPage() ?? HOME_PAGE);
   const { mode: theme, colors } = useAppearance();
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
   const [cardOpen, setCardOpen] = useState(false);

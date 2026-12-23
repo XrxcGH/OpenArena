@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
+import { pitByTeam, usePits } from '../lib/pits.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
-import { Problems } from '../shell/Modal.js';
+import { DialogStopAll } from '../shell/FieldKeys.js';
+import { Modal, Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
 import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -51,6 +53,36 @@ export function TeamsPage(_props: PageProps) {
   );
 }
 
+/** Asks before teams that have a pit leave the list. The pits are free after it. */
+function LosePitsDialog({ says: text, items, busy, onYes, onClose }: { says: string; items: string[]; busy: boolean; onYes: () => void; onClose: () => void }) {
+  return (
+    <Modal
+      title="Free these pits?"
+      onClose={onClose}
+      busy={busy}
+      actions={
+        <>
+          <DialogStopAll />
+          <span className="spacer" />
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>
+            Go back
+          </button>
+          <button type="button" className="btn warn" disabled={busy} onClick={onYes}>
+            Remove and free the pits
+          </button>
+        </>
+      }
+    >
+      <p>{text}</p>
+      <ul>
+        {items.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
 /** Paste, drop, or open a CSV. Unknown columns are refused by name, before any row is read. */
 export function TeamImport() {
   const { desk, refresh, toast } = useDesk();
@@ -83,20 +115,24 @@ export function TeamImport() {
   const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
-  const submit = async () => {
+  const submit = async (allowLosing = false) => {
     setBusy(true);
-    const r = await post<{ imported: number }>('/api/teams/import', { csv, replace });
+    const r = await post<{ imported: number; says?: string }>('/api/teams/import', { csv, replace, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
+    setLosing(null);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setCsv('');
     setReplace(false);
-    toast(`Imported ${r.imported} teams.`);
+    toast(`Imported ${r.imported} teams.${r.says ? ` ${r.says}` : ''}`);
     await refresh();
   };
   return (
     <>
+      {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
         Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
         <span className="mono">number,displayName</span>. Paste the list, or drop a CSV file on this page.
@@ -131,6 +167,9 @@ function TeamTable() {
   const [dirty, setDirty] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const { pits, problem: noPits } = usePits();
+  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
+  const pitOf = pitByTeam(pits);
   useEffect(() => {
     if (!dirty) setRows(desk.teams);
   }, [desk.teams, dirty]);
@@ -139,16 +178,21 @@ function TeamTable() {
     setRows((r) => r.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   };
   const dup = duplicateNumbers(rows);
-  const save = async () => {
+  const save = async (allowLosing = false) => {
     setBusy(true);
-    const r = await post('/api/teams/save', { teams: rows });
+    // The core checks the list before it asks about pits, so a list it cannot take never asks.
+    const r = await post('/api/teams/save', { teams: rows, askPits: true, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
+    setLosing(null);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setDirty(false);
     toast(says('setup.saved'));
     await refresh();
   };
+  // With a pit layout the pit comes from the Pits page. The typed pit stays in the list, out of sight.
+  const typedPit = pits ? pits.areas.length === 0 : noPits !== null;
   const cols = ['number', 'displayName', 'shortName', 'pronunciation', 'city', 'pitLocation', 'notes'] as const;
   const addRow = () => {
     setDirty(true);
@@ -197,7 +241,11 @@ function TeamTable() {
               <tr key={i}>
                 {cols.map((c) => (
                   <td key={c}>
-                    <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                    {c === 'pitLocation' && !typedPit ? (
+                      <span className="mono">{pitOf.get(t.number)?.label ?? (pits ? <span className="muted">None</span> : null)}</span>
+                    ) : (
+                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                    )}
                   </td>
                 ))}
                 <td className="actions">
@@ -213,6 +261,9 @@ function TeamTable() {
           </tbody>
         </table>
       </TableBox>
+      {losing ? (
+        <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void save(true)} onClose={() => setLosing(null)} />
+      ) : null}
       {dirty ? (
         <div className="actions">
           <span className="hint">Unsaved changes</span>

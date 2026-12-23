@@ -539,9 +539,9 @@ export function createDeskApi(deps: DeskDeps) {
     return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
   };
 
-  /** Null after refusing a list that frees a locked pit without a yes. Otherwise what to add to the answer about freed pits. */
+  /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
   const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
-    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number));
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number), ctx.body.askPits === true);
     if (refusal && ctx.body.allowLosing !== true) {
       refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
       return null;

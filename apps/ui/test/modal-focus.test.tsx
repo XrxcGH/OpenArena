@@ -3,7 +3,7 @@
 import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blankEvent, initialState, type DeskInfo } from '@openarena/domain';
+import { PIT_REASONS, blankEvent, emptyPits, emptyTeam, initialState, pitsFreedBy, pitsView, placeInPit, planPitLayout, type DeskInfo, type PitPlan } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 
 /** Just enough of a DOM node for react-dom and Modal. */
@@ -84,10 +84,12 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
+/** Answers in place of the sign-in core, for a test that needs its own routes. */
+let core: ((path: string, body: Record<string, unknown> | null) => Response) | null = null;
 
 beforeAll(async () => {
   vi.stubGlobal('window', win);
@@ -95,6 +97,7 @@ beforeAll(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('sessionStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   vi.stubGlobal('fetch', async (path: string, init: { body: string }) => {
+    if (core) return core(path, init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null);
     const b = JSON.parse(init.body) as Record<string, unknown>;
     sent.push([path, b]);
     if (path === '/api/session') signedIn = true;
@@ -102,8 +105,9 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
-});
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+  // Loading the pages is slow while the computer is busy.
+}, 60_000);
 afterAll(() => vi.unstubAllGlobals());
 
 const desk = (over: Partial<DeskInfo> = {}) =>
@@ -155,6 +159,7 @@ const dialogs = () => body.all().filter((e) => e.attrs.get('role') === 'dialog')
 const press = (key: string) => act(async () => [...keys].forEach((f) => f({ key })));
 
 beforeEach(() => {
+  core = null;
   signedIn = false;
   sent.length = 0;
   kept.clear();
@@ -252,6 +257,117 @@ describe('one dialog', () => {
     expect(at()).toBe('over');
     await press('Escape');
     expect(closed).toEqual(['over']);
+  });
+});
+
+describe('changes that take a pit away', () => {
+  const good = (p: PitPlan) => {
+    if (!p.ok) throw new Error(p.says);
+    return p.pits;
+  };
+  const numbers = ['99901', '99902'];
+  const teams = numbers.map((n) => ({ ...emptyTeam(n, 'ftc'), pitLocation: 'Old 7' }));
+  const layout = good(planPitLayout(emptyPits(), [{ areaId: 'gym', name: 'Gym', rows: 2, columns: 2 }]));
+  // 99902 is in B1 by a random draw, so it is not locked.
+  const placed = good(placeInPit(good(placeInPit(layout, numbers, { team: '99901', pit: 'A1' })), numbers, { team: '99902', pit: 'B1', lock: false }));
+  const view = (pits = placed) => ({ pitList: false, reasons: PIT_REASONS, ...pitsView(pits, numbers) });
+  const state = initialState();
+
+  it('Teams shows the pit from the layout, and asks before a team with a pit leaves the list', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    core = (path, b) => {
+      if (path === '/api/teams/save') {
+        const { refusal } = pitsFreedBy(placed, (b!.teams as typeof teams).map((t) => t.number), b!.askPits === true);
+        if (refusal && b!.allowLosing !== true) return Response.json(refusal, { status: 409 });
+        saved.push(b!);
+      }
+      return Response.json(path === '/api/pits' ? { ok: true, pits: view() } : { ok: true });
+    };
+    await draw(desk({ teams }), () => <ui.TeamsPage state={state} />);
+    expect(body.textContent).toContain('B1');
+    expect(body.all().some((e) => e.attrs.get('aria-label') === 'Pit, row 1')).toBe(false);
+    await click(find('remove', (e) => e.attrs.get('aria-label') === 'Remove team 99902'));
+    await click(button('Save teams'));
+    expect(dialogs()).toEqual(['Free these pits?']);
+    expect(body.textContent).toContain('This list takes away the pit of 1 team.');
+    expect(body.textContent).toContain('Team 99902 would lose pit B1.');
+    expect(saved).toEqual([]);
+    await click(button('Go back'));
+    expect(saved).toEqual([]);
+    await click(button('Save teams'));
+    await click(button('Remove and free the pits'));
+    // The pit typed in an older version goes along, so nothing is lost.
+    expect(saved).toEqual([{ teams: [teams[0]], askPits: true, allowLosing: true }]);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it('Teams keeps the typed pit while there is no layout', async () => {
+    core = () => Response.json({ ok: true, pits: view(emptyPits()) });
+    await draw(desk({ teams }), () => <ui.TeamsPage state={state} />);
+    expect(body.all().some((e) => e.attrs.get('aria-label') === 'Pit, row 1')).toBe(true);
+  });
+
+  it('Pits names how many teams a smaller layout drops, and sends it only after a yes', async () => {
+    const layouts: Array<Record<string, unknown>> = [];
+    let pits = placed;
+    core = (path, b) => {
+      if (path !== '/api/pits/layout') return Response.json({ ok: true, pits: view(pits) });
+      layouts.push(b!);
+      const r = planPitLayout(pits, b!.areas, { allowLosing: b!.allowLosing === true });
+      if (!r.ok) return Response.json(r, { status: r.status });
+      pits = r.pits;
+      return Response.json({ ok: true, says: r.says, pits: view(pits) });
+    };
+    await draw(desk({ teams }), () => <ui.PitsPage state={state} />);
+    await type(field('pit-rows-0'), '1');
+    await act(async () => props(find('form', (e) => e.nodeName === 'FORM')).onSubmit!({ preventDefault() {} }));
+    expect(dialogs()).toEqual(['Change the layout?']);
+    expect(body.textContent).toContain('This change takes away the pit of 1 team.');
+    expect(body.textContent).toContain('Team 99902 would lose pit B1.');
+    expect(pits).toBe(placed);
+    await click(button('Change it anyway'));
+    expect(layouts.map((l) => l.allowLosing)).toEqual([undefined, true]);
+    expect(pits.placements.map((p) => p.team)).toEqual(['99901']);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it('Pits keeps a layout that is typed but not saved when one pit is marked on the map', async () => {
+    let pits = placed;
+    core = (path, b) => {
+      if (path === '/api/pits/layout') pits = good(planPitLayout(pits, b!.areas));
+      return Response.json({ ok: true, says: 'Done.', pits: view(pits) });
+    };
+    await draw(desk({ teams }), () => <ui.PitsPage state={state} />);
+    await type(field('pit-rows-0'), '4');
+    await click(find('pit', (e) => e.attrs.get('aria-label') === 'Pit A2, free'));
+    await click(button('Mark as not usable'));
+    expect(dialogs()).toEqual([]);
+    expect(pits.areas[0]).toMatchObject({ rows: 2, cells: [{ row: 1, column: 2, use: 'blocked' }] });
+    // Four rows of two, without the pit just marked.
+    expect(body.textContent).toContain('7 pits for 2 teams.');
+    await act(async () => props(find('form', (e) => e.nodeName === 'FORM')).onSubmit!({ preventDefault() {} }));
+    expect(pits.areas[0]).toMatchObject({ rows: 4, cells: [{ row: 1, column: 2, use: 'blocked' }] });
+  });
+
+  it('Pits swaps two teams and places at random without a drag, and asks before it moves placed teams', async () => {
+    const asked: Array<[string, unknown]> = [];
+    core = (path, b) => {
+      if (b) asked.push([path, b]);
+      return Response.json({ ok: true, says: 'Done.', pits: view() });
+    };
+    await draw(desk({ teams }), () => <ui.PitsPage state={state} />);
+    await click(find('pit', (e) => e.attrs.get('aria-label') === 'Pit A1, team 99901, locked'));
+    expect(dialogs()).toEqual(['Pit A1: team 99901']);
+    await type(field('pit-to'), 'B1');
+    await click(button('Swap the two teams'));
+    await click(button('Place every team at random'));
+    expect(dialogs()).toEqual(['Place every team again?']);
+    expect(body.textContent).toContain('1 team with a pit may move to another one. 1 locked team stays in place.');
+    await click(button('Place every team at random'));
+    expect(asked).toEqual([
+      ['/api/pits/swap', { teams: ['99901', '99902'] }],
+      ['/api/pits/shuffle', {}],
+    ]);
   });
 });
 
