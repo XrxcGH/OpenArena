@@ -270,7 +270,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     ...(options.verifyAdminCode
       ? { verifyAdminCode: options.verifyAdminCode }
-      : { verifyAdminCode: (code, device) => access.check(device, code), adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode() }),
+      : { verifyAdminCode: (code, device) => access.check(device, code), adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode(), adminCodeTooEasy: () => access.codeTooEasy() }),
     experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
     ...(options.robotManualLoop ? { manualLoop: true } : {}),
     // Bench records live in the machine folder, so they survive an event switch. The gate keys on this build.
@@ -304,6 +304,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
   };
   syncSetup();
+  robot.turnOffAtStart();
   if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');
   if (restoreOutcome && !restoreOutcome.ok) {
     engine.writeDesk('desk.config.changed', { section: 'restore', byRole: 'admin', action: 'failed' }, 'admin');
@@ -636,6 +637,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       liveScores.stop();
       robot.shutdown();
       if (!options.monitor) monitor.stop();
+      access.close();
       await stopLan(lanState);
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

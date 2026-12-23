@@ -7,7 +7,9 @@ import {
   allowedActions,
   classifyTeamStop,
   DEFAULT_ADMIN_CODE,
+  cleanCode,
   codeProblems,
+  isEasyCode,
   computeSideScores,
   decideTeleopInitResend,
   emptyBreakdown,
@@ -217,6 +219,18 @@ describe('roles, badges, settings, and state', () => {
     expect(codeProblems('202')).toContain('The admin code needs at least 4 characters.');
     for (const run of ['1234', '4321', '123456']) expect(codeProblems(run)).toContain('A code cannot be a straight run such as 123456 or abcdef.');
     for (const same of ['0000', 'aaaaaa']) expect(codeProblems(same)).toContain('A code cannot be one character repeated.');
+  });
+
+  it('reads a code the same with spaces, wide digits, or invisible characters at its ends', () => {
+    for (const form of ['2027', ' 2027 ', '2027\u00a0', '２０２７', '2027\u200b']) expect(cleanCode(form)).toBe('2027');
+    expect(cleanCode(' two words ')).toBe('two words');
+    expect(codeProblems('202 ')).toContain('The admin code needs at least 4 characters.');
+  });
+
+  it('knows a code that is too easy for robot control, and leaves it alone for an ordinary event', () => {
+    for (const easy of ['2027', ' 2027', '2026', '1999', '1212', '1122', '1221', 'pass', 'Admin', 'team', 'robot1', 'abab', '1 2 3 4', '0000']) expect(isEasyCode(easy), easy).toBe(true);
+    for (const own of ['8642', '7319', 'gear-garden-41', 'Kestrel-Harbor-42']) expect(isEasyCode(own), own).toBe(false);
+    for (const allowed of ['2026', '1212', 'pass', 'team']) expect(codeProblems(allowed)).toEqual([]);
   });
 
   it('words the badges exactly', () => {

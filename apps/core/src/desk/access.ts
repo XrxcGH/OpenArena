@@ -20,15 +20,27 @@
  *   doubling on each repeat to a 15 minute cap, with a 250 ms delay on every
  *   miss. The device is a server-issued token, never an address.
  * - Fifteen wrong codes in 10 minutes from one network address lock that
- *   address, and thirty from the whole network close sign-in to the network.
- *   This computer has its own count (thirty) and its own check slots, so the
+ *   address. Thirty in an hour from the whole network never close sign-in:
+ *   they slow it, to one check at a time and one every 30 seconds after a wrong
+ *   code. The address with the fewest wrong codes goes first, so a tablet that
+ *   has missed nothing goes ahead of the ones that have. A right code costs
+ *   nothing.
+ * - So the network gets at most about 150 wrong codes in its first hour and 120
+ *   in each hour after it, however many addresses and cookies it uses.
+ * - A device that is signed in, or that signed in with the current code, skips
+ *   the address and network limits, and keeps its own. OpenArena keeps that
+ *   list; nothing a device says about itself puts it there.
+ * - This computer has its own count (thirty) and its own check slots, so the
  *   network can never lock it out. The admin can clear any of these, and the
  *   desk can clear the network ones.
+ * - A code is the same with or without spaces at its ends (cleanCode). A code
+ *   that beta 7 or older saved with them still signs in, and is saved again
+ *   without them the first time it does.
  */
 
 import { createHash, randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, codeProblems, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@openarena/domain';
+import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, cleanCode, codeProblems, isEasyCode, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@openarena/domain';
 import type { MachineStore } from './machine.js';
 
 interface StoredCode {
@@ -38,6 +50,10 @@ interface StoredCode {
   r: number;
   p: number;
   setAt: string;
+  /** 2 when the hash is of the clean code. Absent from beta 7 and older, which kept the code as it was typed. */
+  v?: 2;
+  /** Whether the code is one a stranger would try early (isEasyCode). Absent until OpenArena has seen the code. */
+  easy?: boolean;
 }
 
 interface StoredSession {
@@ -79,8 +95,17 @@ export const LOCK_AFTER_MISSES = 5;
 export const FIRST_LOCK_MS = 60_000;
 export const LOCK_CAP_MS = 15 * 60_000;
 export const MISS_DELAY_MS = 250;
-/** Wrong codes OpenArena takes from every device on the network together in DOOR_WINDOW_MS. */
+/** Wrong codes OpenArena takes from new devices on the network together in NETWORK_WINDOW_MS before it slows them all. */
 export const DOOR_MISS_LIMIT = 30;
+export const NETWORK_WINDOW_MS = 3600_000;
+/** While the network is slowed: how long after a wrong code the next code from a new device is checked. */
+export const SLOW_GAP_MS = 30_000;
+/** How long a new device's code waits for its turn before OpenArena asks for it again. */
+export const CHECK_WAIT_MS = 45_000;
+/** Codes from one address that are checked at the same time, and that wait at the same time. */
+export const ADDRESS_CONCURRENT_CHECKS = 2;
+/** Devices OpenArena remembers as having signed in with the current code. */
+const KNOWN_DEVICES_MAX = 500;
 /** Wrong codes OpenArena takes from one network address in DOOR_WINDOW_MS. */
 export const ADDRESS_MISS_LIMIT = 15;
 /** Wrong codes OpenArena takes from this computer in DOOR_WINDOW_MS. */
@@ -108,8 +133,7 @@ export const ACCESS_SAYS = {
   deviceLocked: (time: string) => `This device is locked out until ${time}, after too many wrong codes. Wait, or ask the admin to clear it.`,
   addressLocked: (addr: string, time: string) =>
     `Too many wrong codes came from ${addr}. Devices at that address can try again at ${time}, or the admin clears it on Roles and access.`,
-  networkLocked: (time: string) =>
-    `Devices on the network cannot sign in until ${time}, after too many wrong codes. This computer can still sign in. The admin clears it on Roles and access.`,
+  networkSlow: 'Sign-in is slow right now, after many wrong codes on the network. Wait a few seconds and try again, or ask the desk to clear it on Roles and access.',
   thisComputerLocked: (time: string) => `This computer has had too many wrong codes. Try again at ${time}.`,
   busy: 'OpenArena is checking other codes. Try again in a moment.',
   nowLocked: (minutes: number) => `That code is not right. This device is now locked out for ${minutes} minute${minutes === 1 ? '' : 's'}.`,
@@ -127,6 +151,9 @@ const sameHash = (stored: StoredCode, key: Buffer): boolean => {
   const want = Buffer.from(stored.hash, 'base64');
   return key.length === want.length && timingSafeEqual(key, want);
 };
+
+/** The default as beta 7 may have saved it. The last one is typed on a keyboard with wide digits. */
+const OLD_DEFAULTS = [DEFAULT_ADMIN_CODE, `${DEFAULT_ADMIN_CODE} `, ` ${DEFAULT_ADMIN_CODE}`, ` ${DEFAULT_ADMIN_CODE} `, '２０２７'];
 
 /** One check at start, to know whether the stored code is the default. */
 function matchesSync(stored: StoredCode, code: string): boolean {
@@ -195,12 +222,23 @@ export interface AccessOptions {
 /** codes.json. An older version also kept a code for each role here; those are dropped. */
 type CodeFile = { admin?: StoredCode };
 
+/** A code from a new device on the network, waiting for its turn. */
+interface Waiting {
+  device: string;
+  address: string;
+  since: number;
+  go: (refused: CheckResult | null) => void;
+}
+
+const windowOf = (source: string) => (source === NETWORK_DEVICES ? NETWORK_WINDOW_MS : DOOR_WINDOW_MS);
 const missLimit = (source: string) => (source === NETWORK_DEVICES ? DOOR_MISS_LIMIT : source === THIS_COMPUTER ? LOOPBACK_MISS_LIMIT : ADDRESS_MISS_LIMIT);
 
 export class AccessStore {
   #code: StoredCode | null;
   /** The code is the public default, so robot control stays off. */
   #isDefault: boolean;
+  /** Counts the times the code was set. */
+  #codeSets = 0;
   /** Set when codes.json and its copy cannot be read: no code is accepted until it is fixed. */
   #codesFault: string | null = null;
   /** Set when codes.json could not be read and its copy was used. */
@@ -210,8 +248,17 @@ export class AccessStore {
   #doors = new Map<string, DoorState>();
   /** Times of recent wrong codes from each network address, from this computer, and from the whole network together. */
   #misses = new Map<string, number[]>();
-  /** Checks running now, for the network and for this computer. */
+  /** Checks running now, for this computer and for devices that signed in before. */
   #checking = new Map<string, number>();
+  /** Devices that signed in with the current code. Server-held, so a device cannot claim it. */
+  #known = new Set<string>();
+  /** Codes from new devices on the network: the addresses being checked now, and those that wait. */
+  #running: string[] = [];
+  #waiting: Waiting[] = [];
+  /** While the network is slowed, no new device's code is checked before this. */
+  #slowUntil = 0;
+  #slowTimer = false;
+  #closed = false;
   readonly #opts: AccessOptions;
 
   constructor(
@@ -222,9 +269,10 @@ export class AccessStore {
   ) {
     this.#opts = opts;
     this.#code = this.#loadCode();
-    this.#isDefault = this.#code !== null && matchesSync(this.#code, DEFAULT_ADMIN_CODE);
+    this.#isDefault = this.#code !== null && this.#loadDefault(this.#code);
     const stored = machine.readJson<Record<string, StoredSession>>('sessions.json') ?? {};
     this.#sessions = new Map(Object.entries(stored));
+    for (const s of this.#sessions.values()) this.#know(s.device);
     // No prune here: a restart while a match is on a field keeps held sessions. Expired ones go as they are read.
   }
 
@@ -253,6 +301,26 @@ export class AccessStore {
     return null;
   }
 
+  /** True when the stored code is the default. One that beta 7 saved with a space is saved again without it. */
+  #loadDefault(stored: StoredCode): boolean {
+    if (stored.v === 2) return matchesSync(stored, DEFAULT_ADMIN_CODE);
+    const form = OLD_DEFAULTS.find((f) => matchesSync(stored, f));
+    if (form === undefined) return false;
+    const salt = randomBytes(16);
+    this.#keepClean(stored, salt, scryptSync(DEFAULT_ADMIN_CODE, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, maxmem: 64 * 1024 * 1024 }), true);
+    return true;
+  }
+
+  /** Puts the clean form of an older code in its place. The code itself does not change, so every session stays. */
+  #keepClean(old: StoredCode, salt: Buffer, hash: Buffer, easy: boolean): void {
+    this.#code = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: old.setAt, v: 2, easy };
+    try {
+      this.machine.writeJson('codes.json', { admin: this.#code }, { mirror: true });
+    } catch {
+      // A full disk: the older form stays in the file and is read the same way at the next start.
+    }
+  }
+
   /** The sentence for a codes file that cannot be read, or null. */
   codesFault(): string | null {
     return this.#codesFault;
@@ -273,25 +341,58 @@ export class AccessStore {
     return this.#isDefault;
   }
 
+  /** True while the code is one a stranger would try early, or OpenArena has not seen it yet. Robot control needs false. */
+  codeTooEasy(): boolean {
+    return this.#isDefault || this.#code?.easy !== false;
+  }
+
   /** Sets the admin code after the shared rules check it. Signs out every session except the one for `keepToken`. */
-  async setCode(code: string, keepToken?: string): Promise<{ ok: true } | { ok: false; problems: string[] }> {
+  async setCode(typed: string, keepToken?: string): Promise<{ ok: true } | { ok: false; problems: string[] }> {
     if (this.#codesFault) return { ok: false, problems: [this.#codesFault] };
+    const code = cleanCode(typed);
     const problems = codeProblems(code);
     if (problems.length > 0) return { ok: false, problems };
     const salt = randomBytes(16);
     const hash = await scrypt(code, salt, SCRYPT.N, SCRYPT.r, SCRYPT.p);
-    const admin: StoredCode = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: this.now().toISOString() };
+    const admin: StoredCode = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: this.now().toISOString(), v: 2, easy: isEasyCode(code) };
     this.machine.writeJson('codes.json', { admin }, { mirror: true });
     this.#code = admin;
-    this.#isDefault = code.normalize('NFC') === DEFAULT_ADMIN_CODE;
+    this.#codeSets += 1;
+    this.#isDefault = code === DEFAULT_ADMIN_CODE;
     this.endAllExcept(keepToken);
+    this.#known.clear();
+    for (const s of this.#sessions.values()) this.#know(s.device);
     return { ok: true };
   }
 
-  async #matches(code: string): Promise<boolean> {
+  async #matches(typed: string): Promise<boolean> {
     const stored = this.#code;
     if (!stored) return false;
-    return sameHash(stored, await scrypt(code, Buffer.from(stored.salt, 'base64'), stored.N, stored.r, stored.p));
+    const code = cleanCode(typed);
+    const is = async (form: string) => sameHash(stored, await scrypt(form, Buffer.from(stored.salt, 'base64'), stored.N, stored.r, stored.p));
+    if (stored.v === 2) return is(code);
+    // An older code, kept as it was typed: with a space at an end, perhaps.
+    for (const form of new Set([typed, code, `${code} `, ` ${code}`, ` ${code} `])) {
+      if (!(await is(form))) continue;
+      if (code) {
+        const salt = randomBytes(16);
+        const hash = await scrypt(code, salt, SCRYPT.N, SCRYPT.r, SCRYPT.p);
+        if (this.#code === stored) {
+          this.#keepClean(stored, salt, hash, isEasyCode(code));
+          this.#isDefault = code === DEFAULT_ADMIN_CODE;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** Remembers a device that signed in with the current code. A device with no cookie has no identity to remember. */
+  #know(device: string): void {
+    if (device.startsWith('no-cookie:')) return;
+    this.#known.delete(device);
+    this.#known.add(device);
+    if (this.#known.size > KNOWN_DEVICES_MAX) this.#known.delete(this.#known.values().next().value!);
   }
 
   /** A device's wrong codes. They are kept only once the device misses, so signing in never grows the map. */
@@ -301,7 +402,7 @@ export class AccessStore {
 
   /** One source's wrong codes within the window; the list is dropped once empty. */
   #recent(source: string, t: number): number[] {
-    const recent = (this.#misses.get(source) ?? []).filter((at) => at > t - DOOR_WINDOW_MS);
+    const recent = (this.#misses.get(source) ?? []).filter((at) => at > t - windowOf(source));
     if (recent.length > 0) this.#misses.set(source, recent);
     else this.#misses.delete(source);
     return recent;
@@ -322,21 +423,22 @@ export class AccessStore {
     const door = this.#door(device);
     if (door.lockedUntil > t) return { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() };
     if (!this.#code) return { ok: false, says: ACCESS_SAYS.noCode };
-    const address = source.address.replace(/^::ffff:/, '');
-    const sources = source.loopback ? [THIS_COMPUTER] : [address, NETWORK_DEVICES];
-    const slotKey = source.loopback ? 'loopback' : 'lan';
+    if (this.#closed) return { ok: false, says: ACCESS_SAYS.busy };
+    const known = !source.loopback && this.#known.has(device);
+    if (!source.loopback && !known) return this.#checkNew(device, code, source.address.replace(/^::ffff:/, ''), t);
+    const slotKey = source.loopback ? 'loopback' : 'known';
     const checking = this.#checking.get(slotKey) ?? 0;
-    for (const s of sources) {
-      const recent = this.#recent(s, t);
-      if (recent.length + checking < missLimit(s)) continue;
-      const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
-      const time = timeLabel(until);
-      return { ok: false, says: s === THIS_COMPUTER ? ACCESS_SAYS.thisComputerLocked(time) : s === NETWORK_DEVICES ? ACCESS_SAYS.networkLocked(time) : ACCESS_SAYS.addressLocked(address, time), lockedUntil: until.toISOString() };
+    if (source.loopback) {
+      const recent = this.#recent(THIS_COMPUTER, t);
+      if (recent.length + checking >= LOOPBACK_MISS_LIMIT) {
+        const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
+        return { ok: false, says: ACCESS_SAYS.thisComputerLocked(timeLabel(until)), lockedUntil: until.toISOString() };
+      }
     }
     if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: ACCESS_SAYS.busy };
     this.#checking.set(slotKey, checking + 1);
     try {
-      return await this.#checkOne(device, code, sources);
+      return await this.#checkOne(device, code, source.loopback ? [THIS_COMPUTER] : []);
     } finally {
       const left = (this.#checking.get(slotKey) ?? 1) - 1;
       if (left > 0) this.#checking.set(slotKey, left);
@@ -344,14 +446,94 @@ export class AccessStore {
     }
   }
 
+  /** The refusal for an address with too many wrong codes, counting the ones being checked now, or null. */
+  #addressLocked(address: string, t: number): CheckResult | null {
+    const recent = this.#recent(address, t);
+    if (recent.length + this.#running.filter((a) => a === address).length < ADDRESS_MISS_LIMIT) return null;
+    const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
+    return { ok: false, says: ACCESS_SAYS.addressLocked(address, timeLabel(until)), lockedUntil: until.toISOString() };
+  }
+
+  /** A code from a device on the network that has not signed in with the current code: it takes its turn. */
+  async #checkNew(device: string, code: string, address: string, t: number): Promise<CheckResult> {
+    const locked = this.#addressLocked(address, t);
+    if (locked) return locked;
+    if (this.#waiting.filter((w) => w.address === address).length >= ADDRESS_CONCURRENT_CHECKS) return { ok: false, says: this.#slow(t) ? ACCESS_SAYS.networkSlow : ACCESS_SAYS.busy };
+    const refused = await new Promise<CheckResult | null>((go) => {
+      this.#waiting.push({ device, address, since: t, go });
+      this.#next();
+    });
+    if (refused) return refused;
+    try {
+      return await this.#checkOne(device, code, [address, NETWORK_DEVICES]);
+    } finally {
+      this.#running.splice(this.#running.indexOf(address), 1);
+      this.#next();
+    }
+  }
+
+  #slow(t: number): boolean {
+    return this.#recent(NETWORK_DEVICES, t).length >= DOOR_MISS_LIMIT;
+  }
+
+  /** Starts as many waiting checks as the limits allow, the address with the fewest wrong codes first. */
+  #next(): void {
+    while (this.#waiting.length > 0 && !this.#closed) {
+      const t = this.now().getTime();
+      const slow = this.#slow(t);
+      if (slow) {
+        if (this.#running.length > 0) return;
+        if (this.#slowUntil > t) return this.#wake(this.#slowUntil - t);
+      } else if (this.#running.length >= DOOR_CONCURRENT_CHECKS || this.#recent(NETWORK_DEVICES, t).length + this.#running.length >= DOOR_MISS_LIMIT) return;
+      const misses = (w: Waiting) => this.#recent(w.address, t).length;
+      const free = this.#waiting.filter((w) => this.#running.filter((a) => a === w.address).length < ADDRESS_CONCURRENT_CHECKS);
+      if (free.length === 0) return;
+      // Ties go to the one that came first.
+      const pick = free.reduce((best, w) => (misses(w) < misses(best) ? w : best));
+      this.#waiting.splice(this.#waiting.indexOf(pick), 1);
+      const door = this.#door(pick.device);
+      const refused: CheckResult | null =
+        door.lockedUntil > t ? { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() } : this.#addressLocked(pick.address, t);
+      if (!refused) this.#running.push(pick.address);
+      pick.go(refused);
+      // The rest wait for a later turn, but no request is held for long.
+      for (const w of this.#waiting.filter((x) => t - x.since >= CHECK_WAIT_MS)) {
+        this.#waiting.splice(this.#waiting.indexOf(w), 1);
+        w.go({ ok: false, says: ACCESS_SAYS.networkSlow });
+      }
+    }
+  }
+
+  /** Looks at the waiting checks again after the gap. */
+  #wake(ms: number): void {
+    if (this.#slowTimer) return;
+    this.#slowTimer = true;
+    const until = this.#slowUntil;
+    void this.sleep(ms).then(() => {
+      this.#slowTimer = false;
+      if (this.#slowUntil === until) this.#slowUntil = 0;
+      this.#next();
+    });
+  }
+
+  /** The core is closing: every waiting check ends, and nothing more is written. */
+  close(): void {
+    this.#closed = true;
+    for (const w of this.#waiting.splice(0)) w.go({ ok: false, says: ACCESS_SAYS.busy });
+  }
+
   async #checkOne(device: string, code: string, sources: string[]): Promise<CheckResult> {
-    if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(code))) {
+    const setting = this.#codeSets;
+    // A code that was changed while this one was being checked is not the code anymore.
+    if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(code)) && setting === this.#codeSets) {
       this.#doors.delete(device);
+      this.#know(device);
       return { ok: true };
     }
     await this.sleep(MISS_DELAY_MS);
     const missAt = this.now().getTime();
     for (const s of sources) this.#misses.set(s, [...this.#recent(s, missAt), missAt]);
+    if (sources.includes(NETWORK_DEVICES)) this.#slowUntil = missAt + SLOW_GAP_MS;
     const door = this.#door(device);
     this.#doors.set(device, door);
     door.lastMissAt = missAt;
@@ -374,7 +556,7 @@ export class AccessStore {
     }
     for (const device of [...this.#misses.keys()]) {
       const recent = this.#recent(device, t);
-      if (recent.length >= missLimit(device)) out.push({ device, until: new Date(recent[0]! + DOOR_WINDOW_MS).toISOString(), misses: recent.length });
+      if (recent.length >= missLimit(device)) out.push({ device, until: new Date(recent[recent.length - missLimit(device)]! + windowOf(device)).toISOString(), misses: recent.length });
     }
     return out;
   }
@@ -394,6 +576,7 @@ export class AccessStore {
       if (this.#recent(source, t).length >= missLimit(source)) n += 1;
       this.#misses.delete(source);
     }
+    this.#next();
     if (lanOnly) return n;
     for (const [k, d] of this.#doors) {
       if (!deviceRef || k.startsWith(deviceRef)) {
@@ -413,6 +596,7 @@ export class AccessStore {
     const start = this.now();
     const expiresAt = sessionExpiry(start, this.#opts.timeZone?.() ?? null);
     this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString() });
+    this.#know(device);
     this.#save();
     return { token, expiresAt };
   }
@@ -514,6 +698,7 @@ export class AccessStore {
     for (const [k, s] of this.#sessions) {
       if (s.ref === ref) {
         this.#sessions.delete(k);
+        this.#known.delete(s.device);
         this.#save();
         return true;
       }
@@ -547,6 +732,7 @@ export class AccessStore {
   }
 
   #save(): void {
+    if (this.#closed) return;
     this.machine.writeJson('sessions.json', Object.fromEntries(this.#sessions));
   }
 }

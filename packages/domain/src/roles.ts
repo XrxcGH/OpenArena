@@ -37,8 +37,26 @@ export const MIN_CODE_LENGTH = 4;
 /** Trivial codes refused at setup. The donor's published defaults are refused by the trivial-sequence rule too. */
 const BLOCKED_CODES = new Set(['password', 'openarena', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
 
+/**
+ * A code as OpenArena reads it, wherever it is set or typed: no spaces or
+ * invisible characters at its ends, and wide digits read as plain ones. A
+ * phone keyboard or a paste adds these, and a person cannot see them.
+ */
+export function cleanCode(code: string): string {
+  return code.normalize('NFKC').replace(/^[\s\p{Cc}\p{Cf}]+|[\s\p{Cc}\p{Cf}]+$/gu, '');
+}
+
+const EASY_WORDS = /^(admin|pass|password|code|test|team|teams|robot|robots|robotics|field|arena|openarena|event|referee|scorer|score|desk|first|ftc|frc|login|welcome|qwerty|asdf)\d{0,4}$/;
+
+/** True for a code a stranger would try early. It stays fine for an event; robot control asks for a better one. */
+export function isEasyCode(code: string): boolean {
+  const c = cleanCode(code).toLowerCase().replace(/[\s._-]+/g, '');
+  return codeProblems(c).length > 0 || c === DEFAULT_ADMIN_CODE || /^(19|20)\d\d$/.test(c) || new Set(c).size <= 2 || EASY_WORDS.test(c);
+}
+
 /** Plain sentences for every reason an admin code is refused; empty when the code is acceptable. */
-export function codeProblems(code: string): string[] {
+export function codeProblems(typed: string): string[] {
+  const code = cleanCode(typed);
   const problems: string[] = [];
   if (code.length < MIN_CODE_LENGTH) problems.push(`The admin code needs at least ${MIN_CODE_LENGTH} characters.`);
   const lower = code.toLowerCase();

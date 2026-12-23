@@ -81,7 +81,11 @@ function networkItem(i: ReadinessInput): ReadyItem {
   return { ...base, tone: 'warn', says: 'This computer only. Tablets cannot join until you pick the event network.' };
 }
 
-const DEFAULT_CODE_ITEM: ReadyItem = { id: 'adminCode', label: 'Admin code', page: 'roles', tone: 'ok', says: says('access.defaultCode') };
+/** The default code is fine on this computer alone. Once a network is served, anyone on it can type the code. */
+function defaultCodeItem(i: ReadinessInput): ReadyItem {
+  const served = i.lan.listening.length > 0 || i.lan.pending.length > 0;
+  return { id: 'adminCode', label: 'Admin code', page: 'roles', tone: served ? 'warn' : 'ok', says: says(served ? 'access.defaultCodeServed' : 'access.defaultCode') };
+}
 
 function scorersItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'scorers', label: 'Scorer tablets', page: 'join' } as const;
@@ -128,7 +132,7 @@ function robotItem(i: ReadinessInput): ReadyItem {
 export function readinessItems(i: ReadinessInput): ReadyItem[] {
   const items = [teamsItem(i), scheduleItem(i), networkItem(i), scorersItem(i), screensItem(i), backupItem(i)];
   if (i.robot.offered) items.push(robotItem(i));
-  if (i.defaultCode) items.push(DEFAULT_CODE_ITEM);
+  if (i.defaultCode) items.push(defaultCodeItem(i));
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
   return items;
 }

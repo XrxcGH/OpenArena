@@ -6,7 +6,7 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 
 - Install OpenArena from the latest release. Releases are not signed yet, so Windows warns on first run. The [README](../README.md#install) says how to check the file.
 - Copy the same installer to a USB drive, so a second laptop can be set up with no internet.
-- Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Tell it only to the crew, because anyone who has it can sign in as any role.
+- Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Everyone can look up 2027, so type your own if others can join the network. Tell it only to the crew, because anyone who has it can sign in as any role.
 - To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
 ## Start of an event day

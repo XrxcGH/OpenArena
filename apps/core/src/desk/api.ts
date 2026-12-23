@@ -15,6 +15,8 @@ import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInp
 import {
   CODED_ROLES,
   DEFAULT_ADMIN_CODE,
+  cleanCode,
+  isEasyCode,
   EMERGENCY_DEFAULT_TEXT,
   NO_QR_SIGN_IN,
   ROLES,
@@ -257,11 +259,15 @@ export function createDeskApi(deps: DeskDeps) {
   };
 
   /**
-   * 2027 is public, so it is never the code while robot control is on: for
-   * this event, or on this computer, where another event may have it on.
+   * 2027 is public and some other codes are easy to guess, so none is the code
+   * while robot control is on: for this event, or on this computer, where
+   * another event may have it on. The refusal, or null.
    */
-  const defaultCodeBlocked = (code: string): boolean =>
-    code === DEFAULT_ADMIN_CODE && (deps.machine.settings.experimental.ftcRobotControlUnverified || (deps.state().robot.setting?.value ?? 'off') !== 'off');
+  const codeBlocked = (code: string): string | null => {
+    if (!deps.machine.settings.experimental.ftcRobotControlUnverified && (deps.state().robot.setting?.value ?? 'off') === 'off') return null;
+    if (cleanCode(code) === DEFAULT_ADMIN_CODE) return says('robot.noDefaultCode');
+    return isEasyCode(code) ? says('robot.noEasyCode') : null;
+  };
 
   // The cookie outlives the session by the hold, so a session held while a match is on a field keeps working.
   const sessionCookie = (ctx: Ctx, token: string, expiresAt: Date) => {
@@ -426,8 +432,9 @@ export function createDeskApi(deps: DeskDeps) {
     if (deps.access.hasCode()) return refuse(ctx, 409, says('access.adminCodeExists'));
     if (trust.windowRequired && !ctx.deskTrusted) return refuse(ctx, 403, 'Set the admin code in the OpenArena window on this computer.');
     const code = str(ctx.body.code, 256);
-    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
-    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
+    if (cleanCode(code) !== cleanCode(str(ctx.body.confirm, 256))) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    const blocked = codeBlocked(code);
+    if (blocked) return refuse(ctx, 409, blocked);
     const r = await deps.access.setCode(code);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     const s = deps.access.startSession('admin', ctx.device, ctx.req.socket.remoteAddress ?? '');
@@ -601,9 +608,10 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/codes/change', async (ctx) => {
     if (!needAdmin(ctx)) return;
     const code = str(ctx.body.code, 256);
-    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    if (cleanCode(code) !== cleanCode(str(ctx.body.confirm, 256))) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
     if (!(await stepUp(ctx))) return;
-    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
+    const blocked = codeBlocked(code);
+    if (blocked) return refuse(ctx, 409, blocked);
     const r = await deps.access.setCode(code, ctx.token);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     configChanged('codes', 'admin');
@@ -679,6 +687,7 @@ export function createDeskApi(deps: DeskDeps) {
       if (ctx.body.acknowledgeUnverified !== true) return refuse(ctx, 400, `${says('robot.unverified')} Tick the box that says you read this.`);
       if (deps.access.usesDefaultCode()) return refuse(ctx, 409, says('robot.defaultCode'));
       if (!(await stepUp(ctx))) return;
+      if (deps.access.codeTooEasy()) return refuse(ctx, 409, says('robot.easyCode'));
     }
     deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
     configChanged('experimental', 'admin');

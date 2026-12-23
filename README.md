@@ -34,7 +34,7 @@ Running an event? Read the [crew guide](docs/crew-guide.md).
 OpenArena includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in OpenArena claims it is safe.
 
 - It is **off by default**.
-- It cannot be turned on until an admin checks the acknowledgment that it is experimental and unverified and sets the Settings switch, with the admin code. While the admin code is still the default, 2027, it cannot be turned on at all.
+- It cannot be turned on until an admin checks the acknowledgment that it is experimental and unverified and sets the Settings switch, with the admin code. While the admin code is still the default, 2027, or another code that is easy to guess, it cannot be turned on at all. Every start of OpenArena turns it off.
 - Even then, OpenArena turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
 - Starting a robot (a new match, INIT, or GO) needs the field lead's sign-in. Stop All, a per-robot disable, and the team STOP never need a sign-in.
 - Every Driver Station STOP is passed on at once, never delayed or changed.

@@ -155,11 +155,16 @@ describe('experimental FTC robot control in the core', () => {
     first.robot.stopForClose = async () => ({ robotStop: 'none', matchesAborted: [] });
     await first.close();
     const second = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
-    expect(second.state().robot.setting.value).toBe('test');
+    expect(second.state().robot.setting.value).toBe('off');
+    expect(second.log.events.filter((e) => e.type === 'desk.robot.setting').at(-1)!.data).toMatchObject({ value: 'off', byRole: 'core' });
+    expect(second.robot.view().setting.value).toBe('off');
     expect(second.robot.view().stations).toEqual([]);
     expect(second.robot.view().says).toContain(ROBOT_STOPPED_AT_RESTART);
     const fl = { roles: ['fieldLead' as const], label: 'fieldLead' };
     for (const action of ['go', 'team-stop', 'disable']) expect(await second.robot.act(action, {}, fl)).toMatchObject({ ok: false, says: ROBOT_STOPPED_AT_RESTART });
+    // The simulator's bench tests wait for it too, and Stop All still works.
+    expect((await second.robot.act('bench-start', { test: 'B2', variant: '' }, fl)).ok).toBe(false);
+    expect((await second.robot.act('stop-all', {}, fl)).ok).toBe(true);
     await second.close();
     rmSync(d, { recursive: true, force: true });
   });
@@ -354,6 +359,20 @@ describe('robot control and the one admin code', () => {
     expect(await change('2027', '8642')).toMatchObject({ status: 409, body: { says } });
     expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
     expect((await change('2027', '8642')).status).toBe(200);
+  });
+
+  it('refuses a code that is easy to guess for robot control, and keeps it for an ordinary event', async () => {
+    const change = (code: string, adminCode: string) => admin.post('/api/codes/change', { code, confirm: `${code} `, adminCode });
+    expect(await change(' 2027', CODE)).toMatchObject({ status: 409, body: { says: expect.stringMatching(/cannot be 2027 while robot control is on/) } });
+    expect(await change('robot1', CODE)).toMatchObject({ status: 409, body: { says: 'That code is too easy to guess while robot control is on. Choose another code, or turn robot control off on the Settings page first.' } });
+    expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
+    expect((await change('robot1', CODE)).status).toBe(200);
+    const flip = await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: 'robot1' });
+    expect(flip).toMatchObject({ status: 409, body: { says: 'Robot control needs an admin code that is hard to guess. Change the admin code on the Roles and access page first.' } });
+    // An older setup that has the switch on.
+    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    expect(await admin.post('/api/robot/setting', { ...BODY, adminCode: 'robot1' })).toMatchObject({ status: 409, body: { says: expect.stringMatching(/hard to guess/) } });
+    expect(c.robot.view().setting.value).toBe('off');
   });
 
   it('counts wrong codes at sign-in and at robot control together, with no session, and says when the device is locked', async () => {
