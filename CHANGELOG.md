@@ -10,6 +10,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Emergency message on a phone**: a long word or web address in the message wraps on the scorer and head referee pages, and is no longer cut off.
 - **Final 2 after a correction**: when Final 1 is corrected to a tie while Final 2 is loaded, Final 2 leaves the schedule as soon as it is unloaded. Alliances and playoffs says which match waits, and no longer that an alliance is out.
 - **Correct a playoff score**: the question before a correction that changes the winner names the alliance that wins now and the one that won before. It scrolls into view and has a **Keep the old result** button. A correction that keeps the winner says that the winner and the bracket stay the same.
+- **Withdraw a team**: a match that waits for its replay changes too. A loaded or stopped match that keeps the team, or a replacement after Put a withdrawn team back, is named with what to do. Putting a team back also restores a no-show marked before it withdrew.
 
 ## 0.1.0-beta.10
 

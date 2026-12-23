@@ -1,4 +1,5 @@
 import type { AnyEnvelope, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
+import { noShowsBefore, type ScheduleEditChange } from '@openarena/domain';
 import type { QualityCheck, ScheduleDraft, ScheduleEdit, ScheduleFitFacts, ScheduleRequest, ScheduleSlice, ScheduledMatch, Side } from '@openarena/domain';
 
 /** Drafts kept in state; older ones stay in the log. */
@@ -31,7 +32,8 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
     // The matches slice takes the new sides from match.scheduled; this keeps the record of the change.
     const d = ev.data as unknown as DeskScheduleEdited;
     const surrogateIn = d.kind === 'withdraw' ? (d.changes ?? []).filter((c) => (c.before as Side[]).some((s) => (s.surrogates ?? []).includes(d.team))).map((c) => c.matchKey) : [];
-    const edit: ScheduleEdit = { seq: ev.seq, at: ev.at, kind: d.kind, team: d.team, replacement: d.replacement ?? null, counts: d.counts ?? null, surrogate: d.surrogate === true, matchKeys: d.matchKeys, ...(surrogateIn.length > 0 ? { surrogateIn } : {}), reason: d.reason, byRole: d.byRole };
+    const noShowIn = d.kind === 'withdraw' ? noShowsBefore(d.team, (d.changes ?? []) as unknown as ScheduleEditChange[]) : {};
+    const edit: ScheduleEdit = { seq: ev.seq, at: ev.at, kind: d.kind, team: d.team, replacement: d.replacement ?? null, counts: d.counts ?? null, surrogate: d.surrogate === true, matchKeys: d.matchKeys, ...(surrogateIn.length > 0 ? { surrogateIn } : {}), ...(Object.keys(noShowIn).length > 0 ? { noShowIn } : {}), reason: d.reason, byRole: d.byRole };
     return { ...slice, edits: [...(slice.edits ?? []), edit] };
   }
   return slice;

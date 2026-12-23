@@ -93,6 +93,11 @@ function setNoShow(sides: readonly Side[], team: TeamNumber, counts: NoShowCount
   });
 }
 
+/** The matches of a change where the team was a no-show before it, and how each counts. */
+export function noShowsBefore(team: TeamNumber, changes: ReadonlyArray<Pick<ScheduleEditChange, 'matchKey' | 'before'>>): Record<string, NoShowCount> {
+  return Object.fromEntries(changes.flatMap((c) => c.before.flatMap((s) => (s.noShows ?? []).filter((n) => n.team === team).map((n) => [c.matchKey, n.counts]))));
+}
+
 /**
  * Teams withdrawn from the schedule and not put back since. A team is back when
  * the desk puts it back or adds it as a late team, or while a swap or a cleared
@@ -177,9 +182,9 @@ export function scheduleEditTargets(records: readonly MatchRecord[], kind: Sched
   }
 }
 
-/** Teams that still play a match that has not started, lowest number first. */
+/** Teams that still play a match that has not started or waits for its replay, lowest number first. */
 export function teamsWithRemaining(records: readonly MatchRecord[]): string[] {
-  return [...new Set(records.filter((r) => r.state === 'scheduled').flatMap((r) => teamsIn(r.match.sides)))].sort(compareTeamNumbers);
+  return [...new Set(records.filter(waits).flatMap((r) => teamsIn(r.match.sides)))].sort(compareTeamNumbers);
 }
 
 /** Teams the desk can put back: withdrawn, or back in one match with others still to give back. Lowest number first. */
@@ -200,6 +205,11 @@ export function gapNotes(ctx: ScheduleEditContext, team: TeamNumber, matchNumber
   }
   return [...new Set(notes)];
 }
+
+/** A match whose teams can still change: not started, or waiting for its replay. */
+const waits = (r: MatchRecord): boolean => r.state === 'scheduled' || r.state === 'replayPending';
+/** What a match on the field that has to come off first is, in a word. Null for any other. */
+const onField = (r: MatchRecord): string | null => (r.state === 'loaded' ? 'loaded' : r.state === 'aborted' ? 'stopped' : null);
 
 const committedCopy = (r: MatchRecord): string => `${matchName(r.match)} is ${r.state === 'posted' ? 'posted' : 'committed'}. A committed match changes only through a correction.`;
 
@@ -289,14 +299,16 @@ function planNoShow(r: MatchRecord, team: string, kind: 'noShow' | 'clearNoShow'
 
 function planWithdraw(ctx: ScheduleEditContext, team: string, replacement: string | null, surrogate: boolean): ScheduleEditPlan {
   if (!ctx.records.some((r) => teamsIn(r.match.sides).includes(team))) return no(422, `Team ${team} is not in the schedule.`);
-  const remaining = ctx.records.filter((r) => r.state === 'scheduled' && teamsIn(r.match.sides).includes(team));
-  if (remaining.length === 0) return no(409, `Team ${team} has no matches left that have not started.`);
+  const mine = ctx.records.filter((r) => teamsIn(r.match.sides).includes(team));
+  const remaining = mine.filter(waits);
+  const stays = mine.filter((r) => onField(r) && !isNoShow(r.match.sides, team)).map((r) => `${matchName(r.match)} is ${onField(r)} and still has team ${team}. Mark a no-show there, or unload it and withdraw the team again.`);
+  if (remaining.length === 0) return no(409, stays.join(' ') || `Team ${team} has no matches left that have not started.`);
   if (replacement) {
     const off = onListProblem(ctx, replacement);
     if (off) return off;
     if (replacement === team) return no(422, `Team ${team} is the team being withdrawn. Choose another team, or no replacement.`);
   }
-  const notes: string[] = [];
+  const notes: string[] = stays;
   const placed: MatchRecord[] = [];
   const changes = remaining.map((r) => {
     const sides = r.match.sides;
@@ -323,11 +335,23 @@ function planPutBack(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
   const off = onListProblem(ctx, team);
   if (off) return off;
   const taken = new Map<string, ScheduleEdit>();
+  /** The no-shows from before it withdrew. A second withdrawal finds only the mark of the first. */
+  const absent = new Map<string, NoShowCount>();
   for (const e of ctx.edits ?? []) {
     if (e.team !== team) continue;
-    if (e.kind === 'withdraw') for (const k of e.matchKeys) taken.set(k, e);
+    if (e.kind === 'withdraw') {
+      for (const k of e.matchKeys) {
+        if (!taken.has(k) && e.noShowIn?.[k]) absent.set(k, e.noShowIn[k]!);
+        taken.set(k, e);
+      }
+    } else if (e.kind === 'clearNoShow') for (const k of e.matchKeys) absent.delete(k);
     // Given back since, or a no-show the desk marked on its own: not the withdrawal's to undo.
-    else if (e.kind === 'putBack' || e.kind === 'lateTeam' || e.kind === 'noShow') for (const k of e.matchKeys) taken.delete(k);
+    else if (e.kind === 'putBack' || e.kind === 'lateTeam' || e.kind === 'noShow') {
+      for (const k of e.matchKeys) {
+        taken.delete(k);
+        absent.delete(k);
+      }
+    }
   }
   const changes: ScheduleEditChange[] = [];
   const names: string[] = [];
@@ -339,23 +363,27 @@ function planPutBack(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
     const name = matchName(r.match);
     const here = teamsIn(sides).includes(team);
     if (here && !isNoShow(sides, team)) continue;
-    if (r.state !== 'scheduled') {
+    const holder = e.replacement && teamsIn(sides).includes(e.replacement) ? e.replacement : null;
+    if (!waits(r)) {
       if (here) notes.push(`Team ${team} is still a no-show in ${name}. If it plays there, clear that no-show.`);
+      else if (holder && onField(r)) notes.push(`${name} is ${onField(r)} with ${holder} in place of ${team}. Unload it, then put the team back again.`);
+      else if (holder) notes.push(`${name} has started with ${holder} in place of ${team}, so it stays as it is.`);
       continue;
     }
-    const holder = e.replacement && teamsIn(sides).includes(e.replacement) ? e.replacement : null;
     if (!here && !holder) {
       notes.push(`Another team has the place of ${team} in ${name} now, so that match stays as it is.`);
       continue;
     }
-    changes.push(change(r, here ? setNoShow(sides, team, null) : replaceTeam(sides, holder!, team, e.surrogateIn?.includes(matchKey) === true)));
-    names.push(here ? name : `${name} in place of ${holder}`);
+    const was = absent.get(matchKey) ?? null;
+    changes.push(change(r, setNoShow(here ? sides : replaceTeam(sides, holder!, team, e.surrogateIn?.includes(matchKey) === true), team, was)));
+    if (was) notes.push(`Team ${team} is a no-show in ${name} again, as before it withdrew. If it plays there, clear that no-show.`);
+    else names.push(here ? name : `${name} in place of ${holder}`);
   }
   if (changes.length === 0 && !withdrawnTeams(ctx.edits).includes(team)) return no(409, `Team ${team} is not withdrawn, so there is nothing to put back.`);
   return {
     ok: true,
     changes,
-    says: changes.length > 0 ? `Team ${team} is back and plays ${plural(changes.length, 'match', 'matches')}: ${names.join(', ')}.` : `Team ${team} is back. No match changes.`,
+    says: names.length > 0 ? `Team ${team} is back and plays ${plural(names.length, 'match', 'matches')}: ${names.join(', ')}.` : `Team ${team} is back.${changes.length > 0 ? '' : ' No match changes.'}`,
     notes,
   };
 }

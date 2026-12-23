@@ -229,6 +229,23 @@ describe('changing a published schedule', () => {
     expect(core.state().schedule.edits!.map((e) => e.kind)).toEqual(['swap', 'noShow', 'withdraw', 'lateTeam']);
   });
 
+  it('keeps in the log what a withdrawal took, so a put back restores a no-show', async () => {
+    const match = qual(core.state()).find((r) => r.state === 'scheduled' && !r.match.sides.some((s) => s.noShows))!.match;
+    const team = match.sides[0]!.teams[0]!;
+    const edit = async (body: Record<string, unknown>) => {
+      const r = await d.admin.post('/api/schedule/edit', { team, reason: 'Shop test put back', ...body });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body.says as string;
+    };
+    await edit({ kind: 'noShow', matchKey: match.matchKey, counts: 'zero' });
+    const marked = core.state().matches.byKey[match.matchKey]!.match.sides;
+    await edit({ kind: 'withdraw' });
+    expect(core.state().matches.byKey[match.matchKey]!.match.sides[0]!.noShows).toEqual([{ team, counts: 'notCounted' }]);
+    expect(await edit({ kind: 'putBack' })).toContain(`is a no-show in Qualification ${match.number} again`);
+    expect(core.state().matches.byKey[match.matchKey]!.match.sides).toEqual(marked);
+    await edit({ kind: 'clearNoShow', matchKey: match.matchKey });
+  });
+
   it('ranks a team added after a result at once, and writes nothing when the teams are the same', async () => {
     const ranked = () => core.state().rankings.standings!.rows.map((r) => r.team);
     const before = ranked();
@@ -250,7 +267,7 @@ describe('changing a published schedule', () => {
     expect(schedule.text).toMatch(/surrogates,noShows,changed,localDate,localTime,timeZone\r?\n/);
     expect(schedule.text).toMatch(/^qm1,.*,yes,\d{4}-\d{2}-\d{2},\d{2}:\d{2},[^,]+\r?$/m);
     const bundle = await d.admin.get('/api/export/bundle.json');
-    expect(bundle.body.scheduleChanges).toHaveLength(4);
+    expect(bundle.body.scheduleChanges).toHaveLength(8);
   });
 
   it('replays to the same state from the log', () => {
