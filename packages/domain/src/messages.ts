@@ -234,6 +234,8 @@ export const MESSAGES = {
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.blocksStart': m('emergency.blocksStart', 'The emergency banner is up, so no match can start.', 'Clear the banner when it is safe, then start the match.'),
   'emergency.blocksRobot': m('emergency.blocksRobot', 'The emergency banner is up, so no robot can start.', 'Clear the banner when it is safe, then try again.'),
+  'match.neverStarted': m('match.neverStarted', 'This match was stopped before it started, so there is nothing to score.', 'Set it for a replay, or unload it to put it back in the schedule.'),
+  'match.neverStartedPractice': m('match.neverStartedPractice', 'This practice match was stopped before it started, so there is nothing to score.', 'Run it again, or discard it.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.

@@ -328,9 +328,11 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
             <button type="button" className="btn primary" disabled={act.busy} title="The stopped match is discarded." onClick={() => void runAgain()}>
               Run again
             </button>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/resume', { matchKey: key })}>
-              Score what was played
-            </button>
+            {record.startedAt !== null ? (
+              <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/match/resume', { matchKey: key })}>
+                Score what was played
+              </button>
+            ) : null}
             {discardButton}
           </>
         ) : null}

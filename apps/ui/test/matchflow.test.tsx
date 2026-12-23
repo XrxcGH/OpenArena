@@ -69,6 +69,13 @@ describe('the match console after a stop', () => {
     expect(html).toContain('This match was stopped.');
   });
 
+  it('a match stopped before it started is not offered for scoring', () => {
+    const html = matches(eventState({ ...record('aborted'), startedAt: null }));
+    expect(html).toContain('Set for replay (Official)');
+    expect(html).toContain('set it for a replay, or unload it.');
+    expect(html).not.toMatch(/score what was played/i);
+  });
+
   it('at a team-hosted practice the desk decides, with no Official sign-in', () => {
     const html = matches(eventState(record('aborted'), 'teamHostedPractice'));
     expect(html).toContain('>Unload<');

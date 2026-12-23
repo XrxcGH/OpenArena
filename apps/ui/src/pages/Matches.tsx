@@ -394,6 +394,8 @@ function FieldConsole({
   // Stations that hold the commit: no entry yet, or an entry not sent final. Either can be marked lost.
   const missing = [...(review?.view?.missing ?? []), ...(review?.view?.notFinal ?? [])];
   const missingTablets = std?.state === 'loaded' ? (view?.start?.missing ?? []) : [];
+  // A match stopped before it started has nothing to score.
+  const canScore = std?.startedAt ? 'score what was played, ' : '';
   const emergency = Boolean(state.alerts.emergency);
   const why = std?.state === 'loaded' ? [...(emergency ? [says('emergency.blocksStart')] : []), ...startWhy(view?.start, view?.stations ?? [])] : [];
   const waiting = record?.state === 'scoring' || record?.state === 'underReview';
@@ -613,8 +615,8 @@ function FieldConsole({
         {std?.state === 'aborted' ? (
           <p className="mc-sub">
             {deskDecides
-              ? 'The desk decides what happens next: set it for a replay, score what was played, or unload it.'
-              : 'An Official decides what happens next: set it for a replay, score what was played, or unload it. Each asks for an Official sign-in on this computer, with the admin code.'}
+              ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
+              : `An Official decides what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`}
           </p>
         ) : null}
 
@@ -686,7 +688,9 @@ function FieldConsole({
         {std?.state === 'aborted' ? (
           <div className="aio-actions">
             <OfficialButton label="Set for replay" verb="set for replay" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/replay', { matchKey: key })} />
-            <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
+            {std.startedAt !== null ? (
+              <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
+            ) : null}
             <OfficialButton
               label="Unload"
               verb="unload"

@@ -729,7 +729,7 @@ export class Engine {
     return {
       ok: true,
       events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey })],
-      says: `${matchName(record.match)} is stopped. Next: set it for a replay, score what was played, or unload it.`,
+      says: `${matchName(record.match)} is stopped. Next: set it for a replay, ${record.startedAt === null ? '' : 'score what was played, '}or unload it.`,
     };
   }
 
@@ -760,6 +760,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
     if (why) return refuse(why);
+    if (record.startedAt === null) return refuse(says(this.#practice(record) ? 'match.neverStartedPractice' : 'match.neverStarted'));
     const role = byOf(actor, ['official', 'desk']);
     return {
       ok: true,
