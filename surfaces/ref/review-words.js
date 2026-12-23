@@ -193,7 +193,8 @@ export function reviewBand(i) {
   if (i.committed) return { tone: 'go', icon: 'check', ...say('review.committed') };
   if (i.missing.length > 0) {
     const line = say('review.waitingSync');
-    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.missing) }), todo: line.todo };
+    // Every station still out is named at once, whether it sent nothing yet or only not its final.
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList([...i.missing, ...(i.practice ? [] : i.notFinal)]) }), todo: line.todo };
   }
   // A station counts as done only on its newest final entry. Practice commits what was sent.
   if (!i.practice && i.notFinal.length > 0) {
@@ -240,12 +241,10 @@ export function reviewBand(i) {
  * @returns {{ label: string, ready: boolean }}
  */
 export function commitAction(i) {
-  // The same order as the band: a station that has not sent comes first, then one that has not sent final.
-  if (i.missing.length === 1) return { label: `Waiting for ${i.missing[0]} to send final`, ready: false };
-  if (i.missing.length > 1) return { label: `Waiting for ${i.missing.length} stations to send final`, ready: false };
-  const notFinal = i.notFinal ?? [];
-  if (notFinal.length === 1) return { label: `Waiting for ${notFinal[0]} to send final`, ready: false };
-  if (notFinal.length > 1) return { label: `Waiting for ${notFinal.length} stations to send final`, ready: false };
+  // The same stations as the band: those that have not sent, then those that have not sent final.
+  const waiting = [...i.missing, ...(i.notFinal ?? [])];
+  if (waiting.length === 1) return { label: `Waiting for ${waiting[0]} to send final`, ready: false };
+  if (waiting.length > 1) return { label: `Waiting for ${waiting.length} stations to send final`, ready: false };
   if (i.unsettled > 0) return { label: `Settle ${i.unsettled} ${i.unsettled === 1 ? 'difference' : 'differences'} to commit`, ready: false };
   if (i.lostUnset > 0) return { label: 'Set the lost values to commit', ready: false };
   if (i.pending > 0) return { label: 'Save your changes to commit', ready: false };

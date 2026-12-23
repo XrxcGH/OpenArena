@@ -129,6 +129,12 @@ describe('the review band', () => {
     expect(b).toEqual({ tone: 'warn', icon: 'bang', what: 'Waiting for Blue 2 to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' });
   });
 
+  it('names a station with nothing sent and one with no final together', () => {
+    const b = reviewBand({ ...base, counts: { sentFinal: 0, stations: 3 }, missing: ['Blue scorer', 'Field scorer'], notFinal: ['Red scorer'], blockers: ['x'] });
+    expect(b.what).toBe('Waiting for Blue scorer, Field scorer, and Red scorer to send final.');
+    expect(commitAction({ unsettled: 0, missing: ['Blue scorer', 'Field scorer'], notFinal: ['Red scorer'], lostUnset: 0, blockers: 1, pending: 0 }).label).toBe('Waiting for 3 stations to send final');
+  });
+
   it('in practice, notes the stations that have not sent final, without blocking', () => {
     const b = reviewBand({ ...base, counts: { sentFinal: 3, stations: 4 }, notFinal: ['Blue 2'], practice: true });
     expect(b.tone).toBe('info');
