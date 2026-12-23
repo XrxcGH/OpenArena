@@ -746,11 +746,17 @@ export class Crew {
     const field = this.fieldOf(record);
     const pack = this.e.pack();
     if (!field || !pack) return entries;
-    const counts = this.#foulCounts({ record, field, cm: this.#cm(record) });
+    const result = this.d.state().scoring.results[record.match.matchKey];
+    // A score on record keeps the fouls it was made with: a call after it is in the log only.
+    const fouls = foulFlat(pack, this.#foulCounts({ record, field, cm: this.#cm(record) }));
+    if (result && (record.state === 'committed' || record.state === 'posted')) {
+      const saved = flattenBreakdown(result.breakdown);
+      for (const k of Object.keys(fouls)) fouls[k] = saved[k] ?? 0;
+    }
     const hr = entries[HEAD_REFEREE_STATION];
-    if (!hr && Object.values(counts).every((n) => n.minor === 0 && n.major === 0)) return entries;
+    if (!hr && Object.values(fouls).every((n) => n === 0)) return entries;
     const base = hr ?? { matchKey: record.match.matchKey, stationId: HEAD_REFEREE_STATION, side: 'field', rev: 0, seq: 0, values: {}, enteredAt: '' };
-    return { ...entries, [HEAD_REFEREE_STATION]: { ...base, flat: { ...hr?.flat, ...foulFlat(pack, counts) } } };
+    return { ...entries, [HEAD_REFEREE_STATION]: { ...base, flat: { ...hr?.flat, ...fouls } } };
   }
 
   // -------------------------------------------------------------------------

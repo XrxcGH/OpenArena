@@ -359,6 +359,7 @@ describe('an FRC event with a head referee tablet', () => {
     // Known, but it no longer changes the score.
     expect(ok(await e.foul('ref3', first, 'red', 'major')).late).toBe('afterPost');
     expect(e.state.scoring.results[first]!.sides[1]!.score).toBe(50);
+    expect(ok(await e.on('head').get(`/api/review?match=${first}`)).view.totals.blue).toBe(50);
     expect(e.at('blueNear')).toBe('ref1');
   });
 

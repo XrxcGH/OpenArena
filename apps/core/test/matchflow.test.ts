@@ -157,7 +157,7 @@ describe('a stopped match on the core computer', () => {
     expect(core.state().matches.byKey.qm1!.state).toBe('aborted');
     const ev = lastOf(core, 'match.aborted', 'qm1')!;
     expect(ev.by).toBe('desk');
-    expect(ev.data).toEqual({ matchKey: 'qm1', cause: 'stopAll', officialOverride: true });
+    expect(ev.data).toEqual({ matchKey: 'qm1', cause: 'stopAll', officialOverride: true, stoppedBy: { role: 'desk', device: 'THIS COMPUTER' } });
     const view = await d.desk.get('/api/match/console?match=qm1');
     expect(view.body.stopped).toMatchObject({ cause: 'stopAll', by: 'desk', officialOverride: true });
     expect(view.body.start).toBeNull();
@@ -193,10 +193,10 @@ describe('a stopped match on the core computer', () => {
     expect(out.status).toBe(200);
     expect(out.body.roles).toEqual(['desk']);
     expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+    // The desk stops any match at once. What happens with it then is the Official's.
     const abort = await d.desk.post('/api/match/abort', { matchKey: 'qm1' });
-    expect(abort.status).toBe(403);
-    expect(abort.body.signIn).toBe('official');
-    expect(core.engine.stopAllAborts('desk').aborted).toEqual(['qm1']);
+    expect(abort.status, JSON.stringify(abort.body)).toBe(200);
+    expect(core.state().matches.byKey.qm1!.stopped).toMatchObject({ role: 'desk', device: 'THIS COMPUTER' });
     const unload = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
     expect(unload.status).toBe(403);
     expect(unload.body.signIn).toBe('official');
