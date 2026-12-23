@@ -29,6 +29,7 @@ export const SAYS = {
   replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
   liveScore: { what: 'Live score.', todo: 'It is unofficial until the head referee commits it.' },
   clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
+  linkLost: { what: 'This timer lost its link to the desk.', todo: 'The clock keeps counting, but it cannot show a stop. Follow the head referee.' },
   tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
   preview: { what: 'Preview only. Nothing entered here is saved.', todo: 'Use this page to check the layout on this tablet.' },
   practiceRunning: { what: 'Practice match in progress.', todo: 'It does not count toward rankings or results.' },
@@ -291,7 +292,9 @@ export const pageOf = (page, total) => `${page} of ${total}`;
 /** Words on the field timer's plates. The sentences are in SAYS. */
 export const TIMER_WORDS = {
   waiting: 'Waiting',
-  clockLost: 'Clock lost',
-  stopYourRobot: 'Stop your robot.',
+  linkLost: 'Link lost',
   matchClock: 'Match clock',
+  noShow: 'No-show',
+  soundOff: 'Turn on sound',
+  soundOn: 'Sound is on. Tap to turn off.',
 };

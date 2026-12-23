@@ -262,12 +262,12 @@ describe('field timer plate', () => {
     expect(timerPlate(run, clockView(timing, run, start + 33_000), 0)).toMatchObject({ state: 'skip', word: 'Transition' });
   });
 
-  it('says the clock is lost after the feed has been down a few seconds', () => {
+  it('says the link is lost after the feed has been down a few seconds', () => {
     expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS - 1).state).toBe('running');
-    expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS)).toMatchObject({ state: 'lost', line: SAYS.clockLost });
+    expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS)).toMatchObject({ state: 'lost', line: SAYS.linkLost });
   });
 
-  it('says the clock is lost only while a match runs: no match, a stopped match, or one being scored keep their plate', () => {
+  it('says the link is lost only while a match runs: no match, a stopped match, or one being scored keep their plate', () => {
     const long = CLOCK_LOST_AFTER_MS * 10;
     expect(timerPlate(null, null, long).state).toBe('waiting');
     const aborted = { ...run, state: 'aborted' };

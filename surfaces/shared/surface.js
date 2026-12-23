@@ -54,19 +54,24 @@ export function applyDisplayParams(params) {
  *   standby?: HTMLElement,
  *   reconnectStrip?: HTMLElement,
  * }} options
+ * @returns {ReturnType<typeof connect>} The link, so a screen can tell the core about itself.
  */
 export function startSurface(options) {
   restartOnError();
   const params = new URLSearchParams(location.search);
   applyDisplayParams(params);
   let offset = 0;
+  /** True once the core's clock was measured; until then its hello sets the time. */
+  let measured = false;
+  /** Counts links, so a clock answer that sat on a dead one is dropped. */
+  let links = 0;
   /** @type {PublicState | null} */
   let state = null;
   /** @type {Season} */
   let season = { pack: null, profile: null };
   /** @type {LiveScores} */
   const live = {};
-  /** @type {Record<string, number>} When each match was posted, in core ms, so a screen can hold its final score. */
+  /** @type {Record<string, number>} When each match was posted, in core ms (the core saves it), so a screen can hold its final score, even after a reload. */
   const posted = {};
   /**
    * @type {Record<string, number>} When each match was stopped, in core ms, from the public match.aborted event,
@@ -104,8 +109,12 @@ export function startSurface(options) {
   };
 
   const sync = async () => {
+    const mine = ++links;
     try {
-      offset = await measureClockOffset();
+      const o = await measureClockOffset();
+      if (mine !== links) return;
+      offset = o;
+      measured = true;
     } catch {
       // Keep the last offset.
     }
@@ -117,7 +126,10 @@ export function startSurface(options) {
     draw();
   };
 
-  connect({
+  const link = connect({
+    onClock: (o) => {
+      if (!measured) offset = o;
+    },
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
@@ -127,6 +139,10 @@ export function startSurface(options) {
         for (const [k, v] of Object.entries(live)) if (!(k in s.live) && s.matches?.byKey?.[k]?.state === 'committed') held[k] = v;
         for (const k of Object.keys(live)) delete live[k];
         Object.assign(live, held, s.live);
+      }
+      for (const [k, r] of Object.entries(s.matches?.byKey ?? {})) {
+        const at = r.state === 'posted' ? Date.parse(r.postedAt ?? '') : NaN;
+        if (Number.isFinite(at)) posted[k] = at;
       }
       state = s;
       draw();
@@ -156,8 +172,9 @@ export function startSurface(options) {
         delete stopped[k];
       }
     },
-    onStatus: (s) => {
-      if (s !== 'live' && status === 'live') lostAt = Date.now();
+    onStatus: (s, silentMs = 0) => {
+      // A link that went silent was lost when it was last heard, not when the page noticed.
+      if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;
       if (s === 'connecting') lostAt = Date.now();
       status = s;
       if (s === 'live') void sync();
@@ -172,4 +189,5 @@ export function startSurface(options) {
     const c = ctx();
     if (c && options.tick) options.tick(c);
   }, 250);
+  return link;
 }

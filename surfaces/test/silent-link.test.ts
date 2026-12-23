@@ -1,0 +1,294 @@
+/** What client.js, surface.js, and act.js do when the core goes quiet, with a stand-in socket and clock. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { connect } from '../shared/client.js';
+import { get, post } from '../shared/act.js';
+import { El } from './el.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  sent: any[] = [];
+  closed = false;
+  listeners = new Map<string, Array<(e: { data?: string }) => void>>();
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+  addEventListener(type: string, fn: (e: { data?: string }) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  /** Like a browser on a dead link: close() waits for an answer that never comes. */
+  close() {
+    this.closed = true;
+  }
+  receive(msg: unknown) {
+    for (const fn of this.listeners.get('message') ?? []) fn({ data: JSON.stringify(msg) });
+  }
+  drop() {
+    for (const fn of this.listeners.get('close') ?? []) fn({});
+  }
+}
+const last = () => FakeSocket.all.at(-1)!;
+const hello = (extra: object = { beatMs: 1000 }) => ({ t: 'hello', stream: 'openarena:demo', lastSeq: 10, version: 'test', ...extra });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  FakeSocket.all = [];
+});
+
+function page() {
+  vi.useFakeTimers();
+  const p = { fetches: 0, status: [] as Array<[string, number | undefined]> };
+  vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('fetch', async () => {
+    p.fetches += 1;
+    return { ok: true, json: async () => ({ meta: { lastSeq: 10 } }) };
+  });
+  const link = connect({ onState: () => undefined, onStatus: (s: string, silentMs?: number) => p.status.push([s, silentMs]) });
+  return { ...p, p, link };
+}
+const beats = async (ws: FakeSocket, n: number) => {
+  for (let i = 0; i < n; i += 1) {
+    await vi.advanceTimersByTimeAsync(1000);
+    ws.receive({ t: 'beat' });
+  }
+};
+
+describe('client.js and a silent link', () => {
+  it('notices within 5 s, opens a new connection, and fetches the state again though nothing new was logged', async () => {
+    const { p } = page();
+    const first = last();
+    first.receive(hello());
+    await beats(first, 10);
+    expect(p.fetches).toBe(1);
+    expect(FakeSocket.all).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(p.status.map((s) => s[0])).toContain('reconnecting');
+    // The page learns how long the link had been silent, so the band does not wait again.
+    expect(p.status.find((s) => s[0] === 'reconnecting')![1]).toBeGreaterThanOrEqual(3000);
+    expect(first.closed).toBe(true);
+    expect(FakeSocket.all).toHaveLength(2);
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.fetches).toBe(2);
+    // The old socket says nothing more, and its late close opens no third connection.
+    first.receive({ t: 'reload' });
+    first.drop();
+    await beats(last(), 5);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(p.fetches).toBe(2);
+  });
+
+  it('never gives up on a core that sends no regular message (an older one)', async () => {
+    page();
+    last().receive(hello({}));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('gives a page that slept, or a background tab whose timers run late, a fresh look before it calls the link lost', async () => {
+    page();
+    const ws = last();
+    ws.receive(hello());
+    await beats(ws, 3);
+    // The device sleeps for a minute: its clock moves on, its timers do not.
+    const now = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => now + 60_000);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(FakeSocket.all).toHaveLength(1);
+    ws.receive({ t: 'beat' });
+    spy.mockRestore();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('tries again when a new connection opens on a dead network and never says hello', async () => {
+    page();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(FakeSocket.all.length).toBeGreaterThan(1);
+  });
+
+  it('tells the core what it was told to, on this connection and on every later one', async () => {
+    const { link } = page();
+    link.tell({ t: 'sound', on: true });
+    const first = last();
+    expect(first.sent).toEqual([]);
+    first.receive(hello());
+    expect(first.sent.at(-1)).toEqual({ t: 'sound', on: true });
+    link.tell({ t: 'sound', on: false });
+    expect(first.sent.at(-1)).toEqual({ t: 'sound', on: false });
+    first.drop();
+    await vi.advanceTimersByTimeAsync(600);
+    last().receive(hello());
+    expect(last().sent.at(-1)).toEqual({ t: 'sound', on: false });
+  });
+});
+
+describe('client.js when the link is back and the state is not', () => {
+  /** A page whose state answers can hang: a new request can go out on an old connection that is already dead. */
+  function slow() {
+    vi.useFakeTimers();
+    const p = { hang: false, asked: 0, gaveUp: 0, seq: 10, log: [] as string[] };
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      p.asked += 1;
+      if (!p.hang) return Promise.resolve({ ok: true, json: async () => ({ meta: { lastSeq: p.seq } }) });
+      return new Promise((_ok, no) =>
+        init.signal?.addEventListener('abort', () => {
+          p.gaveUp += 1;
+          no(new Error('aborted'));
+        }),
+      );
+    });
+    connect({ onState: (s: any) => p.log.push(`state ${s.meta.lastSeq}`), onStatus: (s: string) => p.log.push(s) });
+    return p;
+  }
+
+  /** Loads once, goes silent, and stops at the new connection's hello. */
+  async function backAgain(p: ReturnType<typeof slow>) {
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['connecting', 'live', 'state 10']);
+    await vi.advanceTimersByTimeAsync(5500);
+    p.log.length = 0;
+    p.asked = 0;
+    p.seq = 11;
+    last().receive({ ...hello(), lastSeq: 11 });
+  }
+
+  it('gives up on a state request that never answers, asks again, and says it is back only with the new state', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    await beats(last(), 4);
+    expect(p.asked).toBe(1);
+    expect(p.log).toEqual([]);
+    await beats(last(), 2);
+    expect(p.gaveUp).toBe(1);
+    p.hang = false;
+    await beats(last(), 6);
+    expect(p.log).toEqual(['state 11', 'live']);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it('keeps saying it is reconnecting for the moment the new state takes', async () => {
+    const p = slow();
+    await backAgain(p);
+    expect(p.log).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['state 11', 'live']);
+  });
+
+  it('stays reconnecting through a second drop, though a new log was named and its state never came', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    last().receive({ ...hello(), stream: 'openarena:other', lastSeq: 11 });
+    await vi.advanceTimersByTimeAsync(100);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(600);
+    p.log.length = 0;
+    last().receive({ ...hello(), stream: 'openarena:other', lastSeq: 11 });
+    expect(p.log).toEqual([]);
+  });
+
+  it('waits longer on each try, so a slow network still gets its state', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    const gaps: number[] = [];
+    let from = performance.now();
+    for (let n = 1; n <= 4; n += 1) {
+      while (p.asked < n) await beats(last(), 1);
+      from = performance.now();
+      while (p.gaveUp < n) await beats(last(), 1);
+      gaps.push(performance.now() - from);
+    }
+    expect(gaps[3]!).toBeGreaterThan(gaps[0]!);
+  });
+
+  it('is back at once when nothing changed while a closed link was down', async () => {
+    const p = slow();
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(600);
+    p.log.length = 0;
+    last().receive(hello());
+    expect(p.log).toEqual(['live']);
+  });
+
+  it('gives up on a clock or season request that never answers', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_ok, no) => init?.signal?.addEventListener('abort', () => no(new Error('aborted')))));
+    const { fetchSeason, measureClockOffset } = await import('../shared/client.js');
+    const ended = Promise.all([fetchSeason(), measureClockOffset()].map((r) => r.then(() => 'ok', () => 'gave up')));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await Promise.race([ended, Promise.resolve('waiting')])).toEqual(['gave up', 'gave up']);
+  });
+});
+
+describe('act.js and a silent link', () => {
+  /** A fetch that never answers, and ends only when it is given up on. */
+  const hang = (seen: string[] = []) =>
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+      seen.push(url);
+      return new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
+    });
+
+  it('a read that gets no answer says so within 5 s, so the tablet shows it is offline', async () => {
+    vi.useFakeTimers();
+    hang();
+    const r = get('/api/review');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await Promise.race([r, Promise.resolve('waiting')])).toMatchObject({ status: 0, ok: false });
+  });
+
+  it('an action waits longer, then says so, and is sent once', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    hang(seen);
+    const r = post('/api/review/commit', {});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await Promise.race([r, Promise.resolve('waiting')])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await r).toMatchObject({ status: 0, ok: false, says: 'OpenArena did not answer.' });
+    expect(seen).toHaveLength(1);
+  });
+});
+
+describe('surface.js after a reload', () => {
+  it("holds a posted final by the time the core saved and the core's clock, though this device's clock is 10 min off", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.setSystemTime(T0 + 600_000);
+    const posted = record(4, 'posted', ['99901'], ['99903'], { postedAt: iso(T0 - 5000) } as object);
+    const key = posted.match.matchKey;
+    const state = stateWith([posted], { results: { [key]: { matchKey: key, official: true, source: 'openarena', sides: [] } } });
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    vi.stubGlobal('document', { documentElement: new El('html') });
+    vi.stubGlobal('fetch', async (url: string) => {
+      // The clock and season answers never land: the first picture must still be right.
+      if (url !== '/api/public-state') return new Promise(() => undefined);
+      return { ok: true, json: async () => structuredClone(state) };
+    });
+    const { startSurface } = await import('../shared/surface.js');
+    const { displayRecord } = await import('../shared/model.js');
+    const shown: Array<string | null> = [];
+    const draw = (c: any) => shown.push(displayRecord(c.state, c.posted, c.now(), 30_000, null)?.match.matchKey ?? null);
+    startSurface({ render: draw, tick: draw });
+    last().receive(hello({ beatMs: 1000, now: T0 }));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(shown[0]).toBe(key);
+    expect(shown.at(-1)).toBe(key);
+    await beats(last(), 26);
+    expect(shown.at(-1)).toBeNull();
+  });
+});

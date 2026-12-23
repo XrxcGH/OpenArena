@@ -37,6 +37,14 @@ export interface RobotApi {
 
 const MAX_POST_BYTES = 16 * 1024;
 
+/** How often the core sends each live feed socket a small message and a ping. Pages cannot see a ping, so they watch for the message. */
+const BEAT_MS = 1000;
+/**
+ * A socket that leaves this many pings in a row unanswered is ended and leaves the screens count. It counts pings, not
+ * time, so a core that was busy never blames the screens. A browser answers a ping on its own, even in a background tab.
+ */
+const MISSED_BEATS = 5;
+
 export interface ServerDeps {
   version: string;
   surfacesDir: string | null;
@@ -396,14 +404,19 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const send = (msg: unknown) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
       if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if (live && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });
+    let missed = 0;
+    ws.on('pong', () => {
+      missed = 0;
+    });
     ws.on('message', (raw) => {
-      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };
+      missed = 0;
+      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown };
       try {
         msg = JSON.parse(String(raw));
       } catch {
@@ -416,11 +429,18 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         if (r.ok) send({ t: 'events', stream, events: r.events });
         else send({ t: 'reload', reason: r.reason });
         live = true;
+      } else if (msg.t === 'sound' && typeof msg.on === 'boolean') {
+        // A field timer says whether its sound can be heard, for the desk.
+        const seen = deps.screens?.get(ws);
+        if (seen?.kind === 'timer') seen.sound = msg.on;
       }
     });
     const ping = setInterval(() => {
+      if (missed >= MISSED_BEATS) return ws.terminate();
+      missed += 1;
+      send({ t: 'beat' });
       if (ws.readyState === ws.OPEN) ws.ping();
-    }, 10_000);
+    }, BEAT_MS);
     ws.on('close', () => {
       deps.clients?.delete(ws);
       deps.screens?.delete(ws);
