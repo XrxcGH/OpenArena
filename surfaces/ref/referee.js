@@ -26,6 +26,7 @@ import {
   commitSummary,
   dqLabel,
   dropReason,
+  dropZeroReason,
   enteredWords,
   foulReason,
   leadWords,
@@ -43,6 +44,7 @@ import {
   stationRow,
   valueWord,
   whatLine,
+  zeroLine,
 } from './review-words.js';
 import { touchGuard } from '../shared/guard.js';
 import { PANEL_SAYS, SAYS, fill } from '../shared/says.js';
@@ -530,25 +532,35 @@ function draw() {
   }
 
   // Every value the head referee set, fouls aside, with a way back to the scorer's. The commit sheet lists them too.
-  const refereeRows = () =>
-    (v.refereeValues ?? []).map((/** @type {any} */ x) => {
+  // A lost station scored as zero is one row, so the fouls below stay near.
+  /** @type {Array<{ stationId: string, values: Record<string, unknown> }>} */
+  const zeroed = v.zeroed ?? [];
+  /** @param {string} what @param {string} small @param {Record<string, Record<string, unknown>>} saw @param {string} why */
+  const refereeRow = (what, small, saw, why) => {
+    const row = [h('span', { class: 'fl' }, [what, h('small', {}, [small])])];
+    if (open) {
+      const b = h('button', { type: 'button', 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        void record('/api/review/adjust', { matchKey: r.matchKey, values: Object.fromEntries(Object.keys(saw).map((p) => [p, null])), saw, reason: why });
+      });
+      row.push(b);
+    }
+    return h('div', { class: 'frow' }, row);
+  };
+  const refereeRows = () => [
+    ...(v.refereeValues ?? []).filter((/** @type {any} */ x) => !zeroed.some((z) => x.path in z.values)).map((/** @type {any} */ x) => {
       const info = v.paths[x.path] ?? {};
       const what = whatLine(pathWords(x.path, { fields, periods, labels, fallback: x.label, team: info.team }));
       const value = valueWord(x.value, info.kind, labels);
       const said = x.said.map((/** @type {any} */ s) => ({ who: stationName(s.stationId), value: valueWord(s.value, info.kind, labels) }));
-      const row = [h('span', { class: 'fl' }, [what, h('small', {}, [setLine(value, said)])])];
-      if (open) {
-        const b = h('button', { type: 'button', 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
-        b.addEventListener('click', () => {
-          b.disabled = true;
-          void record('/api/review/adjust', { matchKey: r.matchKey, values: { [x.path]: null }, saw: { [x.path]: Object.fromEntries([['headReferee', x.value], ...x.said.map((/** @type {any} */ s) => [s.stationId, s.value])]) }, reason: dropReason(what, value) });
-        });
-        row.push(b);
-      }
-      return h('div', { class: 'frow' }, row);
-    });
+      return refereeRow(what, setLine(value, said), { [x.path]: Object.fromEntries([['headReferee', x.value], ...x.said.map((/** @type {any} */ s) => [s.stationId, s.value])]) }, dropReason(what, value));
+    }),
+    ...zeroed.map((z) => refereeRow(zeroLine(stationName(z.stationId), Object.keys(z.values).length), 'It was marked lost and sent nothing.', Object.fromEntries(Object.entries(z.values).map(([p, x]) => [p, { headReferee: x }])), dropZeroReason(stationName(z.stationId)))),
+  ];
   const refereeCount = (v.refereeValues ?? []).length;
-  const refereeSays = `${fill(PANEL_SAYS['review.refValues'].what, { values: refereeCount === 1 ? '1 value' : `${refereeCount} values` })}${open ? ` ${PANEL_SAYS['review.refValues'].todo}` : ''}`;
+  const refereeOver = (v.refereeValues ?? []).some((/** @type {any} */ x) => x.said.some((/** @type {any} */ s) => JSON.stringify(s.value) !== JSON.stringify(x.value)));
+  const refereeSays = `${fill(PANEL_SAYS['review.refValues'].what, { values: refereeCount === 1 ? '1 value' : `${refereeCount} values` })}${refereeOver ? ` ${PANEL_SAYS['review.refOver'].what}` : ''}${open ? ` ${PANEL_SAYS['review.refValues'].todo}` : ''}`;
   if (open && refereeCount > 0) app.append(card('Set by the head referee', String(refereeCount), h('div', { class: 'card-body' }, [h('p', { class: 'ask' }, [refereeSays]), ...refereeRows()])));
 
   // Breakdown by part, then the total. It goes under what the head referee acts on.

@@ -390,7 +390,7 @@ describe('a recount against the head referee\'s own value', () => {
     await core.close();
     core = await boot('recount');
     expect(canonicalize(core.state().scoring)).toBe(before);
-    expect(core.state().scoring.entries.qm3!.headReferee!.over![GEARS]).toEqual({ returns: 0, said: { red: 6 } });
+    expect(core.state().scoring.entries.qm3!.headReferee!.over![GEARS]).toEqual({ said: { red: 6 }, returns: {} });
     expect(core.state().scoring.entries.qm3!.red!.returns).toBe(1);
   }, 60_000);
 });

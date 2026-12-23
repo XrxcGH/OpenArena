@@ -184,6 +184,8 @@ export interface ScheduleEdit {
   matchKeys: string[];
   /** For a withdrawal: its matches where the team was a surrogate, so putting it back keeps that. Absent when none. */
   surrogateIn?: string[];
+  /** For a withdrawal: its matches where the team was a no-show already, so putting it back keeps that. Absent when none. */
+  noShowIn?: Record<string, NoShowCount>;
   reason: string;
   byRole: string;
 }

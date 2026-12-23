@@ -79,6 +79,44 @@ describe.each(packs)('a scorer value after the head referee set one: %s', (id, e
     expect(m.asks()).toEqual([]);
   });
 
+  it('asks when the head referee set the value after the send back, and the scorer then confirms the old one', () => {
+    const m = match(pack, each);
+    all(m, { [P]: 3 });
+    m.back();
+    m.set({ [P]: 4 });
+    // The scorer has not counted again yet.
+    expect(m.asks()).toEqual([]);
+    m.set({ [FOUL]: 1 });
+    all(m, { [P]: 3 });
+    expect(m.asks()).toEqual([`${P} | headReferee 4 | red 3`]);
+    expect(commitBlockers(m.view())).toHaveLength(1);
+    // One tap answers it, and the same count sent again asks nothing.
+    m.set({ [P]: 4 });
+    m.send('red', { [P]: 3 });
+    expect(m.asks()).toEqual([]);
+  });
+
+  it('asks when the head referee set the value over a count still under way, and the scorer then sends the old one as final', () => {
+    const m = match(pack, each);
+    all(m, { [P]: 3 });
+    m.back();
+    m.send('red', { [P]: 3 }, false);
+    m.set({ [P]: 4 });
+    // More taps are no answer yet: only Send final is.
+    m.send('red', { [P]: 3 }, false);
+    expect(m.asks()).toEqual([]);
+    all(m, { [P]: 3 });
+    expect(m.asks()).toEqual([`${P} | headReferee 4 | red 3`]);
+    expect(commitBlockers(m.view())).toHaveLength(1);
+    // Another send back does not answer it.
+    m.back();
+    expect(m.asks()).toEqual([`${P} | headReferee 4 | red 3`]);
+    all(m, { [P]: 3 });
+    m.set({ [P]: 4 });
+    m.send('red', { [P]: 3 });
+    expect(m.asks()).toEqual([]);
+  });
+
   it('a value set after the recount wins, and a foul neither answers nor asks', () => {
     const m = match(pack, each);
     all(m, { [P]: 3 });

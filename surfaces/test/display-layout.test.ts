@@ -195,6 +195,15 @@ describe.skipIf(!browser)('the audience display in a browser', () => {
     }
   });
 
+  it('wraps a long word or web address in the emergency band of a tablet page on a phone', { timeout: 60_000 }, async () => {
+    const css = ['shared/brand/fonts.css', 'shared/brand/tokens.css', 'shared/tablet.css', 'shared/work.css'].map((f) => `<link rel="stylesheet" href="/s/${f}">`).join('');
+    const address = 'www.springfieldrobotics.org/event/exits-map';
+    for (const [kind, message] of [[`Go outside. Map: ${address}`, ''], ['Evacuate', `Map: ${address}`], ['Evacuate', 'W'.repeat(60)]]) {
+      await display.openHtml(`<!doctype html><meta name="viewport" content="width=device-width">${css}<body class="tablet"><div class="fs-emergency"><p class="fs-emergency-kind">${kind}</p><p class="fs-emergency-message">${message}</p></div>`, { width: 390, height: 844 });
+      expect(await display.run('document.documentElement.scrollWidth'), `${kind} ${message}`).toBe(390);
+    }
+  });
+
   const formats = new Map<string, { format: any; teams: number }>();
   for (const p of packs) for (const f of p.playoffFormats ?? []) formats.set(`${f.alliances}-${f.matches.length}`, { format: f, teams: p.packId.startsWith('frc') ? 3 : 2 });
   for (const { format, teams } of formats.values()) {

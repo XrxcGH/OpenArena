@@ -545,13 +545,16 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
   const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
   const writes = playoffWrites(state);
   const behind = writes.length > 0;
-  // Only an earlier version schedules a final the bracket does not need. With anything else to write, a result was not followed.
-  const extra = writes.filter((w) => w.kind === 'drop' && writes.every((x) => x.kind === 'drop')).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
+  // Only an earlier version schedules a final the bracket does not need, and only a match off the field after a correction waits for an earlier one.
+  // With anything else to write, a result was not followed.
+  const drops = writes.flatMap((w) => (w.kind === 'drop' && writes.every((x) => x.kind === 'drop') ? [w] : []));
+  const waits = drops.filter((w) => w.undecided);
+  const titles = (waits.length > 0 ? waits : drops).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
   return (
     <>
       {behind ? (
         <Callout kind="warn">
-          <p>{extra.length > 0 ? PLAYOFF_SAYS.extraFinal(extra) : PLAYOFF_SAYS.behind}</p>
+          <p>{titles.length === 0 ? PLAYOFF_SAYS.behind : waits.length > 0 ? PLAYOFF_SAYS.waitsForEarlier(titles) : PLAYOFF_SAYS.extraFinal(titles)}</p>
           <div className="aio-actions">
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish')}>
               Update the bracket

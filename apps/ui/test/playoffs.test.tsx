@@ -171,6 +171,21 @@ describe('the Alliances and playoffs page', () => {
     expect(page).toContain('Not needed');
   });
 
+  it('says which matches wait for an earlier one, and not that an alliance is out', () => {
+    const s = publishedState();
+    for (const key of ['sf1m1', 'sf2m1']) {
+      s.scoring.results[key] = { matchKey: key, eventId: `f-${key}`, official: true, source: 'openarena', sides: [side('red', 50), side('blue', 40)], result: { winner: 'red', tie: false }, breakdown: { sides: {}, field: {} } as unknown as MatchResult['breakdown'], committedAt: '' };
+      s.matches.byKey[key]!.state = 'posted';
+    }
+    apply(s);
+    // Match 1 becomes a tie, and its replay is scheduled, while the matches after it are still there.
+    s.scoring.results.sf1m1!.result = { winner: null, tie: true };
+    s.playoffs.bracket.advanced = s.playoffs.bracket.advanced.filter((a) => a.matchKey !== 'sf1m1');
+    apply(s);
+    expect(html(s)).toContain('The matches before Playoff match 3 and Playoff match 4 are not all decided. Update the bracket to take Playoff match 3 and Playoff match 4 off the schedule until they are.');
+    expect(html(s)).not.toContain('second loss');
+  });
+
   it('offers backup teams where the season has them', () => {
     expect(html(publishedState(), frc)).toContain('Backup teams');
   });
