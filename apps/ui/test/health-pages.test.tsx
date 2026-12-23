@@ -68,6 +68,16 @@ describe('disk and certificate notices', () => {
     expect(bar(stubDesk())).not.toContain('damaged');
   });
 
+  it('says what a damaged log lost, and which backup still has it', () => {
+    const lost = { file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null, missingThrough: 60, missingMatches: ['Q3', 'Q4'] };
+    const text = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 } }] })));
+    expect(text).toContain('is damaged after entry 41. It had entries up to 60,');
+    expect(text).toContain('These results are missing or older: Q3, Q4. The backup in D:/backups/b still has entries up to 58. Before the next match, open Reports, check that backup, and restore it.');
+    const alone = flat(sources(stubDesk({ logDamage: [{ ...lost, missingMatches: [], backup: null }] })));
+    expect(alone).not.toContain('These results');
+    expect(alone).toContain('OpenArena found no backup that has them. Check the results against the paper score sheets');
+  });
+
   it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
     const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
     expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');

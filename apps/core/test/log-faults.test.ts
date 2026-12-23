@@ -508,8 +508,14 @@ describe('the core on a failing disk', () => {
     fault.write = null;
     if (how === 'crash') {
       const log = readFileSync(first.log.file);
+      const snapshots = join(first.log.file, '..', '..', 'snapshots');
+      const before = existsSync(snapshots) ? readdirSync(snapshots).map((f) => [f, readFileSync(join(snapshots, f))] as const) : [];
       await first.close();
+      // A crash writes nothing more: neither the log nor the snapshot of it.
       writeFileSync(first.log.file, log);
+      rmSync(snapshots, { recursive: true, force: true });
+      mkdirSync(snapshots);
+      for (const [f, bytes] of before) writeFileSync(join(snapshots, f), bytes);
       writeFileSync(join(dir, 'machine', kept[0]!), copy);
     }
 

@@ -156,6 +156,10 @@ export const MESSAGES = {
   'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
   'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
   'log.damaged': m('log.damaged', 'The event log file {file} is damaged after entry {seq}, so anything recorded in it after that is not in the results.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.missing': m('log.missing', 'The event log file {file} is damaged after entry {seq}. It had entries up to {through}, and what was in them is not in the results.', ''),
+  'log.missingResults': m('log.missingResults', 'These results are missing or older: {matches}.', ''),
+  'log.missingBackup': m('log.missingBackup', 'The backup in {path} still has entries up to {through}.', 'Before the next match, open Reports, check that backup, and restore it. OpenArena keeps the damaged file.'),
+  'log.missingNoBackup': m('log.missingNoBackup', 'OpenArena found no backup that has them.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
   'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
 
   // Field system mode.

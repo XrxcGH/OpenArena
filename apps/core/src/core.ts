@@ -6,6 +6,7 @@
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
@@ -20,6 +21,7 @@ import { EventFolder } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { EventLog, LogAppendError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
+import { knownLogs, withMissing } from './log-known.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -33,7 +35,7 @@ import { endServer, startLan, stopLan, trackConnections, type LanState } from '.
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, fullestBackupOf, isInside, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, fullestBackupOf, isInside, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -263,6 +265,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
   // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
   const unsavedFile = new UnsavedFile(machine.dir, config.dataDir);
+  const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
+  const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
+  // After a restore the event is meant to have less than its newest backup.
+  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : (backups.target()?.path ?? null));
   let log: EventLog;
   try {
     log = EventLog.open({
@@ -275,6 +281,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
       programs,
       held: unsavedFile.read(),
+      knownThrough: (stream) => known.get(streamFileName(stream))?.throughSeq ?? 0,
       ...(options.now ? { now: options.now } : {}),
     });
   } catch (err) {
@@ -481,8 +488,6 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   for (const ev of log.events.slice(-bus.size)) liveScores.track(ev);
   bus.subscribe(liveScores.onEvent);
 
-  const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : library && !options.demo ? join(dirname(library.root), 'backups') : null;
-  const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
@@ -789,7 +794,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logOk: () => logError === null,
     unsaved: () => log.held.length,
     unsavedKept: () => unsavedFile.holds(log.held),
-    logDamage: () => log.damaged,
+    logDamage: () => log.damaged.map((d) => withMissing(d, known, state)),
     snapshotOk: () => snapshotter.ok,
     loopbackIsDesk,
     deskTrust,

@@ -12,7 +12,8 @@
  *   last good event. While it cannot be cut, the log refuses every append.
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
  *   Any other damage is never rewritten: the writer starts a new stream whose
- *   `log.opened` names the old one.
+ *   `log.opened` names the old one. Zeros are damage, and so is a file that
+ *   ends before the last entry known to have been in it (log-known.ts).
  * - Every open writes `log.opened`.
  */
 
@@ -70,6 +71,8 @@ export interface LogOpenOptions {
   clockOffsetMs?: number | null;
   /** Events an earlier run held and could not write (unsaved.ts), oldest first. They go in before `log.opened`. */
   held?: readonly AnyEnvelope[];
+  /** The last entry a stream is known to have had, by a snapshot or a backup; 0 when nothing says. */
+  knownThrough?: (stream: string) => number;
 }
 
 export interface LogReadResult {
@@ -120,7 +123,8 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
     try {
       parsed = JSON.parse(line);
     } catch {
-      if (isLast && !endsClean) return { events, damaged: false, tornTail: true };
+      // A crash leaves the start of a line. A disk that lost what it had saved leaves zeros.
+      if (isLast && !endsClean && !line.includes('\0')) return { events, damaged: false, tornTail: true };
       return { events, damaged: true, tornTail: false };
     }
     const ev = parsed as AnyEnvelope;
@@ -132,7 +136,7 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
 }
 
 /** A stream, then the ones an open goes on in after damage. */
-const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
+export const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
 
 /** Every event an open of this stream would read, in order, damaged files up to their damage. Writes nothing. */
 export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
@@ -141,7 +145,7 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
     const stream = streamName(base, n);
     const read = readStreamFile(folder.path('logs', streamFileName(stream)), stream);
     events = events.concat(read.events);
-    if (!read.damaged) return events;
+    if (!read.damaged && !existsSync(folder.path('logs', streamFileName(streamName(base, n + 1))))) return events;
   }
 }
 
@@ -223,12 +227,15 @@ export class EventLog {
     for (let n = 2; ; n += 1) {
       const file = opts.folder.path('logs', streamFileName(stream));
       const read = readStreamFile(file, stream);
-      if (read.tornTail) {
+      const lacks = (opts.knownThrough?.(stream) ?? 0) > read.events.length;
+      // An earlier start may have gone on in the next file already, when more was known than now.
+      const ends = !read.damaged && !lacks && !existsSync(opts.folder.path('logs', streamFileName(streamName(opts.stream, n))));
+      if (ends && read.tornTail) {
         // Cut the unacknowledged partial line so the file ends after the last good event.
         truncateSync(file, readFileSync(file).lastIndexOf(0x0a) + 1);
         torn = true;
       }
-      if (!read.damaged) {
+      if (ends) {
         const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
         try {
           log.#endLastLine();
@@ -260,7 +267,7 @@ export class EventLog {
       const last = read.events.at(-1);
       damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
       // The next stream may already exist from an earlier start; it is read the same way.
-      stream = `${opts.stream}:${n}`;
+      stream = streamName(opts.stream, n);
     }
   }
 
