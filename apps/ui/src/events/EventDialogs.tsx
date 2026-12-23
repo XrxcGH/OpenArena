@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { message, says, type DeskInfo, type EventDeleteDetails, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
+import { compareSays } from '../lib/backupCompare.js';
 import { dateRange } from '../lib/labels.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
@@ -53,7 +54,7 @@ export function ConfirmSwitch({
   const [problem, setProblem] = useState<string | null>(null);
   const home = desk.library?.home ?? false;
   const cur = nameOf(desk.event, 'this event');
-  const targetName = target ? target.name || target.shortName || 'an event still in setup' : 'the event';
+  const targetName = target ? `${target.name || target.shortName || 'an event still in setup'}${target.movedAside ? ' (kept from before the restore)' : ''}` : 'the event';
   const notes = confirmNotes(kind, state, home);
   const title = kind === 'open' ? (home ? 'Open an event' : 'Open another event') : kind === 'close' ? 'Close this event' : 'New event';
   const lead =
@@ -117,6 +118,7 @@ export function ConfirmSwitch({
       {notes.info.map((i) => (
         <Callout key={i}>{i}</Callout>
       ))}
+      {target?.movedAside ? <Callout>{says('events.openAside')}</Callout> : null}
       {busy ? (
         <p role="status" className="muted">
           {BUSY_SAYS}
@@ -135,7 +137,7 @@ export function eventToDelete(e: EventSummary): string {
 
 const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** What the delete dialog says about this event, a line each: what goes, what it holds, and any older copies. */
+/** What the delete dialog says about this event, a line each: what goes, what it holds, and any copies. */
 export function deleteNotes(e: EventSummary, d: EventDeleteDetails | null): string[] {
   const copies = e.restoreCopies ?? 0;
   const n = d?.matchesScored ?? null;
@@ -143,11 +145,12 @@ export function deleteNotes(e: EventSummary, d: EventDeleteDetails | null): stri
   return [
     says('events.deleteConfirm').replace('{event}', () => eventToDelete(e)),
     ...(d ? [[matches, ...(d.lastChangedAt ? [says('events.deleteLastChange').replace('{when}', when(d.lastChangedAt))] : [])].join(' ')] : []),
+    ...(e.movedAside ? [says('events.deleteAside')] : []),
     ...(copies === 1 ? [says('events.deleteCopy')] : copies > 1 ? [says('events.deleteCopies').replace('{count}', String(copies))] : []),
   ];
 }
 
-/** The line about the event's newest backup, and whether there is one that is surely its own. */
+/** The line about the backup that holds the most of the event, and whether there is one that is surely its own. */
 export function backupNote(d: EventDeleteDetails): { found: boolean; text: string } {
   if (d.backup) {
     const { path, writtenAt, unproven } = d.backup;
@@ -157,15 +160,23 @@ export function backupNote(d: EventDeleteDetails): { found: boolean; text: strin
   return { found: false, text: folder ? says('events.deleteNoBackupIn').replace('{folder}', () => folder) : says('events.deleteNoBackup') };
 }
 
+/** How a backup compares with the event: a warning when it is behind, plain lines when it is not. */
+export function CompareLines({ says: { alarm, lines } }: { says: ReturnType<typeof compareSays> }) {
+  const body = lines.map((l) => <p key={l}>{l}</p>);
+  return alarm ? <Callout kind="warn">{body}</Callout> : <>{body}</>;
+}
+
 /** The body of the delete dialog: what is lost, and what backup is left. */
 export function DeleteSummary({ target, details }: { target: EventSummary; details: EventDeleteDetails | null }) {
   const backup = details ? backupNote(details) : null;
+  const compare = details?.backup?.compare ? compareSays(details.backup.compare, 'This event', 'Not in this backup') : null;
   return (
     <>
       {deleteNotes(target, details).map((l) => (
         <p key={l}>{l}</p>
       ))}
       {backup ? backup.found ? <p>{backup.text}</p> : <Callout kind="warn">{backup.text}</Callout> : null}
+      {compare ? <CompareLines says={compare} /> : null}
     </>
   );
 }

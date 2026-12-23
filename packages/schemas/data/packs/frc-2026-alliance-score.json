@@ -84,6 +84,12 @@
       [6, 12, 2],
       [13, 24, 4],
       [25, 99, 8]
+    ],
+    "manualCountsWithoutBracket": [
+      [10, 12, 3],
+      [16, 18, 5],
+      [19, 21, 6],
+      [22, 24, 7]
     ]
   },
   "playoffFormats": [
@@ -169,5 +175,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "d70329a7adb5c23ef05ab56d8dcb50a66ac275a89800b63eb3d02ababbbba47a"
+  "digest": "75908772e08a4fbf12df2b33d28455a353eb0f7569d2841176d3b1cffaf72908"
 }

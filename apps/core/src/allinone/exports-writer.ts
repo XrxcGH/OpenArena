@@ -1,6 +1,6 @@
 /**
  * The Reports menu: schedule, results with breakdowns, rankings, the
- * corrections report, held entries, the alliances and the playoff bracket,
+ * corrections report, held entries, the alliances and the playoff bracket, pits,
  * and a JSON bundle with the log segment
  * that produced them. Written to the event folder's exports/ and served for
  * download. Never carries codes or machine settings.
@@ -16,12 +16,14 @@ import {
   isPracticeMatch,
   heldEntriesCsv,
   matchName,
+  pitsCsv,
   playoffsCsv,
   publicPlayoffs,
   rankingsCsv,
   resultsCsv,
   scheduleChangesCsv,
   scheduleCsv,
+  sidesPlayed,
   selectionView,
   shapeFromProfile,
   teamLabel,
@@ -36,7 +38,7 @@ export interface ExportFile {
   body: string;
 }
 
-export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'schedule-changes.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'alliances.csv', 'playoffs.csv', 'bundle.json'] as const;
+export const EXPORT_NAMES = ['teams.csv', 'schedule.csv', 'schedule-changes.csv', 'results.csv', 'rankings.csv', 'corrections.csv', 'held.csv', 'alliances.csv', 'playoffs.csv', 'pits.csv', 'bundle.json'] as const;
 export type ExportName = (typeof EXPORT_NAMES)[number];
 
 export function buildExport(engine: Engine, name: ExportName, events: () => AnyEnvelope[]): ExportFile | null {
@@ -55,9 +57,9 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const asOf = state.rankings.standings?.asOfMatch ?? null;
   switch (name) {
     case 'teams.csv':
-      return csv(teamsCsv(teams));
+      return csv(teamsCsv(teams, state.pits));
     case 'schedule.csv':
-      return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
+      return csv(scheduleCsv(matches.map((m) => ({ ...m, sides: sidesPlayed(m.sides, state.scoring.results[m.matchKey]) })), shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
     case 'schedule-changes.csv':
       return csv(scheduleChangesCsv(state.schedule.edits ?? [], names));
     case 'results.csv':
@@ -75,6 +77,8 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
     }
     case 'playoffs.csv':
       return csv(playoffsCsv(bracketView(state), names, state.scoring.results));
+    case 'pits.csv':
+      return csv(pitsCsv(state.pits, state.teams.order, teamNames));
     case 'bundle.json':
       return {
         name,

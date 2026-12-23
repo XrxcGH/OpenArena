@@ -17,7 +17,7 @@
 import { formatAt, formatMatchKey } from '@openarena/event-log';
 import type { ProgramProfile } from '@openarena/schemas';
 import type { ScheduledMatch, Side } from '../match.js';
-import type { QualityCheck, ScheduleDraft, ScheduleRequest } from '../schedule.js';
+import type { QualityCheck, ScheduleDraft, ScheduleFitRules, ScheduleRequest } from '../schedule.js';
 import { hashString, randomInt, seededRandom, shuffled } from './random.js';
 import { compareTeamNumbers } from './teams.js';
 
@@ -69,13 +69,35 @@ interface Layout {
   tps: number;
   sides: number;
   matchCount: number;
-  minGap: number;
+  /** For each match, the first later match its teams may play in. */
+  nextOk: Int32Array;
+  /** Fitted drafts: turnaround and side balance outweigh everything else, so the search never gives them up. */
+  strict: boolean;
+  /** Repeats the quality check allows. A strict search works hardest on pairs past these. */
+  partnerGoal: number;
+  oppGoal: number;
+}
+
+/** Start times worked out beforehand, for a draft that fits its days. */
+export interface ScheduleTiming {
+  starts: string[];
+  nextOk: Int32Array;
+  /** Matches that every team may play in, however recently it played. */
+  rested: Uint8Array;
 }
 
 const PARTNER_WEIGHT = 120;
 const OPPONENT_WEIGHT = 10;
 const SIDE_WEIGHT = 40;
 const GAP_WEIGHT = 1000;
+/** More than every partner and opponent cost together. */
+const STRICT_WEIGHT = 1e9;
+/** In a strict search: a team two matches apart on its sides, which the check allows but which is worth avoiding. */
+const STRICT_SIDE_WEIGHT = 3000;
+/** In a strict search: each repeat past what the quality check allows. */
+const PAST_GOAL_WEIGHT = 1000;
+/** The search hands control back this often, so the core can keep an event running. */
+const STEPS_PER_SLICE = 1000;
 
 /** Cubic, so one pair meeting three times costs far more than two pairs meeting twice. */
 const pairPenalty = (c: number, w: number) => (c > 1 ? (c - 1) * (c - 1) * (c - 1) * w : 0);
@@ -118,10 +140,14 @@ class Search {
     const key = tp < tq ? tp * L.n + tq : tq * L.n + tp;
     const same = Math.floor((p % L.perMatch) / L.tps) === Math.floor((q % L.perMatch) / L.tps);
     const arr = same ? this.partner : this.opp;
-    const w = same ? PARTNER_WEIGHT : OPPONENT_WEIGHT;
-    const before = pairPenalty(arr[key]!, w);
+    const before = this.#pairCost(arr[key]!, same);
     arr[key]! += by;
-    return pairPenalty(arr[key]!, w) - before;
+    return this.#pairCost(arr[key]!, same) - before;
+  }
+
+  #pairCost(c: number, partners: boolean): number {
+    const past = this.L.strict ? c - (partners ? this.L.partnerGoal : this.L.oppGoal) : 0;
+    return pairPenalty(c, partners ? PARTNER_WEIGHT : OPPONENT_WEIGHT) + (past > 0 ? past * PAST_GOAL_WEIGHT : 0);
   }
 
   sideCost(t: number): number {
@@ -134,15 +160,19 @@ class Search {
       if (c > max) max = c;
       if (c < min) min = c;
     }
-    return max - min > 1 ? (max - min - 1) * (max - min - 1) * SIDE_WEIGHT : 0;
+    const over = max - min - 1;
+    if (over <= 0) return 0;
+    if (!L.strict) return over * over * SIDE_WEIGHT;
+    return over > 1 ? over * STRICT_WEIGHT : STRICT_SIDE_WEIGHT;
   }
 
   gapCost(t: number): number {
     const at = this.at[t]!;
+    const weight = this.L.strict ? STRICT_WEIGHT : GAP_WEIGHT;
     let cost = 0;
     for (let i = 1; i < at.length; i += 1) {
-      const gap = at[i]! - at[i - 1]! - 1;
-      if (gap < this.L.minGap) cost += (this.L.minGap - gap) * GAP_WEIGHT;
+      const short = this.L.nextOk[at[i - 1]!]! - at[i]!;
+      if (short > 0) cost += short * weight;
     }
     return cost;
   }
@@ -150,7 +180,7 @@ class Search {
   fullCost(): number {
     const L = this.L;
     let cost = 0;
-    for (let i = 0; i < this.partner.length; i += 1) cost += pairPenalty(this.partner[i]!, PARTNER_WEIGHT) + pairPenalty(this.opp[i]!, OPPONENT_WEIGHT);
+    for (let i = 0; i < this.partner.length; i += 1) cost += this.#pairCost(this.partner[i]!, true) + this.#pairCost(this.opp[i]!, false);
     for (let t = 0; t < L.n; t += 1) cost += this.sideCost(t) + this.gapCost(t);
     return cost;
   }
@@ -299,12 +329,14 @@ function inMatch(slots: Int32Array, perMatch: number, m: number, team: number): 
 }
 
 /** Deals appearances match by match: most matches left first, then longest since last played, ties at random. */
-function deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number): Int32Array {
+function deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number, rested?: Uint8Array): Int32Array {
   const slots = new Int32Array(matchCount * perMatch);
   const last = new Int32Array(n).fill(-1_000_000);
   const jitter = new Float64Array(n);
   for (let m = 0; m < matchCount; m += 1) {
     for (let t = 0; t < n; t += 1) jitter[t] = rand();
+    // After a break everyone is rested, so the order starts fresh and teams mix.
+    if (rested?.[m]) last.fill(-1_000_000);
     const pool: number[] = [];
     for (let t = 0; t < n; t += 1) if (remaining[t]! > 0) pool.push(t);
     pool.sort((a, b) => remaining[b]! - remaining[a]! || last[a]! - last[b]! || jitter[a]! - jitter[b]!);
@@ -318,6 +350,42 @@ function deal(n: number, perMatch: number, matchCount: number, remaining: Int32A
     });
   }
   return slots;
+}
+
+/**
+ * Splits each match into two sides so that every team plays the sides within
+ * one match of each other. Each team's matches are taken in pairs, one on each
+ * side; so are the slots that face each other in a match. Those pairs only
+ * form even loops, so the two sides can always be handed out in turn.
+ */
+function evenSides(L: Layout, slots: Int32Array): Int32Array {
+  const teamPair = new Int32Array(slots.length).fill(-1);
+  const open = new Int32Array(L.n).fill(-1);
+  slots.forEach((t, k) => {
+    if (open[t] === -1) open[t] = k;
+    else {
+      teamPair[k] = open[t]!;
+      teamPair[open[t]!] = k;
+      open[t] = -1;
+    }
+  });
+  const facing = (k: number) => (k % L.perMatch < L.tps ? k + L.tps : k - L.tps);
+  const side = new Int8Array(slots.length).fill(-1);
+  const walk = (from: number) => {
+    // Give this slot side 0 and the one facing it side 1, then go on to that team's paired match.
+    for (let k = from; k !== -1 && side[k] === -1; k = teamPair[facing(k)]!) {
+      side[k] = 0;
+      side[facing(k)] = 1;
+    }
+  };
+  for (let k = 0; k < slots.length; k += 1) if (teamPair[k] === -1 && side[k] === -1) walk(k);
+  for (let k = 0; k < slots.length; k += 1) if (side[k] === -1) walk(k);
+  const out = new Int32Array(slots.length);
+  for (let m = 0; m < L.matchCount; m += 1) {
+    const next = [m * L.perMatch, m * L.perMatch + L.tps];
+    for (let k = m * L.perMatch; k < (m + 1) * L.perMatch; k += 1) out[next[side[k]!]!++] = slots[k]!;
+  }
+  return out;
 }
 
 function offsetMinutesOf(iso: string): number {
@@ -344,10 +412,22 @@ export function scheduleTimes(count: number, req: Pick<ScheduleRequest, 'startAt
 
 export type GenerateResult = { ok: true; draft: ScheduleDraft } | { ok: false; problems: string[] };
 
+/** Runs a search to its end in one go. */
+export function runSteps<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
 export function generateSchedule(req: ScheduleRequest, shape: ScheduleShape, options: GenerateOptions = {}): GenerateResult {
   const problems = scheduleRequestProblems(req, shape);
   if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, draft: runSteps(scheduleSteps(req, shape, options)) };
+}
 
+/** Builds the draft for a checked request, stopping between slices of the search. */
+export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, options: GenerateOptions = {}, timing?: ScheduleTiming): Generator<void, ScheduleDraft> {
   const teams = [...req.teams].sort(compareTeamNumbers);
   const n = teams.length;
   const tps = shape.teamsPerSide;
@@ -364,13 +444,17 @@ export function generateSchedule(req: ScheduleRequest, shape: ScheduleShape, opt
 
   // The widest gap a team can have and still fit, so a small event is not asked for the impossible.
   const reachableGap = Math.max(0, Math.floor(n / perMatch) - 1);
-  const L: Layout = { n, perMatch, tps, sides, matchCount, minGap: Math.min(req.minGapMatches, reachableGap) };
-  const search = new Search(L, deal(n, perMatch, matchCount, remaining, rand));
+  const minGap = Math.min(req.minGapMatches, reachableGap);
+  const nextOk = timing?.nextOk ?? Int32Array.from({ length: matchCount }, (_, m) => m + minGap + 1);
+  const L: Layout = { n, perMatch, tps, sides, matchCount, nextOk, strict: timing !== undefined, ...repeatGoals(n, req.matchesPerTeam, shape) };
+  const dealt = deal(n, perMatch, matchCount, remaining, rand, timing?.rested);
+  const search = new Search(L, timing && sides === 2 ? evenSides(L, dealt) : dealt);
   let best = search.slots.slice();
   let bestCost = search.cost;
 
   const iterations = options.iterations ?? Math.min(3_000_000, 50_000 + matchCount * perMatch * 6_000);
   for (let it = 0; it < iterations && bestCost > 0; it += 1) {
+    if (it % STEPS_PER_SLICE === STEPS_PER_SLICE - 1) yield;
     const temp = 40 * (1 - it / iterations) ** 2 + 0.2;
     if (sides > 1 && rand() < 0.1) {
       const m = randomInt(rand, matchCount);
@@ -407,7 +491,8 @@ export function generateSchedule(req: ScheduleRequest, shape: ScheduleShape, opt
       search.swap(i, j);
     }
   }
-  const slots = balanceSides(L, best);
+  // A strict search already keeps sides even; turning whole matches around could undo that.
+  const slots = L.strict && sides === 2 ? best : balanceSides(L, best);
 
   // Which appearance is each surrogate team's surrogate match.
   const surrogateAt = new Set<number>();
@@ -419,7 +504,7 @@ export function generateSchedule(req: ScheduleRequest, shape: ScheduleShape, opt
     surrogateAt.add(pick);
   }
 
-  const times = scheduleTimes(matchCount, req);
+  const times = timing?.starts ?? scheduleTimes(matchCount, req);
   const matches: ScheduledMatch[] = [];
   for (let m = 0; m < matchCount; m += 1) {
     const sideList: Side[] = shape.sideIds.map((id, s) => {
@@ -445,10 +530,15 @@ export function generateSchedule(req: ScheduleRequest, shape: ScheduleShape, opt
   }
 
   const draftId = `d${hashString(`${req.seed}|${JSON.stringify(req)}`).toString(36)}`;
-  return {
-    ok: true,
-    draft: { draftId, seed: req.seed, method: GENERATOR_METHOD, request: req, matches, quality: checkScheduleQuality(matches, req, shape) },
-  };
+  return { draftId, seed: req.seed, method: GENERATOR_METHOD, request: req, matches, quality: checkScheduleQuality(matches, req, shape) };
+}
+
+/** The most often two teams should partner or meet, given the team count. */
+function repeatGoals(n: number, matchesPerTeam: number, shape: ScheduleShape): { partnerGoal: number; oppGoal: number } {
+  const others = Math.max(1, n - 1);
+  const partnerSlots = (shape.teamsPerSide - 1) * matchesPerTeam;
+  const oppSlots = shape.teamsPerSide * (shape.sideIds.length - 1) * matchesPerTeam;
+  return { partnerGoal: Math.max(1, Math.ceil(partnerSlots / others)), oppGoal: Math.max(1, Math.ceil(oppSlots / others)) + 1 };
 }
 
 function list(items: string[], max = 4): string {
@@ -458,8 +548,35 @@ function list(items: string[], max = 4): string {
   return more > 0 ? `${shown.join(', ')}, and ${more} more` : body;
 }
 
+/** Turnaround in real time, for a fitted draft: a break or a night counts as rest, and fields run at once. */
+function restCheck(matches: ScheduledMatch[], appearances: Map<string, number[]>, fit: ScheduleFitRules): QualityCheck {
+  const starts = matches.map((m) => Date.parse(m.scheduledStart));
+  let least = Number.POSITIVE_INFINITY;
+  let where = '';
+  for (const [team, at] of appearances) {
+    for (let i = 1; i < at.length; i += 1) {
+      const between = starts[at[i]!]! - starts[at[i - 1]!]!;
+      if (between >= least) continue;
+      least = between;
+      where = `team ${team} between ${matches[at[i - 1]!]!.matchKey} and ${matches[at[i]!]!.matchKey}`;
+    }
+  }
+  if (least === Number.POSITIVE_INFINITY) return { rule: 'minTurnaround', passed: true, says: 'No team plays twice, so every team is rested.' };
+  const restMin = (ms: number) => Math.floor((ms / 1000 - fit.matchSec) / 6 + 0.001) / 10;
+  // Starts are written in whole milliseconds, so allow for the rounding.
+  const passed = least >= fit.restSec * 1000 - 1;
+  return {
+    rule: 'minTurnaround',
+    passed,
+    worst: restMin(least),
+    says: passed
+      ? `Every team has at least ${restMin(least)} minutes from the end of one match to the start of its next.`
+      : `Only ${restMin(least)} minutes of rest for ${where}; the minimum is ${restMin(fit.restSec * 1000)}.`,
+  };
+}
+
 /** The quality rules, each with a plain sentence, for any schedule (generated or imported). */
-export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<ScheduleRequest, 'teams' | 'matchesPerTeam' | 'minGapMatches'>, shape: ScheduleShape): QualityCheck[] {
+export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<ScheduleRequest, 'teams' | 'matchesPerTeam' | 'minGapMatches' | 'fit'>, shape: ScheduleShape): QualityCheck[] {
   const scored = new Map<string, number>(req.teams.map((t) => [t, 0]));
   const appearances = new Map<string, number[]>(req.teams.map((t) => [t, []]));
   const sideCounts = new Map<string, Map<string, number>>(req.teams.map((t) => [t, new Map(shape.sideIds.map((s) => [s, 0]))]));
@@ -499,9 +616,12 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
     }
   });
 
+  // In a fitted draft the turnaround usually keeps the same teams together, and another seed seldom changes that.
+  const tryNext = req.fit ? 'A shorter turnaround helps most. A different limit on matches per team or a new seed may help too.' : 'Generate again with a new seed.';
   const checks: QualityCheck[] = [];
   const n = req.teams.length;
   const M = req.matchesPerTeam;
+  const { partnerGoal, oppGoal } = repeatGoals(n, M, shape);
 
   const off = [...scored.entries()].filter(([, c]) => c !== M).map(([t, c]) => `team ${t} (${c})`);
   checks.push({
@@ -527,7 +647,8 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
   const gapGoal = Math.min(req.minGapMatches, reachable);
   // The turnaround rule is met only at the gap asked for. When fewer teams than that allow, the best
   // that fits is still a failed check, so publishing needs the admin's explicit accept.
-  checks.push({
+  if (req.fit) checks.push(restCheck(matches, appearances, req.fit));
+  else checks.push({
     rule: 'minTurnaround',
     passed: worstGap >= req.minGapMatches,
     worst: worstGap,
@@ -541,8 +662,6 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
 
   if (shape.teamsPerSide > 1) {
     const maxPartner = Math.max(0, ...partners.values());
-    const partnerSlots = (shape.teamsPerSide - 1) * M;
-    const partnerGoal = Math.max(1, Math.ceil(partnerSlots / Math.max(1, n - 1)));
     checks.push({
       rule: 'partnerRepeats',
       passed: maxPartner <= partnerGoal,
@@ -552,15 +671,13 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
           ? 'No team has the same partner twice.'
           : maxPartner <= partnerGoal
             ? `Two teams partner at most ${maxPartner} times, which is as even as ${n} teams allow.`
-            : `Two teams partner ${maxPartner} times; with ${n} teams, ${partnerGoal} should be enough. Generate again with a new seed.`,
+            : `Two teams partner ${maxPartner} times; with ${n} teams, ${partnerGoal} should be enough. ${tryNext}`,
     });
   } else {
     checks.push({ rule: 'partnerRepeats', passed: true, worst: 0, says: 'Each table has one team, so there are no partners to repeat.' });
   }
 
   const maxOpp = Math.max(0, ...opponents.values());
-  const oppSlots = shape.teamsPerSide * (shape.sideIds.length - 1) * M;
-  const oppGoal = Math.max(1, Math.ceil(oppSlots / Math.max(1, n - 1))) + 1;
   checks.push({
     rule: 'opponentRepeats',
     passed: maxOpp <= oppGoal,
@@ -570,7 +687,7 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
         ? 'No team meets the same opponent twice.'
         : maxOpp <= oppGoal
           ? `Two teams meet at most ${maxOpp} times, which is as even as ${n} teams allow.`
-          : `Two teams meet ${maxOpp} times; with ${n} teams, ${oppGoal} should be enough. Generate again with a new seed.`,
+          : `Two teams meet ${maxOpp} times; with ${n} teams, ${oppGoal} should be enough. ${tryNext}`,
   });
 
   // Balanced: every side count is within one match of an even split (7 and 5 of 12 is; 8 and 4 is not).

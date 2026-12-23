@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { says, type DeskInfo, type EventSummary } from '@openarena/domain';
 import { useDesk } from '../desk.js';
+import { keptLine } from '../lib/backupCompare.js';
 import { dateRange, modeWord } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
@@ -68,7 +69,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
   const program = (id: string) => desk.programs.find((p) => p.programId === id)?.displayName ?? (id || 'Not chosen');
   return (
     <TableBox>
-      <table className="table">
+      <table className="table events-table">
         <thead>
           <tr>
             <th scope="col">Event</th>
@@ -90,6 +91,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
                 {e.movedAside ? <div className="muted mono">{e.id}</div> : null}
                 {e.shortName ? <div className="muted">{e.shortName}</div> : null}
                 {rowBadges(e).length > 0 ? <div className="row">{rowBadges(e)}</div> : null}
+                {keptLine(e) ? <div className="muted">{keptLine(e)}</div> : null}
               </td>
               <td className="mono">{e.eventKey || 'None yet'}</td>
               <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>
@@ -172,6 +174,11 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
           New event
         </button>
       </PageHeader>
+      {desk.library?.openFailed ? (
+        <Callout kind="err" role="alert">
+          {desk.library.openFailed}
+        </Callout>
+      ) : null}
       {adminSet ? (
         <AdminGate standalone what="open, close, set up, or delete events">
           {content}

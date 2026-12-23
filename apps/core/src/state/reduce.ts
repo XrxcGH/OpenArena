@@ -7,7 +7,7 @@
  */
 
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
-import { initialState, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
+import { initialState, withCorrectedBracket, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
 import { BUILTIN_PACKS } from '../allinone/packs.js';
 import { alertsSlice } from './slices/alerts.js';
 import { matchesSlice } from './slices/matches.js';
@@ -22,6 +22,7 @@ import { scheduleSlice } from './slices/schedule.js';
 import { opsSlice } from './slices/ops.js';
 import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
+import { pitsSlice } from './slices/pits.js';
 
 type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope) => OpenArenaState[K] };
 
@@ -39,6 +40,7 @@ export const SLICES: Slices = {
   ops: opsSlice,
   practice: practiceSlice,
   playoffs: playoffsSlice,
+  pits: pitsSlice,
 };
 
 /** The playoff formats of the event's season, for a bracket saved without its finals rule. */
@@ -52,7 +54,11 @@ export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   // A bracket an earlier version published names no finals rule; it is worked out here.
   if (ev.type === 'playoff.bracket.published') return withPlayoffRules(next, seasonFormats(next));
   // A log from before the outcome was stored names no disqualification that decided a playoff match; it is worked out here.
-  return ev.type === 'score.final' || ev.type === 'score.corrected' ? withPlayoffOutcomes(next) : next;
+  if (ev.type === 'score.final') return withPlayoffOutcomes(next);
+  if (ev.type !== 'score.corrected') return next;
+  // A correction that changes who won takes the old winner back; the bracket events after it name the new one.
+  const corrected = withPlayoffOutcomes(next);
+  return ev.source === 'openarena' ? withCorrectedBracket(state, corrected, (ev.data as unknown as { matchKey: string }).matchKey) : corrected;
 }
 
 export function replay(events: Iterable<AnyEnvelope>, from: OpenArenaState = initialState()): OpenArenaState {

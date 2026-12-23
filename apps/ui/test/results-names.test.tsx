@@ -5,7 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
-import { RankingsTable, askToConfirm } from '../src/pages/Results.js';
+import { RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 
@@ -140,6 +140,57 @@ describe('results read in words', () => {
     expect(askToConfirm({ status: 409, ok: false, says: 'Confirm to apply the correction.', code: 'confirm' })).toBe('Confirm to apply the correction.');
     expect(askToConfirm({ status: 409, ok: false, says: 'OpenArena cannot apply it.' })).toBeNull();
     expect(askToConfirm({ status: 200, ok: true })).toBeNull();
+  });
+
+  it('shows each team in the correction form with its disqualified state, and a button to change it', () => {
+    const s = eventState();
+    s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
+    const html = render('results', s);
+    expect(html).toContain('Team 99901 (Red)');
+    expect(html).toContain('\u2715 Disqualified');
+    expect(html).toContain('aria-label="Take back the disqualification of 99901"');
+    expect(html).toContain('Team 99902 (Blue)');
+    expect(html).toContain('Not disqualified');
+    expect(html).toContain('aria-label="Disqualify 99902"');
+  });
+
+  it('sends the disqualified teams of a correction only when they change', () => {
+    const r = eventState().scoring.results.qm1!;
+    r.sides[0]!.disqualified = ['99901'];
+    expect(dqAfter(r, {})).toEqual({ teams: ['99901'], changed: [] });
+    expect(correctionBody('qm1', { a: 1 }, dqAfter(r, { '99901': true }), 'Recount', false)).toEqual({ matchKey: 'qm1', values: { a: 1 }, reason: 'Recount', confirm: false });
+    expect(correctionBody('qm1', {}, dqAfter(r, { '99902': true }), 'Seen on video', false)).toEqual({ matchKey: 'qm1', values: {}, dq: ['99901', '99902'], reason: 'Seen on video', confirm: false });
+    expect(correctionBody('qm1', {}, dqAfter(r, { '99901': false }), 'Wrong team', true)).toMatchObject({ dq: [], confirm: true });
+  });
+
+  it('says what the disqualified teams of a correction mean, in the words of the commit sheet', () => {
+    const s = eventState();
+    expect(dqLines(s, 'qm1', [])).toEqual(['No team disqualified.']);
+    expect(dqLines(s, 'qm1', ['99902'])).toEqual(['Disqualified: 99902. That team gets 0 points and 0 ranking points for this match.']);
+    s.playoffs.bracket = { ...s.playoffs.bracket, dqLosesForAlliance: true, matchSeries: { qm1: { seriesId: 'M1', red: 1, blue: 4 } } };
+    expect(dqLines(s, 'qm1', ['99902'])[1]).toBe('Blue has a disqualified team, so it loses this playoff match.');
+    expect(dqLines(s, 'qm1', ['99901', '99902'])[1]).toBe('Both sides have a disqualified team, so this playoff match is a tie.');
+    // A no-show that counts as a zero is saved as disqualified until a correction takes it back.
+    s.matches.byKey.qm1!.match.sides[0]!.noShows = [{ team: '99901', counts: 'zero' }];
+    expect(dqLines(s, 'qm1', ['99901']).join(' ')).toContain('No-show: 99901.');
+    expect(dqLines(s, 'qm1', [])).toEqual(['No team disqualified.']);
+  });
+
+  it('lists the disqualified teams a correction changed in the report', () => {
+    const changes = [{ path: 'red.disqualified', before: '', after: '99901' }, { path: 's.red.x', before: 1, after: 2 }];
+    expect(dqNote(changes, 'before')).toBe('. Red disqualified: none');
+    expect(dqNote(changes, 'after')).toBe('. Red disqualified: 99901');
+    expect(dqNote([changes[1]!], 'after')).toBe('');
+    expect(dqNote(undefined, 'before')).toBe('');
+  });
+
+  it.each(['results', 'schedule', 'matches'])('drops the no-show label on %s once a correction took the zero back', (page) => {
+    const s = eventState();
+    s.matches.byKey.qm1!.match.sides[0]!.noShows = [{ team: '99901', counts: 'zero' }];
+    s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
+    expect(render(page, s)).toContain('99901 (no-show)');
+    s.scoring.results.qm1!.sides[0]!.disqualified = [];
+    expect(render(page, s)).not.toContain('(no-show)');
   });
 
   it('shows the published schedule with short names and a state badge', () => {

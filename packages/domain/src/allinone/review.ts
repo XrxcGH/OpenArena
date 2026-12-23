@@ -9,7 +9,8 @@
  *   r.<side>.<station>.<field>   robot-scope values (station from the pack, such as red1)
  *   f.<field>.<instance>         shared field elements
  *
- * Head referee values override every station's and settle any difference.
+ * Head referee values override every station's and settle any difference,
+ * until a scorer sends a newer value that is not the same.
  */
 
 import type { MatchResultFlag, SideScore, TeamNumber } from '@openarena/event-log';
@@ -17,7 +18,7 @@ import type { ScoringField, SeasonPack } from '@openarena/schemas';
 import type { ScorerStationDefinition } from '../event.js';
 import type { Side } from '../match.js';
 import type { CorrectionChange, MatchResult } from '../results.js';
-import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown, type StationEntry } from '../scoring.js';
+import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown, type SetOver, type StationEntry } from '../scoring.js';
 
 export type FlatValues = Record<string, EntryValue>;
 
@@ -196,6 +197,53 @@ export interface EntryDifference {
   settled: boolean;
 }
 
+/** A value the head referee set, fouls aside, with what each scorer station sent for it. */
+export interface RefereeValue {
+  path: string;
+  label: string;
+  value: EntryValue;
+  said: Array<{ stationId: string; value: EntryValue }>;
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * What each value of a new head referee entry was set over. `set` names the values this entry set; one it
+ * only carries along keeps what it had. An entry from before beta 9 names none, so there a changed value counts as set.
+ */
+export function setOver(flat: FlatValues, set: readonly string[] | undefined, entries: Record<string, StationEntry>, returns: number): Record<string, SetOver> {
+  const prev = entries[HEAD_REFEREE_STATION];
+  const out: Record<string, SetOver> = {};
+  for (const [path, value] of Object.entries(flat)) {
+    const kept = prev?.over?.[path];
+    if (kept && !set?.includes(path) && same(prev?.flat?.[path], value)) {
+      out[path] = kept;
+      continue;
+    }
+    const said: SetOver['said'] = {};
+    for (const [id, e] of Object.entries(entries)) if (id !== HEAD_REFEREE_STATION && e.flat && path in e.flat) said[id] = e.flat[path]!;
+    out[path] = { returns, said };
+  }
+  return out;
+}
+
+/** True when a station sent this value after the head referee set another one: after a send back, or changed since. */
+function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, returns = 0): boolean {
+  return over !== undefined && (returns > over.returns || !same(over.said[stationId], value));
+}
+
+/** The head referee's values among `paths` that changed after the screen showed them, here or from a scorer (`saw` also has the head referee's own). One already dropped is left out. */
+export function droppedUnseen(paths: readonly string[], saw: Record<string, Record<string, unknown> | undefined>, entries: Record<string, StationEntry>): string[] {
+  return paths.filter((path) => path in (entries[HEAD_REFEREE_STATION]?.flat ?? {}) && Object.entries(entries).some(([id, e]) => e.flat !== undefined && path in e.flat && !same(e.flat[path], saw[path]?.[id])));
+}
+
+/** The values among `paths` that a scorer changed after the screen showed them (`saw`, by path and station). One that is the same as the new value is left out. */
+export function newerThanSeen(values: Record<string, unknown>, saw: Record<string, Record<string, unknown> | undefined>, entries: Record<string, StationEntry>): string[] {
+  return Object.keys(values).filter((path) =>
+    Object.entries(entries).some(([id, e]) => id !== HEAD_REFEREE_STATION && e.flat !== undefined && path in e.flat && !same(e.flat[path], values[path]) && !same(e.flat[path], saw[path]?.[id])),
+  );
+}
+
 export interface MergedEntries {
   flat: FlatValues;
   breakdown: MatchBreakdown;
@@ -204,6 +252,8 @@ export interface MergedEntries {
   missing: string[];
   /** Paths the head referee set. */
   adjusted: string[];
+  /** The values the head referee set, fouls aside. Each can be dropped, so the scorer's value counts again. */
+  refereeValues: RefereeValue[];
   /**
    * For each station marked lost: the paths only it would have scored that
    * the head referee has not set yet, with each path's empty value (the
@@ -272,13 +322,17 @@ export function lostPartWords(n: Omit<StationEntered, 'stationId'>): string {
 
 type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
 
-/** Station entries combined into one breakdown, with differences between stations that scored the same thing. */
+/**
+ * Station entries combined into one breakdown, with differences between stations that scored the same thing, and
+ * between a head referee value and one a scorer sent since. `closed` leaves the second kind out: a commit answered it.
+ */
 export function mergeEntries(
   pack: SeasonPack,
   sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
   stations: ReadonlyArray<StationRef>,
   entries: Record<string, StationEntry>,
   lost: Record<string, string> = {},
+  closed = false,
 ): MergedEntries {
   const labels = allPaths(pack, sides);
   const byPath = new Map<string, Array<{ stationId: string; value: EntryValue }>>();
@@ -292,11 +346,14 @@ export function mergeEntries(
     }
   }
   const hr = entries[HEAD_REFEREE_STATION]?.flat ?? {};
+  const over = entries[HEAD_REFEREE_STATION]?.over ?? {};
   const flat: FlatValues = {};
   const differences: EntryDifference[] = [];
   for (const [path, list] of byPath) {
     flat[path] = list[0]!.value;
-    if (new Set(list.map((x) => JSON.stringify(x.value))).size > 1) {
+    if (!closed && path in hr && list.some((x) => !same(x.value, hr[path]) && sentSince(over[path], x.stationId, x.value, entries[x.stationId]!.returns))) {
+      differences.push({ path, label: labels.get(path)!.label, values: [{ stationId: HEAD_REFEREE_STATION, value: hr[path]! }, ...list], settled: false });
+    } else if (new Set(list.map((x) => JSON.stringify(x.value))).size > 1) {
       differences.push({ path, label: labels.get(path)!.label, values: list, settled: path in hr });
     }
   }
@@ -306,6 +363,9 @@ export function mergeEntries(
     flat[path] = value;
     adjusted.push(path);
   }
+  const refereeValues: RefereeValue[] = [...labels]
+    .filter(([path, info]) => path in hr && info.field.entry !== 'headReferee')
+    .map(([path, info]) => ({ path, label: info.label, value: hr[path]!, said: byPath.get(path) ?? [] }));
   const missing = stations.map((s) => s.stationId).filter((id) => !entries[id] && !(id in lost));
   // A lost station's values stay at the empty defaults unless someone sets them: never commit those silently.
   const empty = flattenBreakdown(emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: s.teams }))));
@@ -330,7 +390,7 @@ export function mergeEntries(
   const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
   const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);
   const notFinal = scorers.map((s) => s.stationId).filter((id) => entries[id] && entries[id]!.final !== true && !(id in lost));
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length }, entered };
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, refereeValues, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length }, entered };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. `label` names a station, such as "Red scorer". */
@@ -344,7 +404,12 @@ export function commitBlockers(merged: MergedEntries, label: (stationId: string)
     out.push(`Waiting for ${merged.notFinal.map(label).join(', ')} to send final. Ask the scorer to send final, or mark the station lost with a reason.`);
   }
   for (const d of merged.differences.filter((x) => !x.settled)) {
-    out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${label(v.stationId)}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);
+    const said = d.values.map((v) => `${label(v.stationId)}: ${String(v.value)}`).join(', ');
+    out.push(
+      d.values.some((v) => v.stationId === HEAD_REFEREE_STATION)
+        ? `The head referee and a scorer differ on ${d.label} (${said}). Choose the value on the head referee panel.`
+        : `Stations differ on ${d.label} (${said}). Set the value on this panel.`,
+    );
   }
   for (const l of merged.lostUnset ?? []) {
     const n = l.paths.length;

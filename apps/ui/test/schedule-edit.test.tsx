@@ -65,7 +65,7 @@ describe('changing the published schedule', () => {
   it('offers every change to the admin, marks no-shows and changed matches, and lists the changes', () => {
     const html = render('schedule', eventState(), true);
     expect(html).toContain('Change the schedule');
-    for (const label of ['Swap a team in one match', 'Mark a no-show', 'Clear a no-show', 'Withdraw a team from its remaining matches', 'Add a late team to remaining matches']) expect(html).toContain(label);
+    for (const label of ['Swap a team in one match', 'Mark a no-show', 'Clear a no-show', 'Withdraw a team from its remaining matches', 'Put a withdrawn team back', 'Add a late team to remaining matches']) expect(html).toContain(label);
     expect(html).toContain('99902 (no-show)');
     expect(html).toContain('badge info">Changed');
     expect(html).toContain('Schedule changes');

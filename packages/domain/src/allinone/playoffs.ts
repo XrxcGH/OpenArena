@@ -21,12 +21,14 @@ import { message, type MessageId } from '../messages.js';
 import type { MatchResult } from '../results.js';
 import type { OpenArenaState, PlayoffAnswer, PlayoffsSlice } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
+import { sidesPlayed, withdrawnTeams } from './schedule-edit.js';
 
 // ---------------------------------------------------------------------------
 // Copy
 // ---------------------------------------------------------------------------
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+const list = (names: readonly string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`);
 
 /** A catalog line with its values filled in. */
 function line(id: MessageId, values: Record<string, string | number> = {}): string {
@@ -51,6 +53,7 @@ export const PLAYOFF_SAYS = {
   tooFewTodo: 'Choose fewer alliances.',
   tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
   tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
+  manualCount: (teams: number, count: number) => `The game manual forms ${count} alliances from ${teams} teams. OpenArena has no bracket for ${count} alliances yet, so choose one of these counts.`,
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,
   restarted: (count: number) => `Alliance selection started over with ${count} alliances.`,
@@ -65,6 +68,12 @@ export const PLAYOFF_SAYS = {
   complete: 'Every alliance is full.',
   notChoosing: (alliance: number, clock: number) => `Alliance ${alliance} is not choosing now. Alliance ${clock} is.`,
   notInRankings: (team: string) => `Team ${team} is not in the qualification rankings.`,
+  withdrawn: (team: string) => line('playoffs.withdrawn', { team }),
+  withdrawnList: (teams: string[]) => line('playoffs.withdrawnList', { teams: teams.join(', ') }),
+  notSeeded: (team: string) => line('playoffs.notSeeded', { team }),
+  backupOut: (team: string) => line('playoffs.backupOut', { team }),
+  backupWithdrawn: (team: string) => line('playoffs.backupWithdrawn', { team }),
+  backupNotSeeded: (team: string) => line('playoffs.backupNotSeeded', { team }),
   onAlliance: (team: string, alliance: number) => `Team ${team} is already on alliance ${alliance}.`,
   declinedBefore: (team: string) => `Team ${team} declined an invitation, so it cannot be picked.`,
   higherCaptain: (team: string, captainOf: number, clock: number) => `Team ${team} is the captain of alliance ${captainOf}, which chooses before alliance ${clock}.`,
@@ -90,17 +99,20 @@ export const PLAYOFF_SAYS = {
   reopenFirst: line('playoffs.reopenFirst'),
   extraFinal: (titles: string[]) => line('playoffs.extraFinal', { matches: titles.join(' and ') }),
   offSchedule: (title: string) => line('playoffs.offSchedule', { match: title }),
+  offUntilDecided: (title: string) => line('playoffs.offUntilDecided', { match: title }),
+  otherAlliances: (titles: string[]) => line('playoffs.otherAlliances', { matches: list(titles) }),
   finished: 'Alliances are set. Publish the bracket next.',
   alreadyFinished: 'The alliances are already set. Publish the bracket next.',
   notFinished: 'Finish alliance selection first.',
   locked: 'The bracket is published, so the alliances are set.',
   published: (first: string | null) => (first ? `The bracket is published. ${first} is next.` : 'The bracket is published.'),
   advanced: (alliance: number, title: string) => `Alliance ${alliance} wins ${title}.`,
-  scheduledNext: (titles: string[]) => (titles.length === 1 ? `${titles[0]} is scheduled.` : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]} are scheduled.`),
+  scheduledNext: (titles: string[]) => `${list(titles)} ${plural(titles.length, 'is', 'are')} scheduled.`,
   tieReplay: (title: string) => `${title} is replayed.`,
   champion: (alliance: number) => `Alliance ${alliance} wins the playoffs.`,
-  correctionRefused: (title: string) =>
-    `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.`,
+  correctionMoves: (title: string) => line('playoffs.correctionMoves', { match: title }),
+  correctionStarted: (title: string, later: string[]) => line('playoffs.correctionStarted', { match: title, later: `${list(later)} ${plural(later.length, 'has', 'have')}` }),
+  correctionUnload: (title: string, later: string[]) => line('playoffs.correctionUnload', { match: title, later: `${list(later)} ${plural(later.length, 'is', 'are')}` }),
   seedsChanged: 'The rankings or the team list changed after alliance selection started.',
   seedsChangedTodo: 'Restart alliance selection to seed from the new rankings, or go on with the captains shown here.',
   correctionRestart: 'Restart alliance selection after it, so the captains match the new rankings.',
@@ -108,6 +120,7 @@ export const PLAYOFF_SAYS = {
   bracketBehind: 'The result is committed. The bracket did not update; open Alliances and playoffs.',
   bracketCaughtUp: 'The bracket is up to date.',
   behind: 'The bracket has not followed the last result yet.',
+  updateFirst: (title: string) => line('playoffs.updateFirst', { match: title }),
   noBackups: 'This season has no backup teams.',
   backupDone: (backup: string, replaced: string, alliance: number) => `Team ${backup} replaces team ${replaced} on alliance ${alliance} for the rest of the playoffs.`,
   backupTwice: (alliance: number) => `Alliance ${alliance} has already called in a backup.`,
@@ -182,20 +195,36 @@ export function selectionOrder(count: number, picks: number): number[] {
 
 /**
  * The teams alliance selection seeds from, in rank order: ranked with at
- * least one counted match, and not withdrawn on Schedule (a later late-team
- * change brings a withdrawn team back).
+ * least one counted match, and not withdrawn on Schedule (a withdrawn team put
+ * back in the schedule since is seeded again).
  */
 export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
-  const withdrawn = new Set<string>();
-  for (const e of state.schedule.edits ?? []) {
-    if (e.kind === 'withdraw') withdrawn.add(e.team);
-    else if (e.kind === 'lateTeam') withdrawn.delete(e.team);
-  }
+  const withdrawn = new Set(withdrawnTeams(state.schedule.edits));
   const rows = state.rankings.standings?.rows ?? [];
   return rows
     .filter((r) => r.matchesCounted > 0 && !withdrawn.has(r.team))
     .sort((a, b) => a.rank - b.rank)
     .map((r) => r.team);
+}
+
+/** Withdrawn teams that would be seeded if they were put back, in rank order. */
+export function withdrawnSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
+  const seeds = selectionSeeds(state);
+  return selectionSeeds({ ...state, schedule: { ...state.schedule, edits: [] } }).filter((t) => !seeds.includes(t));
+}
+
+/** Why a team is not among the teams of alliance selection, in words that say what to do next. */
+export function notSeededSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.withdrawn(team);
+  if ((state.playoffs?.selection.status ?? 'none') !== 'none' && selectionSeeds(state).includes(team)) return PLAYOFF_SAYS.notSeeded(team);
+  return PLAYOFF_SAYS.notInRankings(team);
+}
+
+/** Why a team that is neither on an alliance nor in the backup pool cannot be a backup. */
+export function notBackupSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (state.playoffs?.notPlaying?.includes(team)) return PLAYOFF_SAYS.backupOut(team);
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.backupWithdrawn(team);
+  return selectionSeeds(state).includes(team) ? PLAYOFF_SAYS.backupNotSeeded(team) : PLAYOFF_SAYS.notInRankings(team);
 }
 
 /**
@@ -207,10 +236,8 @@ export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankin
   const came = new Set<string>();
   for (const { match, state: at } of Object.values(state.matches.byKey)) {
     if (match.level !== 'qualification' || !DONE.includes(at)) continue;
-    const dq = state.scoring.results[match.matchKey]?.sides.flatMap((s) => s.disqualified);
-    for (const s of match.sides) {
-      // A correction that takes the zero back says the team was there after all.
-      const absent = (s.noShows ?? []).filter((n) => n.counts === 'notCounted' || !dq || dq.includes(n.team)).map((n) => n.team);
+    for (const s of sidesPlayed(match.sides, state.scoring.results[match.matchKey])) {
+      const absent = (s.noShows ?? []).map((n) => n.team);
       for (const t of s.teams) if (!absent.includes(t)) came.add(t);
     }
   }
@@ -246,6 +273,11 @@ export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playo
   if (!pack.alliances || size < 1) return [];
   const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount && (pack.alliances!.incompleteAlliances ? c : c * size) <= present).sort((a, b) => a - b);
   return counts.map((count) => ({ count, formats: pack.playoffFormats.filter((f) => f.alliances === count).map((f) => ({ id: f.id, label: f.label })) }));
+}
+
+/** The alliance count the season manual forms from this many teams when OpenArena has no bracket for it, else null. */
+export function missingManualCount(pack: Pick<SeasonPack, 'alliances'>, teamCount: number): number | null {
+  return pack.alliances?.manualCountsWithoutBracket?.find(([min, max]) => teamCount >= min && teamCount <= max)?.[2] ?? null;
 }
 
 /** The count and format the desk starts with: the event settings when they fit, else the pack's row, else the largest allowed. */
@@ -528,16 +560,19 @@ export function withPlayoffOutcomes(state: OpenArenaState): OpenArenaState {
 }
 
 export type PlayoffWrite =
-  /** A match still scheduled for an entry the bracket does not need. */
-  | { kind: 'drop'; seriesId: string; matchKey: string }
+  /** A match still scheduled that the bracket does not need, or (`undecided`) not before the matches ahead of it are decided again. */
+  | { kind: 'drop'; seriesId: string; matchKey: string; undecided?: true }
   | { kind: 'advance'; seriesId: string; winner: number; loser: number; matchKey: string }
+  /** A new match, or one still scheduled that a correction gave other alliances. */
   | { kind: 'schedule'; seriesId: string; matchKey: string; level: Extract<MatchLevel, 'playoff' | 'final'>; set: number; number: number; red: number; blue: number };
 
 const DONE: readonly MatchState[] = ['committed', 'posted'];
+const WAITS: readonly MatchState[] = ['scheduled', 'replayPending'];
 
-/** Match keys of an entry's attempts, in published order. */
+/** Match keys of an entry's attempts, first to last. The match order puts the replay of a match played before its turn ahead of it. */
 function attemptsOf(state: OpenArenaState, slice: PlayoffsSlice, seriesId: string): string[] {
-  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId);
+  const number = (k: string) => state.matches.byKey[k]!.match.number;
+  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId).sort((a, b) => number(a) - number(b));
 }
 
 /** A finished attempt's outcome, or null while it is not committed. */
@@ -546,6 +581,13 @@ function attemptOutcome(state: OpenArenaState, slice: PlayoffsSlice, key: string
   const result = state.scoring.results[key];
   if (!record || !result || !DONE.includes(record.state)) return null;
   return playoffWinner(result, slice.bracket.dqLosesForAlliance);
+}
+
+/** The attempts that count. A replay still scheduled does not, once a correction decided the attempt before it. */
+function countedAttempts(state: OpenArenaState, slice: PlayoffsSlice, seriesId: string): string[] {
+  const keys = attemptsOf(state, slice, seriesId);
+  const i = keys.findIndex((k) => ['red', 'blue'].includes(attemptOutcome(state, slice, k) ?? ''));
+  return keys.filter((k, j) => i < 0 || j <= i || !WAITS.includes(state.matches.byKey[k]!.state));
 }
 
 type Decided = Map<string, { winner: number; loser: number }>;
@@ -627,46 +669,122 @@ function tiedOf(state: OpenArenaState, slice: PlayoffsSlice, format: PlayoffForm
   return new Set(format.matches.map((m) => m.id).filter(stands));
 }
 
-/**
- * What the bracket should write now: advances for committed results, then
- * matches whose slots are known, and scheduled matches it does not need.
- * Applying them and calling again gives [].
- */
-export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
-  const slice = state.playoffs ?? emptyPlayoffs();
-  const format = slice.bracket.format;
-  if (!slice.bracket.published || !format) return [];
-  const writes: PlayoffWrite[] = [];
+/** The entries decided so far, with the committed results the log has not advanced yet. */
+function followResults(state: OpenArenaState, slice: PlayoffsSlice, format: PlayoffFormat): { decided: Decided; advances: PlayoffWrite[] } {
+  const advances: PlayoffWrite[] = [];
   const decided = decidedOf(slice);
-  const tied = tiedOf(state, slice, format);
+  const earlier: Decided = new Map();
   for (const entry of format.matches) {
-    if (decided.has(entry.id)) continue;
+    if (decided.has(entry.id)) {
+      earlier.set(entry.id, decided.get(entry.id)!);
+      continue;
+    }
     // A final played after the bracket ended (an earlier version scheduled it) decides nothing.
-    if (entry.ifNeeded && !stillNeeded(format, decided)) continue;
-    const key = attemptsOf(state, slice, entry.id).at(-1);
+    if (entry.ifNeeded && !stillNeeded(format, earlier)) continue;
+    const key = countedAttempts(state, slice, entry.id).at(-1);
     if (!key) continue;
     const outcome = attemptOutcome(state, slice, key);
     const sides = slice.bracket.matchSeries[key]!;
     if (outcome !== 'red' && outcome !== 'blue') continue;
     const winner = outcome === 'red' ? sides.red : sides.blue;
     const loser = outcome === 'red' ? sides.blue : sides.red;
-    writes.push({ kind: 'advance', seriesId: entry.id, winner, loser, matchKey: key });
+    advances.push({ kind: 'advance', seriesId: entry.id, winner, loser, matchKey: key });
     decided.set(entry.id, { winner, loser });
+    earlier.set(entry.id, { winner, loser });
   }
-  for (const plan of planEntries(format, decided, tied)) {
-    const attempts = attemptsOf(state, slice, plan.entry.id);
-    if (plan.status === 'notNeeded') {
-      for (const matchKey of attempts) if (['scheduled', 'replayPending'].includes(state.matches.byKey[matchKey]?.state ?? '')) writes.push({ kind: 'drop', seriesId: plan.entry.id, matchKey });
+  return { decided, advances };
+}
+
+/**
+ * What the bracket should write now: advances for committed results, then
+ * scheduled matches it does not need, and matches whose slots are known.
+ * Applying them and calling again gives [].
+ */
+export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const format = slice.bracket.format;
+  if (!slice.bracket.published || !format) return [];
+  const { decided, advances } = followResults(state, slice, format);
+  const drops: PlayoffWrite[] = [];
+  const schedules: PlayoffWrite[] = [];
+  for (const plan of planEntries(format, decided, tiedOf(state, slice, format))) {
+    const attempts = countedAttempts(state, slice, plan.entry.id);
+    const undecided = plan.status === 'blocked';
+    for (const matchKey of attemptsOf(state, slice, plan.entry.id)) {
+      if (!WAITS.includes(state.matches.byKey[matchKey]!.state) || (attempts.includes(matchKey) && plan.status !== 'notNeeded' && !undecided)) continue;
+      drops.push({ kind: 'drop', seriesId: plan.entry.id, matchKey, ...(undecided ? { undecided: true as const } : {}) });
     }
     if (plan.status !== 'ready') continue;
     const last = attempts.at(-1);
     const slot = seriesSlot(format, plan.entry.id);
     const schedule = (n: number) =>
-      writes.push({ kind: 'schedule', seriesId: plan.entry.id, matchKey: formatMatchKey({ level: slot.level, set: slot.set, number: n }), level: slot.level, set: slot.set, number: n, red: plan.red!, blue: plan.blue! });
+      schedules.push({ kind: 'schedule', seriesId: plan.entry.id, matchKey: formatMatchKey({ level: slot.level, set: slot.set, number: n }), level: slot.level, set: slot.set, number: n, red: plan.red!, blue: plan.blue! });
     if (!last) schedule(1);
     else if (format.tiesReplay && attemptOutcome(state, slice, last) === 'tie') schedule(attempts.length + 1);
+    else if (WAITS.includes(state.matches.byKey[last]!.state) && !hasSides(slice, last, plan)) schedule(attempts.length);
   }
-  return writes;
+  return [...advances, ...drops, ...schedules];
+}
+
+const hasSides = (slice: PlayoffsSlice, key: string, plan: EntryPlan): boolean => slice.bracket.matchSeries[key]!.red === plan.red && slice.bracket.matchSeries[key]!.blue === plan.blue;
+
+/** The bracket matches that do not follow from the results before them: other alliances, a replay of a decided match, or a match that is not needed. */
+function outOfPlace(state: OpenArenaState): Set<string> {
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const format = slice.bracket.format;
+  const out = new Set<string>();
+  if (!format) return out;
+  const { decided } = followResults(state, slice, format);
+  const earlier: Decided = new Map();
+  let settled = true;
+  for (const plan of planEntries(format, decided, tiedOf(state, slice, format))) {
+    const id = plan.entry.id;
+    const needed = !plan.entry.ifNeeded || (settled && stillNeeded(format, earlier));
+    let over = false;
+    for (const key of attemptsOf(state, slice, id)) {
+      if (over || !needed || !hasSides(slice, key, plan)) out.add(key);
+      over ||= ['red', 'blue'].includes(attemptOutcome(state, slice, key) ?? '');
+    }
+    if (decided.has(id)) earlier.set(id, decided.get(id)!);
+    settled &&= SETTLED.has(plan.status);
+  }
+  return out;
+}
+
+/** The state after a result changed: a series that moved on the old winner of this match is open again, so the bracket follows the new one. */
+export function withCorrectedBracket(before: OpenArenaState, after: OpenArenaState, matchKey: string): OpenArenaState {
+  const slice = after.playoffs;
+  const was = before.scoring.results[matchKey];
+  const now = after.scoring.results[matchKey];
+  if (!slice || !was || !now || !slice.bracket.advanced.some((a) => a.matchKey === matchKey)) return after;
+  if (playoffWinner(was, slice.bracket.dqLosesForAlliance) === playoffWinner(now, slice.bracket.dqLosesForAlliance)) return after;
+  return { ...after, playoffs: { ...slice, bracket: { ...slice.bracket, advanced: slice.bracket.advanced.filter((a) => a.matchKey !== matchKey) } } };
+}
+
+/**
+ * What stands in the way of a correction that changes who won a playoff
+ * match, or null when it keeps the winner. A later match that would get other
+ * alliances, or would not be played at all, must not have started
+ * (`started`), and must be off the field (`loaded`).
+ */
+export function correctionInTheWay(state: OpenArenaState, matchKey: string, result: MatchResult): { started: string[]; loaded: string[] } | null {
+  const slice = state.playoffs;
+  const was = state.scoring.results[matchKey];
+  if (!slice?.bracket.matchSeries[matchKey] || !was) return null;
+  const dq = slice.bracket.dqLosesForAlliance;
+  if (playoffWinner(was, dq) === playoffWinner(result, dq)) return null;
+  const after = withCorrectedBracket(state, { ...state, scoring: { ...state.scoring, results: { ...state.scoring.results, [matchKey]: result } } }, matchKey);
+  const before = outOfPlace(state);
+  const started: string[] = [];
+  const loaded: string[] = [];
+  for (const key of outOfPlace(after)) {
+    if (before.has(key)) continue;
+    const r = state.matches.byKey[key]!;
+    // Stopped and taken off the field again still counts as started.
+    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
+    else if (r.state !== 'scheduled') loaded.push(key);
+  }
+  return { started, loaded };
 }
 
 /** The state as if the matches in `held` had no result yet and moved nothing. Matches scheduled from them go too, when named in `drop`. */
@@ -811,7 +929,7 @@ export interface PublicPlayoffs {
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
   };
   bracket: BracketView | null;
-  /** Alliance numbers on each side of every playoff match, by match key. */
+  /** Alliance numbers on each side of every playoff match on the schedule, by match key. */
   byMatch: Record<string, { red: number; blue: number }>;
 }
 
@@ -830,6 +948,6 @@ export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,
     },
     bracket: bracketView(state),
-    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
+    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
   };
 }

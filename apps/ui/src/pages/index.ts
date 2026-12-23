@@ -21,6 +21,7 @@ import { ResultsPage } from './Results.js';
 import { ReportsPage } from './Reports.js';
 import { SourcesPage } from './Sources.js';
 import { TeamsPage } from './Teams.js';
+import { PitsPage } from './Pits.js';
 import { JoinPage } from './Join.js';
 import { FieldToolsPage } from './FieldTools.js';
 import { robotUiShown } from '../lib/program.js';
@@ -47,6 +48,7 @@ export interface PageEntry {
 export const PAGES: readonly PageEntry[] = [
   { id: 'event', label: 'Event', component: EventPage, section: 'Setup' },
   { id: 'teams', label: 'Teams', component: TeamsPage, section: 'Setup' },
+  { id: 'pits', label: 'Pits', component: PitsPage, section: 'Setup' },
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },
   { id: 'displays', label: 'Displays', component: DisplaysPage, section: 'Setup' },
   { id: 'join', label: 'Join codes', component: JoinPage, section: 'Setup', icon: 'qr' },

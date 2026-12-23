@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgramRegistry, type EnvelopeInput } from '@openarena/event-log';
 import { says, type OpenArenaState } from '@openarena/domain';
+import { matchLengthSec } from '@openarena/schemas';
 import { BACKUP_EVERY_MS } from '../src/allinone/backup.js';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
@@ -416,6 +417,55 @@ describe('the core on a failing disk', () => {
     await core.close();
     core = await startCore(config());
     expect(core.state().matches.byKey['demo-event:p1']!.state).toBe('aborted');
+    await core.close();
+  });
+
+  /** An all-in-one event with a match whose clock runs out in `leftMs`. */
+  const lastSeconds = async (core: Awaited<ReturnType<typeof startCore>>, leftMs: number) => {
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    await desk.post('/api/wizard/admin-code', { code: 'lf-admin-5t9', confirm: 'lf-admin-5t9' });
+    const settings = { name: 'Shop', shortName: 'Shop', eventKey: 'demo-event', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Shop', fields: [{ fieldId: '1', label: 'Field 1' }] };
+    const saved = await desk.post('/api/event/settings', { settings });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect((await desk.post('/api/wizard/finish')).status).toBe(200);
+    const ev = (type: string, data: object, at?: string) => core.append({ ...base, visibility: 'public', type, data, ...(at ? { at } : {}) } as unknown as EnvelopeInput);
+    ev('match.scheduled', { matchKey: k, level: 'practice', number: 1, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
+    ev('match.loaded', { matchKey: k, fieldId: '1', isReplay: false, sides });
+    ev('match.started', { matchKey: k, fieldId: '1' }, new Date(Date.now() - matchLengthSec(core.engine.pack()!) * 1000 + leftMs).toISOString());
+    return desk;
+  };
+
+  it('ends a match on every screen when its clock runs out while the log cannot be written, and logs the end with its own time', async () => {
+    const core = await startCore(config(), { saveRetryMs: 20 });
+    await lastSeconds(core, 400);
+    const tv = await screen(core.port);
+    fault.write = full;
+    await vi.waitFor(async () => expect((await pub(core.port)).matches.byKey[k]!.state).toBe('scoring'), { timeout: 3000 });
+    const ended = Date.now();
+    expect(tv.heard).toContain('match.ended');
+    expect(await health(core.port)).toMatchObject({ logOk: false, unsaved: 1 });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(types(core.log.events)).not.toContain('match.ended');
+    fault.write = null;
+    await vi.waitFor(() => expect(types(core.log.events).filter((t) => t === 'match.ended')).toHaveLength(1));
+    expect(Date.parse(core.log.events.find((e) => e.type === 'match.ended')!.at)).toBeLessThanOrEqual(ended);
+    expect(await health(core.port)).toMatchObject({ logOk: true, unsaved: 0 });
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
+    tv.close();
+    await core.close();
+  });
+
+  it('keeps an unsaved match end through a restart', async () => {
+    const first = await startCore(config());
+    await lastSeconds(first, 400);
+    fault.write = logRefuses;
+    await vi.waitFor(async () => expect((await pub(first.port)).matches.byKey[k]!.state).toBe('scoring'), { timeout: 3000 });
+    const { id, at } = first.log.held[0]!;
+    await first.close();
+    fault.write = null;
+    const core = await startCore(config());
+    expect(core.state().matches.byKey[k]!.state).toBe('scoring');
+    expect(core.log.events.filter((e) => e.type === 'match.ended')).toMatchObject([{ id, at }]);
     await core.close();
   });
 

@@ -2,8 +2,8 @@
  * Alliance selection and playoffs through the real API: the demo scrimmage
  * plays every qualification, the desk runs selection and publishes the
  * bracket, and playoff matches run on the ordinary match commands until one
- * alliance wins. Stop All stays ungated, a correction cannot flip a winner the
- * bracket already followed, and the log replays to the same state.
+ * alliance wins. Stop All stays ungated, a correction cannot flip a winner once
+ * a later match that follows from it has started, and the log replays to the same state.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -227,11 +227,11 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     expect(core.log.events.filter((e) => e.type === 'rankings.updated').length).toBe(rankings);
   }, 60_000);
 
-  it('refuses a correction that flips a playoff winner, and takes one that keeps it', async () => {
+  it('refuses a correction that flips a playoff winner once the next matches are played, and takes one that keeps it', async () => {
     const flip = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.blue.teleopGears': 30 }, reason: 'Recount of blue gears.', confirm: true });
     expect(flip.status).toBe(409);
     expect(flip.body.says).toBe(
-      'This correction changes who won Playoff match 1. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.',
+      'This correction changes who won Playoff match 1, and Playoff match 3, Playoff match 3 (tie replay), and Playoff match 4 have already started because of the old result. OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.',
     );
     // Nothing to confirm: the page must not offer to correct it anyway.
     expect(flip.body.code).toBeUndefined();
@@ -571,5 +571,18 @@ describe('FRC alliances of three, with a backup team', () => {
     expect(red).not.toContain(replaced);
     const twice = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced: red[0], backup: pool });
     expect(twice.body.says).toBe('Alliance 2 has already called in a backup.');
+  });
+
+  it('keeps the backup team when a correction gives the next matches other alliances', async () => {
+    await play(core, c, 'sf1m1', 'red', 'allianceScore');
+    await play(core, c, 'sf2m1', 'red', 'allianceScore');
+    const lineup = selectionView(core.state().playoffs)!.alliances[1]!;
+    const teams = (key: string) => core.state().matches.byKey[key]!.match.sides.map((s) => s.teams);
+    expect(teams('sf4m1')[1]).toEqual(lineup.lineup);
+    const r = await c.ref.post('/api/correction', { matchKey: 'sf2m1', values: { 's.red.allianceScore': 1, 's.blue.allianceScore': 9 }, reason: 'The scores were swapped.', confirm: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(teams('sf3m1')[1]).toEqual(lineup.lineup);
+    expect(lineup.lineup).toContain(lineup.backup);
+    expect(teams('sf4m1')[1]).not.toContain(lineup.backup);
   });
 });

@@ -185,6 +185,7 @@ export const PANEL_SAYS = {
   'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
   'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
   'review.elseAgrees': { what: 'Everything else agrees.', todo: '' },
+  'review.tapLost': { what: 'The last foul tap got no answer.', todo: 'Check that the count is right, then tap again if it is not.' },
   'review.foulsAsk': { what: 'Fouls are not checked yet.', todo: 'Press Fouls checked once the counts and any disqualification are right. The desk sees it.' },
   'review.foulsDone': { what: 'Fouls checked at {time}.', todo: 'Changing a foul or a disqualification clears this.' },
   'review.lost': { what: '{station} was marked lost: {count} of its {values} not set.', todo: 'Set them below, or score them as zero with a reason.' },
@@ -196,6 +197,7 @@ export const PANEL_SAYS = {
   'review.oneSent': { what: 'The station sent final.', todo: '' },
   'review.otherWaiting': { what: '{match} is waiting for review.', todo: '' },
   'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
+  'review.refValues': { what: 'The head referee set {values}. The score does not use what a scorer sent there.', todo: 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.' },
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
@@ -290,6 +292,8 @@ export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');
 export const PIT_WORDS = {
   lastResult: 'Last result',
   scoreUnofficial: 'Score unofficial',
+  pits: 'Pits',
+  notListed: 'Team not on this list? Ask the event staff.',
 };
 
 /** The pit's small playoff alliance tag beside a side's teams: "A1". @param {number} n */

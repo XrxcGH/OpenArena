@@ -249,6 +249,24 @@ describe('teams', () => {
     const dup = await call('/api/teams/save', { teams: [{ number: '99901' }, { number: '99901' }] });
     expect(dup.json.says).toMatch(/more than once/);
   });
+
+  it('never lets a list from an older page drop what another desk saved', async () => {
+    const page = await desk();
+    const renamed = page.teams.map((t) => (t.number === '99901' ? { ...t, displayName: 'Renamed' } : t));
+    const first = await call('/api/teams/save', { teams: [...renamed, { number: '99909', displayName: 'Late Team' }], version: page.teamsVersion });
+    expect(first.status, JSON.stringify(first.json)).toBe(200);
+    const older = page.teams.map((t) => (t.number === '99902' ? { ...t, pitLocation: 'B7' } : t));
+    const second = await call('/api/teams/save', { teams: older, version: page.teamsVersion });
+    expect(second).toMatchObject({ status: 409, json: { code: 'teamsChanged', says: expect.stringContaining('changed the team list') } });
+    const now = await desk();
+    expect(now.teams.map((t) => t.displayName)).toEqual(['Renamed', 'Sprocket, Inc.', 'Third Team', 'Fourth Team', 'Late Team']);
+    expect(now.teamsVersion).not.toBe(page.teamsVersion);
+    expect(first.json.version).toBe(now.teamsVersion);
+    // The same save sent again, because its answer was lost, is not another desk.
+    expect((await call('/api/teams/save', { teams: [...renamed, { number: '99909', displayName: 'Late Team' }], version: page.teamsVersion })).status).toBe(200);
+    expect((await call('/api/teams/save', { teams: page.teams, version: now.teamsVersion })).status).toBe(200);
+    expect((await desk()).teamsVersion).toBe(page.teamsVersion);
+  });
 });
 
 describe('roles and the admin code', () => {

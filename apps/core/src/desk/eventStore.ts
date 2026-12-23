@@ -1,19 +1,114 @@
 /**
  * event.json and teams.json in the event folder. Writes are atomic. Settings
- * never hold a secret or a person's name.
+ * never hold a secret or a person's name. A damaged file never reads as a new
+ * event: it is kept under another name, and the event log's copy takes its place.
  */
 
-import { blankEvent, type StoredEvent, type Team } from '@openarena/domain';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { blankEvent, initialState, says, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
+import { readStreamFile, readStreams } from '../log.js';
+import { replay } from '../state/reduce.js';
+
+/** event.json is damaged and the event log has no copy of the settings. Nothing was changed. */
+export class DamagedEventError extends Error {
+  constructor() {
+    super('event.json is damaged, and the event log has no copy of it.');
+  }
+}
+
+/** The disk refused event.json, teams.json, or the machine settings, so the change is nowhere. */
+export class SetupWriteError extends Error {
+  constructor(cause: unknown) {
+    super(says('setup.notSaved'), { cause });
+  }
+}
+
+export const isSettings = (v: unknown): v is Partial<StoredEvent> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+const LOG_FILE = /^(.+)\.ndjson$/;
+
+/** The key of the event whose settings a folder's logs hold, and when they were first logged, or null. The newest settings win. */
+export function eventInLog(folder: EventFolder): { eventKey: string; since: string } | null {
+  if (!existsSync(folder.path('logs'))) return null;
+  let found: { eventKey: string; at: number } | null = null;
+  const first = new Map<string, number>();
+  for (const name of readdirSync(folder.path('logs'))) {
+    const coded = LOG_FILE.exec(name)?.[1];
+    if (!coded) continue;
+    let stream: string;
+    try {
+      stream = decodeURIComponent(coded);
+    } catch {
+      continue;
+    }
+    for (const ev of readStreamFile(folder.path('logs', name), stream).events) {
+      if (ev.type !== 'desk.event.set') continue;
+      const { eventKey } = ev.data.settings as unknown as StoredEvent;
+      if (stream !== `openarena:${eventKey}` && !stream.startsWith(`openarena:${eventKey}:`)) continue;
+      const at = Date.parse(ev.at);
+      first.set(eventKey, Math.min(first.get(eventKey) ?? at, at));
+      if (!found || at >= found.at) found = { eventKey, at };
+    }
+  }
+  return found && { eventKey: found.eventKey, since: new Date(first.get(found.eventKey)!).toISOString() };
+}
+
+const stateInLog = (folder: EventFolder, eventKey: string): OpenArenaState => replay(readStreams(folder, `openarena:${eventKey}`), initialState());
+
+const sorted = (teams: Team[]): Team[] => [...teams].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
+const versionOf = (teams: Team[]): string => createHash('sha256').update(JSON.stringify(teams)).digest('hex').slice(0, 16);
 
 export class EventStore {
   #event: StoredEvent | null;
   #teams: Team[];
+  /** The files this start found damaged and replaced. */
+  readonly repairs: SetupRepair[] = [];
 
+  /** Throws DamagedEventError when event.json is damaged with no copy in the log, and the disk's error when a file cannot be read or replaced. */
   constructor(private readonly folder: EventFolder) {
-    const stored = folder.readJsonSafe<Partial<StoredEvent>>('event.json');
-    this.#event = stored ? { ...blankEvent(), ...stored } : null;
-    this.#teams = folder.readJsonSafe<Team[]>('teams.json') ?? [];
+    let event = this.#read('event.json', isSettings);
+    if (event === 'damaged') {
+      const known = eventInLog(folder);
+      const settings = known && stateInLog(folder, known.eventKey).event.settings;
+      if (!settings) throw new DamagedEventError();
+      event = { ...settings, wizardCompletedAt: known.since };
+      this.#replace('event.json', event, true);
+    }
+    this.#event = event ? { ...blankEvent(), ...event } : null;
+    let teams = this.#read('teams.json', (v): v is Team[] => Array.isArray(v));
+    if (teams === 'damaged') {
+      const logged = this.setupComplete ? stateInLog(folder, this.#event!.eventKey).teams : null;
+      teams = (logged?.order ?? []).map((n) => ({ ...logged!.byNumber[n]!, programId: this.#event!.programId, notes: '' }));
+      this.#replace('teams.json', teams, teams.length > 0);
+    }
+    this.#teams = teams ?? [];
+  }
+
+  #read<T>(name: string, fits: (v: unknown) => v is T): T | null | 'damaged' {
+    const file = this.folder.path(name);
+    if (!existsSync(file)) return null;
+    const text = readFileSync(file, 'utf8');
+    try {
+      const value: unknown = JSON.parse(text);
+      return fits(value) ? value : 'damaged';
+    } catch {
+      return 'damaged';
+    }
+  }
+
+  /** Puts a good file in place of a damaged one, which stays beside it. When that fails, the damaged file is left as it was. */
+  #replace(name: string, value: unknown, fromLog: boolean): void {
+    const keptAs = name.replace('.json', `-damaged-${Date.now()}.json`);
+    try {
+      copyFileSync(this.folder.path(name), this.folder.path(keptAs));
+      this.folder.writeJson(name, value);
+    } catch (err) {
+      rmSync(this.folder.path(keptAs), { force: true });
+      throw err;
+    }
+    this.repairs.push({ file: name, keptAs, fromLog });
   }
 
   get event(): StoredEvent | null {
@@ -24,19 +119,39 @@ export class EventStore {
     return this.#teams;
   }
 
+  /** Names what the team list holds, so a save from a page with an older list can be told apart. */
+  get teamsVersion(): string {
+    return versionOf(this.#teams);
+  }
+
+  /** True when saving these teams would change nothing. */
+  sameTeams(teams: Team[]): boolean {
+    return versionOf(sorted(teams)) === this.teamsVersion;
+  }
+
   get setupComplete(): boolean {
     return Boolean(this.#event?.wizardCompletedAt);
   }
 
+  /** The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. */
+  #write(name: string, value: unknown): void {
+    try {
+      this.folder.writeJson(name, value);
+    } catch (err) {
+      throw new SetupWriteError(err);
+    }
+  }
+
   saveEvent(next: StoredEvent): StoredEvent {
+    this.#write('event.json', next);
     this.#event = next;
-    this.folder.writeJson('event.json', next);
     return next;
   }
 
   saveTeams(teams: Team[]): Team[] {
-    this.#teams = [...teams].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
-    this.folder.writeJson('teams.json', this.#teams);
-    return this.#teams;
+    const next = sorted(teams);
+    this.#write('teams.json', next);
+    this.#teams = next;
+    return next;
   }
 }

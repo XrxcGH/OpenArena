@@ -1,12 +1,12 @@
 // Sources and health, and the backup and restore sections of Reports, rendered without a browser.
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initialState, type DeskInfo } from '@openarena/domain';
+import { initialState, type DeskInfo, type ScreenSeen } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip } from '../src/App.js';
+import { EmergencyStrip, bannerReach } from '../src/App.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
-import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
+import { ReportsPage, RestoreSummary, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -66,6 +66,12 @@ describe('disk and certificate notices', () => {
     expect(flat(sources(damaged))).toContain('The event log file openarena%3Ashop.ndjson is damaged after entry 41');
     expect(bar(damaged)).toContain('✕ Event log damaged');
     expect(bar(stubDesk())).not.toContain('damaged');
+  });
+
+  it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
+    const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
+    expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
+    expect(bar(repaired)).toContain('! Event file damaged');
   });
 
   it('says a start file that failed loses no score', () => {
@@ -137,11 +143,51 @@ describe('Reports, backup and restore', () => {
     expect(backupNotes({ says: null, lastBackup: null, warnings: ['Same drive.'] })).toEqual([{ kind: 'warn', text: 'Same drive.' }]);
     const restore = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '' } });
     expect(restore[0]).toMatchObject({ kind: 'err', text: 'The restore from usb did not finish: Could not copy. The event folder is as it was before.' });
+    const kept = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '', keptIn: 'shop-before-restore-1' } });
+    expect(kept[0]!.text).toBe('The restore from usb did not finish: Could not copy. OpenArena could not put the event back in its folder. Everything in it is kept beside that, in the folder shop-before-restore-1.');
   });
 
   it('lists what the backup holds', () => {
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 }).map(([k]) => k)).toEqual(['Event key', 'Written', 'Through log entry', 'Files']);
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 })[2]).toEqual(['Through log entry', '42']);
+  });
+});
+
+describe('the restore question', () => {
+  const info = { eventKey: 'shop', writtenAt: null, throughSeq: 1, files: 3 };
+  const compare = { behind: true, backupScored: 1, eventScored: 4, missingMatches: ['Q2', 'Q3', 'Q4'], missingSince: '2027-01-17T12:00:00.000Z' };
+  const ask = (over: object, keptIn: string | null = null) => renderToString(<RestoreSummary info={{ ...info, compare: { ...compare, ...over }, keptIn }} />).replace(/<!-- -->/g, '').replace(/&quot;/g, '"');
+
+  it('says that the backup is behind, what will be missing, and where the open event is kept', () => {
+    const html = ask({});
+    expect(html).toContain('This backup has 1 scored match. The open event has 4.');
+    expect(html).toMatch(/Missing after the restore: the scores of Q2, Q3, and Q4, and everything else entered since Jan 17, 2027/);
+    expect(html).toContain('The open event is kept as it is now. After the restore, find it on the Events page and under File, Open event, marked "Kept from before the restore".');
+    expect(html).toContain('cd-callout warn');
+    expect(html).not.toMatch(/[\u2013\u2014]/);
+    expect(ask({}, 'D:/shop')).toContain('find it in a folder with "before-restore" in its name, in D:/shop.');
+    expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
+    expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
+    expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('says when only the settings or the team list are older', () => {
+    expect(ask({ backupScored: 4, missingMatches: [], missingSince: null })).toContain('Missing after the restore: changes to the event settings or the team list.');
+  });
+
+  it('raises no alarm when the backup is equal or ahead', () => {
+    for (const eventScored of [0, 4, 3]) {
+      const html = ask({ behind: false, backupScored: 4, eventScored, missingMatches: [], missingSince: null });
+      expect(html).toContain(`This backup has 4 scored matches. The open event has ${eventScored || 'none'}.`);
+      expect(html).not.toContain('cd-callout');
+      expect(html).not.toContain('Missing');
+    }
+  });
+
+  it('never says a count it does not have', () => {
+    expect(ask({ behind: false, backupScored: null })).toContain('OpenArena could not read all of this backup, so it cannot say how many scored matches it has.');
+    expect(ask({ behind: false, backupScored: null })).toContain('cd-callout warn');
+    expect(ask({ eventScored: null, missingMatches: [], missingSince: null })).toContain('OpenArena could not read all of the log of the open event');
   });
 });
 
@@ -167,6 +213,20 @@ describe('files in the desktop app', () => {
   });
 });
 
+describe('an emergency banner', () => {
+  it('says how many screens show it, and to tell people when no public one does', () => {
+    const says = (...kinds: ScreenSeen['kind'][]) => bannerReach(kinds.map((kind) => ({ kind }))).says;
+    expect(says()).toBe('No public screen is connected. Tell people yourself.');
+    expect(says('front', 'testcard', 'other')).toBe('No public screen is connected. Tell people yourself.');
+    expect(says('ref', 'score')).toBe('No public screen is connected. Tell people yourself. Sent to 2 tablets.');
+    expect(says('display')).toBe('Sent to 1 public screen.');
+    expect(says('display', 'pit', 'timer', 'ref', 'front')).toBe('Sent to 3 public screens and 1 tablet.');
+    const s = initialState();
+    s.alerts.emergency = { kind: 'hold', message: 'Please wait.', raisedAt: '2026-10-10T17:00:00Z' } as never;
+    expect(render(<EmergencyStrip state={s} onClear={() => {}} />, { ...stubDesk({}), screens: [] })).toContain('No public screen is connected. Tell people yourself.');
+  });
+});
+
 describe('a Stop All or banner the log does not have yet', () => {
   it('says so on the desk until it is saved', () => {
     const strip = (unsaved: number) => render(<EmergencyStrip state={initialState()} onClear={() => {}} />, stubDesk({ logOk: unsaved === 0, unsaved }));
@@ -181,6 +241,6 @@ describe('a Stop All or banner the log does not have yet', () => {
     expect(wait({})).toBeNull();
     expect(wait({ unsaved: 0, unsavedKept: true })).toBeNull();
     expect(wait({ unsaved: 1, unsavedKept: true })).toContain('might not start again');
-    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a stopped match shows as running again');
+    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a match that stopped or ended shows as running again');
   });
 });

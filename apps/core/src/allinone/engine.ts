@@ -16,6 +16,7 @@ import {
   computeStandings,
   qualificationStandings,
   defaultStations,
+  droppedUnseen,
   emptyBreakdown,
   entryProblems,
   flattenBreakdown,
@@ -26,14 +27,18 @@ import {
   lostPartWords,
   matchName,
   mergeEntries,
+  newerThanSeen,
   nextMatchState,
   noShowCommit,
+  sidesPlayed,
   outcomeWords,
   planScheduleEdit,
+  planScheduleFit,
   playoffOutcome,
   playoffWrites,
   PLAYOFF_SAYS,
   says,
+  scheduleFitSteps,
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
@@ -49,7 +54,12 @@ import {
   type MatchResult,
   type NoShowCount,
   type Role,
+  type QualityCheck,
+  type ScheduleDraft,
   type ScheduleEditKind,
+  type ScheduleFitFacts,
+  type ScheduleFitUsed,
+  type ScheduleFitInput,
   type ScheduleRequest,
   type ScorerStationDefinition,
   type Side,
@@ -60,14 +70,15 @@ import type { MatchLevel, ProgramProfile, SeasonPack } from '@openarena/schemas'
 import { matchLengthSec } from '@openarena/schemas';
 import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
+import { runInSlices } from './slices.js';
 import type { PackRegistry } from './packs.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm';
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
-  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role; code?: RefusalCode };
+  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role; code?: RefusalCode; body?: unknown };
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -79,8 +90,10 @@ export interface EngineDeps {
   /** Program and event key from the core's config, used until the event is saved. */
   program: string;
   eventKey: string;
-  /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
-  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => string | null;
+  /** What to say to a correction to this match that changes who won a playoff match: a refusal, or a question to confirm. Null for any other. */
+  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => { refuse: string } | { confirm: string } | null;
+  /** True once this event is closing for another one: nothing new may go on a field. */
+  closing?: () => boolean;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
   holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
@@ -109,6 +122,9 @@ export const CLAIM_LIVE_MS = 30_000;
 /** Kill switch for station claims: false lets any scorer tablet send for any station, as before. */
 export const STATION_CLAIMS = true;
 
+/** How many foul taps a match remembers, so one sent again because its answer was lost counts once. */
+const TAPS_KEPT = 20;
+
 function has(actor: Actor, ...roles: Role[]): boolean {
   return roles.some((r) => actor.roles.includes(r));
 }
@@ -129,6 +145,9 @@ export class Engine {
   readonly contested = new Map<string, number>();
   /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
+
+  /** True while a fitted schedule is being worked out, so a second one does not slow the event down. */
+  #fitting = false;
 
   constructor(private readonly d: EngineDeps) {
     for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
@@ -222,7 +241,7 @@ export class Engine {
 
   /** A station's label ("Red scorer"), or its id when it has none. */
   #stationLabel(stationId: string): string {
-    return this.stations().find((s) => s.stationId === stationId)?.label ?? stationId;
+    return this.stations().find((s) => s.stationId === stationId)?.label ?? (stationId === HEAD_REFEREE_STATION ? 'Head referee' : stationId);
   }
 
   /** A side's word from the program profile ("Red"), or the id with a capital. */
@@ -282,20 +301,93 @@ export class Engine {
   // Schedule
   // -------------------------------------------------------------------------
 
-  generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
+  /** Why no draft can be made for this level now, or null. */
+  #draftGate(actor: Actor, level: MatchLevel): CommandResult<never> | null {
     if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
+    if (gate) return gate;
+    if (!this.profile()!.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
+    if (this.state.schedule.publishedLevels.includes(level)) return refuse(`A ${level} schedule is already published.`);
+    return this.state.teams.order.length === 0 ? refuse(says('aio.noTeams')) : null;
+  }
+
+  #writeDraft(draft: ScheduleDraft): AnyEnvelope {
+    const { request, matches, quality, fit } = draft;
+    return this.#write(
+      'schedule.generated',
+      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}) },
+      { visibility: 'private', by: 'admin' },
+    );
+  }
+
+  /**
+   * Drafts as many equal matches as the days hold. A dry run answers with the
+   * facts at once and writes nothing. The search runs in short slices, so the
+   * core keeps answering while an event runs.
+   */
+  async fitSchedule(actor: Actor, input: Record<string, unknown>): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
+    const level = (input.level ?? 'qualification') as MatchLevel;
+    const gate = this.#draftGate(actor, level);
+    if (gate) return gate;
+    const s = this.settings()!;
+    const pack = this.pack()!;
+    const given = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+    const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
+    const unknownField = fieldIds.find((f) => !s.fields.some((x) => x.fieldId === f));
+    if (unknownField) return refuse(`Field "${unknownField}" is not in the event settings.`, 422);
+    const ownTurnaround = given(input.minGapMatches) || given(input.turnaroundMin);
+    const teams = [...this.state.teams.order];
+    // Values of the wrong type go through as they are: the plan answers each with a sentence.
+    const req = {
+      level,
+      teams,
+      days: input.days,
+      fieldIds,
+      cycleTimeSec: given(input.cycleTimeSec) ? input.cycleTimeSec : Math.max(matchLengthSec(pack) + pack.fieldResetSec, 300),
+      matchSec: matchLengthSec(pack),
+      resetSec: pack.fieldResetSec,
+      ...(given(input.minGapMatches) ? { minGapMatches: input.minGapMatches } : {}),
+      ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin }),
+      ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
+      ...(given(input.takeTurns) ? { takeTurns: input.takeTurns } : {}),
+      timeZone: s.timeZone,
+      seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
+    } as ScheduleFitInput;
+    const shape = shapeFromProfile(this.profile()!, s.tables.map((t) => t.tableId));
+    const r = planScheduleFit(req, shape);
+    const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null };
+    // The form shows the season's values in its empty boxes, also when nothing fits.
+    if (!r.ok) return { ok: false, status: 422, says: 'No schedule fits this request.', problems: r.problems, body: { used } };
+    const fit = r.plan.facts;
+    if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, used, quality: [] }, says: fit.says.join(' ') };
+    if (this.#fitting) return refuse('A schedule is already being generated. Wait for it to finish.');
+    this.#fitting = true;
+    let draft: ScheduleDraft;
+    try {
+      draft = await runInSlices(
+        scheduleFitSteps(r.plan, shape, {
+          surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
+          ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
+        }),
+      );
+    } finally {
+      this.#fitting = false;
+    }
+    // Others kept working meanwhile.
+    const late = this.#draftGate(actor, level);
+    if (late) return late;
+    if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
+    return { ok: true, events: [this.#writeDraft(draft)], body: { dryRun: false, draftId: draft.draftId, fit, used, quality: draft.quality }, says: fit.says.join(' ') };
+  }
+
+  generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
+    const level = (input.level ?? 'qualification') as MatchLevel;
+    const gate = this.#draftGate(actor, level);
     if (gate) return gate;
     const s = this.settings()!;
     const pack = this.pack()!;
     const profile = this.profile()!;
-    const level = (input.level ?? 'qualification') as MatchLevel;
-    if (!profile.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
-    if (this.state.schedule.publishedLevels.includes(level)) {
-      return refuse(`A ${level} schedule is already published.`);
-    }
     const teams = this.state.teams.order;
-    if (teams.length === 0) return refuse(says('aio.noTeams'));
     const startAt = typeof input.startAt === 'string' ? input.startAt.trim() : '';
     if (!startAt) return refuse('Set the date and time of the first match.', 422);
     const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
@@ -322,13 +414,7 @@ export class Engine {
       ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
     });
     if (!r.ok) return refuse('The schedule was not generated.', 422, r.problems);
-    const draft = r.draft;
-    const ev = this.#write(
-      'schedule.generated',
-      { level, method: draft.method, seed: draft.seed, matchesPerTeam: req.matchesPerTeam, draftId: draft.draftId, request: req, matches: draft.matches, quality: draft.quality },
-      { visibility: 'private', by: 'admin' },
-    );
-    return { ok: true, events: [ev], body: { draftId: draft.draftId } };
+    return { ok: true, events: [this.#writeDraft(r.draft)], body: { draftId: r.draft.draftId } };
   }
 
   publishSchedule(actor: Actor, input: { draftId?: unknown; acceptFailedChecks?: unknown }): CommandResult {
@@ -355,7 +441,7 @@ export class Engine {
 
   /**
    * Changes the published qualification schedule: a swap, a no-show, a
-   * withdrawal, or a late team. Each changed match gets a public
+   * withdrawal, a withdrawn team put back, or a late team. Each changed match gets a public
    * match.scheduled with its new sides, which keeps the match's state; one
    * private record keeps the reason. A dry run writes nothing.
    */
@@ -368,17 +454,20 @@ export class Engine {
     if (gate) return gate;
     const state = this.state;
     if (!state.schedule.publishedLevels.includes('qualification')) return refuse('Publish a qualification schedule first.');
-    // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
-    if ((state.playoffs?.selection.status ?? 'none') !== 'none') return refuse('Alliance selection has started, so the qualification schedule stays.');
     const kind = input.kind as ScheduleEditKind;
-    if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, or lateTeam.', 422);
+    // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
+    // A withdrawn team can still be put back until the bracket is published: no match changes, and selection starts over with it.
+    const selecting = (state.playoffs?.selection.status ?? 'none') !== 'none';
+    if (selecting && kind !== 'putBack') return refuse('Alliance selection has started, so the qualification schedule stays.');
+    if (selecting && state.playoffs.bracket.published) return refuse(PLAYOFF_SAYS.locked);
+    if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, putBack, or lateTeam.', 422);
     const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
     const team = text(input.team);
     const replacement = text(input.replacement) || null;
     const reason = (typeof input.reason === 'string' ? input.reason.trim() : '').slice(0, 200);
     const dryRun = input.dryRun === true;
     if (!dryRun && reason.length < 3) return refuse('Give a reason. It goes in the log with the change.', 422);
-    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification');
+    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification').map((r) => ({ ...r, match: { ...r.match, sides: sidesPlayed(r.match.sides, state.scoring.results[r.match.matchKey]) } }));
     const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
     const counted = new Map<string, number>();
     for (const r of records) {
@@ -390,7 +479,8 @@ export class Engine {
     const surrogate = input.surrogate === true && (kind === 'swap' || (kind === 'withdraw' && replacement !== null));
     const plan = planScheduleEdit(
       {
-        records,
+        records: selecting ? [] : records,
+        edits: state.schedule.edits ?? [],
         teams: state.teams.order,
         teamsPerSide: this.practiceShape().teamsPerSide,
         minGapMatches: draft?.request.minGapMatches ?? 1,
@@ -400,6 +490,10 @@ export class Engine {
     );
     if (!plan.ok) return refuse(plan.says, plan.status, plan.problems);
     const matchKeys = plan.changes.map((c) => c.matchKey);
+    if (selecting) {
+      const plays = (state.rankings.standings?.rows ?? []).some((r) => r.team === team && r.matchesCounted > 0);
+      plan.notes.push(plays ? 'Restart alliance selection so it can take part.' : 'It has no result that counts, so alliance selection still leaves it out.');
+    }
     if (dryRun) {
       return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
     }
@@ -428,9 +522,13 @@ export class Engine {
     return this.state.ops.restoredAwaitingConfirm ? refuse(says('backup.restoredConfirm')) : null;
   }
 
+  #fieldGate(): CommandResult<never> | null {
+    return (this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null) ?? this.#scoringGate() ?? this.#restoreGate();
+  }
+
   loadMatch(actor: Actor, input: { matchKey?: unknown; fieldId?: unknown }): CommandResult {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
@@ -443,6 +541,8 @@ export class Engine {
     // Loading shows both lineups, and with them who won the match this one follows.
     const waiting = [...unpostedMatches(this.state)].find((k) => unpostedPlayoffMatches(this.state, new Set([k])).has(record.match.matchKey));
     if (waiting) return refuse(PLAYOFF_SAYS.loadAfterPost(matchName(record.match), matchName(this.state.matches.byKey[waiting]!.match)));
+    // A correction whose bracket writes failed leaves the old alliances here until the bracket is updated.
+    if (record.match.level !== 'qualification' && playoffWrites(this.state).some((w) => w.kind !== 'advance' && w.matchKey === record.match.matchKey)) return refuse(PLAYOFF_SAYS.updateFirst(matchName(record.match)));
     // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
     const isReplay = record.state === 'replayPending' || record.startedAt !== null;
     const ev = this.#write(
@@ -486,7 +586,7 @@ export class Engine {
    */
   startCheck(matchKey: string): { missing: Array<{ stationId: string; label: string }>; blockers: string[] } {
     const blockers: string[] = [];
-    for (const gate of [this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
+    for (const gate of [this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null, this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
     const record = this.#match(matchKey);
     if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
     const why = this.#canMove(record, 'start');
@@ -498,12 +598,13 @@ export class Engine {
 
   startMatch(actor: Actor, input: { matchKey?: unknown; override?: unknown }): CommandResult<{ startMs: number }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
+    if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
     const missing = this.startCheck(record.match.matchKey).missing;
     const labels = missing.map((m) => m.label).join(', ');
     const name = matchName(record.match);
@@ -559,6 +660,8 @@ export class Engine {
           by: actor === 'timer' ? 'timer' : 'desk',
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
+          // The clock ran out whether or not the disk takes it: in force now, and logged with this time once it can be.
+          ...(actor === 'timer' ? { safety: true } : {}),
         }),
         ...this.#reviewWhenReady(record.match.matchKey),
       ],
@@ -844,16 +947,19 @@ export class Engine {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
-    const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {});
+    // A committed match asks nothing more: its score is on record, or only waits to be saved again.
+    const closed = record.state === 'committed' || record.state === 'posted';
+    const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {}, closed);
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
     // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
     const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
-    const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
+    const played = sidesPlayed(record.match.sides, this.state.scoring.results[matchKey]);
+    const noShows = played.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
     // Where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. Null elsewhere.
     const bracket = this.state.playoffs?.bracket;
-    const noShowDq = noShowCommit(record.match.sides).dq;
+    const noShowDq = noShowCommit(played).dq;
     const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
     // How a tied playoff match would be decided if it were committed as it stands with no disqualification.
     const outcome = this.#outcomeOf(matchKey, commit);
@@ -995,36 +1101,56 @@ export class Engine {
   /**
    * The head referee sets values on the panel, with a reason. A null value clears an earlier adjustment.
    * While the match runs, only the head referee's own values (fouls) are open.
+   * `add` changes a foul count by a number, so the same foul added on two panels at once counts twice. Each has the
+   * tap's own id in `tap`: one sent again, because its answer was lost, counts once.
+   * `saw` is what each station had sent for these values on the screen that set them (by path, then station): a
+   * screen that has not drawn a scorer's newer value yet never overrides it. For a dropped value it also has the head referee's own.
    */
-  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; reason?: unknown }): CommandResult {
+  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; saw?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
+    const tap = typeof input.tap === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(input.tap) ? input.tap : null;
+    if (tap && prev?.taps?.includes(tap)) return { ok: true, events: [] };
     const closed = this.#reviewClosed(record, 'Values other than fouls can change');
     if (closed && record.state !== 'running') return refuse(closed);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the change (3 to 200 characters).', 422);
-    const values = input.values;
+    const paths = allPaths(this.pack()!, record.match.sides);
+    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
+    // Zero and not set are the same foul count.
+    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
+    let values = input.values;
+    if (input.add !== undefined) {
+      const add = Object.entries((input.add ?? {}) as Record<string, unknown>);
+      if (!tap || add.length === 0 || !add.every(([k, by]) => Number.isInteger(by) && own(k) && paths.get(k)!.field.kind === 'count')) return refuse('That foul change is not readable. Reload the head referee page.', 422);
+      values = Object.fromEntries(add.map(([k, by]) => [k, Math.max(paths.get(k)!.field.min ?? 0, Number(prev?.flat?.[k] ?? zero[k] ?? 0) + (by as number))]));
+    }
     if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The change has no values.', 422);
     const set: Record<string, unknown> = {};
     const cleared: string[] = [];
     for (const [k, v] of Object.entries(values)) (v === null ? cleared.push(k) : (set[k] = v));
     const problems = entryProblems(this.pack()!, { stationId: HEAD_REFEREE_STATION, side: FIELD_STATION_SIDE, fields: [] }, record.match.sides, set);
     if (problems.length > 0) return refuse('The change was not saved.', 422, problems);
-    const paths = allPaths(this.pack()!, record.match.sides);
-    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
     if (closed && !Object.keys(values).every(own)) return refuse(closed);
-    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
+    if (input.saw && typeof input.saw === 'object') {
+      const saw = input.saw as Record<string, Record<string, unknown>>;
+      const entries = this.state.scoring.entries[record.match.matchKey] ?? {};
+      const names = (list: string[]) => list.map((k) => paths.get(k)?.label ?? k).join(', ');
+      const newer = newerThanSeen(set, saw, entries);
+      if (newer.length > 0) return refuse(says('aio.newerValue').replace('{what}', names(newer)), 409, undefined, 'newerValue');
+      const unseen = droppedUnseen(cleared, saw, entries);
+      if (unseen.length > 0) return refuse(says('aio.dropChanged').replace('{what}', names(unseen)), 409, undefined, 'newerValue');
+    }
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];
     const rev = (prev?.rev ?? 0) + 1;
-    // Zero and not set are the same foul count.
-    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
-    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}) };
+    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, set: Object.keys(set), ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: FIELD_STATION_SIDE, scorerRole: HEAD_REFEREE_STATION, rev, pack }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
     return { ok: true, events: [ev] };
   }
@@ -1279,7 +1405,7 @@ export class Engine {
   /** Loads a practice match with no schedule: match.scheduled, desk.practice.opened, then match.loaded. */
   openPractice(actor: Actor, input: { fieldId?: unknown; sides?: unknown }): CommandResult<{ matchKey: string }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const plan = this.#planPractice(input);
     if ('ok' in plan) return plan;
@@ -1290,7 +1416,7 @@ export class Engine {
   /** Closes a practice match (kept from a final score, discarded when stopped) and loads the same teams as the next one. */
   practiceAgain(actor: Actor, input: { matchKey?: unknown }): CommandResult<{ matchKey: string }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#practiceRecord(input.matchKey);
     if ('ok' in record) return record;
@@ -1392,11 +1518,13 @@ export class Engine {
     if (unchanged) {
       // The same correction sent again after its rankings write failed: only the rankings are missing.
       const events = this.catchUpRankings();
+      // The same for the bracket, which follows after this.
+      if (record.match.level !== 'qualification' && this.#commitBehind(record)) return { ok: true, events, body: { rankChanges: [] }, says: PLAYOFF_SAYS.bracketCaughtUp };
       return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
     }
     const decided = this.#replayedOldTie(record, before) ? this.#outcomeOf(record.match.matchKey, c, []) : this.#outcomeOf(record.match.matchKey, c);
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), dq: c.pack.dq });
-    if (guard) return refuse(guard);
+    if (guard && 'refuse' in guard) return refuse(guard.refuse);
 
     // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
     const idx = this.state.matches.order.indexOf(record.match.matchKey);
@@ -1405,8 +1533,9 @@ export class Engine {
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
     const playoffs = this.state.playoffs;
     const reseeds = playoffs !== undefined && playoffs.selection.status !== 'none' && rankChanges.length > 0;
-    const needsConfirm = later !== undefined || reseeds;
+    const needsConfirm = later !== undefined || reseeds || guard != null;
     if (needsConfirm && input.confirm !== true) {
+      if (guard) return refuse(guard.confirm, 409, undefined, 'confirm');
       const what = rankChanges.length > 0 ? `It changes the ranking order: ${rankChanges.join('; ')}.` : 'It does not change the ranking order.';
       const alliances = reseeds ? ` ${playoffs.bracket.published ? PLAYOFF_SAYS.correctionStays : PLAYOFF_SAYS.correctionRestart}` : '';
       const since = later ? `${matchName(later.match)} has already started since this match.` : 'Alliance selection has already started.';

@@ -101,6 +101,11 @@ export function logDamageNotes(desk: DeskInfo | null): string[] {
   return (desk?.health?.logDamage ?? []).map((d) => says('log.damaged').replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq)));
 }
 
+/** What each setup file this start found damaged means, one sentence pair per file. */
+export function setupRepairNotes(desk: DeskInfo | null): string[] {
+  return (desk?.health?.setupRepairs ?? []).map((r) => says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
+}
+
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
 const CERT_WARN_MS = 30 * 86_400_000;
 
@@ -134,6 +139,8 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const faults: DeskFault[] = [];
   const damage = logDamageNotes(desk);
   if (damage.length > 0) faults.push({ tone: 'err', text: 'Event log damaged', says: damage.join(' ') });
+  const repairs = setupRepairNotes(desk);
+  if (repairs.length > 0) faults.push({ tone: 'warn', text: 'Event file damaged', says: repairs.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
   if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: newCertificate(desk) });
   else if (desk?.lan?.tls?.oldAuthorityUntil) faults.push({ tone: 'warn', text: 'Old certificate', says: certificateNote(desk)! });

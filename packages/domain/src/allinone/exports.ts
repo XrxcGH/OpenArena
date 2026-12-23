@@ -13,14 +13,36 @@ import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
 import type { ScheduleEdit } from '../schedule.js';
 import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
+import { addPitLabels, pitSpots, type PitsSlice } from './pits.js';
 import { PLAYOFF_SAYS, type BracketView, type SelectionView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
-export function teamsCsv(teams: TeamRecord[]): string {
+/** With a pit layout, the pit is the one from it, or empty for a team without one. The typed pit counts only while there is none. */
+export function teamsCsv(teams: TeamRecord[], pits?: PitsSlice): string {
+  const placed = pits && pits.areas.length > 0 ? new Map(addPitLabels(pits).map((p) => [p.team, p.pit])) : null;
   return toCsv([
     ['number', 'displayName', 'shortName', 'pronunciation', 'city', 'region', 'pitLocation'],
-    ...teams.map((t) => [t.number, t.displayName, t.shortName, t.pronunciation, t.city, t.region, t.pitLocation]),
+    ...teams.map((t) => [t.number, t.displayName, t.shortName, t.pronunciation, t.city, t.region, placed ? (placed.get(t.number) ?? '') : t.pitLocation]),
+  ]);
+}
+
+/**
+ * One row per pit, then the teams with no pit. Cells kept for something else
+ * say what for; cells that are not usable are left out. No locks, reasons, or
+ * seed, so a copy can go on the wall.
+ */
+export function pitsCsv(pits: PitsSlice, teams: readonly string[], teamNames: Record<string, string> = {}): string {
+  const placed = addPitLabels(pits);
+  const byCell = new Map(placed.map((p) => [`${p.areaId} ${p.row} ${p.column}`, p.team]));
+  const row = (area: string, pit: string, team: string, keptFor = ''): CsvCell[] => [area, pit, team, teamNames[team] ?? '', keptFor];
+  return toCsv([
+    ...head('Pits'),
+    ['area', 'pit', 'team', 'teamName', 'keptFor'],
+    ...pitSpots(pits.areas)
+      .filter((s) => s.use !== 'blocked')
+      .map((s) => row(s.area, s.label, byCell.get(`${s.areaId} ${s.row} ${s.column}`) ?? '', s.keptFor)),
+    ...teams.filter((t) => !placed.some((p) => p.team === t)).map((t) => row('', '', t)),
   ]);
 }
 

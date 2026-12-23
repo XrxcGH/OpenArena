@@ -124,5 +124,7 @@ body.tablet { line-height: 1.45; }
 .fs-work .fs-confirm h2:focus { outline: none; box-shadow: none; }
 .fs-work .fs-confirm .sum { margin: 0; font: 700 22px/1.2 var(--font-mono); }
 .fs-work .fs-confirm p { margin: 0; font-size: 15px; }
+/* The values the head referee set scroll by themselves, so the sheet's buttons stay in view. */
+.fs-work .fs-confirm .set-list { max-height: 32vh; overflow-y: auto; border-block: 1px solid var(--border); }
 .fs-work .fs-confirm .fs-confirm-actions { display: flex; gap: var(--space-3); justify-content: space-between; }
 .fs-work .fs-confirm button.big { min-height: 60px; font-size: 18px; padding: 0 26px; }

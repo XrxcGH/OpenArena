@@ -1,5 +1,5 @@
 import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreDqMarked, DeskScoreFoulsChecked, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
-import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
+import { HEAD_REFEREE_STATION, correctionChanges, setOver, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
 export interface StationPack {
@@ -13,6 +13,10 @@ export interface StationPack {
   final?: true;
   /** On a head referee entry: a foul count changed, so Fouls checked no longer holds. */
   foulsChanged?: true;
+  /** On a head referee entry: the newest foul taps counted in it, so one sent again counts once. Absent before beta 9. */
+  taps?: string[];
+  /** On a head referee entry: the values this entry set, also when one is the same as before. Absent before beta 9. */
+  set?: string[];
 }
 
 export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
@@ -63,8 +67,12 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const data = ev.data as unknown as ScoreScorerCommitted;
       const p = data.pack as unknown as StationPack;
       if (p.foulsChanged === true) slice = clearReferee(slice, data.matchKey, false);
-      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}) };
-      const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
+      const byStation = slice.entries[data.matchKey] ?? {};
+      const returns = slice.returns?.[data.matchKey] ?? 0;
+      // The order of the log says whether a scorer's value is newer than the head referee's.
+      const order = p.stationId === HEAD_REFEREE_STATION ? { over: setOver(p.flat ?? {}, Array.isArray(p.set) ? p.set : undefined, byStation, returns) } : returns > 0 ? { returns } : {};
+      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}), ...(Array.isArray(p.taps) ? { taps: p.taps } : {}), ...order };
+      const entries = { ...slice.entries, [data.matchKey]: { ...byStation, [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
       if (typeof p.device !== 'string' || typeof p.seq !== 'number' || !Number.isFinite(p.seq)) return { ...slice, entries };
       const key = seqKey(p.stationId, p.device);

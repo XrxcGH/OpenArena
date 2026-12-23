@@ -2,7 +2,7 @@ import { says, type SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { certificateNote, diskLow, logDamageNotes } from '../shell/status.js';
+import { certificateNote, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { usePoll } from './allinone/client.js';
@@ -97,6 +97,11 @@ export function SourcesPage({ state }: PageProps) {
                 {logDamageNotes(desk).map((n) => (
                   <div key={n}>
                     <span className="badge err">Damaged</span> {n}
+                  </div>
+                ))}
+                {setupRepairNotes(desk).map((n) => (
+                  <div key={n}>
+                    <span className="badge warn">Event file damaged</span> {n}
                   </div>
                 ))}
                 {h.snapshotOk === false ? (

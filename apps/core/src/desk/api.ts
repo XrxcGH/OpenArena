@@ -29,10 +29,12 @@ import {
   modeSwitchRefusal,
   networkProblems,
   parseTeamsCsv,
+  matchName,
   robotsMayRun,
   says,
   teamProblems,
   duplicateNumbers,
+  pitsFreedBy,
   wizardMissing,
   type DeskInfo,
   type InterfaceInfo,
@@ -48,7 +50,7 @@ import {
 } from '@openarena/domain';
 import { NETWORK_DEVICES, SESSION_HOLD_MS, codeDevice, rolesOf, type AccessStore, type CodeSource } from './access.js';
 import { packChoices, profileFor, programChoices } from './catalog.js';
-import type { EventStore } from './eventStore.js';
+import { SetupWriteError, type EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
 import { noteAuthorityTaken, noteDevicesSetUp } from './tls.js';
@@ -308,6 +310,7 @@ export function createDeskApi(deps: DeskDeps) {
       dataDir: deps.dataDir,
       event,
       teams: deps.events.teams,
+      teamsVersion: deps.events.teamsVersion,
       programs,
       packs: packChoices(),
       app: { port: ms.port, bindings: ms.bindings, experimental: ms.experimental },
@@ -335,6 +338,7 @@ export function createDeskApi(deps: DeskDeps) {
         unsaved: deps.unsaved?.() ?? 0,
         unsavedKept: deps.unsavedKept?.() ?? true,
         logDamage: deps.logDamage?.() ?? [],
+        setupRepairs: deps.events.repairs,
         snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),
@@ -471,7 +475,7 @@ export function createDeskApi(deps: DeskDeps) {
   // -------------------------------------------------------------------------
 
   /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
-  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme'] as const;
+  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
 
   on('POST', '/api/event/settings', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
@@ -487,6 +491,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
     if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
     if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
+    if (next.pitList !== undefined && typeof next.pitList !== 'boolean') return refuse(ctx, 400, 'The pit list is on or off.');
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');
@@ -521,9 +526,19 @@ export function createDeskApi(deps: DeskDeps) {
     if (!(await stepUp(ctx))) return;
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
-    write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
-    write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
     const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    try {
+      write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
+      write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    } catch (err) {
+      try {
+        deps.events.saveEvent(event);
+      } catch {
+        // The log's error is the one to report.
+      }
+      throw err;
+    }
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
@@ -537,6 +552,16 @@ export function createDeskApi(deps: DeskDeps) {
     return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
   };
 
+  /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
+  const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number), ctx.body.askPits === true);
+    if (refusal && ctx.body.allowLosing !== true) {
+      refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
+      return null;
+    }
+    return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
+  };
+
   on('POST', '/api/teams/import', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
@@ -546,10 +571,12 @@ export function createDeskApi(deps: DeskDeps) {
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
     const listProblems = deps.teamListProblems?.(merged) ?? [];
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
+    const pits = pitsAfter(ctx, merged);
+    if (!pits) return;
     const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length });
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits });
   });
 
   on('POST', '/api/teams/save', (ctx) => {
@@ -558,15 +585,19 @@ export function createDeskApi(deps: DeskDeps) {
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
     const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
+    // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
+    if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
     const dup = duplicateNumbers(teams);
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...(deps.teamListProblems?.(teams) ?? []));
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    const pits = pitsAfter(ctx, teams);
+    if (!pits) return;
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved });
+    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
   });
 
   // -------------------------------------------------------------------------
@@ -608,6 +639,7 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/core/restart', (ctx) => {
     if (!needEventAdmin(ctx)) return;
     if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    if (deps.eventsLib?.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
     // The core may not start again on a log it cannot write, and Stop All goes with it.
     if (deps.unsaved?.()) return refuse(ctx, 409, says(deps.unsavedKept?.() === false ? 'log.restartLoses' : 'log.restartWaits'));
     // A chosen event has already stopped the robots and ended any running match.
@@ -763,7 +795,10 @@ export function createDeskApi(deps: DeskDeps) {
     if (message.length > CUSTOM_EMERGENCY_MAX || /[\r\n]/.test(message)) return refuse(ctx, 400, `The banner is one line of at most ${CUSTOM_EMERGENCY_MAX} characters.`);
     const role = ctx.session?.role ?? 'desk';
     const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
-    json(ctx, 200, { ok: true, id: ev.id, ...notSaved('emergency.raisedNotSaved') });
+    // The banner never stops a match by itself, so the desk is told what still runs.
+    const { matches, event } = deps.state();
+    const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
+    json(ctx, 200, { ok: true, id: ev.id, ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', (ctx) => {
@@ -860,7 +895,7 @@ export function createDeskApi(deps: DeskDeps) {
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
-        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
+        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError || err instanceof SetupWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },
   };

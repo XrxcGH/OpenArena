@@ -2,14 +2,14 @@
  * Composes the core: event folder, log, state, bus, snapshots, and server.
  * Every write goes through `append`, which logs first and only then updates
  * state and tells listeners, so state is always what the log says. The one
- * exception is `appendSafety`: Stop All and the emergency banner act first.
+ * exception is `appendSafety`: Stop All, a match clock that ran out, and the emergency banner act first.
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, initialState, message, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_PORT, initialState, says, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
@@ -19,7 +19,7 @@ import type { CoreConfig } from './config.js';
 import { EventFolder } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
-import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
+import { EventLog, LogAppendError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -27,16 +27,17 @@ import { UnsavedFile } from './unsaved.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { createDeskTrust } from './desk/trust.js';
-import { EventStore } from './desk/eventStore.js';
-import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
+import { DamagedEventError, EventStore } from './desk/eventStore.js';
+import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, EventLibrary, LOBBY_KEY, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, newestBackupOf, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, fullestBackupOf, isInside, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
+import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
@@ -48,13 +49,19 @@ export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 /** How often a Stop All or banner change the disk refused is tried again. */
 const SAVE_RETRY_MS = 5000;
 
+/** The banner of an event that could not open, once staff cleared it on the Events home that stood in for it. */
+const CLEARED_BANNER = 'cleared-banner.json';
+
+/** Puts an event's name and folder in a sentence from the message catalog. */
+export const fillEvent = (text: string, event: { name: string; folder: string }): string => text.replaceAll('{event}', () => event.name).replaceAll('{folder}', () => event.folder);
+
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
     cause?: unknown,
+    event?: { name: string; folder: string },
   ) {
-    const m = message(messageId);
-    super(`${m.what} ${m.todo}`, { cause });
+    super(fillEvent(says(messageId), event ?? { name: 'this event', folder: 'the event folder' }), { cause });
     this.name = 'CoreStartError';
   }
 }
@@ -127,6 +134,8 @@ export interface StartOptions {
   requestRestart?: () => void;
   /** How long a chosen event waits for the page that chose it to restart the core. After that the core restarts itself. */
   switchRestartMs?: number;
+  /** The event of this start could not open, so this is the Events home: what to say, and the banner that event had up. */
+  openFailed?: { says: string; emergency: OpenArenaState['alerts']['emergency'] } | null;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -180,15 +189,24 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     throw new CoreStartError('boot.folderNotWritable', err);
   }
   if (!hold) throw new CoreStartError('boot.folderInUse');
+  const undo: Array<() => unknown> = [];
   try {
-    return await startHeld(config, options, hold);
+    return await startHeld(config, options, hold, undo);
   } catch (err) {
+    // This process may go on with the Events home, so nothing of this start may be left running.
+    for (const step of undo.reverse()) {
+      try {
+        await step();
+      } catch {
+        // The first error is the one to report.
+      }
+    }
     await hold.release();
     throw err;
   }
 }
 
-async function startHeld(config: CoreConfig, options: StartOptions, hold: FolderHold): Promise<RunningCore> {
+async function startHeld(config: CoreConfig, options: StartOptions, hold: FolderHold, undo: Array<() => unknown>): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
   const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
   let machine: MachineStore;
@@ -205,7 +223,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   if (!(await hold.follow())) throw new CoreStartError('boot.folderInUse');
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
-  const events = new EventStore(folder);
+  let events: EventStore;
+  try {
+    events = new EventStore(folder);
+  } catch (err) {
+    throw new CoreStartError(err instanceof DamagedEventError ? 'boot.eventDamaged' : 'boot.folderNotWritable', err, { name: 'this event', folder: config.dataDir });
+  }
   // Sessions end at midnight in the event's time zone, and are held while a match is on a field.
   // state is read lazily, after it is set below.
   const access = new AccessStore(machine, options.now, undefined, {
@@ -217,7 +240,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const eventKey = setup?.eventKey || config.eventKey;
   const program = setup?.programId || config.program;
   const monitor = options.monitor ?? new LoopLagMonitor();
-  if (!options.monitor) monitor.start();
+  if (!options.monitor) {
+    monitor.start();
+    undo.push(() => monitor.stop());
+  }
+  undo.push(() => access.close());
 
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
   // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
@@ -237,10 +264,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       ...(options.now ? { now: options.now } : {}),
     });
   } catch (err) {
-    if (!options.monitor) monitor.stop();
     if (err instanceof LogAppendError) throw err;
     throw new CoreStartError('boot.folderNotWritable', err);
   }
+
+  undo.push(() => log.close());
 
   // Rebuild state: from a snapshot of this stream when one fits, else from the start.
   const snapshotter = new Snapshotter(folder, config.version, () => nowFn().getTime());
@@ -275,7 +303,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     return ev;
   };
   /**
-   * Stop All and the emergency banner: in force and on every screen first, then the log. When the disk refuses, the
+   * Stop All, a match clock that ran out, and the emergency banner: in force and on every screen first, then the log. When the disk refuses, the
    * event is held and written, unchanged, before anything else once a write works. Until then every other append fails,
    * and a file beside the machine settings has the event, so a restart does not lose it.
    */
@@ -305,11 +333,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // The log went on in a new file or was restored, so these get a new place in it. A match that is not running needs no stop.
   for (const { schemaVersion: _v, stream: _s, seq: _q, id: _i, ...input } of log.displaced) {
     const matchKey = (input.data as { matchKey?: string }).matchKey;
-    if (input.type === 'match.aborted' && state.matches.byKey[matchKey ?? '']?.state !== 'running') continue;
+    if ((input.type === 'match.aborted' || input.type === 'match.ended') && state.matches.byKey[matchKey ?? '']?.state !== 'running') continue;
     appendSafety(input as EnvelopeInput);
   }
   unsavedFile.keep(log.held);
 
+  // Another event was chosen and this one is closing (switchEvent below).
+  let switching: SwitchTarget['kind'] | null = null;
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
   const engine = new Engine({
@@ -320,6 +350,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     packs,
     program,
     eventKey,
+    closing: () => switching !== null,
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
     // Beside the sign-ins, not in the log: which tablet holds each scorer station, for this event only.
     holders: {
@@ -358,6 +389,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     openArenaVersion: () => robotBuildVersion(config.version),
   });
 
+  undo.push(() => robot.shutdown());
+
   /**
    * Brings the log up to date with the setup files. event.json and teams.json
    * are what the setup pages edit; the log is what scoring, rankings, and the
@@ -386,6 +419,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   syncSetup();
   robot.turnOffAtStart();
   if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');
+  for (const r of events.repairs) engine.writeDesk('desk.config.changed', { section: r.file === 'teams.json' ? 'teams' : 'event', byRole: 'core', action: 'repaired' }, 'core');
   if (restoreOutcome && !restoreOutcome.ok) {
     engine.writeDesk('desk.config.changed', { section: 'restore', byRole: 'admin', action: 'failed' }, 'admin');
     console.error(`The restore from ${restoreOutcome.from} did not finish: ${restoreOutcome.problems.join(' ')}`);
@@ -393,6 +427,27 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const restored = takeRestoreMarker(config.dataDir);
   if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
+
+  // The screens keep the banner of the event that did not open. Its log still says it is up, so one cleared here stays cleared.
+  const up = options.openFailed?.emergency;
+  if (up && !log.events.some((e) => e.type === 'emergency.raised' && Date.parse(e.at) >= Date.parse(up.raisedAt))) {
+    appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
+  }
+  // Cleared here, it must not come back on its own when that event opens again: its own log gets the clear then.
+  if (up) {
+    bus.subscribe((ev) => {
+      if (ev.type !== 'emergency.cleared') return;
+      try {
+        machine.writeJson(CLEARED_BANNER, { eventId: up.eventId });
+      } catch {
+        // The banner then comes back with that event, and staff clear it once more.
+      }
+    });
+  }
+  const own = state.alerts.emergency;
+  if (own && machine.readJson<{ eventId?: unknown }>(CLEARED_BANNER)?.eventId === own.eventId) {
+    appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: own.kind, clearedBy: 'desk' } } as EnvelopeInput);
+  }
 
   // Opened from the Events home or the File menu: the one-shot marker names who opened it and the key it came from.
   const library = options.library ?? null;
@@ -404,9 +459,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   }
 
   const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
+  undo.push(() => timer.stopAll());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
   const liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => { engine.writeLiveScore(k, s); }, now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) });
+  undo.push(() => liveScores.stop());
   for (const ev of log.events.slice(-bus.size)) liveScores.track(ev);
   bus.subscribe(liveScores.onEvent);
 
@@ -463,10 +520,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
     playoffs,
+    pits: new Pits({ append, state: () => state }, engine),
   };
 
-  // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
-  let switching: SwitchTarget['kind'] | null = null;
+  // Switching events: every check first, so a switch that fails changes nothing. Then Stop All, a backup, the log line,
+  // the library, and the sessions. The caller restarts the core.
   let closed = false;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
   /** Restarts a moment from now, so the answer that says so gets out first. */
@@ -477,29 +535,97 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       if (!closed) options.requestRestart?.();
     }, ms);
   };
+  /** The switch that waits for the restart, with the folder it made. Null: none does. */
+  let chosen: { made: string | null } | null = null;
+  /** An emergency ended the switch, and library.json still has to name this event again. */
+  let undoSwitch = false;
+  let calledOff = false;
+  const callOffSwitch = () => {
+    // Standing in for an event that did not open, the Events home stays too: the next start would try that event again, without this banner.
+    if (!library || !(chosen || options.openFailed)) return;
+    if (chosen) calledOff = true;
+    if (restartTimer) clearTimeout(restartTimer);
+    undoSwitch = true;
+    try {
+      library.setCurrent(currentId, null);
+    } catch {
+      return; // Tried again with the save timer and at the close.
+    }
+    undoSwitch = false;
+    if (chosen?.made) library.discard(chosen.made);
+    chosen = null;
+    switching = null;
+  };
+  // An emergency is never refused and never left behind: this event stays open, with its banner up.
+  bus.subscribe((ev) => {
+    if (ev.type === 'emergency.raised') callOffSwitch();
+  });
   const switchEvent = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
     if (state.alerts.emergency) return { ok: false, status: 409, says: LIBRARY_SAYS.emergency };
     if (next.kind === 'home' && home) return { ok: false, status: 409, says: LIBRARY_SAYS.alreadyHome };
     if (robot.benchRunning()) return { ok: false, status: 409, says: LIBRARY_SAYS.benchRunning };
+    const target = next.kind === 'open' ? library.list().find((e) => e.id === next.id) : undefined;
     if (next.kind === 'open') {
-      if (!library.dirOf(next.id)) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
       if (next.id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.current };
-      const target = library.list().find((e) => e.id === next.id);
       if (!target) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
       if (target.status === 'damaged') return { ok: false, status: 409, says: LIBRARY_SAYS.damaged };
       if (target.keyClash) return { ok: false, status: 409, says: LIBRARY_SAYS.duplicateKey(target.eventKey) };
     }
+    let made: string | null = null;
+    const stay = (status: number, text: string): SwitchOutcome => {
+      switching = null;
+      if (made) library.discard(made);
+      return { ok: false, status, says: text };
+    };
     switching = next.kind;
     try {
+      try {
+        library.checkSave();
+      } catch {
+        return stay(500, says('setup.notSaved'));
+      }
+      if (!home) {
+        try {
+          checkLogWrites(folder, `openarena:${eventKey}`);
+        } catch {
+          return stay(500, says('events.staysOpen'));
+        }
+      }
       if (next.kind === 'open') {
         const free = await holdFolder(join(library.root, next.id), 0);
-        if (!free) {
-          switching = null;
-          return { ok: false, status: 409, says: LIBRARY_SAYS.inUse };
+        if (!free) return stay(409, LIBRARY_SAYS.inUse);
+        const dir = join(library.root, next.id);
+        // A folder a restore moved aside has its event's key. Two of one key are never open at once, not even in two OpenArenas.
+        for (const e of library.list().filter((o) => target?.eventKey && o.eventKey === target.eventKey && o.id !== next.id && o.id !== currentId)) {
+          const other = await holdFolder(e.path, 0);
+          if (!other) {
+            await free.release();
+            return stay(409, LIBRARY_SAYS.inUse);
+          }
+          await other.release();
         }
-        await free.release();
+        try {
+          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' ? target.eventKey : 'unconfigured'}`);
+        } catch {
+          return stay(409, fillEvent(says('events.cannotWrite'), { name: target?.name || `the event ${next.id}`, folder: dir }));
+        } finally {
+          await free.release();
+        }
+      } else if (next.kind === 'new') {
+        try {
+          made = library.create();
+          checkLogWrites(new EventFolder(join(library.root, made)), 'openarena:unconfigured');
+        } catch {
+          return stay(500, LIBRARY_SAYS.cannotMake);
+        }
+      } else {
+        try {
+          checkLogWrites(new EventFolder(library.lobbyDir()), `openarena:${LOBBY_KEY}`);
+        } catch {
+          return stay(500, fillEvent(says('events.cannotWrite'), { name: 'the Events list', folder: library.lobbyDir() }));
+        }
       }
       const stop = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
       try {
@@ -507,23 +633,24 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       } catch {
         // A failed backup is logged by backupNow when it can be; the close goes on.
       }
-      let id: string | null = next.kind === 'open' ? next.id : null;
-      if (next.kind === 'new') {
-        try {
-          id = library.create();
-        } catch {
-          switching = null;
-          return { ok: false, status: 500, says: LIBRARY_SAYS.cannotMake };
-        }
-      }
-      const sessionsEnded = access.endAllExcept(keepToken);
+      // One may have gone up while the robot stopped.
+      if (state.alerts.emergency) return stay(409, LIBRARY_SAYS.emergency);
+      const id = next.kind === 'open' ? next.id : made;
+      const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded }, byRole);
       library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      chosen = { made };
+      calledOff = false;
+      try {
+        access.endAllExcept(keepToken);
+      } catch {
+        // They are ended here. The switch is saved, so it goes on.
+      }
       // A page that closed or lost its connection must not leave this half done. An unconfirmed STOP waits for a person to look at the robot.
       if (stop.robotStop !== 'unconfirmed') restartSoon(options.switchRestartMs ?? SWITCH_RESTART_MS);
       return { ok: true, restartNeeded: true, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded, id };
     } catch (err) {
-      switching = null;
+      stay(500, '');
       throw err;
     }
   };
@@ -573,17 +700,18 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, firstEvent }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, switchCalledOff: calledOff, firstEvent, openFailed: options.openFailed?.says ?? null }
         : { enabled: false, pinnedSays: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
+    calledOff: () => calledOff && state.alerts.emergency !== null,
     switchTo: switchEvent,
     deleteDetails: (id) => {
       const folders = library?.foldersOf(id);
       if (!folders) return null;
       const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? newestBackupOf(backupFolder, folders[0]!, key) : null };
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null };
     },
     deleteEvent,
   };
@@ -696,19 +824,17 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       });
     });
   } catch (err) {
-    timer.stopAll();
-    liveScores.stop();
-    if (!options.monitor) monitor.stop();
-    robot.shutdown();
-    log.close();
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new CoreStartError('boot.portInUse', err);
     throw err;
   }
+
+  undo.push(() => endServer(server));
 
   const snapTimer = setInterval(() => snapshot(), 60_000);
   snapTimer.unref();
   const saveTimer = setInterval(() => {
     if (log.held.length > 0) saveHeld();
+    if (undoSwitch) callOffSwitch();
   }, options.saveRetryMs ?? SAVE_RETRY_MS);
   saveTimer.unref();
   const backupTimer = setInterval(() => {
@@ -721,6 +847,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
   }, BACKUP_EVERY_MS);
   backupTimer.unref();
+  undo.push(() => [snapTimer, saveTimer, backupTimer].forEach((t) => clearInterval(t)));
 
   const port = (server.address() as AddressInfo).port;
   servingPort = port;
@@ -755,13 +882,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     timer,
     packs,
     robot,
-    restartLoses: () => !unsavedFile.holds(log.held),
+    restartLoses: () => !unsavedFile.holds(log.held) || undoSwitch,
     switchEvent,
     deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
       if (restartTimer) clearTimeout(restartTimer);
+      if (undoSwitch) callOffSwitch();
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {
         await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });

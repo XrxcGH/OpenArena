@@ -176,7 +176,7 @@ describe('deleting an event while another is open', () => {
     writeEvent('old-a-before-restore-1766000000000', readyEvent('shop-practice-old'));
     writeEvent('old-a-before-restore-1766000000001', readyEvent('shop-practice-other'));
     writeLog(join(root, 'old-a'), 'shop-practice-old', 'OLD', 2);
-    writeLog(join(root, 'old-a-before-restore-1766000000000'), 'shop-practice-old', 'OLD', 3);
+    writeLog(join(root, 'old-a-before-restore-1766000000000'), 'shop-practice-old', 'OLD', 1);
     writeLog(join(root, 'old-a-before-restore-1766000000001'), 'shop-practice-other', 'OTHER', 1);
     const backup = join(dir, 'backups', backupFolderName('shop-practice-old'));
     writeLog(backup, 'shop-practice-old', 'OLD', 1);
@@ -190,7 +190,7 @@ describe('deleting an event while another is open', () => {
     expect(matchRoute('GET', '/api/events/details')).toMatchObject({ role: 'admin', loopbackOnly: true });
     expect((await stranger.get('/api/events/details?id=old-a')).status).toBe(401);
     expect((await admin.get('/api/events/details?id=../machine')).status).toBe(404);
-    expect((await admin.get('/api/events/details?id=old-a')).body.details).toEqual({ matchesScored: 3, lastChangedAt: expect.any(String), backupFolder: join(dir, 'backups'), backup: { path: backup, writtenAt: '2026-12-20T18:00:00.000Z' } });
+    expect((await admin.get('/api/events/details?id=old-a')).body.details).toEqual({ matchesScored: 2, lastChangedAt: expect.any(String), backupFolder: join(dir, 'backups'), backup: { path: backup, writtenAt: '2026-12-20T18:00:00.000Z', compare: { behind: true, backupScored: 1, eventScored: 2, missingMatches: ['qm2'], missingSince: null } } });
     // Another event's backup under the same key is not this event's.
     expect((await admin.get('/api/events/details?id=old-a-before-restore-1766000000001')).body.details).toMatchObject({ matchesScored: 1, backup: null });
 

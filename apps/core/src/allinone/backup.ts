@@ -22,11 +22,12 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
+import { compareBackup, logGap } from '../log-compare.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -283,28 +284,49 @@ export function backupInfo(dir: string): { eventKey: string | null; writtenAt: s
 }
 
 /**
- * The newest backup under `root` that holds this event's own log, or null. Another event's backup with the same key is
- * not one. When the event's log is too damaged to tell, the newest one with its key is given as unproven.
+ * The backup under `root` that holds the most of this event's own log, or null: the one that lacks the fewest of its
+ * scores, then of its other entries, then the one with the most scored matches, then the newest. Another event's
+ * backup with the same key is not one. When the event's log is too damaged to tell, one with its key is given as unproven.
  */
-export function newestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
+export function fullestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
   if (!eventKey) return null;
   const file = join('logs', streamFileName(`openarena:${eventKey}`));
   const first = firstEntryId(join(eventDir, file));
-  let best: EventDeleteDetails['backup'] = null;
+  let best: { backup: NonNullable<EventDeleteDetails['backup']>; rank: Array<number | string> } | null = null;
   for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
     const path = join(root, n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`);
     if (first && firstEntryId(join(path, file)) !== first) continue;
     const { writtenAt, eventKey: key } = backupInfo(path);
     if (!first && key !== eventKey) continue;
-    if (!best || (writtenAt ?? '') > (best.writtenAt ?? '')) best = { path, writtenAt, ...(first ? {} : { unproven: true }) };
+    const { entries, matches } = logGap(eventDir, path);
+    const compare = compareBackup(eventDir, path);
+    const rank = [-matches.length, -entries, compare.backupScored ?? -1, writtenAt ?? ''];
+    const at = best ? rank.findIndex((v, i) => v !== best!.rank[i]) : 0;
+    if (!best || (at >= 0 && rank[at]! > best.rank[at]!)) best = { backup: { path, writtenAt, ...(first ? {} : { unproven: true }), compare }, rank };
   }
-  return best;
+  return best?.backup ?? null;
+}
+
+/** Puts a folder a restore moved aside back, as a copy when Windows does not let it move. False when neither works. */
+function putBack(movedTo: string, eventDir: string): boolean {
+  try {
+    rmSync(eventDir, { recursive: true, force: true });
+    try {
+      renameSync(movedTo, eventDir);
+    } catch {
+      cpSync(movedTo, eventDir, { recursive: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Rebuilds an event folder from a backup. The target must have no event log
  * yet (a clean machine or a fresh folder); an existing folder is moved aside
- * first when `moveAside` is set, never overwritten.
+ * first when `moveAside` is set, never overwritten. After a failure, `movedTo`
+ * is where the event still is when it could not be put back.
  */
 export function restoreFromBackup(backupDir: string, eventDir: string, options: { moveAside?: boolean; now?: Date } = {}): { ok: boolean; problems: string[]; movedTo: string | null } {
   const problems = backupProblems(backupDir);
@@ -329,17 +351,16 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
       rmSync(join(eventDir, name), { force: true });
       copyFile(join(backupDir, name), join(eventDir, name));
     }
+    atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   } catch {
     // Put the event folder back as it was. A folder that was there and not moved aside is never deleted.
     if (movedTo) {
-      rmSync(eventDir, { recursive: true, force: true });
-      renameSync(movedTo, eventDir);
+      if (putBack(movedTo, eventDir)) movedTo = null;
     } else if (!existed) {
       rmSync(eventDir, { recursive: true, force: true });
     }
-    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo };
   }
-  atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   return { ok: true, problems: [], movedTo };
 }
 
@@ -420,7 +441,7 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
     rmSync(join(machineDir, RESTORE_RESULT), { force: true });
     return { ok: true, from, problems: [] };
   }
-  atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString() }, null, 2)}\n`);
+  atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString(), ...(r.movedTo ? { keptIn: basename(r.movedTo) } : {}) }, null, 2)}\n`);
   return { ok: false, from, problems: r.problems };
 }
 
@@ -461,10 +482,11 @@ export class RestoreStager {
     return had;
   }
 
-  lastFailure(): { from: string; problems: string[]; at: string } | null {
-    const r = readJsonFile<{ from?: unknown; problems?: unknown; at?: unknown }>(this.#file(RESTORE_RESULT));
+  /** `keptIn` is the name of the folder the event is in, beside its own, when it could not be put back. */
+  lastFailure(): { from: string; problems: string[]; at: string; keptIn?: string } | null {
+    const r = readJsonFile<{ from?: unknown; problems?: unknown; at?: unknown; keptIn?: unknown }>(this.#file(RESTORE_RESULT));
     if (!r || typeof r.from !== 'string' || !Array.isArray(r.problems)) return null;
-    return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '' };
+    return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '', ...(typeof r.keptIn === 'string' ? { keptIn: r.keptIn } : {}) };
   }
 
   /** Called first on close. Only a clean stop the operator chose, with a restore armed in this run, lets the next start apply it. */

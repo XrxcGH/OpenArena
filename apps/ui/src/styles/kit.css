@@ -1545,6 +1545,14 @@ input[type='range']:focus-visible {
   min-width: 9em;
   justify-content: center;
 }
+/* The events table is wider than a tablet: its buttons stay in view, and the rest scrolls under them. */
+.events-table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+}
+.events-table td:last-child {
+  background: var(--panel);
+}
 .kv {
   display: grid;
   grid-template-columns: max-content 1fr;

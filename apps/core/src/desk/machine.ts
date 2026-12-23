@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
+import { SetupWriteError } from './eventStore.js';
 
 export interface MachineSettings extends AppSettings {
   /** When an operator last changed the network settings; the core serves them after a restart. */
@@ -80,8 +81,14 @@ export class MachineStore {
   }
 
   update(patch: Partial<MachineSettings>): MachineSettings {
-    this.#settings = { ...this.#settings, ...patch };
-    this.writeJson('settings.json', this.#settings);
-    return this.#settings;
+    // The file first, as in EventStore: a change the disk refuses is not in force either.
+    const next = { ...this.#settings, ...patch };
+    try {
+      this.writeJson('settings.json', next);
+    } catch (err) {
+      throw new SetupWriteError(err);
+    }
+    this.#settings = next;
+    return next;
   }
 }

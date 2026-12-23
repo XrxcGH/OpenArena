@@ -11,7 +11,7 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
@@ -245,6 +245,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
 export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
+  const pits = publicPits(state);
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
     const s = state.matches.byKey[k]?.state;
@@ -267,6 +268,8 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state),
+    // Each team's area and pit label, only while the host has the pit list on. Absent otherwise.
+    ...(pits ? { pits } : {}),
   };
 }
 
@@ -298,6 +301,14 @@ export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean 
   return waiting.has(matchKey);
 }
 const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
+
+/** Private events that may change where a team's pit is. */
+const PIT_CHANGES = new Set(['desk.pits.set', 'desk.teams.set', 'desk.schedule.edited']);
+
+/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), and pits while the pit list is on. */
+function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
+  return e.type === 'desk.event.set' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+}
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
 function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
@@ -464,7 +475,11 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       const t = now();
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
-    if (path === '/api/state') return sendJson(res, 200, deps.getState());
+    if (path === '/api/state') {
+      // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
+      const { pits: _pits, ...state } = deps.getState();
+      return sendJson(res, 200, state);
+    }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
       if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true));
@@ -714,7 +729,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         if (preview) send({ t: 'reload', reason: 'unposted' });
       } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
-      else if ((live || resending) && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
+      else if ((live || resending) && changesPublicState(event, deps.getState())) send({ t: 'reload', reason: 'setup' });
     });
     let missed = 0;
     // A message that is too large or malformed ends the link.

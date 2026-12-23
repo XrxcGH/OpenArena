@@ -1,0 +1,99 @@
+/**
+ * When each playoff match starts: one after another on its field, in the
+ * order they are played, with the field's cycle between them and each
+ * alliance's rest. Pure: the core writes the times, and calls again when a
+ * match starts or a result is posted.
+ */
+
+import type { MatchRecord, OpenArenaState } from '../state.js';
+import { emptyPlayoffs } from '../state.js';
+import type { PlayoffWrite } from './playoffs.js';
+
+export interface PlayoffPace {
+  /** From one match start to the next on one field. */
+  cycleMs: number;
+  /** How long the match clock runs. */
+  matchMs: number;
+  /** A new match starts at least this long from now, so the field and the teams are ready. */
+  resetMs: number;
+  /** An alliance's rest from the end of its match to its next start. */
+  restMs: number;
+}
+
+const MINUTE = 60_000;
+const waits = (r: MatchRecord | undefined): boolean => r?.state === 'scheduled' || r?.state === 'replayPending';
+const isBracket = (r: MatchRecord | undefined): boolean => r?.match.level === 'playoff' || r?.match.level === 'final';
+
+/** Bracket order: the playoff matches by number, then the finals. */
+const rank = (m: MatchRecord['match']): number => (m.level === 'final' ? 1000 : 0) + (m.set ?? 0);
+
+/**
+ * The match order with a new bracket match in its place: before the first
+ * waiting match that comes later in the bracket, because results schedule
+ * matches out of turn (M5 and M7, then M6 and M8). A tie's replay goes after
+ * the next match on its field, so the field plays on while its alliances rest.
+ */
+export function placeBracketMatch(order: readonly string[], byKey: Readonly<Record<string, MatchRecord>>, match: MatchRecord['match']): string[] {
+  const waiting = (k: string) => waits(byKey[k]) && isBracket(byKey[k]);
+  let i = -1;
+  if (match.number > 1) i = order.findIndex((k) => waiting(k) && byKey[k]!.match.fieldId === match.fieldId) + 1;
+  if (i <= 0) i = order.findIndex((k) => waiting(k) && rank(byKey[k]!.match) > rank(match));
+  return i < 0 ? [...order, match.matchKey] : [...order.slice(0, i), match.matchKey, ...order.slice(i)];
+}
+
+/**
+ * The start of every waiting bracket match, in ms, by match key. A match that
+ * has a time keeps it or moves later, never earlier: its teams were told that
+ * time. A time that moves is a whole minute.
+ */
+export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: number): Record<string, number> {
+  const series = (state.playoffs ?? emptyPlayoffs()).bracket.matchSeries;
+  const fieldFree = new Map<string, number>();
+  const rested = new Map<number, number>();
+  const later = <K>(map: Map<K, number>, key: K, ms: number) => {
+    if (Number.isFinite(ms)) map.set(key, Math.max(map.get(key) ?? -Infinity, ms));
+  };
+  const plays = (r: MatchRecord, at: number, restFrom = at + pace.matchMs) => {
+    later(fieldFree, r.match.fieldId, at + pace.cycleMs);
+    const s = series[r.match.matchKey];
+    for (const alliance of s ? [s.red, s.blue] : []) later(rested, alliance, restFrom + pace.restMs);
+  };
+  for (const [key, r] of Object.entries(state.matches.byKey)) {
+    const planned = Date.parse(r.match.scheduledStart);
+    if (r.state === 'loaded') plays(r, series[key] && Number.isFinite(planned) ? Math.max(planned, nowMs) : nowMs);
+    else if (!r.startedAt) continue;
+    // Stopped and waiting for its replay: only the field needs its time.
+    else if (waits(r)) later(fieldFree, r.match.fieldId, Date.parse(r.startedAt) + pace.cycleMs);
+    else {
+      // A correction carries its own time, which says nothing about when the match was over.
+      const result = state.scoring.results[key];
+      plays(r, Date.parse(r.startedAt), result && !result.supersedes ? Date.parse(result.committedAt) : undefined);
+    }
+  }
+  const out: Record<string, number> = {};
+  for (const key of state.matches.order) {
+    const r = state.matches.byKey[key]!;
+    const s = series[key];
+    if (!s || !waits(r)) continue;
+    const planned = Date.parse(r.match.scheduledStart);
+    const isNew = !Number.isFinite(planned);
+    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0);
+    const at = !isNew && planned >= least ? planned : Math.ceil(least / MINUTE) * MINUTE;
+    out[key] = at;
+    plays(r, at);
+  }
+  return out;
+}
+
+/** The start of a match the bracket is about to schedule, among the ones already waiting. */
+export function newPlayoffStart(state: OpenArenaState, pace: PlayoffPace, nowMs: number, w: Extract<PlayoffWrite, { kind: 'schedule' }>, fieldId: string): number {
+  const match: MatchRecord['match'] = { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId, scheduledStart: '', sides: [] };
+  const record: MatchRecord = { match, state: 'scheduled', isReplay: false, period: null, startedAt: null };
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const next: OpenArenaState = {
+    ...state,
+    matches: { ...state.matches, byKey: { ...state.matches.byKey, [w.matchKey]: record }, order: placeBracketMatch(state.matches.order, state.matches.byKey, match) },
+    playoffs: { ...slice, bracket: { ...slice.bracket, matchSeries: { ...slice.bracket.matchSeries, [w.matchKey]: { seriesId: w.seriesId, red: w.red, blue: w.blue } } } },
+  };
+  return playoffStarts(next, pace, nowMs)[w.matchKey]!;
+}

@@ -12,9 +12,12 @@ import {
   rankingColumns,
   rankingValue,
   resultWords,
+  sidesPlayed,
   teamLabel,
   winningSide,
+  type CorrectionChange,
   type DisputeRow,
+  type MatchResult,
   type OpenArenaState,
   type Role,
 } from '@openarena/domain';
@@ -25,6 +28,7 @@ import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, type Reply } from './allinone/client.js';
+import { commitWords } from './allinone/console.js';
 import { Labeled, ReplyLine, Section, sideLabel } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 
@@ -131,8 +135,8 @@ export function ResultsPage({ state }: PageProps) {
                 <tr key={c.eventId}>
                   <td className="num">{shortOf(state, c.matchKey)}</td>
                   <td>{new Date(c.at).toLocaleTimeString()}</td>
-                  <td className="num">{Object.entries(c.beforeScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ')}</td>
-                  <td className="num">{Object.entries(c.afterScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ')}</td>
+                  <td className="num">{Object.entries(c.beforeScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ') + dqNote(c.changes, 'before')}</td>
+                  <td className="num">{Object.entries(c.afterScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ') + dqNote(c.changes, 'after')}</td>
                   <td>{c.reason}</td>
                   <td>{`${ROLE_LABELS[c.byRole as Role] ?? c.byRole}${c.secondConfirmation ? ', confirmed twice' : ''}`}</td>
                 </tr>
@@ -171,7 +175,7 @@ function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: 
                 <td className="num">{shortOf(state, k)}</td>
                 <td>
                   {r.sides.map((s) => (
-                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (state.matches.byKey[r.matchKey]?.match.sides.find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
+                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (sidesPlayed(state.matches.byKey[r.matchKey]?.match.sides ?? [], r).find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
                   ))}
                 </td>
                 <td className="num">
@@ -295,10 +299,42 @@ export function askToConfirm(r: Reply): string | null {
   return !r.ok && r.code === 'confirm' ? (r.says ?? null) : null;
 }
 
+/** The disqualified teams a correction changed, after the scores in the corrections report. */
+export function dqNote(changes: readonly CorrectionChange[] | undefined, when: 'before' | 'after'): string {
+  const side = (path: string) => sideLabel(path.slice(0, -'.disqualified'.length));
+  return (changes ?? [])
+    .filter((x) => x.path.endsWith('.disqualified'))
+    .map((x) => `. ${side(x.path)} disqualified: ${String(x[when] ?? '').split(' ').join(', ') || 'none'}`)
+    .join('');
+}
+
+/** The disqualified teams after a correction with these `marks` (team to disqualified or not), and what they change. */
+export function dqAfter(result: Pick<MatchResult, 'sides'> | undefined, marks: Readonly<Record<string, boolean>>): { teams: string[]; changed: string[] } {
+  const all = result?.sides.flatMap((s) => s.teams.map((team) => ({ team, was: s.disqualified.includes(team) }))) ?? [];
+  const now = all.map((x) => ({ ...x, is: marks[x.team] ?? x.was }));
+  return { teams: now.filter((x) => x.is).map((x) => x.team), changed: now.filter((x) => x.is !== x.was).map((x) => x.team) };
+}
+
+/** What the disqualified teams of a correction mean, in the words of the commit sheet. */
+export function dqLines(state: Pick<OpenArenaState, 'matches' | 'playoffs'>, matchKey: string, dq: readonly string[]): string[] {
+  const sides = state.matches.byKey[matchKey]?.match.sides ?? [];
+  const bracket = state.playoffs?.bracket;
+  const noShows = sides.flatMap((s) => s.noShows ?? []).filter((n) => n.counts !== 'zero' || dq.includes(n.team));
+  const zero = noShows.filter((n) => n.counts === 'zero').map((n) => n.team);
+  const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: sides.filter((s) => s.teams.some((t) => zero.includes(t))).map((s) => s.id) } : null;
+  return commitWords('', { totals: {}, dqMarks: [...dq], noShows, dqLoses }, sides, (id) => id, sideLabel).lines;
+}
+
+/** What the page sends. The disqualified teams go with it only when they change, so any other correction keeps them. */
+export function correctionBody(matchKey: string, values: Record<string, unknown>, dq: ReturnType<typeof dqAfter>, reason: string, confirm: boolean): Record<string, unknown> {
+  return { matchKey, values, ...(dq.changed.length > 0 ? { dq: dq.teams } : {}), reason, confirm };
+}
+
 function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: string[] }) {
   const [matchKey, setMatchKey] = useState(keys[keys.length - 1]!);
   const [paths, setPaths] = useState<Record<string, PathInfo>>({});
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [marks, setMarks] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState('');
   const [needsConfirm, setNeedsConfirm] = useState<string | null>(null);
   const [disputeTeam, setDisputeTeam] = useState('');
@@ -309,6 +345,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
 
   useEffect(() => {
     setEdits({});
+    setMarks({});
     setNeedsConfirm(null);
     void get(`/api/review?match=${encodeURIComponent(matchKey)}`).then((r) => {
       const view = r.view as { paths?: Record<string, PathInfo> } | null;
@@ -322,11 +359,24 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       .map(([p, v]) => [p, paths[p]?.kind === 'boolean' ? v === 'true' : paths[p]?.kind === 'choice' ? v : Number(v)]),
   );
 
+  const dq = dqAfter(result, marks);
+
+  // A question already asked was about the values it showed, so a change asks again.
+  const edit = (p: string, v: string) => {
+    setEdits({ ...edits, [p]: v });
+    setNeedsConfirm(null);
+  };
+  const mark = (team: string, on: boolean) => {
+    setMarks({ ...marks, [team]: on });
+    setNeedsConfirm(null);
+  };
+
   const submit = async (confirm: boolean) => {
-    const r = await act.run('/api/correction', { matchKey, values: changed, reason, confirm });
+    const r = await act.run('/api/correction', correctionBody(matchKey, changed, dq, reason, confirm));
     setNeedsConfirm(confirm ? null : askToConfirm(r));
     if (r.ok) {
       setEdits({});
+      setMarks({});
       setReason('');
     }
   };
@@ -335,7 +385,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
 
   return (
     <Section title="Correct a committed score (Official)">
-      <p className="aio-muted">A correction keeps the old result in the log with the reason, and rankings recompute from it.</p>
+      <p className="aio-muted">A correction keeps the old result in the log with the reason, and the rankings and the playoff bracket follow the corrected result.</p>
       <div className="aio-row">
         <Labeled label="Match">
           <select className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
@@ -355,12 +405,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
               <td>{info.label}</td>
               <td>
                 {info.kind === 'boolean' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
+                  <select className="select" value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => edit(p, e.target.value)}>
                     <option value="false">No</option>
                     <option value="true">Yes</option>
                   </select>
                 ) : info.kind === 'choice' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}>
+                  <select className="select" value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => edit(p, e.target.value)}>
                     <option value="">None</option>
                     {(info.choices ?? []).map((c) => (
                       <option key={c} value={c}>
@@ -374,20 +424,45 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
                     inputMode="numeric"
                     size={5}
                     value={edits[p] ?? String(current[p] ?? 0)}
-                    onChange={(e) => setEdits({ ...edits, [p]: e.target.value })}
+                    onChange={(e) => edit(p, e.target.value)}
                   />
                 )}
               </td>
             </tr>
           ))}
+          {(result?.sides ?? []).flatMap((s) =>
+            s.teams.map((t) => {
+              const on = dq.teams.includes(t);
+              return (
+                <tr key={`dq-${t}`}>
+                  <td>
+                    {`Team ${t} (${sideLabel(s.id)})`} <span className="aio-muted">{teamLabel(state.teams.byNumber[t])}</span>
+                  </td>
+                  <td>
+                    <div className="aio-row">
+                      <span>{`${on ? '✕ Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
+                      <button type="button" className="btn" aria-label={on ? `Take back the disqualification of ${t}` : `Disqualify ${t}`} disabled={act.busy} onClick={() => mark(t, !on)}>
+                        {on ? 'Take back' : 'Disqualify'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            }),
+          )}
         </tbody>
       </table>
         </div>
+      {dq.changed.length > 0 ? (
+        <Callout kind="warn">
+          <p>{`After this correction: ${dqLines(state, matchKey, dq.teams).join(' ')}`}</p>
+        </Callout>
+      ) : null}
       <div className="aio-row">
         <Labeled label="Reason (kept in the log)">
           <input className="input" size={56} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
-        <button type="button" className="btn primary" disabled={act.busy || !reason.trim() || Object.keys(changed).length === 0} onClick={() => void submit(false)}>
+        <button type="button" className="btn primary" disabled={act.busy || !reason.trim() || (Object.keys(changed).length === 0 && dq.changed.length === 0)} onClick={() => void submit(false)}>
           Correct the score
         </button>
       </div>

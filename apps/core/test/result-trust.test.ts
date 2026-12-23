@@ -125,6 +125,24 @@ describe('a trustworthy committed result', () => {
     expect(core.state().scoring.entries.qm1!.headReferee!.flat).toEqual({ 's.blue.minorFouls': 2 });
   });
 
+  it('counts the same foul added on two panels at once twice, and a tap sent again once', async () => {
+    const flat = () => core.state().scoring.entries.qm1!.headReferee!.flat!;
+    const tap = (who: Device, id: string, by = 1, path = 's.red.minorFouls') => who.post('/api/review/adjust', { matchKey: 'qm1', add: { [path]: by }, tap: id, reason: 'Minor fouls.' });
+    await Promise.all([good(tap(d.ref, 'panel-a-0001')), good(tap(d.desk, 'panel-b-0001'))]);
+    expect(flat()['s.red.minorFouls']).toBe(2);
+    const seq = core.log.lastSeq;
+    await good(tap(d.ref, 'panel-a-0001'));
+    expect(core.log.lastSeq).toBe(seq);
+    // The log holds the taps, so one sent again after a restart counts once too.
+    expect(replay(core.log.events).scoring.entries.qm1!.headReferee!.taps).toEqual(expect.arrayContaining(['panel-a-0001', 'panel-b-0001']));
+    await good(tap(d.ref, 'panel-a-0002', -5));
+    expect(flat()).toEqual({ 's.blue.minorFouls': 2, 's.red.minorFouls': 0 });
+    for (const body of [{ add: { 's.red.minorFouls': 1 } }, { add: { 's.red.minorFouls': 0.5 }, tap: 'panel-a-0003' }, { add: { 's.red.autoGears': 1 }, tap: 'panel-a-0003' }, { add: { 's.green.minorFouls': 1 }, tap: 'panel-a-0003' }, { add: {}, tap: 'panel-a-0003' }]) {
+      expect((await d.ref.post('/api/review/adjust', { matchKey: 'qm1', reason: 'Minor fouls.', ...body })).status, JSON.stringify(body)).toBe(422);
+    }
+    expect(flat()['s.red.minorFouls']).toBe(0);
+  });
+
   it('keeps a disqualification mark as a private fact until the commit', async () => {
     await finish('qm1');
     const team = redTeam('qm1');
@@ -133,7 +151,7 @@ describe('a trustworthy committed result', () => {
     await good(mark(d.ref, 'qm1', team));
     expect((await view('qm1')).dqMarks).toEqual([team]);
     expect((await good(d.desk.get('/api/review?match=qm1'))).view.dqMarks).toEqual([team]);
-    const ev = core.log.events.at(-1)!;
+    const ev = core.log.events.filter((e) => e.type === 'desk.score.dqMarked').at(-1)!;
     expect(ev).toMatchObject({ type: 'desk.score.dqMarked', visibility: 'private', data: { matchKey: 'qm1', team, marked: true, byRole: 'official' } });
     const shown = JSON.stringify([(await d.viewer.get('/api/public-state')).body, (await d.viewer.get('/api/feed?afterSeq=0')).body, (await d.tablets.red.get('/api/score/context?station=red')).body]);
     expect(shown).not.toMatch(/dqMark|foulsChecked/);
@@ -249,5 +267,126 @@ describe('a trustworthy committed result', () => {
     core = await boot('main');
     expect(core.state().scoring.dqMarks!.qm3).toEqual([team]);
     expect(core.state().scoring.foulsChecked!.qm3).toMatchObject({ byRole: 'official' });
+  }, 60_000);
+});
+
+describe('a recount against the head referee\'s own value', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  let seq = 0;
+  const GEARS = 's.red.autoGears';
+
+  const good = async (p: Promise<{ status: number; body: any }>) => {
+    const r = await p;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body;
+  };
+  const view = async (k: string) => (await good(d.ref.get(`/api/review?match=${k}`))).view;
+  const send = (k: string, st: Station, values: Record<string, unknown> = {}, final = true) =>
+    good(d.tablets[st].post('/api/score/entry', { matchKey: k, stationId: st, device: `tablet-${st}`, seq: ++seq, values, ...(final ? { final: true, returns: core.state().scoring.returns?.[k] ?? 0 } : {}) }));
+  const set = (k: string, values: Record<string, unknown>, who = d.ref, more: Record<string, unknown> = {}) => who.post('/api/review/adjust', { matchKey: k, values, reason: 'Counted it myself.', ...more });
+  const back = (k: string) => good(d.ref.post('/api/review/return', { matchKey: k, reason: 'Recount Red.' }));
+  const commit = (k: string) => d.ref.post('/api/review/commit', { matchKey: k, screen: 'headReferee', dq: [] });
+  /** Plays a match to the review, with Red's gears as sent. */
+  const play = async (k: string, gears?: number) => {
+    for (const st of STATIONS) await good(d.tablets[st].post('/api/score/presence', { stationId: st }));
+    await good(d.desk.post('/api/match/load', { matchKey: k }));
+    await good(d.desk.post('/api/match/start', { matchKey: k }));
+    await good(d.desk.post('/api/match/end', { matchKey: k }));
+    for (const st of STATIONS) await send(k, st, st === 'red' && gears !== undefined ? { [GEARS]: gears } : {});
+  };
+  const done = async (k: string) => {
+    await good(commit(k));
+    await good(d.desk.post('/api/match/post', { matchKey: k }));
+  };
+
+  beforeAll(async () => {
+    core = await boot('recount');
+    d = await setUp(core);
+  }, 60_000);
+  afterAll(async () => {
+    await core.close();
+  });
+
+  it('asks when the scorer sends another value after a send back, and one value settles it', async () => {
+    await play('qm1', 3);
+    await good(set('qm1', { [GEARS]: 4, 's.blue.minorFouls': 1 }));
+    expect((await view('qm1')).blockers).toEqual([]);
+    await back('qm1');
+    await send('qm1', 'blue');
+    await send('qm1', 'field');
+    await send('qm1', 'red', { [GEARS]: 6 });
+    const v = await view('qm1');
+    expect(v.differences).toEqual([{ path: GEARS, label: 'Red: Gears scored in AUTO', settled: false, values: [{ stationId: 'headReferee', value: 4 }, { stationId: 'red', value: 6 }] }]);
+    expect(v.blockers).toEqual(['The head referee and a scorer differ on Red: Gears scored in AUTO (Head referee: 4, Red scorer: 6). Choose the value on the head referee panel.']);
+    expect((await commit('qm1')).status).toBe(409);
+    // The question follows from the log alone.
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events]))).toBe(canonicalize(core.state()));
+    // The same value again is an answer too.
+    await good(set('qm1', { [GEARS]: 4 }));
+    expect(await view('qm1')).toMatchObject({ differences: [], blockers: [], flat: { [GEARS]: 4 } });
+    // A foul never answers it, and never asks.
+    await back('qm1');
+    for (const st of STATIONS) await send('qm1', st, st === 'red' ? { [GEARS]: 6 } : {});
+    await good(set('qm1', { 's.blue.minorFouls': 2 }));
+    expect((await view('qm1')).differences.map((x: { path: string }) => x.path)).toEqual([GEARS]);
+    await good(set('qm1', { [GEARS]: 6 }));
+    expect((await view('qm1')).refereeValues).toEqual([{ path: GEARS, label: 'Red: Gears scored in AUTO', value: 6, said: [{ stationId: 'red', value: 6 }] }]);
+    await done('qm1');
+    expect((await view('qm1')).differences).toEqual([]);
+  }, 60_000);
+
+  it('does not ask for the same value, and asks again when the scorer changes a value after the head referee chose', async () => {
+    await play('qm2', 3);
+    await good(set('qm2', { [GEARS]: 4 }));
+    // Sent again as it was when the head referee set 4, with no send back: nothing new.
+    await send('qm2', 'red', { [GEARS]: 3 });
+    expect((await view('qm2')).differences).toEqual([]);
+    await back('qm2');
+    for (const st of STATIONS) await send('qm2', st, st === 'red' ? { [GEARS]: 4 } : {});
+    expect(await view('qm2')).toMatchObject({ differences: [], blockers: [] });
+    await send('qm2', 'red', { [GEARS]: 7 });
+    expect((await view('qm2')).differences).toHaveLength(1);
+    // Dropped: the scorer's value counts, and the fouls stay.
+    await good(set('qm2', { 's.red.majorFouls': 1 }));
+    await good(set('qm2', { [GEARS]: null }, d.desk));
+    const v = await view('qm2');
+    expect(v).toMatchObject({ differences: [], blockers: [], refereeValues: [], flat: { [GEARS]: 7, 's.red.majorFouls': 1 } });
+    await done('qm2');
+  }, 60_000);
+
+  it('refuses a value set from a panel that has not shown the scorer\'s newest one', async () => {
+    await play('qm3', 3);
+    await send('qm3', 'red', { [GEARS]: 6 });
+    const stale = await set('qm3', { [GEARS]: 4 }, d.ref, { saw: { [GEARS]: { red: 3 } } });
+    expect(stale.status).toBe(409);
+    expect(stale.body.says).toBe('A scorer sent a newer value for Red: Gears scored in AUTO. Check it, then set the value again.');
+    expect((await view('qm3')).flat[GEARS]).toBe(6);
+    expect(stale.body.code).toBe('newerValue');
+    await good(set('qm3', { [GEARS]: 4 }, d.ref, { saw: { [GEARS]: { red: 6 } } }));
+    // A drop has the same check: another panel's newer value, or a scorer's, is never dropped or let in unseen.
+    const drop = (headReferee: number, red: number) => set('qm3', { [GEARS]: null }, d.desk, { saw: { [GEARS]: { headReferee, red } } });
+    await good(set('qm3', { [GEARS]: 5 }));
+    for (const [hr, red] of [[4, 6], [5, 3]] as const) {
+      const old = await drop(hr, red);
+      expect(old.status).toBe(409);
+      expect(old.body.says).toBe('The value for Red: Gears scored in AUTO changed after this screen showed it. Check it, then press Drop again.');
+    }
+    expect((await view('qm3')).flat[GEARS]).toBe(5);
+    await good(drop(5, 6));
+    expect((await view('qm3')).flat[GEARS]).toBe(6);
+    // Dropped already on another panel: nothing is left to refuse.
+    await good(drop(5, 6));
+    await good(set('qm3', { [GEARS]: 4 }));
+    expect((await view('qm3')).blockers).toEqual([]);
+    await back('qm3');
+    await send('qm3', 'red', { [GEARS]: 6 });
+    // A restart keeps the open question.
+    const before = canonicalize(core.state().scoring);
+    await core.close();
+    core = await boot('recount');
+    expect(canonicalize(core.state().scoring)).toBe(before);
+    expect(core.state().scoring.entries.qm3!.headReferee!.over![GEARS]).toEqual({ returns: 0, said: { red: 6 } });
+    expect(core.state().scoring.entries.qm3!.red!.returns).toBe(1);
   }, 60_000);
 });
