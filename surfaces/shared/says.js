@@ -266,6 +266,9 @@ const COUNTDOWN_MAX_MIN = 12 * 60;
 /** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed, or is another day, has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
 export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes > COUNTDOWN_MAX_MIN ? kind : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
 
+/** A start time's line with its day, when that is not today: "Scheduled \u00b7 Mon, Dec 28". @param {string} line @param {string} day otherDay() */
+export const withDay = (line, day) => (day ? `${line} \u00b7 ${day}` : line);
+
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
 

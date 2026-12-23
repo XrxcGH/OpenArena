@@ -400,6 +400,8 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(pub.body.results.qm1.sides[0].score).toBe(15);
     expect(JSON.stringify(pub.body)).not.toContain('tablet-red');
     expect(pub.body.teams['99901']).toBe('Fixture Team 1');
+    // Every screen shows its times by the event's clock.
+    expect(pub.body.event.timeZone).toBe('America/Los_Angeles');
     const feed = await new Device(d.base).get('/api/feed?afterSeq=0');
     const types = new Set((feed.body.events as Array<{ type: string }>).map((e) => e.type));
     expect(types.has('score.final')).toBe(true);

@@ -11,6 +11,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
+import { otherDay } from '../shared/event-time.js';
 import {
   PIT_LIST_ROWS,
   PIT_RANK_ROWS,
@@ -139,7 +140,8 @@ export function nowCard(state, nowMs, opts) {
 
 /**
  * The on-deck card: the first upcoming match not on a field yet, with its
- * start time and whether that time is an estimate. Null when none is left.
+ * start time and whether that time is an estimate. The day of a match that is
+ * not today stands in place of the call to queuing. Null when none is left.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {PitOptions} opts
@@ -149,7 +151,7 @@ export function deckCard(state, nowMs, opts) {
   const row = deckRows(state, nowMs, null).find((r) => r.onDeck);
   if (!row) return null;
   return {
-    label: nowCardLine([ARENA_WORDS.onDeck, ARENA_WORDS.reportToQueuing]),
+    label: nowCardLine([ARENA_WORDS.onDeck, otherDay(row.atMs, nowMs) || ARENA_WORDS.reportToQueuing]),
     short: matchShort(row.record.match),
     time: row.atMs === null ? '' : opts.clockText(row.atMs),
     timeLabel: row.atMs === null ? '' : row.label,
@@ -186,7 +188,7 @@ export function scheduleView(state, nowMs, opts) {
   const note = allPlayed(state) ? SAYS.allPlayed.what : field && full.length > NOTE_LINE ? field : full;
   const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
   const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
-  return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
+  return { rows, note, timesNote: deckTimesNote(shown, nowMs), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
 }
 
 /** An alliance number from the playoffs' by-match map, or null. @param {unknown} v @returns {number | null} */

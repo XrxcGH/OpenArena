@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
-import { timeOf } from '../lib/time.js';
+import { dateOf, timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout } from '../shell/pageKit.js';
@@ -143,11 +143,6 @@ const minutesOf = (sec: number): string => String(Math.round((sec / 60) * 100) /
 /** Whether these matches run over more than one day by the event's clock, so their times need the weekday. */
 export function onSeveralDays(matches: readonly ScheduledMatch[], timeZone: string | undefined): boolean {
   return new Set(matches.map((m) => dateOf(m.scheduledStart, timeZone))).size > 1;
-}
-
-function dateOf(iso: string, timeZone: string | undefined): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(t);
 }
 
 const STOP_WORDS: Record<FitStop, string> = { time: 'Time', turnaround: 'Team rest', limit: 'Most per team', most: 'Most allowed' };

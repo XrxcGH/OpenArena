@@ -143,9 +143,10 @@ describe('deckRows', () => {
 
   it('names the kind of times in the head note', () => {
     const rows = deckRows(stateWith([record(4, 'scheduled', ['99901'], ['99902'])]), T0);
-    expect(deckTimesNote(rows)).toBe(TIMES_SCHEDULED);
-    expect(deckTimesNote([{ atMs: T0, label: 'Estimate', now: '' }])).toBe(TIMES_ESTIMATED);
-    expect(deckTimesNote([{ atMs: null, label: '', now: 'Playing now' }])).toBe('');
+    expect(deckTimesNote(rows, T0)).toBe(TIMES_SCHEDULED);
+    const rec = rows[0]!.record;
+    expect(deckTimesNote([{ record: rec, atMs: T0, label: 'Estimate', now: '' }], T0)).toBe(TIMES_ESTIMATED);
+    expect(deckTimesNote([{ record: rec, atMs: null, label: '', now: 'Playing now' }], T0)).toBe('');
   });
 });
 

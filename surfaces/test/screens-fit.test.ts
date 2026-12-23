@@ -88,13 +88,17 @@ function world(each: number, pack: any) {
 /** What each screen is asked to show, by name. */
 function states(each: number, pack: any): Record<string, Shown> {
   const w = world(each, pack);
-  const { rec, later, show, live, result, started, posted, league, M, OT, card, other, selection } = w;
+  const { rec, later, show, live, result, started, posted, league, M, OT, card, other, selection, now, iso } = w;
   const two = { event: { name: EVENT, fields: FIELDS } };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
   const out: Record<string, Shown> = {
     'before the first match': show(later(40 * MIN)),
     'before the first match, late': show(later(-60 * MIN)),
     'up next, scheduled': show([rec('now', 'posted', started(300)), ...later(11 * MIN)], result(287, 264)),
+    'before the first match, tomorrow': show(later(24 * 60 * MIN)),
+    'up next, tomorrow': show([rec('now', 'posted', started(300)), ...later(24 * 60 * MIN)], result(287, 264)),
+    'up next, the last one today': show([rec('now', 'posted', started(300)), ...later(11 * MIN).map((r, i) => (i ? { ...r, match: { ...r.match, scheduledStart: iso(now + 24 * 60 * MIN + i * 7 * MIN) } } : r))], result(287, 264)),
+    'final, next match tomorrow': show([rec('now', 'posted', posted), ...later(24 * 60 * MIN)], result(287, 264)),
     'up next, late': show([rec('now', 'posted', started(300)), ...later(-60 * MIN)], result(287, 264)),
     'up next, estimate': show([...w.pace, ...later(0)]),
     'up next in the playoffs': show([...w.pace, ...later(0).map((r, i) => ({ ...r, match: { ...r.match, level: 'playoff', set: 11 + i, number: i + 1 } }))], league),
@@ -118,6 +122,7 @@ function states(each: number, pack: any): Record<string, Shown> {
     'live, playoff': show([rec('now', 'running', { ...started(5), ...M }), ...later(7 * MIN)], { ...live(), ...league }),
     'live, overtime': show([rec('now', 'running', { ...started(5), ...OT }), ...later(7 * MIN)], { ...live(), ...league }),
     'live, status card': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), ...card }),
+    'live, next match tomorrow': show([rec('now', 'running', started(5)), ...later(24 * 60 * MIN)], live()),
     stopped: show([rec('now', 'aborted', started(60)), ...later(7 * MIN)], live(), [{ type: 'match.aborted', at: w.iso(w.now - 5000), data: { matchKey: 'now' } }]),
     'stopped, playoff': show([rec('now', 'aborted', { ...started(60), ...M }), ...later(7 * MIN)], league),
     'scorers entering': show([rec('now', 'scoring', started(200)), ...later(7 * MIN)], live()),

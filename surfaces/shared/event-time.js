@@ -1,0 +1,37 @@
+// @ts-check
+/**
+ * Times of day by the event's clock, on a screen set to any time zone. The
+ * zone comes with the public state; until then, and with an older core, times
+ * follow the screen's own zone.
+ */
+
+/** @type {string | undefined} */
+let zone;
+
+/** Takes the event's time zone. One this browser does not know changes nothing. @param {unknown} timeZone */
+export function setEventZone(timeZone) {
+  const next = typeof timeZone === 'string' && timeZone ? timeZone : undefined;
+  if (next === zone) return;
+  try {
+    new Intl.DateTimeFormat([], { timeZone: next });
+    zone = next;
+  } catch {
+    zone = undefined;
+  }
+}
+
+/** A formatter on the event's clock. @param {string | []} locale @param {Intl.DateTimeFormatOptions} options */
+export const eventFormat = (locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: zone });
+
+/** A time of day in the screen's own style. @param {number} ms @param {boolean} [seconds] */
+export const timeText = (ms, seconds = false) => eventFormat([], { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }).format(ms);
+
+/** The date by the event's clock, as "Mon, Dec 28". @param {number} ms */
+const dayText = (ms) => eventFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(ms);
+
+/** The date of a time that is not today, or an empty text. @param {number | null} ms @param {number} nowMs */
+export function otherDay(ms, nowMs) {
+  if (ms === null) return '';
+  const day = dayText(ms);
+  return day === dayText(nowMs) ? '' : day;
+}

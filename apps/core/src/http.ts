@@ -260,7 +260,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     rankings: state.rankings,
     alerts: state.alerts,
     event: state.event.settings
-      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, fields: state.event.settings.fields }
+      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields }
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),

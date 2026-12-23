@@ -10,8 +10,9 @@
  */
 
 import { clockView } from '../shared/clock.js';
+import { otherDay } from '../shared/event-time.js';
 import { allPlayed, fieldLabel, isPractice, matchOnField, matchTitle, nextForStation, nextPeriodLine, railView, stationLabel, teamName, timerPlate, upcomingWithTimes } from '../shared/model.js';
-import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine } from '../shared/says.js';
+import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine, withDay } from '../shared/says.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
@@ -90,11 +91,11 @@ export function timerView(state, season, nowMs, opts = {}) {
       const n = nextForStation(state, nowMs, station, fieldId, labels);
       if (n) {
         stationNext = n;
-        next = { label: ARENA_WORDS.nextOnStation, title: n.title, atMs: n.atMs, line: stationNextLine(n.label, n.name || n.team, n.station) };
+        next = { label: ARENA_WORDS.nextOnStation, title: n.title, atMs: n.atMs, line: stationNextLine(withDay(n.label, otherDay(n.atMs, nowMs)), n.name || n.team, n.station) };
       }
     } else {
       const up = upcomingWithTimes(state, nowMs, fieldId)[0];
-      if (up) next = { label: ARENA_WORDS.upNext, title: matchTitle(up.record.match), atMs: up.atMs, line: up.label };
+      if (up) next = { label: ARENA_WORDS.upNext, title: matchTitle(up.record.match), atMs: up.atMs, line: withDay(up.label, otherDay(up.atMs, nowMs)) };
     }
   }
 

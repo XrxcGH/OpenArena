@@ -21,6 +21,11 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Restore words**: the button is now **Prepare the restore**. The restore still runs only when you restart OpenArena from there.
 - **Events**: the folder a restore kept shows when it was last open. Before, it said "Never".
 
+**Screens**
+
+- **Times on every screen follow the event's time zone**, also on a tablet or TV set to another zone.
+- **A match on another day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.
