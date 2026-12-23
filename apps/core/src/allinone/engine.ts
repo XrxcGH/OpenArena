@@ -35,6 +35,7 @@ import {
   sidesPlayed,
   outcomeWords,
   planScheduleEdit,
+  offeredCycleSec,
   planScheduleFit,
   playoffOutcome,
   playoffWrites,
@@ -378,14 +379,16 @@ export class Engine {
       resetSec: pack.fieldResetSec,
       ...(given(input.minGapMatches) ? { minGapMatches: input.minGapMatches } : {}),
       ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin }),
-      ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
+      // 'season': the box was not touched. An empty one means no limit.
+      ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam === 'season' ? pack.schedule.matchesPerTeamDefault : input.maxMatchesPerTeam } : {}),
       ...(given(input.takeTurns) ? { takeTurns: input.takeTurns } : {}),
       timeZone: s.timeZone,
       seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
     } as ScheduleFitInput;
     const shape = shapeFromProfile(this.profile()!, s.tables.map((t) => t.tableId));
+    if (!given(input.cycleTimeSec)) req.cycleTimeSec = offeredCycleSec(req, shape);
     const r = planScheduleFit(req, shape);
-    const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null };
+    const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null, matchesPerTeam: pack.schedule.matchesPerTeamDefault };
     // The form shows the season's values in its empty boxes, also when nothing fits.
     if (!r.ok) return { ok: false, status: 422, says: 'No schedule fits this request.', problems: r.problems, body: { used } };
     const fit = r.plan.facts;

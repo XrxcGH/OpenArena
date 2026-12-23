@@ -28,6 +28,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Replay of a tied playoff match**: it is played before the next round starts, as the FTC and FRC manuals say. Before, a tie in the last match of a round was replayed after the first match of the next round.
 - **Too few teams for playoffs**: the message gives the number of teams the smallest playoff really needs, and says what to do.
 - **Team list in setup**: **Save and continue** imports the list you pasted. Before, it was lost without a word.
+- **First values on the Schedule page**: the limit on matches per team starts at the season's usual number, 5 for FTC BIOBUZZ and 6 for FRC REBUILT. Before, it was empty, and a team could get 10 or 20 matches. Empty the box for no limit. Days that are over are left out. For an event of several days, the minutes between starts begin with a value that uses all the days, up to 30 minutes, so the matches no longer all end on the first morning. What you type stays.
 - **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
 
 **Desk and exports**

@@ -48,6 +48,18 @@ describe('the schedule form filled in from the event', () => {
     expect(at('2027-03-13T19:00:00Z')).toMatchObject({ start: '14:15', lunchFrom: '', lunchTo: '', stop: '17:15' });
   });
 
+  it('leaves out the days that are over, also from the last draft', () => {
+    const second = new Date('2027-03-14T15:39:00Z');
+    expect(fitFormFor(eventState(), second).days).toMatchObject([{ date: '2027-03-14', start: '12:00' }]);
+    const s = eventState();
+    const p = plan({ cycleTimeSec: 450 });
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    expect(fitFormFor(s, second)).toMatchObject({ days: [{ date: '2027-03-14', start: '09:00' }], cycleMin: '7.5' });
+    // An event that is all over keeps its days.
+    expect(fitFormFor(eventState(), new Date('2027-03-20T12:00:00Z')).days).toHaveLength(2);
+  });
+
   it('starts from the last draft made for these days', () => {
     const s = eventState();
     const p = plan({ cycleTimeSec: 450, turnaroundMin: 8, maxMatchesPerTeam: 6, takeTurns: true });
@@ -64,8 +76,10 @@ describe('the schedule form filled in from the event', () => {
 describe('what the form asks the core', () => {
   it('leaves untouched and empty boxes to the season, and sends a wrong one as typed', () => {
     const form = fitFormFor(eventState(), NOW);
-    expect(Object.keys(fitRequest(form))).toEqual(['days']);
-    expect(Object.keys(fitRequest({ ...form, cycleMin: '', restMin: ' ' }))).toEqual(['days']);
+    const { days: _days, ...untouched } = fitRequest(form);
+    expect(untouched).toEqual({ maxMatchesPerTeam: 'season' });
+    // An emptied limit is no limit.
+    expect(Object.keys(fitRequest({ ...form, cycleMin: '', restMin: ' ', most: '' }))).toEqual(['days']);
     expect(fitRequest({ ...form, cycleMin: '5.5', restMin: '0', most: '8', takeTurns: true })).toMatchObject({ cycleTimeSec: 330, turnaroundMin: 0, maxMatchesPerTeam: 8, takeTurns: true });
     expect(fitRequest({ ...form, cycleMin: 'five' }).cycleTimeSec).toBe('five');
   });

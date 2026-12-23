@@ -134,6 +134,8 @@ export interface ScheduleFitUsed {
   cycleTimeSec: number;
   matchSec: number;
   turnaroundMin: number | null;
+  /** The season's usual limit on matches per team. */
+  matchesPerTeam: number;
 }
 
 export type QualityRuleId =
