@@ -2,6 +2,10 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
+
 ## 0.1.0-beta.9
 
 Released 2026-12-23.

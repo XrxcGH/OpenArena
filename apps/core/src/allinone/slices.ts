@@ -2,8 +2,9 @@
 
 const SLICE_MS = 8;
 
-export async function runInSlices<T>(steps: Generator<void, T>, sliceMs = SLICE_MS): Promise<T> {
-  for (;;) {
+/** Null when `stopped` says so before the end. */
+export async function runInSlices<T>(steps: Generator<void, T>, stopped: () => boolean = () => false, sliceMs = SLICE_MS): Promise<T | null> {
+  while (!stopped()) {
     const until = performance.now() + sliceMs;
     do {
       const step = steps.next();
@@ -11,4 +12,5 @@ export async function runInSlices<T>(steps: Generator<void, T>, sliceMs = SLICE_
     } while (performance.now() < until);
     await new Promise((next) => setImmediate(next));
   }
+  return null;
 }

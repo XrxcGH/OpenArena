@@ -90,6 +90,9 @@ function fromCommand(r: CommandResult, extra?: (body: unknown) => Record<string,
   return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
 }
 
+/** True once the page that asked is gone (closed, reloaded, or off the network), so work it waits for can end. */
+const left = (c: Ctx) => () => c.req.socket.destroyed;
+
 const DESK: Role[] = ['desk'];
 const REVIEW: Role[] = ['desk', 'official'];
 const OFFICIAL: Role[] = ['official', 'desk'];
@@ -114,14 +117,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
   { method: 'GET', path: '/api/pack', roles: ANY, loopbackOnly: false, says: 'The event\'s season pack (game rules, public).', handle: (d) => ok({ pack: d.engine.pack(), stations: d.engine.stations(), sideIds: d.engine.sideIds(), practiceShape: d.engine.practiceShape() }) },
 
-  { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: (d, c) => fromCommand(d.engine.generateSchedule(c.actor, c.body as never)) },
+  { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: async (d, c) => fromCommand(await d.engine.generateSchedule(c.actor, c.body as never, left(c))) },
   {
     method: 'POST',
     path: '/api/schedule/fit',
     roles: ADMIN,
     loopbackOnly: false,
     says: 'Drafts as many equal matches as the days hold. A dry run only says how many fit.',
-    handle: async (d, c) => fromCommand(await d.engine.fitSchedule(c.actor, c.body)),
+    handle: async (d, c) => fromCommand(await d.engine.fitSchedule(c.actor, c.body, left(c))),
   },
   { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
   {

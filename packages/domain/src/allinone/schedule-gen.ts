@@ -329,7 +329,7 @@ function inMatch(slots: Int32Array, perMatch: number, m: number, team: number): 
 }
 
 /** Deals appearances match by match: most matches left first, then longest since last played, ties at random. */
-function deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number, rested?: Uint8Array): Int32Array {
+function* deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number, rested?: Uint8Array): Generator<void, Int32Array> {
   const slots = new Int32Array(matchCount * perMatch);
   const last = new Int32Array(n).fill(-1_000_000);
   const jitter = new Float64Array(n);
@@ -348,6 +348,7 @@ function deal(n: number, perMatch: number, matchCount: number, remaining: Int32A
       remaining[t]! -= 1;
       last[t] = m;
     });
+    yield;
   }
   return slots;
 }
@@ -447,7 +448,7 @@ export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, optio
   const minGap = Math.min(req.minGapMatches, reachableGap);
   const nextOk = timing?.nextOk ?? Int32Array.from({ length: matchCount }, (_, m) => m + minGap + 1);
   const L: Layout = { n, perMatch, tps, sides, matchCount, nextOk, strict: timing !== undefined, ...repeatGoals(n, req.matchesPerTeam, shape) };
-  const dealt = deal(n, perMatch, matchCount, remaining, rand, timing?.rested);
+  const dealt = yield* deal(n, perMatch, matchCount, remaining, rand, timing?.rested);
   const search = new Search(L, timing && sides === 2 ? evenSides(L, dealt) : dealt);
   let best = search.slots.slice();
   let bestCost = search.cost;
@@ -504,6 +505,7 @@ export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, optio
     surrogateAt.add(pick);
   }
 
+  yield;
   const times = timing?.starts ?? scheduleTimes(matchCount, req);
   const matches: ScheduledMatch[] = [];
   for (let m = 0; m < matchCount; m += 1) {
@@ -529,6 +531,7 @@ export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, optio
     });
   }
 
+  yield;
   const draftId = `d${hashString(`${req.seed}|${JSON.stringify(req)}`).toString(36)}`;
   return { draftId, seed: req.seed, method: GENERATOR_METHOD, request: req, matches, quality: checkScheduleQuality(matches, req, shape) };
 }

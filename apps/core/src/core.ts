@@ -635,6 +635,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       }
       // One may have gone up while the robot stopped.
       if (state.alerts.emergency) return stay(409, LIBRARY_SAYS.emergency);
+      engine.stopMakingSchedule();
       const id = next.kind === 'open' ? next.id : made;
       const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded }, byRole);
@@ -888,6 +889,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
+      engine.stopMakingSchedule();
       if (restartTimer) clearTimeout(restartTimer);
       if (undoSwitch) callOffSwitch();
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
