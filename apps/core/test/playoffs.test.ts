@@ -406,8 +406,8 @@ describe('a disqualification, a late correction, and a commit that stops partway
   it('finishes a commit that stopped before the score was saved', async () => {
     await toReview('sf2m2');
     const red = teamsOf('sf2m2', 'red')[0]!;
-    // Review started and the approval are written; the final score is not.
-    const restore = failWrite(3);
+    // The review started with the last final. The approval is written; the final score is not.
+    const restore = failWrite(2);
     const cut = await c.ref.post('/api/review/commit', { matchKey: 'sf2m2', dq: [red] });
     restore();
     expect(cut.status).toBe(500);
@@ -436,7 +436,8 @@ describe('a disqualification, a late correction, and a commit that stops partway
 
   it('catches the bracket up when the commit stopped after the score was saved', async () => {
     await toReview('sf3m1');
-    const restore = failWrite(4);
+    // The approval and the final score are written; the committed line is not.
+    const restore = failWrite(3);
     const cut = await c.ref.post('/api/review/commit', { matchKey: 'sf3m1' });
     restore();
     expect(cut.status).toBe(500);

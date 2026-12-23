@@ -500,3 +500,86 @@ describe('refusal codes on scorer replies', () => {
     expect(r.body.code).toBeUndefined();
   });
 });
+
+describe('the review starts on its own', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  beforeAll(async () => {
+    skew = 0;
+    core = await boot('auto-review');
+    d = await setUp(core);
+  });
+  afterAll(async () => {
+    await core.close();
+  });
+
+  let seq = 0;
+  const send = (st: 'red' | 'blue' | 'field', matchKey: string, extra: Record<string, unknown> = {}) =>
+    d.tablets[st].post('/api/score/entry', { matchKey, stationId: st, device: `tablet-${st}`, seq: (seq += 1), values: {}, final: true, ...extra });
+  const stateOf = (matchKey: string) => core.state().matches.byKey[matchKey]!.state;
+  const begun = (matchKey: string) => core.log.events.filter((e) => e.type === 'score.review.started' && e.matchKey === matchKey);
+  const play = async (matchKey: string) => {
+    expect((await d.desk.post('/api/match/load', { matchKey })).status).toBe(200);
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
+  };
+
+  it('when the last station sends final, on the public feed, and again after a send back', async () => {
+    await play('qm1');
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm1' })).status).toBe(200);
+    for (const st of ['red', 'blue'] as const) expect((await send(st, 'qm1')).status).toBe(200);
+    expect((await send('field', 'qm1', { final: false })).status).toBe(200);
+    expect(stateOf('qm1')).toBe('scoring');
+    expect((await send('field', 'qm1')).status).toBe(200);
+    expect(stateOf('qm1')).toBe('underReview');
+    expect(begun('qm1')).toMatchObject([{ visibility: 'public', by: 'core' }]);
+    // Asking for a review that is already on changes nothing.
+    expect((await d.desk.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
+    expect(begun('qm1')).toHaveLength(1);
+    expect((await d.desk.post('/api/review/return', { matchKey: 'qm1', reason: 'Recount Red.' })).status).toBe(200);
+    expect(stateOf('qm1')).toBe('scoring');
+    for (const st of ['red', 'blue'] as const) expect((await send(st, 'qm1', { returns: 1 })).status).toBe(200);
+    expect(stateOf('qm1')).toBe('scoring');
+    expect((await send('field', 'qm1', { returns: 1 })).status).toBe(200);
+    expect(stateOf('qm1')).toBe('underReview');
+  });
+
+  it('and still takes a corrected entry until the commit, which waits for its final', async () => {
+    expect((await send('red', 'qm1', { values: { 's.red.autoGears': 1 }, final: false, returns: 1 })).status).toBe(200);
+    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm1' })).body.problems).toEqual([expect.stringContaining('Waiting for Red scorer to send final.')]);
+    expect((await send('red', 'qm1', { values: { 's.red.autoGears': 2 }, returns: 1 })).status).toBe(200);
+    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().scoring.results.qm1!.sides[0]!.score).toBeGreaterThan(0);
+    expect((await send('red', 'qm1', { returns: 1 })).body.code).toBe('entriesClosed');
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm1' })).status).toBe(200);
+  });
+
+  it('when the last station is marked lost, and that station can still send its values', async () => {
+    await play('qm2');
+    // Finals that arrive just before the clock ends count once it has.
+    for (const st of ['red', 'blue'] as const) expect((await send(st, 'qm2')).status).toBe(200);
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm2' })).status).toBe(200);
+    expect(stateOf('qm2')).toBe('scoring');
+    expect((await d.desk.post('/api/review/lost', { matchKey: 'qm2', stationId: 'field', reason: 'Tablet broke' })).status).toBe(200);
+    expect(stateOf('qm2')).toBe('underReview');
+    expect((await send('field', 'qm2')).status).toBe(200);
+    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm2' })).status).toBe(200);
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
+  });
+
+  it('when a match ends with every final already in, and a failed write leaves the entry saved', async () => {
+    await play('qm3');
+    for (const st of ['red', 'blue', 'field'] as const) expect((await send(st, 'qm3')).status).toBe(200);
+    expect(stateOf('qm3')).toBe('running');
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'score.review.started') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm3' })).status).toBe(200);
+    expect(stateOf('qm3')).toBe('scoring');
+    core.log.append = real;
+    expect((await send('red', 'qm3')).status).toBe(200);
+    expect(stateOf('qm3')).toBe('underReview');
+  });
+});

@@ -586,10 +586,15 @@ function noteReviews(shown) {
   if (changed) save('reviewSeen', reviewSeen);
 }
 
-/** True when this tablet saw the match under review and it is back in scoring for the same run. @param {any} m */
+/**
+ * True when this tablet saw the match under review and it is back in scoring for the same run. The review starts on
+ * its own with the last final, so the feed can say under review while the last poll still says scoring: not sent back.
+ * @param {any} m
+ */
 function seenBackHere(m) {
-  const run = recordOf(m.matchKey)?.startedAt ?? '';
-  return m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
+  const r = recordOf(m.matchKey);
+  const run = r?.startedAt ?? '';
+  return m.state === 'scoring' && r?.state !== 'underReview' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
 }
 
 /**
@@ -747,7 +752,9 @@ function updateView(v, m) {
   const finalQueued = queue.some((q) => mine(q) && q.final === true);
   // Sent back: the core says so, so a tablet offline through the review knows too; or this tablet saw the review itself.
   const sentBack = sentBackNow({ state: m.state, coreSentBack: Boolean(m.sentBack), final: m.myEntry?.final === true, seenHere: seenBackHere(m) });
-  const phase = scorerPhase({ state: m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
+  // A review can start with this station marked lost, or its entry opened again: it can still check and send final.
+  const reopened = m.state === 'underReview' && m.myEntry?.final !== true;
+  const phase = scorerPhase({ state: reopened ? 'scoring' : m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
   // The sent-back band: the core says so with the reason, so a tablet that never saw the review shows it too.
   const backBand = m.state === 'scoring' && (Boolean(m.sentBack) || sentBack);
   v.m = m;

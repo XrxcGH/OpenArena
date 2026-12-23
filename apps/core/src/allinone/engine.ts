@@ -546,6 +546,7 @@ export class Engine {
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
         }),
+        ...this.#reviewWhenReady(record.match.matchKey),
       ],
       ...(actor === 'timer' ? {} : { says: `${matchName(record.match)} ended early. Scorers can finish their entries.` }),
     };
@@ -638,7 +639,7 @@ export class Engine {
     const role = byOf(actor, ['official', 'desk']);
     return {
       ok: true,
-      events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey })],
+      events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey }), ...this.#reviewWhenReady(record.match.matchKey)],
       says: `${matchName(record.match)} goes to the scorers with what was played.`,
     };
   }
@@ -793,7 +794,8 @@ export class Engine {
     }
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404, undefined, 'unknownMatch');
-    if (record.state !== 'running' && record.state !== 'scoring') {
+    // Under review a station can still send: one marked lost that came back, or a corrected entry. The commit waits for its final.
+    if (record.state !== 'running' && record.state !== 'scoring' && record.state !== 'underReview') {
       return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`, 409, undefined, 'entriesClosed');
     }
     // An entry made during an earlier run of this match never lands in a replay.
@@ -814,7 +816,7 @@ export class Engine {
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
     this.#claim(actor, station.stationId);
     this.presence.set(station.stationId, this.d.now().getTime());
-    return { ok: true, events: [ev], body: { duplicate: false, rev } };
+    return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
   }
 
   // -------------------------------------------------------------------------
@@ -892,6 +894,23 @@ export class Engine {
     return null;
   }
 
+  /**
+   * Starts the head referee's review once every station sent final or is marked lost, so the screens stop saying
+   * scorers are entering. What came before it is already saved, so a failed write here never refuses that: the
+   * match waits in scoring, and the commit starts the review.
+   */
+  #reviewWhenReady(matchKey: string): AnyEnvelope[] {
+    if (this.#match(matchKey)?.state !== 'scoring') return [];
+    const view = this.reviewView(matchKey);
+    if (!view || view.missing.length > 0 || view.notFinal.length > 0) return [];
+    try {
+      return [this.#write('score.review.started', { matchKey, reviewerRole: 'core' }, { visibility: 'public', by: 'core', matchKey })];
+    } catch (err) {
+      console.error(`The review of ${matchKey} was not started: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   startReview(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
@@ -899,6 +918,8 @@ export class Engine {
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    // It started on its own when the last station sent final.
+    if (record.state === 'underReview') return { ok: true, events: [] };
     const why = this.#canMove(record, 'beginReview');
     if (why) return refuse(why);
     return { ok: true, events: [this.#write('score.review.started', { matchKey: record.match.matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })] };
@@ -943,7 +964,7 @@ export class Engine {
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type why the station is lost (3 to 200 characters).', 422);
     const ev = this.#write('desk.score.stationLost', { matchKey: record.match.matchKey, stationId: input.stationId, reason, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
-    return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
+    return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
   /**

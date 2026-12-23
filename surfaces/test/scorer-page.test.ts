@@ -29,11 +29,13 @@ async function tablet(first: Record<string, number>) {
     entry: { rev: 1, device: 'other', flat: first } as { rev: number; device: string; flat: Record<string, number> },
     taken: false,
     down: false,
+    state: 'running',
+    final: false,
     sent: [] as Array<{ device: string; seq: number; seenRev: number; values: Record<string, number> }>,
   };
   const answer = (url: string, body: string | undefined): { status: number; body: unknown } => {
     if (url.startsWith('/api/score/context')) {
-      const m = { ...match, state: 'running', paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1 }, sentBack: null, revs: { red: desk.entry.rev }, returns: 0 };
+      const m = { ...match, state: desk.state, paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1, ...(desk.final ? { final: true } : {}) }, sentBack: null, revs: { red: desk.entry.rev }, returns: 0 };
       return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: [m], says: null, stationClaim: 'free', stationSays: null } };
     }
     if (url === '/api/score/entry') {
@@ -82,6 +84,9 @@ async function tablet(first: Record<string, number>) {
   };
   return {
     desk,
+    /** What the live feed says about the match, which can be ahead of the last poll. */
+    feed: (state: string) => void (pub.matches.byKey[KEY].state = state),
+    send: () => ids.get('send')!,
     poll: () => vi.advanceTimersByTimeAsync(2000),
     /** The other tablet's newest entry reaches the desk. */
     other: (flat: Record<string, number>) => void (desk.entry = { rev: desk.entry.rev + 1, device: 'other', flat }),
@@ -153,5 +158,39 @@ describe('a spare scorer tablet', () => {
     expect(t.shown()).toEqual(['6', '0']);
     await t.more('AUTO gears');
     expect(t.desk.entry.flat).toEqual({ [AUTO]: 7 });
+  });
+});
+
+describe('a review that starts on its own', () => {
+  it('never reads as sent back while the last poll still says scoring', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.state = 'scoring';
+    t.desk.final = true;
+    t.feed('scoring');
+    await t.poll();
+    expect(t.send().textContent).toContain('Sent');
+    t.feed('underReview');
+    await t.poll();
+    expect(t.text()).not.toContain('sent this back');
+    expect(t.send().textContent).toContain('Sent');
+    t.desk.state = 'underReview';
+    await t.poll();
+    expect(t.text()).not.toContain('sent this back');
+    // Back in scoring once the feed has caught up: the head referee did send it back.
+    t.desk.state = 'scoring';
+    t.desk.final = false;
+    t.feed('scoring');
+    await t.poll();
+    expect(t.text()).toContain('sent this back');
+    expect(t.send().disabled).toBe(false);
+  });
+
+  it('leaves Send final on for a station that was marked lost', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.state = 'underReview';
+    t.feed('underReview');
+    await t.poll();
+    expect(t.send().textContent).toContain('Send final');
+    expect(t.send().disabled).toBe(false);
   });
 });

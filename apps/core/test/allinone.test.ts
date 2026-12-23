@@ -521,7 +521,7 @@ describe('send final, review counts, and points by part', () => {
   });
 
   it('sends back a match that waits for its scorers in one step, as the head referee panel and Matches do', async () => {
-    // Out of review again, as a match waits before every commit: no page starts a review on its own.
+    // Out of review again, as a match waits while a station still has to send final.
     expect((await d.ref.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(200);
     expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
     const before = core.log.events.length;
