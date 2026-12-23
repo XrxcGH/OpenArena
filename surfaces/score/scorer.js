@@ -16,14 +16,16 @@ import { wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
-import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
-import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
+import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
+import { CHECK_BAND, CLOSED_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
 import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
 restartOnError();
 
 const OFFLINE = 'This tablet is offline. Entries are kept here and sent when it reconnects.';
+const KEEP_OPEN = 'Do not close this page.';
+const KEEP_SCORING = `Keep scoring. ${KEEP_OPEN}`;
 const app = /** @type {HTMLElement} */ (document.getElementById('app'));
 
 /** @param {string} key @param {any} fallback */
@@ -92,8 +94,12 @@ let seasonFor = /** @type {string | null} */ (null);
 const reviewSeen = load('reviewSeen', {});
 /** @type {Record<string, string>} When this tablet first knew a match in scoring was sent back, by key, as an ISO time. */
 const backSeen = load('backSeen', {});
-/** @type {Set<string>} Rows opened with Change on the check screen, as match key and path. */
-const editing = new Set();
+/** @type {string | null} The match whose values nobody entered are listed before Send final. */
+let asking = null;
+/** When a finger went down on the page, in ms, or 0. Nothing is drawn under it until the tap lands. */
+let pressedAt = 0;
+/** A press held longer than this is not a tap: the page draws again. */
+const PRESS_MS = 1500;
 /** @type {{ m: any, values: Record<string, unknown> } | null} The last match sent final, kept on screen once committed until the next match loads. */
 let kept = null;
 
@@ -305,6 +311,7 @@ function setValue(matchKey, path, value) {
   drafts[matchKey] = { attempt, values: { ...kept, [path]: value }, rev: prev && kept === prev.values ? (prev.rev ?? 0) : 0, unsent: true };
   save(DRAFTS_KEY, drafts);
   pendingKey = matchKey;
+  pressedAt = 0;
   render();
   if (sendTimer) clearTimeout(sendTimer);
   sendTimer = setTimeout(() => {
@@ -382,12 +389,12 @@ function choiceControl(onPick, label, options) {
 
 /**
  * @typedef {import('./cards.js').Phase} Phase
- * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, change: HTMLButtonElement, handle: { set: (value: unknown, open: boolean) => void } }} RowView
+ * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, handle: { set: (value: unknown, open: boolean) => void } }} RowView
  * @typedef {{ card: import('./cards.js').Card, body: HTMLElement, gate: HTMLElement, sum: HTMLElement }} CardView
  * @typedef {{
  *   el: HTMLElement, struct: string, rows: RowView[], cards: CardView[],
  *   strip: HTMLElement, whoLabel: HTMLElement, whoBig: HTMLElement, whoSmall: HTMLElement, when: HTMLElement, clock: HTMLElement, total: HTMLElement,
- *   practice: HTMLElement, progress: HTMLElement, band: HTMLElement, note: HTMLElement,
+ *   practice: HTMLElement, progress: HTMLElement, band: HTMLElement, note: HTMLElement, missing: import('./cards.js').Row[],
  *   status: HTMLElement, glyph: HTMLElement, text: HTMLElement,
  *   m: any, phase: Phase, finalQueued: boolean, gateKey: string, st: { tone: string, glyph: string, text: string },
  * }} View
@@ -405,12 +412,38 @@ const send = /** @type {HTMLButtonElement} */ (document.getElementById('send'));
 /** @type {{ mode: 'none' | 'final' | 'now', key: string }} What the footer button does, for the match it speaks for. */
 let footer = { mode: 'none', key: '' };
 send.addEventListener('click', () => {
-  if (footer.mode === 'final') sendFinal(footer.key);
+  if (footer.mode === 'final') {
+    // Values nobody entered are listed first; one tap there confirms them all.
+    if ((views.get(footer.key)?.missing.length ?? 0) > 0) {
+      asking = footer.key;
+      render();
+      sheet.focus();
+    } else sendFinal(footer.key);
+  }
   else if (footer.mode === 'now') queueEntry(footer.key);
 });
 
-/** Draws in place. Nothing a scorer is touching or typing in is rebuilt; it draws when the focus leaves. */
+/** The list of values nobody entered, over the footer: it covers the page and moves nothing on it. */
+const sheet = h('div', { class: 'sc-missing fs-hidden', role: 'alertdialog', 'aria-label': SCORER_WORDS.notEntered, tabindex: '-1' }, []);
+const sheetText = h('div', { class: 'sc-missing-text' }, []);
+const sheetBack = h('button', { type: 'button', class: 'btn big' }, [SCORER_WORDS.goBack]);
+sheetBack.addEventListener('click', () => {
+  asking = null;
+  render();
+});
+const sheetSend = h('button', { type: 'button', class: 'btn big primary' }, [SCORER_WORDS.confirmAll]);
+sheetSend.addEventListener('click', () => {
+  if (!asking) return;
+  const key = asking;
+  confirmMissing(key);
+  sendFinal(key);
+});
+sheet.append(sheetText, h('div', { class: 'sc-missing-actions' }, [sheetBack, sheetSend]));
+actions.prepend(sheet);
+
+/** Draws in place. Nothing a scorer is touching or typing in is rebuilt; it draws when the focus leaves or the tap lands. */
 function render() {
+  if (pressedAt > 0 && Date.now() - pressedAt < PRESS_MS) return;
   draw();
 }
 
@@ -508,9 +541,13 @@ function draw() {
   if (shown.length === 0 && kept && !context.says && (keptState === 'committed' || keptState === 'posted')) shown = [{ ...kept.m, state: keptState }];
   else if (shown.length > 0 && !shown.some((m) => m.matchKey === kept?.m.matchKey)) kept = null;
 
+  // With rows on the page, the notices, refused entries, and the station picker sit under them, so none of them moves a row.
+  app.classList.toggle('has-rows', shown.length > 0);
+
   /** @type {Array<[string, boolean]>} sentence, and whether it is an alert */
   const lines = [];
-  if (offline) lines.push([`${OFFLINE} Keep scoring. Do not close this page.`, true]);
+  // With rows on the page, the band above them says it.
+  if (offline && shown.length === 0) lines.push([`${OFFLINE} ${KEEP_SCORING}`, true]);
   if (stationSays) lines.push([stationSays, true]);
   if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
   if (context.says) lines.push([context.says, false]);
@@ -629,6 +666,17 @@ function noteSentBack(open) {
   if (changed) save('backSeen', backSeen);
 }
 
+/** The scorer said the values nobody entered are right as shown: from here they count as entered. @param {string} matchKey */
+function confirmMissing(matchKey) {
+  const v = views.get(matchKey);
+  if (!v) return;
+  const attempt = currentAttempt(matchKey);
+  const prev = drafts[matchKey];
+  const same = prev && sameAttempt(prev.attempt, attempt);
+  drafts[matchKey] = { attempt, values: confirmShown(v.cards.map((c) => c.card), same ? prev.values : {}), rev: same ? (prev.rev ?? 0) : 0, unsent: true };
+  save(DRAFTS_KEY, drafts);
+}
+
 /** Send final: the draft as it stands, even with nothing entered. @param {string} matchKey */
 function sendFinal(matchKey) {
   if (sendTimer) clearTimeout(sendTimer);
@@ -641,7 +689,7 @@ function sendFinal(matchKey) {
     drafts[matchKey] = { attempt, values: {} };
     save(DRAFTS_KEY, drafts);
   }
-  for (const k of [...editing]) if (k.startsWith(`${matchKey}|`)) editing.delete(k);
+  asking = null;
   queueEntry(matchKey, true);
 }
 
@@ -668,20 +716,14 @@ function buildView(m, struct) {
       const aria = row.tag ? `${row.tag.big} ${row.label}` : row.label;
       const handle = control(m.matchKey, row.path, { label: aria, kind: info.kind, min: info.min, max: info.max, choices: info.choices }, row);
       const value = h('span', { class: 'v' }, []);
-      const change = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: 'chg' }, [SCORER_WORDS.change]));
-      const editKey = `${m.matchKey}|${row.path}`;
-      change.addEventListener('click', () => {
-        if (editing.has(editKey)) editing.delete(editKey);
-        else editing.add(editKey);
-        render();
-      });
       /** @type {Node[]} */
       const kids = [];
       if (row.tag) kids.push(h('span', { class: 'side-tag' }, [h('b', {}, [row.tag.big]), h('span', {}, [row.tag.small])]));
       kids.push(h('span', { class: 'fl' }, [row.label, ...(row.hint ? [h('small', {}, [row.hint])] : [])]));
-      kids.push(h('span', { class: 'ctl' }, [handle.el]), value, change);
+      // The control and the value share one place, and the mark keeps its own, so a row never changes size.
+      kids.push(h('span', { class: 'miss' }, [SCORER_WORDS.notEntered]), h('span', { class: 'cell' }, [h('span', { class: 'ctl' }, [handle.el]), value]));
       const el = h('div', { class: row.tag ? 'frow sided' : 'frow', 'data-mode': 'edit' }, kids);
-      rows.push({ row, el, value, change, handle });
+      rows.push({ row, el, value, handle });
       return el;
     });
     const gate = h('span', { class: 'tlabel gate' }, []);
@@ -703,12 +745,28 @@ function buildView(m, struct) {
   const practice = h('p', { class: 'note fs-hidden' }, [PRACTICE_LINE]);
   const progress = h('div', { class: 'progress fs-hidden' }, []);
   const band = h('div', { class: 'band fs-hidden' }, []);
-  const note = h('p', { class: 'note fs-hidden' }, [icon('bang'), SCORER_WORDS.foulsNote]);
+  const note = h('p', { class: 'note fs-hidden' }, []);
   const glyph = h('span', { class: 'fs-glyph', 'aria-hidden': 'true' }, []);
   const text = h('span', {}, []);
   const status = h('p', { class: 'fs-status', role: 'status', 'aria-live': 'polite' }, [glyph, text]);
-  const el = h('section', { class: 'sc-match' }, [strip, practice, progress, band, ...sections, note, status]);
-  return { el, struct, rows, cards: cardViews, strip, whoLabel, whoBig, whoSmall, when, clock, total, practice, progress, band, note, status, glyph, text, m, phase: 'closed', finalQueued: false, gateKey: '', st: { tone: 'none', glyph: '', text: '' } };
+  const el = h('section', { class: 'sc-match' }, [strip, practice, h('div', { class: 'sc-slot' }, [...slotSizes(), h('div', { class: 'sc-now' }, [progress, band])]), ...sections, note, status]);
+  return { el, struct, rows, cards: cardViews, strip, whoLabel, whoBig, whoSmall, when, clock, total, practice, progress, band, note, missing: [], status, glyph, text, m, phase: 'closed', finalQueued: false, gateKey: '', st: { tone: 'none', glyph: '', text: '' } };
+}
+
+/** The band with no link: keep going, and what happens to the entries. @param {boolean} check the match is over */
+const offlineBand = (check) => ({ what: check ? CHECK_BAND.what : KEEP_SCORING, todo: check ? `${OFFLINE} ${KEEP_OPEN}` : OFFLINE });
+
+/**
+ * Hidden copies of every line the band can show, each with its words in an
+ * attribute. They hold the band's place at the height of the tallest, so a new
+ * line never moves the rows under it.
+ */
+function slotSizes() {
+  const words = (/** @type {'b' | 'span'} */ tag, /** @type {string} */ text) => h(tag, { 'data-text': text }, []);
+  const size = (/** @type {{ what: string, todo: string }} */ line) => h('div', { class: 'band' }, [h('span', { class: 'g' }, [icon('clock')]), h('div', {}, [words('b', line.what), ...(line.todo ? [words('span', line.todo)] : [])])]);
+  const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true)];
+  const sent = h('div', { class: 'sc-now' }, [h('div', { class: 'progress' }, sentSteps('sent').map((s) => h('span', {}, [h('b', {}, []), words('span', s.label)]))), size({ what: sentBand(sentTime('2026-01-01T12:00:00'), 0).what, todo: '' })]);
+  return [...lines.map(size), sent].map((el) => h('div', { class: 'sc-size', 'aria-hidden': 'true' }, [el]));
 }
 
 /** The wall time with seconds, for when a final was sent. @param {string} iso */
@@ -789,17 +847,29 @@ function updateView(v, m) {
   setText(v.glyph, st.glyph);
   setText(v.text, st.text);
 
-  /** @type {{ tone: string, icon: import('../shared/icons.js').IconName, line: { what: string, todo: string } } | null} */
+  v.missing = missingRows(v.cards.map((c) => c.card), values);
+  const sent = sentBand(sentTime(m.myEntry?.enteredAt ?? ''), m.myEntry?.rev ?? 0);
+  /** @type {{ tone: string, icon: import('../shared/icons.js').IconName, line: { what: string, todo: string }, alert?: true } | null} */
   let band = null;
   if (phase === 'closed' && m.state === 'loaded') band = { tone: 'info', icon: 'clock', line: CLOSED_BAND };
-  else if (phase === 'check') band = backBand ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: CHECK_BAND };
-  else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand(st.text) } : { tone: 'go', icon: 'check', line: sentBand(sentTime(m.myEntry?.enteredAt ?? ''), m.myEntry?.rev ?? 0) };
+  else if (phase === 'live') band = { tone: 'info', icon: 'check', line: LIVE_BAND };
+  else if (phase === 'check') band = backBand ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: v.missing.length > 0 ? checkMissingBand(v.missing.length) : CHECK_BAND };
+  else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand('') } : { tone: 'go', icon: 'check', line: { what: sent.what, todo: '' } };
   else if (phase === 'review') band = { tone: 'info', icon: 'clock', line: REVIEW_BAND };
+  // What the scorer must know now takes the band's place; the same words never push the rows down.
+  if (phase !== 'sent' && phase !== 'committed') {
+    if (offline) band = { tone: 'warn', icon: 'bang', line: offlineBand(phase === 'check'), alert: true };
+    else if (held.length > 0) band = { tone: 'warn', icon: 'bang', line: HELD_BAND, alert: true };
+    else if (stationSays) band = { tone: 'warn', icon: 'bang', line: TAKEN_BAND, alert: true };
+  }
   v.band.className = band ? `band ${band.tone}` : 'band fs-hidden';
-  patch(v.band, JSON.stringify(band), () => (band ? [h('span', { class: 'g' }, [icon(band.icon)]), h('div', {}, [h('b', {}, [band.line.what]), band.line.todo])] : []));
+  patch(v.band, JSON.stringify(band), () => (band ? [h('span', { class: 'g' }, [icon(band.icon)]), h('div', band.alert ? { role: 'alert' } : {}, [h('b', {}, [band.line.what]), band.line.todo])] : []));
 
   const fouls = (season.pack?.scoringFields ?? []).some((/** @type {any} */ f) => f.entry === 'headReferee');
-  v.note.classList.toggle('fs-hidden', !(fouls && phase === 'check'));
+  // Once sent, the band has only its first line; the rest is here, under the rows.
+  const note = phase === 'sent' && !finalQueued ? sent.todo : fouls && phase === 'check' ? SCORER_WORDS.foulsNote : '';
+  v.note.classList.toggle('fs-hidden', note === '');
+  patch(v.note, note, () => (note ? [icon('bang'), note] : []));
 
   // Cards: a period not yet started is dimmed with the time it opens; once sent, every card is locked.
   const locked = phase === 'sent' || phase === 'review' || phase === 'committed';
@@ -809,18 +879,16 @@ function updateView(v, m) {
     const gate = gates[i] ?? { off: false, opensAt: '' };
     c.body.classList.toggle('off', gate.off);
     c.body.setAttribute('aria-disabled', String(gate.off || locked));
-    c.body.classList.toggle('rlist', phase !== 'live' && phase !== 'closed');
     c.body.toggleAttribute('data-locked', locked);
     patch(c.gate, JSON.stringify([gate.off ? gate.opensAt : '', locked]), () => (gate.off ? [opensAt(gate.opensAt)] : locked ? [icon('lock'), SCORER_WORDS.locked] : []));
     setText(c.sum, String(cardTotal(c.card, values)));
     for (const r of v.rows.filter((x) => c.card.rows.includes(x.row))) {
-      const editKey = `${m.matchKey}|${r.row.path}`;
-      const mode = phase === 'live' || phase === 'closed' ? 'edit' : phase === 'check' ? (editing.has(editKey) ? 'edit' : 'read') : 'lock';
+      // The same controls stay after 0:00, so a tap on its way lands on the button it was meant for.
+      const mode = locked ? 'lock' : 'edit';
       if (r.el.dataset.mode !== mode) r.el.dataset.mode = mode;
       r.handle.set(shownValue(r.row, values[r.row.path]), open && !gate.off);
       setText(r.value, valueText(r.row, values[r.row.path]));
-      setText(r.change, editing.has(editKey) ? SCORER_WORDS.done : SCORER_WORDS.change);
-      r.change.classList.toggle('fs-hidden', phase !== 'check');
+      r.el.toggleAttribute('data-missing', (locked || phase === 'check') && !isEntered(values[r.row.path]));
     }
   });
 }
@@ -837,6 +905,7 @@ function toneIcon(tone) {
  */
 function drawFooter(v) {
   actions.classList.toggle('fs-hidden', !v);
+  drawSheet(v);
   if (!v) {
     footer = { mode: 'none', key: '' };
     return;
@@ -868,11 +937,26 @@ function drawFooter(v) {
     label = SCORER_WORDS.closed;
   }
   footer = { mode, key: v.m.matchKey };
-  send.disabled = mode === 'none';
+  // While the list is open its own buttons answer, so a double tap on Send final never confirms it.
+  send.disabled = mode === 'none' || asking !== null;
   send.classList.toggle('primary', mode !== 'none');
   patch(send, JSON.stringify([label, btnIcon]), () => (btnIcon ? [icon(btnIcon), label] : [label]));
   hint.dataset.tone = v.st.tone;
-  patch(hint, JSON.stringify([hintIcon, hintText]), () => [...(hintIcon ? [h('span', { class: 'hi' }, [icon(hintIcon)])] : []), hintText]);
+  patch(hint, JSON.stringify([hintIcon, hintText]), () => [...(hintIcon ? [h('span', { class: 'hi' }, [icon(hintIcon)])] : []), h('span', { class: 'ht' }, [hintText])]);
+}
+
+/** The values nobody entered, listed once Send final is tapped. It closes when there is nothing left to ask. @param {View | null} v */
+function drawSheet(v) {
+  if (!v || v.phase !== 'check' || v.m.matchKey !== asking || v.missing.length === 0) asking = null;
+  sheet.classList.toggle('fs-hidden', !asking);
+  if (!asking || !v) return;
+  const rows = v.missing;
+  const ask = missingAsk(rows.length);
+  patch(sheetText, JSON.stringify(rows.map((r) => r.path)), () => [
+    h('b', {}, [ask.what]),
+    h('p', {}, [ask.todo]),
+    h('ul', {}, rows.map((r) => h('li', {}, [h('span', {}, [r.tag ? `${r.tag.big} ${r.label}` : r.label]), h('b', {}, [valueText(r, undefined)])]))),
+  ]);
 }
 
 /** Keeps the strip clocks moving, and redraws when a period opens a card. */
@@ -945,5 +1029,19 @@ setInterval(() => void refresh(), 2000);
 setInterval(() => void heartbeat(), 5000);
 setInterval(tick, 250);
 window.addEventListener('online', () => void flush());
+// A draw waits for a tap in progress, so the tap lands on what was under the finger.
+app.addEventListener('pointerdown', () => {
+  pressedAt = Date.now();
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  window.addEventListener(type, () => {
+    if (pressedAt === 0) return;
+    // The click comes just after the finger lifts.
+    setTimeout(() => {
+      pressedAt = 0;
+      render();
+    }, 80);
+  });
+}
 // Anything skipped while a control had focus draws when the focus leaves.
 app.addEventListener('focusout', () => setTimeout(render, 0));

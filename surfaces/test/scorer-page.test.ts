@@ -3,6 +3,7 @@
  * open on the same station follows what the other tablet sent, and never sends
  * old values as if they were made from the newest ones.
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { El } from './el.js';
 
@@ -53,7 +54,8 @@ async function tablet(first: Record<string, number>) {
   vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
   vi.stubGlobal('location', { search: '?station=red' });
   vi.stubGlobal('HTMLInputElement', class {});
-  vi.stubGlobal('window', { addEventListener: () => undefined });
+  const win = new Map<string, () => void>();
+  vi.stubGlobal('window', { addEventListener: (type: string, fn: () => void) => void win.set(type, fn) });
   vi.stubGlobal('document', {
     activeElement: null,
     body: page,
@@ -94,6 +96,12 @@ async function tablet(first: Record<string, number>) {
     press: (label: string) => press((el) => el.textContent === label),
     shown: () => app.all().filter((el) => el.tagName === 'OUTPUT').map((el) => el.textContent),
     text: () => app.textContent,
+    footer: ids.get('actions')!,
+    /** The rows' controls and the page's order around them, which must outlive every change of state. */
+    controls: () => app.all().filter((el) => el.tagName === 'BUTTON' && /^One /.test(el.getAttribute('aria-label') ?? '')),
+    missing: () => app.all().filter((el) => el.getAttribute('data-missing') !== null).length,
+    down: () => app.listeners.get('pointerdown')!.forEach((fn) => fn({})),
+    up: () => win.get('pointerup')!(),
   };
 }
 
@@ -192,5 +200,95 @@ describe('a review that starts on its own', () => {
     await t.poll();
     expect(t.send().textContent).toContain('Send final');
     expect(t.send().disabled).toBe(false);
+  });
+});
+
+describe('the end of the match', () => {
+  it('keeps the same controls in the same place, and a tap after 0:00 still counts', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    const before = t.controls();
+    expect(before).toHaveLength(4);
+    t.desk.state = 'scoring';
+    t.feed('scoring');
+    await t.poll();
+    expect(t.text()).toContain('Check every value against the field.');
+    expect(t.controls()).toEqual(before);
+    before[1]!.click();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.desk.entry.flat).toEqual({ [AUTO]: 2 });
+  });
+
+  it('draws nothing under a finger until the tap lands', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.down();
+    t.desk.state = 'underReview';
+    t.desk.final = true;
+    t.feed('underReview');
+    // The poll lands while the finger is down; hold it within one tap.
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(t.controls().some((b) => !b.disabled)).toBe(true);
+    t.up();
+    await vi.advanceTimersByTimeAsync(100);
+    await t.poll();
+    expect(t.controls().every((b) => b.disabled)).toBe(true);
+  });
+
+  it('says a refused entry in the band above the rows, and puts its card under them', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.taken = true;
+    await t.more('TELEOP gears');
+    expect(t.text()).toContain('The desk refused an entry.');
+    const css = readFileSync(new URL('../score/score.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.has-rows > \.fs-held-list \{ order: 1; \}/);
+  });
+});
+
+describe('values nobody entered', () => {
+  const over = async (first: Record<string, number>) => {
+    const t = await tablet(first);
+    expect(t.missing()).toBe(0);
+    t.desk.state = 'scoring';
+    t.feed('scoring');
+    await t.poll();
+    return t;
+  };
+  const button = (t: Awaited<ReturnType<typeof tablet>>, label: string) => t.footer.all().find((el) => el.tagName === 'BUTTON' && el.textContent === label)!;
+  const sheet = (t: Awaited<ReturnType<typeof tablet>>) => t.footer.all().find((el) => el.getAttribute('role') === 'alertdialog')!;
+
+  it('marks them, and not a zero someone entered', async () => {
+    const t = await over({ [AUTO]: 0 });
+    expect(t.missing()).toBe(1);
+    expect(t.text()).toContain('1 not entered');
+  });
+
+  it('lists them before Send final, and one tap confirms them all as shown', async () => {
+    const t = await over({ [AUTO]: 3 });
+    t.send().click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.desk.sent).toEqual([]);
+    expect(sheet(t).classList.contains('fs-hidden')).toBe(false);
+    expect(sheet(t).textContent).toContain('One value is not entered.');
+    expect(sheet(t).textContent).toContain('TELEOP gears0');
+    // A double tap on Send final never confirms them.
+    t.send().click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.desk.sent).toEqual([]);
+    button(t, 'These are right. Send final').click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.desk.sent).toMatchObject([{ final: true, values: { [AUTO]: 3, [TELEOP]: 0 } }]);
+    expect(sheet(t).classList.contains('fs-hidden')).toBe(true);
+  });
+
+  it('goes back without sending, and sends at once when nothing is missing', async () => {
+    const t = await over({ [AUTO]: 3 });
+    t.send().click();
+    button(t, 'Go back').click();
+    expect(sheet(t).classList.contains('fs-hidden')).toBe(true);
+    expect(t.send().disabled).toBe(false);
+    expect(t.desk.sent).toEqual([]);
+    await t.more('TELEOP gears');
+    t.send().click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.desk.sent.at(-1)).toMatchObject({ final: true, values: { [AUTO]: 3, [TELEOP]: 1 } });
   });
 });
