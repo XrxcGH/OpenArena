@@ -44,6 +44,9 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
   const here = teams.filter((t) => t.st === 'here').length;
   const left = teams.filter((t) => t.st === 'left').length;
   const need = count * s.size;
+  // Three numbers a row; the last place says how many more there are.
+  const room = c ? 12 : 18;
+  const listed = missing.length > room ? room - 1 : room;
   const onScreens = paged.length > 0 && paged.length === missing.length;
   return (
     <div className="ps">
@@ -62,10 +65,10 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
                 </span>
               ) : (
                 <p>
-                  {missing.slice(0, c ? 12 : 18).map((t) => (
+                  {missing.slice(0, listed).map((t) => (
                     <b key={t}>{t}</b>
                   ))}
-                  {missing.length > (c ? 12 : 18) ? <b>{`+ ${missing.length - (c ? 12 : 18)}`}</b> : null}
+                  {missing.length > listed ? <b>{`+ ${missing.length - listed}`}</b> : null}
                 </p>
               )}
             </div>
