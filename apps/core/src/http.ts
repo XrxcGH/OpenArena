@@ -268,7 +268,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
-    playoffs: publicPlayoffs(state),
+    playoffs: publicPlayoffs(state, pack),
     // Each team's area and pit label, only while the host has the pit list on. Absent otherwise.
     ...(pits ? { pits } : {}),
   };

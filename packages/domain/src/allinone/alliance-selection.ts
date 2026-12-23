@@ -10,6 +10,7 @@ import type { MatchState } from '../match.js';
 import { emptyPlayoffs, type OpenArenaState, type PlayoffAnswer, type PlayoffsSlice } from '../state.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
 import { sidesPlayed, withdrawnTeams } from './schedule-edit.js';
+import { runAsSelectionView } from './selection-run.js';
 
 const DONE: readonly MatchState[] = ['committed', 'posted'];
 
@@ -30,6 +31,8 @@ export interface AllianceView {
   replaced: string | null;
   /** The teams that play: captain and picks, with a backup in the replaced team's place. */
   lineup: string[];
+  /** Every team of the alliance, also the one that sits out. Only on a selection that runs step by step. */
+  members?: string[];
 }
 
 export interface SelectionClock {
@@ -253,6 +256,7 @@ export function selectionRules(slice: PlayoffsSlice): SelectionRules {
 export function selectionView(slice: PlayoffsSlice | undefined): SelectionView | null {
   const p = slice ?? emptyPlayoffs();
   if (p.selection.status === 'none') return null;
+  if (p.selection.run) return runAsSelectionView(p);
   // A team not taking part is never seated, so every captain below it moves up one (FTC T701, FRC T601).
   const out = p.notPlaying ?? [];
   const view = foldSelection(out.length > 0 ? p.selection.seedOrder.filter((t) => !out.includes(t)) : p.selection.seedOrder, selectionRules(p), p.selection.answers);

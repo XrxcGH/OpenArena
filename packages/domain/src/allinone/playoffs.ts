@@ -7,12 +7,13 @@
  */
 
 import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
-import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SlotRef } from '@openarena/schemas';
+import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SeasonPack, SlotRef } from '@openarena/schemas';
 import { LAST_FINAL, type MatchLevel, type MatchState } from '../match.js';
 import type { MatchResult } from '../results.js';
 import { emptyPlayoffs, type OpenArenaState, type PlayoffsSlice } from '../state.js';
 import { selectionView, type AllianceView, type SelectionClock } from './alliance-selection.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
+import { allianceMembers, selectionScreen, type SelectionScreen } from './selection-run.js';
 
 export type BracketColumn = 'upper' | 'lower' | 'finals';
 export type SeriesStatus = 'waiting' | 'scheduled' | 'onField' | 'decided' | 'tied' | 'notNeeded';
@@ -506,30 +507,55 @@ export interface PublicPlayoffs {
   selection: {
     status: PlayoffsSlice['selection']['status'];
     picksPerAlliance: number;
-    alliances: Array<Pick<AllianceView, 'alliance' | 'captain' | 'picks' | 'backup' | 'lineup'>>;
+    /** `members` is there when an alliance has more teams than play: all of them, also the one that sits out. */
+    alliances: Array<Pick<AllianceView, 'alliance' | 'captain' | 'picks' | 'backup' | 'lineup' | 'members'>>;
     onClock: SelectionClock | null;
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
   };
   bracket: BracketView | null;
   /** Alliance numbers on each side of every playoff match on the schedule, by match key. */
-  byMatch: Record<string, { red: number; blue: number }>;
+  byMatch: Record<string, { red: number; blue: number; sitsOut?: { red: string[]; blue: string[] } }>;
+  /** What the alliance selection screen draws, from roll call to the published bracket. */
+  screen?: SelectionScreen;
 }
 
-/** What the screens may show: team numbers and alliance numbers only. Null before selection starts. */
-export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
+/** The teams of each alliance that do not play this match. They carry its cards and its result all the same. */
+export function sitsOutOf(state: OpenArenaState, matchKey: string): { red: string[]; blue: string[] } {
+  const on = state.playoffs?.bracket.matchSeries[matchKey];
+  const sides = state.matches.byKey[matchKey]?.match.sides ?? [];
+  const view = selectionView(state.playoffs);
+  const of = (side: 'red' | 'blue'): string[] => {
+    const a = on && view?.alliances.find((x) => x.alliance === on[side]);
+    const play = sides.find((s) => s.id === side)?.teams ?? [];
+    return a?.members ? allianceMembers(a).filter((t) => !play.includes(t)) : [];
+  };
+  return { red: of('red'), blue: of('blue') };
+}
+
+/**
+ * What the screens may show: team numbers and alliance numbers only. Null before roll call or selection starts.
+ * `pack` is the event's season: with it the roll call shows its captains.
+ */
+export function publicPlayoffs(state: OpenArenaState, pack: SeasonPack | null = null): PublicPlayoffs | null {
   const slice = state.playoffs ?? emptyPlayoffs();
+  const screen = selectionScreen(state, pack);
   const view = selectionView(slice);
-  if (!view) return null;
-  const last = view.last;
+  if (!view && !screen) return null;
+  const last = view?.last;
+  const byMatch = (k: string, v: { red: number; blue: number }) => {
+    const sitsOut = sitsOutOf(state, k);
+    return { red: v.red, blue: v.blue, ...(sitsOut.red.length + sitsOut.blue.length > 0 ? { sitsOut } : {}) };
+  };
   return {
     selection: {
       status: slice.selection.status,
       picksPerAlliance: slice.selection.picksPerAlliance,
-      alliances: view.alliances.map((a) => ({ alliance: a.alliance, captain: a.captain, picks: a.picks, backup: a.backup, lineup: a.lineup })),
-      onClock: slice.selection.status === 'open' ? view.onClock : null,
+      alliances: (view?.alliances ?? []).map((a) => ({ alliance: a.alliance, captain: a.captain, picks: a.picks, backup: a.backup, lineup: a.lineup, ...(a.members && a.members.length > a.lineup.length ? { members: a.members } : {}) })),
+      onClock: view && slice.selection.status === 'open' ? view.onClock : null,
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,
     },
     bracket: bracketView(state),
-    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
+    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, byMatch(k, v)])),
+    ...(screen ? { screen } : {}),
   };
 }
