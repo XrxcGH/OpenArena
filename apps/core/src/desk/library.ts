@@ -148,21 +148,22 @@ function sameEvent(a: string, b: string): boolean {
   return first !== null && firstEntryId(join(b, log)) === first;
 }
 
-/** The keys of the matches with a committed score in a folder's logs. Throws when a log cannot be read. */
+/**
+ * The keys of the matches with a committed score in a folder's logs. Throws when any part of a log cannot be read:
+ * a power loss can leave zeros or nothing where entries were. Only a last line that was still being written is fine.
+ */
 function scoredMatches(dir: string): string[] {
   const logs = join(dir, 'logs');
   if (!existsSync(logs)) return [];
   const keys: string[] = [];
   for (const f of readdirSync(logs)) {
     if (!f.endsWith('.ndjson')) continue;
-    for (const line of readFileSync(join(logs, f), 'utf8').split('\n')) {
-      if (!line.includes('"match.committed"')) continue;
-      try {
-        const e = JSON.parse(line) as { type?: unknown; data?: { matchKey?: unknown } };
-        if (e.type === 'match.committed' && typeof e.data?.matchKey === 'string') keys.push(e.data.matchKey);
-      } catch {
-        // A damaged line is not a match.
-      }
+    const text = readFileSync(join(logs, f), 'utf8');
+    if (!text || text.includes('\0')) throw new Error('damaged');
+    for (const line of text.slice(0, text.lastIndexOf('\n') + 1).split('\n')) {
+      if (!line.trim()) continue;
+      const e = JSON.parse(line) as { type?: unknown; data?: { matchKey?: unknown } };
+      if (e.type === 'match.committed' && typeof e.data?.matchKey === 'string') keys.push(e.data.matchKey);
     }
   }
   return keys;
@@ -280,7 +281,8 @@ export class EventLibrary {
 
   /**
    * The event folders on this computer. The current one is always listed; an empty folder nobody set up is not.
-   * A folder a restore moved aside is a copy under its event only when what is inside proves it; any other is a row of its own.
+   * A folder a restore moved aside is a copy under its event only when what is inside proves it, and nobody has opened
+   * it since; any other is a row of its own.
    */
   list(): EventSummary[] {
     return this.rows().map((r) => ({ ...r.summary, restoreCopies: r.copies.length }));
@@ -302,14 +304,17 @@ export class EventLibrary {
       const summary = this.summaryOf(id, join(this.root, id), file, made);
       if (summary) rows.push({ summary, copies: [] });
     }
-    // The open one first, so it is never a copy of another; then the newest.
+    // The ones a person opened first: each is an event in use, never a copy of another. Then a folder before the ones a
+    // restore moved out of it, which are older however new their names are; then the newest.
     const time = (id: string) => Number(RESTORE_COPY.exec(id)?.[1]);
+    const opened = (id: string) => id === file.current || Boolean(file.openedAt[id]);
+    const depth = (id: string): number => (RESTORE_COPY.test(id) ? 1 + depth(id.replace(RESTORE_COPY, '')) : 0);
     const from = (id: string): string => (RESTORE_COPY.test(id) ? from(id.replace(RESTORE_COPY, '')) : id);
-    const aside = ids.filter((n) => RESTORE_COPY.test(n)).sort((a, b) => Number(b === file.current) - Number(a === file.current) || time(b) - time(a));
+    const aside = ids.filter((n) => RESTORE_COPY.test(n)).sort((a, b) => Number(opened(b)) - Number(opened(a)) || depth(a) - depth(b) || time(b) - time(a));
     for (const id of aside) {
       const dir = join(this.root, id);
       const current = id === file.current;
-      const owner = current || !isRealDir(dir) ? undefined : rows.find((r) => from(r.summary.id) === from(id) && sameEvent(r.summary.path, dir));
+      const owner = opened(id) || !isRealDir(dir) ? undefined : rows.find((r) => from(r.summary.id) === from(id) && sameEvent(r.summary.path, dir));
       if (owner) owner.copies.push(id);
       else if (current || !holdsNothing(dir)) rows.push({ summary: { ...this.summaryOf(id, dir, file, made, true)!, movedAside: true }, copies: [] });
     }

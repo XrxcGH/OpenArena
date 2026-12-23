@@ -147,11 +147,11 @@ export function deleteNotes(e: EventSummary, d: EventDeleteDetails | null): stri
   ];
 }
 
-/** The line about the event's newest backup, and whether there is one. */
+/** The line about the event's newest backup, and whether there is one that is surely its own. */
 export function backupNote(d: EventDeleteDetails): { found: boolean; text: string } {
   if (d.backup) {
-    const { path, writtenAt } = d.backup;
-    return { found: true, text: says('events.deleteBackup').replace('{when}', writtenAt ? when(writtenAt) : 'time not known').replace('{folder}', () => path) };
+    const { path, writtenAt, unproven } = d.backup;
+    return { found: !unproven, text: says(unproven ? 'events.deleteBackupUnproven' : 'events.deleteBackup').replace('{when}', writtenAt ? when(writtenAt) : 'time not known').replace('{folder}', () => path) };
   }
   const folder = d.backupFolder;
   return { found: false, text: folder ? says('events.deleteNoBackupIn').replace('{folder}', () => folder) : says('events.deleteNoBackup') };

@@ -246,8 +246,8 @@ export interface EventDeleteDetails {
   lastChangedAt: string | null;
   /** Where backups go now, or null. */
   backupFolder: string | null;
-  /** The newest backup of this event there, or null when there is none. */
-  backup: { path: string; writtenAt: string | null } | null;
+  /** The newest backup of this event there, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. */
+  backup: { path: string; writtenAt: string | null; unproven?: boolean } | null;
 }
 
 /** What the desk knows about the event library without scanning folders. */

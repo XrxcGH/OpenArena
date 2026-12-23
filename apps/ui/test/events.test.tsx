@@ -276,6 +276,10 @@ describe('the delete dialog', () => {
     expect(kept).toMatch(/Last backup: Jan 17, 2027.*, in E:\/OpenArena \$1 backups\/openarena-backup-shop\. It is kept\./);
     expect(body(details())).toContain('OpenArena found no backup of this event in E:/OpenArena $1 backups. Back it up first if you may need it.');
     expect(body(details({ backupFolder: null }))).toContain('OpenArena found no backup of this event.');
+    const unproven = body(details({ backup: { path: 'E:/OpenArena $1 backups/openarena-backup-shop', writtenAt: '2027-01-17T12:05:00.000Z', unproven: true } }));
+    expect(unproven).toContain("in E:/OpenArena $1 backups/openarena-backup-shop, but could not check that it is this event's. Look at it first if you may need it.");
+    expect(unproven).not.toContain('found no backup');
+    expect(unproven).not.toMatch(DASH);
     expect(deleteNotes(summary({}), details({ matchesScored: 1, lastChangedAt: null }))[1]).toBe('1 match has a score.');
     expect(deleteNotes(summary({}), details({ matchesScored: 0, lastChangedAt: null }))[1]).toBe('No match has a score yet.');
     expect(deleteNotes(summary({}), details({ matchesScored: null }))[1]).toMatch(/^OpenArena could not read its event log/);
