@@ -194,15 +194,15 @@ describe('playoff start times', () => {
   });
 
   /** A bracket at the point where `played` matches have a result, by entry id. Times are minutes after T0; `corrected`: a correction replaced the result. */
-  const at = (pack: SeasonPack, formatId: string, played: Record<string, { start: number; post: number; corrected?: number }>, waiting: Record<string, { planned: number; started?: number }>) => {
+  const at = (pack: SeasonPack, formatId: string, played: Record<string, { start: number; post: number; corrected?: number }>, waiting: Record<string, { planned: number | null; started?: number }>) => {
     const s = initialState();
     const format = pack.playoffFormats.find((f) => f.id === formatId)!;
     s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format, fieldId: '1' };
-    const add = (id: string, state: 'posted' | 'scheduled' | 'replayPending', planned: number, started: number | null, n: number) => {
+    const add = (id: string, state: 'posted' | 'scheduled' | 'replayPending', planned: number | null, started: number | null, n: number) => {
       const matchKey = id;
       const final = id.startsWith('F') || !/^M(\d+)$/.test(seriesShort(format, id));
       const set = Number(/\d+$/.exec(seriesShort(format, id))![0]);
-      s.matches.byKey[matchKey] = { match: { matchKey, level: final ? 'final' : 'playoff', set, number: 1, fieldId: '1', scheduledStart: iso(T0 + planned * MIN), sides: [] }, state, isReplay: false, period: null, startedAt: started === null ? null : iso(T0 + started * MIN) };
+      s.matches.byKey[matchKey] = { match: { matchKey, level: final ? 'final' : 'playoff', set, number: 1, fieldId: '1', scheduledStart: planned === null ? '' : iso(T0 + planned * MIN), sides: [] }, state, isReplay: false, period: null, startedAt: started === null ? null : iso(T0 + started * MIN) };
       s.matches.order.push(matchKey);
       s.playoffs.bracket.matchSeries[matchKey] = { seriesId: id, red: n * 2 + 1, blue: n * 2 + 2 };
     };
@@ -231,5 +231,10 @@ describe('playoff start times', () => {
     expect(at(frc, 'double-8', { M10: { start: 0, post: 5 }, M12: { start: 12, post: 16 } }, { M11: { planned: 11 } }).M11).toBeLessThan(20);
     // The break before the round itself stays.
     expect(at(ftc, 'double-4', before, { M3: { planned: 0 } }).M3).toBeGreaterThanOrEqual(10);
+  });
+
+  it('gives a final that a second correction brings back the time it had', () => {
+    const told = at(ftc, 'double-4', { M6: { start: 0, post: 10 } }, { M7: { planned: null } });
+    expect(at(ftc, 'double-4', { M6: { start: 0, post: 10, corrected: 12 } }, { M7: { planned: null } })).toEqual(told);
   });
 });
