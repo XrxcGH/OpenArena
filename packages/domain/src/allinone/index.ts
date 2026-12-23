@@ -8,3 +8,4 @@ export * from './rankings.js';
 export * from './exports.js';
 export * from './schedule-edit.js';
 export * from './playoffs.js';
+export * from './pits.js';

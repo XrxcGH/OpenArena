@@ -85,7 +85,7 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 
 ## Privacy
 
-OpenArena shows team numbers and team names only. It stores no student names, contacts, or photos, and no surface shows people.
+OpenArena shows team numbers and team names only, plus each team's pit location while the host has the pit list turned on. The pit list is off by default. OpenArena stores no student names, contacts, or photos, and no surface shows people.
 
 ## License
 

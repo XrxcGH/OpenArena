@@ -1,7 +1,7 @@
 /**
  * Teams hold team-level fields only. No student names, contacts, school
- * details, or photos of people. In this beta, surfaces show team numbers and
- * team names only.
+ * details, or photos of people. Surfaces show team numbers and team
+ * names, and pit locations only while the host has the pit list on.
  */
 
 import type { TeamNumber } from '@openarena/event-log';

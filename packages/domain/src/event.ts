@@ -94,6 +94,8 @@ export interface EventSettings {
   groundworkCredit?: boolean;
   /** The event theme on display surfaces: Iris (the default) or Graphite, picked on the Displays page; absent counts as Iris. */
   eventTheme?: EventTheme;
+  /** The Pit list switch: anyone may see each team's area and pit label while it is on. Absent counts as off. */
+  pitList?: boolean;
 }
 
 /** The two built-in event themes for display surfaces. Both are dark. */

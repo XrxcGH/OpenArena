@@ -411,6 +411,26 @@ export interface DeskTeamsSet {
   byRole: string;
 }
 
+/** A change to the pit layout, with the whole layout after it, so a replay never draws again. Private: viewers never get it. */
+export interface DeskPitsSet {
+  action: 'layout' | 'shuffle' | 'fill' | 'place' | 'swap' | 'remove' | 'lock' | 'unlock';
+  areas: Array<{
+    areaId: string;
+    name: string;
+    rows: number;
+    columns: number;
+    labels: { style: 'letters' | 'numbers'; startRow: string; startNumber: number; skipClosed: boolean };
+    /** Cells that are not team pits. */
+    cells: Array<{ row: number; column: number; use: 'blocked' | 'reserved'; label: string }>;
+  }>;
+  placements: Array<{ team: TeamNumber; areaId: string; row: number; column: number; locked: boolean; reason: 'host' | 'pick' | 'powerOrAccess' | 'other' | null }>;
+  /** The seed of the last random draw. */
+  seed: string | null;
+  /** The teams this change placed, moved, or removed. */
+  teams: TeamNumber[];
+  byRole: string;
+}
+
 /** The head referee marks a scorer station lost for one match, so commit can go ahead without it. */
 export interface DeskScoreStationLost {
   matchKey: string;
@@ -721,6 +741,7 @@ export interface EventPayloads {
   'desk.score.dispute': DeskScoreDispute;
   'desk.event.set': DeskEventSet;
   'desk.teams.set': DeskTeamsSet;
+  'desk.pits.set': DeskPitsSet;
   'desk.score.stationLost': DeskScoreStationLost;
   'desk.score.dqMarked': DeskScoreDqMarked;
   'desk.score.foulsChecked': DeskScoreFoulsChecked;
@@ -814,6 +835,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.score.dispute': 'private',
   'desk.event.set': 'private',
   'desk.teams.set': 'private',
+  'desk.pits.set': 'private',
   'desk.score.stationLost': 'private',
   'desk.score.dqMarked': 'private',
   'desk.score.foulsChecked': 'private',
@@ -899,6 +921,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.score.dispute': ['matchKey', 'team', 'state'],
   'desk.event.set': ['settings', 'byRole'],
   'desk.teams.set': ['teams', 'byRole'],
+  'desk.pits.set': ['action', 'areas', 'placements', 'seed', 'teams', 'byRole'],
   'desk.score.stationLost': ['matchKey', 'stationId', 'reason', 'byRole'],
   'desk.score.dqMarked': ['matchKey', 'team', 'marked', 'byRole'],
   'desk.score.foulsChecked': ['matchKey', 'checked', 'byRole'],

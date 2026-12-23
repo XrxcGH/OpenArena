@@ -19,6 +19,8 @@ import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
 import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
+import { PITS_API_ROUTES } from './pits-api.js';
+import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
@@ -46,6 +48,8 @@ export interface ApiDeps {
   now: () => number;
   /** Alliance selection and playoffs; absent where the core runs none. */
   playoffs?: Playoffs;
+  /** The pit layout; absent where the core keeps none. */
+  pits?: Pits;
 }
 
 interface Ctx {
@@ -172,6 +176,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   ...PLAYOFF_API_ROUTES,
+  ...PITS_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
 ];

@@ -22,6 +22,7 @@ import { scheduleSlice } from './slices/schedule.js';
 import { opsSlice } from './slices/ops.js';
 import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
+import { pitsSlice } from './slices/pits.js';
 
 type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope) => OpenArenaState[K] };
 
@@ -39,6 +40,7 @@ export const SLICES: Slices = {
   ops: opsSlice,
   practice: practiceSlice,
   playoffs: playoffsSlice,
+  pits: pitsSlice,
 };
 
 /** The playoff formats of the event's season, for a bracket saved without its finals rule. */
