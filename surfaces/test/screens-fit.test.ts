@@ -232,6 +232,9 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       ['shelter', 'Shelter in place', LONGEST],
       ['shelter', 'Shelter in place', OLD],
       ['medical', 'Medical', 'Medical response in progress. Keep the area clear.'],
+      // Words too long for a line break inside, and never move the big word.
+      ['evacuate', 'Evacuate', 'See https://example.org/venue/safety/evacuation-plan-main-hall-and-parking for the way out.'],
+      ['evacuate', 'Evacuate', 'W'.repeat(100)],
       ['custom', START, START],
       ['custom', LONGEST, LONGEST],
     ] as const) {

@@ -32,6 +32,7 @@ Released 2026-12-23.
 **Emergencies and match end**
 
 - **No start during an emergency**: no match and no robot can start while an emergency banner is up. Clear the banner first. When you raise it during a match, the desk sees what still runs, so you can press Stop All.
+- **How far a banner reached**: the desk says how many connected screens got the emergency banner. With none it says so, and to tell people yourself. A very long word or web address in the message no longer pushes the big word off center.
 - **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
 
 **Playoffs**
@@ -58,12 +59,13 @@ Released 2026-12-23.
 
 **Known limits**
 
+- **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for some seconds, and Stop All waits that long.
 - **Playoff times do not leave room for lunch or the end of the day.** They use the same time between matches as qualification.
 - **Brackets for 3, 5, 6, and 7 alliances are not in this version**, nor are alliances of four teams.
 - **A playoff match that was already played with the wrong alliances cannot be undone.** Correct a wrong winner before the next match starts.
 - **Do not turn off the computer during a restore.** No results are lost, but the event can open as the older backup. The Events page still has the event as it was.
 - **A committed match cannot be replayed**, and OpenArena has no yellow or red cards yet.
-- **The front page does not show emergencies.** The display, overlay, pit, timer and tablet pages do, so leave public screens on one of those.
+- **The front page and the test card do not show emergencies.** The display, pit, timer and tablet pages do, so leave public screens on one of those.
 - **iPads, Fire tablets and physical phones were not tested** with the certificate.
 - **A four-digit code can be guessed in a few days** by a device on your network. Use a longer code, and keep the Wi-Fi to crew devices.
 

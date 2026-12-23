@@ -125,7 +125,7 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
    pushes the word up. A custom message has no word, so it takes the center. */
 .fs-emergency {
   position: fixed; inset: 0; z-index: 100;
-  display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(min-content, 1fr); gap: var(--d-gap);
+  display: grid; grid-template: minmax(0, 1fr) auto minmax(min-content, 1fr) / minmax(0, 1fr); gap: var(--d-gap);
   padding: var(--d-margin) calc(2 * var(--d-margin));
   background: var(--emergency-fill); color: var(--emergency-ink);
   text-align: center;
@@ -147,7 +147,7 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
 /* These two tell people where to go, so their message is larger. */
 .fs-emergency:is([data-kind='evacuate'], [data-kind='shelter']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }
 .fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; }
-.fs-emergency-message { grid-row: 3; align-self: end; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
+.fs-emergency-message { grid-row: 3; align-self: end; min-width: 0; overflow-wrap: anywhere; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 
 /* Shown while the socket is down; the last picture stays up behind it. */
 .fs-reconnect {

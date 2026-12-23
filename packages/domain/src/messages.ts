@@ -228,9 +228,9 @@ export const MESSAGES = {
   'net.certRefused': m('net.certRefused', 'These devices do not trust the certificate yet: {devices}.', 'Set up each one with the steps here.'),
 
   // Emergency banner and status cards.
-  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
+  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every connected screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
-  'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is on every screen, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
+  'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is up on the connected screens, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.blocksStart': m('emergency.blocksStart', 'The emergency banner is up, so no match can start.', 'Clear the banner when it is safe, then start the match.'),
   'emergency.blocksRobot': m('emergency.blocksRobot', 'The emergency banner is up, so no robot can start.', 'Clear the banner when it is safe, then try again.'),

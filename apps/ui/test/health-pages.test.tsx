@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip } from '../src/App.js';
+import { EmergencyStrip, bannerReach } from '../src/App.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, RestoreSummary, backupNotes, restoreRows } from '../src/pages/Reports.js';
@@ -210,6 +210,15 @@ describe('files in the desktop app', () => {
     expect(inBrowser).toContain('drop a CSV file on this page');
     inApp();
     expect(render(<TeamImport />, desk)).not.toContain('type="file"');
+  });
+});
+
+describe('an emergency banner', () => {
+  it('says how many screens it reached, and to tell people when there is none', () => {
+    expect([0, 1, 3, undefined].map(bannerReach)).toEqual(['No screen is connected. Tell people yourself.', 'Sent to 1 connected screen.', 'Sent to 3 connected screens.', 'Sent to the connected screens.']);
+    const s = initialState();
+    s.alerts.emergency = { kind: 'hold', message: 'Please wait.', raisedAt: '2026-10-10T17:00:00Z' } as never;
+    expect(render(<EmergencyStrip state={s} onClear={() => {}} />, stubDesk({ screensConnected: 0 }))).toContain('No screen is connected. Tell people yourself.');
   });
 });
 

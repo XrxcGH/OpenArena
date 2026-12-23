@@ -496,6 +496,13 @@ export function buildMenus(c: {
   ];
 }
 
+/** How many screens an emergency banner reached, or that nobody sees it. */
+export function bannerReach(screens: number | undefined): string {
+  if (screens === undefined) return 'Sent to the connected screens.';
+  if (screens === 0) return 'No screen is connected. Tell people yourself.';
+  return `Sent to ${screens} connected ${screens === 1 ? 'screen' : 'screens'}.`;
+}
+
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
@@ -510,7 +517,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
           <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>On every screen since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+          <span style={{ opacity: 0.8 }}>{bannerReach(desk.health?.screensConnected)} Up since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -540,7 +547,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
 function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
-  const { toast } = useDesk();
+  const { desk, toast } = useDesk();
   const [kind, setKind] = useState<EmergencyKind>('hold');
   const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
@@ -552,7 +559,10 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
     if (r.stillRunning) toast(String(r.stillRunning), 'warn');
-    else if (r.saved !== false) toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
+    else if (r.saved !== false) {
+      const screens = desk.health?.screensConnected;
+      toast(mode === 'raise' ? `The emergency banner is up. ${bannerReach(screens)}` : 'The emergency banner is cleared.', mode === 'raise' && screens === 0 ? 'warn' : 'ok');
+    }
     onClose();
   };
   if (mode === 'clear') {
