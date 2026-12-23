@@ -8,6 +8,7 @@ import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 import { ScheduleChangeLog, ScheduleChanges } from './ScheduleChanges.js';
+import { FitFacts, ScheduleFit, timeOf } from './ScheduleFit.js';
 
 function localToIso(local: string): string | undefined {
   if (!local) return undefined;
@@ -23,21 +24,18 @@ export function scheduleFormProblems(form: { startAt: string; lunchFrom: string;
   };
 }
 
-function clockTime(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
-/** Generate a qualification schedule, read its quality lines, and publish it. */
+/** Make a qualification schedule, read its quality lines, and publish it. */
 export function SchedulePage({ state }: PageProps) {
   const { go } = useDesk();
   const [form, setForm] = useState({ matchesPerTeam: '', cycleMin: '', startAt: '', lunchFrom: '', lunchTo: '', seed: '' });
   const [checked, setChecked] = useState(false);
   const problems = checked ? scheduleFormProblems(form) : {};
-  const [accept, setAccept] = useState(false);
+  const [acceptedId, setAcceptedId] = useState<string | null>(null);
   const generate = useAction();
   const publish = useAction();
   const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
+  // Accepting the lines marked Check is for the draft that was read, not the next one.
+  const accept = draft !== undefined && acceptedId === draft.draftId;
   const published = state.schedule.publishedLevels.includes('qualification');
   const noTeams = Object.keys(state.teams.byNumber).length === 0;
   const failed = draft?.quality.filter((q) => !q.passed) ?? [];
@@ -63,7 +61,7 @@ export function SchedulePage({ state }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
+      <PageHeader title="Schedule" sub="Make a qualification schedule, read its quality lines, and publish it." />
       {published ? (
         <Callout>The qualification schedule is published, so it cannot be generated again. For a no-show, a withdrawal, or a late team, use Change the schedule below.</Callout>
       ) : noTeams ? (
@@ -79,51 +77,56 @@ export function SchedulePage({ state }: PageProps) {
           Add teams before generating a schedule.
         </EmptyState>
       ) : (
-        <Section title="Generate">
-          <p className="aio-muted">
-            First match is required. The season pack fills in an empty Matches per team or Minutes between starts. Empty lunch boxes mean no lunch break, and an empty Seed is picked for you. The same seed always gives the same schedule.
-          </p>
-          <div className="field-grid">
-            <Labeled label="Matches per team">
-              <input className="input" inputMode="numeric" value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
-            </Labeled>
-            <Labeled label="Minutes between starts on one field">
-              <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
-            </Labeled>
-            <Labeled label="First match (required)">
-              <input className="input" type="datetime-local" required aria-invalid={problems.startAt ? true : undefined} aria-describedby={problems.startAt ? 'schedule-start-problem' : undefined} value={form.startAt} onChange={set('startAt')} />
-              {problems.startAt ? (
-                <span id="schedule-start-problem" className="hint err" role="alert">
-                  {problems.startAt}
-                </span>
-              ) : null}
-            </Labeled>
-            <Labeled label="Seed">
-              <input className="input" value={form.seed} onChange={set('seed')} />
-            </Labeled>
-            <Labeled label="Lunch from">
-              <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
-            </Labeled>
-            <Labeled label="Lunch to">
-              <input className="input" type="datetime-local" aria-invalid={problems.lunch ? true : undefined} aria-describedby={problems.lunch ? 'schedule-lunch-problem' : undefined} value={form.lunchTo} onChange={set('lunchTo')} />
-              {problems.lunch ? (
-                <span id="schedule-lunch-problem" className="hint err" role="alert">
-                  {problems.lunch}
-                </span>
-              ) : null}
-            </Labeled>
-          </div>
-          <div className="actions end">
-            <button type="button" className="btn primary" disabled={generate.busy} onClick={submit}>
-              {generate.busy ? 'Generating' : 'Generate a draft'}
-            </button>
-          </div>
-          <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+        <Section title="Make the schedule">
+          <ScheduleFit state={state} />
+          <details className="aio-more">
+            <summary>Set the matches per team yourself</summary>
+            <p className="aio-muted">
+              First match is required. The season pack fills in an empty Matches per team or Minutes between starts. Empty lunch boxes mean no lunch break, and an empty Seed is picked for you. The same seed always gives the same schedule.
+            </p>
+            <div className="field-grid">
+              <Labeled label="Matches per team">
+                <input className="input" inputMode="numeric" value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
+              </Labeled>
+              <Labeled label="Minutes between starts on one field">
+                <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
+              </Labeled>
+              <Labeled label="First match (required)">
+                <input className="input" type="datetime-local" required aria-invalid={problems.startAt ? true : undefined} aria-describedby={problems.startAt ? 'schedule-start-problem' : undefined} value={form.startAt} onChange={set('startAt')} />
+                {problems.startAt ? (
+                  <span id="schedule-start-problem" className="hint err" role="alert">
+                    {problems.startAt}
+                  </span>
+                ) : null}
+              </Labeled>
+              <Labeled label="Seed">
+                <input className="input" value={form.seed} onChange={set('seed')} />
+              </Labeled>
+              <Labeled label="Lunch from">
+                <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
+              </Labeled>
+              <Labeled label="Lunch to">
+                <input className="input" type="datetime-local" aria-invalid={problems.lunch ? true : undefined} aria-describedby={problems.lunch ? 'schedule-lunch-problem' : undefined} value={form.lunchTo} onChange={set('lunchTo')} />
+                {problems.lunch ? (
+                  <span id="schedule-lunch-problem" className="hint err" role="alert">
+                    {problems.lunch}
+                  </span>
+                ) : null}
+              </Labeled>
+            </div>
+            <div className="actions end">
+              <button type="button" className="btn primary" disabled={generate.busy} onClick={submit}>
+                {generate.busy ? 'Generating' : 'Generate a draft'}
+              </button>
+            </div>
+            <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+          </details>
         </Section>
       )}
 
       {draft && !published ? (
         <Section title={`Draft ${draft.draftId} (seed ${draft.seed})`}>
+          {draft.fit && draft.request.fit ? <FitFacts fit={draft.fit} matchSec={draft.request.fit.matchSec} quality={draft.quality} timeZone={state.event.settings?.timeZone || undefined} /> : null}
           {draft.quality.map((q) => (
             <p key={q.rule} className={`aio-check ${q.passed ? 'pass' : 'fail'}`}>
               {q.says}
@@ -131,7 +134,7 @@ export function SchedulePage({ state }: PageProps) {
           ))}
           {failed.length > 0 ? (
             <label className="checkbox">
-              <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+              <input type="checkbox" checked={accept} onChange={(e) => setAcceptedId(e.target.checked ? draft.draftId : null)} />
               Publish anyway. I read the lines marked Check.
             </label>
           ) : null}
@@ -170,6 +173,8 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
   const fields = state.event.settings?.fields ?? [];
   const showField = fields.length > 1 || new Set(matches.map((m) => m.fieldId)).size > 1;
   const fieldLabel = (id: string): string => fields.find((f) => f.fieldId === id)?.label ?? `Field ${id}`;
+  const timeZone = state.event.settings?.timeZone || undefined;
+  const severalDays = new Set(matches.map((m) => m.scheduledStart.slice(0, 10))).size > 1;
   const anySurrogate = matches.some((m) => m.sides.some((s) => (s.surrogates ?? []).length > 0));
   const anyNoShow = matches.some((m) => m.sides.some((s) => (s.noShows ?? []).length > 0));
   const changed = new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys));
@@ -201,7 +206,7 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
                     ) : null}
                   </td>
                   {showField ? <td>{fieldLabel(m.fieldId)}</td> : null}
-                  <td>{clockTime(m.scheduledStart)}</td>
+                  <td>{timeOf(m.scheduledStart, timeZone, severalDays)}</td>
                   <td>
                     {m.sides.map((s) => (
                       <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.surrogates?.includes(t) ? `${t}*` : t)} />
