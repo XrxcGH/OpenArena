@@ -273,6 +273,7 @@ describe('scorer stations and head referee review', () => {
     let merged = mergeEntries(pack, sides, stations, entries);
     expect(merged.missing).toEqual(['field']);
     expect(commitBlockers(merged)[0]).toMatch(/Waiting for field/);
+    expect(commitBlockers(merged, (id) => (id === 'field' ? 'Field scorer' : id))[0]).toMatch(/^Waiting for Field scorer\./);
     // A lost station's values are not committed as zero by default: each must be set, or scored as zero on purpose.
     merged = mergeEntries(pack, sides, stations, entries, { field: 'Tablet battery died.' });
     expect(merged.lostUnset).toEqual([

@@ -81,9 +81,18 @@ describe('review words', () => {
     expect(commitSummary('Qualification 2', { red: 40, blue: 39 }, side, ['99907']).dq).toBe('Disqualified: 99907. That team gets 0 points and 0 ranking points for this match.');
   });
 
+  it('says on the commit sheet that a disqualified alliance loses a playoff match', () => {
+    expect(commitSummary('Final 1', { red: 12, blue: 4 }, side, ['99907'], ['red']).scores).toBe('Red 12 \u00b7 Blue 4. Blue wins by disqualification.');
+    expect(commitSummary('Final 1', { red: 12, blue: 4 }, side, ['99907', '99908'], ['red', 'blue']).scores).toBe('Red 12 \u00b7 Blue 4. Tied, both sides disqualified.');
+    // The disqualified side had lost on points already.
+    expect(commitSummary('Final 1', { red: 12, blue: 4 }, side, ['99908'], ['blue']).scores).toBe('Red 12 \u00b7 Blue 4. Red wins by 8.');
+  });
+
   it('says who leads over the score tiles, and wins once committed', () => {
     expect(leadWords({ red: 87, blue: 64 }, side)).toEqual({ red: 'Red \u00b7 leads by 23', blue: 'Blue' });
     expect(leadWords({ red: 10, blue: 30 }, side, true)).toEqual({ red: 'Red', blue: 'Blue \u00b7 wins by 20' });
+    expect(leadWords({ red: 30, blue: 10 }, side, true, { winner: 'blue', tie: false })).toEqual({ red: 'Red', blue: 'Blue \u00b7 wins by disqualification' });
+    expect(leadWords({ red: 30, blue: 10 }, side, true, { winner: null, tie: true })).toEqual({ red: 'Red \u00b7 tied', blue: 'Blue \u00b7 tied' });
     expect(leadWords({ red: 5, blue: 5 }, side)).toEqual({ red: 'Red \u00b7 tied', blue: 'Blue \u00b7 tied' });
   });
 
@@ -129,6 +138,11 @@ describe('the review band', () => {
 
   it('says committed once the result is the record', () => {
     expect(reviewBand({ ...base, committed: true }).what).toBe('Committed. This result is now the event record.');
+  });
+
+  it('says a commit did not finish, and whether the score is saved', () => {
+    expect(reviewBand({ ...base, unfinished: true })).toEqual({ tone: 'warn', icon: 'bang', what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' });
+    expect(reviewBand({ ...base, committed: true, unfinished: true })).toEqual({ tone: 'warn', icon: 'bang', what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' });
   });
 
   it('puts what blocks the commit on the commit button', () => {

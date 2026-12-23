@@ -63,6 +63,8 @@ export const MESSAGES = {
   'review.sentCount': m('review.sentCount', '{sent} of {stations} stations sent final.', '{names} {have} not sent final. The newest entry from each is in the totals.'),
   'review.settledAll': m('review.settledAll', 'All {count} differences are settled.', ''),
   'review.settledOne': m('review.settledOne', 'The one difference is settled.', ''),
+  'review.unfinished': m('review.unfinished', 'The commit did not finish, so no score is saved.', 'Check any disqualified team below, then commit it again.'),
+  'review.unfinishedRest': m('review.unfinishedRest', 'The score is saved, but the commit did not finish.', 'Commit it again to bring the rankings or the bracket up to date.'),
   'review.waitingFinal': m('review.waitingFinal', 'Waiting for {stations} to send final.', 'Ask the scorer to send final, or mark the station lost with a reason.'),
   'review.waitingSync': m('review.waitingSync', 'Waiting for {stations} to send final.', 'Wait for the entry to sync, or mark the station lost with a reason.'),
   'scorer.check': m('scorer.check', 'Check every value against the field.', 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.'),
@@ -159,6 +161,7 @@ export const MESSAGES = {
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
 
   // All-in-one scoring.
+  'aio.commitUnfinished': m('aio.commitUnfinished', 'OpenArena could not finish saving this score.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
   'aio.eventNotSetUp': m('aio.eventNotSetUp', 'This event is not set up yet.', 'An admin saves the event settings on the Event page first.'),
   'aio.matchNotFound': m('aio.matchNotFound', 'There is no match with that key in the schedule.', 'Check the match number, or publish a schedule first.'),
   'aio.noSchedule': m('aio.noSchedule', 'No schedule is published yet.', 'An admin generates a schedule, checks its quality lines, and publishes it.'),

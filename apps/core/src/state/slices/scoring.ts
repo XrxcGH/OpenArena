@@ -32,6 +32,7 @@ function toResult(ev: AnyEnvelope, data: ScoreFinal, supersedes?: string): Match
       aggregates: { ...(pack.aggregates?.[s.id] ?? {}) },
     })),
     ...(data.result ? { result: data.result } : {}),
+    ...(data.outcome ? { outcome: data.outcome } : {}),
     breakdown: pack.breakdown ?? { sides: {}, field: {} },
     committedAt: ev.at,
     ...(supersedes ? { supersedes } : {}),

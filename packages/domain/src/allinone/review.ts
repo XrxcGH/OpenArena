@@ -273,23 +273,23 @@ export function mergeEntries(
   return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length } };
 }
 
-/** Plain sentences for why a match cannot be committed yet; empty when it can. */
-export function commitBlockers(merged: MergedEntries): string[] {
+/** Plain sentences for why a match cannot be committed yet; empty when it can. `label` names a station, such as "Red scorer". */
+export function commitBlockers(merged: MergedEntries, label: (stationId: string) => string = (id) => id): string[] {
   const out: string[] = [];
   if (merged.missing.length > 0) {
-    out.push(`Waiting for ${merged.missing.join(', ')}. Wait for the entry to sync, or mark the station lost with a reason.`);
+    out.push(`Waiting for ${merged.missing.map(label).join(', ')}. Wait for the entry to sync, or mark the station lost with a reason.`);
   }
   // A station counts as done only on its newest final entry.
   if ((merged.notFinal ?? []).length > 0) {
-    out.push(`Waiting for ${merged.notFinal.join(', ')} to send final. Ask the scorer to send final, or mark the station lost with a reason.`);
+    out.push(`Waiting for ${merged.notFinal.map(label).join(', ')} to send final. Ask the scorer to send final, or mark the station lost with a reason.`);
   }
   for (const d of merged.differences.filter((x) => !x.settled)) {
-    out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${v.stationId}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);
+    out.push(`Stations differ on ${d.label} (${d.values.map((v) => `${label(v.stationId)}: ${String(v.value)}`).join(', ')}). Set the value on this panel.`);
   }
   for (const l of merged.lostUnset ?? []) {
     const n = l.paths.length;
     out.push(
-      `${l.stationId} was marked lost, so ${n} ${n === 1 ? 'value it scores is' : 'values it scores are'} not set. Set each on the head referee panel, or score them as zero there with a reason.`,
+      `${label(l.stationId)} was marked lost, so ${n} ${n === 1 ? 'value it scores is' : 'values it scores are'} not set. Set each on the head referee panel, or score them as zero there with a reason.`,
     );
   }
   return out;

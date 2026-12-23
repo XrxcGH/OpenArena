@@ -25,7 +25,11 @@ import {
   mergeEntries,
   nextMatchState,
   noShowCommit,
+  outcomeWords,
   planScheduleEdit,
+  playoffOutcome,
+  playoffWrites,
+  PLAYOFF_SAYS,
   says,
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
@@ -51,8 +55,8 @@ import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
 
-/** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry';
+/** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction the desk may send again to confirm it. */
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -640,6 +644,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'post');
     if (why) return refuse(why);
+    if (this.commitUnfinished(record.match.matchKey)) return refuse(`${matchName(record.match)} has no saved score. ${says('aio.commitUnfinished')}`);
     return {
       ok: true,
       events: [this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
@@ -813,7 +818,7 @@ export class Engine {
   /** Everything the head referee panel shows for one match. */
   reviewView(
     matchKey: string,
-  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }> }) | null {
+  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
@@ -821,10 +826,26 @@ export class Engine {
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
     // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
-    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged);
+    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
     const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
-    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows };
+    // Where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. Null elsewhere.
+    const bracket = this.state.playoffs?.bracket;
+    const noShowDq = noShowCommit(record.match.sides).dq;
+    const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
+    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses };
+  }
+
+  /** True when a commit stopped partway: the match reads committed, but no score is saved for it. Committing it again finishes it. */
+  commitUnfinished(matchKey: string): boolean {
+    const record = this.#match(matchKey);
+    return this.state.mode.fieldMode === 'allInOne' && (record?.state === 'committed' || record?.state === 'posted') && !this.state.scoring.results[matchKey];
+  }
+
+  /** True when committing this match again would finish a commit that stopped partway: its score, the rankings, or the bracket is missing. */
+  commitAgain(matchKey: string): boolean {
+    const record = this.#match(matchKey);
+    return this.commitUnfinished(matchKey) || (this.state.mode.fieldMode === 'allInOne' && record?.state === 'committed' && this.#commitBehind(record));
   }
 
   /** Side totals of an open match from its merged scorer entries, for the live score. Null when it is not open or the engine may not score. */
@@ -939,10 +960,29 @@ export class Engine {
     if (!Array.isArray(dq)) return { problems: ['Disqualified teams are a list of team numbers.'] };
     const inMatch = new Set(record.match.sides.flatMap((s) => s.teams));
     const bad = dq.filter((t) => typeof t !== 'string' || !inMatch.has(t));
-    return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in match ${record.match.matchKey}.`] } : { teams: [...new Set(dq as string[])] };
+    return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in ${matchName(record.match)}.`] } : { teams: [...new Set(dq as string[])] };
   }
 
-  /** Approves and commits: the result becomes the event's record. */
+  /** The outcome to write with a playoff match that a disqualification, not the score, decided. */
+  #outcomeOf(matchKey: string, c: ReturnType<typeof buildCommit>): ReturnType<typeof playoffOutcome> {
+    const sides = c.sides.map((s) => ({ ...s, disqualified: c.pack.dq[s.id] ?? [], surrogates: [], rankingPoints: {}, aggregates: {} }));
+    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) });
+  }
+
+  /** True when a saved score has not reached the rankings (qualification) or the bracket (playoffs). */
+  #commitBehind(record: MatchRecord): boolean {
+    if (record.match.level === 'qualification') {
+      const counted = (rows: Standings['rows']) => JSON.stringify(rows.filter((r) => r.matchesCounted > 0).map((r) => [r.team, r.matchesCounted, r.wins, r.losses, r.ties]).sort());
+      return counted(this.standings().rows) !== counted(this.state.rankings.standings?.rows ?? []);
+    }
+    return this.state.playoffs?.bracket.matchSeries[record.match.matchKey] !== undefined && playoffWrites(this.state).length > 0;
+  }
+
+  /**
+   * Approves and commits: the result becomes the event's record. Safe to
+   * repeat: when a write failed partway, committing again writes only what is
+   * missing.
+   */
   commit(actor: Actor, input: { matchKey?: unknown; dq?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Commit needs the desk or Official code.', 403);
@@ -950,7 +990,14 @@ export class Engine {
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    if (record.state !== 'scoring' && record.state !== 'underReview') {
+    const unfinished = this.commitUnfinished(record.match.matchKey);
+    if (record.state !== 'scoring' && record.state !== 'underReview' && !unfinished) {
+      if ((record.state === 'committed' || record.state === 'posted') && this.#commitBehind(record)) {
+        const matchKey = record.match.matchKey;
+        const events = [this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey })];
+        if (record.match.level === 'qualification') events.push(this.#writeRankings());
+        return { ok: true, events, says: `${matchName(record.match)} was already committed. Its score is unchanged, and what depends on it is up to date.` };
+      }
       return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}. ${record.state === 'committed' || record.state === 'posted' ? 'A committed score changes only through a correction.' : ''}`.trim());
     }
     const dq = this.#parseDq(record, input.dq);
@@ -963,15 +1010,16 @@ export class Engine {
     if (record.state === 'scoring') events.push(this.#write('score.review.started', { matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     const ns = noShowCommit(record.match.sides);
     const c = buildCommit(pack, ns.sides, view.breakdown, { dq: [...new Set([...dq.teams, ...ns.dq])], headToHead: this.headToHead(), tier: this.settings()!.eventTier });
-    events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
+    if (!unfinished) events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     // A practice score is never the event's record.
     const official = !this.#practice(record);
-    events.push(this.#write('score.final', { matchKey, official, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
+    const decided = this.#outcomeOf(matchKey, c);
+    events.push(this.#write('score.final', { matchKey, official, sides: c.sides, ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
     events.push(this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey }));
     // Standings count qualification matches only, so nothing else may write rankings.
     if (record.match.level === 'qualification') events.push(this.#writeRankings());
     const scores = c.sides.map((x) => `${this.#sideWord(x.id)} ${x.score}`).join(', ');
-    const outcome = c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
+    const outcome = decided ? ` ${outcomeWords({ outcome: decided }, (id) => this.#sideWord(id))}.` : c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
     const name = matchName(record.match);
     const noShowWords = ns.dq.map((t) => ` Team ${t} is a no-show and counts as a zero.`).join('');
     return { ok: true, events, says: `${official ? `${name} is committed.` : `Final score for ${name}.`} ${scores}.${outcome}${noShowWords}` };
@@ -1000,6 +1048,13 @@ export class Engine {
     if (this.#practice(busy)) return `${name} is still on ${this.#fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
     if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : 'An Official'} decides: replay, score what was played, or unload.`;
     if (busy.state === 'loaded') return `${name} is still loaded on this field. Unload it first.`;
+    if (busy.state === 'running') return `${name} is still running on this field. Wait for it to end, or end it early.`;
+    if (busy.state === 'scoring' || busy.state === 'underReview') {
+      const view = this.reviewView(busy.match.matchKey);
+      const open = view ? [...view.missing, ...view.notFinal].map((id) => this.#stationLabel(id)) : [];
+      return `${name} is still ${STATE_WORDS[busy.state]} on this field. The head referee commits it first.${open.length > 0 ? ` Not sent final: ${open.join(', ')}.` : ''}`;
+    }
+    if (this.commitUnfinished(busy.match.matchKey)) return `${name} has no saved score. ${says('aio.commitUnfinished')}`;
     return `${name} is still ${STATE_WORDS[busy.state]} on this field. Post it first.`;
   }
 
@@ -1177,7 +1232,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (this.#practice(record)) return refuse('Practice results are not corrected. Run the match again instead.');
     const before = this.state.scoring.results[record.match.matchKey];
-    if (!before || (record.state !== 'committed' && record.state !== 'posted')) return refuse(`Match ${record.match.matchKey} has no committed result to correct.`);
+    if (!before || (record.state !== 'committed' && record.state !== 'posted')) return refuse(`${matchName(record.match)} has no committed result to correct.`);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the correction (3 to 200 characters).', 422);
     const pack = this.pack()!;
@@ -1197,21 +1252,26 @@ export class Engine {
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), dq: c.pack.dq });
     if (guard) return refuse(guard);
 
-    // Second confirmation: the next match has started (or anything later has).
+    // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
     const idx = this.state.matches.order.indexOf(record.match.matchKey);
     // Practice never affects rankings, so a practice match run since does not count.
     const later = this.state.matches.order.slice(idx + 1).map((k) => this.state.matches.byKey[k]!).find((m) => !this.#practice(m) && m.state !== 'scheduled');
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
-    const needsConfirm = later !== undefined;
+    const playoffs = this.state.playoffs;
+    const reseeds = playoffs !== undefined && playoffs.selection.status !== 'none' && rankChanges.length > 0;
+    const needsConfirm = later !== undefined || reseeds;
     if (needsConfirm && input.confirm !== true) {
       const what = rankChanges.length > 0 ? `It changes the ranking order: ${rankChanges.join('; ')}.` : 'It does not change the ranking order.';
-      return refuse(`Match ${later.match.matchKey} has already started since this match. Confirm to apply the correction. ${what}`, 409, rankChanges);
+      const alliances = reseeds ? ` ${playoffs.bracket.published ? PLAYOFF_SAYS.correctionStays : PLAYOFF_SAYS.correctionRestart}` : '';
+      const since = later ? `${matchName(later.match)} has already started since this match.` : 'Alliance selection has already started.';
+      return refuse(`${since} Confirm to apply the correction. ${what}${alliances}`, 409, rankChanges, 'confirm');
     }
     const matchKey = record.match.matchKey;
+    const decided = this.#outcomeOf(matchKey, c);
     const events = [
       this.#write(
         'score.corrected',
-        { matchKey, official: true, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack, reason, supersedes: before.eventId, secondConfirmation: needsConfirm },
+        { matchKey, official: true, sides: c.sides, ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), pack: c.pack, reason, supersedes: before.eventId, secondConfirmation: needsConfirm },
         { visibility: 'public', by: 'official', matchKey },
       ),
     ];
@@ -1245,7 +1305,7 @@ export class Engine {
     if (!has(actor, 'official')) return needOfficial('Requests for review are recorded with the Official code.');
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in match ${record.match.matchKey}.`, 422);
+    if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
     if (input.state !== 'disputed' && input.state !== 'upheld' && input.state !== 'corrected') return refuse('A dispute is disputed, upheld, or corrected.', 422);
     return { ok: true, events: [this.#write('desk.score.dispute', { matchKey: record.match.matchKey, team: input.team, state: input.state }, { visibility: 'private', by: 'official', matchKey: record.match.matchKey })] };
   }

@@ -87,6 +87,13 @@ describe('the pit now strip', () => {
     expect(card.sides?.map((s) => s.score)).toEqual([87, 64]);
   });
 
+  it('says who won by disqualification on the last result', () => {
+    const base = schedule(0, 'scheduled');
+    const dq = { ...base.results['demo:qm1']!, outcome: { winner: 'blue', tie: false, reason: 'disqualification' as const } };
+    const card = nowCard({ ...base, results: { ...base.results, 'demo:qm1': dq } }, T0, { timing, labels, clockText });
+    expect(card.label).toBe(`${PIT_WORDS.lastResult} \u00b7 Blue wins by disqualification`);
+  });
+
   it("puts the host's status card first, with its return line", () => {
     const state = { ...schedule(2, 'running', { startedAt: iso(start) }), alerts: { emergency: null, statusCard: { kind: 'lunch', message: 'Back after lunch.', returnAt: iso(start + 30 * 60_000) } } };
     expect(nowCard(state, start, { timing, labels, clockText })).toMatchObject({ kind: 'card', label: 'Lunch \u00b7 Back in 30:00', line: 'Back after lunch.', time: '', timeLabel: '' });

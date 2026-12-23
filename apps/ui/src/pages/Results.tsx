@@ -24,7 +24,7 @@ import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
-import { get, useAction } from './allinone/client.js';
+import { get, useAction, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, sideLabel } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 
@@ -290,6 +290,11 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
   );
 }
 
+/** What a correction asks to be confirmed, or null. A refusal that cannot be confirmed offers no second button. */
+export function askToConfirm(r: Reply): string | null {
+  return !r.ok && r.code === 'confirm' ? (r.says ?? null) : null;
+}
+
 function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: string[] }) {
   const [matchKey, setMatchKey] = useState(keys[keys.length - 1]!);
   const [paths, setPaths] = useState<Record<string, PathInfo>>({});
@@ -319,7 +324,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
 
   const submit = async (confirm: boolean) => {
     const r = await act.run('/api/correction', { matchKey, values: changed, reason, confirm });
-    setNeedsConfirm(!r.ok && r.status === 409 && !confirm ? (r.says ?? null) : null);
+    setNeedsConfirm(confirm ? null : askToConfirm(r));
     if (r.ok) {
       setEdits({});
       setReason('');

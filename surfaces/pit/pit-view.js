@@ -15,6 +15,7 @@ import {
   PIT_SCHEDULE_ROWS,
   deckRows,
   deckTimesNote,
+  dqDecided,
   fieldLabel,
   isPractice,
   lastResult,
@@ -118,7 +119,7 @@ export function nowCard(state, nowMs, opts) {
       alliance: allianceNumber(alliances?.[s.id]),
       score: result.sides.find((x) => x.id === s.id)?.score ?? 0,
     }));
-    return { kind: 'last', label: nowCardLine([PIT_WORDS.lastResult, ARENA_WORDS.final]), short: matchShort(last.record.match), sides, time: '', timeLabel: '', line: '' };
+    return { kind: 'last', label: nowCardLine([PIT_WORDS.lastResult, dqDecided(result, labels) || ARENA_WORDS.final]), short: matchShort(last.record.match), sides, time: '', timeLabel: '', line: '' };
   }
   return { kind: 'none', label: ARENA_WORDS.now, short: '', sides: null, time: '', timeLabel: '', line: SAYS.noMatch.what };
 }

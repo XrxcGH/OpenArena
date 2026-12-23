@@ -209,14 +209,15 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   const matchKey = c.url.searchParams.get('match');
   const candidates = state.matches.order
     .map((k) => state.matches.byKey[k]!)
-    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted');
-  const key = matchKey ?? candidates.find((m) => m.state === 'scoring' || m.state === 'underReview')?.match.matchKey ?? null;
+    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitUnfinished(m.match.matchKey));
+  // A commit that stopped partway waits here too, so the head referee can commit it again.
+  const key = matchKey ?? candidates.find((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey))?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
   return ok({
     mode: state.mode,
     // Each candidate carries its name, so the picker never falls back to the key.
-    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match) })),
+    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match), unfinished: e.commitUnfinished(m.match.matchKey) })),
     matchKey: key,
     view: view
       ? {
@@ -225,6 +226,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
           entries: state.scoring.entries[key!] ?? {},
           lost: state.scoring.lost[key!] ?? {},
           result: state.scoring.results[key!] ?? null,
+          unfinished: e.commitAgain(key!),
           // Each side's points by part (each period, then penalty), for the panel's breakdown before commit.
           parts: pack ? Object.fromEntries(Object.entries(computeSideScores(pack, view.record.match.sides.map((s) => s.id), view.breakdown)).map(([id, s]) => [id, s.parts])) : {},
         }
@@ -276,7 +278,15 @@ function withBackup(d: ApiDeps, r: CommandResult): Reply {
 }
 
 function commit(d: ApiDeps, c: Ctx): Reply {
-  const r = d.engine.commit(c.actor, c.body);
+  const before = d.engine.state.meta.lastSeq;
+  let r: CommandResult;
+  try {
+    r = d.engine.commit(c.actor, c.body);
+  } catch (err) {
+    // Nothing written: the usual answer is true. Part of it written: say so, and that committing again finishes it.
+    if (d.engine.state.meta.lastSeq === before) throw err;
+    return fail(500, says('aio.commitUnfinished'));
+  }
   if (r.ok && d.playoffs) {
     // The result is already on record: a bracket that fails to follow never turns the commit into an error.
     try {

@@ -237,7 +237,7 @@ describe('a stopped match on the core computer', () => {
     const load = await d.desk.post('/api/match/load', { matchKey: 'qm3' });
     // qm1 still waits for its scorers on Field 1, so qm3 waits too.
     expect(load.status).toBe(409);
-    expect(load.body.says).toMatch(/still waiting for scorers on this field\. Post it first\./);
+    expect(load.body.says).toBe('Qualification 1 is still waiting for scorers on this field. The head referee commits it first. Not sent final: Red scorer, Blue scorer, Field scorer.');
     expect(core.log.events.length).toBe(replies);
     const ret = await d.desk.post('/api/review/return', { matchKey: 'qm3' });
     expect(ret.status).toBe(409);

@@ -194,6 +194,16 @@ describe('a disqualification on the head referee panel', () => {
     expect(p.core.commits).toEqual([{ matchKey: 'demo:qm4', dq: ['99907'] }]);
   });
 
+  it('stays when the commit stopped before saving a score, so committing again sends it', async () => {
+    const p = await panel(review(1));
+    await p.disqualify('99901');
+    const half = review(1, undefined, { state: 'committed' });
+    p.core.answer = { ...half, candidates: [{ ...half.candidates[0], unfinished: true }], view: { ...half.view, unfinished: 'score' } };
+    await p.poll();
+    await p.commit();
+    expect(p.core.commits.at(-1)).toMatchObject({ matchKey: 'demo:qm1', dq: ['99901'] });
+  });
+
   it('never carries to the next match, even when the same team plays it', async () => {
     const p = await panel(review(4, ['99907', '99902']));
     await p.disqualify('99907');

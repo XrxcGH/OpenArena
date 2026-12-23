@@ -189,6 +189,8 @@ export const PANEL_SAYS = {
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
   'review.settledOne': { what: 'The one difference is settled.', todo: '' },
+  'review.unfinished': { what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' },
+  'review.unfinishedRest': { what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' },
   'review.waitingFinal': { what: 'Waiting for {stations} to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' },
   'review.waitingSync': { what: 'Waiting for {stations} to send final.', todo: 'Wait for the entry to sync, or mark the station lost with a reason.' },
   'scorer.check': { what: 'Check every value against the field.', todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.' },
@@ -247,8 +249,14 @@ export const byPoints = (n) => `by ${n} ${n === 1 ? 'point' : 'points'}`;
 /** A tie's line: "87 each". @param {number} score */
 export const tiedLine = (score) => `${score} each`;
 
-/** "Last result: Qualification 14, Red 87, Blue 64". @param {string} title @param {Array<{ label: string, score: number }>} sides */
-export const lastResultLine = (title, sides) => `Last result: ${title}, ${sides.map((s) => `${s.label} ${s.score}`).join(', ')}`;
+/** How a playoff match was won or tied when a disqualification, not the score, decided it. */
+export const DQ_OUTCOME = { won: 'by disqualification', tied: 'both sides disqualified' };
+
+/** "Blue wins by disqualification", or "Tied, both sides disqualified" with no winner. @param {string | null} side */
+export const dqOutcomeLine = (side) => (side === null ? `Tied, ${DQ_OUTCOME.tied}` : `${winsWord(side)} ${DQ_OUTCOME.won}`);
+
+/** "Last result: Qualification 14, Red 87, Blue 64", then how a disqualification decided it. @param {string} title @param {Array<{ label: string, score: number }>} sides @param {string} [how] */
+export const lastResultLine = (title, sides, how = '') => `Last result: ${title}, ${[...sides.map((s) => `${s.label} ${s.score}`), how].filter(Boolean).join(', ')}`;
 
 /** The header tag on a linked copy of another field's screen. @param {string} field The field's words, such as "Field 1". */
 export const copyOfField = (field) => `Copy of ${field}`;

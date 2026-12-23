@@ -173,6 +173,23 @@ describe('the match view words', () => {
     const view = scoreView(state, r, {});
     expect(finalHeadline(view, result())).toEqual({ label: ARENA_WORDS.finalScore, headline: 'Red wins', line: byPoints(23) });
     expect(byPoints(1)).toBe('by 1 point');
+  });
+
+  it('names the alliance a disqualification gave the match to, on the halves, the headline, and the last result', () => {
+    const r = record(1, 'posted', ['99901', '99902'], ['99903', '99904']);
+    const dq = result({ outcome: { winner: 'blue', tie: false, reason: 'disqualification' } });
+    const state = stateWith([r], { results: { 'demo:qm1': dq } });
+    const view = scoreView(state, r, {});
+    expect(view.sides.map((s) => s.word)).toEqual(['', 'Winner']);
+    expect(finalHeadline(view, dq)).toEqual({ label: ARENA_WORDS.finalScore, headline: 'Blue wins', line: 'by disqualification' });
+    expect(lastResult(state, '1').line).toBe('Last result: Qualification 1, Red 87, Blue 64, Blue wins by disqualification');
+    const both = result({ outcome: { winner: null, tie: true, reason: 'disqualification' } });
+    const tied = scoreView(stateWith([r], { results: { 'demo:qm1': both } }), r, {});
+    expect(tied.sides.map((s) => s.word)).toEqual(['Tie', 'Tie']);
+    expect(finalHeadline(tied, both)).toEqual({ label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: 'both sides disqualified' });
+  });
+
+  it('says in how many minutes a match starts', () => {
     expect(startsIn('Estimate', 11)).toBe('Estimate \u00b7 in 11 min');
   });
 });

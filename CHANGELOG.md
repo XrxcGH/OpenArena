@@ -22,6 +22,26 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Field names**: the Matches table, the screens, and the head referee panel show each field's name instead of its internal ID.
 - **Results**: Results lists qualification results and playoff results in their own sections, practice matches stay out, and once playoffs exist the rankings say Qualification rankings.
 - **Exports**: alliances.csv lists each alliance's captain, picks, backup, and lineup, and playoffs.csv lists each series with its alliances, matches, results, winner, and status. Reports lists both, and bundle.json has the playoffs.
+- **Disqualified in playoffs**: when a disqualification decides a playoff match, the desk, the audience display, the pit screen, the head referee panel, and the exports all name the same winner and say it was by disqualification.
+- **Results export**: results.csv has a new decidedBy column, and playoffs.csv says when a disqualification decided a match.
+- **Interrupted commits**: if the disk fills or a write fails while a score is being committed, OpenArena says so, and committing the match again finishes the job without recording the score twice.
+- **Late corrections**: a correction that changes the rankings after alliance selection has started asks you to confirm, and Alliances and playoffs tells you when the captains no longer match the rankings.
+- **Playoff corrections**: when a correction would change who won a playoff match, OpenArena says plainly that it cannot apply it and what to do instead, and no longer offers to correct it anyway.
+- **Loading the next match**: when a field is busy, the message says what has to happen first and names the scorers who have not sent final.
+- **Plainer messages**: scoring and correction messages use match and station names instead of codes, and a playoff tie no longer says Tie twice.
+- **Full or failing disk**: When the event log cannot be written, OpenArena takes the partial entry back out and says the action was not recorded, so scores saved later are no longer lost at the next start.
+- **Damaged event log**: If a log file cannot be read to the end, the status bar and Sources and health name the file and its last good entry.
+- **Actions on a nearly full disk**: A failed snapshot, or a backup line that cannot be logged, no longer makes an action that worked report an error. The status bar shows that a disk write failed.
+- **Backups never replace another record**: If the backup folder already holds a different or longer log for the same event key, OpenArena leaves it alone, backs up to a numbered folder beside it, and offers the older one for a restore on Reports and backup.
+- **Backups that failed**: OpenArena tries a failed backup again every 5 minutes, even when nothing new happened.
+- **Updates**: After an update, OpenArena rebuilds the event from its log instead of reusing what the older version worked out.
+- **Certificates**: OpenArena now says when it made a new certificate and warns before one is due, so you can plan time to set up tablets and screens again. It also replaces a certificate made while the computer's clock was wrong.
+- **Status cards from the desk**: put up lunch, a break, a delay, a field reset, or your own line with a return time from the Event menu, and clear it from the top of the window.
+- **Linked mode says what it cannot do**: the wizard, the Event page, and the ready check now say this beta cannot read a field system, so linked screens stay on standby.
+- **No false manual entry**: the Sources page no longer tells the desk to enter results by hand in linked mode.
+- **Setup can finish**: the wizard offers only programs that have a season pack.
+- **Crew guide**: docs/crew-guide.md covers the start of an event day, USB backups, moving to another laptop, and what to do when the core will not start.
+- **Recovery messages**: errors now name the logs folder to send instead of a diagnostics bundle that does not exist.
 
 ## 0.1.0-beta.5
 
