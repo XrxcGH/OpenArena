@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
+import { PageGuard, pageStoppedWords } from './pageGuard.js';
 import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { stopQuestion } from './stopQuestion.js';
@@ -91,8 +92,32 @@ function launchCore(): CoreProcess {
   };
 }
 
+/** Loads what the main window shows now: the operator page, or the last standby page. */
+let loadPage = (): void => undefined;
+const pageGuard = new PageGuard(() => loadPage(), () => void pageStopped(null, pageGuard));
+
+/** Tells the operator page something, when there is one. */
+function tellPage(channel: string, data: unknown): void {
+  if (win && !win.webContents.isCrashed()) win.webContents.send(channel, data);
+}
+
+/** A page that keeps ending. A native window says so, since the page itself cannot; it is tied to no other window. */
+async function pageStopped(screenTitle: string | null, guard: PageGuard): Promise<void> {
+  const key = stopKey.snapshot();
+  const r = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Load it again', 'Close this message'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'OpenArena',
+    ...pageStoppedWords(screenTitle, key.state === 'armed' ? key.accelerator : null),
+  });
+  if (r.response === 0) guard.again();
+}
+
 /** The standby page from the app's resources, so its fonts are the bundled brand fonts. `boot` draws the startup screen. */
 function showStandby(title: string, body: string, state: StandbyState = 'busy'): void {
+  loadPage = () => showStandby(title, body, state);
   if (!win) return;
   void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(title, body, theme, state, colors) });
 }
@@ -141,7 +166,9 @@ function onSupervisor(event: SupervisorEvent): void {
     portOverride = null;
     eventDir = event.dataDir ?? null;
     coreOrigin = `http://127.0.0.1:${event.port}`;
-    void win?.loadURL(devUiUrl ?? `${coreOrigin}/app/`);
+    const page = devUiUrl ?? `${coreOrigin}/app/`;
+    loadPage = () => void win?.loadURL(page);
+    loadPage();
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
   } else if (event.t === 'gaveUp') {
@@ -195,7 +222,7 @@ const saved = new Set<string>();
 /** Tells the operator UI where a file went, or that it did not get there. */
 function tellSaved(path: string, ok: boolean): void {
   if (ok) saved.add(path);
-  win?.webContents.send('openarena:saved', { ok, path, name: basename(path), folder: dirname(path) });
+  tellPage('openarena:saved', { ok, path, name: basename(path), folder: dirname(path) });
 }
 
 /**
@@ -278,6 +305,7 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   if (open && !open.isDestroyed()) {
     if (open.isMinimized()) open.restore();
     open.focus();
+    if (open.webContents.isCrashed()) void open.loadURL(`${coreOrigin}${path}`);
     return { ok: true };
   }
   const display = displayId === null ? null : (screen.getAllDisplays().find((d) => d.id === displayId) ?? null);
@@ -294,6 +322,15 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   surface.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   surface.webContents.on('will-navigate', (e, url) => {
     if (!surfacePathFrom(url, [coreOrigin])) e.preventDefault();
+  });
+  const guard = new PageGuard(
+    () => {
+      if (!surface.isDestroyed()) void surface.loadURL(`${coreOrigin}${path}`);
+    },
+    () => void pageStopped(surfaceTitle(path), guard),
+  );
+  surface.webContents.on('render-process-gone', () => {
+    if (!quitting) guard.gone();
   });
   const onMainDisplay = () => win !== null && screen.getDisplayMatching(surface.getBounds()).id === mainDisplayId();
   surface.webContents.on('before-input-event', (e, input) => {
@@ -366,6 +403,10 @@ function createWindow(): void {
     const allowed = uiOrigins().filter(Boolean) as string[];
     if (!allowed.some((origin) => url.startsWith(`${origin}/`))) e.preventDefault();
   });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error(`The page process of the OpenArena window ended: ${details.reason}.`);
+    if (!quitting) pageGuard.gone();
+  });
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
@@ -403,7 +444,7 @@ async function sendStopAll(accelerator: string): Promise<SendResult> {
 }
 
 function onStopKeyPress(press: StopKeyPress): void {
-  win?.webContents.send('openarena:stop-key:pressed', press);
+  tellPage('openarena:stop-key:pressed', press);
   if (press.mode !== 'armed') return;
   if (!press.ok) {
     shell.beep();
@@ -421,7 +462,8 @@ const stopKey = new StopKeyMachine({
   register: (accelerator, onPress) => globalShortcut.register(accelerator, onPress),
   unregister: (accelerator) => globalShortcut.unregister(accelerator),
   send: sendStopAll,
-  focused: () => Boolean(win?.isFocused()),
+  // A window with no page shows no answer, so the notification does.
+  focused: () => Boolean(win?.isFocused() && !win.webContents.isCrashed()),
   now: () => Date.now(),
   onPress: onStopKeyPress,
   save: (accelerator) => writeUi({ stopKey: accelerator }),
@@ -449,6 +491,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
+      if (pageGuard.gaveUp) pageGuard.again();
     }
   });
   ipcMain.handle('openarena:stop', async () => {
