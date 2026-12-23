@@ -362,7 +362,22 @@ describe('a recount against the head referee\'s own value', () => {
     expect(stale.status).toBe(409);
     expect(stale.body.says).toBe('A scorer sent a newer value for Red: Gears scored in AUTO. Check it, then set the value again.');
     expect((await view('qm3')).flat[GEARS]).toBe(6);
+    expect(stale.body.code).toBe('newerValue');
     await good(set('qm3', { [GEARS]: 4 }, d.ref, { saw: { [GEARS]: { red: 6 } } }));
+    // A drop has the same check: another panel's newer value, or a scorer's, is never dropped or let in unseen.
+    const drop = (headReferee: number, red: number) => set('qm3', { [GEARS]: null }, d.desk, { saw: { [GEARS]: { headReferee, red } } });
+    await good(set('qm3', { [GEARS]: 5 }));
+    for (const [hr, red] of [[4, 6], [5, 3]] as const) {
+      const old = await drop(hr, red);
+      expect(old.status).toBe(409);
+      expect(old.body.says).toBe('The value for Red: Gears scored in AUTO changed after this screen showed it. Check it, then press Drop again.');
+    }
+    expect((await view('qm3')).flat[GEARS]).toBe(5);
+    await good(drop(5, 6));
+    expect((await view('qm3')).flat[GEARS]).toBe(6);
+    // Dropped already on another panel: nothing is left to refuse.
+    await good(drop(5, 6));
+    await good(set('qm3', { [GEARS]: 4 }));
     expect((await view('qm3')).blockers).toEqual([]);
     await back('qm3');
     await send('qm3', 'red', { [GEARS]: 6 });

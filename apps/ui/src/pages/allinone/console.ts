@@ -147,13 +147,14 @@ export interface ResultFacts {
   refereeValues?: RefereeValue[];
 }
 
-/** Each value the head referee set, fouls aside, with who set or sent what: "Head referee 4, Red scorer 6". */
-export function refereeRows(values: readonly RefereeValue[] | undefined, station: (id: string) => string, side: (id: string) => string): Array<{ path: string; label: string; who: string; reason: string }> {
+/** Each value the head referee set, fouls aside, with who set or sent what: "Head referee 4, Red scorer 6". `saw` goes with Drop, so the core refuses one that changed since. */
+export function refereeRows(values: readonly RefereeValue[] | undefined, station: (id: string) => string, side: (id: string) => string): Array<{ path: string; label: string; who: string; saw: Record<string, RefereeValue['value']>; reason: string }> {
   const word = (v: RefereeValue['value']) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' ? String(v) : v === 'none' ? 'None' : side(v));
   return (values ?? []).map((x) => ({
     path: x.path,
     label: x.label,
     who: [`Head referee ${word(x.value)}`, ...(x.said.length > 0 ? x.said.map((s) => `${station(s.stationId)} ${word(s.value)}`) : ['no scorer sent one'])].join(', '),
+    saw: Object.fromEntries([['headReferee', x.value], ...x.said.map((s) => [s.stationId, s.value])]),
     reason: `Dropped the head referee's value on ${x.label}, which was ${word(x.value)}.`.slice(0, 200),
   }));
 }

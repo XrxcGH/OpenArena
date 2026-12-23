@@ -16,6 +16,7 @@ import {
   computeStandings,
   qualificationStandings,
   defaultStations,
+  droppedUnseen,
   emptyBreakdown,
   entryProblems,
   flattenBreakdown,
@@ -73,7 +74,7 @@ import { runInSlices } from './slices.js';
 import type { PackRegistry } from './packs.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm';
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -1103,7 +1104,7 @@ export class Engine {
    * `add` changes a foul count by a number, so the same foul added on two panels at once counts twice. Each has the
    * tap's own id in `tap`: one sent again, because its answer was lost, counts once.
    * `saw` is what each station had sent for these values on the screen that set them (by path, then station): a
-   * screen that has not drawn a scorer's newer value yet never overrides it.
+   * screen that has not drawn a scorer's newer value yet never overrides it. For a dropped value it also has the head referee's own.
    */
   adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; saw?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
@@ -1137,8 +1138,13 @@ export class Engine {
     if (problems.length > 0) return refuse('The change was not saved.', 422, problems);
     if (closed && !Object.keys(values).every(own)) return refuse(closed);
     if (input.saw && typeof input.saw === 'object') {
-      const newer = newerThanSeen(set, input.saw as Record<string, Record<string, unknown>>, this.state.scoring.entries[record.match.matchKey] ?? {});
-      if (newer.length > 0) return refuse(says('aio.newerValue').replace('{what}', newer.map((k) => paths.get(k)!.label).join(', ')), 409);
+      const saw = input.saw as Record<string, Record<string, unknown>>;
+      const entries = this.state.scoring.entries[record.match.matchKey] ?? {};
+      const names = (list: string[]) => list.map((k) => paths.get(k)?.label ?? k).join(', ');
+      const newer = newerThanSeen(set, saw, entries);
+      if (newer.length > 0) return refuse(says('aio.newerValue').replace('{what}', names(newer)), 409, undefined, 'newerValue');
+      const unseen = droppedUnseen(cleared, saw, entries);
+      if (unseen.length > 0) return refuse(says('aio.dropChanged').replace('{what}', names(unseen)), 409, undefined, 'newerValue');
     }
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];

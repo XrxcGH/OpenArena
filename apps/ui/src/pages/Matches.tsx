@@ -782,7 +782,7 @@ function FieldConsole({
                 busy={act.busy}
                 blockers={review.view.blockers}
                 set={refereeRows(review.view.refereeValues, stationName, sideLabel)}
-                onDrop={(x) => void run('/api/review/adjust', { matchKey: key, values: { [x.path]: null }, reason: x.reason })}
+                onDrop={(x) => void run('/api/review/adjust', { matchKey: key, values: { [x.path]: null }, saw: { [x.path]: x.saw }, reason: x.reason })}
                 reply={act.reply}
                 onClose={closeDialogs}
                 onCommit={() => {

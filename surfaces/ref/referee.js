@@ -520,7 +520,7 @@ function draw() {
         const b = h('button', { type: 'button', 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
         b.addEventListener('click', () => {
           b.disabled = true;
-          void record('/api/review/adjust', { matchKey: r.matchKey, values: { [x.path]: null }, reason: dropReason(what, value) });
+          void record('/api/review/adjust', { matchKey: r.matchKey, values: { [x.path]: null }, saw: { [x.path]: Object.fromEntries([['headReferee', x.value], ...x.said.map((/** @type {any} */ s) => [s.stationId, s.value])]) }, reason: dropReason(what, value) });
         });
         row.push(b);
       }
@@ -682,8 +682,11 @@ function draw() {
       const saveBtn = h('button', { type: 'button', class: 'primary' }, ['Save changes']);
       saveBtn.disabled = staged === 0;
       saveBtn.addEventListener('click', () => {
-        void act('Changes saved.', post('/api/review/adjust', { matchKey: r.matchKey, values: pending, saw: stagedOver, reason: setReason })).then(() => {
+        const sent = post('/api/review/adjust', { matchKey: r.matchKey, values: pending, saw: stagedOver, reason: setReason });
+        void act('Changes saved.', sent).then(async () => {
           if (!lineBad) setReason = '';
+          // The panel now shows the newer value that refused this, so the next press saves over it.
+          else if ((await sent).code === 'newerValue') stagedOver = sawValues(Object.keys(pending), last?.view?.entries ?? {});
         });
       });
       const close = h('button', { type: 'button' }, [staged ? 'Undo changes' : 'Close']);

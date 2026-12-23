@@ -53,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string }, /** The answer after a right code. */ signedIn: null as unknown };
+  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string; http?: number; code?: string }, /** The answer after a right code. */ signedIn: null as unknown };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   let focused: El | null = null;
   vi.stubGlobal('document', {
@@ -412,7 +412,7 @@ describe('a value the head referee set', () => {
     const p = await panel(recount(false));
     expect(p.text()).toContain('The head referee set 1 value. The score does not use what a scorer sent there.');
     expect(p.text()).toContain('Head referee 4, Red scorer 6');
-    const drop = ['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: null }, reason: "Dropped the head referee's value on Red: Gears, which was 4." }];
+    const drop = ['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: null }, saw: { [GEARS]: { headReferee: 4, red: 6 } }, reason: "Dropped the head referee's value on Red: Gears, which was 4." }];
     await p.press('Drop');
     expect(p.core.posts.at(-1)).toEqual(drop);
     p.core.posts.length = 0;
@@ -445,6 +445,28 @@ describe('a value the head referee set', () => {
     expect(p.text()).toContain('Set by the head referee \u00b7 Red scorer 7 \u00b7 Not saved');
     await p.press('Save changes');
     expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { values: { [GEARS]: 5 }, saw: { [GEARS]: { red: 6 } } }]);
+  });
+
+  it('saves on the second press once the panel has shown the newer value that refused the first, and keeps the reason', async () => {
+    const p = await panel(recount(false));
+    await p.press('Set a value');
+    p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!.click();
+    const why = p.app.all().find((el) => el.getAttribute('aria-label') === 'Reason for the change')! as unknown as { value: string; listeners: Map<string, Array<(e: unknown) => void>> };
+    why.value = 'Counted it myself.';
+    for (const fn of why.listeners.get('input') ?? []) fn({});
+    const later = recount(false);
+    later.view.entries.red.flat = { [GEARS]: 7 };
+    p.core.answer = later;
+    // Refused for another reason: what the panel had shown when it was typed still stands.
+    p.core.refuse = { ok: false, http: 422, says: 'Type a reason.' };
+    await p.press('Save changes');
+    p.core.refuse = { ok: false, http: 409, code: 'newerValue', says: 'A scorer sent a newer value for Red: Gears.' };
+    await p.press('Save changes');
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { saw: { [GEARS]: { red: 6 } } }]);
+    expect(p.text()).toContain('Red scorer 7 \u00b7 Not saved');
+    p.core.refuse = null;
+    await p.press('Save changes');
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { values: { [GEARS]: 5 }, saw: { [GEARS]: { red: 7 } }, reason: 'Counted it myself.' }]);
   });
 });
 

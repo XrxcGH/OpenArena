@@ -254,6 +254,7 @@ export const MESSAGES = {
   // All-in-one scoring.
   'aio.commitUnfinished': m('aio.commitUnfinished', 'OpenArena could not finish saving this score.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
   'aio.correctionUnfinished': m('aio.correctionUnfinished', 'The score is corrected, but OpenArena could not update the rankings.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
+  'aio.dropChanged': m('aio.dropChanged', 'The value for {what} changed after this screen showed it.', 'Check it, then press Drop again.'),
   'aio.eventNotSetUp': m('aio.eventNotSetUp', 'This event is not set up yet.', 'An admin saves the event settings on the Event page first.'),
   'aio.dqChanged': m('aio.dqChanged', 'The disqualified teams changed since this screen showed them.', 'Check them, then commit again.'),
   'aio.foulsNotChecked': m('aio.foulsNotChecked', 'The fouls for this match are not marked as checked.', 'Ask the head referee to press Fouls checked, or commit anyway.'),
