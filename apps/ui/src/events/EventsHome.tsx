@@ -82,21 +82,24 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
           </tr>
         </thead>
         <tbody>
-          {events.map((e) => (
-            <tr key={e.id}>
-              <td>
-                <div>{e.name || 'Not named yet'}</div>
-                {e.shortName ? <div className="muted">{e.shortName}</div> : null}
-                {rowBadges(e).length > 0 ? <div className="row">{rowBadges(e)}</div> : null}
-              </td>
-              <td className="mono">{e.eventKey || 'None yet'}</td>
-              <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>
-              <td>{program(e.programId)}</td>
-              <td>{e.fieldSystemMode ? <span className="badge info">{modeWord(e.fieldSystemMode)}</span> : <span className="muted">Not chosen</span>}</td>
-              <td>{lastOpened(e.lastOpenedAt)}</td>
-              <td>{action(e)}</td>
-            </tr>
-          ))}
+          {events.map((e) => {
+            const badges = rowBadges(e);
+            return (
+              <tr key={e.id}>
+                <td>
+                  <div>{e.name || 'Not named yet'}</div>
+                  {e.shortName ? <div className="muted">{e.shortName}</div> : null}
+                  {badges.length > 0 ? <div className="row">{badges}</div> : null}
+                </td>
+                <td className="mono">{e.eventKey || 'None yet'}</td>
+                <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>
+                <td>{program(e.programId)}</td>
+                <td>{e.fieldSystemMode ? <span className="badge info">{modeWord(e.fieldSystemMode)}</span> : <span className="muted">Not chosen</span>}</td>
+                <td>{lastOpened(e.lastOpenedAt)}</td>
+                <td>{action(e)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </TableBox>

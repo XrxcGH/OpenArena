@@ -1,11 +1,4 @@
-/**
- * Shared page pieces: a card with an Iris Deep head (Card), a card header with
- * an icon tile (CardHead), an empty state (EmptyState), a table box (TableBox),
- * a callout with an icon (Callout), an address and a path that break or cut in
- * the right place (UrlText, PathText), an on and off switch that always says On
- * or Off (Switch), and a segmented choice (Segmented).
- * Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
- */
+/** Shared page pieces. Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand. */
 
 import type { ReactNode } from 'react';
 import { Icon } from './icons.js';
@@ -26,23 +19,6 @@ export function Card({ title, actions, className, children }: { title: ReactNode
       </div>
       <div className="card-body">{children}</div>
     </section>
-  );
-}
-
-/** Card header: icon tile, title, optional one-line subtitle, and right-aligned pills or actions. */
-export function CardHead({ icon, title, sub, level = 2, plain, children }: { icon: string; title: ReactNode; sub?: ReactNode; level?: 2 | 3; plain?: boolean; children?: ReactNode }) {
-  const H = level === 2 ? 'h2' : 'h3';
-  return (
-    <div className={`pg-head${plain ? ' plain' : ''}`}>
-      <span className="pg-head-icon" aria-hidden="true">
-        <Icon name={icon} size={18} />
-      </span>
-      <div className="pg-head-text">
-        <H title={typeof title === 'string' ? title : undefined}>{title}</H>
-        {sub != null ? <span className="pg-head-sub">{sub}</span> : null}
-      </div>
-      {children != null ? <div className="pg-head-actions">{children}</div> : null}
-    </div>
   );
 }
 

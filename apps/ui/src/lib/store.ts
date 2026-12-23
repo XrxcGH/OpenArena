@@ -1,8 +1,4 @@
-/**
- * A very small external store for shell state (toasts, UI scale, the nav
- * collapse), read with useSyncExternalStore. Kinetic uses zustand for the
- * same job; OpenArena keeps to React alone.
- */
+/** A very small external store for shell state (toasts, UI scale, the nav collapse), read with useSyncExternalStore. */
 
 import { useSyncExternalStore } from 'react';
 

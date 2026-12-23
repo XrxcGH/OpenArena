@@ -1,13 +1,13 @@
 // Ported from Kinetic (Apache-2.0, Copyright 2026 Eric Dean). Values follow the Groundwork brand.
 // The title bar's narrow-width ladder: one pure function decides which form the bar shows,
 // from intrinsic widths that TitleBar.tsx measures on an off-screen copy (so the result never depends on the form on
-// screen and cannot oscillate).  No imports, no DOM: `node --test` loads it.
+// screen and cannot oscillate).
 //
 //   level 0  full menubar, labeled quick actions, every center segment at full width
 //   level 1  labeled actions; the center drops segments (the last one is ellipsized, then dropped, and so on)
 //   level 2  icon-only actions; the center is refit with the room that freed
 //   level 3  icon-only actions; the center is hidden
-//   level 4  the five menus fold into one Menu button (a safety net; the audit forces it with ?titlebarLevel=4)
+//   level 4  the five menus fold into one Menu button (a safety net)
 //
 // The center is centered in the WINDOW (the bar), not in the free space between the clusters: a center of width c fits
 // when W/2 - c/2 >= L + gap and W/2 + c/2 <= R - gap, with L the right edge of the left cluster and R the left edge of
@@ -32,8 +32,6 @@ export interface TitlebarInput {
   segMinW: number[];
   /** Least space between the center and each cluster (default 16). */
   gap?: number;
-  /** Forced level (from ?titlebarLevel=N, audit only). */
-  forceLevel?: TitlebarLevel;
 }
 
 export interface TitlebarLayout {
@@ -83,15 +81,6 @@ export function titlebarLayout(i: TitlebarInput): TitlebarLayout {
   const [labeled, icon] = i.actionsW;
   const n = i.segW.length;
   const fitWith = (left: number, actions: number) => fitCenter(centerRoom(W, left, reserve + actions, gap), i.segW, i.segMinW);
-
-  const forced = i.forceLevel;
-  if (forced !== undefined) {
-    if (forced === 0) return { level: 0, count: n, ellipsize: [] };
-    if (forced === 1) return { level: 1, ...fitWith(i.leftW, labeled) };
-    if (forced === 2) return { level: 2, ...fitWith(i.leftW, icon) };
-    if (forced === 3) return { level: 3, count: 0, ellipsize: [] };
-    return { level: 4, ...fitWith(i.menuBtnW, icon) };
-  }
 
   const l1 = fitWith(i.leftW, labeled);
   if (l1.count === n && !l1.ellipsize.length) return { level: 0, ...l1 };

@@ -32,7 +32,7 @@ export function confirmNotes(kind: 'open' | 'new' | 'close', state: OpenArenaSta
   return { lines, warn, info, blocked: state.alerts.emergency ? EMERGENCY_BLOCKS : null };
 }
 
-/** C: one confirm dialog for open, close, and new. */
+/** One confirm dialog for open, close, and new. */
 export function ConfirmSwitch({
   kind,
   target,
@@ -197,7 +197,7 @@ export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { ta
   );
 }
 
-/** D: the robot did not confirm STOP. One way on: someone checked the robot. */
+/** The robot did not confirm STOP. One way on: someone checked the robot. */
 export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
   return (
     <Modal
@@ -221,7 +221,7 @@ export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
   );
 }
 
-/** B: pick an event to open. The open event is marked and has no button. */
+/** Pick an event to open. The open event is marked and has no button. */
 export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; onPick: (e: EventSummary) => void; onCancel: () => void }) {
   const { list, problem, reload } = useEventsList();
   const [deleting, setDeleting] = useState<EventSummary | null>(null);

@@ -1,8 +1,7 @@
 /**
  * Line icons, 18 px in a 20 px box, stroke 1.6, round caps and joins, drawn in
- * currentColor (Kinetic's style). The generic ones (check, x, plus, chevron,
- * folder, info, alert, search, download) follow Kinetic's (Apache-2.0,
- * Copyright 2026 Eric Dean), redrawn on this 18-unit grid.
+ * currentColor (Kinetic's style). The generic ones (check, x, plus, info, alert)
+ * follow Kinetic's (Apache-2.0, Copyright 2026 Eric Dean), redrawn on this 18-unit grid.
  */
 const P: Record<string, string> = {
   overview: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
@@ -25,12 +24,8 @@ const P: Record<string, string> = {
   check: 'M3.5 9.5l3.5 3.5 7.5-8',
   x: 'M4.5 4.5l9 9M13.5 4.5l-9 9',
   plus: 'M9 3.5v11M3.5 9h11',
-  chevron: 'M7 4.5l4.5 4.5L7 13.5',
-  folder: 'M2.5 5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 2h5.5A1.5 1.5 0 0 1 15.5 7v6.5A1.5 1.5 0 0 1 14 15H4a1.5 1.5 0 0 1-1.5-1.5z',
   info: 'M9 2.5a6.5 6.5 0 1 0 0.01 0M9 8.5v4M9 5.75h.01',
   alert: 'M9 3L2 15h14zM9 7.5v3.5M9 13h.01',
-  search: 'M8 3a5 5 0 1 0 0.01 0M15 15l-3.5-3.5',
-  download: 'M9 3v8.5M5.5 8L9 11.5 12.5 8M3.5 15h11',
   clipboard: 'M6 3h6v2.5H6zM6 4H4.5v12h9V4H12M6.5 9h5M6.5 12h5',
   qr: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM5 5h1M12 5h1M5 12h1M10.5 10.5h1.5v1.5M14.5 10.5v1M10.5 14.5h1M13 13h2v2',
 };
@@ -44,5 +39,3 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     </svg>
   );
 }
-
-export const ICON_NAMES = Object.keys(P);

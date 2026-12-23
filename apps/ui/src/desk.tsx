@@ -6,7 +6,6 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { says } from '@openarena/domain';
 
 export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
   const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
