@@ -11,7 +11,7 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPlayoffs, says, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
@@ -238,8 +238,12 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
   return out;
 }
 
-/** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
-export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null) {
+/**
+ * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches
+ * only. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
+ */
+export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
+  const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -278,11 +282,28 @@ export function forViewers(e: AnyEnvelope): AnyEnvelope {
   return { ...e, data } as unknown as AnyEnvelope;
 }
 
+/**
+ * True for a public event that would give away a committed result the desk has not posted, so viewers do not get it
+ * yet. Screens load the public state again when it is posted, and from then on the feed has the event. Every rankings
+ * event waits with a qualification match, since it may count that match.
+ */
+export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean {
+  if (!HELD_TYPES.has(e.type)) return false;
+  const waiting = unpostedMatches(state);
+  if (waiting.size === 0) return false;
+  if (e.type === 'rankings.updated') return [...waiting].some((k) => state.matches.byKey[k]!.match.level === 'qualification');
+  const matchKey = (e.data as { matchKey?: string }).matchKey ?? '';
+  if (e.type === 'match.scheduled') return unpostedPlayoffMatches(state, waiting).has(matchKey);
+  if (e.type === 'playoff.match.dropped') return [...waiting].some((k) => state.playoffs?.bracket.matchSeries[k]);
+  return waiting.has(matchKey);
+}
+const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
+
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
-function feed(bus: EventBus, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
+function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public').map(forViewers) };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map(forViewers) };
 }
 
 /** Each event's text as viewers get it, made once and shared by every link. */
@@ -392,6 +413,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return publicBody.body;
   }
 
+  /** The desk or an Official by session, or this computer, which reads the full state from /api/state anyway. */
+  function seesUnposted(req: IncomingMessage): boolean {
+    if (!deps.tls && isLoopback(req.socket.remoteAddress)) return true;
+    return deps.actorOf?.(req).roles.some((r) => r === 'desk' || r === 'official') ?? false;
+  }
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     const { socket } = req;
     const ahead = waiting.get(socket) ?? 0;
@@ -439,6 +466,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
     if (path === '/api/public-state') {
+      // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
+      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(publicStateBody());
     }
@@ -456,7 +485,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if (feedsOpen >= FEED_READS_OPEN || !feedReads.take()) return sendJson(res, 429, { ok: false, says: says('net.busy') });
       feedsOpen += 1;
       res.once('close', () => (feedsOpen -= 1));
-      return sendJson(res, 200, feed(deps.bus, stream, afterSeq));
+      return sendJson(res, 200, feed(deps.bus, deps.getState(), stream, afterSeq));
     }
     if (path === '/ws') return sendText(res, 426, 'This address is for live updates. Screens connect to it on their own.');
 
@@ -663,7 +692,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         const next = () => {
           if (!last) resend(stream, r.events.at(-1)!.seq, false);
         };
-        const texts = r.events.filter((e) => e.visibility === 'public').map(viewerText);
+        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map(viewerText);
         if (texts.length === 0 && !first) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},"events":[${texts.join(',')}]}`, next);
       });
@@ -679,7 +708,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
+      if (live && event.visibility === 'public') {
+        if (!heldFromViewers(event, deps.getState())) sendText(`{"t":"event","event":${viewerText(event)}}`);
+      }
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if ((live || resending) && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });

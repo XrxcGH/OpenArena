@@ -37,7 +37,9 @@ function read(name, ms = READ_MS) {
 
 /** Reads public state. @param {number} [ms] How long it may take. */
 export async function fetchPublicState(ms) {
-  return read('public-state', ms);
+  // The desk's preview of the screen after the post needs the result that waits for it; the core gives it to the desk only.
+  const q = new URLSearchParams(location.search ?? '');
+  return read(q.get('preview') === '1' && q.get('as') === 'posted' ? 'public-state?unposted=1' : 'public-state', ms);
 }
 
 /** Reads the season's public timing and the program's side labels. */

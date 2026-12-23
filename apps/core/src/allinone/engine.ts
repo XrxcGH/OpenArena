@@ -14,6 +14,7 @@ import {
   checkScheduleQuality,
   commitBlockers,
   computeStandings,
+  qualificationStandings,
   defaultStations,
   emptyBreakdown,
   entryProblems,
@@ -1332,13 +1333,8 @@ export class Engine {
 
   standings(): Standings {
     const pack = this.pack();
-    const order = this.state.matches.order;
-    const quals = order.filter((k) => this.state.matches.byKey[k]!.match.level === 'qualification');
-    const results = quals.map((k) => this.state.scoring.results[k]).filter((r) => r !== undefined);
-    const lastCommitted = [...quals].reverse().find((k) => this.state.scoring.results[k]) ?? null;
-    const teams = [...new Set([...this.state.teams.order, ...quals.flatMap((k) => this.state.matches.byKey[k]!.match.sides.flatMap((s) => s.teams))])];
     if (!pack) return { asOfMatch: null, official: true, rows: [], randomSeed: this.eventKey() };
-    return computeStandings(pack, results, teams, { seed: this.eventKey(), asOfMatch: lastCommitted, official: true });
+    return qualificationStandings(this.state, this.state.scoring.results, pack, this.eventKey());
   }
 
   #writeRankings(): AnyEnvelope {
