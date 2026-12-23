@@ -542,12 +542,12 @@ const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hol
 function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
   const { toast } = useDesk();
   const [kind, setKind] = useState<EmergencyKind>('hold');
-  const [text, setText] = useState(CUSTOM_EMERGENCY_START);
+  const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
     setBusy(true);
-    const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: kind === 'custom' ? text : '', confirm: true }) : await post('/api/emergency/clear', { confirm: true });
+    const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: text, confirm: true }) : await post('/api/emergency/clear', { confirm: true });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
@@ -603,7 +603,7 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
       <div className="choice-list" role="radiogroup" aria-label="Kind of emergency">
         {EMERGENCY_KINDS.map((k) => (
           <label key={k} className={`choice${kind === k ? ' selected' : ''}`}>
-            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => setKind(k)} />
+            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => { setKind(k); setText(k === 'custom' ? CUSTOM_EMERGENCY_START : EMERGENCY_DEFAULT_TEXT[k]); }} />
             <span>
               <strong>{EMERGENCY_LABELS[k]}</strong>
               <span className="why">{k === 'custom' ? `One line you type, at most ${CUSTOM_EMERGENCY_MAX} characters.` : EMERGENCY_DEFAULT_TEXT[k]}</span>
@@ -611,12 +611,11 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
           </label>
         ))}
       </div>
-      {kind === 'custom' ? (
-        <div className="field-row" style={{ marginTop: 12 }}>
-          <label htmlFor="emergency-text">Banner text</label>
-          <input id="emergency-text" className="input" maxLength={CUSTOM_EMERGENCY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
-        </div>
-      ) : null}
+      <div className="field-row" style={{ marginTop: 12 }}>
+        <label htmlFor="emergency-text">Text on the screens</label>
+        {/* A new kind brings a new box. The custom one opens with its text selected, so typing replaces it. */}
+        <input key={kind} id="emergency-text" className="input" maxLength={CUSTOM_EMERGENCY_MAX} value={text} autoFocus={kind === 'custom'} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} />
+      </div>
     </Modal>
   );
 }
