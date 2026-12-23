@@ -891,7 +891,7 @@ export class Engine {
   // -------------------------------------------------------------------------
 
   /** The refusal for a referee's place that another tablet asks for, or null: only the referee who stands there scores it. */
-  #placeRefusal(actor: Actor, stationId: unknown, record?: MatchRecord): CommandResult<never> | null {
+  placeRefusal(actor: Actor, stationId: unknown, record?: MatchRecord): CommandResult<never> | null {
     if (typeof stationId !== 'string') return null;
     const place = this.crew?.isPlace(stationId) === true;
     if (place ? this.crew!.standsAt(actor, stationId, record) : !has(actor, 'referee') || has(actor, 'scorer')) return null;
@@ -901,7 +901,7 @@ export class Engine {
   heartbeat(actor: Actor, stationId: unknown, report?: { queued?: unknown; held?: unknown }): CommandResult<{ known: boolean }> {
     if (!has(actor, 'scorer', 'referee', 'desk', 'official')) return refuse(says('auth.needRole'), 403);
     if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
-    const taken = this.#placeRefusal(actor, stationId) ?? this.#taken(actor, stationId);
+    const taken = this.placeRefusal(actor, stationId) ?? this.#taken(actor, stationId);
     if (taken) return taken;
     // Presence takes only a station no device holds, so a tablet left open on the same link never takes one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
     if (!this.claims.has(stationId) || this.#holds(actor, stationId) || this.crew?.standsAt(actor, stationId)) this.#claim(actor, stationId);
@@ -1016,7 +1016,7 @@ export class Engine {
     if (gate) return withCode(gate, 'notScoring');
     const station = this.stations().find((s) => s.stationId === input.stationId);
     if (!station) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
-    const noPlace = this.#placeRefusal(actor, station.stationId, this.#match(input.matchKey) ?? undefined);
+    const noPlace = this.placeRefusal(actor, station.stationId, this.#match(input.matchKey) ?? undefined);
     if (noPlace) return noPlace;
     const device = typeof input.device === 'string' && /^[A-Za-z0-9_-]{4,40}$/.test(input.device) ? input.device : null;
     const seq = typeof input.seq === 'number' && Number.isInteger(input.seq) && input.seq > 0 ? input.seq : null;

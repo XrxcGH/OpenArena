@@ -65,8 +65,9 @@ export class CrewAccess {
     if (!this.pinSet()) return crewRefusal('pinNotSet');
     const r = await this.#event().pin.check(device, typeof pin === 'string' ? cleanCode(pin.slice(0, 256)) : '', source);
     if (r.ok) return null;
-    // A lock says how long it lasts.
-    return { ...crewRefusal('pinWrong'), ...(r.lockedUntil ? { says: r.says.replace('That code', 'That PIN').replace('wrong codes', 'wrong PINs') } : {}) };
+    // A lock says how long it lasts, and a busy door never reads as a wrong PIN.
+    const plain = r.says.startsWith('That code is not right. Check');
+    return { ...crewRefusal('pinWrong'), ...(plain ? {} : { says: r.says.replace('That code', 'That PIN').replace('wrong codes', 'wrong PINs').replace('other codes', 'other PINs') }) };
   }
 
   #joins(): Record<string, Join> {

@@ -711,9 +711,8 @@ export class Crew {
     const own = (c.tablets[who.placeId] ??= { counts: noFouls(m.record.match.sides.map((s) => s.id)), taps: [] });
     if (own.taps.includes(tap)) return done();
     if (closed) return closed;
-    // A count never goes below zero.
-    const sum = Object.values(c.tablets).reduce((n, t) => n + t.counts[side]![kind], c.base[side]?.[kind] ?? 0);
-    if (sum + by < 0) return done();
+    // A tablet takes back only what it counted itself. The head referee sets the total for anything else.
+    if (own.counts[side]![kind] + by < 0) return done();
     own.counts[side]![kind] += by;
     own.taps = [...own.taps, tap].slice(-TAPS_KEPT);
     return this.#keepCount(m, c);
@@ -999,6 +998,8 @@ export class Crew {
       disqualified: [...(s.dqMarks?.[matchKey] ?? [])].sort(),
       redFirst: this.#redFirst(m)?.first ?? null,
       lost: Object.keys(s.lost[matchKey] ?? {}).sort(),
+      // A station that has to send again: it is not the score the head referee saw as complete.
+      open: [...(view?.missing ?? []), ...(view?.notFinal ?? [])].sort(),
     });
     return createHash('sha256').update(text).digest('hex').slice(0, 16);
   }
