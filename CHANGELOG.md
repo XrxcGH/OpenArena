@@ -6,6 +6,10 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 Released 2026-12-23.
 
+**Before you update**
+
+- **Update from beta 9 before your next event.** In beta 9, Stop All can come late or fail while OpenArena makes a schedule, and the Stop All key can stop working after the computer's clock was set back.
+- **Try the Stop All key once at your own field** after you update, with a practice match.
 **Run matches**
 
 - **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.
@@ -41,7 +45,7 @@ Released 2026-12-23.
 - **Team list in setup**: **Save and continue** imports the list you pasted. Before, it was lost without a word.
 - **Season pack in setup**: the program step asks for the season pack at once. Before, only **Finish setup** said that it was missing.
 - **First values on the Schedule page**: the limit on matches per team starts at the season's usual number, 5 for FTC BIOBUZZ and 6 for FRC REBUILT. Before, it was empty, and a team could get 10 or 20 matches. Empty the box for no limit. Days that are over are left out. For an event of several days, the minutes between starts begin with a value that uses all the days, up to 30 minutes, so the matches no longer all end on the first morning. What you type stays.
-- **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
+- **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
 
 **Desk and exports**
 
@@ -72,6 +76,19 @@ Released 2026-12-23.
 
 - **Repeat the bench tests**: files of the robot code changed, so earlier passes no longer count. Run every bench test once more on each hub before you use robot control with it.
 
+**Known limits**
+
+- **You cannot move a playoff time by hand**, for example for lunch or an award. Playoff times leave room for the breaks of the manuals, but not for lunch or the end of the day.
+- **Pits that a layout dropped in beta 9 do not come back by themselves.** Place those teams again on the Pits page.
+- **Brackets for 3, 5, 6, and 7 alliances are not in this version**, nor are alliances of four teams.
+- **A playoff match that was already played with the wrong alliances cannot be undone.** Correct a wrong winner before the next match starts.
+- **The red line about a damaged event log stays** for the rest of the event, also after you did what it says.
+- **A page that hangs without ending is not loaded again.** Close the window and open it again. The Stop All key works meanwhile.
+- **A match that starts while OpenArena does not answer** and a press of the Stop All key waits can be stopped too.
+- **A committed match cannot be replayed**, and OpenArena has no yellow or red cards yet.
+- **The front page and the test card do not show emergencies.** The display, pit, timer, and tablet pages do, so leave public screens on one of those.
+- **iPads, Fire tablets, and physical phones were not tested** with the certificate, and this version was not tested with a real robot.
+- **A four-digit code can be guessed in a few days** by a device on your network. Use a longer code, and keep the Wi-Fi to crew devices.
 ## 0.1.0-beta.9
 
 Released 2026-12-23.
