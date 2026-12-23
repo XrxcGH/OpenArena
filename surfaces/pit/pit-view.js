@@ -254,3 +254,21 @@ export function pitListPages(state, wide) {
     missing: Object.keys(state.teams ?? {}).some((t) => !byTeam[t]),
   };
 }
+
+/**
+ * The turns of the left part: one page of rankings, then one page of the pit
+ * list, each going through its own pages in order. The number at the end
+ * keeps each turn apart, so the Rotator can find its place again.
+ * @param {number} rankPages
+ * @param {number} pitPages
+ * @returns {string[]} "0 0" for the first rankings page, "pits 0 0" for the first pit page
+ */
+export function pitTurns(rankPages, pitPages) {
+  const turns = [];
+  // Until both are at their first page again.
+  for (let i = 0; i === 0 || (rankPages && i % rankPages) || (pitPages && i % pitPages); i += 1) {
+    if (rankPages) turns.push(`${i % rankPages} ${Math.floor(i / rankPages)}`);
+    if (pitPages) turns.push(`pits ${i % pitPages} ${Math.floor(i / pitPages)}`);
+  }
+  return turns;
+}

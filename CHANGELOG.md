@@ -25,6 +25,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 - **Times on every screen follow the event's time zone**, also on a tablet or TV set to another zone.
 - **A match on another day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
+- **Pit screen**: a page of the pit list now follows each page of rankings, so a team waits less for its pit. A long Hebrew or Arabic team name there is cut at its end.
 
 ## 0.1.0-beta.10
 
