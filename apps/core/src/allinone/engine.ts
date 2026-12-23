@@ -75,7 +75,7 @@ export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entrie
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
-  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role; code?: RefusalCode };
+  | { ok: false; status: number; says: string; problems?: string[]; signIn?: Role; code?: RefusalCode; body?: unknown };
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -347,9 +347,10 @@ export class Engine {
     } as ScheduleFitInput;
     const shape = shapeFromProfile(this.profile()!, s.tables.map((t) => t.tableId));
     const r = planScheduleFit(req, shape);
-    if (!r.ok) return refuse('No schedule fits this request.', 422, r.problems);
-    const fit = r.plan.facts;
     const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null };
+    // The form shows the season's values in its empty boxes, also when nothing fits.
+    if (!r.ok) return { ok: false, status: 422, says: 'No schedule fits this request.', problems: r.problems, body: { used } };
+    const fit = r.plan.facts;
     if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, used, quality: [] }, says: fit.says.join(' ') };
     if (this.#fitting) return refuse('A schedule is already being generated. Wait for it to finish.');
     this.#fitting = true;

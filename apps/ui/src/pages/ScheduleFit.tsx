@@ -265,9 +265,11 @@ function FitCard({ state, make, onMake }: FitProps) {
       const reply = await post('/api/schedule/fit', { ...body, dryRun: true });
       if (stale) return;
       setCheck({ key, reply });
-      if (reply.ok) setUsed((reply.result as { used: ScheduleFitUsed }).used);
+      // The core names the season's values also when nothing fits.
+      const values = (reply.result as { used?: ScheduleFitUsed } | undefined)?.used;
+      if (values) setUsed(values);
       // No answer at all: ask again by itself, so the page does not stay stuck.
-      else if (reply.status === 0) t = setTimeout(ask, RETRY_MS);
+      if (reply.status === 0) t = setTimeout(ask, RETRY_MS);
     }
     return () => {
       stale = true;
