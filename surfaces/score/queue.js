@@ -108,17 +108,19 @@ export function afterSend(s, item, r, meta) {
 }
 
 /**
- * What this tablet last saw at the desk for one match and station, sent with
- * each entry: the station's revision, and how often the match was sent back.
- * Empty when the match is not open.
+ * What an entry was made from, sent with it: the station's revision, and how
+ * often the match was sent back. The revision is the one the draft's values
+ * came from; without one it is the desk's now, for Send again, where a person
+ * checked the values. Empty when the match is not open.
  * @param {Array<{ matchKey: string, revs?: Record<string, number>, returns?: number }>} matches the open matches from /api/score/context
  * @param {string} matchKey
  * @param {string} stationId
+ * @param {number} [draftRev]
  * @returns {{ seenRev?: number, returns?: number }}
  */
-export function seenBy(matches, matchKey, stationId) {
+export function seenBy(matches, matchKey, stationId, draftRev) {
   const m = matches.find((x) => x.matchKey === matchKey);
-  return m?.revs ? { seenRev: m.revs[stationId] ?? 0, returns: m.returns ?? 0 } : {};
+  return m?.revs ? { seenRev: draftRev ?? m.revs[stationId] ?? 0, returns: m.returns ?? 0 } : {};
 }
 
 /**
@@ -173,6 +175,18 @@ export function sameValues(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) if (a[k] !== b[k]) return false;
   return true;
+}
+
+/**
+ * The draft once the desk has these values. A newer tap keeps it unsent.
+ * @param {import('./drafts.js').Draft} draft
+ * @param {Record<string, unknown>} values the entry the desk took
+ * @returns {import('./drafts.js').Draft}
+ */
+export function sentDraft(draft, values) {
+  if (!draft.unsent || !sameValues(draft.values, values)) return draft;
+  const { unsent: _unsent, ...rest } = draft;
+  return rest;
 }
 
 /**

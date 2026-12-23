@@ -19,7 +19,7 @@ import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '.
 import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
-import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, valueLines } from './queue.js';
+import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -115,10 +115,14 @@ function queueEntry(matchKey, final = false) {
   if (!station) return;
   queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== station);
   const d = drafts[matchKey];
+  if (d) {
+    d.unsent = true;
+    save(DRAFTS_KEY, drafts);
+  }
   // The run this entry belongs to: the core refuses it if the match was set for replay since.
   const bar = d ? d.attempt.indexOf('|') : -1;
   const startedAt = d && bar >= 0 ? d.attempt.slice(bar + 1) : '';
-  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, station), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, station, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
   if (final) {
     // A new final answers a send-back: the tablet locks again.
     delete reviewSeen[matchKey];
@@ -143,6 +147,14 @@ function metaFor(item) {
   return { eventKey: tabletState()?.meta?.eventKey ?? '', nowIso: new Date().toISOString(), title: m ? titleOf(m) : item.matchKey, lines: valueLines(item.values, labelCache) };
 }
 
+/** The desk has this entry, or the scorer discarded it: nothing in it is unsent. @param {import('./drafts.js').Queued} item */
+function settle(item) {
+  const d = drafts[item.matchKey];
+  if (!d) return;
+  drafts[item.matchKey] = sentDraft(d, item.values);
+  save(DRAFTS_KEY, drafts);
+}
+
 let flushing = false;
 async function flush() {
   if (flushing) return;
@@ -162,7 +174,10 @@ async function flush() {
       save('queue', queue);
       save(HELD_KEY, held);
       if (a.outcome === 'signIn') void refresh();
-      if (a.outcome === 'sent') sent = true;
+      if (a.outcome === 'sent') {
+        sent = true;
+        settle(item);
+      }
       if (a.stop) break;
     }
   } finally {
@@ -225,7 +240,7 @@ async function refresh() {
 /** Drops drafts from an earlier attempt and seeds from the desk's entry. Queued entries it takes out go to the held list, never away unseen. */
 function reconcile() {
   if (!context) return;
-  const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState());
+  const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState(), device);
   if (!rc.changed) return;
   drafts = rc.drafts;
   queue = rc.queue;
@@ -239,9 +254,16 @@ function reconcile() {
 function retry(key) {
   const h = held.find((x) => heldKey(x) === key);
   if (!h) return;
-  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId), seenBy(context?.matches ?? [], h.item.matchKey, h.item.stationId).seenRev);
+  const seenRev = seenBy(context?.matches ?? [], h.item.matchKey, h.item.stationId).seenRev;
+  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId), seenRev);
   queue = s.queue;
   held = s.held;
+  // The scorer checked these values against the desk's, so a tap before the desk answers builds on them.
+  const d = drafts[h.item.matchKey];
+  if (d && seenRev !== undefined) {
+    d.rev = seenRev;
+    save(DRAFTS_KEY, drafts);
+  }
   save('queue', queue);
   save(HELD_KEY, held);
   void flush();
@@ -252,8 +274,11 @@ function discard(key) {
   if (confirmTimer) clearTimeout(confirmTimer);
   if (confirmDiscard === key) {
     confirmDiscard = null;
+    const h = held.find((x) => heldKey(x) === key);
     held = discardHeld(held, key);
     save(HELD_KEY, held);
+    if (h && h.code !== 'earlierRun') settle(h.item);
+    reconcile();
     render();
     return;
   }
@@ -277,7 +302,7 @@ function setValue(matchKey, path, value) {
   const prev = drafts[matchKey];
   // Values from another attempt never ride along with a new tap.
   const kept = prev && sameAttempt(prev.attempt, attempt) ? prev.values : {};
-  drafts[matchKey] = { attempt, values: { ...kept, [path]: value } };
+  drafts[matchKey] = { attempt, values: { ...kept, [path]: value }, rev: prev && kept === prev.values ? (prev.rev ?? 0) : 0, unsent: true };
   save(DRAFTS_KEY, drafts);
   pendingKey = matchKey;
   render();

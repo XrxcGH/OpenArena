@@ -187,12 +187,15 @@ describe('the scorer page', () => {
     expect(src).toMatch(/afterSend\(\{ queue, held \}/);
   });
 
-  it('sends each entry with the revision and the send back count it was made at', () => {
-    expect(src).toMatch(/\.\.\.seenBy\(context\?\.matches \?\? \[\], matchKey, station\)/);
-    expect(src).toMatch(/retryHeld\(\{ queue, held \}, key, nextSeq\(h\.item\.stationId\), seenBy\([^)]*\)\.seenRev\)/);
+  it('sends each entry with the revision its values came from and the send back count it was made at', () => {
+    expect(src).toMatch(/\.\.\.seenBy\(context\?\.matches \?\? \[\], matchKey, station, d\?\.rev \?\? 0\)/);
+    expect(src).toMatch(/retryHeld\(\{ queue, held \}, key, nextSeq\(h\.item\.stationId\), seenRev\)/);
+    expect(src).toMatch(/seenRev = seenBy\(context\?\.matches \?\? \[\], h\.item\.matchKey, h\.item\.stationId\)\.seenRev;/);
     const open = [{ matchKey: 'qm4', revs: { red: 3 }, returns: 1 }];
     expect(seenBy(open, 'qm4', 'red')).toEqual({ seenRev: 3, returns: 1 });
     expect(seenBy(open, 'qm4', 'blue')).toEqual({ seenRev: 0, returns: 1 });
+    // The desk is at 3, but these values came from 1.
+    expect(seenBy(open, 'qm4', 'red', 1)).toEqual({ seenRev: 1, returns: 1 });
     // Closed, or a core from before this page: nothing to say.
     expect(seenBy(open, 'qm5', 'red')).toEqual({});
     expect(seenBy([{ matchKey: 'qm4' }], 'qm4', 'red')).toEqual({});
