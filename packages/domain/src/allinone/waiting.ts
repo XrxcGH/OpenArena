@@ -52,7 +52,8 @@ export interface Waiting {
 }
 
 /** Seconds after 0:00 before a count is late, and one minute later the desk is told. */
-const COUNT_LATE_SEC = { frc: 45, other: 90 } as const;
+const COUNT_LATE_SEC: Readonly<Record<string, number>> = { frc: 45 };
+const COUNT_LATE_SEC_OTHER = 90;
 const POST_LATE_SEC = 15;
 const POST_TELL_SEC = 30;
 
@@ -81,7 +82,7 @@ export function waitingFor(f: WaitFacts): Waiting | null {
     // A tablet with no link comes first: somebody has to do something about it.
     const first = counting.find((t) => !t.here) ?? counting[0];
     if (first) {
-      const late = f.programId === 'frc' ? COUNT_LATE_SEC.frc : COUNT_LATE_SEC.other;
+      const late = COUNT_LATE_SEC[f.programId] ?? COUNT_LATE_SEC_OTHER;
       const s = past(f.overAt);
       if (!first.here) return say('noLink', `${first.label} TABLET: NO LINK`, 'yellow', counting.length - 1, { tell: true });
       return say('count', `${first.label}: DONE`, s >= late ? 'yellow' : 'normal', counting.length - 1, { tell: s >= late + 60 });

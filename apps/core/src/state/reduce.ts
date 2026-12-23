@@ -25,8 +25,11 @@ import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
 import { pitsSlice } from './slices/pits.js';
 import { holdSlice } from './slices/hold.js';
+import { crewSlice } from './slices/crew.js';
 
-type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope, format: PlayoffFormat | null) => OpenArenaState[K] };
+/** `crew` is folded apart from these: it needs the matches, and an event without one has no such key. */
+type Key = Exclude<keyof OpenArenaState, 'crew'>;
+type Slices = { [K in Key]: (slice: OpenArenaState[K], ev: AnyEnvelope, format: PlayoffFormat | null) => OpenArenaState[K] };
 
 export const SLICES: Slices = {
   meta: metaSlice,
@@ -52,9 +55,11 @@ const seasonFormats = (state: OpenArenaState) => BUILTIN_PACKS.find((p) => p.pac
 export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   const next = { ...state };
   const format = state.playoffs?.bracket.format ?? null;
-  for (const key of Object.keys(SLICES) as Array<keyof OpenArenaState>) {
+  for (const key of Object.keys(SLICES) as Key[]) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope, f: PlayoffFormat | null) => unknown)(state[key], ev, format);
   }
+  const crew = crewSlice(state.crew, ev, state.matches);
+  if (crew) next.crew = crew;
   // A bracket an earlier version published names no finals rule; it is worked out here.
   if (ev.type === 'playoff.bracket.published') return withPlayoffRules(next, seasonFormats(next));
   // A log from before the outcome was stored names no disqualification that decided a playoff match; it is worked out here.

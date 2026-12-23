@@ -1,0 +1,112 @@
+/**
+ * The head referee PIN and the join links of the crew. Both are kept as hashes
+ * in a folder of this event inside the machine folder, never in the event
+ * folder, a log, or a backup. The PIN has the rules and the lockouts of the
+ * admin code (desk/access.ts), counted apart from it.
+ */
+
+import { createHash, randomBytes } from 'node:crypto';
+import { cleanCode, crewRefusal } from '@openarena/domain';
+import { AccessStore, type CodeSource } from '../desk/access.js';
+import { MachineStore } from '../desk/machine.js';
+
+const JOIN_FILE = 'crew-join.json';
+/** A join link that nobody used stops working after a day. */
+const JOIN_LIVE_MS = 24 * 3600_000;
+
+const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+/** The short name of a device in the log. Its cookie never goes there. */
+export const deviceRef = (device: string): string => hash(`crew:${device}`).slice(0, 12);
+
+interface Join {
+  hash: string;
+  at: number;
+  /** The device that used it. Only that one may use it again. */
+  usedBy?: string;
+}
+
+export interface CrewAccessDeps {
+  machineDir: string;
+  eventKey: () => string;
+  now: () => Date;
+}
+
+export class CrewAccess {
+  #open: { event: string; store: MachineStore; pin: AccessStore } | null = null;
+
+  constructor(private readonly d: CrewAccessDeps) {}
+
+  /** The files of the event that is open now: its key may still change in the first-run wizard. */
+  #event(): { store: MachineStore; pin: AccessStore } {
+    const event = this.d.eventKey();
+    if (this.#open?.event !== event) {
+      this.#open?.pin.close();
+      const store = new MachineStore(`${this.d.machineDir}/crew-${hash(event).slice(0, 12)}`);
+      this.#open = { event, store, pin: new AccessStore(store, this.d.now) };
+    }
+    return this.#open;
+  }
+
+  close(): void {
+    this.#open?.pin.close();
+  }
+
+  pinSet(): boolean {
+    return this.#event().pin.hasCode();
+  }
+
+  async setPin(typed: string): Promise<{ ok: true } | { ok: false; problems: string[] }> {
+    const r = await this.#event().pin.setCode(typed);
+    return r.ok ? r : { ok: false, problems: r.problems.map((p) => p.replace(/^The admin code/, 'The PIN').replace(/^(That|A) code/, '$1 PIN').replace('list of codes', 'list of PINs')) };
+  }
+
+  /** Null when the PIN is right. */
+  async pinRefusal(device: string, pin: unknown, source: CodeSource): Promise<ReturnType<typeof crewRefusal> | null> {
+    if (!this.pinSet()) return crewRefusal('pinNotSet');
+    const r = await this.#event().pin.check(device, typeof pin === 'string' ? cleanCode(pin.slice(0, 256)) : '', source);
+    if (r.ok) return null;
+    // A lock says how long it lasts, and a busy door never reads as a wrong PIN.
+    const plain = r.says.startsWith('That code is not right. Check');
+    return { ...crewRefusal('pinWrong'), ...(plain ? {} : { says: r.says.replace('That code', 'That PIN').replace('wrong codes', 'wrong PINs').replace('other codes', 'other PINs') }) };
+  }
+
+  #joins(): Record<string, Join> {
+    return this.#event().store.readJson<Record<string, Join>>(JOIN_FILE) ?? {};
+  }
+
+  #saveJoins(joins: Record<string, Join>): void {
+    this.#event().store.writeJson(JOIN_FILE, joins);
+  }
+
+  /** A new token for one seat. The one before it stops working. */
+  newJoin(seatId: string): string {
+    const token = randomBytes(18).toString('base64url');
+    this.#saveJoins({ ...this.#joins(), [seatId]: { hash: hash(token), at: this.d.now().getTime() } });
+    return token;
+  }
+
+  cancelJoin(seatId: string): void {
+    const { [seatId]: gone, ...rest } = this.#joins();
+    if (gone) this.#saveJoins(rest);
+  }
+
+  #live = (j: Join): boolean => this.d.now().getTime() - j.at < JOIN_LIVE_MS;
+
+  joinOpen(seatId: string): boolean {
+    const j = this.#joins()[seatId];
+    return j !== undefined && j.usedBy === undefined && this.#live(j);
+  }
+
+  /** The seat a token is for, or null when it does not work on this device. */
+  joinSeat(token: unknown, device: string): string | null {
+    if (typeof token !== 'string' || token.length > 100) return null;
+    const h = hash(token);
+    const found = Object.entries(this.#joins()).find(([, j]) => j.hash === h && this.#live(j) && (j.usedBy === undefined || j.usedBy === deviceRef(device)));
+    return found?.[0] ?? null;
+  }
+
+  useJoin(seatId: string, device: string): void {
+    const joins = this.#joins();
+    if (joins[seatId]) this.#saveJoins({ ...joins, [seatId]: { ...joins[seatId]!, usedBy: deviceRef(device) } });
+  }
+}
