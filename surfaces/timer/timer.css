@@ -54,6 +54,13 @@
 /* The stop mark on the rail is Ember everywhere else; on the Ember plate it reads in the plate's ink. */
 .arena.timer[data-state='stop'] .rail[data-stopped] .head-mark { background: var(--plate-ink); }
 
+/* While the Reconnecting band is up (about 70 px at the foot), the plate keeps its bottom line above it, with a
+   smaller word and clock so the middle still fits under the station chip. Clock lost already clears it with its own
+   band and margin. */
+body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) { padding-bottom: calc(var(--d-margin) + 72 * var(--px)); }
+body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-word { font-size: var(--d-title); }
+body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-clock { font-size: calc(340 * var(--px)); }
+
 /* Clock lost: the theme surface between 48 px Gold bands (.lostband). */
 .arena.timer[data-state='lost'] { padding-top: calc(48 * var(--px) + var(--d-margin)); padding-bottom: calc(48 * var(--px) + var(--d-margin)); }
 .arena.timer[data-state='lost'] .timer-mid { gap: calc(28 * var(--px)); }

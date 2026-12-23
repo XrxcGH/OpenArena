@@ -12,7 +12,7 @@ import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
-import { matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { fieldLabel, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
@@ -38,6 +38,7 @@ import {
   whatLine,
 } from './review-words.js';
 import { touchGuard } from '../shared/guard.js';
+import { SAYS } from '../shared/says.js';
 
 restartOnError();
 
@@ -60,12 +61,18 @@ let inflight = {};
 let reason = '';
 let setReason = '';
 let editing = false;
-/** @type {Set<string>} */
-const dq = new Set();
+/** @type {Map<string, Set<string>>} Teams marked for disqualification, under the match they were marked in, so a mark never reaches another match. */
+const dqMarks = new Map();
+/** @type {string | null} The match the page last drew. */
+let drawn = null;
+/** @type {HTMLElement | null} The band over the last review while the desk does not answer. */
+let lostBand = null;
 /** @type {{ step: 'pick' } | { step: 'confirm', team: string } | null} The disqualify guard: pick a team, then ask again. */
 let dqStep = null;
 let line = '';
 let lineBad = false;
+/** @type {Set<string> | null} The matches on a field at the last answer, so the last line goes once another match is loaded. */
+let onField = null;
 let signingIn = false;
 /** @type {any} */
 let last = null;
@@ -95,6 +102,7 @@ async function refresh() {
   const r = await get(`/api/review${chosen ? `?match=${encodeURIComponent(chosen)}` : ''}`);
   if (r.status === 401 || r.status === 403) {
     signingIn = true;
+    lastShape = '';
     actions.classList.add('fs-hidden');
     signInForm(app, [['official', 'Official (head referee)'], ['desk', 'Desk']], () => {
       signingIn = false;
@@ -103,9 +111,28 @@ async function refresh() {
     return;
   }
   if (!r.ok) {
+    // The next good answer draws again, even when nothing in it changed.
+    lastShape = '';
+    // No answer at all: the last review stays under a band, so nothing typed is wiped.
+    if (r.status === 0 && last) {
+      if (!lostBand?.isConnected) {
+        lostBand = band({ tone: 'warn', icon: 'bang', ...SAYS.reconnecting });
+        app.prepend(lostBand);
+      }
+      return;
+    }
+    actions.classList.add('fs-hidden');
     app.replaceChildren(h('p', { class: 'fs-line bad' }, [r.says ?? 'OpenArena did not answer.']));
     return;
   }
+  lostBand?.remove();
+  const loaded = new Set(Object.values(tabletState()?.matches?.onField ?? {}).filter(Boolean));
+  // With no match in review the last line stays, but only until the next match is on the field.
+  if (onField && !r.view && line && [...loaded].some((k) => !onField?.has(k))) {
+    line = '';
+    lastShape = '';
+  }
+  onField = loaded;
   // Redraw only when something changed, so a half-typed reason is not lost.
   const shape = JSON.stringify([
     r.matchKey,
@@ -117,9 +144,12 @@ async function refresh() {
     r.view?.counts,
     r.view?.parts,
     r.view?.result?.committedAt,
+    r.view?.unfinished,
     r.stations?.map((/** @type {any} */ s) => (s.lastSeenMsAgo === null ? -1 : Math.floor(s.lastSeenMsAgo / 20000))),
     r.candidates,
     r.restoredAwaitingConfirm,
+    // The field names arrive with public state, which may land after the first review.
+    tabletState()?.event?.fields,
   ]);
   last = r;
   if (shape !== lastShape) {
@@ -245,13 +275,30 @@ function draw() {
   const labels = season.profile?.sides ?? [];
   const fields = season.pack?.scoringFields ?? [];
   const periods = season.pack?.periods ?? [];
+  // Nothing half done for one match (a staged value, a sheet, the "Committed." line) reaches another.
+  if ((r.matchKey ?? null) !== drawn) {
+    drawn = r.matchKey ?? null;
+    pending = {};
+    inflight = {};
+    dqStep = null;
+    editing = false;
+    confirming = null;
+    returning = null;
+    backReason = '';
+    // With no match to show, the last line stays: it says how the last one ended.
+    if (drawn) line = '';
+  }
+  // A mark lasts until the score is saved: committed, stopped, or to be played again, the match starts with none.
+  for (const key of dqMarks.keys()) {
+    if (!(r.candidates ?? []).some((/** @type {any} */ c) => c.matchKey === key && (c.state === 'scoring' || c.state === 'underReview' || c.unfinished))) dqMarks.delete(key);
+  }
   /** @param {string} id */
   const stationName = (id) => r.stations?.find((/** @type {any} */ s) => s.stationId === id)?.label ?? stationLabel(id, labels);
   app.replaceChildren();
 
   // Rebuilt from a backup: nothing starts until the next match is confirmed here.
   if (r.restoredAwaitingConfirm) {
-    const b = h('button', { type: 'button', class: 'primary' }, [`Confirm the next match is ${r.nextUnplayed ?? 'the first unplayed match'}`]);
+    const b = h('button', { type: 'button', class: 'primary' }, [`Confirm the next match is ${r.nextUnplayedTitle ?? 'the first unplayed match'}`]);
     b.addEventListener('click', () => void act('Next match confirmed.', post('/api/review/confirm-restore', { nextMatch: r.nextUnplayed })));
     app.append(band({ tone: 'warn', icon: 'bang', what: 'This event was rebuilt from a backup.', todo: 'Confirm the next match before anything starts.' }, [h('div', { class: 'band-act' }, [b])]));
   }
@@ -269,7 +316,6 @@ function draw() {
       chosen = pick.value || null;
       pending = {};
       inflight = {};
-      dq.clear();
       dqStep = null;
       editing = false;
       confirming = null;
@@ -286,7 +332,7 @@ function draw() {
   }
   // The commit sheet stands only for the scores and disqualifications it showed.
   if (confirming) {
-    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview') && !v.result;
+    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview' || v.unfinished) && (!v.result || v.unfinished);
     if (!open || confirming.matchKey !== r.matchKey || Object.keys(pending).length > 0 || Object.keys(inflight).length > 0) confirming = null;
     else if (confirming.totals !== JSON.stringify(v.totals)) {
       confirming = null;
@@ -307,12 +353,16 @@ function draw() {
   const state = v.record.state;
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
-  setChips(matchTitle(v.record.match), v.record.match.fieldId ? `Field ${v.record.match.fieldId}` : null);
+  // A commit that stopped partway: it can only be committed again, with its disqualified teams while no score is saved.
+  const again = Boolean(v.unfinished);
+  const fieldId = v.record.match.fieldId;
+  const pub = tabletState();
+  setChips(matchTitle(v.record.match), fieldId ? (pub ? fieldLabel(pub, fieldId) : `Field ${fieldId}`) : null);
 
   // Score tiles: the side, who leads, the score, and the teams.
   /** @type {Record<string, number>} */
   const totals = committed ? Object.fromEntries(committed.sides.map((/** @type {any} */ s) => [s.id, s.score])) : v.totals;
-  const lead = leadWords(totals, sideWord, Boolean(committed));
+  const lead = leadWords(totals, sideWord, Boolean(committed), committed?.outcome ?? null);
   app.append(
     h(
       'div',
@@ -322,7 +372,7 @@ function draw() {
       ),
     ),
   );
-  if (!open && !committed) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
+  if (!open && !committed && !again) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
 
   // What stands between the panel and the commit, in one band.
   const unsettled = v.differences.filter((/** @type {any} */ d) => !d.settled);
@@ -331,7 +381,7 @@ function draw() {
   const sentFinal = new Set(v.sentFinal ?? []);
   // Stations still working: an entry, but not its newest final, and not marked lost.
   const notFinal = (r.stations ?? []).filter((/** @type {any} */ s) => v.entries[s.stationId] && !sentFinal.has(s.stationId) && v.lost[s.stationId] === undefined).map((/** @type {any} */ s) => stationName(s.stationId));
-  if (open || committed) {
+  if (open || committed || again) {
     app.append(
       band(
         reviewBand({
@@ -344,6 +394,7 @@ function draw() {
           counts: v.counts ?? { sentFinal: 0, stations: 0 },
           notFinal,
           practice: Boolean(v.practice),
+          unfinished: again,
         }),
       ),
     );
@@ -533,8 +584,12 @@ function draw() {
       body.push(h('div', { class: 'reason' }, [reasonInput, close, saveBtn]));
     }
     app.append(card('Set a value', staged ? `${staged} not saved` : null, h('div', { class: 'card-body' }, body)));
+  }
 
+  if (open || (again && !committed)) {
     // Disqualify: asks which team, then asks again. It takes effect only through the commit sheet.
+    const dq = dqMarks.get(r.matchKey) ?? new Set();
+    dqMarks.set(r.matchKey, dq);
     /** @type {Node[]} */
     const dqBody = [];
     const locked = confirming !== null;
@@ -601,14 +656,19 @@ function draw() {
     blockers: v.blockers.length,
     pending: Object.keys(pending).length + Object.keys(inflight).length,
   });
-  actions.classList.toggle('fs-hidden', !open || confirming !== null || returning !== null);
+  actions.classList.toggle('fs-hidden', !(open || again) || confirming !== null || returning !== null);
   hint.textContent = '';
   backBtn.disabled = !open;
   commitBtn.textContent = action.label;
-  commitBtn.disabled = !open || !action.ready || confirming !== null;
-  current = open ? { matchKey: r.matchKey, totals: v.totals } : null;
-  if (confirming) app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), v.totals, confirming.dq));
-  else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
+  commitBtn.disabled = !(open || again) || !action.ready || confirming !== null;
+  current = open || again ? { matchKey: r.matchKey, totals: v.totals } : null;
+  if (confirming) {
+    // The core says where a disqualified team's alliance loses, and which sides a no-show already costs the match.
+    // A score already saved keeps its disqualified teams: committing again only finishes the rest.
+    const out = committed ? committed.sides.flatMap((/** @type {any} */ s) => s.disqualified ?? []) : confirming.dq;
+    const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
+    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing));
+  } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
 // The first tap opens the send-back sheet, which asks what the scorers should check.
@@ -639,8 +699,11 @@ function returnSheet(matchKey, title) {
   yes.addEventListener('click', () => {
     const reason = backReason.trim();
     returning = null;
-    backReason = '';
-    void act(words.done, post('/api/review/return', { matchKey, reason }));
+    // A refused send back keeps the reason for the next try.
+    void act(words.done, post('/api/review/return', { matchKey, reason }).then((r) => {
+      if (r.ok) backReason = '';
+      return r;
+    }));
   });
   const cancel = () => {
     returning = null;
@@ -664,7 +727,7 @@ function returnSheet(matchKey, title) {
 // The first tap opens the sheet; only the sheet commits.
 commitBtn.addEventListener('click', () => {
   if (!current) return;
-  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: [...dq] };
+  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: [...(dqMarks.get(current.matchKey) ?? [])] };
   dqStep = null;
   line = '';
   render();
@@ -680,9 +743,10 @@ commitBtn.addEventListener('click', () => {
  * @param {string} title
  * @param {Record<string, number>} totals
  * @param {string[]} dqList
+ * @param {string[]} losing
  */
-function commitSheet(matchKey, title, totals, dqList) {
-  const words = commitSummary(title, totals, sideWord, dqList);
+function commitSheet(matchKey, title, totals, dqList, losing) {
+  const words = commitSummary(title, totals, sideWord, dqList, losing);
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { attemptOf, reconcileDrafts, sameAttempt, sentLine, syncedLine, unknownStationLine, waitingLine } from '../score/drafts.js';
 import type { Draft, Queued } from '../score/drafts.js';
+import { sentDraft } from '../score/queue.js';
 
 const T1 = '2026-12-20T17:00:00.000Z';
 const T2 = '2026-12-20T17:09:00.000Z';
@@ -90,6 +91,40 @@ describe('reconcileDrafts', () => {
     const r = reconcileDrafts({ [KEY]: draft(`demo|${T1}`) }, [], [{ matchKey: KEY, state: 'running' }], null);
     expect(r.changed).toBe(false);
     expect(r.drafts[KEY]?.values).toEqual({ a: 3 });
+  });
+});
+
+describe("a spare tablet's draft", () => {
+  const open = (rev: number, a: number, device = 'd1') => [{ matchKey: KEY, state: 'running', myEntry: { flat: { a }, rev, device } }];
+  const run = (d: Record<string, Draft>, m: ReturnType<typeof open>) => reconcileDrafts(d, [], m, pub('running', T1), 'd2');
+
+  it("follows another tablet's newer entry while this one has no unsent tap", () => {
+    const seeded = run({}, open(1, 1));
+    expect(seeded.drafts[KEY]).toEqual({ attempt: `demo|${T1}`, values: { a: 1 }, rev: 1 });
+    const later = run(seeded.drafts, open(6, 6));
+    expect(later.drafts[KEY]).toEqual({ attempt: `demo|${T1}`, values: { a: 6 }, rev: 6 });
+    expect(later.changed).toBe(true);
+    expect(run(later.drafts, open(6, 6)).changed).toBe(false);
+    // A desk restored from a backup may have an older entry: that is what the desk has.
+    expect(run(later.drafts, open(4, 4)).drafts[KEY]).toMatchObject({ values: { a: 4 }, rev: 4 });
+  });
+
+  it('keeps an unsent tap, and the revision its values came from', () => {
+    const tapped: Draft = { attempt: `demo|${T1}`, values: { a: 1, b: 1 }, rev: 1, unsent: true };
+    const r = run({ [KEY]: tapped }, open(6, 6));
+    expect(r.drafts[KEY]).toEqual(tapped);
+    expect(r.changed).toBe(false);
+  });
+
+  it("takes the revision of this tablet's own entry, and keeps its values", () => {
+    const tapped: Draft = { attempt: `demo|${T1}`, values: { a: 1, b: 2 }, rev: 1, unsent: true };
+    expect(run({ [KEY]: tapped }, open(2, 1, 'd2')).drafts[KEY]).toEqual({ ...tapped, rev: 2 });
+  });
+
+  it('is sent once the desk has these values, not while a newer tap waits', () => {
+    const tapped: Draft = { attempt: '', values: { a: 1, b: 2 }, rev: 1, unsent: true };
+    expect(sentDraft(tapped, { a: 1, b: 2 })).toEqual({ attempt: '', values: { a: 1, b: 2 }, rev: 1 });
+    expect(sentDraft(tapped, { a: 1, b: 1 })).toBe(tapped);
   });
 });
 

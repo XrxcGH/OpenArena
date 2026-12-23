@@ -105,6 +105,9 @@ describe('the center breakdown', () => {
   it('is absent for a result with no parts, such as one copied from a field system', () => {
     expect(breakdownView(result({ sides: [{ id: 'red', teams: [], score: 1 }, { id: 'blue', teams: [], score: 0 }] }), timing)).toBeNull();
     expect(breakdownView(null, timing)).toBeNull();
+    // Playoff matches earn no ranking points, whatever the log stored with the score.
+    for (const level of ['playoff', 'final']) expect(breakdownView(result(), timing, level)!.rows.map((r) => r.label)).not.toContain(ARENA_WORDS.rankPts);
+    expect(breakdownView(result(), timing, 'qualification')!.rows.map((r) => r.label)).toContain(ARENA_WORDS.rankPts);
   });
 });
 
@@ -135,6 +138,10 @@ describe('the match view words', () => {
     expect(saysFor('stopped')).toEqual({ ...SAYS.aborted, icon: 'x' });
     expect(saysFor('review', { state: 'scoring' })).toEqual({ ...SAYS.scoring, icon: 'clock' });
     expect(saysFor('review')).toEqual({ ...SAYS.underReview, icon: 'clock' });
+    // Committed and held for the post: the head referee is done, and the line says the desk posts it.
+    expect(saysFor('review', { state: 'committed' })).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
+    expect(SAYS.committedHeld).toEqual({ what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' });
+    expect(saysFor('review', { state: 'committed', practice: true })).toEqual({ ...SAYS.practiceScoring, icon: 'clock' });
     expect(saysFor('final', { practice: true })).toEqual({ ...SAYS.practiceFinal, icon: 'check' });
     expect(SAYS.replayPending).toEqual({ what: 'This match will be played again.', todo: 'The earlier result does not count.' });
     expect(SAYS.upNextEstimated.what).toBe('Times are estimates from the pace of play.');
@@ -145,13 +152,22 @@ describe('the match view words', () => {
     expect(statusTag('final')).toEqual({ word: 'Final', icon: 'check', tone: 'inv' });
     expect(statusTag('live', { practice: true })).toEqual({ word: ARENA_WORDS.practiceTag, icon: null, tone: 'fill' });
     expect(statusTag('standby')).toBeNull();
+    // A match in review says which step it is at, like the says line and the review steps.
+    expect(statusTag('review', { state: 'scoring' })).toEqual({ word: 'Scorers entering', icon: 'clock', tone: 'out' });
+    expect(statusTag('review', { state: 'underReview' })?.word).toBe('Under review');
+    expect(statusTag('review', { state: 'committed' })?.word).toBe('Committed');
   });
 
   it('walks the review steps', () => {
     expect(reviewSteps('scoring').map((s) => s.state)).toEqual(['now', 'next', 'next']);
     expect(reviewSteps('underReview').map((s) => s.state)).toEqual(['done', 'now', 'next']);
+    expect(reviewSteps('committed').map((s) => s.state)).toEqual(['done', 'done', 'next']);
     expect(reviewSteps('posted').map((s) => s.state)).toEqual(['done', 'done', 'done']);
-    expect(reviewSteps('scoring').map((s) => s.label)).toEqual(REVIEW_STEPS);
+    // Each step reads its now words while current, and its done words once behind.
+    expect(reviewSteps('scoring').map((s) => s.label)).toEqual(['Scorers are entering', 'Head referee is reviewing', 'Final score']);
+    expect(reviewSteps('scoring')[0]).toEqual({ label: REVIEW_STEPS[0]!.now, state: 'now' });
+    expect(reviewSteps('underReview').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee is reviewing', 'Final score']);
+    expect(reviewSteps('committed').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee committed', 'Final score']);
   });
 
   it('builds the final headline from the result flag', () => {
@@ -160,6 +176,23 @@ describe('the match view words', () => {
     const view = scoreView(state, r, {});
     expect(finalHeadline(view, result())).toEqual({ label: ARENA_WORDS.finalScore, headline: 'Red wins', line: byPoints(23) });
     expect(byPoints(1)).toBe('by 1 point');
+  });
+
+  it('names the alliance a disqualification gave the match to, on the halves, the headline, and the last result', () => {
+    const r = record(1, 'posted', ['99901', '99902'], ['99903', '99904']);
+    const dq = result({ outcome: { winner: 'blue', tie: false, reason: 'disqualification' } });
+    const state = stateWith([r], { results: { 'demo:qm1': dq } });
+    const view = scoreView(state, r, {});
+    expect(view.sides.map((s) => s.word)).toEqual(['', 'Winner']);
+    expect(finalHeadline(view, dq)).toEqual({ label: ARENA_WORDS.finalScore, headline: 'Blue wins', line: 'by disqualification' });
+    expect(lastResult(state, '1').line).toBe('Last result: Qualification 1, Red 87, Blue 64, Blue wins by disqualification');
+    const both = result({ outcome: { winner: null, tie: true, reason: 'disqualification' } });
+    const tied = scoreView(stateWith([r], { results: { 'demo:qm1': both } }), r, {});
+    expect(tied.sides.map((s) => s.word)).toEqual(['Tie', 'Tie']);
+    expect(finalHeadline(tied, both)).toEqual({ label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: 'both sides disqualified' });
+  });
+
+  it('says in how many minutes a match starts', () => {
     expect(startsIn('Estimate', 11)).toBe('Estimate \u00b7 in 11 min');
   });
 });

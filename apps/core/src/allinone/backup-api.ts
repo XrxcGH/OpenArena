@@ -46,6 +46,7 @@ function backupStatus(d: Deps): Reply {
   return ok({
     target: t ? { label: t.label, path: t.path, isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
     warnings: d.backups.targetWarnings(d.folder.root),
+    kept: d.backups.kept(),
     lastBackup: d.engine.state.ops.lastBackup,
     lastGoodBackup: last,
     ageMs,

@@ -19,17 +19,28 @@
     <div class="wedge br" aria-hidden="true"></div>
     <div id="action" class="safe"><span class="safe-label">Action safe 3.5%</span></div>
     <div id="title" class="safe"><span class="safe-label">Title safe 5%</span></div>
+    <!-- The arena frame every match screen draws: a 48 px margin, the 96 px header, and the 56 px foot, at 1920 by 1080. -->
+    <div id="arena" class="guide"><span class="guide-label">Arena margin 48 px</span></div>
+    <div id="arena-head" class="guide"><span class="guide-label">Arena header 96 px</span></div>
+    <div id="arena-foot" class="guide"><span class="guide-label">Arena foot 56 px</span></div>
     <div id="circle" aria-hidden="true"></div>
     <main class="center">
       <h1>OpenArena test card</h1>
-      <p id="size" class="readout"></p>
-      <p id="clock" class="readout clock"></p>
       <p id="theme" class="readout"></p>
-      <p class="note">The border shows on all four edges, the circle is round, and every gray step is its own shade.</p>
     </main>
-    <div class="ramp" id="ramp" aria-label="Gray ramp, 11 steps"></div>
-    <p id="swatch-label" class="strip-label"></p>
+    <!-- Venue type at the sizes the match screens use, so legibility can be checked from the back of the room. -->
+    <div class="samples" aria-label="Venue type samples">
+      <figure class="sample score"><b class="glyph">87</b><figcaption>Score 280 px</figcaption></figure>
+      <figure class="sample clock"><b id="clock" class="glyph"></b><figcaption>Clock 200 px, live</figcaption></figure>
+      <figure class="sample title"><b class="glyph">99905</b><figcaption>Title 88 px</figcaption></figure>
+    </div>
+    <div class="readouts">
+      <p id="size" class="readout"></p>
+      <p class="note">The border shows on all four edges, the circle is round, and every gray step is its own shade.</p>
+    </div>
     <div class="swatches" id="swatches" aria-label="Theme and fixed colors"></div>
+    <p id="swatch-label" class="strip-label"></p>
+    <div class="ramp" id="ramp" aria-label="Gray ramp, 11 steps"></div>
     <p id="sweep-label" class="strip-label">Motion check: the bar below crosses the screen every 4 s. A jump or a stutter means dropped frames.</p>
     <div id="sweep" aria-hidden="true"></div>
     <script type="module" src="/s/testcard/testcard.js"></script>

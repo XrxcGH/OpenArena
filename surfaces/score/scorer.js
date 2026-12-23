@@ -16,10 +16,10 @@ import { wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
-import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentSteps, shownValue, stripWho, valueText } from './cards.js';
+import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
-import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, valueLines } from './queue.js';
+import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -67,7 +67,7 @@ let drafts = load(DRAFTS_KEY, {});
 let offline = false;
 /** @type {Array<import('./queue.js').Held>} Entries the desk refused, kept until sent again or discarded. */
 let held = load(HELD_KEY, []);
-/** @type {string} Why the queue is waiting (another tablet holds the station, signed out), or ''. */
+/** @type {string} Why the queue is waiting (signed out, the desk is not scoring), or ''. */
 let waitWhy = '';
 /** @type {string} The desk's sentence when another tablet holds this station, or ''. */
 let stationSays = '';
@@ -90,6 +90,8 @@ let season = { pack: null, profile: null };
 let seasonFor = /** @type {string | null} */ (null);
 /** @type {Record<string, string>} Matches this tablet saw under review, by key, with the run's start: back to scoring then means sent back. */
 const reviewSeen = load('reviewSeen', {});
+/** @type {Record<string, string>} When this tablet first knew a match in scoring was sent back, by key, as an ISO time. */
+const backSeen = load('backSeen', {});
 /** @type {Set<string>} Rows opened with Change on the check screen, as match key and path. */
 const editing = new Set();
 /** @type {{ m: any, values: Record<string, unknown> } | null} The last match sent final, kept on screen once committed until the next match loads. */
@@ -113,10 +115,14 @@ function queueEntry(matchKey, final = false) {
   if (!station) return;
   queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== station);
   const d = drafts[matchKey];
+  if (d) {
+    d.unsent = true;
+    save(DRAFTS_KEY, drafts);
+  }
   // The run this entry belongs to: the core refuses it if the match was set for replay since.
   const bar = d ? d.attempt.indexOf('|') : -1;
   const startedAt = d && bar >= 0 ? d.attempt.slice(bar + 1) : '';
-  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, station, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
   if (final) {
     // A new final answers a send-back: the tablet locks again.
     delete reviewSeen[matchKey];
@@ -141,6 +147,14 @@ function metaFor(item) {
   return { eventKey: tabletState()?.meta?.eventKey ?? '', nowIso: new Date().toISOString(), title: m ? titleOf(m) : item.matchKey, lines: valueLines(item.values, labelCache) };
 }
 
+/** The desk has this entry, or the scorer discarded it: nothing in it is unsent. @param {import('./drafts.js').Queued} item */
+function settle(item) {
+  const d = drafts[item.matchKey];
+  if (!d) return;
+  drafts[item.matchKey] = sentDraft(d, item.values);
+  save(DRAFTS_KEY, drafts);
+}
+
 let flushing = false;
 async function flush() {
   if (flushing) return;
@@ -160,7 +174,10 @@ async function flush() {
       save('queue', queue);
       save(HELD_KEY, held);
       if (a.outcome === 'signIn') void refresh();
-      if (a.outcome === 'sent') sent = true;
+      if (a.outcome === 'sent') {
+        sent = true;
+        settle(item);
+      }
       if (a.stop) break;
     }
   } finally {
@@ -223,7 +240,7 @@ async function refresh() {
 /** Drops drafts from an earlier attempt and seeds from the desk's entry. Queued entries it takes out go to the held list, never away unseen. */
 function reconcile() {
   if (!context) return;
-  const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState());
+  const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState(), device);
   if (!rc.changed) return;
   drafts = rc.drafts;
   queue = rc.queue;
@@ -237,9 +254,16 @@ function reconcile() {
 function retry(key) {
   const h = held.find((x) => heldKey(x) === key);
   if (!h) return;
-  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId));
+  const seenRev = seenBy(context?.matches ?? [], h.item.matchKey, h.item.stationId).seenRev;
+  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId), seenRev);
   queue = s.queue;
   held = s.held;
+  // The scorer checked these values against the desk's, so a tap before the desk answers builds on them.
+  const d = drafts[h.item.matchKey];
+  if (d && seenRev !== undefined) {
+    d.rev = seenRev;
+    save(DRAFTS_KEY, drafts);
+  }
   save('queue', queue);
   save(HELD_KEY, held);
   void flush();
@@ -250,8 +274,11 @@ function discard(key) {
   if (confirmTimer) clearTimeout(confirmTimer);
   if (confirmDiscard === key) {
     confirmDiscard = null;
+    const h = held.find((x) => heldKey(x) === key);
     held = discardHeld(held, key);
     save(HELD_KEY, held);
+    if (h && h.code !== 'earlierRun') settle(h.item);
+    reconcile();
     render();
     return;
   }
@@ -275,7 +302,7 @@ function setValue(matchKey, path, value) {
   const prev = drafts[matchKey];
   // Values from another attempt never ride along with a new tap.
   const kept = prev && sameAttempt(prev.attempt, attempt) ? prev.values : {};
-  drafts[matchKey] = { attempt, values: { ...kept, [path]: value } };
+  drafts[matchKey] = { attempt, values: { ...kept, [path]: value }, rev: prev && kept === prev.values ? (prev.rev ?? 0) : 0, unsent: true };
   save(DRAFTS_KEY, drafts);
   pendingKey = matchKey;
   render();
@@ -502,6 +529,7 @@ function draw() {
   patch(p.held, JSON.stringify([held.map(heldKey), held.map((x) => x.says), confirmDiscard, eventKey]), () => heldParts(eventKey));
 
   noteReviews(shown);
+  noteSentBack(matches);
   for (const [key, v] of views) {
     if (shown.some((m) => m.matchKey === key)) continue;
     v.el.remove();
@@ -556,6 +584,49 @@ function noteReviews(shown) {
     changed = true;
   }
   if (changed) save('reviewSeen', reviewSeen);
+}
+
+/**
+ * True when this tablet saw the match under review and it is back in scoring for the same run. The review starts on
+ * its own with the last final, so the feed can say under review while the last poll still says scoring: not sent back.
+ * @param {any} m
+ */
+function seenBackHere(m) {
+  const r = recordOf(m.matchKey);
+  const run = r?.startedAt ?? '';
+  return m.state === 'scoring' && r?.state !== 'underReview' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
+}
+
+/**
+ * Notes when this tablet first knew each match was sent back (the core's word,
+ * or its own sight of the review), and turns a final queued before then into
+ * an ordinary entry, so the scorer checks against the head referee's reason
+ * and sends final again. Forgets a match once it leaves scoring.
+ * @param {any[]} open the open matches from the desk
+ */
+function noteSentBack(open) {
+  let changed = false;
+  for (const key of Object.keys(backSeen)) {
+    const m = open.find((x) => x.matchKey === key);
+    if (m && m.state === 'scoring') continue;
+    delete backSeen[key];
+    changed = true;
+  }
+  for (const m of open) {
+    if (m.state !== 'scoring' || !(m.sentBack || seenBackHere(m))) continue;
+    if (backSeen[m.matchKey] === undefined) {
+      backSeen[m.matchKey] = new Date().toISOString();
+      changed = true;
+    }
+    if (!station) continue;
+    const st = station;
+    const u = unfinalStale(queue, { matchKey: m.matchKey, stationId: st, seenAt: backSeen[m.matchKey] ?? '' }, () => nextSeq(st));
+    if (u.changed) {
+      queue = u.queue;
+      save('queue', queue);
+    }
+  }
+  if (changed) save('backSeen', backSeen);
 }
 
 /** Send final: the draft as it stands, even with nothing entered. @param {string} matchKey */
@@ -679,9 +750,11 @@ function updateView(v, m) {
   const values = (committed ? kept?.values : drafts[m.matchKey]?.values) ?? {};
   const mine = (/** @type {import('./drafts.js').Queued} */ q) => q.matchKey === m.matchKey && q.stationId === station;
   const finalQueued = queue.some((q) => mine(q) && q.final === true);
-  const run = record?.startedAt ?? '';
-  const sentBack = m.state === 'scoring' && reviewSeen[m.matchKey] !== undefined && reviewSeen[m.matchKey] === run;
-  const phase = scorerPhase({ state: m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
+  // Sent back: the core says so, so a tablet offline through the review knows too; or this tablet saw the review itself.
+  const sentBack = sentBackNow({ state: m.state, coreSentBack: Boolean(m.sentBack), final: m.myEntry?.final === true, seenHere: seenBackHere(m) });
+  // A review can start with this station marked lost, or its entry opened again: it can still check and send final.
+  const reopened = m.state === 'underReview' && m.myEntry?.final !== true;
+  const phase = scorerPhase({ state: reopened ? 'scoring' : m.state, final: m.myEntry?.final === true, finalQueued, sentBack });
   // The sent-back band: the core says so with the reason, so a tablet that never saw the review shows it too.
   const backBand = m.state === 'scoring' && (Boolean(m.sentBack) || sentBack);
   v.m = m;

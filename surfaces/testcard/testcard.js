@@ -1,15 +1,17 @@
 // @ts-check
 /**
- * Test card readouts: the real pixel size of the display, a clock that shows
- * the picture is live, a gray ramp, and the theme's colors. Needs no event
- * and no feed, so it works on a display before anything else is set up.
+ * Test card readouts: the real pixel size of the display and the time of
+ * day, a live clock at the match clock's size that shows the picture is live,
+ * a gray ramp, and the theme's colors. Needs no event and no feed, so it
+ * works on a display before anything else is set up.
  */
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
+let sizeText = '';
 function size() {
   const dpr = window.devicePixelRatio || 1;
-  $('size').textContent = `${Math.round(innerWidth * dpr)} \u00d7 ${Math.round(innerHeight * dpr)} px`;
+  sizeText = `${Math.round(innerWidth * dpr)} \u00d7 ${Math.round(innerHeight * dpr)} px`;
 }
 
 const ramp = $('ramp');
@@ -60,7 +62,9 @@ for (const [name, word, dark] of SWATCHES) {
 const sweep = $('sweep');
 const tick = () => {
   const now = new Date();
-  $('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  // Minutes and seconds at the match clock's size, as a match clock reads; the full time sits in the size line.
+  $('clock').textContent = `${now.getMinutes()}:${String(now.getSeconds()).padStart(2, '0')}`;
+  $('size').textContent = `${sizeText} \u00b7 ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   const t = (now.getTime() % 4000) / 4000;
   sweep.style.transform = `translateX(${t * 76}vw)`;
 };

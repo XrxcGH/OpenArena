@@ -1,0 +1,196 @@
+/**
+ * The scorer tablet run as a page, over a small stand-in DOM: a spare tablet
+ * open on the same station follows what the other tablet sent, and never sends
+ * old values as if they were made from the newest ones.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { El } from './el.js';
+
+const KEY = 'demo:qm4';
+const T1 = '2026-12-20T17:00:00.000Z';
+const AUTO = 's.red.autoGears';
+const TELEOP = 's.red.teleopGears';
+
+/** Runs scorer.js for the Red station against a desk that refuses stale entries, as the core does. */
+async function tablet(first: Record<string, number>) {
+  vi.useFakeTimers();
+  vi.resetModules();
+  const page = new El('body');
+  const ids = new Map<string, El>();
+  for (const id of ['app', 'actions', 'hint', 'send', 'tb-station', 'tb-match']) {
+    const el = new El(id === 'send' ? 'button' : 'main');
+    el.setAttribute('id', id);
+    page.append(el);
+    ids.set(id, el);
+  }
+  const match = { matchKey: KEY, level: 'qualification', number: 4, fieldId: '1', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }] };
+  const count = (label: string) => ({ label, kind: 'count', min: 0, max: 20, choices: null, side: 'red', entry: 'scorer' });
+  const desk = {
+    entry: { rev: 1, device: 'other', flat: first } as { rev: number; device: string; flat: Record<string, number> },
+    taken: false,
+    down: false,
+    state: 'running',
+    final: false,
+    sent: [] as Array<{ device: string; seq: number; seenRev: number; values: Record<string, number> }>,
+  };
+  const answer = (url: string, body: string | undefined): { status: number; body: unknown } => {
+    if (url.startsWith('/api/score/context')) {
+      const m = { ...match, state: desk.state, paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1, ...(desk.final ? { final: true } : {}) }, sentBack: null, revs: { red: desk.entry.rev }, returns: 0 };
+      return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: [m], says: null, stationClaim: 'free', stationSays: null } };
+    }
+    if (url === '/api/score/entry') {
+      const item = JSON.parse(body ?? '{}') as (typeof desk.sent)[number];
+      desk.sent.push(item);
+      if (desk.taken) return { status: 409, body: { ok: false, code: 'stationTaken', says: 'Another tablet has it.' } };
+      if (desk.entry.device !== item.device && item.seenRev < desk.entry.rev) return { status: 409, body: { ok: false, code: 'staleEntry', says: 'Check the values.' } };
+      desk.entry = { rev: desk.entry.rev + 1, device: item.device, flat: item.values };
+      return { status: 200, body: { ok: true } };
+    }
+    if (url === '/api/score/presence') return { status: 200, body: { ok: true } };
+    return { status: 200, body: { pack: null, profile: null } };
+  };
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
+  vi.stubGlobal('location', { search: '?station=red' });
+  vi.stubGlobal('HTMLInputElement', class {});
+  vi.stubGlobal('window', { addEventListener: () => undefined });
+  vi.stubGlobal('document', {
+    activeElement: null,
+    body: page,
+    addEventListener: () => undefined,
+    createElement: (tag: string) => new El(tag.toUpperCase()),
+    createElementNS: (_ns: string, tag: string) => new El(tag),
+    createTextNode: (text: string) => text,
+    getElementById: (id: string) => ids.get(id) ?? null,
+  });
+  vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
+    if (desk.down) throw new Error('offline');
+    const r = answer(url, init?.body);
+    return { ok: r.status < 400, status: r.status, json: async () => structuredClone(r.body) };
+  });
+  const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
+  const pub = { meta: { eventKey: 'demo' }, matches: { byKey: { [KEY]: { state: 'running', startedAt: T1, period: null } } }, teams: {}, results: {} };
+  vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => pub }));
+  await import('../score/scorer.js');
+  await vi.advanceTimersByTimeAsync(10);
+
+  const app = ids.get('app')!;
+  const press = async (find: (el: El) => boolean) => {
+    const b = app.all().find((el) => el.tagName === 'BUTTON' && find(el));
+    expect(b).toBeDefined();
+    b!.click();
+    // The tap sends 800 ms later.
+    await vi.advanceTimersByTimeAsync(1000);
+  };
+  return {
+    desk,
+    /** What the live feed says about the match, which can be ahead of the last poll. */
+    feed: (state: string) => void (pub.matches.byKey[KEY].state = state),
+    send: () => ids.get('send')!,
+    poll: () => vi.advanceTimersByTimeAsync(2000),
+    /** The other tablet's newest entry reaches the desk. */
+    other: (flat: Record<string, number>) => void (desk.entry = { rev: desk.entry.rev + 1, device: 'other', flat }),
+    more: (label: string) => press((el) => el.getAttribute('aria-label') === `One more: ${label}`),
+    press: (label: string) => press((el) => el.textContent === label),
+    shown: () => app.all().filter((el) => el.tagName === 'OUTPUT').map((el) => el.textContent),
+    text: () => app.textContent,
+  };
+}
+
+// The first import of the page and everything it uses is slow on a busy computer.
+vi.setConfig({ testTimeout: 60_000 });
+
+afterEach(() => {
+  vi.doUnmock('../shared/tablet.js');
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('a spare scorer tablet', () => {
+  it("shows the other tablet's latest values, and its next tap adds to them", async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    expect(t.shown()).toEqual(['1', '0']);
+    for (let n = 2; n <= 6; n += 1) t.other({ [AUTO]: n });
+    await t.poll();
+    expect(t.shown()).toEqual(['6', '0']);
+    await t.more('TELEOP gears');
+    expect(t.desk.sent).toMatchObject([{ values: { [AUTO]: 6, [TELEOP]: 1 }, seenRev: 6 }]);
+    expect(t.desk.entry).toMatchObject({ rev: 7, flat: { [AUTO]: 6, [TELEOP]: 1 } });
+    // Its own entry is the desk's now. When the other tablet takes over again, this one follows once more.
+    await t.more('TELEOP gears');
+    expect(t.desk.entry).toMatchObject({ rev: 8, flat: { [AUTO]: 6, [TELEOP]: 2 } });
+    t.other({ [AUTO]: 6, [TELEOP]: 3 });
+    await t.poll();
+    expect(t.shown()).toEqual(['6', '3']);
+  });
+
+  it('never sends a tap made on old values over newer ones, until a person says so', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.taken = true;
+    await t.more('TELEOP gears');
+    t.other({ [AUTO]: 6 });
+    t.desk.taken = false;
+    await t.poll();
+    // The tap is not lost: the refused entry and its values stay.
+    expect(t.shown()).toEqual(['1', '1']);
+    await t.more('TELEOP gears');
+    expect(t.desk.sent.at(-1)).toMatchObject({ values: { [AUTO]: 1, [TELEOP]: 2 }, seenRev: 1 });
+    expect(t.desk.entry.flat).toEqual({ [AUTO]: 6 });
+    expect(t.text()).toContain('Check the values.');
+    // Send again is a person's word that these values are right, and so is a tap after it.
+    t.desk.down = true;
+    await t.press('Send again');
+    await t.more('TELEOP gears');
+    t.desk.down = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.desk.entry.flat).toEqual({ [AUTO]: 1, [TELEOP]: 3 });
+  });
+
+  it("goes back to the desk's values when the refused entry is discarded", async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.taken = true;
+    await t.more('TELEOP gears');
+    t.other({ [AUTO]: 6 });
+    t.desk.taken = false;
+    await t.poll();
+    await t.press('Discard');
+    await t.press('Tap again to discard');
+    expect(t.shown()).toEqual(['6', '0']);
+    await t.more('AUTO gears');
+    expect(t.desk.entry.flat).toEqual({ [AUTO]: 7 });
+  });
+});
+
+describe('a review that starts on its own', () => {
+  it('never reads as sent back while the last poll still says scoring', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.state = 'scoring';
+    t.desk.final = true;
+    t.feed('scoring');
+    await t.poll();
+    expect(t.send().textContent).toContain('Sent');
+    t.feed('underReview');
+    await t.poll();
+    expect(t.text()).not.toContain('sent this back');
+    expect(t.send().textContent).toContain('Sent');
+    t.desk.state = 'underReview';
+    await t.poll();
+    expect(t.text()).not.toContain('sent this back');
+    // Back in scoring once the feed has caught up: the head referee did send it back.
+    t.desk.state = 'scoring';
+    t.desk.final = false;
+    t.feed('scoring');
+    await t.poll();
+    expect(t.text()).toContain('sent this back');
+    expect(t.send().disabled).toBe(false);
+  });
+
+  it('leaves Send final on for a station that was marked lost', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.state = 'underReview';
+    t.feed('underReview');
+    await t.poll();
+    expect(t.send().textContent).toContain('Send final');
+    expect(t.send().disabled).toBe(false);
+  });
+});

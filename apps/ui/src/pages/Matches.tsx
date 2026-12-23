@@ -13,6 +13,7 @@ import {
   type OpenArenaState,
   type ScorerStationDefinition,
   type ScreenSeen,
+  type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
@@ -23,6 +24,7 @@ import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import {
   breakdownRows,
+  heldOnField,
   consoleClock,
   miniRail,
   projectorThen,
@@ -105,6 +107,8 @@ interface ReviewReply {
   stations: Array<{ stationId: string; label?: string; side: string; lastSeenMsAgo: number | null }>;
   restoredAwaitingConfirm: boolean;
   nextUnplayed: string | null;
+  /** The name of that match, such as Qualification 6. */
+  nextUnplayedTitle?: string | null;
 }
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
@@ -158,6 +162,7 @@ export function MatchesPage({ state }: PageProps) {
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
       next: nextOnField(state, fieldId, key),
+      held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
     };
   });
   const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
@@ -191,7 +196,7 @@ export function MatchesPage({ state }: PageProps) {
               <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
               <div className="mc-stack">
                 <ProjectorCard field={f} />
-                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} /> : null}
+                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} card={state.alerts.statusCard?.kind ?? null} /> : null}
                 <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
               </div>
             </div>
@@ -217,7 +222,7 @@ export function MatchesPage({ state }: PageProps) {
                       return (
                         <tr key={k} className={ACTIVE.has(m.state) ? 'current' : undefined}>
                           <td className="num">{matchShort(m.match)}</td>
-                          <td>{m.match.fieldId}</td>
+                          <td>{fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}</td>
                           <td>
                             {m.match.sides.map((s) => (
                               <SideTeams key={s.id} id={s.id} teams={s.teams} />
@@ -251,7 +256,7 @@ function RestoreConfirm() {
       </p>
       <div className="aio-actions">
         <button type="button" className="btn primary" disabled={confirm.busy} onClick={() => void confirm.run('/api/review/confirm-restore', { nextMatch: review?.nextUnplayed ?? null })}>
-          Confirm the next match is {review?.nextUnplayed ?? 'the first unplayed match'}
+          Confirm the next match is {review?.nextUnplayedTitle ?? 'the first unplayed match'}
         </button>
       </div>
       <ReplyLine reply={confirm.reply} />
@@ -408,13 +413,15 @@ function FieldConsole({
     return r;
   };
 
+  const stationName = (id: string) => review?.stations.find((s) => s.stationId === id)?.label ?? id;
+
   /** Marks each waiting station lost, one after another, with one message at the end. */
   const markLost = async () => {
     const labels: string[] = [];
     for (const stationId of missing) {
       const r = await act.run('/api/review/lost', { matchKey: key, stationId, reason: lostReason });
       if (!r.ok) return;
-      labels.push(review?.stations.find((s) => s.stationId === stationId)?.label ?? stationId);
+      labels.push(stationName(stationId));
     }
     act.clear();
     setLostReason('');
@@ -437,7 +444,7 @@ function FieldConsole({
     if (record?.state === 'running' && id === leader) return `${sideLabel(id)} · leading`;
     return sideLabel(id);
   };
-  const rows = committed && pack && !practice ? breakdownRows(pack, committed) : null;
+  const rows = committed && pack && !practice ? breakdownRows(pack, committed, record?.match.level) : null;
   const stations = view?.stations ?? [];
   const showStations = Boolean(std && ['loaded', 'running', 'scoring', 'underReview'].includes(std.state) && stations.length > 0);
   const entries = key ? (state.scoring.entries[key] ?? {}) : {};
@@ -667,9 +674,22 @@ function FieldConsole({
             />
           </div>
         ) : null}
-        {std?.state === 'committed' ? (
+        {std?.state === 'committed' && !committed ? (
+          <>
+            <Callout kind="warn" role="alert">
+              <p>{message('review.unfinished').what}</p>
+              <p>{message('aio.commitUnfinished').todo}</p>
+            </Callout>
+            <div className="mc-actions">
+              <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+                Open the head referee panel
+              </a>
+            </div>
+          </>
+        ) : null}
+        {std?.state === 'committed' && committed ? (
           <div className="mc-actions">
-            <p className="mc-note">Screens show Under review until you post. Post shows the final score for 30 s, then Up next.</p>
+            <p className="mc-note">Screens say the head referee committed the score, and show it only when you post. Post shows the final score for 30 s, then Up next.</p>
             <button type="button" className="btn" title="Corrections are on Results and rankings, with the Official code." onClick={() => go('results')}>
               Correct score…
             </button>
@@ -688,7 +708,7 @@ function FieldConsole({
             ))}
             {missing.length > 0 ? (
               <div className="aio-row">
-                <Labeled label={`Reason ${missing.join(' and ')} cannot send final`}>
+                <Labeled label={`Reason ${missing.map(stationName).join(' and ')} cannot send final`}>
                   <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
                 </Labeled>
                 <button type="button" className="btn" disabled={act.busy || !lostReason.trim()} onClick={() => void markLost()}>
@@ -771,8 +791,8 @@ function ProjectorCard({ field }: { field: FieldNow }) {
 }
 
 /** What each connected screen shows now, from the live feed sockets. */
-function ScreensCard({ screens, fields }: { screens: readonly ScreenSeen[]; fields: FieldNow[] }) {
-  const rows = screenRows(screens, fields);
+function ScreensCard({ screens, fields, card }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; card: StatusCardKind | null }) {
+  const rows = screenRows(screens, fields, card);
   return (
     <Section title="Screens">
       {rows.length === 0 ? (

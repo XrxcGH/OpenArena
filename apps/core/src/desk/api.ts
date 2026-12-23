@@ -30,6 +30,7 @@ import {
   wizardMissing,
   type DeskInfo,
   type InterfaceInfo,
+  type LogDamage,
   type OpenArenaState,
   type NetworkBinding,
   type NetworkCategory,
@@ -44,6 +45,8 @@ import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
+import { noteAuthorityTaken } from './tls.js';
+import { LogWriteError } from '../log.js';
 import { LIBRARY_SAYS, type DeskEvents, type SwitchTarget } from './library.js';
 import type { MachineSettings, MachineStore } from './machine.js';
 import { createDeskTrust, type DeskTrust } from './trust.js';
@@ -78,6 +81,10 @@ export interface DeskDeps {
   interfaces?: () => InterfaceInfo[];
   /** False while the event log cannot write (a disk error on the last append); true when absent. */
   logOk?: () => boolean;
+  /** Log files that could not be read to the end at start; none when absent. */
+  logDamage?: () => LogDamage[];
+  /** False while the snapshot cannot be written; true when absent. */
+  snapshotOk?: () => boolean;
   /** Plain HTTP from this computer counts as the desk role. Tests that stand in for tablets on loopback turn it off. */
   loopbackIsDesk?: boolean;
   /** Which requests are the desk (desk/trust.ts). Absent: built from loopbackIsDesk with no window key, as before. */
@@ -190,6 +197,13 @@ const bindingsKey = (list: ReadonlyArray<{ address: string; category: NetworkCat
     .sort()
     .join(',');
 
+/** The change is saved in its own file, but the event log has no line for it. */
+class SavedNotLogged extends Error {
+  constructor(cause: unknown) {
+    super(says('log.savedNotLogged'), { cause });
+  }
+}
+
 export function createDeskApi(deps: DeskDeps) {
   const routes = new Map<string, Handler>();
   const interfaces = deps.interfaces ?? interfaceInfo;
@@ -201,7 +215,16 @@ export function createDeskApi(deps: DeskDeps) {
 
   const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string) =>
     deps.append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
-  const configChanged = (section: string, byRole: Role) => write('desk.config.changed', { section, byRole }, 'private', byRole);
+  /** Runs a log write that follows a saved change. If the disk refuses it, the change itself stands, and the answer says so. */
+  const afterSave = <T>(log: () => T): T => {
+    try {
+      return log();
+    } catch (err) {
+      throw err instanceof LogWriteError ? new SavedNotLogged(err) : err;
+    }
+  };
+  const configChanged = (section: string, byRole: Role) => afterSave(() => write('desk.config.changed', { section, byRole }, 'private', byRole));
+  const setupChanged = () => afterSave(() => deps.afterSetupChange?.());
 
   /** The admin's session, or a refusal. */
   const needAdmin = (ctx: Ctx): boolean => {
@@ -281,7 +304,7 @@ export function createDeskApi(deps: DeskDeps) {
         endpoints: lan.endpoints,
         interfaces: ifaces,
         tls: lan.tls
-          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt }
+          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt, authorityExpiresAt: lan.tls.authorityExpiresAt, authorityRenewsAt: lan.tls.authorityRenewsAt, authorityReplacedAt: lan.tls.authorityReplacedAt }
           : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
         restartNeeded: restartReasons.length > 0,
         restartReasons,
@@ -291,6 +314,8 @@ export function createDeskApi(deps: DeskDeps) {
         startedAt: deps.startedAt,
         lastSeq: state.meta.lastSeq,
         logOk: deps.logOk?.() ?? true,
+        logDamage: deps.logDamage?.() ?? [],
+        snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),
         diskFreeBytes: disk.free,
@@ -416,7 +441,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
     if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
     configChanged('wizard', 'admin');
-    deps.afterSetupChange?.();
+    setupChanged();
     json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
   });
 
@@ -457,7 +482,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
     deps.events.saveEvent(next);
     configChanged('event', 'admin');
-    deps.afterSetupChange?.();
+    setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
 
@@ -478,7 +503,7 @@ export function createDeskApi(deps: DeskDeps) {
     write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
     write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
     const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
-    deps.afterSetupChange?.();
+    setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
 
@@ -502,7 +527,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
     const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
-    deps.afterSetupChange?.();
+    setupChanged();
     json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length });
   });
 
@@ -519,7 +544,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
-    deps.afterSetupChange?.();
+    setupChanged();
     json(ctx, 200, { ok: true, teams: saved });
   });
 
@@ -703,6 +728,11 @@ export function createDeskApi(deps: DeskDeps) {
       ctx.res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return void ctx.res.end('OpenArena is not serving the network yet, so there is no certificate to set up.\n');
     }
+    try {
+      noteAuthorityTaken(deps.machine.dir, tls.caFingerprint);
+    } catch (err) {
+      console.warn(`OpenArena could not note that a device took the certificate: ${(err as Error).message}`);
+    }
     ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="openarena-local-ca.cer"', 'Cache-Control': 'no-store' });
     ctx.res.end(tls.caDer);
   });
@@ -752,7 +782,14 @@ export function createDeskApi(deps: DeskDeps) {
         if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
       }
-      await handler(ctx);
+      const before = deps.state().meta.lastSeq;
+      try {
+        await handler(ctx);
+      } catch (err) {
+        if (res.headersSent) throw err;
+        const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
+        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
+      }
     },
   };
 }

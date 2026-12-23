@@ -117,6 +117,12 @@ describe('result words', () => {
     const level = result({ result: undefined, sides: [side('red', [], 10), side('blue', [], 10)] });
     expect(winningSide(level)).toBeNull();
     expect(resultWords(level)).toBe('Tie');
+    const dq = result({ outcome: { winner: 'blue', tie: false, reason: 'disqualification' } });
+    expect(winningSide(dq)).toBe('blue');
+    expect(resultWords(dq)).toBe('Blue wins by disqualification');
+    const bothDq = result({ outcome: { winner: null, tie: true, reason: 'disqualification' } });
+    expect(winningSide(bothDq)).toBeNull();
+    expect(resultWords(bothDq)).toBe('Tie, both sides disqualified');
     for (const r of [result(), result({ official: false }), noFlag, level]) expect(resultWords(r)).not.toContain('Leading');
   });
 

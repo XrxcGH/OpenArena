@@ -12,21 +12,30 @@
   </head>
   <body>
     <main class="front">
-      <h1>OpenArena</h1>
-      <p id="status" role="status" aria-live="polite">Connecting to OpenArena.</p>
-      <h2>Screens</h2>
-      <ul class="screens">
-        <li><a href="/s/display/">Audience display</a>: the match on a field, then rankings and the next match.</li>
-        <li><a href="/s/timer/">Field timer</a>: the match clock for drive teams and referees. Add <code>?station=red1</code> for a station screen.</li>
-        <li><a href="/s/pit/">Pit display</a>: the next matches, the rankings, and each team's next match.</li>
-        <li><a href="/s/testcard/">Test card</a>: checks a display for cropping, stretching, and color.</li>
-      </ul>
-      <h2>Tablets</h2>
-      <ul class="screens">
-        <li><a href="/s/score/">Scorer</a>: score entry for one station. Add <code>?station=red</code>, <code>?station=blue</code>, or <code>?station=field</code>.</li>
-        <li><a href="/s/ref/">Head referee</a>: review and commit.</li>
-      </ul>
-      <ul id="tablet-links" class="screens"></ul>
+      <header class="front-head">
+        <!-- The OpenArena mark, drawn as /s/shared/brand/openarena-mark.svg draws it, so its brackets take the text color. -->
+        <svg class="front-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M5,32 V5 H32 M68,5 H95 V32 M95,68 V95 H68 M32,95 H5 V68" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="butt" /><rect class="front-mark-square" x="38" y="38" width="24" height="24" /></svg>
+        <h1>OpenArena</h1>
+      </header>
+      <div id="status" class="front-status" role="status" aria-live="polite">
+        <p class="front-status-what">Connecting to OpenArena.</p>
+      </div>
+      <section class="card" aria-labelledby="screens-title">
+        <div class="card-head"><h2 id="screens-title" class="card-title">Screens</h2></div>
+        <ul id="screens" class="links">
+          <li><a href="/s/display/">Audience display</a><span class="link-note">The match on a field, then rankings and the next match.</span></li>
+          <li><a href="/s/timer/">Field timer</a><span class="link-note">The match clock for drive teams and referees.</span><span class="link-note" data-fallback>Add <code>?station=red1</code> for a station screen.</span></li>
+          <li><a href="/s/pit/">Pit display</a><span class="link-note">The next matches, the rankings, and each team's next match.</span></li>
+          <li><a href="/s/testcard/">Test card</a><span class="link-note">Checks a display for cropping, stretching, color, and type size.</span></li>
+        </ul>
+      </section>
+      <section class="card" aria-labelledby="tablets-title">
+        <div class="card-head"><h2 id="tablets-title" class="card-title">Tablets</h2></div>
+        <ul id="tablets" class="links">
+          <li data-fallback><a href="/s/score/">Scorer</a><span class="link-note">Score entry for one station. Add <code>?station=red</code>, <code>?station=blue</code>, or <code>?station=field</code>.</span></li>
+          <li><a href="/s/ref/">Head referee</a><span class="link-note">Review and commit.</span></li>
+        </ul>
+      </section>
       <p class="note">Beta for in-house testing.</p>
     </main>
     <script type="module" src="/s/front/front.js"></script>

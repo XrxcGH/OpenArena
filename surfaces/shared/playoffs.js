@@ -22,6 +22,8 @@ const STATUS_WORDS = /** @type {Record<string, string>} */ ({ waiting: 'Waiting'
 const COLUMN_TITLES = /** @type {Record<string, string>} */ ({ upper: 'Upper bracket', lower: 'Lower bracket', finals: 'Finals' });
 
 export const WON = 'Won';
+/** A decided card's word when a disqualification, not the score, decided it. */
+export const BY_DQ = 'By disqualification';
 
 /** The playoff panels a screen rotates through between matches. @param {PublicState} state @returns {Array<'alliances' | 'bracket'>} */
 export function playoffPanels(state) {
@@ -80,7 +82,7 @@ export function bracketColumns(state) {
       .filter((/** @type {any} */ s) => s.column === col)
       .map((/** @type {any} */ s) => ({
         title: s.title,
-        word: STATUS_WORDS[s.status] ?? '',
+        word: s.decidedBy === 'disqualification' ? BY_DQ : (STATUS_WORDS[s.status] ?? ''),
         rows: /** @type {const} */ (['red', 'blue']).map((side) => {
           const n = s[side];
           return {

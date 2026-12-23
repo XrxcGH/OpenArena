@@ -70,6 +70,9 @@ describe('the match frame', () => {
     expect(f.kind).toBe('review');
     expect(f.center).toMatchObject({ mode: 'review', phase: ARENA_WORDS.matchOver, quiet: true });
     expect(f.center.steps?.map((s) => s.state)).toEqual(['now', 'next', 'next']);
+    // While scorers still enter, step 1 says so; it never claims their entries are in.
+    expect(f.center.steps?.[0]?.label).toBe('Scorers are entering');
+    expect(f.says).toEqual({ ...SAYS.scoring, icon: 'clock' });
     expect(f.halves.map((h) => h.opts)).toEqual([
       { score: true, plain: true, tag: ARENA_WORDS.unofficial },
       { score: true, plain: true, tag: ARENA_WORDS.unofficial },
@@ -95,8 +98,11 @@ describe('the match frame', () => {
     const state = stateWith([r], { results: { 'demo:qm1': result() } });
     const f = matchFrame(state, r, { timing, nowMs: start + 300_000, live: { 'demo:qm1': [{ id: 'red', score: 80 }, { id: 'blue', score: 64 }] } });
     expect(f.kind).toBe('review');
-    expect(f.tag?.word).toBe(ARENA_WORDS.underReview);
-    expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'now', 'next']);
+    expect(f.tag?.word).toBe(ARENA_WORDS.committed);
+    // The head referee is done: steps 1 and 2 are done, the final score is next, and the line says the desk posts it.
+    expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'done', 'next']);
+    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee committed', 'Final score']);
+    expect(f.says).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
     expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
     expect(f.halves.map((h) => h.side.score)).toEqual([80, 64]);
     expect(f.halves[0]!.opts).toEqual({ score: true, plain: true, tag: ARENA_WORDS.unofficial });
@@ -135,6 +141,14 @@ describe('the match frame', () => {
     const state = stateWith([r], { mode: { fieldMode: 'linked', fieldSystem: null, official: false } });
     expect(headTag(state, 'setup', r)).toEqual({ word: 'Copy of Field 1', icon: null, tone: 'out' });
     expect(headTag(stateWith([r]), 'setup', r)?.word).toBe(ARENA_WORDS.settingUp);
+    const named = { ...state, event: { name: 'Demo', fields: [{ fieldId: '1', label: 'North field' }] } };
+    expect(headTag(named, 'setup', r)?.word).toBe('Copy of North field');
+  });
+
+  it('tags a match by its review step', () => {
+    const word = (state: string) => headTag(stateWith([]), 'review', record(1, state, red, blue))?.word;
+    expect(word('scoring')).toBe('Scorers entering');
+    expect(word('underReview')).toBe('Under review');
   });
 });
 
@@ -143,6 +157,9 @@ describe('header words', () => {
     const a = record(1, 'loaded', red, blue);
     expect(matchOf(stateWith([a]), a)).toBe('');
     expect(matchOf(stateWith([a, record(2, 'scheduled', red, blue), record(3, 'scheduled', red, blue)]), a)).toBe('of 3');
+    // The bracket adds matches as it goes, so a playoff count would be wrong.
+    const playoff = (n: number) => ({ ...record(n, 'loaded', red, blue), match: { ...record(n, 'loaded', red, blue).match, level: 'playoff' } });
+    expect(matchOf(stateWith([playoff(1), playoff(2)]), playoff(1))).toBe('');
   });
 
   it('takes the field label from the event, else Field N', () => {
@@ -158,6 +175,14 @@ describe('header words', () => {
 });
 
 describe('up next', () => {
+  it("names the other field that is playing by the event's name for it", () => {
+    const playing = record(1, 'running', red, blue);
+    playing.match = { ...playing.match, fieldId: 'field2' };
+    const next = record(2, 'scheduled', blue, red);
+    const state = stateWith([playing, next], { event: { name: 'Demo', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: 'field2', label: 'North field' }] } });
+    expect(upNextFrame(state, T0, { fieldId: '1' })?.rec).toBe('Now playing on North field: Qualification 1');
+  });
+
   it('shows the next match on the halves, its start, and the rows after it', () => {
     const state = stateWith([record(1, 'posted', red, blue), record(2, 'scheduled', blue, red), record(3, 'scheduled', red, blue), record(4, 'scheduled', blue, red)]);
     const f = upNextFrame(state, T0 - 10 * 60_000);

@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, 'm1/**']
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -39,7 +39,7 @@ jobs:
         run: npm run check:data
 
   windows:
-    name: Windows installer
+    name: Windows tests and installer
     needs: check
     runs-on: windows-latest
     steps:
@@ -49,11 +49,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
+      # Branch pushes run the tests only; the installer is built for main, pull requests, and manual runs.
       - name: Build the unsigned installer and checksums
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         run: npm run dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         with:
           name: openarena-windows
           path: |

@@ -20,7 +20,18 @@ import { BackToEvents } from '../events/BackToEvents.js';
 import { Problems } from '../shell/Modal.js';
 import { ReadinessList, wizardReadinessInput } from '../shell/Readiness.js';
 import { NetworkPicker } from '../pages/Displays.js';
+import { Callout } from '../shell/pageKit.js';
 import { TeamImport } from '../pages/Teams.js';
+
+/** Shown wherever linked mode is chosen or in use: this beta has no field adapter. */
+export function LinkedNotice() {
+  return <Callout kind="warn">{says('mode.noAdapter')}</Callout>;
+}
+
+/** Programs with a season pack, so setup can finish. An event that already has another program keeps it in the list. */
+export function offeredPrograms<P extends { programId: string }>(programs: P[], packs: Array<{ programId: string }>, current: string): P[] {
+  return programs.filter((p) => p.programId === current || packs.some((k) => k.programId === p.programId));
+}
 
 /**
  * The first-run wizard: eight steps, saved as it goes. Nothing has a default
@@ -117,7 +128,7 @@ export function Wizard() {
             <label htmlFor="program">Program</label>
             <select id="program" className="select" value={draft.programId} onChange={(e) => set({ programId: e.target.value, seasonPackId: '', fieldSystemSource: null })}>
               <option value="">Choose a program</option>
-              {desk.programs.map((p) => (
+              {offeredPrograms(desk.programs, desk.packs, draft.programId).map((p) => (
                 <option key={p.programId} value={p.programId}>
                   {p.displayName}
                 </option>
@@ -158,6 +169,7 @@ export function Wizard() {
               })}
             </div>
           </fieldset>
+          {draft.fieldSystemMode === 'linked' ? <LinkedNotice /> : null}
           {draft.fieldSystemMode === 'linked' && program ? (
             <div className="field-row">
               <label htmlFor="field-system">Which field system?</label>

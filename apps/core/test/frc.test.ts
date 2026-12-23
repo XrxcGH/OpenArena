@@ -156,7 +156,7 @@ describe('an FRC event on the REBUILT pack', () => {
     const packs = desk.body.packs as PackChoiceOut[];
     expect(packs.find((p) => p.packId === 'frc-2026-rebuilt')).toMatchObject({ programId: 'frc', gameName: 'REBUILT', fictional: false, rankedBy: 'rankingPoints' });
     expect(packs.find((p) => p.packId === 'frc-2026-alliance-score')).toMatchObject({ programId: 'frc', rankedBy: 'scoreOrder' });
-    expect(packs.filter((p) => p.programId === 'ftc').map((p) => p.packId)).toEqual(['demo-fictional-ftc']);
+    expect(packs.filter((p) => p.programId === 'ftc').map((p) => p.packId)).toEqual(['ftc-2026-27-biobuzz', 'demo-fictional-ftc']);
   });
 
   it('serves the FRC season to the timer and scorer pages: 6 stations and 8 periods', () => {

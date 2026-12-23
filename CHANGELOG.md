@@ -2,6 +2,53 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.6
+
+Released 2026-12-22.
+
+- **Front page**: the screens page shows Reconnecting only while the link is down, then names the event again. It lists each screen, scorer tablet, and timer once: one field timer link with the station timers under it, and the scorers under one Scorers heading. A status card says whether the page is live, connecting, or reconnecting, and why.
+- **Committed match**: once the head referee commits, the screens say "The head referee committed the score." and that the final score shows when the desk posts it. The review steps say what is true: Scorers are entering while the match is scored, and a committed match shows the commit done and the post next. The note on Matches says the same, and the tags on the pit display and the audience display read Scorers entering, Under review, or Committed.
+- **Review starts on its own**: when the last scorer station sends final, or is marked lost, the match goes under review, so the audience display, pit, and timer stop saying scorers are entering. A station marked lost can still send its values until the commit.
+- **Playoff titles**: the audience display no longer counts playoff matches ("of 2"), because the bracket adds matches as it goes, and the pit's last result fits its line when a disqualification decided the match.
+- **Pit display**: in the playoffs, the match on the field, the last result, and the schedule name each side's alliance in its side bar, for example A1, and the strip and schedule still fit at 1080.
+- **Reconnecting band**: the band's icon keeps a space before its words, and the field timer keeps its bottom line above the band, so "No match is loaded yet." stays in view. On a station timer the words no longer overlap while the band is up.
+- **Empty schedule**: a screen with no schedule says the desk publishes it on the Schedule page.
+- **Test card**: the test card draws the arena frame's margin, header band, and foot band as labeled guides, and samples the score, clock, and title type at their real sizes on the screen theme.
+- **Scorer and head referee tablets**: the link line reads "Desk: connecting", "Desk: connected", or "Desk: reconnecting" with an icon beside it, and the empty states use the same icons.
+- **Preview**: `?preview=1` on a scorer tablet lays out the real cards, one per period, with totals that add up on that page and are never sent. On the head referee panel it shows the score tiles, the fouls grid, and the stations table, with Commit off.
+- **Owner credit**: a count credited to the side that owns a field element adds nothing while its owner is None.
+- **Send back**: Send back to scorers works while a match waits for its scorers, from the head referee panel and from Matches. It was always refused before. If the desk refuses a send back, the head referee panel keeps the reason you typed. A scorer tablet that was off Wi-Fi when the head referee sent its match back shows the reason and asks you to check and send final again. A final made before the send back is saved as a plain entry and no longer counts as final.
+- **Scorer stations**: a tablet back from a Wi-Fi gap keeps its station. Another tablet left open on the same station waits, and takes over only when the desk saves a new entry from it after 30 s of quiet. An entry the desk refuses, such as one for a closed match or an earlier run, never takes a station. A station the desk frees goes to the next tablet that checks in. If OpenArena restarts during a match, each station stays with the tablet that was scoring it, which has 30 s to come back before another can take over.
+- **Entries on a spare tablet**: a second tablet open on the same station shows the newest values the desk has, so when it takes over, its first tap adds to them. If it has a change the desk does not have yet, it keeps that change, and the desk refuses it when another tablet has sent newer values since. An old entry waiting on a second tablet no longer takes a scorer station or replaces newer values after a Wi-Fi gap. It moves to Not sent, and only Send again sends it. An entry refused because another tablet has the station no longer holds up the entries behind it, so a tablet opened on the wrong link can still score its own side.
+- **Disqualifications**: a team marked for disqualification in one match is no longer carried into the next match on the head referee panel.
+- **Head referee panel**: a dropped connection keeps the last review on screen with a band that says it is reconnecting, and the panel draws again when the desk answers.
+- **Screens after a reconnect**: displays, pit screens, timers, and tablets fetch the current state again after a failed or missed update instead of showing an old match.
+- **Field names**: the Matches table, the screens, and the head referee panel show each field's name instead of its internal ID.
+- **Results**: Results lists qualification results and playoff results in their own sections, practice matches stay out, and once playoffs exist the rankings say Qualification rankings.
+- **Exports**: alliances.csv lists each alliance's captain, picks, backup, and lineup, and playoffs.csv lists each series with its alliances, matches, results, winner, and status. Reports lists both, and bundle.json has the playoffs.
+- **Disqualified in playoffs**: when a disqualification decides a playoff match, the desk, the audience display, the pit screen, the head referee panel, and the exports all name the same winner and say it was by disqualification.
+- **Playoff results**: a playoff match shows no ranking points on the audience display, on Matches, or in results.csv, because it earns none.
+- **Results export**: results.csv has a new decidedBy column, and playoffs.csv says when a disqualification decided a match.
+- **Interrupted commits**: if the disk fills or a write fails while a score is being committed, OpenArena says so, and committing the match again finishes the job without recording the score twice. The same goes for a correction whose rankings were not saved. Posting a match and starting alliance selection bring the rankings up to date first.
+- **Late corrections**: a correction that changes the rankings after alliance selection has started asks you to confirm, and Alliances and playoffs tells you when the captains no longer match the rankings.
+- **Playoff corrections**: when a correction would change who won a playoff match, OpenArena says plainly that it cannot apply it and what to do instead, and no longer offers to correct it anyway.
+- **Loading the next match**: when a field is busy, the message says what has to happen first and names the scorers who have not sent final.
+- **Plainer messages**: scoring and correction messages use match and station names instead of codes, and a playoff tie no longer says Tie twice.
+- **Full or failing disk**: When the event log cannot be written, OpenArena takes the partial entry back out and says the action was not recorded, so scores saved later are no longer lost at the next start. An action that was saved only in part says that instead of saying nothing changed, and setup, the emergency banner, and status cards say when the log was not written.
+- **Damaged event log**: If a log file cannot be read to the end, the status bar and Sources and health name the file and its last good entry.
+- **Actions on a nearly full disk**: A failed snapshot, or a backup line that cannot be logged, no longer makes an action that worked report an error. The status bar shows that a disk write failed.
+- **Backups never replace another record**: If the backup folder already holds a different or longer log for the same event key, OpenArena leaves it alone, backs up to a numbered folder beside it, and offers the older one for a restore on Reports and backup.
+- **Backups that failed**: OpenArena tries a failed backup again every 5 minutes, even when nothing new happened.
+- **Updates**: After an update, OpenArena rebuilds the event from its log instead of reusing what the older version worked out.
+- **Certificates**: OpenArena now says when it made a new certificate and warns before one is due, so you can plan time to set up tablets and screens again. It also replaces a certificate made while the computer's clock was wrong, and goes back to the one your devices trust once the clock is right. A certificate that a tablet or screen has downloaded stays in use, even if the clock was wrong before it was made.
+- **Screens list on Matches**: it names the status card that is up, the final score the audience display still holds after a post, and whether scorers are entering, the head referee is reviewing, or the match is committed.
+- **Status cards from the desk**: put up lunch, a break, a delay, a field reset, or your own line with a return time from the Event menu, and clear it from the top of the window. A long message steps down in size, so the return time always shows on the audience display and the pit.
+- **Linked mode says what it cannot do**: the wizard, the Event page, and the ready check now say this beta cannot read a field system, so linked screens stay on standby.
+- **No false manual entry**: the Sources page no longer tells the desk to enter results by hand in linked mode.
+- **Setup can finish**: the wizard offers only programs that have a season pack, and FIRST Tech Challenge now offers the 2026-27 season pack beside the fictional demo game.
+- **Crew guide**: docs/crew-guide.md covers the start of an event day, USB backups, moving to another laptop, and what to do when the core will not start.
+- **Recovery messages**: errors now name the logs folder to send instead of a diagnostics bundle that does not exist.
+
 ## 0.1.0-beta.5
 
 Released 2026-12-21.

@@ -24,7 +24,7 @@ import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
-import { get, useAction } from './allinone/client.js';
+import { get, useAction, type Reply } from './allinone/client.js';
 import { Labeled, ReplyLine, Section, sideLabel } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 
@@ -40,6 +40,8 @@ const nameOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
   const r = s.matches.byKey[k];
   return r ? matchName(r.match) : k;
 };
+const PLAYOFF_LEVELS: readonly string[] = ['playoff', 'final'];
+
 const shortOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
   const r = s.matches.byKey[k];
   return r ? matchShort(r.match) : k;
@@ -62,6 +64,12 @@ export function ResultsPage({ state }: PageProps) {
   // Practice matches never count toward results.
   const counted = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const committedKeys = counted.filter((k) => state.scoring.results[k]);
+  const isPlayoff = (k: string) => PLAYOFF_LEVELS.includes(state.matches.byKey[k]!.match.level);
+  const qualKeys = committedKeys.filter((k) => !isPlayoff(k));
+  const playoffKeys = committedKeys.filter(isPlayoff);
+  // Once playoffs exist, the rankings are the qualification rankings; a quals-only event reads as before.
+  const hasPlayoffs = counted.some(isPlayoff);
+  const rankingsWord = hasPlayoffs ? 'Qualification rankings' : 'Rankings';
   const pending = counted.filter((k) => !state.scoring.results[k] && state.scoring.entries[k] && Object.keys(state.scoring.entries[k]!).length > 0);
 
   return (
@@ -81,51 +89,17 @@ export function ResultsPage({ state }: PageProps) {
         </Section>
       ) : null}
 
-      <Section title={committedKeys.length > 0 ? `Results (${committedKeys.length})` : 'Results'}>
-        <TableBox empty={committedKeys.length === 0 ? { icon: 'results', title: 'No results yet', hint: 'Results appear when the head referee commits a match.' } : null}>
-        <table className="table aio">
-          <thead>
-            <tr>
-              <th>Match</th>
-              <th>Sides</th>
-              <th>Score</th>
-              <th>Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {committedKeys.map((k) => {
-              const r = state.scoring.results[k]!;
-              const w = winningSide(r);
-              const notes = [resultWords(r, sideLabel), r.supersedes ? 'corrected' : '', openKeys.has(k) ? 'review requested' : ''].filter(Boolean).join(', ');
-              return (
-                <tr key={k}>
-                  <td className="num">{shortOf(state, k)}</td>
-                  <td>
-                    {r.sides.map((s) => (
-                      <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (state.matches.byKey[r.matchKey]?.match.sides.find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
-                    ))}
-                  </td>
-                  <td className="num">
-                    {r.sides.map((s, i) => {
-                      const text = `${sideLabel(s.id)} ${s.score}`;
-                      return (
-                        <span key={s.id}>
-                          {i > 0 ? ', ' : ''}
-                          {s.id === w ? <strong>{text}</strong> : text}
-                        </span>
-                      );
-                    })}
-                  </td>
-                  <td>{notes ? notes[0]!.toUpperCase() + notes.slice(1) : ''}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </TableBox>
+      <Section title={qualKeys.length > 0 ? `Qualification results (${qualKeys.length})` : 'Qualification results'}>
+        <ResultsTable state={state} keys={qualKeys} openKeys={openKeys} />
       </Section>
 
-      <Section title={standings?.asOfMatch ? `Rankings after ${nameOf(state, standings.asOfMatch)}` : 'Rankings'}>
+      {playoffKeys.length > 0 ? (
+        <Section title={`Playoff results (${playoffKeys.length})`}>
+          <ResultsTable state={state} keys={playoffKeys} openKeys={openKeys} />
+        </Section>
+      ) : null}
+
+      <Section title={standings?.asOfMatch ? `${rankingsWord} after ${nameOf(state, standings.asOfMatch)}` : rankingsWord}>
         {scoreOrder ? <Callout>{SCORE_ORDER_NOTE}</Callout> : null}
         {standings && standings.rows.length > 0 ? (
           <RankingsTable state={state} pack={pack} />
@@ -171,6 +145,53 @@ export function ResultsPage({ state }: PageProps) {
 
       {requests.length > 0 ? <ReviewRequests state={state} rows={requests} /> : null}
     </>
+  );
+}
+
+/** One block of committed results: match, sides, score, and the result in words. */
+function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: string[]; openKeys: ReadonlySet<string> }) {
+  return (
+    <TableBox empty={keys.length === 0 ? { icon: 'results', title: 'No results yet', hint: 'Results appear when the head referee commits a match.' } : null}>
+      <table className="table aio">
+        <thead>
+          <tr>
+            <th>Match</th>
+            <th>Sides</th>
+            <th>Score</th>
+            <th>Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((k) => {
+            const r = state.scoring.results[k]!;
+            const w = winningSide(r);
+            const notes = [resultWords(r, sideLabel), r.supersedes ? 'corrected' : '', openKeys.has(k) ? 'review requested' : ''].filter(Boolean).join(', ');
+            return (
+              <tr key={k}>
+                <td className="num">{shortOf(state, k)}</td>
+                <td>
+                  {r.sides.map((s) => (
+                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (state.matches.byKey[r.matchKey]?.match.sides.find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
+                  ))}
+                </td>
+                <td className="num">
+                  {r.sides.map((s, i) => {
+                    const text = `${sideLabel(s.id)} ${s.score}`;
+                    return (
+                      <span key={s.id}>
+                        {i > 0 ? ', ' : ''}
+                        {s.id === w ? <strong>{text}</strong> : text}
+                      </span>
+                    );
+                  })}
+                </td>
+                <td>{notes ? notes[0]!.toUpperCase() + notes.slice(1) : ''}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </TableBox>
   );
 }
 
@@ -269,6 +290,11 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
   );
 }
 
+/** What a correction asks to be confirmed, or null. A refusal that cannot be confirmed offers no second button. */
+export function askToConfirm(r: Reply): string | null {
+  return !r.ok && r.code === 'confirm' ? (r.says ?? null) : null;
+}
+
 function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: string[] }) {
   const [matchKey, setMatchKey] = useState(keys[keys.length - 1]!);
   const [paths, setPaths] = useState<Record<string, PathInfo>>({});
@@ -298,7 +324,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
 
   const submit = async (confirm: boolean) => {
     const r = await act.run('/api/correction', { matchKey, values: changed, reason, confirm });
-    setNeedsConfirm(!r.ok && r.status === 409 && !confirm ? (r.says ?? null) : null);
+    setNeedsConfirm(confirm ? null : askToConfirm(r));
     if (r.ok) {
       setEdits({});
       setReason('');

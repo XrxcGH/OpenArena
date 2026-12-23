@@ -129,6 +129,14 @@ describe('the field card', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
   });
 
+  it('sends a committed match with no saved score back to the head referee panel, with no Post', () => {
+    const html = matches(eventState(record('committed')));
+    expect(html).toContain('The commit did not finish, so no score is saved.');
+    expect(html).toContain('Check that the disk is not full, then commit the match again on the head referee panel.');
+    expect(html).toContain('Open the head referee panel');
+    expect(html).not.toContain('Post to screens');
+  });
+
   it('shows the projector, the screens, and up next beside the field card', () => {
     const html = matches(eventState(record('loaded')));
     expect(html).toContain('On the projector');

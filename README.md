@@ -21,6 +21,13 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 - **All-in-one scoring.** Schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, and backup and restore, for events with no field system.
 - **Season pack.** The 2026-27 FTC season pack.
 
+Not in this beta:
+
+- **Linked mode reads nothing yet.** There is no adapter for FTC Live, Cheesy Arena, or any other field system, so linked screens stay on standby for matches, schedule, and scores. The emergency banner and status cards still work. Official events run linked only.
+- **Multi-division events are not supported.** Each event has one set of teams, one schedule, one ranking list, and one playoff bracket.
+
+Running an event? Read the [crew guide](docs/crew-guide.md).
+
 ## Robot control: experimental and unverified
 
 OpenArena includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in OpenArena claims it is safe.
@@ -38,7 +45,7 @@ Do not rely on it to keep anyone safe. Keep a person at every robot's power swit
 Download the installer and `SHA256SUMS.txt` from the latest release. Releases are not signed yet, so Windows SmartScreen warns on first run. Check the file before you run it:
 
 ```powershell
-Get-FileHash .\OpenArena-0.1.0-beta.2-win-x64.exe -Algorithm SHA256
+Get-FileHash .\OpenArena-*-win-x64.exe -Algorithm SHA256
 ```
 
 The hash must match the line in `SHA256SUMS.txt`.

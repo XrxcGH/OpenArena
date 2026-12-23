@@ -8,6 +8,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import {
   breakdownRows,
+  heldOnField,
   consoleClock,
   endEarlyWords,
   miniRail,
@@ -202,10 +203,16 @@ describe('the committed result', () => {
     expect(breakdownRows(pack, { ...plain, breakdown: { sides: {}, field: {} } })).toBeNull();
   });
 
+  it('leaves ranking points out for a playoff match, which earns none', () => {
+    for (const level of ['playoff', 'final']) expect(breakdownRows(pack, result(87, 64), level)!.map((r) => r.label)).toEqual(['AUTO', 'TELEOP', 'Penalty points earned', 'Total']);
+  });
+
   it('says who won and by how much, or the tie', () => {
     expect(winnerLine(result(87, 64), sideLabel)).toBe('Red wins by 23');
     expect(winnerLine(result(40, 52), sideLabel)).toBe('Blue wins by 12');
     expect(winnerLine(result(64, 64), sideLabel)).toBe('Tie at 64');
+    expect(winnerLine(result(87, 64, { outcome: { winner: 'blue', tie: false, reason: 'disqualification' } }), sideLabel)).toBe('Blue wins by disqualification');
+    expect(winnerLine(result(87, 64, { outcome: { winner: null, tie: true, reason: 'disqualification' } }), sideLabel)).toBe('Tie, both sides disqualified');
   });
 });
 
@@ -232,8 +239,39 @@ describe('the screens card', () => {
   it('follows the match: setting up, under review, then the timer says Match over', () => {
     const screens = [screen('display', { field: '1' }), screen('timer', { field: '1' })];
     expect(screenRows(screens, [field('loaded')]).map((r) => r.shows)).toEqual(['Q14, setting up', 'Q14, ready']);
-    expect(screenRows(screens, [field('committed')]).map((r) => r.shows)).toEqual(['Q14, under review', 'Match over']);
+    // The same words as the display's own tag.
+    expect(screenRows(screens, [field('scoring')]).map((r) => r.shows)).toEqual(['Q14, scorers entering', 'Match over']);
+    expect(screenRows(screens, [field('underReview')]).map((r) => r.shows)).toEqual(['Q14, under review', 'Match over']);
+    expect(screenRows(screens, [field('committed')]).map((r) => r.shows)).toEqual(['Q14, committed', 'Match over']);
     expect(screenRows([], [field('running')])).toEqual([]);
+  });
+
+  it('says a status card is up: on the audience display between matches, and on the pit always', () => {
+    const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1' })];
+    const idle = { ...field('loaded'), record: null };
+    expect(screenRows(screens, [idle], 'lunch').map((r) => r.shows)).toEqual(['Lunch card', 'Lunch card, on deck Q15', 'Waiting for the next match']);
+    expect(screenRows(screens, [field('running', 'TELEOP 1:12')], 'lunch').map((r) => r.shows)).toEqual(['Q14, live score', 'Lunch card, on deck Q15', 'TELEOP 1:12']);
+  });
+
+  it('says the final score is still up while the display holds it, unless the next match has started', () => {
+    const screens = [screen('display', { field: '1' })];
+    const held = { match: { ...match, matchKey: 'qm13', number: 13 } };
+    const shows = (f: FieldNow, card: 'lunch' | null = null) => screenRows(screens, [{ ...f, held }], card)[0]!.shows;
+    expect(shows({ ...field('loaded'), record: null })).toBe('Q13, final score');
+    expect(shows({ ...field('loaded'), record: null }, 'lunch')).toBe('Q13, final score');
+    expect(shows(field('loaded'))).toBe('Q13, final score');
+    expect(shows(field('running'))).toBe('Q14, live score');
+  });
+
+  it('finds the posted match a field still holds, for 30 s after the post', () => {
+    const at = Date.parse('2027-02-06T18:00:00.000Z');
+    const posted = { match, state: 'posted' as const, postedAt: new Date(at).toISOString() };
+    const byKey = { qm14: posted, qm13: { ...posted, match: { ...match, matchKey: 'qm13' }, postedAt: new Date(at - 20_000).toISOString() } };
+    const results = { qm13: {}, qm14: {} };
+    expect(heldOnField(byKey, results, '1', at + 29_000)?.match.matchKey).toBe('qm14');
+    expect(heldOnField(byKey, results, '1', at + 30_000)).toBeNull();
+    expect(heldOnField(byKey, results, '2', at + 1000)).toBeNull();
+    expect(heldOnField(byKey, {}, '1', at + 1000)).toBeNull();
   });
 
   it('says what the projector shows next', () => {

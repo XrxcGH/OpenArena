@@ -4,9 +4,10 @@
  * only when the desk has it (accepted or a duplicate). A refusal the tablet
  * cannot fix by waiting moves the entry to the held list with the desk's
  * reason; it stays there until the scorer sends it again or discards it.
- * Waiting (offline, signed out, another tablet holds the station, the desk is
- * not scoring) leaves everything where it is. No DOM here; tests run it in
- * Node.
+ * An entry for a station another tablet holds is held too: only a person's Send
+ * again tries it once more, and the entries behind it still send. Waiting
+ * (offline, signed out, the desk is not scoring) leaves everything where it is.
+ * No DOM here; tests run it in Node.
  */
 import { sentLine, syncedLine } from './drafts.js';
 
@@ -23,7 +24,7 @@ import { sentLine, syncedLine } from './drafts.js';
 export const HELD_KEY = 'held.v1';
 
 /** Codes that mean wait and send again later, never hold. */
-export const WAIT_CODES = ['notScoring', 'stationTaken'];
+export const WAIT_CODES = ['notScoring'];
 
 export const SAVED_SENDING = 'Saved on this tablet. Sending.';
 export const WAIT_OFFLINE = 'Saved on this tablet. It sends on its own when the link to the desk is back.';
@@ -107,17 +108,37 @@ export function afterSend(s, item, r, meta) {
 }
 
 /**
- * Moves a held entry back to the end of the queue with a new sequence number.
+ * What an entry was made from, sent with it: the station's revision, and how
+ * often the match was sent back. The revision is the one the draft's values
+ * came from; without one it is the desk's now, for Send again, where a person
+ * checked the values. Empty when the match is not open.
+ * @param {Array<{ matchKey: string, revs?: Record<string, number>, returns?: number }>} matches the open matches from /api/score/context
+ * @param {string} matchKey
+ * @param {string} stationId
+ * @param {number} [draftRev]
+ * @returns {{ seenRev?: number, returns?: number }}
+ */
+export function seenBy(matches, matchKey, stationId, draftRev) {
+  const m = matches.find((x) => x.matchKey === matchKey);
+  return m?.revs ? { seenRev: draftRev ?? m.revs[stationId] ?? 0, returns: m.returns ?? 0 } : {};
+}
+
+/**
+ * Moves a held entry back to the end of the queue with a new sequence number
+ * and the revision the tablet sees now. Its send back count stays, so a final
+ * from before a send back never counts as the answer to it.
  * @param {Lists} s
  * @param {string} key
  * @param {number} seq
+ * @param {number} [seenRev]
  * @returns {Lists}
  */
-export function retryHeld(s, key, seq) {
+export function retryHeld(s, key, seq, seenRev) {
   const h = s.held.find((x) => heldKey(x) === key);
   // An entry from an earlier run never goes back in the queue: the replay starts empty.
   if (!h || h.code === 'earlierRun') return s;
-  return { queue: [...s.queue, { ...h.item, seq }], held: s.held.filter((x) => x !== h) };
+  const { seenRev: _seenRev, ...item } = h.item;
+  return { queue: [...s.queue, { ...item, seq, ...(seenRev === undefined ? {} : { seenRev }) }], held: s.held.filter((x) => x !== h) };
 }
 
 /** @param {Held[]} held @param {string} key */
@@ -154,6 +175,18 @@ export function sameValues(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) if (a[k] !== b[k]) return false;
   return true;
+}
+
+/**
+ * The draft once the desk has these values. A newer tap keeps it unsent.
+ * @param {import('./drafts.js').Draft} draft
+ * @param {Record<string, unknown>} values the entry the desk took
+ * @returns {import('./drafts.js').Draft}
+ */
+export function sentDraft(draft, values) {
+  if (!draft.unsent || !sameValues(draft.values, values)) return draft;
+  const { unsent: _unsent, ...rest } = draft;
+  return rest;
 }
 
 /**

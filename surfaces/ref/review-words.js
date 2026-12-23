@@ -7,7 +7,7 @@
  */
 
 import { breakdownView, sideLabel, stationLabel } from '../shared/model.js';
-import { PANEL_SAYS, fill } from '../shared/says.js';
+import { DQ_OUTCOME, PANEL_SAYS, dqOutcomeLine, fill } from '../shared/says.js';
 
 /** A catalog line by id. @param {keyof typeof PANEL_SAYS} id @returns {{ what: string, todo: string }} */
 const say = (id) => PANEL_SAYS[id];
@@ -85,19 +85,22 @@ const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /**
  * The line over each score tile: "Red · leads by 23" on the leader, the
  * side alone on the rest, "tied" on both when level. After commit the
- * leader "wins by".
+ * leader "wins by", or the side a disqualification gave a playoff match to
+ * "wins by disqualification".
  * @param {Record<string, number>} totals score by side id, in side order
  * @param {(id: string) => string} side a side's word
  * @param {boolean} [committed]
+ * @param {{ winner: string | null, tie: boolean } | null} [outcome] the committed result's outcome, when a disqualification decided it
  * @returns {Record<string, string>}
  */
-export function leadWords(totals, side, committed = false) {
+export function leadWords(totals, side, committed = false, outcome = null) {
   const entries = Object.entries(totals);
   const sorted = [...entries].sort((a, b) => b[1] - a[1]);
   const [first, second] = sorted;
   /** @type {Record<string, string>} */
   const out = {};
-  for (const [id] of entries) out[id] = side(id);
+  for (const [id] of entries) out[id] = outcome?.tie ? `${side(id)} \u00b7 tied` : outcome?.winner === id ? `${side(id)} \u00b7 wins ${DQ_OUTCOME.won}` : side(id);
+  if (outcome) return out;
   if (!first || !second) return out;
   if (first[1] === second[1]) {
     for (const [id, n] of entries) if (n === first[1]) out[id] = `${side(id)} \u00b7 tied`;
@@ -114,14 +117,21 @@ export function leadWords(totals, side, committed = false) {
  * @param {Record<string, number | unknown>} totals score by side id
  * @param {(id: string) => string} side a side's word
  * @param {string[]} dq disqualified team numbers
+ * @param {string[]} [losing] the sides a disqualification makes lose, in a playoff match where the core says it does
  */
-export function commitSummary(title, totals, side, dq) {
+export function commitSummary(title, totals, side, dq, losing = []) {
   const entries = Object.entries(totals).map(([id, n]) => /** @type {[string, number]} */ ([id, Number(n)]));
   const scores = entries.map(([id, n]) => `${side(id)} ${n}`).join(' \u00b7 ');
   const sorted = [...entries].sort((a, b) => b[1] - a[1]);
   const [first, second] = sorted;
   let outcome = '';
   if (first && second) outcome = first[1] === second[1] ? ' Tied.' : ` ${side(first[0])} wins by ${first[1] - second[1]}.`;
+  // A side that had already lost on points still loses on points.
+  if (losing.length > 1) outcome = first && second && first[1] === second[1] ? ' Tied.' : ` ${dqOutcomeLine(null)}.`;
+  else if (first && second && losing.length === 1 && (losing[0] === first[0] || first[1] === second[1])) {
+    const winner = losing[0] === first[0] ? second[0] : first[0];
+    outcome = ` ${dqOutcomeLine(side(winner))}.`;
+  }
   return {
     title: `Commit ${title}?`,
     scores: `${scores}.${outcome}`,
@@ -167,6 +177,7 @@ export const COMMITTED = say('review.committed').what;
  *   counts: { sentFinal: number, stations: number },
  *   notFinal: string[],
  *   practice?: boolean,
+ *   unfinished?: boolean,
  * }} BandInput
  */
 
@@ -178,10 +189,12 @@ export const COMMITTED = say('review.committed').what;
  * @returns {Band}
  */
 export function reviewBand(i) {
+  if (i.unfinished) return { tone: 'warn', icon: 'bang', ...say(i.committed ? 'review.unfinishedRest' : 'review.unfinished') };
   if (i.committed) return { tone: 'go', icon: 'check', ...say('review.committed') };
   if (i.missing.length > 0) {
     const line = say('review.waitingSync');
-    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList(i.missing) }), todo: line.todo };
+    // Every station still out is named at once, whether it sent nothing yet or only not its final.
+    return { tone: 'warn', icon: 'bang', what: fill(line.what, { stations: andList([...i.missing, ...(i.practice ? [] : i.notFinal)]) }), todo: line.todo };
   }
   // A station counts as done only on its newest final entry. Practice commits what was sent.
   if (!i.practice && i.notFinal.length > 0) {
@@ -228,12 +241,10 @@ export function reviewBand(i) {
  * @returns {{ label: string, ready: boolean }}
  */
 export function commitAction(i) {
-  // The same order as the band: a station that has not sent comes first, then one that has not sent final.
-  if (i.missing.length === 1) return { label: `Waiting for ${i.missing[0]} to send final`, ready: false };
-  if (i.missing.length > 1) return { label: `Waiting for ${i.missing.length} stations to send final`, ready: false };
-  const notFinal = i.notFinal ?? [];
-  if (notFinal.length === 1) return { label: `Waiting for ${notFinal[0]} to send final`, ready: false };
-  if (notFinal.length > 1) return { label: `Waiting for ${notFinal.length} stations to send final`, ready: false };
+  // The same stations as the band: those that have not sent, then those that have not sent final.
+  const waiting = [...i.missing, ...(i.notFinal ?? [])];
+  if (waiting.length === 1) return { label: `Waiting for ${waiting[0]} to send final`, ready: false };
+  if (waiting.length > 1) return { label: `Waiting for ${waiting.length} stations to send final`, ready: false };
   if (i.unsettled > 0) return { label: `Settle ${i.unsettled} ${i.unsettled === 1 ? 'difference' : 'differences'} to commit`, ready: false };
   if (i.lostUnset > 0) return { label: 'Set the lost values to commit', ready: false };
   if (i.pending > 0) return { label: 'Save your changes to commit', ready: false };

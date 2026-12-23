@@ -16,13 +16,14 @@ export const SAYS = {
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
   firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
-  noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes the schedule from Setup.' },
+  noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
   running: { what: 'Match in progress.', todo: '' },
   scoring: { what: 'Scorers are entering this match.', todo: 'The final score shows when the head referee commits it.' },
   underReview: { what: 'The head referee is reviewing the scores.', todo: 'The final score shows when it is committed.' },
   committed: { what: 'Final score, committed by the head referee.', todo: '' },
+  committedHeld: { what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
   replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
@@ -142,6 +143,8 @@ export const ARENA_WORDS = {
   settingUp: 'Setting up',
   matchOver: 'Match over',
   underReview: 'Under review',
+  scorersEntering: 'Scorers entering',
+  committed: 'Committed',
   unofficial: 'Unofficial',
   final: 'Final',
   finalScore: 'Final score',
@@ -186,6 +189,8 @@ export const PANEL_SAYS = {
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
   'review.settledOne': { what: 'The one difference is settled.', todo: '' },
+  'review.unfinished': { what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' },
+  'review.unfinishedRest': { what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' },
   'review.waitingFinal': { what: 'Waiting for {stations} to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' },
   'review.waitingSync': { what: 'Waiting for {stations} to send final.', todo: 'Wait for the entry to sync, or mark the station lost with a reason.' },
   'scorer.check': { what: 'Check every value against the field.', todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.' },
@@ -207,8 +212,15 @@ export function fill(text, values) {
   return text.replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ''));
 }
 
-/** The three review steps on the air while the head referee reviews. */
-export const REVIEW_STEPS = ['Scorers sent their entries', 'Head referee is reviewing', 'Final score'];
+/**
+ * The three review steps on the air, each with its words while it is the
+ * current step (`now`) and once it is behind (`done`).
+ */
+export const REVIEW_STEPS = [
+  { now: 'Scorers are entering', done: 'Scorers sent their entries' },
+  { now: 'Head referee is reviewing', done: 'Head referee committed' },
+  { now: 'Final score', done: 'Final score' },
+];
 
 /** "Qualification 15 of 48" style note beside the title: "of 48". @param {number} total */
 export const ofTotal = (total) => `of ${total}`;
@@ -237,11 +249,17 @@ export const byPoints = (n) => `by ${n} ${n === 1 ? 'point' : 'points'}`;
 /** A tie's line: "87 each". @param {number} score */
 export const tiedLine = (score) => `${score} each`;
 
-/** "Last result: Qualification 14, Red 87, Blue 64". @param {string} title @param {Array<{ label: string, score: number }>} sides */
-export const lastResultLine = (title, sides) => `Last result: ${title}, ${sides.map((s) => `${s.label} ${s.score}`).join(', ')}`;
+/** How a playoff match was won or tied when a disqualification, not the score, decided it. */
+export const DQ_OUTCOME = { won: 'by disqualification', tied: 'both sides disqualified' };
 
-/** The header tag on a linked copy of another field's screen. @param {string} fieldId */
-export const copyOfField = (fieldId) => `Copy of Field ${fieldId}`;
+/** "Blue wins by disqualification", or "Tied, both sides disqualified" with no winner. @param {string | null} side */
+export const dqOutcomeLine = (side) => (side === null ? `Tied, ${DQ_OUTCOME.tied}` : `${winsWord(side)} ${DQ_OUTCOME.won}`);
+
+/** "Last result: Qualification 14, Red 87, Blue 64", then how a disqualification decided it. @param {string} title @param {Array<{ label: string, score: number }>} sides @param {string} [how] */
+export const lastResultLine = (title, sides, how = '') => `Last result: ${title}, ${[...sides.map((s) => `${s.label} ${s.score}`), how].filter(Boolean).join(', ')}`;
+
+/** The header tag on a linked copy of another field's screen. @param {string} field The field's words, such as "Field 1". */
+export const copyOfField = (field) => `Copy of ${field}`;
 
 /** The pit's now card line: "Now \u00b7 TELEOP \u00b7 score unofficial". @param {string[]} parts */
 export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');
@@ -251,6 +269,9 @@ export const PIT_WORDS = {
   lastResult: 'Last result',
   scoreUnofficial: 'Score unofficial',
 };
+
+/** The pit's small playoff alliance tag beside a side's teams: "A1". @param {number} n */
+export const allianceTag = (n) => `A${n}`;
 
 /** The pit schedule's head note: "Q15 on deck". @param {string} short */
 export const onDeckNote = (short) => `${short} on deck`;

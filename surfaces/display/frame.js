@@ -9,6 +9,7 @@
 
 import { clockView } from '../shared/clock.js';
 import {
+  isPlayoff,
   isPractice,
   lastResult,
   matchTitle,
@@ -74,12 +75,13 @@ export function fieldWord(state, fieldId) {
 
 /**
  * The note beside a match title: "of 48", the count of published matches
- * at its level. Practice and a single match have none.
+ * at its level. Practice, a single match, and the playoffs have none: the
+ * bracket adds matches as it goes, so a count would be wrong.
  * @param {PublicState} state
  * @param {MatchRecord} record
  */
 export function matchOf(state, record) {
-  if (isPractice(record.match)) return '';
+  if (isPractice(record.match) || isPlayoff(record.match.level)) return '';
   const level = record.match.level;
   const total = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === level).length;
   return total > 1 ? ofTotal(total) : '';
@@ -94,8 +96,8 @@ export function matchOf(state, record) {
  * @returns {Tag | null}
  */
 export function headTag(state, kind, record) {
-  if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(record.match.fieldId), icon: null, tone: 'out' };
-  return statusTag(kind, { practice: record ? isPractice(record.match) : false });
+  if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(fieldWord(state, record.match.fieldId)), icon: null, tone: 'out' };
+  return statusTag(kind, { practice: record ? isPractice(record.match) : false, state: record?.state });
 }
 
 /**
@@ -159,8 +161,8 @@ export function matchFrame(state, record, opts) {
       center.mode = 'review';
       center.phase = ARENA_WORDS.matchOver;
       center.quiet = true;
-      // A committed match waiting for the desk's post reads as under review, step for step.
-      center.steps = reviewSteps(record.state === 'committed' ? 'underReview' : record.state);
+      // A committed match waiting for the desk's post: scorers and the head referee are done, the final score is next.
+      center.steps = reviewSteps(record.state);
       half = () => (hasScore ? { score: true, plain: true, tag: ARENA_WORDS.unofficial } : { plain: true, teamsOnly: true });
       break;
     case 'final': {
@@ -169,7 +171,7 @@ export function matchFrame(state, record, opts) {
       center.label = words?.label ?? ARENA_WORDS.finalScore;
       center.headline = words?.headline ?? '';
       center.line = words?.line ?? '';
-      center.breakdown = breakdownView(result, timing);
+      center.breakdown = breakdownView(result, timing, record.match.level);
       half = (side) => ({ score: true, pill: sidePill(side) });
       break;
     }
@@ -236,7 +238,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
     sub: up.atMs !== null ? startsIn(up.label, minutesUntil(up.atMs, nowMs)) : '',
     rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }),
     says: timed ? { ...(up.label === ESTIMATE ? SAYS.upNextEstimated : SAYS.upNextScheduled), icon: 'clock' } : null,
-    rec: last || (playing ? nowPlayingLine(playing) : ''),
+    rec: last || (playing ? nowPlayingLine(state, playing) : ''),
   };
 }
 

@@ -25,7 +25,11 @@ import {
   mergeEntries,
   nextMatchState,
   noShowCommit,
+  outcomeWords,
   planScheduleEdit,
+  playoffOutcome,
+  playoffWrites,
+  PLAYOFF_SAYS,
   says,
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
@@ -51,8 +55,8 @@ import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
 
-/** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. */
-export type RefusalCode = 'stationTaken' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry';
+/** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction the desk may send again to confirm it. */
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -68,6 +72,8 @@ export interface EngineDeps {
   eventKey: string;
   /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; dq: Record<string, string[]> }) => string | null;
+  /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
+  holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
 
 /** Who is asking: the roles this session holds. */
@@ -106,14 +112,18 @@ export function byOf(actor: Actor, prefer: Role[]): string {
 export class Engine {
   /** Last heartbeat per scorer station, in ms. Presence is not logged. */
   readonly presence = new Map<string, number>();
-  /** The device that holds each scorer station, and when it last sent. In memory only: a restart frees every claim. */
+  /** The device that holds each scorer station, and when it last sent. After a restart each holder has the usual 30 s to come back. */
   readonly claims = new Map<string, { device: string; seenAt: number }>();
+  /** The highest entry number each tablet was refused because another held the station. It never lands on its own later; Send again gives a new number. */
+  readonly #refused = new Map<string, number>();
   /** The last time another device was refused a station, in ms. */
   readonly contested = new Map<string, number>();
   /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
 
-  constructor(private readonly d: EngineDeps) {}
+  constructor(private readonly d: EngineDeps) {
+    for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
+  }
 
   // -------------------------------------------------------------------------
   // Context
@@ -502,7 +512,12 @@ export class Engine {
     events.push(this.#write('match.started', { matchKey: record.match.matchKey, fieldId: record.match.fieldId }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey, matchClock: 0, at }));
     const first = [...pack.periods].sort((a, b) => a.startSec - b.startSec)[0];
     if (first && first.startSec === 0) {
-      events.push(this.#write('match.period', { matchKey: record.match.matchKey, period: first.id, startsAt: at }, { visibility: 'public', matchKey: record.match.matchKey, matchClock: 0, at }));
+      try {
+        events.push(this.#write('match.period', { matchKey: record.match.matchKey, period: first.id, startsAt: at }, { visibility: 'public', matchKey: record.match.matchKey, matchClock: 0, at }));
+      } catch (err) {
+        // The match is running: a period line that was not saved never makes the start read as refused.
+        console.error(`The first period of ${record.match.matchKey} was not saved: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     return { ok: true, events, body: { startMs }, says: missing.length > 0 ? `${name} started without ${labels}. The override is logged.` : `${name} started.` };
   }
@@ -531,6 +546,7 @@ export class Engine {
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
         }),
+        ...this.#reviewWhenReady(record.match.matchKey),
       ],
       ...(actor === 'timer' ? {} : { says: `${matchName(record.match)} ended early. Scorers can finish their entries.` }),
     };
@@ -623,7 +639,7 @@ export class Engine {
     const role = byOf(actor, ['official', 'desk']);
     return {
       ok: true,
-      events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey })],
+      events: [this.#write('desk.match.resumed', { matchKey: record.match.matchKey, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey }), ...this.#reviewWhenReady(record.match.matchKey)],
       says: `${matchName(record.match)} goes to the scorers with what was played.`,
     };
   }
@@ -634,9 +650,11 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'post');
     if (why) return refuse(why);
+    if (this.commitUnfinished(record.match.matchKey)) return refuse(`${matchName(record.match)} has no saved score. ${says('aio.commitUnfinished')}`);
     return {
       ok: true,
-      events: [this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
+      // A commit whose rankings write failed: the rankings catch up before the result shows.
+      events: [...this.catchUpRankings(), this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
       says: `The result of ${matchName(record.match)} is on the screens.`,
     };
   }
@@ -648,8 +666,10 @@ export class Engine {
   heartbeat(actor: Actor, stationId: unknown, report?: { queued?: unknown; held?: unknown }): CommandResult<{ known: boolean }> {
     if (!has(actor, 'scorer', 'desk', 'official')) return refuse(says('auth.needRole'), 403);
     if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
-    const c = this.#claim(actor, stationId);
-    if (c) return c;
+    const taken = this.#taken(actor, stationId);
+    if (taken) return taken;
+    // Presence takes only a station no device holds, so a tablet left open on the same link never takes one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
+    if (!this.claims.has(stationId) || this.#holds(actor, stationId)) this.#claim(actor, stationId);
     const t = this.d.now().getTime();
     this.presence.set(stationId, t);
     const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(999, Math.max(0, Math.round(v))) : 0);
@@ -659,21 +679,41 @@ export class Engine {
 
   /** The refusal a tablet gets when another tablet holds its station. */
   stationTakenSays(stationId: string): string {
-    return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over within 30 s, or the desk can free the station on Matches.`;
+    return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over once it sends an entry after 30 s of quiet, or the desk can free the station on Matches.`;
   }
 
-  /** Binds a station to the actor's device, or refuses when another live device holds it. */
-  #claim(actor: Actor, stationId: string): CommandResult<never> | null {
-    if (!STATION_CLAIMS || !actor.device) return null;
+  /** The refusal when another live device holds the station, or null. */
+  #taken(actor: Actor, stationId: string): CommandResult<never> | null {
+    if (!STATION_CLAIMS || !actor.device || this.#holds(actor, stationId)) return null;
     const t = this.d.now().getTime();
     const h = this.claims.get(stationId);
-    if (h && h.device !== actor.device && t - h.seenAt < CLAIM_LIVE_MS) {
-      this.contested.set(stationId, t);
-      return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
+    if (!h || t - h.seenAt >= CLAIM_LIVE_MS) return null;
+    this.contested.set(stationId, t);
+    return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
+  }
+
+  #holds(actor: Actor, stationId: string): boolean {
+    return actor.device !== undefined && this.claims.get(stationId)?.device === actor.device;
+  }
+
+  /** Binds a station to the actor's device. The caller checks #taken first; an entry takes a quiet holder's station only once it is saved. */
+  #claim(actor: Actor, stationId: string): void {
+    if (!STATION_CLAIMS || !actor.device) return;
+    const moved = !this.#holds(actor, stationId);
+    this.claims.set(stationId, { device: actor.device, seenAt: this.d.now().getTime() });
+    if (moved) {
+      this.contested.delete(stationId);
+      this.#saveHolders();
     }
-    if (h?.device !== actor.device) this.contested.delete(stationId);
-    this.claims.set(stationId, { device: actor.device, seenAt: t });
-    return null;
+  }
+
+  /** Scoring goes on when the machine folder cannot be written; only the memory of who held a station is lost. */
+  #saveHolders(): void {
+    try {
+      this.d.holders?.save(Object.fromEntries([...this.claims].map(([stationId, c]) => [stationId, c.device])));
+    } catch (err) {
+      console.error(`The scorer stations were not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Who holds a station, from one device's view. A read never claims. */
@@ -706,6 +746,7 @@ export class Engine {
     const live = Boolean(h && this.d.now().getTime() - h.seenAt < CLAIM_LIVE_MS);
     this.claims.delete(stationId);
     this.contested.delete(stationId);
+    this.#saveHolders();
     if (!live) return { ok: true, events: [], body: { released: false }, says: `No tablet holds the ${label} station.` };
     const byRole = byOf(actor, ['official', 'desk']);
     return {
@@ -723,7 +764,7 @@ export class Engine {
    */
   scoreEntry(
     actor: Actor,
-    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown },
+    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown; seenRev?: unknown; returns?: unknown },
   ): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
@@ -734,14 +775,27 @@ export class Engine {
     const seq = typeof input.seq === 'number' && Number.isInteger(input.seq) && input.seq > 0 ? input.seq : null;
     if (!device || !seq) return refuse('The entry is missing its tablet id or sequence number. Reload the scorer page.', 422, undefined, 'badEntry');
     // A duplicate is already logged, so it answers 200 even from a tablet that no longer holds the station.
-    const seen = this.state.scoring.stationSeq[seqKey(station.stationId, device)] ?? 0;
+    const from = seqKey(station.stationId, device);
+    const seen = this.state.scoring.stationSeq[from] ?? 0;
     if (seq <= seen) return { ok: true, events: [], body: { duplicate: true, rev: this.state.scoring.entries[String(input.matchKey)]?.[station.stationId]?.rev ?? 0 } };
-    const c = this.#claim(actor, station.stationId);
-    if (c) return c;
-    this.presence.set(station.stationId, this.d.now().getTime());
+    // Stale: refused here before, or made before the tablet saw what another one sent. Counts, never clocks: a tablet's clock may be wrong.
+    const newest = this.state.scoring.entries[String(input.matchKey)]?.[station.stationId];
+    const passed = typeof input.seenRev === 'number' && newest?.device !== undefined && newest.device !== device && input.seenRev < newest.rev;
+    const stale = passed || seq <= (this.#refused.get(from) ?? 0);
+    const c = this.#taken(actor, station.stationId) ?? (stale ? refuse(says('aio.staleEntry').replace('{station}', this.#stationLabel(station.stationId)), 409, undefined, 'staleEntry') : null);
+    if (c) {
+      this.#refused.set(from, Math.max(seq, this.#refused.get(from) ?? 0));
+      return c;
+    }
+    // The holder is here, whatever its entry gets. Another tablet takes the station below, only with an entry that is saved.
+    if (this.#holds(actor, station.stationId)) {
+      this.#claim(actor, station.stationId);
+      this.presence.set(station.stationId, this.d.now().getTime());
+    }
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404, undefined, 'unknownMatch');
-    if (record.state !== 'running' && record.state !== 'scoring') {
+    // Under review a station can still send: one marked lost that came back, or a corrected entry. The commit waits for its final.
+    if (record.state !== 'running' && record.state !== 'scoring' && record.state !== 'underReview') {
       return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}, so scorer entries are closed. Tell the head referee.`, 409, undefined, 'entriesClosed');
     }
     // An entry made during an earlier run of this match never lands in a replay.
@@ -754,11 +808,15 @@ export class Engine {
     if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.#nowIso();
-    // Send final: this station is done. With no values it says zero is the answer.
-    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(input.final === true ? { final: true as const } : {}) };
+    // Send final: this station is done. With no values it says zero is the answer. A final made before the
+    // last send back answers the earlier check, so it lands as a working entry and the tablet asks again.
+    const final = input.final === true && !(typeof input.returns === 'number' && input.returns < (this.state.scoring.returns?.[record.match.matchKey] ?? 0));
+    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(final ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
-    return { ok: true, events: [ev], body: { duplicate: false, rev } };
+    this.#claim(actor, station.stationId);
+    this.presence.set(station.stationId, this.d.now().getTime());
+    return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
   }
 
   // -------------------------------------------------------------------------
@@ -768,7 +826,7 @@ export class Engine {
   /** Everything the head referee panel shows for one match. */
   reviewView(
     matchKey: string,
-  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }> }) | null {
+  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
@@ -776,10 +834,40 @@ export class Engine {
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
     // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
-    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged);
+    const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
     const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
-    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows };
+    // Where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. Null elsewhere.
+    const bracket = this.state.playoffs?.bracket;
+    const noShowDq = noShowCommit(record.match.sides).dq;
+    const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
+    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses };
+  }
+
+  /** True when a commit stopped partway: the match reads committed, but no score is saved for it. Committing it again finishes it. */
+  commitUnfinished(matchKey: string): boolean {
+    const record = this.#match(matchKey);
+    return this.state.mode.fieldMode === 'allInOne' && (record?.state === 'committed' || record?.state === 'posted') && !this.state.scoring.results[matchKey];
+  }
+
+  /**
+   * True when committing this match again would finish a commit or correction that stopped partway: its score, the
+   * rankings, or the bracket is missing. Of the posted matches, only the one saved last is offered.
+   */
+  commitAgain(matchKey: string): boolean {
+    const record = this.#match(matchKey);
+    if (this.commitUnfinished(matchKey)) return true;
+    if (this.state.mode.fieldMode !== 'allInOne' || !record) return false;
+    if (record.state !== 'committed' && !(record.state === 'posted' && this.#savedLast(record))) return false;
+    return this.#commitBehind(record);
+  }
+
+  /** True when no match of the same level had its result saved, or corrected, after this one. */
+  #savedLast(record: MatchRecord): boolean {
+    const { results } = this.state.scoring;
+    const own = results[record.match.matchKey];
+    if (!own) return false;
+    return !Object.entries(results).some(([k, x]) => x.eventId > own.eventId && this.#match(k)?.match.level === record.match.level);
   }
 
   /** Side totals of an open match from its merged scorer entries, for the live score. Null when it is not open or the engine may not score. */
@@ -806,6 +894,23 @@ export class Engine {
     return null;
   }
 
+  /**
+   * Starts the head referee's review once every station sent final or is marked lost, so the screens stop saying
+   * scorers are entering. What came before it is already saved, so a failed write here never refuses that: the
+   * match waits in scoring, and the commit starts the review.
+   */
+  #reviewWhenReady(matchKey: string): AnyEnvelope[] {
+    if (this.#match(matchKey)?.state !== 'scoring') return [];
+    const view = this.reviewView(matchKey);
+    if (!view || view.missing.length > 0 || view.notFinal.length > 0) return [];
+    try {
+      return [this.#write('score.review.started', { matchKey, reviewerRole: 'core' }, { visibility: 'public', by: 'core', matchKey })];
+    } catch (err) {
+      console.error(`The review of ${matchKey} was not started: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
   startReview(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
@@ -813,6 +918,8 @@ export class Engine {
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    // It started on its own when the last station sent final.
+    if (record.state === 'underReview') return { ok: true, events: [] };
     const why = this.#canMove(record, 'beginReview');
     if (why) return refuse(why);
     return { ok: true, events: [this.#write('score.review.started', { matchKey: record.match.matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey: record.match.matchKey })] };
@@ -857,22 +964,28 @@ export class Engine {
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type why the station is lost (3 to 200 characters).', 422);
     const ev = this.#write('desk.score.stationLost', { matchKey: record.match.matchKey, stationId: input.stationId, reason, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
-    return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
+    return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
-  /** Sends a match back to its scorers, with what to check: the scorer tablets show the reason. */
+  /**
+   * Sends a match back to its scorers, with what to check: the scorer tablets
+   * show the reason. A match waiting for its scorers goes under review first, as in commit().
+   */
   returnToScorers(actor: Actor, input: { matchKey?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    const why = this.#canMove(record, 'return');
+    const why = record.state === 'scoring' ? null : this.#canMove(record, 'return');
     if (why) return refuse(why);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
+    const started = record.state === 'scoring' ? this.startReview(actor, { matchKey: record.match.matchKey }) : null;
+    if (started && !started.ok) return started;
     return {
       ok: true,
       events: [
+        ...(started?.events ?? []),
         this.#write(
           'score.review.decided',
           { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role, ...(reason ? { reason } : {}) },
@@ -888,10 +1001,37 @@ export class Engine {
     if (!Array.isArray(dq)) return { problems: ['Disqualified teams are a list of team numbers.'] };
     const inMatch = new Set(record.match.sides.flatMap((s) => s.teams));
     const bad = dq.filter((t) => typeof t !== 'string' || !inMatch.has(t));
-    return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in match ${record.match.matchKey}.`] } : { teams: [...new Set(dq as string[])] };
+    return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in ${matchName(record.match)}.`] } : { teams: [...new Set(dq as string[])] };
   }
 
-  /** Approves and commits: the result becomes the event's record. */
+  /** The outcome to write with a playoff match that a disqualification, not the score, decided. */
+  #outcomeOf(matchKey: string, c: ReturnType<typeof buildCommit>): ReturnType<typeof playoffOutcome> {
+    const sides = c.sides.map((s) => ({ ...s, disqualified: c.pack.dq[s.id] ?? [], surrogates: [], rankingPoints: {}, aggregates: {} }));
+    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) });
+  }
+
+  /** True when a saved score has not reached the rankings (qualification) or the bracket (playoffs). */
+  #commitBehind(record: MatchRecord): boolean {
+    if (record.match.level === 'qualification') return this.#rankingsBehind();
+    return this.state.playoffs?.bracket.matchSeries[record.match.matchKey] !== undefined && playoffWrites(this.state).length > 0;
+  }
+
+  /** True when the stored rankings leave out a saved result or a correction. */
+  #rankingsBehind(): boolean {
+    const counted = (rows: Standings['rows']) => JSON.stringify(rows.filter((r) => r.matchesCounted > 0).map((r) => [r.team, r.matchesCounted, r.wins, r.losses, r.ties, r.rankingScore, r.tiebreakers]));
+    return counted(this.standings().rows) !== counted(this.state.rankings.standings?.rows ?? []);
+  }
+
+  /** Writes the rankings again when an earlier write of them failed; writes nothing when they are up to date. */
+  catchUpRankings(): AnyEnvelope[] {
+    return this.state.mode.fieldMode === 'allInOne' && this.#rankingsBehind() ? [this.#writeRankings()] : [];
+  }
+
+  /**
+   * Approves and commits: the result becomes the event's record. Safe to
+   * repeat: when a write failed partway, committing again writes only what is
+   * missing.
+   */
   commit(actor: Actor, input: { matchKey?: unknown; dq?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Commit needs the desk or Official code.', 403);
@@ -899,7 +1039,14 @@ export class Engine {
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    if (record.state !== 'scoring' && record.state !== 'underReview') {
+    const unfinished = this.commitUnfinished(record.match.matchKey);
+    if (record.state !== 'scoring' && record.state !== 'underReview' && !unfinished) {
+      if ((record.state === 'committed' || record.state === 'posted') && this.#commitBehind(record)) {
+        const matchKey = record.match.matchKey;
+        const events = [this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey })];
+        if (record.match.level === 'qualification') events.push(this.#writeRankings());
+        return { ok: true, events, says: `${matchName(record.match)} was already committed. Its score is unchanged, and what depends on it is up to date.` };
+      }
       return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}. ${record.state === 'committed' || record.state === 'posted' ? 'A committed score changes only through a correction.' : ''}`.trim());
     }
     const dq = this.#parseDq(record, input.dq);
@@ -912,15 +1059,16 @@ export class Engine {
     if (record.state === 'scoring') events.push(this.#write('score.review.started', { matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     const ns = noShowCommit(record.match.sides);
     const c = buildCommit(pack, ns.sides, view.breakdown, { dq: [...new Set([...dq.teams, ...ns.dq])], headToHead: this.headToHead(), tier: this.settings()!.eventTier });
-    events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
+    if (!unfinished) events.push(this.#write('score.review.decided', { matchKey, decision: 'approved', reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     // A practice score is never the event's record.
     const official = !this.#practice(record);
-    events.push(this.#write('score.final', { matchKey, official, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
+    const decided = this.#outcomeOf(matchKey, c);
+    events.push(this.#write('score.final', { matchKey, official, sides: c.sides, ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), pack: c.pack }, { visibility: 'public', by: role, matchKey }));
     events.push(this.#write('match.committed', { matchKey }, { visibility: 'public', by: role, matchKey }));
     // Standings count qualification matches only, so nothing else may write rankings.
     if (record.match.level === 'qualification') events.push(this.#writeRankings());
     const scores = c.sides.map((x) => `${this.#sideWord(x.id)} ${x.score}`).join(', ');
-    const outcome = c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
+    const outcome = decided ? ` ${outcomeWords({ outcome: decided }, (id) => this.#sideWord(id))}.` : c.result ? (c.result.tie || c.result.winner === null ? ' Tie.' : ` ${this.#sideWord(c.result.winner)} wins.`) : '';
     const name = matchName(record.match);
     const noShowWords = ns.dq.map((t) => ` Team ${t} is a no-show and counts as a zero.`).join('');
     return { ok: true, events, says: `${official ? `${name} is committed.` : `Final score for ${name}.`} ${scores}.${outcome}${noShowWords}` };
@@ -949,6 +1097,13 @@ export class Engine {
     if (this.#practice(busy)) return `${name} is still on ${this.#fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
     if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : 'An Official'} decides: replay, score what was played, or unload.`;
     if (busy.state === 'loaded') return `${name} is still loaded on this field. Unload it first.`;
+    if (busy.state === 'running') return `${name} is still running on this field. Wait for it to end, or end it early.`;
+    if (busy.state === 'scoring' || busy.state === 'underReview') {
+      const view = this.reviewView(busy.match.matchKey);
+      const open = view ? [...view.missing, ...view.notFinal].map((id) => this.#stationLabel(id)) : [];
+      return `${name} is still ${STATE_WORDS[busy.state]} on this field. The head referee commits it first.${open.length > 0 ? ` Not sent final: ${open.join(', ')}.` : ''}`;
+    }
+    if (this.commitUnfinished(busy.match.matchKey)) return `${name} has no saved score. ${says('aio.commitUnfinished')}`;
     return `${name} is still ${STATE_WORDS[busy.state]} on this field. Post it first.`;
   }
 
@@ -1126,7 +1281,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (this.#practice(record)) return refuse('Practice results are not corrected. Run the match again instead.');
     const before = this.state.scoring.results[record.match.matchKey];
-    if (!before || (record.state !== 'committed' && record.state !== 'posted')) return refuse(`Match ${record.match.matchKey} has no committed result to correct.`);
+    if (!before || (record.state !== 'committed' && record.state !== 'posted')) return refuse(`${matchName(record.match)} has no committed result to correct.`);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the correction (3 to 200 characters).', 422);
     const pack = this.pack()!;
@@ -1142,29 +1297,39 @@ export class Engine {
     // Only the surrogate merge: dq comes from the committed result, so the Official can still remove a mistaken zero no-show.
     const c = buildCommit(pack, noShowCommit(record.match.sides).sides, breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     const unchanged = JSON.stringify(c.pack.breakdown) === JSON.stringify(before.breakdown) && JSON.stringify(c.pack.dq) === JSON.stringify(Object.fromEntries(before.sides.map((s) => [s.id, s.disqualified])));
-    if (unchanged) return refuse('The correction changes nothing.', 422);
+    if (unchanged) {
+      // The same correction sent again after its rankings write failed: only the rankings are missing.
+      const events = this.catchUpRankings();
+      return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
+    }
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), dq: c.pack.dq });
     if (guard) return refuse(guard);
 
-    // Second confirmation: the next match has started (or anything later has).
+    // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
     const idx = this.state.matches.order.indexOf(record.match.matchKey);
     // Practice never affects rankings, so a practice match run since does not count.
     const later = this.state.matches.order.slice(idx + 1).map((k) => this.state.matches.byKey[k]!).find((m) => !this.#practice(m) && m.state !== 'scheduled');
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
-    const needsConfirm = later !== undefined;
+    const playoffs = this.state.playoffs;
+    const reseeds = playoffs !== undefined && playoffs.selection.status !== 'none' && rankChanges.length > 0;
+    const needsConfirm = later !== undefined || reseeds;
     if (needsConfirm && input.confirm !== true) {
       const what = rankChanges.length > 0 ? `It changes the ranking order: ${rankChanges.join('; ')}.` : 'It does not change the ranking order.';
-      return refuse(`Match ${later.match.matchKey} has already started since this match. Confirm to apply the correction. ${what}`, 409, rankChanges);
+      const alliances = reseeds ? ` ${playoffs.bracket.published ? PLAYOFF_SAYS.correctionStays : PLAYOFF_SAYS.correctionRestart}` : '';
+      const since = later ? `${matchName(later.match)} has already started since this match.` : 'Alliance selection has already started.';
+      return refuse(`${since} Confirm to apply the correction. ${what}${alliances}`, 409, rankChanges, 'confirm');
     }
     const matchKey = record.match.matchKey;
+    const decided = this.#outcomeOf(matchKey, c);
     const events = [
       this.#write(
         'score.corrected',
-        { matchKey, official: true, sides: c.sides, ...(c.result ? { result: c.result } : {}), pack: c.pack, reason, supersedes: before.eventId, secondConfirmation: needsConfirm },
+        { matchKey, official: true, sides: c.sides, ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), pack: c.pack, reason, supersedes: before.eventId, secondConfirmation: needsConfirm },
         { visibility: 'public', by: 'official', matchKey },
       ),
     ];
-    events.push(this.#writeRankings());
+    // As in commit(): only a qualification changes the rankings.
+    if (record.match.level === 'qualification') events.push(this.#writeRankings());
     return { ok: true, events, body: { rankChanges } };
   }
 
@@ -1194,7 +1359,7 @@ export class Engine {
     if (!has(actor, 'official')) return needOfficial('Requests for review are recorded with the Official code.');
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in match ${record.match.matchKey}.`, 422);
+    if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
     if (input.state !== 'disputed' && input.state !== 'upheld' && input.state !== 'corrected') return refuse('A dispute is disputed, upheld, or corrected.', 422);
     return { ok: true, events: [this.#write('desk.score.dispute', { matchKey: record.match.matchKey, team: input.team, state: input.state }, { visibility: 'private', by: 'official', matchKey: record.match.matchKey })] };
   }

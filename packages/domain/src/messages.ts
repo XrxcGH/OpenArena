@@ -26,13 +26,14 @@ export const MESSAGES = {
   'surface.noMatch': m('surface.noMatch', 'No match is loaded yet.', 'The desk loads the next match from the console.'),
   'surface.firstMatch': m('surface.firstMatch', 'No match is loaded yet.', 'The first match starts at {time}.'),
   'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
-  'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes the schedule from Setup.'),
+  'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes it on the Schedule page.'),
   'surface.noRankings': m('surface.noRankings', 'Rankings appear after the first match is committed.', ''),
   'surface.loaded': m('surface.loaded', 'Teams are setting up for this match.', 'The match starts when the field is ready.'),
   'surface.running': m('surface.running', 'Match in progress.', ''),
   'surface.scoring': m('surface.scoring', 'Scorers are entering this match.', 'The final score shows when the head referee commits it.'),
   'surface.underReview': m('surface.underReview', 'The head referee is reviewing the scores.', 'The final score shows when it is committed.'),
   'surface.committed': m('surface.committed', 'Final score, committed by the head referee.', ''),
+  'surface.committedHeld': m('surface.committedHeld', 'The head referee committed the score.', 'The final score shows when the desk posts it.'),
   'surface.posted': m('surface.posted', 'Final score.', ''),
   'surface.aborted': m('surface.aborted', 'This match was stopped.', 'The head referee decides what happens next.'),
   'surface.replayPending': m('surface.replayPending', 'This match will be played again.', 'The earlier result does not count.'),
@@ -62,6 +63,8 @@ export const MESSAGES = {
   'review.sentCount': m('review.sentCount', '{sent} of {stations} stations sent final.', '{names} {have} not sent final. The newest entry from each is in the totals.'),
   'review.settledAll': m('review.settledAll', 'All {count} differences are settled.', ''),
   'review.settledOne': m('review.settledOne', 'The one difference is settled.', ''),
+  'review.unfinished': m('review.unfinished', 'The commit did not finish, so no score is saved.', 'Check any disqualified team below, then commit it again.'),
+  'review.unfinishedRest': m('review.unfinishedRest', 'The score is saved, but the commit did not finish.', 'Commit it again to bring the rankings or the bracket up to date.'),
   'review.waitingFinal': m('review.waitingFinal', 'Waiting for {stations} to send final.', 'Ask the scorer to send final, or mark the station lost with a reason.'),
   'review.waitingSync': m('review.waitingSync', 'Waiting for {stations} to send final.', 'Wait for the entry to sync, or mark the station lost with a reason.'),
   'scorer.check': m('scorer.check', 'Check every value against the field.', 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.'),
@@ -76,16 +79,26 @@ export const MESSAGES = {
   // Operator UI.
   'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
   'ui.coreRestarting': m('ui.coreRestarting', 'The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.'),
-  'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Press Stop OpenArena, start it again, and make a diagnostics bundle if it happens again.'),
+  'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
 
   // Boot.
+  'boot.coreFailed': m('boot.coreFailed', 'The OpenArena core could not start.', 'Restart the computer. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
   'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'OpenArena offers the next free port. Choose it, or close the other program.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
+  // The event log and the disk.
+  'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
+  'log.savedNotLogged': m('log.savedNotLogged', 'The change is saved, but OpenArena could not add it to the event log.', 'Free disk space or check the drive, then save it again.'),
+  'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
+  'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
+  'log.damaged': m('log.damaged', 'The event log file {file} is damaged after entry {seq}, so anything recorded in it after that is not in the results.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
+
   // Field system mode.
   'mode.notChosen': m('mode.notChosen', 'This event has no field system mode yet.', 'Choose linked or all-in-one in the event settings.'),
   'mode.officialLinkedOnly': m('mode.officialLinkedOnly', 'All-in-one mode is off at official events, because the official field system is the scorer there.', 'Use linked mode.'),
+  'mode.noAdapter': m('mode.noAdapter', 'This beta cannot read a field system yet, so linked screens stay on standby with no matches, schedule, or scores.', 'Show those from the field system itself.'),
   'mode.matchInProgress': m('mode.matchInProgress', 'The mode cannot change while a match is loaded, running, or under review.', 'Post, abort, or unload the match first.'),
   'mode.linkedStandby': m('mode.linkedStandby', 'This event is scored by its field system.', 'Score entry is off in linked mode.'),
 
@@ -127,11 +140,17 @@ export const MESSAGES = {
   'net.portReserved': m('net.portReserved', 'That port belongs to a system OpenArena meets at events.', 'Pick another port, such as 8720.'),
   'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so OpenArena does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The OpenArena computer runs no team tools.'),
   'net.certNew': m('net.certNew', 'OpenArena made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
+  'net.certRenewsSoon': m('net.certRenewsSoon', 'The first time OpenArena starts after {date}, it makes a new security certificate.', 'Plan time then to set up each tablet and screen again.'),
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
+
+  // Status cards on the desk.
+  'card.cleared': m('card.cleared', 'The status card is cleared.', ''),
+  'card.returnPassed': m('card.returnPassed', 'That return time has passed.', 'Pick a time later than now, or leave it empty.'),
+  'card.up': m('card.up', 'The status card is up on the screens.', ''),
 
   // Not built yet in this beta.
   'beta.notBuilt': m('beta.notBuilt', 'This part of OpenArena is not built yet in this beta.', 'Use the paper fallback for now and tell the maintainers what you needed.'),
@@ -139,19 +158,25 @@ export const MESSAGES = {
   // Backup.
   'backup.failed': m('backup.failed', 'The last backup could not be written.', 'Check that the backup drive is plugged in and not full, then press Back up now.'),
   'backup.noLocation': m('backup.noLocation', 'No backup location is set, so this event has no second copy.', 'An admin sets a backup folder, such as a USB drive, on the Reports and backup page.'),
+  'backup.keptOther': m('backup.keptOther', 'The folder {kept} already holds a different or longer event log with this event key. OpenArena left it alone and backs up to {used}.', 'If this computer replaces the one that wrote it, restore from that folder on the Reports and backup page.'),
   'backup.restoredConfirm': m('backup.restoredConfirm', 'This event was rebuilt from a backup.', 'The head referee confirms the next match before anything starts.'),
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
 
   // All-in-one scoring.
+  'aio.commitUnfinished': m('aio.commitUnfinished', 'OpenArena could not finish saving this score.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
+  'aio.correctionUnfinished': m('aio.correctionUnfinished', 'The score is corrected, but OpenArena could not update the rankings.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
   'aio.eventNotSetUp': m('aio.eventNotSetUp', 'This event is not set up yet.', 'An admin saves the event settings on the Event page first.'),
   'aio.matchNotFound': m('aio.matchNotFound', 'There is no match with that key in the schedule.', 'Check the match number, or publish a schedule first.'),
   'aio.noSchedule': m('aio.noSchedule', 'No schedule is published yet.', 'An admin generates a schedule, checks its quality lines, and publishes it.'),
   'aio.noTeams': m('aio.noTeams', 'No teams are in the list yet.', 'An admin imports the team list from a CSV file on the Event page.'),
   'aio.notAllInOne': m('aio.notAllInOne', 'OpenArena does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
   'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack OpenArena has on the Event page.'),
+  'aio.partlySaved': m('aio.partlySaved', 'OpenArena saved only part of this.', 'Check that the disk is not full, then check the match before you try again.'),
+  'aio.rankingsCaughtUp': m('aio.rankingsCaughtUp', 'The score already has these values. The rankings are up to date now.', ''),
   'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
+  'aio.staleEntry': m('aio.staleEntry', 'Another tablet has been the {station} since this entry was made.', 'Check the values, then tap Send again, or discard the entry.'),
 
   // Sign-in and codes.
   'auth.firstRun': m('auth.firstRun', 'OpenArena has no codes yet.', 'Set the admin code on the OpenArena computer first. OpenArena never ships with a code.'),
@@ -160,6 +185,15 @@ export const MESSAGES = {
   'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
   'auth.wrongCode': m('auth.wrongCode', 'That code is not right for this role.', 'Check the code and try again.'),
 } as const satisfies Record<string, Message>;
+
+/** The status cards the desk can put up, by the names the screens show (surfaces/shared/says.js). */
+export const STATUS_CARD_LABELS = {
+  lunch: 'Lunch',
+  break: 'Break',
+  technicalDelay: 'Technical delay',
+  fieldReset: 'Field reset',
+  custom: 'Announcement',
+} as const;
 
 export type MessageId = keyof typeof MESSAGES;
 

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
+import { LogWriteError } from '../src/log.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
 
@@ -189,6 +190,22 @@ describe('field system mode switch', () => {
     expect(r.status).toBe(409);
     expect(r.json.says).toMatch(/match Q1 is loaded/);
     core.append({ ...base, type: 'match.unloaded', data: { matchKey: 'Q1' } });
+  });
+
+  it('says only part was saved when the disk fails halfway through a switch, and finishes when it is sent again', async () => {
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'desk.mode.changed') throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
+      return real(input);
+    }) as typeof core.log.append;
+    const body = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN };
+    const half = await call('/api/event/mode', body);
+    core.log.append = real;
+    expect(half.status).toBe(500);
+    expect(half.json.says).toBe('OpenArena saved only part of this. Free disk space or check the drive, then try again.');
+    expect((await call('/api/event/mode', body)).status).toBe(200);
+    expect(core.events.event?.fieldSystemMode).toBe('linked');
+    expect((await call('/api/event/mode', { mode: 'allInOne', reason: 'Back to scrimmage', adminCode: ADMIN })).status).toBe(200);
   });
 
   it('switches between matches and writes the shared and audit events', async () => {
@@ -378,6 +395,11 @@ describe('LAN serving over local TLS', () => {
           req.end();
         });
         expect(JSON.parse(body)).toMatchObject({ ok: true });
+        // A device that takes the certificate is noted, so a later start keeps this authority.
+        const replaced = join(lanDir, 'machine', 'tls', 'ca-replaced.json');
+        writeFileSync(replaced, JSON.stringify({ at: new Date().toISOString(), caFingerprint: lan.tls!.caFingerprint }));
+        expect((await fetch(`http://127.0.0.1:${again.port}/cert/openarena-local-ca.cer`)).status).toBe(200);
+        expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ taken: true });
         // The operator UI and setup routes never answer on the LAN.
         const status = await new Promise<number>((resolve, reject) => {
           const req = request({ host: '127.0.0.2', port: again.port, path: '/api/desk', ca: toPem(lan.tls!.caDer) }, (res) => {
@@ -559,6 +581,31 @@ describe('desk trust, codes file, and staged restores', () => {
       expect(c.log.events.some((e) => e.type === 'desk.config.changed' && (e.data as { section: string }).section === 'codesUnreadable')).toBe(true);
     } finally {
       await c.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a spare computer that picks the USB folder before it restores leaves the event record there alone, and offers it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openarena-spare-'));
+    const usb = join(root, 'usb');
+    const base = join(usb, 'openarena-backup-unconfigured');
+    const signIn = async (c: RunningCore) => /fs_session=[^;]+/.exec((await at(c)('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).setCookie ?? '')![0];
+    const old = await startCore(cfg(join(root, 'old')));
+    for (let i = 0; i < 20; i += 1) old.append({ program: 'ftc', eventKey: 'unconfigured', source: 'openarena', confidence: 'authoritative', visibility: 'private', type: 'desk.config.changed', data: { section: 'test', byRole: 'admin' } });
+    expect((await at(old)('/api/backup/location', { path: usb }, { cookie: await signIn(old) })).json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+    await old.close();
+    const record = readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8');
+    const spare = await startCore(cfg(join(root, 'spare')));
+    try {
+      const set = await at(spare)('/api/backup/location', { path: usb }, { cookie: await signIn(spare) });
+      expect(set.json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+      expect(set.json.warnings.join(' ')).toContain('The folder openarena-backup-unconfigured already holds a different or longer event log');
+      expect(readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8')).toBe(record);
+      const b = (await at(spare)('/api/backup')).json;
+      expect(b.kept).toMatchObject({ path: base, name: 'openarena-backup-unconfigured' });
+      expect(b.lastBackup.ok).toBe(true);
+    } finally {
+      await spare.close();
       rmSync(root, { recursive: true, force: true });
     }
   });

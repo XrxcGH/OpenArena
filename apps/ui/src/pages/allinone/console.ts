@@ -7,18 +7,23 @@
  */
 
 import {
+  STATUS_CARD_LABELS,
   computeSideScores,
   emptyBreakdown,
   flattenBreakdown,
   matchShort,
+  outcomeWords,
   pathsForStation,
   readClock,
   formatClock,
+  isPlayoffLevel,
+  isPracticeMatch,
   type MatchRecord,
   type MatchResult,
   type ScreenSeen,
   type ScorerStationDefinition,
   type StationEntry,
+  type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 
@@ -176,9 +181,10 @@ export interface BreakdownRow {
 /**
  * A committed result by part, one column per side: each period, points from
  * no one period, penalty points earned ("+10"), ranking points, then the
- * total. Null for a result with no breakdown (copied from a field system).
+ * total. A playoff match earns no ranking points, so it has no row for them.
+ * Null for a result with no breakdown (copied from a field system).
  */
-export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typeof computeSideScores>[0], result: Pick<MatchResult, 'sides' | 'breakdown'>): BreakdownRow[] | null {
+export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typeof computeSideScores>[0], result: Pick<MatchResult, 'sides' | 'breakdown'>, level = 'qualification'): BreakdownRow[] | null {
   const ids = result.sides.map((s) => s.id);
   let parts: Record<string, Array<{ period: string; points: number }>> = Object.fromEntries(result.sides.filter((s) => s.parts).map((s) => [s.id, s.parts!]));
   if (Object.keys(parts).length !== ids.length) {
@@ -196,13 +202,14 @@ export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typ
     if (period === 'penalty') rows.push({ id: period, label: 'Penalty points earned', values: values.map((v) => `+${v}`) });
     else rows.push({ id: period, label: period === 'any' ? 'Other points' : (labels.get(period) ?? period), values: values.map(String) });
   }
-  rows.push({ id: 'rank', label: 'Ranking points', values: result.sides.map((s) => String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))) });
+  if (!isPlayoffLevel(level)) rows.push({ id: 'rank', label: 'Ranking points', values: result.sides.map((s) => String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))) });
   rows.push({ id: 'total', label: 'Total', values: result.sides.map((s) => String(s.score)), total: true });
   return rows;
 }
 
-/** "Red wins by 23", "Tie at 64", or the winner alone when there are more than two sides. */
-export function winnerLine(result: Pick<MatchResult, 'sides' | 'result'>, label: (id: string) => string): string {
+/** "Red wins by 23", "Tie at 64", "Blue wins by disqualification", or the winner alone when there are more than two sides. */
+export function winnerLine(result: Pick<MatchResult, 'sides' | 'result' | 'outcome'>, label: (id: string) => string): string {
+  if (result.outcome) return outcomeWords(result, label);
   const sorted = [...result.sides].sort((a, b) => b.score - a.score);
   const [a, b] = sorted;
   if (!a) return '';
@@ -221,6 +228,21 @@ export interface FieldNow {
   /** The running clock, "TELEOP 1:12". */
   clock: string;
   next: Pick<MatchRecord, 'match'> | null;
+  /** The posted match whose final score the audience display still holds. */
+  held?: Pick<MatchRecord, 'match'> | null;
+}
+
+/** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
+const RESULT_HOLD_MS = 30_000;
+
+/** The newest posted match this field's audience display still holds, or null. */
+export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string, nowMs: number): T | null {
+  let best: T | null = null;
+  for (const r of Object.values(byKey)) {
+    if (r.state !== 'posted' || !r.postedAt || r.match.fieldId !== fieldId || !results[r.match.matchKey]) continue;
+    if (nowMs - Date.parse(r.postedAt) < RESULT_HOLD_MS && (!best || Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
+  }
+  return best;
 }
 
 const KIND_LABEL: Partial<Record<ScreenSeen['kind'], string>> = { display: 'Audience display', pit: 'Pit display', timer: 'Timer', testcard: 'Test card' };
@@ -230,16 +252,23 @@ function stationWord(id: string): string {
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}` : id;
 }
 
-function displayWords(f: FieldNow): string {
+function displayWords(f: FieldNow, card: StatusCardKind | null): string {
   const r = f.record;
+  // As the display itself does: a held final beats a match that is only loaded, then the card, then up next.
+  if (f.held && (!r || r.state === 'loaded')) return `${matchShort(f.held.match)}, final score`;
+  if (!r && card) return cardWords(card);
   if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : 'Standby';
   const short = matchShort(r.match);
   if (r.state === 'loaded' || r.state === 'replayPending') return `${short}, setting up`;
   if (r.state === 'running') return `${short}, live score`;
   if (r.state === 'aborted') return `${short}, stopped`;
-  if (r.state === 'posted') return `${short}, final score`;
+  if (r.state === 'posted' || (r.state === 'committed' && isPracticeMatch(r.match))) return `${short}, final score`;
+  if (r.state === 'scoring') return `${short}, scorers entering`;
+  if (r.state === 'committed') return `${short}, committed`;
   return `${short}, under review`;
 }
+
+const cardWords = (kind: StatusCardKind) => `${STATUS_CARD_LABELS[kind]} card`;
 
 function timerWords(f: FieldNow): string {
   const r = f.record;
@@ -252,9 +281,9 @@ function timerWords(f: FieldNow): string {
 
 /**
  * Each connected screen, once per kind, field, and station, with what it
- * shows now. Tablets are left out: the stations table names them.
+ * shows now. `card` is the status card that is up. Tablets are left out: the stations table names them.
  */
-export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[]): Array<{ key: string; label: string; shows: string }> {
+export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null): Array<{ key: string; label: string; shows: string }> {
   const groups = new Map<string, { s: ScreenSeen; n: number }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
@@ -271,12 +300,12 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
-      if (s.kind === 'display') shows = f ? displayWords(f) : 'Standby';
+      if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = f ? timerWords(f) : 'Waiting for the next match';
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
         const next = fields.map((x) => x.next).find(Boolean);
-        shows = [now ? `Now ${matchShort(now.match)}` : '', next ? `on deck ${matchShort(next.match)}` : ''].filter(Boolean).join(', ') || 'Rankings and schedule';
+        shows = [card ? cardWords(card) : now ? `Now ${matchShort(now.match)}` : '', next ? `on deck ${matchShort(next.match)}` : ''].filter(Boolean).join(', ') || 'Rankings and schedule';
         shows = shows[0]!.toUpperCase() + shows.slice(1);
       }
       return { key, label, shows };

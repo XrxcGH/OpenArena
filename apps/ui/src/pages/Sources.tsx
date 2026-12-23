@@ -1,8 +1,8 @@
-import type { SourceState } from '@openarena/domain';
+import { says, type SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { diskLow } from '../shell/status.js';
+import { certificateNote, diskLow, logDamageNotes } from '../shell/status.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { usePoll } from './allinone/client.js';
@@ -43,6 +43,7 @@ export function SourcesPage({ state }: PageProps) {
   const { desk } = useDesk();
   const h = desk.health;
   const low = diskLow(desk);
+  const certNote = certificateNote(desk);
   const backupReply = usePoll('/api/backup', 5000) as unknown as BackupGlance | null;
   const backup = backupReply && backupReply.status === 200 ? backupReply : null;
   const lastBackupFailed = backup?.lastBackup && !backup.lastBackup.ok ? backup.lastBackup : null;
@@ -93,7 +94,25 @@ export function SourcesPage({ state }: PageProps) {
               <dd>
                 {h.logOk ? <span className="badge ok">Writing</span> : <span className="badge err">Not writing</span>} at {h.lastSeq}
                 {h.logOk ? null : <div className="muted">The last write to the event log failed. Free disk space or check the drive. New entries are not saved until a write works.</div>}
+                {logDamageNotes(desk).map((n) => (
+                  <div key={n}>
+                    <span className="badge err">Damaged</span> {n}
+                  </div>
+                ))}
+                {h.snapshotOk === false ? (
+                  <div>
+                    <span className="badge warn">! Disk write failed</span> {says('log.snapshotFailed')}
+                  </div>
+                ) : null}
               </dd>
+              {certNote ? (
+                <>
+                  <dt>Certificate</dt>
+                  <dd>
+                    <span className="badge warn">! Set up devices</span> {certNote}
+                  </dd>
+                </>
+              ) : null}
               <dt>Event loop delay</dt>
               <dd>
                 {h.maxLoopLagMs > 200 ? <span className="badge warn">! Slow</span> : null}{' '}

@@ -9,6 +9,11 @@
  * Backups are on from the start: until the admin chooses a folder, they go to
  * a folder on this computer, with a warning that the same drive holds both.
  *
+ * A backup only ever adds to a log that is already there. When the folder for
+ * this event key holds a log this event does not contain (another event with
+ * the same key, or more of the same one), it is left alone and the backup goes
+ * to the same name with a number after it.
+ *
  * Restore runs on a clean event folder: it copies the backup in and leaves a
  * marker, so the next core start writes `desk.backup.restored` and nothing
  * starts until the head referee confirms the next match. A staged restore
@@ -19,6 +24,7 @@
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
+import { says } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
@@ -47,6 +53,7 @@ export const BACKUP_SAYS = {
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   keyClash: (key: string) => `This backup is for the event ${key}, and another event on this computer uses that key. Open that event and restore it there.`,
   otherEvent: (key: string, current: string) => `This backup is for the event ${key}, not the open event ${current}.`,
+  keptOther: (kept: string, used: string) => says('backup.keptOther').replace('{kept}', kept).replace('{used}', used),
   committedButFailed: (reason: string) => `Committed, but the backup failed: ${reason}`,
 };
 
@@ -89,6 +96,18 @@ export interface BackupTarget {
   label: string;
 }
 
+/** A backup this event left alone because it holds a log this event does not contain. */
+export interface KeptBackup {
+  path: string;
+  name: string;
+  eventKey: string | null;
+  writtenAt: string | null;
+  throughSeq: number | null;
+}
+
+/** More numbered folders than any drive should hold for one event key. */
+const MAX_BACKUP_FOLDERS = 99;
+
 export function backupFolderName(eventKey: string): string {
   return `openarena-backup-${eventKey.replace(/[^a-z0-9-]/gi, '-')}`;
 }
@@ -114,8 +133,18 @@ function copyTree(src: string, dest: string): number {
   return files;
 }
 
+const logNames = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.ndjson'));
+
+function fileStamp(file: string): string {
+  const s = statSync(file);
+  return `${s.size}:${s.mtimeMs}`;
+}
+
 export class BackupStore {
   readonly #defaultPath: string | null;
+  #kept: { backup: KeptBackup; used: string } | null = null;
+  /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
+  readonly #checked = new Map<string, string>();
 
   /** With a default path, backups go there until the admin chooses a folder. */
   constructor(
@@ -143,7 +172,12 @@ export class BackupStore {
   targetWarnings(eventDir: string): string[] {
     const t = this.target();
     if (!t) return [];
-    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : []), ...(sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : [])];
+    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : []), ...(sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : []), ...(this.#kept ? [BACKUP_SAYS.keptOther(this.#kept.backup.name, this.#kept.used)] : [])];
+  }
+
+  /** The backup the last write left alone, if any. The one with the most log entries when there are several. */
+  kept(): KeptBackup | null {
+    return this.#kept?.backup ?? null;
   }
 
   /** Sets the backup folder; returns plain problems, empty when it was set. */
@@ -159,7 +193,46 @@ export class BackupStore {
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
     atomicWrite(this.#file(), `${JSON.stringify({ path: p, label: l }, null, 2)}\n`);
+    this.#kept = null;
     return [];
+  }
+
+  /** True when every complete entry in the backup log `to` is also in the event's log `from`, at the same place. */
+  #contains(from: string, to: string): boolean {
+    const key = `${from}|${to}`;
+    if (this.#checked.get(key) === fileStamp(to)) return true;
+    const kept = readFileSync(to);
+    const end = kept.lastIndexOf(0x0a) + 1;
+    if (end === 0) return true;
+    return existsSync(from) && readFileSync(from).subarray(0, end).equals(kept.subarray(0, end));
+  }
+
+  /** True when a backup of `eventDir` into `dest` loses nothing that is there. A log that cannot be read counts as a loss. */
+  #mayReplace(eventDir: string, dest: string): boolean {
+    let names: string[];
+    try {
+      names = logNames(join(dest, 'logs'));
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code === 'ENOENT';
+    }
+    try {
+      return names.every((name) => this.#contains(join(eventDir, 'logs', name), join(dest, 'logs', name)));
+    } catch {
+      return false;
+    }
+  }
+
+  /** The first folder for this event key that this event may write to, and the fullest one it had to leave alone. */
+  #destination(root: string, eventDir: string, eventKey: string): { dest: string; kept: KeptBackup | null } {
+    let kept: KeptBackup | null = null;
+    for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
+      const name = n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`;
+      const dest = join(root, name);
+      if (this.#mayReplace(eventDir, dest)) return { dest, kept };
+      const { files: _files, ...info } = backupInfo(dest);
+      if (!kept || (info.throughSeq ?? 0) > (kept.throughSeq ?? 0)) kept = { path: dest, name, ...info };
+    }
+    throw new Error('Every backup folder for this event key holds another log.');
   }
 
   /** Copies the event folder's log, snapshots, and setup files to the target. */
@@ -168,12 +241,16 @@ export class BackupStore {
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
       if (target.isDefault) mkdirSync(target.path, { recursive: true });
-      const dest = join(target.path, backupFolderName(eventKey));
+      const { dest, kept } = this.#destination(target.path, eventDir, eventKey);
+      this.#kept = kept ? { backup: kept, used: basename(dest) } : null;
       let files = 0;
       for (const part of BACKUP_PARTS) files += copyTree(join(eventDir, part), join(dest, part));
       mkdirSync(dest, { recursive: true });
       for (const name of BACKUP_FILES) files += copyFile(join(eventDir, name), join(dest, name));
       atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(throughSeq !== undefined ? { throughSeq } : {}) }, null, 2)}\n`);
+      if (existsSync(join(dest, 'logs'))) {
+        for (const name of logNames(join(dest, 'logs'))) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, fileStamp(join(dest, 'logs', name)));
+      }
       return { ok: true, reason: null, label: target.label, files };
     } catch {
       return { ok: false, reason: 'The backup folder could not be written.', label: target.label, files: 0 };

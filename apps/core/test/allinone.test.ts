@@ -239,12 +239,12 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     // The field station has not synced: commit is refused until it does or is marked lost.
     const blocked = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
     expect(blocked.status).toBe(409);
-    expect(blocked.body.problems[0]).toMatch(/Waiting for field/);
+    expect(blocked.body.problems[0]).toMatch(/^Waiting for Field scorer\./);
     expect((await d.ref.post('/api/review/lost', { matchKey: 'qm1', stationId: 'field', reason: 'Tablet battery died; no field elements scored.' })).status).toBe(200);
 
     // The lost station's values are not committed as zero until the head referee says so, with a reason.
     const lostView = await d.ref.get('/api/review?match=qm1');
-    expect(lostView.body.view.blockers).toEqual([expect.stringMatching(/^field was marked lost, so 6 values it scores are not set/)]);
+    expect(lostView.body.view.blockers).toEqual([expect.stringMatching(/^Field scorer was marked lost, so 6 values it scores are not set/)]);
     expect((await d.ref.post('/api/review/commit', { matchKey: 'qm1' })).status).toBe(409);
     const zeros = lostView.body.view.lostUnset[0].zeros;
     expect((await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: zeros, reason: 'Field tablet lost; the head referee saw no planter scoring.' })).status).toBe(200);
@@ -289,7 +289,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/start', { matchKey: 'qm2' })).status).toBe(200);
     const first = await d.ref.post('/api/correction', { matchKey: 'qm1', values: { 's.blue.minorFouls': 0, 's.blue.teleopGears': 9 }, reason: 'Video showed no pin and 4 more blue gears.' });
     expect(first.status).toBe(409);
-    expect(first.body.says).toMatch(/qm2 has already started/);
+    expect(first.body.says).toMatch(/^Qualification 2 has already started/);
     expect(first.body.says).toMatch(/ranking order/);
     const ok = await d.ref.post('/api/correction', { matchKey: 'qm1', values: { 's.blue.minorFouls': 0, 's.blue.teleopGears': 9 }, reason: 'Video showed no pin and 4 more blue gears.', confirm: true });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
@@ -397,6 +397,7 @@ describe('backup and restore drill', () => {
     expect((await desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
     const refused = await desk.post('/api/match/load', { matchKey: 'qm3' });
     expect(refused.body.says).toMatch(/rebuilt from a backup/);
+    expect((await desk.get('/api/review')).body).toMatchObject({ nextUnplayed: 'qm3', nextUnplayedTitle: 'Qualification 3' });
     expect((await desk.post('/api/review/confirm-restore', { nextMatch: 'qm3' })).status).toBe(200);
     expect((await desk.post('/api/match/load', { matchKey: 'qm3' })).status).toBe(200);
     await second.close();
@@ -469,7 +470,7 @@ describe('send final, review counts, and points by part', () => {
     // A station still working holds the commit until it sends final.
     const held = await d.ref.post('/api/review/commit', { matchKey: 'qm1' });
     expect(held.status).toBe(409);
-    expect(held.body.problems).toEqual(['Waiting for red, field to send final. Ask the scorer to send final, or mark the station lost with a reason.']);
+    expect(held.body.problems).toEqual(['Waiting for Red scorer, Field scorer to send final. Ask the scorer to send final, or mark the station lost with a reason.']);
     expect((await send('red', 4, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }, true)).status).toBe(200);
     expect((await send('field', 2, {}, true)).status).toBe(200);
     expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
@@ -497,6 +498,18 @@ describe('send final, review counts, and points by part', () => {
     const view = (await d.ref.get('/api/review?match=qm1')).body.view;
     expect(view.counts).toEqual({ sentFinal: 0, stations: 3 });
     expect(view.notFinal).toEqual(['red', 'blue', 'field']);
+    // A final queued before the send back lands as a working entry, so the tablet asks for the check.
+    const qm1 = (m: { matchKey: string }) => m.matchKey === 'qm1';
+    expect(ctx.matches.find(qm1).returns).toBe(1);
+    const old = await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-old', seq: 1, values: { 's.red.autoGears': 1 }, final: true, returns: 0, enteredAt: '2030-01-01T00:00:00.000Z' });
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    const after = (await d.tablets.red.get('/api/score/context?station=red')).body.matches.find(qm1);
+    expect(after.sentBack).toEqual({ reason: 'Recount Red gears in AUTO.' });
+    expect(after.myEntry.flat).toEqual({ 's.red.autoGears': 1 });
+    expect(after.myEntry.final).toBeUndefined();
+    // One that answers the send back stays final, whatever the tablet's clock says.
+    expect((await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-old', seq: 2, values: {}, final: true, returns: 1, enteredAt: '2020-01-01T00:00:00.000Z' })).status).toBe(200);
+    expect(core.state().scoring.entries.qm1!.red!.final).toBe(true);
     // Each station sends final again, and the match can be committed.
     expect((await send('red', 5, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
     expect((await send('blue', 2, {})).status).toBe(200);
@@ -505,6 +518,28 @@ describe('send final, review counts, and points by part', () => {
     // Review again clears the send back.
     expect((await d.ref.post('/api/review/start', { matchKey: 'qm1' })).status).toBe(200);
     expect(core.state().scoring.returned.qm1).toBeUndefined();
+  });
+
+  it('sends back a match that waits for its scorers in one step, as the head referee panel and Matches do', async () => {
+    // Out of review again, as a match waits while a station still has to send final.
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    const before = core.log.events.length;
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'x'.repeat(201) })).status).toBe(422);
+    expect((await d.tablets.red.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(403);
+    expect(core.log.events.length).toBe(before);
+    const back = await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'Recount Blue gears.' });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(back.body.says).toBe('Qualification 1 went back to the scorers.');
+    expect(core.log.events.slice(before).map((e) => e.type)).toEqual(['score.review.started', 'score.review.decided']);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    const ctx = (await d.tablets.red.get('/api/score/context?station=red')).body.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1');
+    expect(ctx.sentBack).toEqual({ reason: 'Recount Blue gears.' });
+    expect(ctx.returns).toBe(3);
+    for (const [st, seq, values] of [['red', 6, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }], ['blue', 3, {}], ['field', 4, {}]] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true, returns: 3 })).status).toBe(200);
+    }
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
   });
 
   it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {
@@ -531,6 +566,98 @@ describe('send final, review counts, and points by part', () => {
     // The log keeps no parts: they are worked out for the public view.
     expect(core.state().scoring.results.qm1!.sides[0]!.parts).toBeUndefined();
     expect(JSON.stringify(pub.body)).not.toContain('tablet-red');
+  });
+
+  it('brings the rankings up to date when a commit stopped after the score was saved', async () => {
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm1' })).status).toBe(200);
+    await presence(d.tablets);
+    for (const step of ['load', 'start', 'end']) expect((await d.desk.post(`/api/match/${step}`, { matchKey: 'qm2' })).status).toBe(200);
+    for (const st of ['red', 'blue', 'field'] as const) {
+      const r = await d.tablets[st].post('/api/score/entry', { matchKey: 'qm2', stationId: st, device: `tablet-${st}`, seq: 20, values: st === 'blue' ? { 's.blue.autoGears': 1 } : {}, final: true });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+    // The disk fills just as the rankings are written.
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    const cut = await d.ref.post('/api/review/commit', { matchKey: 'qm2' });
+    core.log.append = real;
+    expect(cut.status).toBe(500);
+    expect(core.state().scoring.results.qm2).toBeDefined();
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm1');
+    // The head referee panel offers the match again, and committing it writes the rankings only.
+    const review = (await d.ref.get('/api/review')).body;
+    expect(review).toMatchObject({ matchKey: 'qm2', view: { unfinished: true } });
+    const again = await d.ref.post('/api/review/commit', { matchKey: 'qm2' });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.says).toBe('Qualification 2 was already committed. Its score is unchanged, and what depends on it is up to date.');
+    expect(core.log.events.filter((e) => e.type === 'score.final' && e.matchKey === 'qm2')).toHaveLength(1);
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm2');
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm2' })).status).toBe(409);
+    expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
+  });
+
+  it('brings the rankings up to date before it posts a match whose commit stopped there', async () => {
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
+    const real = core.log.append.bind(core.log);
+    await presence(d.tablets);
+    for (const step of ['load', 'start', 'end']) expect((await d.desk.post(`/api/match/${step}`, { matchKey: 'qm3' })).status).toBe(200);
+    for (const st of ['red', 'blue', 'field'] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm3', stationId: st, device: `tablet-${st}`, seq: 30, values: st === 'red' ? { 's.red.autoGears': 2 } : {}, final: true })).status).toBe(200);
+    }
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm3' })).status).toBe(500);
+    core.log.append = real;
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm3' })).status).toBe(200);
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm3');
+    expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
+  });
+
+  it('never says nothing changed once part of an action is saved, and a start stands without its period line', async () => {
+    const real = core.log.append.bind(core.log);
+    const failOn = (type: string) => {
+      core.log.append = ((input: Parameters<typeof real>[0]) => {
+        if (input.type === type) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+        return real(input);
+      }) as typeof core.log.append;
+    };
+    failOn('match.loaded');
+    const half = await d.desk.post('/api/practice/open', {});
+    expect(half.status).toBe(500);
+    expect(half.body.says).toBe('OpenArena saved only part of this. Check that the disk is not full, then check the match before you try again.');
+    failOn('match.scheduled');
+    expect((await d.desk.post('/api/practice/open', {})).body.says).toBe('OpenArena could not do that. Nothing was changed. Try again.');
+    core.log.append = real;
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm4' })).status).toBe(200);
+    failOn('match.period');
+    const start = await d.desk.post('/api/match/start', { matchKey: 'qm4' });
+    core.log.append = real;
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    expect(core.state().matches.byKey.qm4!.state).toBe('running');
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm4' })).status).toBe(200);
+  });
+
+  it('does not call a match corrected when a correction that changes nothing only catches up the rankings', async () => {
+    for (const st of ['red', 'blue', 'field'] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm4', stationId: st, device: `tablet-${st}`, seq: 40, values: {}, final: true })).status).toBe(200);
+    }
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm4' })).status).toBe(500);
+    core.log.append = real;
+    const r = await d.ref.post('/api/correction', { matchKey: 'qm4', values: {}, reason: 'Checked the sheet.' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.says).toBe('The score already has these values. The rankings are up to date now.');
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm4');
   });
 
   it("gives screens each field's points and who they go to", async () => {

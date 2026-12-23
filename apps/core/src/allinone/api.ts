@@ -193,6 +193,9 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       myEntry: station ? (state.scoring.entries[m.match.matchKey]?.[station.stationId] ?? null) : null,
       // Sent back by the head referee and not in review again: the reason, '' when none was given.
       sentBack: m.state === 'scoring' && state.scoring.returned?.[m.match.matchKey] !== undefined ? { reason: state.scoring.returned[m.match.matchKey]! } : null,
+      // The tablet sends these two back with each entry, so the core can tell one made before the latest from another tablet or the last send back.
+      revs: Object.fromEntries(Object.values(state.scoring.entries[m.match.matchKey] ?? {}).map((x) => [x.stationId, x.rev])),
+      returns: state.scoring.returns?.[m.match.matchKey] ?? 0,
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device) : 'free';
@@ -206,14 +209,17 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   const matchKey = c.url.searchParams.get('match');
   const candidates = state.matches.order
     .map((k) => state.matches.byKey[k]!)
-    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted');
-  const key = matchKey ?? candidates.find((m) => m.state === 'scoring' || m.state === 'underReview')?.match.matchKey ?? null;
+    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitAgain(m.match.matchKey));
+  // A commit that stopped partway waits here too, so the head referee can commit it again. A posted match comes last: it never hides one in review.
+  const waiting = candidates.filter((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey));
+  const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? waiting[0])?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
+  const next = e.nextUnplayed();
   return ok({
     mode: state.mode,
     // Each candidate carries its name, so the picker never falls back to the key.
-    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match) })),
+    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match), ...(e.commitUnfinished(m.match.matchKey) ? { unfinished: true } : {}) })),
     matchKey: key,
     view: view
       ? {
@@ -222,13 +228,15 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
           entries: state.scoring.entries[key!] ?? {},
           lost: state.scoring.lost[key!] ?? {},
           result: state.scoring.results[key!] ?? null,
+          unfinished: e.commitAgain(key!),
           // Each side's points by part (each period, then penalty), for the panel's breakdown before commit.
           parts: pack ? Object.fromEntries(Object.entries(computeSideScores(pack, view.record.match.sides.map((s) => s.id), view.breakdown)).map(([id, s]) => [id, s.parts])) : {},
         }
       : null,
     stations: e.stations().map((s) => ({ ...s, lastSeenMsAgo: e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null, ...e.claimView(s.stationId) })),
     restoredAwaitingConfirm: state.ops.restoredAwaitingConfirm,
-    nextUnplayed: e.nextUnplayed(),
+    nextUnplayed: next,
+    nextUnplayedTitle: next ? matchName(state.matches.byKey[next]!.match) : null,
     reviewWaiting: says('aio.reviewWaiting'),
   });
 }
@@ -273,7 +281,15 @@ function withBackup(d: ApiDeps, r: CommandResult): Reply {
 }
 
 function commit(d: ApiDeps, c: Ctx): Reply {
-  const r = d.engine.commit(c.actor, c.body);
+  const before = d.engine.state.meta.lastSeq;
+  let r: CommandResult;
+  try {
+    r = d.engine.commit(c.actor, c.body);
+  } catch (err) {
+    // Nothing written: the usual answer is true. Part of it written: say so, and that committing again finishes it.
+    if (d.engine.state.meta.lastSeq === before) throw err;
+    return fail(500, says('aio.commitUnfinished'));
+  }
   if (r.ok && d.playoffs) {
     // The result is already on record: a bracket that fails to follow never turns the commit into an error.
     try {
@@ -288,7 +304,16 @@ function commit(d: ApiDeps, c: Ctx): Reply {
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
-  return withBackup(d, d.engine.correct(c.actor, c.body));
+  const before = d.engine.state.meta.lastSeq;
+  let r: CommandResult;
+  try {
+    r = d.engine.correct(c.actor, c.body);
+  } catch (err) {
+    // As in commit: once the corrected score is written, say what is missing and what finishes it.
+    if (d.engine.state.meta.lastSeq === before) throw err;
+    return fail(500, says('aio.correctionUnfinished'));
+  }
+  return withBackup(d, r);
 }
 
 function exportFile(d: ApiDeps, c: Ctx): Reply {
@@ -425,9 +450,12 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
         return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
       }
     }
+    const before = d.engine.state.meta.lastSeq;
     try {
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
+      // Part of it is in the log, so "Nothing was changed" would be false.
+      if (d.engine.state.meta.lastSeq !== before) return finish(fail(500, says('aio.partlySaved')));
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
       finish(fail(500, 'OpenArena could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
     }

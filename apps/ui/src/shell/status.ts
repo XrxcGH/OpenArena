@@ -90,6 +90,42 @@ export function diskLow(desk: DeskInfo | null): boolean {
   return f != null && f < DISK_LOW_BYTES;
 }
 
+/** What each damaged log file means for the results, one sentence pair per file. */
+export function logDamageNotes(desk: DeskInfo | null): string[] {
+  return (desk?.health?.logDamage ?? []).map((d) => says('log.damaged').replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq)));
+}
+
+/** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
+const CERT_WARN_MS = 30 * 86_400_000;
+
+/** What the desk must know about the certificate devices install: a new one was made, or one will be soon. Null when nothing. */
+export function certificateNote(desk: DeskInfo | null, now = Date.now()): string | null {
+  const tls = desk?.lan?.tls;
+  if (tls?.authorityReplacedAt) return says('net.certNew');
+  if (!tls?.authorityRenewsAt) return null;
+  const renews = Date.parse(tls.authorityRenewsAt);
+  const eventEnds = desk?.event?.endDate ? Date.parse(`${desk.event.endDate}T23:59:59`) : NaN;
+  const soon = renews - now < CERT_WARN_MS || (eventEnds >= now && renews <= eventEnds);
+  return soon ? says('net.certRenewsSoon').replace('{date}', new Date(renews).toLocaleDateString()) : null;
+}
+
+export interface DeskFault {
+  tone: 'warn' | 'err';
+  text: string;
+  /** What happened and what to do. */
+  says: string;
+}
+
+/** Faults of the disk and the certificate that the status bar keeps up until they are over. */
+export function deskFaults(desk: DeskInfo | null): DeskFault[] {
+  const faults: DeskFault[] = [];
+  const damage = logDamageNotes(desk);
+  if (damage.length > 0) faults.push({ tone: 'err', text: 'Event log damaged', says: damage.join(' ') });
+  if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
+  if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: says('net.certNew') });
+  return faults;
+}
+
 /**
  * The restart notice says what changed. One reason: its own two sentences. Several: each change, then one line
  * that says to restart. A core that sends no reasons (an older one) gets the general sentence.

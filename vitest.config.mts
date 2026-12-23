@@ -17,5 +17,7 @@ export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.{ts,tsx}', 'surfaces/test/**/*.test.ts', 'scripts/test/**/*.test.mjs'],
     environment: 'node',
+    // Tests that start a core take a few seconds alone, and more when every file runs at once.
+    testTimeout: 20_000,
   },
 });

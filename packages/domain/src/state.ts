@@ -43,6 +43,8 @@ export interface MatchRecord {
   /** Current period id while running. */
   period: string | null;
   startedAt: string | null;
+  /** When the desk posted the result, so the console knows how long the screens hold it. */
+  postedAt?: string;
 }
 
 export interface MatchesSlice {
@@ -70,6 +72,8 @@ export interface ScoringSlice {
   held: StationEntry[];
   /** Matches the head referee sent back to the scorers, with the reason ('' when none), until review starts again. */
   returned: Record<string, string>;
+  /** How many times each match was sent back, so a final made before the last one is known. Never goes down. Absent in states reduced before beta 6. */
+  returns?: Record<string, number>;
 }
 
 /** The event's settings (event.json), as last saved through the log. */

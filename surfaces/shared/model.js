@@ -12,6 +12,7 @@
 import { formatClock } from './clock.js';
 import {
   ARENA_WORDS,
+  DQ_OUTCOME,
   ESTIMATE,
   FIELD_NOW,
   LINKED_STANDBY,
@@ -25,6 +26,7 @@ import {
   SCHEDULED,
   byPoints,
   copiedLabel,
+  dqOutcomeLine,
   lastResultLine,
   nextPeriodIn,
   nextPeriodNext,
@@ -38,7 +40,7 @@ import {
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, committedAt?: string }} MatchResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
@@ -388,7 +390,8 @@ export function scoreView(state, record, live = {}, labels = []) {
       return { kind: 'final', sides, label: PRACTICE_LINE, plain: false };
     }
     if (result.official) {
-      const flag = result.result;
+      // A disqualification that decided a playoff match comes before the score.
+      const flag = result.outcome ?? result.result;
       if (flag) {
         for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
       }
@@ -620,9 +623,9 @@ export function nowPlaying(state, exceptFieldId) {
   return out.sort((a, b) => a.match.fieldId.localeCompare(b.match.fieldId, undefined, { numeric: true }));
 }
 
-/** "Now playing on Field 2: Qualification 4". @param {MatchRecord} record */
-export function nowPlayingLine(record) {
-  return `${NOW_PLAYING} on Field ${record.match.fieldId}: ${matchTitle(record.match)}`;
+/** "Now playing on Field 2: Qualification 4", with the event's name for the field. @param {PublicState} state @param {MatchRecord} record */
+export function nowPlayingLine(state, record) {
+  return `${NOW_PLAYING} on ${fieldLabel(state, record.match.fieldId)}: ${matchTitle(record.match)}`;
 }
 
 /**
@@ -777,16 +780,23 @@ export function nextPeriodLine(timing, record, nowMs) {
  * @typedef {{ sides: string[], rows: BreakdownRow[] }} BreakdownView
  */
 
+/** True for a playoff or final match. @param {string | undefined} level */
+export function isPlayoff(level) {
+  return level === 'playoff' || level === 'final';
+}
+
 /**
  * The final's center breakdown: one row per part (each period, then
  * Penalty shown as "+N"), then Rank pts when the result carries ranking
- * points. Null when the result has no parts (a result copied from a field
+ * points. A playoff match earns none, whatever its log stored, so it has no
+ * such row. Null when the result has no parts (a result copied from a field
  * system, or a core with no pack loaded): show the totals only.
  * @param {MatchResult | null | undefined} result
  * @param {import('./clock.js').Timing | null | undefined} timing The pack's periods, for their words.
+ * @param {string} [level] The match's level.
  * @returns {BreakdownView | null}
  */
-export function breakdownView(result, timing) {
+export function breakdownView(result, timing, level) {
   if (!result || !result.sides.some((s) => Array.isArray(s.parts) && s.parts.length > 0)) return null;
   /** @type {string[]} */
   const ids = [];
@@ -805,7 +815,7 @@ export function breakdownView(result, timing) {
     ),
     total: false,
   }));
-  if (result.sides.some((s) => s.rankingPoints && Object.keys(s.rankingPoints).length > 0)) {
+  if (!isPlayoff(level) && result.sides.some((s) => s.rankingPoints && Object.keys(s.rankingPoints).length > 0)) {
     rows.push({
       id: 'rankPts',
       label: ARENA_WORDS.rankPts,
@@ -859,7 +869,7 @@ export function matchViewKind(record, view = null, state = null) {
  * The says-why row: one bold sentence, one muted reason, and its icon.
  * Practice matches say they do not count.
  * @param {MatchViewKind} kind
- * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring (scorers still entering) from under review.
+ * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring (scorers still entering) from under review, and a committed match held for the post.
  * @returns {{ what: string, todo: string, icon: IconName }}
  */
 export function saysFor(kind, opts = {}) {
@@ -872,7 +882,10 @@ export function saysFor(kind, opts = {}) {
     case 'live':
       return { ...(p ? SAYS.practiceRunning : SAYS.liveScore), icon: 'dot' };
     case 'review':
-      return { ...(p ? SAYS.practiceScoring : opts.state === 'scoring' ? SAYS.scoring : SAYS.underReview), icon: 'clock' };
+      if (p) return { ...SAYS.practiceScoring, icon: 'clock' };
+      // Committed and held for the desk's post: the head referee is done, so the line says so.
+      if (opts.state === 'committed') return { ...SAYS.committedHeld, icon: 'clock' };
+      return { ...(opts.state === 'scoring' ? SAYS.scoring : SAYS.underReview), icon: 'clock' };
     case 'final':
       return { ...(p ? SAYS.practiceFinal : SAYS.committed), icon: 'check' };
     case 'stopped':
@@ -886,7 +899,7 @@ export function saysFor(kind, opts = {}) {
  * The header's status tag: a word, an icon, and its tone (`out` outline,
  * `inv` ink fill, `fill` accent fill, `stop` Ember).
  * @param {MatchViewKind} kind
- * @param {{ practice?: boolean }} [opts]
+ * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring and committed from under review, as in saysFor.
  * @returns {{ word: string, icon: IconName | null, tone: 'out' | 'inv' | 'fill' | 'stop' } | null}
  */
 export function statusTag(kind, opts = {}) {
@@ -898,8 +911,10 @@ export function statusTag(kind, opts = {}) {
       return { word: ARENA_WORDS.replay, icon: 'clock', tone: 'out' };
     case 'live':
       return { word: ARENA_WORDS.liveScore, icon: 'dot', tone: 'out' };
-    case 'review':
-      return { word: ARENA_WORDS.underReview, icon: 'clock', tone: 'out' };
+    case 'review': {
+      const word = opts.state === 'scoring' ? ARENA_WORDS.scorersEntering : opts.state === 'committed' ? ARENA_WORDS.committed : ARENA_WORDS.underReview;
+      return { word, icon: 'clock', tone: 'out' };
+    }
     case 'final':
       return { word: ARENA_WORDS.final, icon: 'check', tone: 'inv' };
     case 'stopped':
@@ -934,32 +949,62 @@ export function halfWord(side) {
 
 /**
  * The review steps on the air: scorers, the head referee, the final score.
- * While scorers still enter, step 1 is the current one; under review, step 2.
+ * While scorers still enter, step 1 is the current one ("Scorers are
+ * entering"); under review, step 2. Committed and held for the desk's post,
+ * steps 1 and 2 are done and the final score is next; posted, all three are
+ * done. Each step reads its `now` words while current and its `done` words
+ * once behind.
  * @param {string} state The match state.
  * @returns {Array<{ label: string, state: 'done' | 'now' | 'next' }>}
  */
 export function reviewSteps(state) {
-  const now = state === 'scoring' ? 0 : state === 'underReview' ? 1 : state === 'committed' || state === 'posted' ? 3 : 0;
-  return REVIEW_STEPS.map((label, i) => ({ label, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
+  /** @type {Array<'done' | 'now' | 'next'>} */
+  const marks =
+    state === 'posted'
+      ? ['done', 'done', 'done']
+      : state === 'committed'
+        ? ['done', 'done', 'next']
+        : state === 'underReview'
+          ? ['done', 'now', 'next']
+          : ['now', 'next', 'next'];
+  return REVIEW_STEPS.map((step, i) => {
+    const mark = marks[i] ?? 'next';
+    return { label: mark === 'done' ? step.done : step.now, state: mark };
+  });
 }
 
 /**
  * The final's center words: "Final score", then "Red wins" and "by 23
- * points", or "Tied" and "87 each". Null for anything but a final with a
- * result flag (table play has none).
+ * points", or "Tied" and "87 each". When a disqualification decided a playoff
+ * match, the line says so in place of the points. Null for anything but a
+ * final with a result flag (table play has none).
  * @param {ScoreView} view
  * @param {MatchResult | null | undefined} result
  * @returns {{ label: string, headline: string, line: string } | null}
  */
 export function finalHeadline(view, result) {
-  if (view.kind !== 'final' || !result?.result) return null;
-  if (result.result.tie) return { label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: tiedLine(view.sides[0]?.score ?? 0) };
-  const winner = view.sides.find((s) => s.id === result.result?.winner);
+  const flag = result?.outcome ?? result?.result;
+  if (view.kind !== 'final' || !flag) return null;
+  const byDq = Boolean(result?.outcome);
+  if (flag.tie) return { label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: byDq ? DQ_OUTCOME.tied : tiedLine(view.sides[0]?.score ?? 0) };
+  const winner = view.sides.find((s) => s.id === flag.winner);
   if (!winner) return null;
   const best = winner.score ?? 0;
   const other = Math.max(...view.sides.filter((s) => s !== winner).map((s) => s.score ?? 0), 0);
   // The side's word only, never its alliance: "Red wins", not "Red, alliance 1 wins".
-  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byPoints(best - other) };
+  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byDq ? DQ_OUTCOME.won : byPoints(best - other) };
+}
+
+/**
+ * "Blue wins by disqualification" when that, not the score, decided the match; else empty.
+ * @param {MatchResult | null | undefined} result
+ * @param {SideLabel[]} [labels]
+ * @returns {string}
+ */
+export function dqDecided(result, labels = []) {
+  const outcome = result?.outcome;
+  if (!outcome) return '';
+  return dqOutcomeLine(outcome.tie || outcome.winner === null ? null : sideLabel(outcome.winner, labels));
 }
 
 /**
@@ -1007,7 +1052,7 @@ export function lastResult(state, fieldId, labels = []) {
   }
   if (!best) return { record: null, line: '' };
   const sides = best.record.match.sides.map((s) => ({ label: sideLabel(s.id, labels), score: best?.result.sides.find((x) => x.id === s.id)?.score ?? 0 }));
-  return { record: best.record, line: lastResultLine(matchTitle(best.record.match), sides) };
+  return { record: best.record, line: lastResultLine(matchTitle(best.record.match), sides, dqDecided(best.result, labels)) };
 }
 
 /**

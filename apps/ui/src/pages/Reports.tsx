@@ -16,6 +16,8 @@ const EXPORTS: Array<[string, string]> = [
   ['rankings.csv', 'Rankings, with team names and named tiebreakers'],
   ['corrections.csv', 'Corrections and requests for review'],
   ['held.csv', 'Entries held when the mode changed'],
+  ['alliances.csv', 'Alliances, with captains, picks, and backups'],
+  ['playoffs.csv', 'Playoff bracket, with each series and its results'],
   ['bundle.json', 'Everything, with the event log, as JSON'],
 ];
 
@@ -25,6 +27,8 @@ interface BackupReply {
   target: { label: string; path: string; isDefault?: boolean; sameDrive?: boolean } | null;
   /** The default folder and same drive warnings. Absent from an older core. */
   warnings?: string[];
+  /** A backup with this event key that OpenArena left alone because it holds another log. Absent from an older core. */
+  kept?: { path: string; name: string } | null;
   lastBackup: { at: string; ok: boolean; reason: string | null; locationLabel: string } | null;
   lastGoodBackup: { at: string; throughSeq: number } | null;
   ageMs: number | null;
@@ -91,10 +95,11 @@ export function ReportsPage(_props: PageProps) {
     setChecked(null);
     setAdminCode('');
   };
-  const checkBackup = async () => {
-    const r = await check.run('/api/backup/restore/check', { path: restorePath });
-    if (r?.ok) setChecked({ path: restorePath, info: r as unknown as RestoreCheck });
+  const checkBackup = async (from = restorePath) => {
+    const r = await check.run('/api/backup/restore/check', { path: from });
+    if (r?.ok) setChecked({ path: from, info: r as unknown as RestoreCheck });
   };
+  const kept = backup && backup.status === 200 ? (backup.kept ?? null) : null;
   const stage = async () => {
     if (!checked) return;
     const r = await restore.run('/api/backup/restore', { path: checked.path, confirm: true, adminCode });
@@ -222,6 +227,19 @@ export function ReportsPage(_props: PageProps) {
             </Labeled>
           </div>
           <div className="actions end">
+            {kept ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={check.busy}
+                onClick={() => {
+                  setRestorePath(kept.path);
+                  void checkBackup(kept.path);
+                }}
+              >
+                Check {kept.name}
+              </button>
+            ) : null}
             <button type="button" className="btn" disabled={check.busy || !restorePath.trim()} onClick={() => void checkBackup()}>
               Check this backup
             </button>

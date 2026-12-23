@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState } from '@openarena/domain';
+import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
@@ -31,6 +31,7 @@ export function App() {
   const [pageId, setPageId] = useState(HOME_PAGE);
   const { mode: theme, colors } = useAppearance();
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
+  const [cardOpen, setCardOpen] = useState(false);
   const [eventRequest, setEventRequest] = useState<EventRequest | null>(null);
   const [now, setNow] = useState(() => new Date());
   const scale = useUiScale();
@@ -194,6 +195,7 @@ export function App() {
     setTheme: switchTheme,
     restartCore,
     openEmergency: (mode) => setEmergencyOpen(mode),
+    openStatusCard: () => setCardOpen(true),
     eventItems: eventMenuItems(desk?.library, setEventRequest),
   });
   const modeWord = state?.mode.fieldMode === 'linked' ? 'Linked' : state?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
@@ -337,11 +339,12 @@ export function App() {
 
   return (
     <div className="shell">
-      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || eventRequest !== null} />
+      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null} />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
           {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
+          {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
           {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={() => setEventRequest(null)} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
         </DeskContext.Provider>
@@ -359,7 +362,7 @@ export function App() {
 }
 
 /** The title bar's menus: File, Edit, View, Event, and Help. Items are built when a menu opens. */
-function buildMenus(c: {
+export function buildMenus(c: {
   inShell: boolean;
   theme: Theme;
   colors: Colors;
@@ -371,6 +374,7 @@ function buildMenus(c: {
   setTheme: (t: Theme) => void;
   restartCore: () => Promise<void>;
   openEmergency: (mode: 'raise' | 'clear') => void;
+  openStatusCard: () => void;
   /** New event, Open event, Close event, and Recent events (events/menu.ts). */
   eventItems: MenuEntry[];
 }): TitleMenu[] {
@@ -448,6 +452,7 @@ function buildMenus(c: {
         c.emergencyUp
           ? { label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }
           : { label: 'Raise the emergency banner', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+        { label: 'Show a status card', onSelect: () => c.openStatusCard(), disabled: !c.inShell },
       ],
     },
     {
@@ -463,9 +468,14 @@ function buildMenus(c: {
   ];
 }
 
-function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
+export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
+  const { toast } = useDesk();
+  const clearCard = async () => {
+    const r = await post('/api/status-card', { kind: 'cleared' });
+    toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
+  };
   return (
     <>
       {e ? (
@@ -481,7 +491,12 @@ function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: ()
       {card ? (
         <div className="desk-status-card" role="status">
           <span className="badge info">Status card</span>
-          <span>{card.message || card.kind}</span>
+          <span>
+            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${new Date(card.returnAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
+          </span>
+          <button type="button" className="btn small" onClick={() => void clearCard()}>
+            Clear card
+          </button>
         </div>
       ) : null}
     </>
@@ -567,6 +582,76 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
           <input id="emergency-text" className="input" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} />
         </div>
       ) : null}
+    </Modal>
+  );
+}
+
+/** What the status card dialog sends: the return time is a clock time later today on this computer. */
+export function statusCardRequest(kind: StatusCardKind, text: string, time: string, now: Date): { body: { kind: StatusCardKind; message: string; returnAt: string | null } } | { problem: string } {
+  let returnAt: string | null = null;
+  if (time) {
+    const [h, m] = time.split(':').map(Number);
+    const at = new Date(now);
+    at.setHours(h!, m!, 0, 0);
+    if (at.getTime() <= now.getTime()) return { problem: says('card.returnPassed') };
+    returnAt = at.toISOString();
+  }
+  return { body: { kind, message: text.trim(), returnAt } };
+}
+
+/** Lunch, a break, a delay, a field reset, or one line of the host's own, with an optional return time. */
+export function StatusCardDialog({ onClose }: { onClose: () => void }) {
+  const { toast } = useDesk();
+  const [kind, setKind] = useState<StatusCardKind>('lunch');
+  const [text, setText] = useState('');
+  const [time, setTime] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problems, setProblems] = useState<string[]>([]);
+  const submit = async () => {
+    const q = statusCardRequest(kind, text, time, new Date());
+    if ('problem' in q) return setProblems([q.problem]);
+    setBusy(true);
+    const r = await post('/api/status-card', q.body);
+    setBusy(false);
+    if (!r.ok) return setProblems(r.problems ?? [r.says]);
+    toast(says('card.up'), 'ok');
+    onClose();
+  };
+  return (
+    <Modal
+      title="Show a status card"
+      onClose={onClose}
+      busy={busy}
+      actions={
+        <>
+          <button type="button" className="btn" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy}>
+            Show card
+          </button>
+        </>
+      }
+    >
+      <Problems items={problems} />
+      <div className="field-row">
+        <label htmlFor="card-kind">Kind</label>
+        <select id="card-kind" className="select" value={kind} onChange={(e) => setKind(e.target.value as StatusCardKind)}>
+          {(Object.keys(STATUS_CARD_LABELS) as StatusCardKind[]).map((k) => (
+            <option key={k} value={k}>
+              {STATUS_CARD_LABELS[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field-row">
+        <label htmlFor="card-text">{kind === 'custom' ? 'Text on screens (one line)' : 'Text on screens (one line, optional)'}</label>
+        <input id="card-text" className="input" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} />
+      </div>
+      <div className="field-row">
+        <label htmlFor="card-time">Back at (optional)</label>
+        <input id="card-time" className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+      </div>
     </Modal>
   );
 }

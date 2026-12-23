@@ -15,14 +15,16 @@ import { SCORER_WORDS, fieldStripLabel, finalScoreStep, pointsHint, sideStripLab
 /**
  * @typedef {{ label: string, kind: string, min: number | null, max: number | null, choices: string[] | null, side: string | null, entry?: string }} PathInfo
  *   One path from /api/score/context.
- * @typedef {{ id: string, label: string, scope: string, kind: string, period: string, entry: string, points?: number, credit?: { to: string }, instances?: number }} SeasonField
- *   One scoring field from /api/public-season.
+ * @typedef {{ id: string, label: string, scope: string, kind: string, period: string, entry: string, points?: number, credit?: { to: string, ownerField?: string }, instances?: number, min?: number, max?: number, choices?: string[] }} SeasonField
+ *   One scoring field from /api/public-season. An `owner` credit names the choice field that says whose it is.
  * @typedef {{ kind: 'robot' | 'side' | 'field', side: string | null, station: string | null, fieldId: string, instance: number | null }} PathParts
  * @typedef {{ big: string, small: string }} SideTag
  * @typedef {{
  *   path: string, fieldId: string, label: string, kind: string, min: number | null, max: number | null,
  *   choices: Array<{ value: string, label: string }>, points: number, credit: string, hint: string, tag: SideTag | null,
+ *   ownerPath: string | null,
  * }} Row
+ *   `ownerPath`: for an owner-credited field, the path of the choice that names the owner at the same instance.
  * @typedef {{ id: string, label: string, rows: Row[] }} Card
  * @typedef {'closed' | 'live' | 'check' | 'sent' | 'review' | 'committed'} Phase
  */
@@ -41,6 +43,34 @@ export function parsePath(path) {
     return { kind: 'field', side: null, station: null, fieldId: p.slice(1, -1).join('.'), instance: Number.isInteger(n) ? n : null };
   }
   return null;
+}
+
+/**
+ * The paths a scorer station would enter, laid out from the season alone, for
+ * `?preview=1`: robot rows for each of `stations` on `side`, that side's own
+ * rows, and the shared field's rows for the field station. With no side, every
+ * side's rows and the field's. The head referee's fields are never here.
+ * @param {SeasonField[]} fields
+ * @param {{ side: string | null, stations: string[] }} o
+ * @returns {Record<string, PathInfo>}
+ */
+export function previewPaths(fields, o) {
+  const sideOf = (/** @type {string} */ st) => /^(.*?)\d*$/.exec(st)?.[1] ?? st;
+  const all = !o.side;
+  const field = all || o.side === 'field';
+  const stations = all ? o.stations : o.stations.filter((st) => sideOf(st) === o.side);
+  const sides = all ? [...new Set(o.stations.map(sideOf))] : field ? [] : [/** @type {string} */ (o.side)];
+  /** @type {Record<string, PathInfo>} */
+  const out = {};
+  for (const f of fields) {
+    if (f.entry === 'headReferee') continue;
+    /** @param {string | null} side @returns {PathInfo} */
+    const info = (side) => ({ label: f.label, kind: f.kind, min: f.min ?? (f.kind === 'count' ? 0 : null), max: f.max ?? null, choices: f.choices ?? null, side, entry: f.entry });
+    if (f.scope === 'robot') for (const st of stations) out[`r.${sideOf(st)}.${st}.${f.id}`] = info(sideOf(st));
+    else if (f.scope === 'side') for (const side of sides) out[`s.${side}.${f.id}`] = info(side);
+    else if (field) for (let i = 0; i < (f.instances ?? 1); i += 1) out[`f.${f.id}.${i}`] = info(null);
+  }
+  return out;
 }
 
 /**
@@ -103,6 +133,7 @@ export function scorerCards(paths, o) {
       credit: field?.credit?.to ?? 'self',
       hint: pointsHint(info.kind, points),
       tag: parts ? sideTag(parts, { sides: o.sides, stations: o.stations, labels, teams }) : null,
+      ownerPath: field?.credit?.to === 'owner' && field.credit.ownerField && parts?.kind === 'field' && parts.instance !== null ? `f.${field.credit.ownerField}.${parts.instance}` : null,
     };
     const period = field ? field.period : o.fields.length === 0 ? '' : 'any';
     const list = byPeriod.get(period) ?? [];
@@ -132,12 +163,18 @@ export function scorerCards(paths, o) {
 /**
  * The points a row's value adds to this tablet's entry. A count is its
  * points per unit, Yes its points, and a choice its points when it names a
- * side. Fouls (credited to the other side) are never on a scorer tablet.
+ * side. A row credited to an owner adds nothing while its owner is None or
+ * not entered. Fouls (credited to the other side) are never on a scorer tablet.
  * @param {Row} row
  * @param {unknown} value
+ * @param {Record<string, unknown>} [values] the whole entry, for the owner a row is credited to
  */
-export function rowPoints(row, value) {
+export function rowPoints(row, value, values = {}) {
   if (!row.points || row.credit === 'opponent') return 0;
+  if (row.credit === 'owner') {
+    const owner = row.ownerPath ? values[row.ownerPath] : undefined;
+    if (typeof owner !== 'string' || owner === '' || owner === 'none') return 0;
+  }
   let units = 0;
   if (row.kind === 'boolean') units = value === true ? 1 : 0;
   else if (row.kind === 'count') units = typeof value === 'number' && Number.isFinite(value) ? value : 0;
@@ -147,7 +184,7 @@ export function rowPoints(row, value) {
 
 /** A card's subtotal. @param {Card} card @param {Record<string, unknown>} values */
 export function cardTotal(card, values) {
-  return card.rows.reduce((sum, r) => sum + rowPoints(r, values[r.path]), 0);
+  return card.rows.reduce((sum, r) => sum + rowPoints(r, values[r.path], values), 0);
 }
 
 /** This tablet's entry in points: every card added up. @param {Card[]} cards @param {Record<string, unknown>} values */
@@ -228,6 +265,40 @@ export function scorerPhase(o) {
   if (o.state === 'scoring') return o.finalQueued || (o.final && !o.sentBack) ? 'sent' : 'check';
   if (o.state === 'underReview') return o.finalQueued || o.final ? 'sent' : 'review';
   return 'closed';
+}
+
+/**
+ * Whether a match in scoring was sent back to this tablet. The core says so
+ * (`m.sentBack`), so a tablet that was offline through the review knows too;
+ * this tablet also knows when it saw the review itself. The core takes the
+ * final flag off every entry when it sends a match back, so a final entry
+ * from the desk while it still says sent back is this station's answer.
+ * @param {{ state: string, coreSentBack: boolean, final: boolean, seenHere: boolean }} o
+ */
+export function sentBackNow(o) {
+  if (o.state !== 'scoring') return false;
+  return (o.coreSentBack && !o.final) || o.seenHere;
+}
+
+/**
+ * A final queued before this tablet first saw the match sent back answers the
+ * earlier check, not the head referee's reason. It goes back to an ordinary
+ * entry with the same values and a new sequence number, so the scorer checks
+ * and sends final again. Anything else in the queue stays as it is.
+ * @param {Array<import('./drafts.js').Queued>} queue
+ * @param {{ matchKey: string, stationId: string, seenAt: string }} o seenAt: when this tablet first saw the send-back, as an ISO time
+ * @param {() => number} nextSeq
+ * @returns {{ queue: Array<import('./drafts.js').Queued>, changed: boolean }}
+ */
+export function unfinalStale(queue, o, nextSeq) {
+  let changed = false;
+  const out = queue.map((q) => {
+    if (q.matchKey !== o.matchKey || q.stationId !== o.stationId || q.final !== true || !(q.enteredAt < o.seenAt)) return q;
+    changed = true;
+    const { final: _final, ...rest } = q;
+    return { ...rest, seq: nextSeq() };
+  });
+  return { queue: changed ? out : queue, changed };
 }
 
 /**

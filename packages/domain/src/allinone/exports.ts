@@ -5,7 +5,7 @@
 
 import type { SeasonPack } from '@openarena/schemas';
 import { matchName, type ScheduledMatch } from '../match.js';
-import { DISPUTE_WORDS, DRAW_NOTE, rankingColumns, rankingValue } from '../labels.js';
+import { DISPUTE_WORDS, DRAW_NOTE, outcomeWords, rankingColumns, rankingValue } from '../labels.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
 import { toCsv, type CsvCell } from './csv.js';
@@ -13,6 +13,7 @@ import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
 import type { ScheduleEdit } from '../schedule.js';
 import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
+import { PLAYOFF_SAYS, type BracketView, type SelectionView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
@@ -63,7 +64,8 @@ export function scheduleChangesCsv(edits: ScheduleEdit[], names: Record<string, 
   ]);
 }
 
-export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[], names: Record<string, string> = {}): string {
+/** `playoffs` holds the playoff match keys: those earn no ranking points, so their cells stay empty. */
+export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[], names: Record<string, string> = {}, playoffs: ReadonlySet<string> = new Set()): string {
   const paths = new Set<string>();
   const flats = results.map((r) => {
     const flat = flattenBreakdown(r.breakdown);
@@ -72,7 +74,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
   });
   const pathList = [...paths].sort();
   const aggIds = pack.scoringSchema.aggregates.map((a) => a.id);
-  const header: string[] = ['match', 'matchName', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie'];
+  const header: string[] = ['match', 'matchName', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie', 'decidedBy'];
   for (const s of sideIds) header.push(`${s}Teams`, `${s}Score`, ...aggIds.map((a) => `${s}.${a}`), `${s}RP`, `${s}Disqualified`);
   header.push(...pathList);
   return toCsv([
@@ -80,12 +82,13 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
     header,
     ...results.map((r, i) => {
       const flat: FlatValues = flats[i]!;
-      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, r.result?.winner ?? '', r.result?.tie ?? ''];
+      const flag = r.outcome ?? r.result;
+      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, flag?.winner ?? '', flag?.tie ?? '', r.outcome?.reason ?? ''];
       for (const s of sideIds) {
         const side = r.sides.find((x) => x.id === s);
         cells.push(side?.teams.join(' ') ?? '', side?.score ?? '');
         for (const a of aggIds) cells.push(side?.aggregates[a] ?? '');
-        cells.push(side ? Object.values(side.rankingPoints).reduce((x, y) => x + y, 0) : '', side?.disqualified.join(' ') ?? '');
+        cells.push(side && !playoffs.has(r.matchKey) ? Object.values(side.rankingPoints).reduce((x, y) => x + y, 0) : '', side?.disqualified.join(' ') ?? '');
       }
       for (const p of pathList) cells.push(flat[p] ?? '');
       return cells;
@@ -146,5 +149,61 @@ export function heldEntriesCsv(held: StationEntry[]): string {
     [],
     ['match', 'station', 'side', 'rev', 'enteredAt', 'values'],
     ...held.map((e) => [e.matchKey, e.stationId, e.side, e.rev, e.enteredAt, JSON.stringify(e.flat ?? {})]),
+  ]);
+}
+
+/**
+ * The alliances, one row each: captain, picks, any backup, and the lineup that
+ * plays. Before selection starts it is the header alone. `picks` sets the
+ * pick columns; it defaults to the most picks any alliance has.
+ */
+export function alliancesCsv(view: SelectionView | null, teamNames: Record<string, string> = {}, picks?: number): string {
+  const alliances = view?.alliances ?? [];
+  const count = Math.max(picks ?? 0, ...alliances.map((a) => a.picks.length), 1);
+  const named = (t: string): string => (teamNames[t] ? `${t} ${teamNames[t]}` : t);
+  const pickCols = Array.from({ length: count }, (_, i) => `pick ${i + 1}`);
+  return toCsv([
+    ...head('Alliances'),
+    ['alliance', 'captain', ...pickCols, 'backup', 'lineup'],
+    ...alliances.map((a) => [
+      a.alliance,
+      named(a.captain),
+      ...pickCols.map((_, i) => (a.picks[i] !== undefined ? named(a.picks[i]!) : '')),
+      a.backup ? `${named(a.backup)}${a.replaced ? ` (replaces ${a.replaced})` : ''}` : '',
+      a.lineup.join(' '),
+    ]),
+  ]);
+}
+
+type PlayoffResult = Pick<MatchResult, 'sides' | 'outcome'>;
+
+/**
+ * The playoff bracket, one row per series in the format's order: the
+ * alliances (or where a waiting slot comes from), each match with its score
+ * (and the disqualification, when that decided it), the winner, and the status. Before the bracket is published it is the
+ * header alone.
+ */
+export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {
+  const score = (k: string): string => {
+    const r = results[k];
+    if (!r) return 'not played';
+    const of = (id: string) => r.sides.find((x) => x.id === id)?.score ?? 0;
+    const how = outcomeWords(r);
+    return `Red ${of('red')}, Blue ${of('blue')}${how ? ` (${how})` : ''}`;
+  };
+  return toCsv([
+    ...head(bracket ? `Playoffs: ${bracket.label}` : 'Playoffs'),
+    ['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status'],
+    ...(bracket?.series ?? []).map((s) => [
+      s.short,
+      s.title,
+      s.red ?? s.redFrom,
+      s.blue ?? s.blueFrom,
+      s.matchKeys.join(' '),
+      s.matchKeys.map((k) => names[k] ?? k).join('; '),
+      s.matchKeys.map(score).join('; '),
+      s.winner === null ? '' : PLAYOFF_SAYS.fromSeed(s.winner),
+      PLAYOFF_SAYS.status[s.status],
+    ]),
   ]);
 }

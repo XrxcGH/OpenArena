@@ -139,6 +139,11 @@ export function isPracticeMatch(m: { level: string }): boolean {
   return m.level === 'practice';
 }
 
+/** A playoff match earns no ranking points, whatever its log stored, so no page or export shows them for one. */
+export function isPlayoffLevel(level: string): boolean {
+  return level === 'playoff' || level === 'final';
+}
+
 const LEVEL_WORDS: Record<string, string> = {
   practice: 'Practice',
   qualification: 'Qualification',

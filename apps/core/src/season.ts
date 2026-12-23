@@ -23,8 +23,10 @@ export interface PublicSeason {
      * true, or per choice award) and who the points go to (`self`, the
      * `opponent` for fouls, the `choice` it names, or the `owner` a choice
      * field names), for hints such as "5 points each" and "+5 to Red each".
+     * An `owner` credit also names its `ownerField`, so a page can tell
+     * that nothing scores while the owner is None.
      */
-    scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry' | 'points'> & { credit: { to: ScoringField['credit']['to'] } }>;
+    scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry' | 'points'> & { credit: { to: ScoringField['credit']['to']; ownerField?: string } }>;
   } | null;
   profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }> } | null;
 }
@@ -64,7 +66,7 @@ export function publicSeason(programId: string, packId?: string | null, packs: S
             period: f.period,
             entry: f.entry,
             points: f.points,
-            credit: { to: f.credit.to },
+            credit: f.credit.to === 'owner' ? { to: f.credit.to, ownerField: f.credit.ownerField } : { to: f.credit.to },
             ...(f.min !== undefined ? { min: f.min } : {}),
             ...(f.max !== undefined ? { max: f.max } : {}),
             ...(f.choices !== undefined ? { choices: f.choices } : {}),

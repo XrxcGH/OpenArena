@@ -36,6 +36,11 @@ export interface MatchResultFlag {
   tie: boolean;
 }
 
+/** Who the bracket says won, when a disqualification and not the score decided a playoff match. */
+export interface MatchOutcome extends MatchResultFlag {
+  reason: 'disqualification';
+}
+
 /** A pack-defined object: breakdowns, ranking points, bonus objectives. */
 export type PackData = Record<string, unknown>;
 
@@ -128,8 +133,10 @@ export interface ScoreFinal {
   /** True only when the result comes from the event's scoring record. */
   official: boolean;
   sides: SideScore[];
-  /** Present for head-to-head play; omitted for table play. */
+  /** Present for head-to-head play; omitted for table play. What the score says. */
   result?: MatchResultFlag;
+  /** Present only when a disqualification decided a playoff match. It wins over `result`. */
+  outcome?: MatchOutcome;
   pack?: PackData;
 }
 

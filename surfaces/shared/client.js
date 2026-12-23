@@ -47,8 +47,12 @@ export async function measureClockOffset() {
   return body.now - (sent + back) / 2;
 }
 
+/** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
+const jittered = (ms) => ms / 2 + Math.random() * (ms / 2);
+
 /**
- * Connects to the live feed with backoff (0.5 s doubling to 10 s).
+ * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
+ * fetch that fails is tried again with the same backoff.
  * @param {ConnectOptions} options
  */
 export function connect(options) {
@@ -59,18 +63,64 @@ export function connect(options) {
   let delay = 500;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let refresh = null;
+  /** @type {ReturnType<typeof setTimeout> | null} The next try of a fetch that failed. */
+  let retry = null;
+  let retryDelay = 500;
+  let up = false;
+  /** Counts logs, so an answer asked of an earlier one is dropped. */
+  let log = 0;
+  /** The sequence of the state the screen shows; -1 before the first of this log. */
+  let loadedSeq = -1;
+  /** How many fetches have gone out. */
+  let asked = 0;
+  /** True from the moment a load is wanted until the newest fetch for it answers. */
+  let owed = false;
+
+  const stopRetry = () => {
+    if (retry) clearTimeout(retry);
+    retry = null;
+  };
+
+  const load = async () => {
+    const from = log;
+    const mine = ++asked;
+    let state;
+    try {
+      state = await fetchPublicState();
+    } catch {
+      // Keep the last picture and try again. With the socket down, the next hello asks instead.
+      if (owed && up && !retry && !refresh) {
+        retry = setTimeout(() => {
+          retry = null;
+          void load();
+        }, jittered(retryDelay));
+        retryDelay = Math.min(retryDelay * 2, 10_000);
+      }
+      return;
+    }
+    // An answer from an earlier log, or older than the one shown, is dropped.
+    if (from !== log || state.meta.lastSeq < loadedSeq) return;
+    loadedSeq = state.meta.lastSeq;
+    lastSeq = Math.max(lastSeq, loadedSeq);
+    if (mine === asked && !refresh) {
+      owed = false;
+      retryDelay = 500;
+      stopRetry();
+    }
+    try {
+      options.onState(state);
+    } catch {
+      // Keep the last picture; the next state draws again.
+    }
+  };
 
   const reloadState = () => {
+    owed = true;
+    stopRetry();
     if (refresh) return;
-    refresh = setTimeout(async () => {
+    refresh = setTimeout(() => {
       refresh = null;
-      try {
-        const state = await fetchPublicState();
-        lastSeq = Math.max(lastSeq, state.meta.lastSeq);
-        options.onState(state);
-      } catch {
-        // Keep the last picture; the socket reconnect handles recovery.
-      }
+      void load();
     }, 50);
   };
 
@@ -98,6 +148,8 @@ export function connect(options) {
       }
       if (msg.t === 'hello') {
         delay = 500;
+        retryDelay = 500;
+        up = true;
         if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
@@ -105,9 +157,13 @@ export function connect(options) {
           stream = msg.stream;
           startedAt = msg.startedAt ?? null;
           lastSeq = 0;
+          log += 1;
+          loadedSeq = -1;
           reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: msg.lastSeq }));
         } else {
+          // The last load never landed, or the core moved on: some changes (setup) are never replayed.
+          if (owed || msg.lastSeq > loadedSeq) reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: lastSeq }));
         }
         options.onStatus?.('live');
@@ -120,8 +176,10 @@ export function connect(options) {
       }
     });
     ws.addEventListener('close', () => {
+      up = false;
+      stopRetry();
       options.onStatus?.('reconnecting');
-      setTimeout(open, delay);
+      setTimeout(open, jittered(delay));
       delay = Math.min(delay * 2, 10_000);
     });
   };

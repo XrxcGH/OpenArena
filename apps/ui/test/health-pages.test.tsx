@@ -5,6 +5,8 @@ import { initialState, type DeskInfo } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
+import { StatusBar } from '../src/shell/StatusBar.js';
+import { certificateNote } from '../src/shell/status.js';
 
 (globalThis as { window?: unknown }).window ??= {};
 
@@ -47,6 +49,44 @@ describe('Sources and health', () => {
     const html = sources(stubDesk());
     expect(html).toContain('Ready, no data yet');
     expect(html).not.toContain('>Live<');
+  });
+});
+
+describe('disk and certificate notices', () => {
+  const flat = (html: string) => html.replace(/<!-- -->/g, '');
+  const bar = (desk: DeskInfo) => flat(renderToString(<StatusBar status={{ kind: 'connecting' }} desk={desk} />));
+  const damaged = stubDesk({ logDamage: [{ file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null }] });
+  const tls = (over: object, event: object | null = null) => stubDesk({}, { event, lan: { endpoints: [{ address: '10.0.0.2', category: 'production', url: 'https://10.0.0.2:8720/', listening: true, problem: null }], interfaces: [], tls: { serverFingerprint: 'AA', caFingerprint: 'BB', createdAt: null, expiresAt: null, ...over } } } as unknown as Partial<DeskInfo>);
+  const NOW = Date.parse('2027-01-10T12:00:00Z');
+
+  it('names a damaged log file and its last good entry, on the page and in the status bar', () => {
+    expect(flat(sources(damaged))).toContain('The event log file openarena%3Ashop.ndjson is damaged after entry 41');
+    expect(bar(damaged)).toContain('✕ Event log damaged');
+    expect(bar(stubDesk())).not.toContain('damaged');
+  });
+
+  it('says a start file that failed loses no score', () => {
+    const html = flat(sources(stubDesk({ snapshotOk: false })));
+    expect(html).toContain('Every score is still in the event log.');
+    expect(html).not.toContain('Not writing');
+    expect(bar(stubDesk({ snapshotOk: false }))).toContain('! Disk write failed');
+  });
+
+  it('says when OpenArena made a new certificate', () => {
+    const desk = tls({ authorityReplacedAt: '2027-01-10T00:00:00Z', authorityRenewsAt: '2028-01-10T00:00:00Z' });
+    expect(certificateNote(desk, NOW)).toContain('OpenArena made a new security certificate');
+    expect(flat(sources(desk))).toContain('OpenArena made a new security certificate');
+    expect(bar(desk)).toContain('! New certificate');
+  });
+
+  it('warns before a new certificate is due, sooner when it falls before the event ends', () => {
+    const renews = (at: string, endDate: string | null = null) => certificateNote(tls({ authorityReplacedAt: null, authorityRenewsAt: at }, endDate ? { endDate } : null), NOW);
+    expect(renews('2027-02-01T12:00:00Z')).toContain('makes a new security certificate');
+    expect(renews('2027-04-01T12:00:00Z')).toBeNull();
+    expect(renews('2027-04-01T12:00:00Z', '2027-04-03')).toContain('makes a new security certificate');
+    expect(renews('2027-04-01T12:00:00Z', '2027-02-06')).toBeNull();
+    expect(renews('2027-04-01T12:00:00Z', '2026-12-01')).toBeNull();
+    expect(certificateNote(tls({}), NOW)).toBeNull();
   });
 });
 

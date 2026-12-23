@@ -84,6 +84,8 @@ export interface StationEntry {
    * working entry and in logs written before this field.
    */
   final?: true;
+  /** The tablet that sent it. Absent in an older or imported log, and in states reduced before beta 6. */
+  device?: string;
 }
 
 export interface BreakdownProblem {

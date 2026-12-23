@@ -15,12 +15,14 @@ import {
   PIT_SCHEDULE_ROWS,
   deckRows,
   deckTimesNote,
+  dqDecided,
   fieldLabel,
   isPractice,
   lastResult,
   matchShort,
   matchViewKind,
   pages,
+  plainSides,
   rankingsView,
   returnLine,
   shownScoreView,
@@ -34,7 +36,7 @@ import { ARENA_WORDS, PIT_WORDS, SAYS, STATUS_CARD_LABELS, nowCardLine, onDeckNo
  * @typedef {import('../shared/model.js').SideLabel} SideLabel
  * @typedef {import('../shared/model.js').LiveScores} LiveScores
  * @typedef {import('../shared/clock.js').Timing} Timing
- * @typedef {{ id: string, label: string, score: number }} MiniSide
+ * @typedef {{ id: string, label: string, word: string, alliance: number | null, score: number }} MiniSide
  * @typedef {{
  *   kind: 'match' | 'last' | 'card' | 'none',
  *   label: string,
@@ -45,7 +47,7 @@ import { ARENA_WORDS, PIT_WORDS, SAYS, STATUS_CARD_LABELS, nowCardLine, onDeckNo
  *   line: string,
  * }} NowCard
  * @typedef {{ label: string, short: string, time: string, timeLabel: string }} DeckCard
- * @typedef {{ short: string, time: string, here: boolean, sides: Array<{ id: string, teams: string[] }> }} ScheduleRow
+ * @typedef {{ short: string, time: string, here: boolean, sides: Array<{ id: string, teams: string[], alliance: number | null }> }} ScheduleRow
  * @typedef {{
  *   timing?: Timing | null,
  *   live?: LiveScores,
@@ -81,7 +83,9 @@ export function nowCard(state, nowMs, opts) {
     const kind = matchViewKind(record, view, state);
     const practice = isPractice(record.match);
     const clock = clockView(opts.timing ?? null, record, nowMs, opts.stopped?.[record.match.matchKey]);
-    const sides = view.kind === 'none' ? null : view.sides.map((s) => ({ id: s.id, label: sideLabel(s.id, labels), score: s.score ?? 0 }));
+    // The view's label names a playoff alliance: "Red, alliance 1".
+    const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
+    const sides = view.kind === 'none' ? null : view.sides.map((s) => ({ id: s.id, label: s.label, word: sideLabel(s.id, labels), alliance: allianceNumber(alliances?.[s.id]), score: s.score ?? 0 }));
     const field = Object.values(state.matches.onField).filter(Boolean).length > 1 ? fieldLabel(state, record.match.fieldId) : '';
     const unofficial = sides && (view.kind === 'live' || view.kind === 'unofficial') ? PIT_WORDS.scoreUnofficial : '';
     /** @type {string[]} */
@@ -92,7 +96,7 @@ export function nowCard(state, nowMs, opts) {
       words = [clock.periodLabel || ARENA_WORDS.liveScore, practice ? ARENA_WORDS.practiceTag : unofficial];
       time = clock.text;
     } else {
-      words = [statusTag(kind, { practice })?.word ?? '', practice ? '' : unofficial];
+      words = [statusTag(kind, { practice, state: record.state })?.word ?? '', practice ? '' : unofficial];
       if (kind === 'setup' || kind === 'replay') {
         time = clock.text;
         timeLabel = ARENA_WORDS.matchLength;
@@ -107,8 +111,15 @@ export function nowCard(state, nowMs, opts) {
   const last = lastResult(state, null, labels);
   const result = last.record ? state.results[last.record.match.matchKey] : undefined;
   if (last.record && result) {
-    const sides = last.record.match.sides.map((s) => ({ id: s.id, label: sideLabel(s.id, labels), score: result.sides.find((x) => x.id === s.id)?.score ?? 0 }));
-    return { kind: 'last', label: nowCardLine([PIT_WORDS.lastResult, ARENA_WORDS.final]), short: matchShort(last.record.match), sides, time: '', timeLabel: '', line: '' };
+    const alliances = state.playoffs?.byMatch?.[last.record.match.matchKey];
+    const sides = plainSides(state, last.record, labels).map((s) => ({
+      id: s.id,
+      label: s.label,
+      word: sideLabel(s.id, labels),
+      alliance: allianceNumber(alliances?.[s.id]),
+      score: result.sides.find((x) => x.id === s.id)?.score ?? 0,
+    }));
+    return { kind: 'last', label: nowCardLine([PIT_WORDS.lastResult, dqDecided(result, labels) || ARENA_WORDS.final]), short: matchShort(last.record.match), sides, time: '', timeLabel: '', line: '' };
   }
   return { kind: 'none', label: ARENA_WORDS.now, short: '', sides: null, time: '', timeLabel: '', line: SAYS.noMatch.what };
 }
@@ -144,18 +155,28 @@ export function scheduleView(state, nowMs, opts) {
   const labels = opts.labels ?? [];
   const deck = deckRows(state, nowMs, null).filter((r) => r.now === '');
   const shown = deck.slice(0, PIT_SCHEDULE_ROWS);
-  const rows = shown.map((r) => ({
-    short: matchShort(r.record.match),
-    time: r.atMs === null ? '' : opts.clockText(r.atMs),
-    here: r.onDeck,
-    sides: r.record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams] })),
-  }));
+  const rows = shown.map((r) => {
+    // A playoff match names each side's alliance; null outside the playoffs.
+    const alliances = state.playoffs?.byMatch?.[r.record.match.matchKey];
+    return {
+      short: matchShort(r.record.match),
+      time: r.atMs === null ? '' : opts.clockText(r.atMs),
+      here: r.onDeck,
+      sides: r.record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams], alliance: allianceNumber(alliances?.[s.id]) })),
+    };
+  });
   const fields = [...new Set(shown.map((r) => r.record.match.fieldId))];
   const onDeck = shown.find((r) => r.onDeck);
   const note = nowCardLine([fields.length === 1 && fields[0] ? fieldLabel(state, fields[0]) : '', onDeck ? onDeckNote(matchShort(onDeck.record.match)) : '']);
   const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
   const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
   return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
+}
+
+/** An alliance number from the playoffs' by-match map, or null. @param {unknown} v @returns {number | null} */
+function allianceNumber(v) {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number.parseInt(v, 10) : NaN;
+  return Number.isFinite(n) ? n : null;
 }
 
 /**

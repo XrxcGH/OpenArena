@@ -13,7 +13,7 @@
  * posted result.
  */
 
-import { formatMatchKey } from '@openarena/event-log';
+import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
 import type { AllianceRules, BracketMatch, PlayoffFormat, SeasonPack, SlotRef } from '@openarena/schemas';
 import type { EventSettings } from '../event.js';
 import type { MatchLevel, MatchState } from '../match.js';
@@ -74,10 +74,14 @@ export const PLAYOFF_SAYS = {
   published: (first: string | null) => (first ? `The bracket is published. ${first} is next.` : 'The bracket is published.'),
   advanced: (alliance: number, title: string) => `Alliance ${alliance} wins ${title}.`,
   scheduledNext: (titles: string[]) => (titles.length === 1 ? `${titles[0]} is scheduled.` : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]} are scheduled.`),
-  tieReplay: (title: string) => `Tie. ${title} is replayed.`,
+  tieReplay: (title: string) => `${title} is replayed.`,
   champion: (alliance: number) => `Alliance ${alliance} wins the playoffs.`,
   correctionRefused: (title: string) =>
-    `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it. Note the correct score on the match record and tell the event lead.`,
+    `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.`,
+  seedsChanged: 'The rankings or the team list changed after alliance selection started.',
+  seedsChangedTodo: 'Restart alliance selection to seed from the new rankings, or go on with the captains shown here.',
+  correctionRestart: 'Restart alliance selection after it, so the captains match the new rankings.',
+  correctionStays: 'The bracket is published, so the alliances stay as they are.',
   bracketBehind: 'The result is committed. The bracket did not update; open Alliances and playoffs.',
   bracketCaughtUp: 'The bracket is up to date.',
   behind: 'The bracket has not followed the last result yet.',
@@ -90,6 +94,7 @@ export const PLAYOFF_SAYS = {
   backupPool: (teams: string[]) => (teams.length > 0 ? `Backup teams, in rank order: ${teams.join(', ')}` : 'There are no backup teams left.'),
   status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
   replayed: 'Replayed after a tie',
+  byDisqualification: 'Decided by disqualification',
   won: 'Won',
   columns: { upper: 'Upper bracket', lower: 'Lower bracket', finals: 'Finals' } as Record<BracketColumn, string>,
   fromSeed: (alliance: number) => `Alliance ${alliance}`,
@@ -369,6 +374,29 @@ export function playoffMatchOutcome(result: Pick<MatchResult, 'sides' | 'result'
   return flag.winner === 'red' || flag.winner === 'blue' ? flag.winner : null;
 }
 
+/**
+ * The outcome to store with a bracket match's result when a disqualification,
+ * not the score, decided it. Undefined when the score decided it, and for a
+ * match outside the bracket. Everyone else reads the stored outcome.
+ */
+export function playoffOutcome(slice: PlayoffsSlice | undefined, matchKey: string, result: Pick<MatchResult, 'sides' | 'result'>): MatchOutcome | undefined {
+  if (!slice?.bracket.matchSeries[matchKey]) return undefined;
+  const decided = playoffMatchOutcome(result, slice.bracket.dqLosesForAlliance);
+  if (decided === null || decided === playoffMatchOutcome(result, false)) return undefined;
+  return { winner: decided === 'tie' ? null : decided, tie: decided === 'tie', reason: 'disqualification' };
+}
+
+/** Adds the outcome to results a log or snapshot from before it was stored left without one. The same state when none is missing. */
+export function withPlayoffOutcomes(state: OpenArenaState): OpenArenaState {
+  let results = state.scoring.results;
+  for (const key of Object.keys(state.playoffs?.bracket.matchSeries ?? {})) {
+    const r = results[key];
+    const outcome = r && !r.outcome ? playoffOutcome(state.playoffs, key, r) : undefined;
+    if (r && outcome) results = { ...results, [key]: { ...r, outcome } };
+  }
+  return results === state.scoring.results ? state : { ...state, scoring: { ...state.scoring, results } };
+}
+
 export type PlayoffWrite =
   | { kind: 'advance'; seriesId: string; winner: number; loser: number; matchKey: string }
   | { kind: 'schedule'; seriesId: string; matchKey: string; level: Extract<MatchLevel, 'playoff' | 'final'>; set: number; number: number; red: number; blue: number };
@@ -504,6 +532,8 @@ export interface SeriesView {
   replays: number;
   scores: { red: number; blue: number } | null;
   winner: number | null;
+  /** Set when a disqualification, not the score, decided the series. */
+  decidedBy: 'disqualification' | null;
 }
 
 export interface BracketView {
@@ -559,6 +589,7 @@ export function bracketView(state: OpenArenaState): BracketView | null {
       replays: Math.max(0, keys.length - 1),
       scores: result ? { red: score('red'), blue: score('blue') } : null,
       winner: decided.get(id)?.winner ?? null,
+      decidedBy: status === 'decided' ? (result?.outcome?.reason ?? null) : null,
     };
   });
   const settled = plans.every((p) => p.status === 'decided' || p.status === 'notNeeded');

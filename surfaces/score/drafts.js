@@ -8,8 +8,9 @@
  */
 
 /**
- * @typedef {{ attempt: string, values: Record<string, unknown> }} Draft
- * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string, final?: true }} Queued
+ * @typedef {{ attempt: string, values: Record<string, unknown>, rev?: number, unsent?: true }} Draft
+ *   `rev`: the desk's revision the values came from. `unsent`: a value here has not reached the desk.
+ * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string, seenRev?: number, returns?: number, final?: true }} Queued
  * @typedef {{ meta: { eventKey: string | null }, matches: { byKey: Record<string, { state: string, startedAt: string | null } | undefined> } }} PubLike
  */
 
@@ -49,14 +50,17 @@ export function sameAttempt(draft, current) {
 }
 
 /**
- * Brings drafts and the send queue in line with what the desk has open.
+ * Brings drafts and the send queue in line with what the desk has open. A
+ * draft with nothing unsent follows an entry another tablet sent for the same
+ * station; an unsent one keeps its values and the revision they came from.
  * @param {Record<string, Draft>} drafts
  * @param {Queued[]} queue
- * @param {Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>} matches the open matches from /api/score/context
+ * @param {Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown>, rev?: number, device?: string } | null }>} matches the open matches from /api/score/context
  * @param {PubLike | null} pub public state, or null before it loads
+ * @param {string} [device] this tablet's own id
  * @returns {{ drafts: Record<string, Draft>, queue: Queued[], changed: boolean, dropped: Queued[] }} dropped: the queued entries taken out, so the page can show them
  */
-export function reconcileDrafts(drafts, queue, matches, pub) {
+export function reconcileDrafts(drafts, queue, matches, pub, device = '') {
   /** @type {Record<string, Draft>} */
   const out = { ...drafts };
   let q = queue;
@@ -88,13 +92,21 @@ export function reconcileDrafts(drafts, queue, matches, pub) {
     if (draft && cur !== null) {
       if (!sameAttempt(draft.attempt, cur)) drop(key);
       else if (draft.attempt !== cur) {
-        out[key] = { attempt: cur, values: draft.values };
+        out[key] = { ...draft, attempt: cur };
         changed = true;
       }
     }
     // Start from what the desk already has, so a reloaded tablet shows its last entry.
-    if (!out[key] && m.myEntry?.flat) {
-      out[key] = { attempt: cur ?? '', values: { ...m.myEntry.flat } };
+    const mine = m.myEntry;
+    if (!mine?.flat) continue;
+    const rev = mine.rev === undefined ? {} : { rev: mine.rev };
+    const now = out[key];
+    if (!now) {
+      out[key] = { attempt: cur ?? '', values: { ...mine.flat }, ...rev };
+      changed = true;
+    } else if (now.rev !== mine.rev && (mine.device === device || !now.unsent)) {
+      // This tablet's own entry was made from this draft. Another tablet's replaces it only when nothing here is unsent.
+      out[key] = { ...now, ...(mine.device === device ? {} : { values: { ...mine.flat } }), ...rev };
       changed = true;
     }
   }

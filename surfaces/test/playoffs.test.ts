@@ -50,6 +50,13 @@ describe('playoffs on the audience display', () => {
     expect(frc.rows[0]!.cells.map((c) => c.number)).toEqual(['25502', '25507', '25511', '25513']);
   });
 
+  it('says on the card that a disqualification decided a match', () => {
+    const state = withPlayoffs({ selection: { status: 'final', alliances: ftcAlliances }, bracket: { columns: ['upper'], series: [series({ status: 'decided', scores: { red: 50, blue: 40 }, winner: 4, decidedBy: 'disqualification' })] }, byMatch: {} });
+    const card = bracketColumns(state)[0]!.cards[0]!;
+    expect(card.word).toBe('By disqualification');
+    expect(card.rows.map((r) => r.won)).toEqual([false, true]);
+  });
+
   it('marks the winner row Won in words, and names the champion', () => {
     const state = withPlayoffs({
       selection: { status: 'final', alliances: ftcAlliances },
