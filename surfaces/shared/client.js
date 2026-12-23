@@ -7,7 +7,7 @@
 
 import { READ_MS, fetchWithin } from './act.js';
 import { groundworkCredit } from './dom.js';
-import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS, crashLine } from './says.js';
+import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
 
 export { SAYS };
 
@@ -394,16 +394,15 @@ export function showEmergency(el, emergency) {
   el.classList.remove('fs-hidden');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  const from = document.createElement('p');
-  from.className = 'fs-emergency-from';
-  from.textContent = FROM_THE_EVENT;
   const kind = document.createElement('p');
   kind.className = 'fs-emergency-kind';
-  kind.textContent = `! ${EMERGENCY_LABELS[emergency.kind] ?? 'Message'}`;
+  const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
+  el.dataset.kind = word ? emergency.kind : 'custom';
+  kind.textContent = word ?? emergency.message;
   const message = document.createElement('p');
   message.className = 'fs-emergency-message';
-  message.textContent = emergency.message;
-  el.replaceChildren(from, kind, message);
+  message.textContent = word ? emergency.message : '';
+  el.replaceChildren(kind, message);
 }
 
 /** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */

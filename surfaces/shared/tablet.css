@@ -45,8 +45,8 @@ body.tablet .fs-emergency {
   background: var(--warn-btn); color: var(--on-warn);
 }
 body.tablet .fs-emergency p { margin: 0; }
-body.tablet .fs-emergency-from { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: var(--track-label); text-transform: uppercase; }
 body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px; font-weight: 800; text-transform: uppercase; }
+body.tablet .fs-emergency-kind::before { content: '! '; }
 body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
 /* Clock strip: the match clock, the period, and the side totals, under the bar. The emergency band covers it. */
 .tb-strip { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--bg-2); position: sticky; top: var(--tb-bar-h); z-index: 1; }

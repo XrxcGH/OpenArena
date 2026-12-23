@@ -53,6 +53,7 @@ Released 2026-12-23.
 - **Timer sound**: the timer remembers its sound choice, asks for a tap when the browser needs one, and has a sound test. The desk shows whether each timer's sound is on.
 - **No-shows**: a station timer shows No-show beside a team the desk marked.
 - **Emergencies**: the emergency plate and MATCH STOPPED show on every connected screen as soon as the desk sends them. Before, a screen reloaded its data first, which could take many seconds on slow Wi-Fi.
+- **Emergency screen**: the word, such as HOLD, is centered and fills most of the screen, with the message at the bottom. A custom message takes the center itself. The line "From the event" is gone. A message has at most 100 letters, and the custom box starts with a ready sentence you can change.
 - **Results stay hidden until posted**: when the desk commits a result and posts it later, screens and the pit display show no new result, ranking or bracket move until the post.
 - **Venue screens**: long event, match, period and field names no longer cut or cover the scores, clocks and team numbers on the audience display, the pit display and the timers. Long team names still end in dots.
 - **Up next**: station numbers line up with their teams, and five-digit team numbers show whole.

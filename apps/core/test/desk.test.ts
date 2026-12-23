@@ -303,7 +303,7 @@ describe('emergency banner', () => {
     const last = core.log.events.at(-1)!;
     expect(last.type).toBe('emergency.raised');
     expect(last.visibility).toBe('public');
-    expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(81), confirm: true })).json.says).toMatch(/at most 80 characters/);
+    expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(101), confirm: true })).json.says).toMatch(/at most 100 characters/);
     expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
     expect(core.state().alerts.emergency).toBeNull();
     expect((await call('/api/emergency/clear', { confirm: true })).json.says).toBe('No emergency banner is up.');

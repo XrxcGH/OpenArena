@@ -202,6 +202,39 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     expect(await textProblems(page)).toEqual([]);
   });
 
+  it('puts the emergency word large in the center and the message at the foot', { timeout: 60_000 }, async () => {
+    const plate = `(() => {
+      const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      const word = ink(document.querySelector('.fs-emergency-kind'));
+      const foot = document.querySelector('.fs-emergency-message').getBoundingClientRect();
+      return { text: document.querySelector('.fs-emergency-kind').textContent, off: Math.abs((word.left + word.right) / 2 - innerWidth / 2), wide: word.width / innerWidth, top: word.top, low: foot.top - word.bottom, foot: innerHeight - foot.bottom };
+    })()`;
+    // The words the box starts with, and the longest message (100).
+    const START = 'Please stay in your seats. The event crew is fixing the field and will be done soon.';
+    const LONGEST = 'Stay inside, away from the windows. Follow staff directions. We will tell you when it is safe to go.';
+    expect(LONGEST.length).toBe(100);
+    const found: string[] = [];
+    for (const [kind, word, message] of [
+      ['hold', 'Hold', 'Matches are on hold. Please stay where you are.'],
+      ['evacuate', 'Evacuate', 'Leave the building now by the nearest exit. Follow staff directions.'],
+      ['shelter', 'Shelter in place', 'Stay inside. Follow staff directions.'],
+      ['shelter', 'Shelter in place', LONGEST],
+      ['medical', 'Medical', 'Medical response in progress. Keep the area clear.'],
+      ['custom', START, START],
+      ['custom', LONGEST, LONGEST],
+    ] as const) {
+      const shown = states(3, readPack('frc-2026-rebuilt')).emergency!;
+      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: { kind, message }, statusCard: null } } } as never, HD, '', 'timer');
+      found.push(...(await check(`emergency, ${kind}, ${message.length}`)));
+      const p = await page.run<{ text: string; off: number; wide: number; top: number; low: number; foot: number }>(plate);
+      expect(p.text).toBe(word);
+      expect(p.off, kind).toBeLessThan(2);
+      if (kind !== 'custom') expect(p.wide, kind).toBeGreaterThan(0.6);
+      expect(Math.min(p.top, p.low, p.foot), kind).toBeGreaterThanOrEqual(0);
+    }
+    expect(found).toEqual([]);
+  });
+
   const long = readPack('frc-2026-rebuilt');
   const names = ['Autonomous period with the driver stations', 'Pause', 'Driver controlled period, first half'];
   const packs: Array<[string, number, any]> = [

@@ -260,7 +260,7 @@ export const EMERGENCY_KINDS: readonly EmergencyKind[] = ['evacuate', 'shelter',
 
 export interface EmergencyRaised {
   kind: EmergencyKind;
-  /** One line, at most 80 characters for `custom`. */
+  /** One line, at most 100 characters (200 in logs from before beta 8). */
   message: string;
   raisedBy: string;
 }

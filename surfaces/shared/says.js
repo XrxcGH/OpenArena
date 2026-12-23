@@ -74,9 +74,6 @@ export const STATUS_CARD_LABELS = {
   custom: 'Announcement',
 };
 
-/** Shown above an emergency message so a reader knows who raised it. */
-export const FROM_THE_EVENT = 'From the event';
-
 /** Label on every start time worked out from the pace of play. */
 export const ESTIMATE = 'Estimate';
 

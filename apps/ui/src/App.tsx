@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -542,7 +542,7 @@ const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hol
 function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
   const { toast } = useDesk();
   const [kind, setKind] = useState<EmergencyKind>('hold');
-  const [text, setText] = useState('');
+  const [text, setText] = useState(CUSTOM_EMERGENCY_START);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
@@ -606,7 +606,7 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
             <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => setKind(k)} />
             <span>
               <strong>{EMERGENCY_LABELS[k]}</strong>
-              <span className="why">{k === 'custom' ? 'One line you type, at most 80 characters.' : EMERGENCY_DEFAULT_TEXT[k]}</span>
+              <span className="why">{k === 'custom' ? `One line you type, at most ${CUSTOM_EMERGENCY_MAX} characters.` : EMERGENCY_DEFAULT_TEXT[k]}</span>
             </span>
           </label>
         ))}
@@ -614,7 +614,7 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
       {kind === 'custom' ? (
         <div className="field-row" style={{ marginTop: 12 }}>
           <label htmlFor="emergency-text">Banner text</label>
-          <input id="emergency-text" className="input" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} />
+          <input id="emergency-text" className="input" maxLength={CUSTOM_EMERGENCY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
         </div>
       ) : null}
     </Modal>
