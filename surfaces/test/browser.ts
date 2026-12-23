@@ -1,5 +1,5 @@
 /**
- * The audience display in a real browser, for layout tests: a small server
+ * The audience, pit, and timer pages in a real browser, for layout tests: a small server
  * with the surfaces and a made-up public state, and the computer's own Chrome
  * or Edge with no window, driven over its debugging link. No core and no
  * internet. `findBrowser()` is null where there is no such browser.
@@ -28,11 +28,23 @@ export function findBrowser(): string | null {
 export interface Shown {
   state: unknown;
   season: unknown;
+  /** Feed events the core sends once the page is linked, such as a stop. */
+  events?: Array<{ type: string; at: string; data: Record<string, unknown> }>;
 }
 
+/** The pages with no operator, by their folder. */
+export type Page = 'display' | 'pit' | 'timer';
+type Size = { width: number; height: number };
+
 export interface Display {
-  /** Opens the display on `shown` at a screen size, and waits until its fonts are in and it has drawn. */
-  open(shown: Shown, size: { width: number; height: number }, query?: string): Promise<void>;
+  /** Opens a page on `shown` at a screen size, and waits until its fonts are in and it has drawn. */
+  open(shown: Shown, size: Size, query?: string, page?: Page): Promise<void>;
+  /** Opens a page made of this HTML. */
+  openHtml(html: string, size: Size): Promise<void>;
+  /** Changes the screen size of the open page. */
+  resize(size: Size): Promise<void>;
+  /** Cuts the page's link to the core, and waits for its Reconnecting band. */
+  drop(): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
   screenshot(): Promise<Buffer>;
@@ -41,18 +53,26 @@ export interface Display {
 
 export async function startDisplay(browser: string): Promise<Display> {
   let shown: Shown = { state: null, season: null };
+  let html = '';
+  let cut = false;
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     const json = (body: unknown) => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     if (path === '/api/public-state') return json(shown.state);
     if (path === '/api/public-season') return json(shown.season);
     if (path === '/api/time') return json({ now: Date.now() });
+    if (path === '/html') return void res.writeHead(200, { 'Content-Type': TYPES.html! }).end(html);
     const file = join(SURFACES, path.replace(/^\/s\//, '').replace(/\/$/, '/index.html'));
     if (!path.startsWith('/s/') || path.includes('..') || !existsSync(file)) return void res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()!] ?? 'application/octet-stream' }).end(readFileSync(file));
   });
   const feed = new WebSocketServer({ server });
-  feed.on('connection', (ws) => ws.send(JSON.stringify({ t: 'hello', stream: 'openarena:demo', lastSeq: 10, version: 'test', startedAt: 'now' })));
+  feed.on('connection', (ws) => {
+    if (cut) return ws.terminate();
+    const { events = [] } = shown;
+    ws.once('message', () => events.forEach((e, i) => ws.send(JSON.stringify({ t: 'event', event: { ...e, stream: 'openarena:demo', seq: 11 + i } }))));
+    ws.send(JSON.stringify({ t: 'hello', stream: 'openarena:demo', lastSeq: 10, version: 'test', startedAt: 'now' }));
+  });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -95,24 +115,47 @@ export async function startDisplay(browser: string): Promise<Display> {
     return r.result.value;
   };
 
+  // Ten in the morning wherever this runs, so every start time has a two-digit hour.
+  const hours = ((34 - new Date().getUTCHours()) % 24 + 12) % 24 - 12;
+  await send('Emulation.setTimezoneOverride', { timezoneId: `Etc/GMT${hours > 0 ? '-' : '+'}${Math.abs(hours)}` });
+  const setSize = (size: Size) => send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
+  /** Waits until an expression is true in the page, its fonts are in, and it has drawn. */
+  const until = (ready: string) =>
+    run(`new Promise((done, fail) => {
+      const from = Date.now();
+      const look = async () => {
+        if (${ready}) {
+          await document.fonts.ready;
+          requestAnimationFrame(() => requestAnimationFrame(done));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew.'));
+        else setTimeout(look, 20);
+      };
+      look();
+    })`);
+
   return {
     run,
-    async open(next, size, query = '') {
+    async open(next, size, query = '', page = 'display') {
       shown = next;
-      await send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
-      await send('Page.navigate', { url: `${base}/s/display/?motion=none${query}` });
-      await run(`new Promise((done, fail) => {
-        const from = Date.now();
-        const look = async () => {
-          const arena = document.getElementById('arena');
-          if (location.pathname === '/s/display/' && arena && !arena.classList.contains('fs-hidden')) {
-            await document.fonts.ready;
-            requestAnimationFrame(() => requestAnimationFrame(done));
-          } else if (Date.now() - from > 10000) fail(new Error('The display never drew.'));
-          else setTimeout(look, 20);
-        };
-        look();
-      })`);
+      cut = false;
+      await setSize(size);
+      await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
+      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('.arena')].some((el) => !el.classList.contains('fs-hidden'))`);
+    },
+    async openHtml(next, size) {
+      html = next;
+      await setSize(size);
+      await send('Page.navigate', { url: `${base}/html` });
+      await until("location.pathname === '/html' && document.readyState === 'complete'");
+    },
+    async resize(size) {
+      await setSize(size);
+      await until(`innerWidth === ${size.width}`);
+    },
+    async drop() {
+      cut = true;
+      for (const ws of feed.clients) ws.terminate();
+      await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

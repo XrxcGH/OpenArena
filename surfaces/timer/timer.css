@@ -15,6 +15,7 @@
 .arena .timer-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
 .arena .timer-title { min-width: 0; flex: 1; }
 .arena .timer-match { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arena .timer-match[data-long] { font-size: calc(40 * var(--px)); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .arena .station {
   position: relative; overflow: hidden; flex: none;
   display: grid; grid-template-columns: auto auto; column-gap: calc(24 * var(--px)); align-items: center;
@@ -26,11 +27,15 @@
 .arena .station[data-side='blue']::before { left: auto; right: 0; }
 .arena .station-lbl { grid-row: span 2; font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; }
 .arena .station .tn { font-size: var(--d-title); line-height: 1; text-align: left; }
+/* A long team name ends in an ellipsis, so the match keeps its room. */
+.arena .station .nm { max-width: calc(480 * var(--px)); }
 .arena .station .noshow { margin-left: 0.6em; font-family: var(--theme-font-body); font-size: var(--d-label); font-weight: 700; vertical-align: middle; white-space: nowrap; }
 
+/* The word fits one line of the screen (1824 px, 0.75 em a letter): --n is its letters, from setMono. */
+.timer-word { --word: max(var(--d-fine), calc(2432 * var(--px) / var(--n, 1))); }
 /* Middle: the word, the clock, and while waiting the next match. */
 .arena .timer-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--px)); min-height: 0; text-align: center; }
-.arena .timer-word { display: inline-flex; align-items: center; gap: 0.4em; font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-hero); letter-spacing: var(--a-track); text-transform: uppercase; line-height: 1; color: var(--theme-accent); }
+.arena .timer-word { display: inline-flex; align-items: center; gap: 0.4em; font-family: var(--theme-font-mono); font-weight: 700; font-size: min(var(--d-hero), var(--word)); letter-spacing: var(--a-track); text-transform: uppercase; line-height: 1; color: var(--theme-accent); white-space: nowrap; }
 .arena .timer-word[data-tone='ink'] { color: var(--theme-ink); }
 .arena .timer-word[data-tone='quiet'] { color: var(--theme-ink-muted); }
 .arena .timer-word .ic { width: 0.8em; height: 0.8em; }
@@ -58,7 +63,7 @@
    smaller word and clock so the middle still fits under the station chip. Link lost already clears it with its own
    band and margin. */
 body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) { padding-bottom: calc(var(--d-margin) + 72 * var(--px)); }
-body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-word { font-size: var(--d-title); }
+body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-word { font-size: min(var(--d-title), var(--word)); }
 body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-clock { font-size: calc(340 * var(--px)); }
 
 /* Link lost: the theme surface between 48 px Gold bands (.lostband). */
@@ -86,7 +91,7 @@ body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .time
 }
 .arena.timer:has(#sound-prompt:not(.fs-hidden)) { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
 .arena.timer:is([data-state='waiting'], [data-state='lost']):has(#sound-prompt:not(.fs-hidden)) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
-body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-word { font-size: var(--d-title); }
+body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-word { font-size: min(var(--d-title), var(--word)); }
 body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-clock { font-size: calc(260 * var(--px)); }
 body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-next { gap: calc(8 * var(--px)); margin-top: 0; }
 body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-next-title { font-size: var(--d-primary); }

@@ -26,7 +26,7 @@ import {
   statusTag,
   type MatchResult,
 } from '../shared/model.js';
-import { ARENA_WORDS, REVIEW_STEPS, SAYS, byPoints, startsIn } from '../shared/says.js';
+import { ARENA_WORDS, LATE, REVIEW_STEPS, SAYS, byPoints, startsIn } from '../shared/says.js';
 import { renderBreakdown, renderHalf, renderQueueRow, renderRail, renderRankTable, renderSaysWhy, renderSteps, renderTicker } from '../shared/views.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -166,8 +166,8 @@ describe('the match view words', () => {
     // Each step reads its now words while current, and its done words once behind.
     expect(reviewSteps('scoring').map((s) => s.label)).toEqual(['Scorers are entering', 'Head referee is reviewing', 'Final score']);
     expect(reviewSteps('scoring')[0]).toEqual({ label: REVIEW_STEPS[0]!.now, state: 'now' });
-    expect(reviewSteps('underReview').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee is reviewing', 'Final score']);
-    expect(reviewSteps('committed').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Score committed', 'Final score']);
+    expect(reviewSteps('underReview').map((s) => s.label)).toEqual(['Scoring is closed', 'Head referee is reviewing', 'Final score']);
+    expect(reviewSteps('committed').map((s) => s.label)).toEqual(['Scoring is closed', 'Score committed', 'Final score']);
   });
 
   it('builds the final headline from the result flag', () => {
@@ -202,6 +202,8 @@ describe('the match view words', () => {
 
   it('says in how many minutes a match starts', () => {
     expect(startsIn('Estimate', 11)).toBe('Estimate \u00b7 in 11 min');
+    expect(startsIn('Estimate', 0)).toBe('Estimate \u00b7 under 1 min');
+    expect(startsIn(LATE, 0)).toBe(LATE);
   });
 });
 
@@ -238,6 +240,13 @@ describe('queue rows, the last result, and a station next', () => {
   it('reads the newest official result on the field', () => {
     expect(lastResult(state, '1').line).toBe('Last result: Qualification 1, Red 87, Blue 64');
     expect(lastResult(stateWith(recs), '1').line).toBe('');
+  });
+
+  it('keeps the match posted last when an earlier match is corrected', () => {
+    const after = iso(T0 + 90 * 60_000);
+    const posted = (n: number) => ({ ...record(n, 'posted', ['99901', '99902'], ['99903', '99904']), postedAt: iso(T0 + n * 10 * 60_000) });
+    const results = (first: string) => ({ 'demo:qm1': { ...result(), committedAt: first }, 'demo:qm2': { ...result(), matchKey: 'demo:qm2', committedAt: iso(T0 + 20 * 60_000) } });
+    for (const first of [iso(T0 + 10 * 60_000), after]) expect(lastResult(stateWith([posted(1), posted(2)], { results: results(first) }), '1').line).toContain('Qualification 2');
   });
 
   it('finds who plays next at a station', () => {

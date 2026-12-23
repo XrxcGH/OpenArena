@@ -107,7 +107,7 @@ describe('the pit now strip', () => {
 describe('the pit on-deck card and schedule', () => {
   it('names the first match not on the field, with its time and kind', () => {
     const state = schedule(2, 'running', { startedAt: iso(start) });
-    expect(deckCard(state, start, { clockText })).toEqual({ label: `${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`, short: 'Q3', time: clockText(T0 + 14 * 60_000), timeLabel: SCHEDULED });
+    expect(deckCard(state, T0, { clockText })).toEqual({ label: `${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`, short: 'Q3', time: clockText(T0 + 14 * 60_000), timeLabel: SCHEDULED });
     expect(deckCard(stateWith([record(1, 'posted', ['99901'], ['99902'])]), T0, { clockText })).toBeNull();
   });
 

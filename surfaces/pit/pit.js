@@ -16,18 +16,22 @@
  * removes fades, `dwell=<seconds>` sets how long each rankings page stays up.
  */
 
-import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
+import { creditOn, h, setFitText, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { idlePlan } from '../shared/model.js';
 import { SAYS, allianceTag } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
-import { Rotator } from '../shared/views.js';
+import { LONG_SHORT, Rotator } from '../shared/views.js';
 import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
 
 /** Seconds each rankings page stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
 /** A status card message longer than this takes two smaller lines. */
 const LONG_LINE = 30;
+/** Past this many letters the event's name, a card's line of words, and the foot line step down a size. */
+const LONG_TITLE = 32;
+const LONG_WORDS = 41;
+const LONG_FOOT = 48;
 const rotator = new Rotator(DWELL_MS);
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
@@ -52,7 +56,7 @@ function render(ctx) {
   byId('standby').classList.add('fs-hidden');
   byId('venue').classList.remove('fs-hidden');
 
-  setText(byId('title'), state.event?.name ?? '');
+  setFitText(byId('title'), state.event?.name ?? '', LONG_TITLE);
   setText(byId('head-note'), schedule.timesNote);
   setText(byId('wall'), shortClock(now));
 
@@ -78,7 +82,7 @@ function render(ctx) {
 
   setText(byId('sched-note'), schedule.note);
   renderSchedule(/** @type {HTMLTableElement} */ (byId('sched-table')), schedule);
-  setText(byId('record-line'), ranks?.label ?? '');
+  setFitText(byId('record-line'), ranks?.label ?? '', LONG_FOOT);
 }
 
 /** True when `el` already shows `input`; else remembers it. @param {HTMLElement} el @param {unknown} input */
@@ -88,6 +92,12 @@ function same(el, input) {
   el.dataset.key = key;
   return false;
 }
+
+/** A card's line of words. @param {string} label */
+const wordsLine = (label) => h('span', { class: 'nl', 'data-long': label.length > LONG_WORDS }, label);
+
+/** A match's short name: "M13 replay" takes two small lines. @param {string} short */
+const shortName = (short) => h('span', { class: 'qt', 'data-long': short.length > LONG_SHORT }, short);
 
 /**
  * The first card: its line of words, then the match, the mini score with a
@@ -117,8 +127,8 @@ function renderNowCard(el, card) {
     : null;
   const right = card.time || card.timeLabel ? h('span', { class: 'pt' }, card.time ? h('b', { class: 'mono' }, card.time) : null, card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null;
   el.replaceChildren(
-    h('span', { class: 'nl' }, card.label),
-    h('div', { class: 'nr' }, card.short ? h('span', { class: 'qt' }, card.short) : null, mini, card.line ? h('span', { class: 'nline', 'data-long': card.line.length > LONG_LINE }, card.line) : null, right),
+    wordsLine(card.label),
+    h('div', { class: 'nr' }, card.short ? shortName(card.short) : null, mini, card.line ? h('span', { class: 'nline', 'data-long': card.line.length > LONG_LINE }, card.line) : null, right),
   );
 }
 
@@ -126,8 +136,8 @@ function renderNowCard(el, card) {
 function renderDeckCard(el, card) {
   if (same(el, card)) return;
   el.replaceChildren(
-    h('span', { class: 'nl' }, card.label),
-    h('div', { class: 'nr' }, h('span', { class: 'qt' }, card.short), card.time ? h('span', { class: 'pt' }, h('b', { class: 'mono' }, card.time), card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null),
+    wordsLine(card.label),
+    h('div', { class: 'nr' }, shortName(card.short), card.time ? h('span', { class: 'pt' }, h('b', { class: 'mono' }, card.time), card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null),
   );
 }
 
@@ -177,7 +187,7 @@ function renderSchedule(table, view) {
       h(
         'tr',
         { 'data-here': r.here },
-        h('td', { class: 'm' }, r.short),
+        h('td', { class: 'm', 'data-long': r.short.includes(' ') }, r.short.replace(' replay ', ' R').replace(' replay', ' R')),
         h('td', { class: 'm' }, r.time),
         ...view.sides.map((s) => {
           const side = r.sides.find((x) => x.id === s.id);

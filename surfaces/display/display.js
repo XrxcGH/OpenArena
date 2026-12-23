@@ -16,11 +16,11 @@
  * 300) sets how long a posted final score stays up after the desk posts it.
  */
 
-import { creditOn, h, setText, STARTUP_CREDIT, syncCredit, wallClock } from '../shared/dom.js';
+import { creditOn, h, setFitText, setMono, setText, STARTUP_CREDIT, syncCredit, wallClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { RANK_PAGE, displayRecord, idlePlan, pages, queueRows, rankingsView, resultHoldMs, returnLine, showReconnecting } from '../shared/model.js';
 import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, renderAllianceTable, renderBracket, selectionHead } from '../shared/playoffs.js';
-import { ARENA_WORDS, STATUS_CARD_LABELS } from '../shared/says.js';
+import { ARENA_WORDS, LATE, STATUS_CARD_LABELS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderBreakdown, renderHalf, renderQueueRow, renderRail, renderSaysWhy, renderSteps, renderTag, renderTicker, showPanel } from '../shared/views.js';
 import { asPostedPreview, beforeFirstMatch, clockTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
@@ -30,6 +30,14 @@ const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).g
 
 /** A status card message longer than this steps down a size, so it stays inside the panel. */
 const LONG_MESSAGE = 40;
+/** A foot line or an event name longer than this steps down a size, so it stays whole. */
+const LONG_LINE = 48;
+/** The header holds this many letters of a match's name beside the tag and the field. */
+const LONG_TITLE = 24;
+
+/** The center column holds this many letters of the period word, and of the line under the clock, on one line. */
+const LONG_PHASE = 11;
+const LONG_SUB = 25;
 
 const panels = {
   match: byId('match-view'),
@@ -71,7 +79,7 @@ function setRows(rows) {
  * @param {{ title: string, of?: string, tag?: import('./frame.js').Tag | null, field?: string, page?: { at: number, of: number } | null, note?: string }} head
  */
 function setHead(head) {
-  setText(byId('title'), head.title);
+  setFitText(byId('title'), head.title, LONG_TITLE);
   setText(byId('of'), head.of ?? '');
   renderTag(byId('tag'), head.tag ?? null);
   setText(byId('field'), head.field ?? '');
@@ -97,6 +105,7 @@ function render(live) {
   // Once the feed has been down past the threshold the last picture stays up and the clock dims; surface.js shows the band.
   byId('arena').toggleAttribute('data-stale', showReconnecting(ctx));
   byId('says').toggleAttribute('data-card', Boolean(state.alerts.statusCard));
+  byId('says').toggleAttribute('data-long', (state.alerts.statusCard?.message.length ?? 0) > LONG_MESSAGE);
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
   const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));
@@ -152,7 +161,7 @@ function render(live) {
     if (b) renderHalf(byId('next-b'), b.side, b.opts);
     setText(byId('next-label'), f.startsLabel);
     setText(byId('next-time'), f.time);
-    setText(byId('next-sub'), f.sub);
+    setMono(byId('next-sub'), f.sub, LONG_SUB);
     const qrows = byId('qrows');
     const key = JSON.stringify(f.rows.map((r) => [r.record.match.matchKey, r.word, r.atMs === null ? '' : clockTime(r.atMs), r.record.match.sides]));
     if (qrows.dataset.key !== key) {
@@ -160,7 +169,7 @@ function render(live) {
       qrows.replaceChildren(...f.rows.map((r) => renderQueueRow(r, labels, clockTime)));
     }
     if (f.says) renderSaysWhy(byId('says'), f.says);
-    setText(byId('record-line'), f.rec);
+    setFitText(byId('record-line'), f.rec, LONG_LINE);
     setRows({ says: Boolean(f.says) });
     return;
   }
@@ -181,7 +190,7 @@ function render(live) {
     showPanel(panels, 'bracket');
     setHead({ title: 'Playoff bracket', note: state.playoffs?.bracket?.label ?? '' });
     renderBracket(byId('bracket-grid'), bracketColumns(state));
-    setText(byId('record-line'), championLine(state));
+    setFitText(byId('record-line'), championLine(state), LONG_LINE);
     setRows({});
     return;
   }
@@ -192,7 +201,7 @@ function render(live) {
   renderRankBoard(byId('rank-board'), rankPages[page] ?? []);
   const next = queueRows(state, ctx.now(), { fieldId, count: 3 });
   if (next.length) renderTicker(byId('ticker'), next, clockTime);
-  setText(byId('record-line'), ranks?.label ?? '');
+  setFitText(byId('record-line'), ranks?.label ?? '', LONG_LINE);
   setRows({ ticker: next.length > 0 });
 }
 
@@ -245,7 +254,7 @@ function renderMatch(ctx, record, labels) {
   const center = byId('center');
   center.classList.toggle('stop', c.mode === 'stop');
   const phase = byId('phase');
-  setText(phase, c.mode === 'clock' || c.mode === 'review' ? c.phase : '');
+  setMono(phase, c.mode === 'clock' || c.mode === 'review' ? c.phase : '', LONG_PHASE);
   phase.classList.toggle('quiet', c.quiet);
   setText(byId('center-label'), c.mode === 'final' ? c.label : '');
   const big = byId('big-word');
@@ -261,7 +270,7 @@ function renderMatch(ctx, record, labels) {
   const clock = byId('clock');
   setText(clock, c.mode === 'final' ? '' : c.clock);
   clock.classList.toggle('quiet', c.quiet);
-  setText(byId('sub'), c.sub);
+  setMono(byId('sub'), c.sub, LONG_SUB);
   setText(byId('line'), c.line);
   renderSteps(byId('steps'), c.steps ?? []);
   const order = /** @type {[string, string]} */ ([a?.side.id ?? '', b?.side.id ?? '']);
@@ -277,7 +286,7 @@ function renderMatch(ctx, record, labels) {
     renderSaysWhy(byId('says'), { what: card.message ? `${kind}: ${card.message}` : `${kind}.`, todo: returnLine(card, ctx.now(), wallClock), icon: 'bang' });
   }
   else renderSaysWhy(byId('says'), f.says);
-  setText(byId('record-line'), f.rec);
+  setFitText(byId('record-line'), f.rec, LONG_LINE);
   setRows({ rail: Boolean(f.rail), says: true });
 }
 
@@ -292,7 +301,7 @@ function renderStandby(ctx, labels, standby) {
   const f = standbyFrame(ctx.state, ctx.now(), { fieldId: ctx.params.get('field'), labels, game: ctx.season.pack?.gameName ?? '', standby });
   showFrame('idle');
   setText(byId('idle-field'), f.field);
-  setText(byId('idle-event'), f.event);
+  setFitText(byId('idle-event'), f.event, LONG_LINE);
   setText(byId('idle-game'), f.game);
   setText(byId('idle-wall'), clockTime(ctx.now()));
   const first = byId('first');
@@ -300,7 +309,7 @@ function renderStandby(ctx, labels, standby) {
   if (f.first) {
     setText(byId('first-word'), ARENA_WORDS.firstMatch);
     setText(byId('first-title'), f.first.title);
-    setText(byId('first-starts'), f.first.time ? ARENA_WORDS.startsAt : '');
+    setText(byId('first-starts'), !f.first.time ? '' : f.first.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt);
     setText(byId('first-time'), f.first.time);
     setText(byId('first-label'), f.first.label);
     const sides = byId('first-sides');

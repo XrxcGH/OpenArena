@@ -12,7 +12,7 @@
  * team in the corner; `reversed=1` swaps the sides; `motion=none` removes fades.
  */
 
-import { h, setText, shortClock } from '../shared/dom.js';
+import { h, setFitText, setMono, setText, shortClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { TIMER_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
@@ -20,6 +20,9 @@ import { renderRail } from '../shared/views.js';
 import { CuePlayer, endedFrom } from '../shared/cues.js';
 import { matchLength } from '../shared/match-clock.js';
 import { timerView } from './timer-view.js';
+
+/** A title longer than this takes two smaller lines, beside the sound button and the station chip. */
+const LONG_TITLE = 20;
 
 /** Sound cues from the season pack. Cues play only as their moment passes on this screen, never in a burst on reload. */
 const cues = new CuePlayer();
@@ -104,7 +107,7 @@ function render(ctx) {
   byId('lost-bot').classList.toggle('fs-hidden', !lost);
 
   setText(byId('field'), view.field);
-  setText(byId('match'), view.title);
+  setFitText(byId('match'), view.title, LONG_TITLE);
 
   const chip = byId('station');
   chip.classList.toggle('fs-hidden', !view.chip);
@@ -115,7 +118,11 @@ function render(ctx) {
 
   const word = byId('word');
   word.dataset.tone = view.tone;
-  if (!same(word, [view.word, view.icon])) word.replaceChildren(...(view.icon ? [icon(view.icon)] : []), view.word);
+  if (!same(word, [view.word, view.icon])) {
+    word.replaceChildren();
+    setMono(word, view.word);
+    if (view.icon) word.prepend(icon(view.icon));
+  }
 
   const clock = byId('clock');
   clock.classList.toggle('fs-hidden', !view.clock);

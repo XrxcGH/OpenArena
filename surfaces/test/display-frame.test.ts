@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import type { MatchResult } from '../shared/model.js';
-import { ARENA_WORDS, PRACTICE_LINE, SAYS } from '../shared/says.js';
+import { ARENA_WORDS, LATE, PRACTICE_LINE, SAYS } from '../shared/says.js';
 import { asPostedPreview, beforeFirstMatch, clockTime, fieldWord, headTag, matchFrame, matchOf, standbyFrame, upNextFrame } from '../display/frame.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -101,7 +101,7 @@ describe('the match frame', () => {
     expect(f.tag?.word).toBe(ARENA_WORDS.committed);
     // The head referee is done: steps 1 and 2 are done, the final score is next, and the line says the desk posts it.
     expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'done', 'next']);
-    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scorers sent their entries', 'Score committed', 'Final score']);
+    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scoring is closed', 'Score committed', 'Final score']);
     expect(f.says).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
     expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
     expect(f.halves.map((h) => h.side.score)).toEqual([80, 64]);
@@ -212,6 +212,16 @@ describe('standby', () => {
     expect(f.first?.sides.map((s) => s.teams)).toEqual([red, blue]);
     expect(f.says.todo).toContain(f.first!.time);
     expect(f.says.icon).toBe('clock');
+  });
+
+  it('says the first match, and a match up next, is running late once its published time has passed', () => {
+    const before = stateWith([record(1, 'scheduled', red, blue)]);
+    const f = standbyFrame(before, T0 + 20 * 60_000, { standby });
+    expect(f.first?.label).toBe(LATE);
+    expect(f.says).toMatchObject(SAYS.firstMatchLate);
+    const up = upNextFrame(before, T0 + 20 * 60_000);
+    expect(up).toMatchObject({ startsLabel: ARENA_WORDS.scheduledFor, sub: LATE });
+    expect(up?.time).toBe(f.first?.time);
   });
 
   it('falls back to the standby line once play has begun or nothing is published', () => {

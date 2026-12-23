@@ -31,7 +31,7 @@ import {
   breakdownView,
   upcomingWithTimes,
 } from '../shared/model.js';
-import { ARENA_WORDS, ESTIMATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn } from '../shared/says.js';
+import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn } from '../shared/says.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
@@ -192,7 +192,8 @@ export function matchFrame(state, record, opts) {
     title: matchTitle(record.match),
     of: matchOf(state, record),
     tag: headTag(state, kind, record),
-    field: fieldWord(state, record.match.fieldId),
+    // On a copy, the tag names the field.
+    field: state.mode.fieldMode === 'linked' ? '' : fieldWord(state, record.match.fieldId),
     // Held for the post, a committed score shows no Winner outline yet.
     halves: view.sides.map((side) => (kind === 'review' && side.word ? { ...side, word: /** @type {const} */ ('') } : side)).map((side) => ({ side, opts: half(side) })),
     center,
@@ -233,7 +234,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
     tag: { word: ARENA_WORDS.upNext, icon: 'clock', tone: 'out' },
     field: fieldWord(state, up.record.match.fieldId),
     halves: plainSides(state, up.record, opts.labels ?? []).map((side) => ({ side, opts: { teamsOnly: true } })),
-    startsLabel: timed ? ARENA_WORDS.startsAt : ARENA_WORDS.upNext,
+    startsLabel: !timed ? ARENA_WORDS.upNext : up.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt,
     time: up.atMs !== null ? clockTime(up.atMs) : '',
     sub: up.atMs !== null ? startsIn(up.label, minutesUntil(up.atMs, nowMs)) : '',
     rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }),
@@ -283,6 +284,6 @@ export function standbyFrame(state, nowMs, opts) {
     game: opts.game ?? '',
     field: fieldWord(state, fieldId ?? up?.record.match.fieldId ?? null),
     first,
-    says: { ...(first?.time ? firstMatchLine(first.time) : opts.standby), icon: 'clock' },
+    says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.time) : opts.standby), icon: 'clock' },
   };
 }

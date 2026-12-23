@@ -15,6 +15,7 @@ import {
   DQ_OUTCOME,
   ESTIMATE,
   FIELD_NOW,
+  LATE,
   LINKED_STANDBY,
   NOW_PLAYING,
   REVIEW_STEPS,
@@ -212,7 +213,8 @@ export function cycleSeconds(state, fieldId) {
 /**
  * Start times for upcoming matches. With a pace of play the times are
  * estimates from the last start; never earlier than now or the published
- * time. Without one they are the published times. Every time says which.
+ * time. Without one they are the published times, or running late once a
+ * minute past. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
@@ -230,7 +232,7 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     if (cycle === null || prev === null) {
-      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: SCHEDULED };
+      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: nowMs - scheduled >= 60_000 ? LATE : SCHEDULED };
     }
     let at = Math.max(prev + cycle * 1000, nowMs);
     if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
@@ -1035,8 +1037,9 @@ export function minutesUntil(atMs, nowMs) {
 }
 
 /**
- * The foot line on Up next and the pit between matches: the newest official
- * result on this field. Empty when there is none.
+ * The foot line on Up next and the pit between matches: the official result
+ * of the match posted last on this field, so a correction to an earlier match
+ * never takes its place. Empty when there is none.
  * @param {PublicState} state
  * @param {string | null} [fieldId]
  * @param {SideLabel[]} [labels]
@@ -1049,7 +1052,7 @@ export function lastResult(state, fieldId, labels = []) {
     const record = state.matches.byKey[key];
     if (!record || !result.official || isPractice(record.match)) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
-    const at = Date.parse(result.committedAt ?? '');
+    const at = Date.parse(record.postedAt ?? record.startedAt ?? result.committedAt ?? '');
     const order = Number.isFinite(at) ? at : state.matches.order.indexOf(key);
     if (order > bestAt) {
       best = { record, result };

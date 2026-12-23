@@ -31,6 +31,10 @@ import {
 } from '../shared/model.js';
 import { ARENA_WORDS, PIT_WORDS, SAYS, STATUS_CARD_LABELS, nowCardLine, onDeckNote, pageOf } from '../shared/says.js';
 
+/** The letters that fit the first card's line of words, and the note above the schedule. */
+const CARD_LINE = 51;
+const NOTE_LINE = 35;
+
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
  * @typedef {import('../shared/model.js').SideLabel} SideLabel
@@ -105,7 +109,10 @@ export function nowCard(state, nowMs, opts) {
         timeLabel = ARENA_WORDS.timeLeft;
       }
     }
-    return { kind: 'match', label: nowCardLine([ARENA_WORDS.now, field, ...words]), short: matchShort(record.match), sides, time, timeLabel, line: '' };
+    // A line too long for the card leaves out the period, never that the score is unofficial or does not count.
+    const line = nowCardLine([ARENA_WORDS.now, field, ...words]);
+    const label = line.length > CARD_LINE && kind === 'live' ? nowCardLine([ARENA_WORDS.now, field, words[1] ?? '']) : line;
+    return { kind: 'match', label, short: matchShort(record.match), sides, time, timeLabel, line: '' };
   }
 
   const last = lastResult(state, null, labels);
@@ -167,7 +174,10 @@ export function scheduleView(state, nowMs, opts) {
   });
   const fields = [...new Set(shown.map((r) => r.record.match.fieldId))];
   const onDeck = shown.find((r) => r.onDeck);
-  const note = nowCardLine([fields.length === 1 && fields[0] ? fieldLabel(state, fields[0]) : '', onDeck ? onDeckNote(matchShort(onDeck.record.match)) : '']);
+  const field = fields.length === 1 && fields[0] ? fieldLabel(state, fields[0]) : '';
+  const full = nowCardLine([field, onDeck ? onDeckNote(matchShort(onDeck.record.match)) : '']);
+  // The on-deck card names the match too, so a note with no room keeps the field.
+  const note = field && full.length > NOTE_LINE ? field : full;
   const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
   const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
   return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };

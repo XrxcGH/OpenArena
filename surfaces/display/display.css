@@ -41,6 +41,9 @@
 /* A status card in the says-why row: the message gives way, never the return time. */
 .arena .sayswhy[data-card] b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .arena .sayswhy[data-card] span { flex: none; }
+/* A long message steps down a size and takes two lines. */
+.arena .sayswhy[data-card][data-long] { align-items: center; }
+.arena .sayswhy[data-card][data-long] b { font-size: calc(32 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 
 /* Header slots a view leaves empty (the page dots, the page note, the tag, the field) take no room. */
 .arena .head .right > :empty { display: none; }
@@ -48,8 +51,13 @@
 /* The credit slot sits at the far right of the foot. */
 .arena .foot > #credit { margin-left: auto; }
 
-/* The line under the center clock stays on one line. */
-.arena .center .sub { white-space: nowrap; }
+/* A long title takes two smaller lines, whole, beside the tag and the field. */
+.arena .head h1:has(#title[data-long]) { font-size: calc(40 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* The period word and the line under the clock size to the center column (540 px, 0.75 em a letter): --n is the
+   letters in the longest line, from setMono. Past one line's worth they take two. */
+.arena .phase, .arena .center .sub { --word: max(var(--d-fine), calc(720 * var(--px) / var(--n, 1))); }
+.arena .phase { font-size: min(var(--d-primary), var(--word)); }
+.arena .center .sub { font-size: min(var(--d-label), var(--word)); }
 
 /* ======================================================================
    Standby with an event open: the drafting grid (allowed on standby
@@ -66,6 +74,7 @@
 .arena .idle-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
 .arena .idle-name { min-width: 0; }
 .arena .idle-event { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); letter-spacing: -0.02em; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.arena .idle-event[data-long] { font-size: var(--d-title); -webkit-line-clamp: 3; }
 .arena .idle-game { font-size: var(--d-secondary); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .arena .idle-now { text-align: right; flex: none; }
 .arena .idle-now .wall { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-title); line-height: 1; }

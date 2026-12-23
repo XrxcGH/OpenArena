@@ -3,6 +3,9 @@
    schedule at the pit's dense tier: 46 px rows with 40 px cells. */
 .arena.pit { grid-template-rows: var(--a-head) calc(120 * var(--px)) minmax(0, 1fr) var(--a-foot); }
 
+/* A long event name takes two smaller lines. */
+.pit .head h1:has(#title[data-long]) { font-size: calc(40 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
 /* Now strip: what is on the field (or the last result), and the match on deck. */
 .pit .pit-now { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: calc(40 * var(--px)); min-height: 0; }
 .pit .pit-now[data-single] { grid-template-columns: minmax(0, 1fr); }
@@ -13,6 +16,10 @@
   min-width: 0; overflow: hidden;
 }
 .pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A long line sets its letters close. */
+.pit .nowcard .nl[data-long] { line-height: 1.4; letter-spacing: 0; }
+/* A long short name ("M13 replay") takes two small lines, so the scores and the clock keep their room. */
+.pit .nowcard .qt[data-long] { font-size: var(--d-fine); white-space: normal; max-width: 5em; }
 /* The last result can say who won by disqualification: closer letters keep it on one line. */
 .pit .nowcard[data-kind='last'] .nl { letter-spacing: 0.05em; }
 .pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(16 * var(--px)); min-width: 0; white-space: nowrap; }
@@ -35,6 +42,7 @@
 .pit .pit-col { min-width: 0; min-height: 0; }
 .pit .col-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--a-gap); margin-bottom: calc(2 * var(--px)); white-space: nowrap; }
 .pit .col-h h2 { margin: 0; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--pit-text); letter-spacing: -0.01em; line-height: 1.1; }
+#sched-note { letter-spacing: 0.05em; }
 .pit .col-h .lbl { font-size: var(--d-fine); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pit .pit-empty { margin: calc(24 * var(--px)) 0 0; font-size: var(--d-secondary); color: var(--theme-ink-muted); }
 
@@ -53,6 +61,8 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .pit .tbl td.m { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-text); }
+/* A replay's name ("M13 R") steps down to stay on its line. */
+.pit .tbl td.m[data-long] { font-size: var(--d-fine); }
 .pit .tbl td.r, .pit .tbl th.r { text-align: right; }
 .pit .tbl td.dim { color: var(--theme-ink-muted); font-size: var(--pit-dim); }
 .pit .tbl .mono { font-family: var(--theme-font-mono); }
@@ -61,7 +71,7 @@
 #rank-table col.c-rank { width: 12%; }
 #rank-table col.c-team { width: 20%; }
 #rank-table col.c-score { width: 16%; }
-#rank-table col.c-record { width: 20%; }
+#rank-table col.c-record { width: 22%; }
 
 /* The schedule: the on-deck row in the accent fill; each side's teams behind its bar. */
 #sched-table col.c-match { width: 15%; }
@@ -75,7 +85,8 @@
 /* Three teams a side (FRC): the time columns narrow and the numbers step down to the pit's head size, so three five-digit numbers fit. */
 #sched-table[data-teams='3'] col.c-match { width: 13%; }
 #sched-table[data-teams='3'] col.c-time { width: 17%; }
-#sched-table[data-teams='3'] td { padding: 0 calc(6 * var(--px)); }
+#sched-table[data-teams='3'] td, #sched-table[data-teams='3'] th { padding-left: calc(6 * var(--px)); padding-right: calc(6 * var(--px)); }
+#sched-table[data-teams='3'] th { letter-spacing: 0.1em; }
 #sched-table[data-teams='3'] .sd { font-size: var(--pit-head); gap: calc(6 * var(--px)); }
 #sched-table[data-teams='3'] .sd .sn + .sn { margin-left: 0; }
 /* Playoffs: the side's bar widens into a chip that carries its alliance, in plate ink on the alliance color (bold at

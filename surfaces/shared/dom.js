@@ -29,6 +29,27 @@ export function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
+/** Sets text and marks it `data-long` past `max` letters, so its style can step down a size or take two lines. @param {HTMLElement} el @param {string} text @param {number} max */
+export function setFitText(el, text, max) {
+  setText(el, text);
+  el.toggleAttribute('data-long', text.length > max);
+}
+
+/**
+ * Sets a line of mono type and its length in letters (--n), so its style can
+ * size it to the room it has. Past `one` letters it may take two lines, and
+ * --n is the longer of them.
+ * @param {HTMLElement} el
+ * @param {string} text
+ * @param {number} [one]
+ */
+export function setMono(el, text, one = Infinity) {
+  if (el.textContent === text && el.style.getPropertyValue('--n')) return;
+  setText(el, text);
+  const cuts = text.length > one ? [...text.matchAll(/ /g)].map((m) => Math.max(m.index, text.length - m.index - 1)) : [];
+  el.style.setProperty('--n', String(Math.max(1, Math.min(text.length, ...cuts))));
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 
 /** The Groundwork mark: the ground symbol, a stem over three bars, one color, butt caps. */
