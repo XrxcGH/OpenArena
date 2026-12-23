@@ -81,7 +81,8 @@ export interface DayPlan {
 
 /** What the season and the event settings give the planner. */
 export interface DaySeason {
-  ftc: boolean;
+  /** Two robots a side, as the profile says: shorter times between matches, and rest is counted from the end of a match. */
+  small: boolean;
   matchSec: number;
   resetSec: number;
   shape: ScheduleShape;
@@ -96,7 +97,7 @@ export interface DaySeason {
 
 export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { fields: Array<{ fieldId: string }>; timeZone: string }): DaySeason {
   return {
-    ftc: pack.programId === 'ftc',
+    small: shape.teamsPerSide < 3,
     matchSec: matchLengthSec(pack),
     resetSec: pack.fieldResetSec,
     shape,
@@ -121,8 +122,8 @@ export const FUN_TIMES = {
   people: { set: 600, setEach: false, each: 660, close: 300, spare: 300 },
 } as const;
 
-export function funSec(who: FunWho, count: number, ftc: boolean): number {
-  const f = FUN_TIMES[who === 'people' ? 'people' : ftc ? 'robotsFtc' : 'robots'];
+export function funSec(who: FunWho, count: number, small: boolean): number {
+  const f = FUN_TIMES[who === 'people' ? 'people' : small ? 'robotsFtc' : 'robots'];
   return count <= 0 ? 0 : (f.setEach ? count * (f.set + f.each) : f.set + count * f.each) + f.close + f.spare;
 }
 
@@ -132,7 +133,7 @@ export function selectionSec(alliances: number, pickSec: readonly number[]): num
 }
 
 export function blockSec(plan: DayPlan, block: DayBlock, s: DaySeason): number {
-  if (block.fun) return funSec(block.fun.who, block.fun.count, s.ftc);
+  if (block.fun) return funSec(block.fun.who, block.fun.count, s.small);
   if (block.kind !== 'lunch') return block.min * 60;
   const inside = funInLunchSec(plan, block.id, s);
   // The crew keeps its own break in one piece, so a lunch that is too short grows.
@@ -195,7 +196,7 @@ export interface PlayoffTime {
 }
 
 /** Minutes the matches before a break take beyond the clock: FRC until the field is clear, FTC until the result is out. */
-const afterMatchSec = (s: DaySeason): number => (s.ftc ? 30 : s.resetSec);
+const afterMatchSec = (s: DaySeason): number => (s.small ? 30 : s.resetSec);
 
 /** Awards, then nothing: what stands in the break before a playoff match, in seconds. */
 export function breakContentSec(plan: DayPlan, before: string, s: DaySeason): number {
@@ -222,7 +223,7 @@ export function playoffTimes(plan: DayPlan, s: DaySeason, startMs: number, block
   if (!plan.playoffs || !format) return [];
   const { matches, finals } = plannedPlayoffs(format);
   const overMs = (s.matchSec + afterMatchSec(s)) * 1000;
-  const restFromMs = s.ftc ? overMs : s.matchSec * 1000;
+  const restFromMs = s.small ? overMs : s.matchSec * 1000;
   const restMs = s.playoffRestMin * 60_000;
   const at = new Map<string, number>();
   const out: PlayoffTime[] = [];
@@ -252,7 +253,7 @@ export function playoffsLongerSec(plan: DayPlan, s: DaySeason): number {
   const format = dayFormat(plan, s);
   if (!format) return 0;
   const over = s.matchSec + afterMatchSec(s);
-  return plannedPlayoffs(format).overtime * (15 * 60 + over) + (s.ftc ? s.playoffRestMin * 60 : 600) + s.matchSec;
+  return plannedPlayoffs(format).overtime * (15 * 60 + over) + (s.small ? s.playoffRestMin * 60 : 600) + s.matchSec;
 }
 
 // ---------------------------------------------------------------------------
@@ -291,7 +292,7 @@ export function firstDayPlan(s: DaySeason, event: { startDate: string; endDate: 
     v: 1,
     teams,
     days: dates.map((date) => ({ date, doors: '08:00', first: '09:00', stop: '17:00', closes: null })),
-    cycleSec: Math.max(s.matchSec + 60, (s.ftc ? 360 : 420) * s.fieldIds.length),
+    cycleSec: Math.max(s.matchSec + 60, (s.small ? 360 : 420) * s.fieldIds.length),
     restMin: 10,
     keepFreeMin: null,
     mostEach: null,
@@ -334,8 +335,8 @@ export function setPlayoffs(plan: DayPlan, s: DaySeason, formatId: string | null
   const same = plan.playoffs?.formatId === format.id;
   return {
     ...plan,
-    selection: { ...(plan.selection ?? { at: null, beforeMin: s.ftc ? 10 : 8, pickSec: Array.from({ length: s.picks }, (_, i) => (s.ftc ? 30 : i === 0 ? 45 : 90)), gapMin: 15 }), day: selectionDay },
-    playoffs: { ...(plan.playoffs ?? { at: null, cycleSec: s.ftc ? 360 : 540 }), day: playoffDay, formatId: format.id, breaks: same ? plan.playoffs!.breaks : officialBreaks(format) },
+    selection: { ...(plan.selection ?? { at: null, beforeMin: s.small ? 10 : 8, pickSec: Array.from({ length: s.picks }, (_, i) => (s.small ? 30 : i === 0 ? 45 : 90)), gapMin: 15 }), day: selectionDay },
+    playoffs: { ...(plan.playoffs ?? { at: null, cycleSec: s.small ? 360 : 540 }), day: playoffDay, formatId: format.id, breaks: same ? plan.playoffs!.breaks : officialBreaks(format) },
     blocks: plan.blocks.map((b) => (b.place.at === 'playoff' && !known.has(b.place.before) ? { ...b, place: { at: 'end' } } : b)),
     awards: plan.awards.map((a) => (a.before && !known.has(a.before) ? { ...a, before: null } : a)),
   };
@@ -435,7 +436,7 @@ export function placeAwards(plan: DayPlan, s: DaySeason, where: AwardPlaces): Da
 export function withOpening(plan: DayPlan, s: DaySeason): DayPlan {
   if (plan.blocks.some((b) => b.place.at === 'start')) return plan;
   const make = (id: string, kind: DayBlockKind, title: string, min: number): DayBlock => ({ id, kind, title, min, place: { at: 'start', day: 0 } });
-  return { ...plan, blocks: [...(s.ftc ? [] : [make('open1', 'fieldOpen', 'Field open for teams', 30)]), make('meeting1', 'ceremony', "Drivers' meeting", 15), make('opening1', 'ceremony', 'Opening', 10), ...plan.blocks] };
+  return { ...plan, blocks: [...(s.small ? [] : [make('open1', 'fieldOpen', 'Field open for teams', 30)]), make('meeting1', 'ceremony', "Drivers' meeting", 15), make('opening1', 'ceremony', 'Opening', 10), ...plan.blocks] };
 }
 
 const NEW_BLOCKS: Record<Exclude<DayBlockKind, 'fun' | 'lunch'>, { title: string; min: number; place: (day: number) => DayPlace }> = {

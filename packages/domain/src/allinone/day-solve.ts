@@ -364,7 +364,7 @@ export function qualificationBlocks(c: DayContext, starts: readonly number[], ot
   return out;
 }
 
-export const byTime = (a: TimedBlock, b: TimedBlock): number => a.start - b.start || Number(Boolean(a.inside)) - Number(Boolean(b.inside)) || a.end - b.end;
+export const byTime = (a: TimedBlock, b: TimedBlock): number => a.day - b.day || a.start - b.start || Number(Boolean(a.inside)) - Number(Boolean(b.inside)) || a.end - b.end;
 
 /** Every day's end, and the last day's three finish times. */
 export function dayEnds(c: DayContext, starts: readonly number[], blocks: readonly TimedBlock[]): DayEnd[] {
