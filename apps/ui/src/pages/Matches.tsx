@@ -1,7 +1,8 @@
-import { Fragment, useCallback, useEffect, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   MATCH_STATE_LABELS,
   MATCH_STATE_TONE,
+  isPlayoffLevel,
   isPracticeMatch,
   matchName,
   matchShort,
@@ -11,7 +12,9 @@ import {
   resultWords,
   sidesPlayed,
   winningSide,
+  type DeskCrewView,
   type EmergencyKind,
+  type HeadRefereeView,
   type MatchRecord,
   type MatchResult,
   type OpenArenaState,
@@ -21,11 +24,12 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
-import { stampOf, startOf } from '../lib/time.js';
+import { stampOf, startOf, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { useStopLabel } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
+import './allinone/board.css';
 import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import {
@@ -53,6 +57,8 @@ import {
   type ResultFacts,
   upcomingStart,
 } from './allinone/console.js';
+import { SEND_BACK_CREW, SEND_BACK_SCORERS, boardWaiting, crewCanPost, headRefereeLost, overAt, savedHere, sendBackText, sideOf, sinceClock, waitTablets, type SendBackChoice } from './allinone/board.js';
+import { BoardFoot, CardPanel, countMarks, Go, HeadRefereeLost, HeldPanel, LookedDialog, MissingList, ReplayDialog, ScoreBand, SendBackDialog, StoppedPanel, Tiles, WaitingLine, type Tile } from './allinone/MatchBoard.js';
 import { CommitDialog, LostDialog } from './allinone/CommitSheet.js';
 import { EndEarlyButton } from './allinone/EndEarly.js';
 import { OfficialButton, OfficialStatus, useOfficial } from './allinone/OfficialAccess.js';
@@ -69,6 +75,8 @@ export interface ConsoleReply {
   stations: Array<{ stationId: string; label: string; side: string; lastSeenMsAgo: number | null; here: boolean; claimed?: boolean; contested?: boolean; queued?: number | null; held?: number | null }>;
   start: { missing: Array<{ stationId: string; label: string }>; blockers: string[] } | null;
   stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null;
+  /** The referee crew's part of the match; null or absent at an event without a crew. */
+  crew?: DeskCrewView | null;
 }
 
 /** Why Start match is off, in sentences: tablets to sign in, tablets to wake up, and anything else that blocks. */
@@ -121,7 +129,11 @@ interface ReviewReply {
   nextUnplayed: string | null;
   /** The name of that match, such as Qualification 6. */
   nextUnplayedTitle?: string | null;
+  crew?: HeadRefereeView | null;
 }
+
+/** Actions whose result the board itself shows. */
+const BOARD_SAYS = new Set(['/api/match/load', '/api/match/unload', '/api/match/start', '/api/match/end', '/api/match/post', '/api/review/post', '/api/review/commit', '/api/review/announced', '/api/match/drivers-told']);
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
 
@@ -173,13 +185,16 @@ export function MatchesPage({ state }: PageProps) {
     };
   };
   const fieldsNow = fieldIds.map(fieldNow);
+  // One field at a time fills the page; the tabs say what the others do.
+  const [picked, setPicked] = useState('');
+  const shown = fieldsNow.find((f) => f.fieldId === picked) ?? fieldsNow.find((f) => f.record) ?? fieldsNow[0];
+  const card = state.alerts.statusCard?.kind ?? null;
+  const emergency = state.alerts.emergency?.kind ?? null;
   const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
 
   return (
     <>
-      <PageHeader title="Matches" sub="Run matches on each field. Screens follow what you do here.">
-        {official.has ? <OfficialStatus timeZone={state.event.settings?.timeZone} /> : null}
-      </PageHeader>
+      {scheduled.length === 0 && !anyOnField ? <PageHeader title="Matches" sub="Run matches on each field. Screens follow what you do here." /> : <h1 className="sr-only">Matches</h1>}
       {!allInOne ? <Callout>{message('aio.notAllInOne').what}</Callout> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
       {scheduled.length === 0 && !anyOnField ? (
@@ -199,16 +214,34 @@ export function MatchesPage({ state }: PageProps) {
         </>
       ) : (
         <>
-          {fieldsNow.map((f, i) => (
-            <div key={f.fieldId} className="mc-cols">
-              <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
-              <div className="mc-stack">
-                <ProjectorCard field={f} />
-                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={state.alerts.statusCard?.kind ?? null} emergency={state.alerts.emergency?.kind ?? null} /> : null}
-                <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
-              </div>
+          {fieldsNow.length > 1 ? (
+            <div className="mb-fields" role="group" aria-label="Field">
+              {fieldsNow.map((f) => (
+                <button key={f.fieldId} type="button" aria-pressed={f === shown} data-state={f.record?.state} onClick={() => setPicked(f.fieldId)}>
+                  {f.fieldLabel}
+                  <small>{f.record ? `${matchShort(f.record.match)} ${MATCH_STATE_LABELS[f.record.state]}` : 'No match'}</small>
+                </button>
+              ))}
             </div>
-          ))}
+          ) : null}
+          {shown ? (
+            <FieldConsole
+              key={shown.fieldId}
+              label={shown.fieldLabel}
+              fieldId={shown.fieldId}
+              record={shown.record ? state.matches.byKey[shown.record.match.matchKey] : undefined}
+              pack={pack}
+              packStations={packStations}
+              state={state}
+              now={now}
+              onAir={screenRows([{ kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
+            >
+              <ProjectorCard field={shown} />
+              <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={card} emergency={emergency} />
+              <UpNextCard field={shown} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
+            </FieldConsole>
+          ) : null}
+          {official.has ? <OfficialStatus timeZone={state.event.settings?.timeZone} /> : null}
           {practiceCard}
           {scheduled.length > 0 ? (
             <Section title="Scheduled matches">
@@ -346,6 +379,8 @@ function FieldConsole({
   packStations,
   state,
   now,
+  onAir,
+  children,
 }: {
   label: string;
   fieldId: string;
@@ -354,6 +389,9 @@ function FieldConsole({
   packStations: ScorerStationDefinition[];
   state: PageProps['state'];
   now: number;
+  /** What the audience display for this field shows now. */
+  onAir: string;
+  children: ReactNode;
 }) {
   const act = useAction();
   const { toast, go } = useDesk();
@@ -363,8 +401,10 @@ function FieldConsole({
   /** The one station the Mark lost dialog is about. */
   const [losing, setLosing] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
-  // What the scorers should check when the match goes back to them; every scorer tablet shows it.
-  const [backReason, setBackReason] = useState('');
+  const [sendingBack, setSendingBack] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  /** What to do once the desk said that it looked at the fouls. */
+  const [looking, setLooking] = useState<'post' | 'postAndLoad' | null>(null);
   const key = record?.match.matchKey ?? null;
   const name = record ? matchName(record.match) : '';
   const practice = record ? isPracticeMatch(record.match) : false;
@@ -414,11 +454,15 @@ function FieldConsole({
   useEffect(() => {
     clear();
   }, [key, record?.state, clear]);
-  // A dialog never carries to another match.
+  // A dialog never carries to another match, or past the step it belongs to.
+  const step = waiting ? 'review' : record?.state;
   useEffect(() => {
     setLosing(null);
     setCommitting(false);
-  }, [key]);
+    setSendingBack(false);
+    setReplaying(false);
+    setLooking(null);
+  }, [key, step]);
   // One that closed by itself is let go, so it never opens again without a press.
   const inReview = Boolean(waiting && !practice && review?.ok && review.view && !committed);
   const open = openDialogs({ losing, committing }, { inReview, missing });
@@ -429,6 +473,9 @@ function FieldConsole({
   const closeDialogs = useCallback(() => {
     setLosing(null);
     setCommitting(false);
+    setSendingBack(false);
+    setReplaying(false);
+    setLooking(null);
     clear();
   }, [clear]);
 
@@ -436,7 +483,8 @@ function FieldConsole({
   const run = async (path: string, body: Record<string, unknown>) => {
     const r = await act.run(path, body);
     if (r.ok) {
-      toast(typeof r.says === 'string' ? r.says : 'Saved.', 'ok');
+      // The board shows each step of the match itself, and a toast would stand over the next press.
+      if (!BOARD_SAYS.has(path)) toast(typeof r.says === 'string' ? r.says : 'Saved.', 'ok');
       const backup = r.backup as { ok?: boolean; reason?: string | null } | null | undefined;
       if (backup && backup.ok === false) toast(`Committed, but the backup failed: ${backup.reason ?? 'no reason given'}`, 'warn');
       act.clear();
@@ -475,7 +523,271 @@ function FieldConsole({
   const sentFinal = new Set(review?.view?.sentFinal ?? []);
   const committedAt = committed?.committedAt ? stampOf(committed.committedAt, state.event.settings?.timeZone) : '';
 
+  // ---- The board: what is done, who everyone waits for, and the next press.
+  const tz = state.event.settings?.timeZone;
+  const crew = view?.crew ?? null;
+  const short = record ? matchShort(record.match) : '';
+  const nextRecord = next && next !== key ? state.matches.byKey[next]! : null;
+  const nextShort = nextRecord ? matchShort(nextRecord.match) : null;
+  const playoff = record ? isPlayoffLevel(record.match.level) : false;
+  const held = state.hold ?? null;
+  const stoppedAt = record?.stopped?.at ?? view?.stopped?.at ?? null;
+  // The moments this page first saw the match over and ready to post, for the color of the line only.
+  const seen = useRef<{ run: string; over: number | null; post: number | null }>({ run: '', over: null, post: null });
+  const runId = `${key}|${record?.startedAt}`;
+  if (seen.current.run !== runId) seen.current = { run: runId, over: null, post: null };
+  const canPost = crew ? crewCanPost(crew) : Boolean(std?.state === 'committed' && committed);
+  if (waiting && seen.current.over === null) seen.current.over = now;
+  seen.current.post = canPost ? (seen.current.post ?? now) : null;
+  const tablets = waitTablets(stations, [...sentFinal, ...stations.filter((s) => entries[s.stationId]?.final).map((s) => s.stationId)], Object.keys({ ...lostHere, ...review?.view?.lost }));
+  const wait = boardWaiting({
+    programId: state.event.settings?.programId ?? '',
+    record: std,
+    short,
+    next: loadKey ? matchShort(state.matches.byKey[loadKey]!.match) : null,
+    tablets,
+    why,
+    hold: held,
+    emergencyAt: state.alerts.emergency?.raisedAt || null,
+    stoppedAt,
+    over: overAt(pack, std, seen.current.over),
+    postable: seen.current.post,
+    crew,
+    now,
+  });
+
+  /** Post is one press. With a next match it may load it too: the load comes after a good post, and its refusal stays on the page. */
+  const postScore = async (andLoad: boolean, allSeen = false) => {
+    const r = crew ? await run('/api/review/post', { matchKey: key, fingerprint: crew.submit.fingerprint, ...(allSeen ? { allSeen: true } : {}) }) : await run('/api/match/post', { matchKey: key });
+    if (!r.ok) return;
+    setLooking(null);
+    if (andLoad && nextRecord) await run('/api/match/load', { matchKey: nextRecord.match.matchKey, fieldId });
+  };
+  const askPost = (andLoad: boolean) => (crew?.head.mode === 'desk' ? setLooking(andLoad ? 'postAndLoad' : 'post') : void postScore(andLoad));
+  const sendBack = async (choice: SendBackChoice, text: string) => {
+    const r = crew
+      ? await run('/api/review/send-back', { matchKey: key, fingerprint: crew.submit.fingerprint, reason: choice.id, ...(choice.id === 'other' ? { text: text.trim() } : {}) })
+      : await run('/api/review/return', { matchKey: key, reason: sendBackText(choice, text) });
+    if (r.ok) setSendingBack(false);
+  };
+
+  // With no match on the field the band shows the one that comes next.
+  const onBand = std ?? (loadKey ? state.matches.byKey[loadKey] : undefined);
+  const startAt = onBand ? (upcomingStart(state.matches, now, fieldId, onBand.match.matchKey)?.atMs ?? Date.parse(onBand.match.scheduledStart)) : Number.NaN;
+  const startTime = Number.isFinite(startAt) ? timeOf(new Date(startAt), tz).replace(/\s?[AP]M$/i, '') : '';
+  const stoppedClock = record?.state === 'aborted' && record.startedAt && stoppedAt ? consoleClock(pack, { state: 'running', startedAt: record.startedAt }, Date.parse(stoppedAt)) : null;
+  const plate = ((): [string, string] => {
+    if (std?.state === 'running' && clock) return [clock.time, clock.word];
+    if (std?.state === 'aborted') return [crew?.match.stopped?.clock ?? stoppedClock?.time ?? '0:00', 'Stopped'];
+    if (std?.state === 'scoring' || std?.state === 'underReview') return ['0:00', 'Match over'];
+    if (std?.state === 'committed') return ['0:00', 'Final'];
+    return [startTime || (clock?.time ?? '0:00'), startTime ? 'Start' : 'Ready'];
+  })();
+  const showScores = Boolean(std && scores && !['loaded', 'scheduled', 'replayPending'].includes(std.state));
+  const alliances = onBand && isPlayoffLevel(onBand.match.level) ? publicPlayoffs(state)?.byMatch[onBand.match.matchKey] : undefined;
+  const band = onBand
+    ? sidesPlayed(onBand.match.sides, std ? committed : undefined).map((s) => ({
+        id: s.id,
+        label: alliances?.[s.id as 'red' | 'blue'] !== undefined ? `Alliance ${alliances[s.id as 'red' | 'blue']}` : sideLabel(s.id),
+        teams: sideTeams(s),
+        score: showScores ? (scores?.[s.id] ?? 0) : null,
+      }))
+    : [];
+
+  const here = crew ? crew.tablets : { here: stations.filter((s) => s.here).length, of: stations.length };
+  const tabletTile: Tile = { label: 'Tablets', value: here.of > 0 ? `${here.here} of ${here.of}` : 'None needed', ok: here.here >= here.of };
+  const counted = tablets.filter((t) => t.done).length;
+  const countTile: Tile = { label: 'Counting', value: tablets.length > 0 ? `${counted} of ${tablets.length}` : 'Done', ok: counted >= tablets.length, marks: countMarks(tablets, (id) => sideOf(stations, id)) };
+  const people = crew ? (review?.crew?.people ?? []) : [];
+  const answered = people.filter((p) => p.vote === 'ready' || p.vote === 'talked' || p.vote === 'without').length;
+  const refTile: Tile = !crew
+    ? { label: 'Fouls', value: review?.view?.foulsChecked ? 'Checked' : 'Not checked', ok: Boolean(review?.view?.foulsChecked) }
+    : people.length > 0
+      ? { label: 'Referees', value: `${answered} of ${people.length}`, ok: answered >= people.length }
+      : { label: 'Head referee', value: crew.submit.state === 'submitted' ? 'Sent' : crew.submit.state === 'changed' ? 'Changed' : crew.submit.state === 'sentBack' ? 'Sent back' : 'Reviews', ok: crew.submit.state === 'submitted' };
+  const lastPosted = Object.values(state.matches.byKey)
+    .filter((m) => m.state === 'posted' && m.match.fieldId === fieldId && !isPracticeMatch(m.match))
+    .sort((a, b) => (b.postedSeq ?? 0) - (a.postedSeq ?? 0))[0];
+  const postedTile: Tile[] = lastPosted ? [{ label: matchShort(lastPosted.match), value: 'Posted', ok: true }] : [];
+  const robotsStop = state.robot.setting.value !== 'off';
+  const notTold = std?.state === 'aborted' && std.startedAt !== null && record?.stopped && !record.stopped.driversTold && !robotsStop;
+  const beforePost = waiting && review?.ok ? (review.view?.blockers ?? []) : [];
+
+  const body = ((): ReactNode => {
+    if (std?.state === 'aborted')
+      return (
+        <StoppedPanel
+          stopped={crew?.match.stopped ?? (record?.stopped ? { by: record.stopped.role === 'headReferee' ? 'HEAD REFEREE' : record.stopped.role.toUpperCase(), device: record.stopped.device, clock: stoppedClock?.time ?? null } : null)}
+          line={record?.stopped || crew ? (stoppedAt ? stampOf(stoppedAt, tz) : '') : stoppedLine(view?.stopped, stopLabel, tz)}
+          note={
+            deskDecides
+              ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
+              : `An Official decides what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`
+          }
+        >
+          <OfficialButton label="Set for replay" verb="set for replay" needsOfficial={needsOfficial} busy={act.busy} onRun={() => (crew ? setReplaying(true) : run('/api/match/replay', { matchKey: key }))} />
+          {std.startedAt !== null ? <OfficialButton label="Score what was played" verb="score what was played" className="btn primary" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} /> : null}
+          <OfficialButton label="Unload" verb="unload" title="Back to the schedule. Load it again later." needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/unload', { matchKey: key })} />
+        </StoppedPanel>
+      );
+    if (std?.state === 'running') return <Tiles tiles={[tabletTile, ...(crew ? [{ label: 'Fouls', value: String(crew.fouls) }] : []), { label: 'Next', value: nextShort ?? 'Last match' }]} />;
+    if (held) return <HeldPanel hold={held} now={now} />;
+    if (std?.state === 'loaded')
+      return why.length > 0 ? <MissingList id={startWhyId} title="Missing before the start" items={why} /> : <Tiles tiles={[...postedTile, { label: short, value: 'Loaded', ok: true }, tabletTile]} />;
+    if (std && (waiting || std.state === 'committed')) {
+      if (crew && headRefereeLost(crew, std.state)) return <HeadRefereeLost saved={savedHere(crew)} missingFor={sinceClock(new Date(now - (crew.head.lastSeenMsAgo ?? 0)).toISOString(), now)} onAnother={() => go('crew')} onDesk={() => go('crew')} />;
+      if (crew && crew.announce.needed && !crew.announce.done && crew.submit.state === 'submitted')
+        return <CardPanel crew={crew} busy={act.busy} onRead={() => void run('/api/review/announced', { matchKey: key, fingerprint: crew.submit.fingerprint })} />;
+      const result: Tile = committed ? { label: 'Result', value: winnerLine(committed, sideLabel), ok: true } : tabletTile;
+      return (
+        <>
+          <Tiles tiles={committed && !crew ? [countTile, result] : [countTile, refTile, result]} />
+          <MissingList title="Missing before the post" items={beforePost.length > 0 ? beforePost : crew?.waitingFor && wait?.code === 'notReady' ? [crew.waitingFor] : []} />
+        </>
+      );
+    }
+    return <Tiles tiles={[...postedTile, loadKey ? { label: 'Next', value: matchShort(state.matches.byKey[loadKey]!.match) } : { label: 'Next', value: 'No match waits' }]} />;
+  })();
+
+  const postAndLoad = Boolean(nextShort && !playoff && !held);
+  const resultStays = nextShort && !playoff ? { title: 'Result stays 0:30', sub: `Then the screen is free until ${nextShort}` } : playoff ? { title: 'Two presses', sub: 'It sets who plays next' } : { title: 'Result stays 0:30', sub: undefined };
+  const postButtons = (locked: boolean, why?: string) => (
+    <>
+      {playoff && nextShort ? (
+        <Go locked busy={false} why={`Post ${short} first. It sets who plays next.`} onClick={() => {}}>{`Load ${nextShort}`}</Go>
+      ) : null}
+      {postAndLoad && !locked ? (
+        <Go plain busy={act.busy} onClick={() => askPost(false)}>
+          Post
+        </Go>
+      ) : null}
+      <Go locked={locked} why={why} busy={act.busy} onClick={() => askPost(postAndLoad)}>
+        {postAndLoad ? `Post and load ${nextShort}` : `Post ${short}`}
+      </Go>
+    </>
+  );
+  const backButton = (
+    <button type="button" className="btn mb-go" disabled={act.busy} aria-haspopup="dialog" onClick={() => setSendingBack(true)}>
+      <Icon name="back" size={20} /> Send back
+    </button>
+  );
+  const foot = ((): ReactNode => {
+    if (notTold)
+      return (
+        <BoardFoot alarm title="Robots are not stopped" sub={`${short} is stopped. Tell the drivers to stop their robots`}>
+          <button type="button" className="btn mb-go" disabled={act.busy} onClick={() => void run('/api/match/drivers-told', { matchKey: key })}>
+            Drivers told
+          </button>
+        </BoardFoot>
+      );
+    if (std?.state === 'aborted') return <BoardFoot title={record?.stopped?.driversTold ? 'The drivers were told' : 'Score it or play it again'} />;
+    if (std?.state === 'running')
+      return (
+        <BoardFoot title={`${short} is running`} sub={nextShort ? `${nextShort} is next` : undefined}>
+          <EndEarlyButton name={name} busy={act.busy} className="btn mb-go" onEnd={() => run('/api/match/end', { matchKey: key })} />
+        </BoardFoot>
+      );
+    if (std?.state === 'loaded')
+      return (
+        <BoardFoot title={held ? 'Teams keep their rest' : why.length > 0 ? `${why.length} ${why.length === 1 ? 'thing is' : 'things are'} missing` : lastPosted ? `${matchShort(lastPosted.match)} is posted, ${short} is loaded` : `${short} is loaded`}>
+          <button type="button" className="btn mb-go" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
+            <Icon name="back" size={20} /> {`Unload ${short}`}
+          </button>
+          <Go locked={why.length > 0 || Boolean(held)} why={why[0] ?? 'The event is held.'} busy={act.busy} onClick={() => void run('/api/match/start', { matchKey: key })}>{`Start ${short}`}</Go>
+        </BoardFoot>
+      );
+    if (crew && std && (waiting || std.state === 'committed')) {
+      const sent = crew.submit.state === 'submitted';
+      const lead = canPost ? resultStays : { title: crew.submit.state === 'changed' ? 'Changed. The head referee sends it again' : nextShort ? `${nextShort} loads after the post` : 'Not sent yet', sub: undefined };
+      return (
+        <BoardFoot left={sent && crew.head.mode === 'tablet' ? backButton : undefined} {...lead}>
+          {crew.head.mode === 'desk' && !canPost ? (
+            <a className="btn mb-go" href="/s/ref/" target="_blank" rel="noreferrer">
+              Open the review
+            </a>
+          ) : null}
+          {postButtons(!canPost, crew.waitingFor ?? undefined)}
+        </BoardFoot>
+      );
+    }
+    if (std?.state === 'committed' && committed)
+      return (
+        <BoardFoot
+          left={
+            <button type="button" className="btn mb-go" title="Corrections are on Results and rankings, for a signed-in Official." onClick={() => go('results')}>
+              Correct score…
+            </button>
+          }
+          title={resultStays.title}
+          sub={resultStays.sub}
+        >
+          {postButtons(false)}
+        </BoardFoot>
+      );
+    if (std && waiting)
+      return (
+        <BoardFoot left={backButton} title={nextShort ? `${nextShort} is next` : 'Last match'}>
+          <Go locked={(review?.view?.blockers.length ?? 1) > 0} why={review?.view?.blockers[0] ?? 'Waiting for the counts.'} busy={act.busy || !inReview} onClick={() => setCommitting(true)}>
+            Commit result…
+          </Go>
+        </BoardFoot>
+      );
+    if (std?.state === 'committed') return <BoardFoot title="The commit is not complete" sub="See the details below" />;
+    return (
+      <BoardFoot title={lastPosted ? `${matchShort(lastPosted.match)} is posted` : loadKey ? `${matchShort(state.matches.byKey[loadKey]!.match)} is next` : 'No match is waiting'}>
+        {loadKey ? <Go locked={Boolean(held)} why="The event is held." busy={act.busy} onClick={() => void run('/api/match/load', { matchKey: loadKey, fieldId })}>{`Load ${matchShort(state.matches.byKey[loadKey]!.match)}`}</Go> : null}
+      </BoardFoot>
+    );
+  })();
+  const dialogOpen = Boolean(open.losing || open.committing || sendingBack || replaying || looking);
+  const noLink = wait?.code === 'noLink' && waiting ? missing.find((id) => stations.some((s) => s.stationId === id && !s.here)) : undefined;
+
+
   return (
+    <>
+      {practice ? null : (
+        <section className="mb" aria-label={`${label}${record ? `, ${name}` : ''}`}>
+          <ScoreBand sides={band} clock={plate[0]} word={plate[1]} />
+          <div className="mb-body">
+            {body}
+            <ReplyLine reply={act.reply && !act.reply.ok && !dialogOpen ? act.reply : null} onRetry={act.retry} />
+            {held && std?.state !== 'aborted' ? null : (
+              <WaitingLine wait={wait} now={now}>
+                {noLink ? (
+                  <button type="button" className="btn" disabled={act.busy} aria-haspopup="dialog" onClick={() => setLosing(noLink)}>
+                    Go on without it…
+                  </button>
+                ) : wait?.code === 'noLink' || wait?.code === 'tablets' ? (
+                  <button type="button" className="btn" onClick={() => go(crew ? 'crew' : 'join')}>
+                    Use another tablet
+                  </button>
+                ) : null}
+              </WaitingLine>
+            )}
+          </div>
+          <div className="mb-bar">
+            <button type="button" className="btn" title="Shows the projector and every screen below." onClick={() => document.getElementById(`onair-${fieldId}`)?.scrollIntoView({ behavior: 'smooth' })}>
+              <Icon name="displays" size={16} /> On now <b>{onAir}</b>
+            </button>
+            <span className="spacer" />
+            {state.alerts.statusCard ? (
+              <button type="button" className="btn" disabled={act.busy} title="Takes the status card down." onClick={() => void run('/api/status-card', { kind: 'cleared' })}>
+                Back to normal
+              </button>
+            ) : null}
+          </div>
+          {foot}
+        </section>
+      )}
+      {sendingBack && std && (waiting || crew) ? (
+        <SendBackDialog short={short} to={crew ? 'To the head referee' : 'To the scorers. Every scorer tablet shows why.'} choices={crew ? SEND_BACK_CREW : SEND_BACK_SCORERS} busy={act.busy} reply={act.reply} onClose={closeDialogs} onSend={(c, text) => void sendBack(c, text)} />
+      ) : null}
+      {replaying && crew && std?.state === 'aborted' ? (
+        <ReplayDialog short={short} cards={crew.cards} busy={act.busy} reply={act.reply} onClose={closeDialogs} onReplay={(b) => void run('/api/match/replay', { matchKey: key, ...b })} />
+      ) : null}
+      {looking && crew ? <LookedDialog short={short} crew={crew} busy={act.busy} reply={act.reply} onClose={closeDialogs} onPost={() => void postScore(looking === 'postAndLoad', true)} /> : null}
+      <div className="mc-cols" id={`onair-${fieldId}`}>
+        {std?.state === 'aborted' ? null : (
     <section className="card mc-card">
       <div className="card-head">
         <h2 className="card-title truncate">{`${label} · ${record ? name : 'No match loaded'}`}</h2>
@@ -484,7 +796,7 @@ function FieldConsole({
         <StateBadge record={record} heading={heading} practice={practice} />
       </div>
       <div className="card-body mc-body">
-        {record ? (
+        {record && practice ? (
           <div className="mc-top">
             <div>
               {committed ? (
@@ -583,6 +895,9 @@ function FieldConsole({
           </div>
         ) : null}
 
+        {std && committed && committedAt ? (
+          <p className="mc-sub">{`${committedLine(key ? state.scoring.committedBy?.[key] : undefined, committed.supersedes !== undefined, committedAt)}. ${std.state === 'committed' ? 'The score is committed. Screens show it only when you post.' : ''}`.trim()}</p>
+        ) : null}
         {rows ? (
           <div className="table-box">
             <table className="table aio mc-breakdown">
@@ -612,14 +927,6 @@ function FieldConsole({
           </div>
         ) : null}
 
-        {std?.state === 'aborted' ? (
-          <p className="mc-sub">
-            {deskDecides
-              ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
-              : `An Official decides what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`}
-          </p>
-        ) : null}
-
         {practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
         {showPicker ? (
           <div className="aio-actions">
@@ -642,40 +949,17 @@ function FieldConsole({
             ) : null}
           </div>
         ) : null}
-        {std?.state === 'loaded' ? (
+        {std?.state === 'loaded' && missingTablets.length > 0 ? (
           <div className="mc-actions">
-            <p className="mc-note">{missingTablets.length > 0 ? (deskDecides ? 'The desk can start without them.' : 'An Official can start without them.') : 'Every scorer tablet is here.'}</p>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
-              Unload
-            </button>
-            {missingTablets.length > 0 ? (
-              <OfficialButton
-                label="Start without every station"
-                verb="start"
-                className="btn"
-                needsOfficial={needsOfficial}
-                busy={act.busy || emergency}
-                onRun={() => run('/api/match/start', { matchKey: key, override: true })}
-              />
-            ) : null}
-            <button
-              type="button"
-              className="btn primary"
-              disabled={act.busy || why.length > 0}
-              aria-describedby={why.length > 0 ? startWhyId : undefined}
-              onClick={() => void run('/api/match/start', { matchKey: key })}
-            >
-              Start match
-            </button>
-          </div>
-        ) : null}
-        {why.length > 0 ? (
-          <div id={startWhyId}>
-            {why.map((w) => (
-              <p key={w} className="aio-check fail">
-                {w}
-              </p>
-            ))}
+            <p className="mc-note">{deskDecides ? 'The desk can start without them.' : 'An Official can start without them.'}</p>
+            <OfficialButton
+              label="Start without every station"
+              verb="start"
+              className="btn"
+              needsOfficial={needsOfficial}
+              busy={act.busy || emergency}
+              onRun={() => run('/api/match/start', { matchKey: key, override: true })}
+            />
           </div>
         ) : null}
         {std?.state === 'running' ? (
@@ -683,22 +967,6 @@ function FieldConsole({
             <p className="mc-note">{needsOfficial ? 'End early asks you to confirm, then scores what was played. Abort asks for an Official sign-in, with the admin code.' : 'End early asks you to confirm, then scores what was played.'}</p>
             <EndEarlyButton name={name} busy={act.busy} onEnd={() => run('/api/match/end', { matchKey: key })} />
             <OfficialButton label="Abort" verb="abort" className="btn abort" icon={<Icon name="x" size={16} />} needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/abort', { matchKey: key })} />
-          </div>
-        ) : null}
-        {std?.state === 'aborted' ? (
-          <div className="aio-actions">
-            <OfficialButton label="Set for replay" verb="set for replay" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/replay', { matchKey: key })} />
-            {std.startedAt !== null ? (
-              <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
-            ) : null}
-            <OfficialButton
-              label="Unload"
-              verb="unload"
-              title="Back to the schedule. Load it again later."
-              needsOfficial={needsOfficial}
-              busy={act.busy}
-              onRun={() => run('/api/match/unload', { matchKey: key })}
-            />
           </div>
         ) : null}
         {std?.state === 'committed' && !committed ? (
@@ -714,25 +982,8 @@ function FieldConsole({
             </div>
           </>
         ) : null}
-        {std?.state === 'committed' && committed ? (
-          <div className="mc-actions">
-            <p className="mc-note">The score is committed. Screens show it only when you post. Post shows the final score for 30 s, then Up next.</p>
-            <button type="button" className="btn" title="Corrections are on Results and rankings, for a signed-in Official." onClick={() => go('results')}>
-              Correct score…
-            </button>
-            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void run('/api/match/post', { matchKey: key })}>
-              Post to screens
-            </button>
-          </div>
-        ) : null}
-
         {waiting && !practice && review?.ok && !committed ? (
           <>
-            {(review.view?.blockers ?? []).map((b) => (
-              <p key={b} className="aio-check fail">
-                {b}
-              </p>
-            ))}
             {missing.length > 0 ? (
               <div className="aio-actions">
                 {missing.map((id) => (
@@ -744,31 +995,10 @@ function FieldConsole({
             ) : null}
             <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}</p>
             {(review.view?.dqMarks ?? []).length > 0 ? <p className="mc-sub">{`Marked for disqualification: ${review.view!.dqMarks!.join(', ')}. It takes effect with the commit.`}</p> : null}
-            <div className="aio-row">
-              <Labeled label="What should the scorers check? (shown on every scorer tablet if you send it back)">
-                <input className="input" size={40} maxLength={200} value={backReason} onChange={(e) => setBackReason(e.target.value)} />
-              </Labeled>
-            </div>
             <div className="mc-actions">
               <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
                 Open the head referee panel
               </a>
-              <span className="spacer" />
-              <button
-                type="button"
-                className="btn"
-                disabled={act.busy}
-                onClick={() =>
-                  void run('/api/review/return', { matchKey: key, reason: backReason.trim() }).then((r) => {
-                    if (r.ok) setBackReason('');
-                  })
-                }
-              >
-                Send back to scorers
-              </button>
-              <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} aria-haspopup="dialog" onClick={() => setCommitting(true)}>
-                Commit result…
-              </button>
             </div>
             {/* A station that sent final since is no longer in the way, so its dialog goes. */}
             {open.losing ? (
@@ -805,9 +1035,12 @@ function FieldConsole({
         ) : reviewing && review && !review.ok ? (
           <ReplyLine reply={reviewReply as Reply} />
         ) : null}
-        <ReplyLine reply={act.reply && !act.reply.ok && !open.losing && !open.committing ? act.reply : null} onRetry={act.retry} />
       </div>
     </section>
+        )}
+        <div className="mc-stack">{children}</div>
+      </div>
+    </>
   );
 }
 

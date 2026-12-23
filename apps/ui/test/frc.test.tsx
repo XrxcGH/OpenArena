@@ -127,8 +127,8 @@ describe('FRC: no robot control', () => {
     expect(robot.shown?.(stubDesk('frc'), stubState())).toBe(false);
     expect(robot.shown?.(stubDesk('frc'), stubState('test'))).toBe(true);
     expect(robot.shown?.(stubDesk('ftc'), stubState())).toBe(true);
-    // Alliances and playoffs shows only in all-in-one mode, whatever the program.
-    expect(PAGES.filter((p) => p.id !== 'robot' && p.id !== 'playoffs').every((p) => p.shown === undefined)).toBe(true);
+    // Alliances and playoffs, and Crew, show only in all-in-one mode, whatever the program.
+    expect(PAGES.filter((p) => !['robot', 'playoffs', 'crew'].includes(p.id)).every((p) => p.shown === undefined)).toBe(true);
   });
 
   it('the event bar on an FRC event: no robot badge even with the switch on, and the stop slot reads Stop match', () => {
@@ -136,7 +136,7 @@ describe('FRC: no robot control', () => {
     const t = text(html);
     expect(t).not.toContain('Robot control switch');
     expect(t).not.toContain('Stop All');
-    expect(t).toContain('✕ Stop match');
+    expect(t).toContain('Stop match');
     expect(t).toContain(STOP_MATCH_SAYS);
     expect(STOP_MATCH_SAYS).toBe('Stops the match clock and plays the stop sound. It does not stop robots: drive teams disable their own robots at their Driver Stations.');
     // The same slot, the same place, the same press with no confirm.
@@ -148,10 +148,10 @@ describe('FRC: no robot control', () => {
   it('the event bar on an FTC event is unchanged: the badge and Stop All', () => {
     const t = text(eventBar(stubDesk('ftc', { experimental: true }), stubState()));
     expect(t).toContain('! Robot control switch: experimental');
-    expect(t).toContain('✕ Stop All');
+    expect(t).toContain('Stop All');
     expect(t).not.toContain('Stop match');
     // The Events home (no event open) keeps Stop All too.
-    expect(text(eventBar(stubDesk(null), stubState()))).toContain('✕ Stop All');
+    expect(text(eventBar(stubDesk(null), stubState()))).toContain('Stop All');
   });
 
   it('Settings on an FRC event: one Robot control card with the not-offered line, no experimental card', () => {
