@@ -159,6 +159,9 @@ export const MESSAGES = {
   'log.missing': m('log.missing', 'The event log file {file} is damaged after entry {seq}. It had entries up to {through}, and what was in them is not in the results.', ''),
   'log.missingResults': m('log.missingResults', 'These results are missing or older: {matches}.', ''),
   'log.missingBackup': m('log.missingBackup', 'The backup in {path} still has entries up to {through}.', 'Before the next match, open Reports, check that backup, and restore it. OpenArena keeps the damaged file.'),
+  'log.missingWentOn': m('log.missingWentOn', 'The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Check the results against the paper score sheets, enter any missing match again, and keep that backup and that file.'),
+  'log.missingEntered': m('log.missingEntered', 'Every match with a result in it has a result again. The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Keep that backup and that file.'),
+  'log.backupsUnread': m('log.backupsUnread', 'OpenArena could not read the backup folder, so there may be a backup that has more.', 'Connect the backup drive, then open Reports before the next match and check the backup there.'),
   'log.missingNoBackup': m('log.missingNoBackup', 'OpenArena found no backup that has them.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
   'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
 

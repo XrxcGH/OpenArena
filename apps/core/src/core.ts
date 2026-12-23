@@ -286,7 +286,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
   // After a restore the event is meant to have less than its newest backup.
-  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : (backups.target()?.path ?? null));
+  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
   let log: EventLog;
   try {
     log = EventLog.open({
@@ -299,7 +299,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
       programs,
       held: unsavedFile.read(),
-      knownThrough: (stream) => known.get(streamFileName(stream))?.throughSeq ?? 0,
+      knownThrough: (stream) => known.logs.get(streamFileName(stream))?.throughSeq ?? 0,
       ...(options.now ? { now: options.now } : {}),
     });
   } catch (err) {
@@ -311,12 +311,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   // Rebuild state: from a snapshot of this stream when one fits, else from the start.
   const snapshotter = new Snapshotter(folder, config.version, () => nowFn().getTime());
-  let state: OpenArenaState = replay(log.previous, initialState());
+  let state: OpenArenaState;
   const snap = log.previous.length === 0 ? snapshotter.load(log.stream) : null;
   if (snap && snap.throughSeq <= log.events.length && log.events[snap.throughSeq - 1]?.id === snap.state.meta.lastEventId) {
     state = replay(log.events.slice(snap.throughSeq), snap.state);
   } else {
-    state = replay(log.events, state);
+    state = replay(log.all(), initialState());
   }
 
   const bus = new EventBus();
@@ -605,7 +605,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     restore: restoreDeps,
     backups,
     folder,
-    events: () => [...log.previous, ...log.events],
+    events: () => log.all(),
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: (path: string) => {
@@ -872,7 +872,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logOk: () => logError === null,
     unsaved: () => log.held.length,
     unsavedKept: () => unsavedFile.holds(log.held),
-    logDamage: () => log.damaged.map((d) => withMissing(d, known, state)),
+    logDamage: () => withMissing(log.damaged, known, state, () => log.all()),
     snapshotOk: () => snapshotter.ok,
     loopbackIsDesk,
     deskTrust,

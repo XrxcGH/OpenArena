@@ -201,6 +201,8 @@ export class EventLog {
   readonly damaged: LogDamage[];
   /** Held events of an earlier run that no longer follow the last entry here, so they could not go in as they were. */
   readonly displaced: AnyEnvelope[] = [];
+  /** An older version went on in an earlier file after a later one was started, so the files alone do not give the order. */
+  readonly #mixed: boolean;
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
@@ -210,7 +212,7 @@ export class EventLog {
   /** Events already in force that the file does not have yet, oldest first. */
   #held: AnyEnvelope[] = [];
 
-  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
+  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[], mixed: boolean) {
     this.#opts = opts;
     this.stream = stream;
     this.file = opts.folder.path('logs', streamFileName(stream));
@@ -219,6 +221,7 @@ export class EventLog {
     this.previousStream = previousStream;
     this.tornTailCut = torn;
     this.damaged = damaged;
+    this.#mixed = mixed;
     this.#fd = openSync(this.file, 'a');
   }
 
@@ -230,19 +233,22 @@ export class EventLog {
     let previousStream: string | null = null;
     let torn = false;
     const damaged: LogDamage[] = [];
+    let mixed = false;
     for (let n = 2; ; n += 1) {
       const file = opts.folder.path('logs', streamFileName(stream));
+      const next = streamName(opts.stream, n);
+      const nextFile = opts.folder.path('logs', streamFileName(next));
       const read = readStreamFile(file, stream);
       const lacks = (opts.knownThrough?.(stream) ?? 0) > read.events.length;
       // An earlier start may have gone on in the next file already, when more was known than now.
-      const ends = !read.damaged && !lacks && !existsSync(opts.folder.path('logs', streamFileName(streamName(opts.stream, n))));
+      const ends = !read.damaged && !lacks && !existsSync(nextFile);
       if (ends && read.tornTail) {
         // Cut the unacknowledged partial line so the file ends after the last good event.
         truncateSync(file, readFileSync(file).lastIndexOf(0x0a) + 1);
         torn = true;
       }
       if (ends) {
-        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
+        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged, mixed);
         try {
           log.#endLastLine();
           log.#putBack(opts.held ?? []);
@@ -271,10 +277,28 @@ export class EventLog {
       previous = [...previous, ...read.events];
       previousStream = stream;
       const last = read.events.at(-1);
-      damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
+      const nextId = firstEntryId(nextFile);
+      if (!read.damaged && !lacks && last && nextId && last.id > nextId) mixed = true;
+      else damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
+      // One that is gone gets an empty file in its place, so every later start still finds the ones after it.
+      if (!existsSync(file)) closeSync(openSync(file, 'a'));
       // The next stream may already exist from an earlier start; it is read the same way.
-      stream = streamName(opts.stream, n);
+      stream = next;
     }
+  }
+
+  /** Every entry of every file, oldest first. */
+  all(): AnyEnvelope[] {
+    const all = [...this.previous, ...this.events];
+    if (!this.#mixed) return all;
+    // Ids sort by time. An entry never goes before one that is above it in its own file.
+    const newest = new Map<string, string>();
+    const keyed = all.map((e) => {
+      const key = e.id > (newest.get(e.stream) ?? '') ? e.id : newest.get(e.stream)!;
+      newest.set(e.stream, key);
+      return { key, e };
+    });
+    return keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((k) => k.e);
   }
 
   get lastSeq(): number {

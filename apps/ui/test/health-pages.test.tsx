@@ -76,6 +76,19 @@ describe('disk and certificate notices', () => {
     const alone = flat(sources(stubDesk({ logDamage: [{ ...lost, missingMatches: [], backup: null }] })));
     expect(alone).not.toContain('These results');
     expect(alone).toContain('OpenArena found no backup that has them. Check the results against the paper score sheets');
+    const unread = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: null, backupsUnread: true }] })));
+    expect(unread).not.toContain('found no backup');
+    expect(unread).toContain('OpenArena could not read the backup folder, so there may be a backup that has more.');
+  });
+
+  it('never says to restore a backup that would take out newer entries', () => {
+    const d = { file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null, missingThrough: 60, missingMatches: ['Q3'], backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 }, onlyLook: true };
+    const some = flat(sources(stubDesk({ logDamage: [d] })));
+    expect(some).toContain('These results are missing or older: Q3. The event went on since, so do not restore the backup in D:/backups/b');
+    expect(some).not.toContain('and restore it');
+    const none = flat(sources(stubDesk({ logDamage: [{ ...d, missingMatches: [] }] })));
+    expect(none).toContain('Every match with a result in it has a result again.');
+    expect(none).not.toContain('and restore it');
   });
 
   it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {

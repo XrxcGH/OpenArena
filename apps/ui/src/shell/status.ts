@@ -100,11 +100,13 @@ export function restartWaits(health: DeskInfo['health'] | null): string | null {
 export function logDamageNotes(desk: DeskInfo | null): string[] {
   return (desk?.health?.logDamage ?? []).map((d) => {
     const fill = (text: string) => text.replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq));
-    if (d.missingThrough === undefined) return fill(says('log.damaged'));
+    const unread = d.backupsUnread ? [says('log.backupsUnread')] : [];
+    if (d.missingThrough === undefined) return [fill(says('log.damaged')), ...unread].join(' ');
+    const backup = !d.backup ? null : says(!d.onlyLook ? 'log.missingBackup' : d.missingMatches?.length ? 'log.missingWentOn' : 'log.missingEntered');
     return [
       fill(says('log.missing')).replace('{through}', String(d.missingThrough)),
       ...(d.missingMatches?.length ? [says('log.missingResults').replace('{matches}', () => d.missingMatches!.join(', '))] : []),
-      d.backup ? says('log.missingBackup').replace('{path}', () => d.backup!.path).replace('{through}', String(d.backup.throughSeq)) : says('log.missingNoBackup'),
+      ...(backup ? [backup.replace('{path}', () => d.backup!.path).replace('{through}', String(d.backup!.throughSeq))] : unread.length ? unread : [says('log.missingNoBackup')]),
     ].join(' ');
   });
 }

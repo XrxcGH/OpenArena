@@ -3,9 +3,9 @@
  * backups say so, the desk hears what is missing, and only a person puts a backup in its place. Real cores.
  */
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { blankEvent, type LogDamage } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
@@ -28,7 +28,7 @@ const stop = async () => {
 };
 const event = () => join(dir, 'events', 'default');
 const logFile = (n = 1) => join(event(), 'logs', `${encodeURIComponent(`openarena:${KEY}${n === 1 ? '' : `:${n}`}`)}.ndjson`);
-const snapshot = () => join(event(), 'snapshots', `${encodeURIComponent(`openarena:${KEY}`)}.json`);
+const snapshot = (n = 1) => join(event(), 'snapshots', basename(logFile(n)).replace('.ndjson', '.json'));
 const backup = (n = 1) => join(dir, 'backups', `openarena-backup-${KEY}${n === 1 ? '' : `-${n}`}`);
 const damage = async () => (await admin.get('/api/desk')).body.health.logDamage as LogDamage[];
 const stateOf = (key: string) => core!.state().matches.byKey[key]?.state;
@@ -58,6 +58,8 @@ const zeroFrom = (type: string, matchKey: string) => {
 };
 /** Bytes of the damaged file never change again. */
 const kept = () => readFileSync(logFile()).toString('base64');
+const sides = (red: number) => [{ id: 'red', score: red, breakdown: {} }, { id: 'blue', score: 10, breakdown: {} }];
+const final = (matchKey: string, red: number) => core!.append({ ...base, type: 'score.final', data: { matchKey, official: true, sides: sides(red) } } as unknown as EnvelopeInput);
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'openarena-missing-'));
@@ -129,6 +131,7 @@ describe('a log that lost entries it had saved', () => {
       await stop();
       writeFileSync(logFile(), whole);
       rmSync(logFile(2));
+      rmSync(snapshot(2));
       await boot();
       await stop();
       writeFileSync(logFile(), whole);
@@ -149,8 +152,7 @@ describe('a log that lost entries it had saved', () => {
 
   it('a correction that is gone leaves an older score, and the desk hears it', async () => {
     post(1, 2);
-    const sides = (red: number) => [{ id: 'red', score: red, breakdown: {} }, { id: 'blue', score: 10, breakdown: {} }];
-    const first = core!.append({ ...base, type: 'score.final', data: { matchKey: 'Q2', official: true, sides: sides(20) } } as unknown as EnvelopeInput);
+    const first = final('Q2', 20);
     core!.append({ ...base, type: 'score.corrected', data: { matchKey: 'Q2', official: true, sides: sides(30), reason: 'Counted again', supersedes: first.id } } as unknown as EnvelopeInput);
     await stop();
     zeroFrom('score.corrected', 'Q2');
@@ -172,6 +174,150 @@ describe('a log that lost entries it had saved', () => {
     expect(d!.missingThrough).toBeUndefined();
     await stop();
     expect(kept()).toBe(bytes);
+  }, 60_000);
+});
+
+describe('what the desk is told to do about it', () => {
+  const backUp = async () => expect((await admin.post('/api/backup/now')).status).toBe(200);
+
+  it('to restore the backup only until the event has something of its own, and then never again', async () => {
+    post(1, 2, 3);
+    await backUp();
+    await stop();
+    truncateSync(logFile(), lineOf('match.scheduled', 'Q3').from);
+    for (let i = 0; i < 2; i += 1) {
+      await boot();
+      const [d] = await damage();
+      expect(d).toMatchObject({ missingMatches: ['Q3'], backup: { path: backup() } });
+      expect(d!.onlyLook).toBeUndefined();
+      await stop();
+    }
+    await boot();
+    post(4);
+    expect(await damage()).toMatchObject([{ missingMatches: ['Q3'], backup: { path: backup() }, onlyLook: true }]);
+    post(3, 5, 6);
+    await backUp();
+    await stop();
+    await boot();
+    expect(await damage()).toMatchObject([{ missingMatches: [], backup: { path: backup() }, onlyLook: true }]);
+  }, 60_000);
+
+  it('with two damaged files, to restore one backup: the one of the newer file', async () => {
+    post(1, 2, 3);
+    await backUp();
+    await stop();
+    zeroFrom('match.scheduled', 'Q3');
+    await boot();
+    post(3, 4, 5);
+    await backUp();
+    await stop();
+    const bytes = readFileSync(logFile(2));
+    bytes.fill(0, bytes.indexOf('"Q5"'));
+    writeFileSync(logFile(2), bytes);
+    await boot();
+    const [first, second, ...more] = await damage();
+    expect(more).toEqual([]);
+    expect(first).toMatchObject({ missingMatches: [], backup: { path: backup() }, onlyLook: true });
+    expect(second).toMatchObject({ missingMatches: ['Q5'], backup: { path: backup(2) } });
+    expect(second!.onlyLook).toBeUndefined();
+  }, 60_000);
+
+  const damages: Array<[string, () => void]> = [
+    ['other data in the middle', () => writeFileSync(logFile(), readFileSync(logFile()).fill(0x41, lineOf('match.posted', 'Q2').from + 20, lineOf('match.posted', 'Q2').from + 532))],
+    ['one changed byte', () => writeFileSync(logFile(), readFileSync(logFile()).fill(1, lineOf('match.posted', 'Q2').from + 20, lineOf('match.posted', 'Q2').from + 21))],
+    ['zeros over its start', () => writeFileSync(logFile(), readFileSync(logFile()).fill(0, 0, 4096))],
+    ['only zeros', () => writeFileSync(logFile(), readFileSync(logFile()).fill(0))],
+    ['an empty file', () => writeFileSync(logFile(), '')],
+    ['no file', () => rmSync(logFile())],
+  ];
+  it.each(damages)('names the backup that has the results, at every start (%s)', async (how, spoil) => {
+    post(1, 2, 3);
+    await backUp();
+    await stop();
+    spoil();
+    const gone = ['other data in the middle', 'one changed byte'].includes(how) ? ['Q2', 'Q3'] : ['Q1', 'Q2', 'Q3'];
+    for (let i = 0; i < 2; i += 1) {
+      await boot();
+      const [d, ...more] = await damage();
+      expect(more).toEqual([]);
+      expect(d).toMatchObject({ file: 'openarena%3Ashop-a.ndjson', missingMatches: gone, backup: { path: backup() } });
+      expect(d!.onlyLook).toBeUndefined();
+      await stop();
+      // The backup alone is enough.
+      rmSync(snapshot(), { force: true });
+    }
+  }, 60_000);
+
+  it('never takes the backup of another event with the same key for one of this event', async () => {
+    post(1, 2);
+    await backUp();
+    await stop();
+    rmSync(join(event(), 'logs'), { recursive: true });
+    rmSync(join(event(), 'snapshots'), { recursive: true });
+    const file = join(event(), 'event.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), wizardCompletedAt: '2026-12-21T12:00:00.000Z' }));
+    await boot();
+    expect(await damage()).toEqual([]);
+    expect(core!.log.stream).toBe('openarena:shop-a');
+  }, 60_000);
+
+  it('that the backup folder could not be read, instead of that there is no backup', async () => {
+    post(1, 2);
+    await stop();
+    writeFileSync(join(dir, 'machine', 'backup.json'), JSON.stringify({ path: join(dir, 'unplugged'), label: 'USB' }));
+    truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
+    await boot();
+    expect(await damage()).toMatchObject([{ missingMatches: ['Q2'], backup: null, backupsUnread: true }]);
+    await stop();
+    // With no folder chosen and none made yet there is no backup, and it says that.
+    rmSync(join(dir, 'machine', 'backup.json'));
+    await boot();
+    expect((await damage())[0]!.backupsUnread).toBeUndefined();
+  }, 60_000);
+
+  it('that a later file is gone too, and what went on after it stays', async () => {
+    post(1, 2);
+    await stop();
+    truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
+    await boot();
+    post(3);
+    await stop();
+    rmSync(logFile(2));
+    await boot();
+    expect(core!.log.stream).toBe('openarena:shop-a:3');
+    expect(await damage()).toMatchObject([{ file: 'openarena%3Ashop-a.ndjson' }, { file: 'openarena%3Ashop-a%3A2.ndjson', missingMatches: ['Q3'] }]);
+    post(4);
+    await stop();
+    rmSync(join(event(), 'snapshots'), { recursive: true });
+    await boot();
+    expect(stateOf('Q4')).toBe('posted');
+  }, 60_000);
+
+  it('nothing when an older version went on in the first file: its entries are the newer ones', async () => {
+    post(1, 2);
+    await stop();
+    truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
+    await boot();
+    core!.append({ ...base, type: 'match.posted', data: { matchKey: 'Q2' } } as EnvelopeInput);
+    final('Q1', 20);
+    await stop();
+    // Beta 9 knows nothing of the damage, so it goes on in the first file.
+    renameSync(logFile(2), join(dir, 'second'));
+    rmSync(join(event(), 'snapshots'), { recursive: true });
+    await boot();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    const newer = final('Q1', 30);
+    post(3);
+    await stop();
+    renameSync(join(dir, 'second'), logFile(2));
+    for (let i = 0; i < 2; i += 1) {
+      await boot();
+      expect(await damage()).toEqual([]);
+      expect(core!.log.stream).toBe('openarena:shop-a:2');
+      expect(core!.state().scoring.results.Q1?.eventId).toBe(newer.id);
+      expect(['Q1', 'Q2', 'Q3'].map(stateOf)).toEqual(['posted', 'posted', 'posted']);
+      await stop();
+    }
   }, 60_000);
 });
 
