@@ -108,7 +108,7 @@ export function byOf(actor: Actor, prefer: Role[]): string {
 export class Engine {
   /** Last heartbeat per scorer station, in ms. Presence is not logged. */
   readonly presence = new Map<string, number>();
-  /** The device that holds each scorer station, and when it last sent. After a restart each holder counts as quiet, so only it or a new entry takes the station. */
+  /** The device that holds each scorer station, and when it last sent. After a restart each holder has the usual 30 s to come back. */
   readonly claims = new Map<string, { device: string; seenAt: number }>();
   /** The highest entry number each tablet was refused because another held the station. It never lands on its own later; Send again gives a new number. */
   readonly #refused = new Map<string, number>();
@@ -118,7 +118,7 @@ export class Engine {
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
 
   constructor(private readonly d: EngineDeps) {
-    for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: -Infinity });
+    for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
   }
 
   // -------------------------------------------------------------------------
@@ -654,8 +654,10 @@ export class Engine {
   heartbeat(actor: Actor, stationId: unknown, report?: { queued?: unknown; held?: unknown }): CommandResult<{ known: boolean }> {
     if (!has(actor, 'scorer', 'desk', 'official')) return refuse(says('auth.needRole'), 403);
     if (typeof stationId !== 'string' || !this.stations().some((s) => s.stationId === stationId)) return refuse('That scorer station is not set up for this event.', 404, undefined, 'unknownStation');
-    const c = this.#claim(actor, stationId, 'presence');
-    if (c) return c;
+    const taken = this.#taken(actor, stationId);
+    if (taken) return taken;
+    // Presence takes only a station no device holds, so a tablet left open on the same link never takes one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
+    if (!this.claims.has(stationId) || this.#holds(actor, stationId)) this.#claim(actor, stationId);
     const t = this.d.now().getTime();
     this.presence.set(stationId, t);
     const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(999, Math.max(0, Math.round(v))) : 0);
@@ -668,30 +670,29 @@ export class Engine {
     return `Another tablet is already the ${this.#stationLabel(stationId)}. If that tablet is off, this one takes over once it sends an entry after 30 s of quiet, or the desk can free the station on Matches.`;
   }
 
-  /**
-   * Binds a station to the actor's device, or refuses when another live device
-   * holds it. The holder always takes its own claim back. Presence takes only a
-   * station no device holds, so a tablet left open on the same link never takes
-   * one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
-   * An entry takes a station whose holder has been quiet for 30 s, unless it is
-   * stale: made before another tablet's newest, or refused here before.
-   */
-  #claim(actor: Actor, stationId: string, how: 'entry' | 'staleEntry' | 'presence'): CommandResult<never> | null {
-    if (!STATION_CLAIMS || !actor.device) return null;
+  /** The refusal when another live device holds the station, or null. */
+  #taken(actor: Actor, stationId: string): CommandResult<never> | null {
+    if (!STATION_CLAIMS || !actor.device || this.#holds(actor, stationId)) return null;
     const t = this.d.now().getTime();
     const h = this.claims.get(stationId);
-    if (h && h.device !== actor.device && t - h.seenAt < CLAIM_LIVE_MS) {
-      this.contested.set(stationId, t);
-      return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
-    }
-    if (how === 'staleEntry') return refuse(says('aio.staleEntry').replace('{station}', this.#stationLabel(stationId)), 409, undefined, 'staleEntry');
-    if (h && h.device !== actor.device && how === 'presence') return null;
-    this.claims.set(stationId, { device: actor.device, seenAt: t });
-    if (h?.device !== actor.device) {
+    if (!h || t - h.seenAt >= CLAIM_LIVE_MS) return null;
+    this.contested.set(stationId, t);
+    return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
+  }
+
+  #holds(actor: Actor, stationId: string): boolean {
+    return actor.device !== undefined && this.claims.get(stationId)?.device === actor.device;
+  }
+
+  /** Binds a station to the actor's device. The caller checks #taken first; an entry takes a quiet holder's station only once it is saved. */
+  #claim(actor: Actor, stationId: string): void {
+    if (!STATION_CLAIMS || !actor.device) return;
+    const moved = !this.#holds(actor, stationId);
+    this.claims.set(stationId, { device: actor.device, seenAt: this.d.now().getTime() });
+    if (moved) {
       this.contested.delete(stationId);
       this.#saveHolders();
     }
-    return null;
   }
 
   /** Scoring goes on when the machine folder cannot be written; only the memory of who held a station is lost. */
@@ -768,12 +769,17 @@ export class Engine {
     // Stale: refused here before, or made before the tablet saw what another one sent. Counts, never clocks: a tablet's clock may be wrong.
     const newest = this.state.scoring.entries[String(input.matchKey)]?.[station.stationId];
     const passed = typeof input.seenRev === 'number' && newest?.device !== undefined && newest.device !== device && input.seenRev < newest.rev;
-    const c = this.#claim(actor, station.stationId, passed || seq <= (this.#refused.get(from) ?? 0) ? 'staleEntry' : 'entry');
+    const stale = passed || seq <= (this.#refused.get(from) ?? 0);
+    const c = this.#taken(actor, station.stationId) ?? (stale ? refuse(says('aio.staleEntry').replace('{station}', this.#stationLabel(station.stationId)), 409, undefined, 'staleEntry') : null);
     if (c) {
       this.#refused.set(from, Math.max(seq, this.#refused.get(from) ?? 0));
       return c;
     }
-    this.presence.set(station.stationId, this.d.now().getTime());
+    // The holder is here, whatever its entry gets. Another tablet takes the station below, only with an entry that is saved.
+    if (this.#holds(actor, station.stationId)) {
+      this.#claim(actor, station.stationId);
+      this.presence.set(station.stationId, this.d.now().getTime());
+    }
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404, undefined, 'unknownMatch');
     if (record.state !== 'running' && record.state !== 'scoring') {
@@ -795,6 +801,8 @@ export class Engine {
     const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(final ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
+    this.#claim(actor, station.stationId);
+    this.presence.set(station.stationId, this.d.now().getTime());
     return { ok: true, events: [ev], body: { duplicate: false, rev } };
   }
 
