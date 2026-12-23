@@ -69,6 +69,15 @@ describe('pit playoff alliances at 1920', () => {
   });
 });
 
+describe('the pit now strip at 1920', () => {
+  it('fits the last result that a disqualification decided on one line', () => {
+    const pit = read('pit/pit.css');
+    const track = Number(/\.pit \.nowcard\[data-kind='last'\] \.nl \{ letter-spacing: ([\d.]+)em; \}/.exec(pit)?.[1]);
+    const card = ((1920 - 2 * 48 - 40) * 1.1) / 2.1 - 2 * 28;
+    expect('LAST RESULT \u00b7 BLUE WINS BY DISQUALIFICATION'.length * (0.6 + track) * 28).toBeLessThanOrEqual(card);
+  });
+});
+
 describe('the station timer at 1920 by 1080 with the Reconnecting band up', () => {
   const surface = read('shared/surface.css');
   const band = rules(read('timer/timer.css')).filter(([selector]) => selector.includes('#reconnect:not(.fs-hidden)'));

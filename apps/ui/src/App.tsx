@@ -492,7 +492,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-status-card" role="status">
           <span className="badge info">Status card</span>
           <span>
-            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${new Date(card.returnAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).join('. ')}
+            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${new Date(card.returnAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
           </span>
           <button type="button" className="btn small" onClick={() => void clearCard()}>
             Clear card

@@ -24,6 +24,17 @@ describe('status cards from the desk', () => {
     expect(html).toContain('Clear card');
   });
 
+  it('joins the kind, the message, and the return time with one mark between them', () => {
+    const s = withCard();
+    const line = (message: string) => {
+      s.alerts.statusCard = { kind: 'lunch', message, returnAt: '2027-01-16T12:30:00.000Z', raisedAt: '2027-01-16T12:00:00.000Z' };
+      return render(<EmergencyStrip state={s} onClear={() => {}} />);
+    };
+    expect(line('Teams stay in queuing.')).toContain('Lunch. Teams stay in queuing. Back at');
+    expect(line('Pizza is here!')).toContain('Lunch. Pizza is here! Back at');
+    expect(line('Pizza')).toContain('Lunch. Pizza. Back at');
+  });
+
   it('opens from the Event menu', () => {
     const opened: string[] = [];
     const menus = buildMenus({ inShell: true, theme: 'dark', colors: 'iris', collapsed: false, scale: 1, emergencyUp: false, matchRunning: false, go: () => {}, setTheme: () => {}, restartCore: async () => {}, openEmergency: () => {}, openStatusCard: () => opened.push('card'), eventItems: [] });

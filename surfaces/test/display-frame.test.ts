@@ -157,6 +157,9 @@ describe('header words', () => {
     const a = record(1, 'loaded', red, blue);
     expect(matchOf(stateWith([a]), a)).toBe('');
     expect(matchOf(stateWith([a, record(2, 'scheduled', red, blue), record(3, 'scheduled', red, blue)]), a)).toBe('of 3');
+    // The bracket adds matches as it goes, so a playoff count would be wrong.
+    const playoff = (n: number) => ({ ...record(n, 'loaded', red, blue), match: { ...record(n, 'loaded', red, blue).match, level: 'playoff' } });
+    expect(matchOf(stateWith([playoff(1), playoff(2)]), playoff(1))).toBe('');
   });
 
   it('takes the field label from the event, else Field N', () => {

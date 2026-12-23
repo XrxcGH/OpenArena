@@ -13,6 +13,8 @@
   min-width: 0; overflow: hidden;
 }
 .pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The last result can say who won by disqualification: closer letters keep it on one line. */
+.pit .nowcard[data-kind='last'] .nl { letter-spacing: 0.05em; }
 .pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(16 * var(--px)); min-width: 0; white-space: nowrap; }
 .pit .nowcard .qt { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1; flex: none; }
 .pit .nowcard .lbl { white-space: nowrap; }

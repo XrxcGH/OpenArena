@@ -9,6 +9,7 @@
 
 import { clockView } from '../shared/clock.js';
 import {
+  isPlayoff,
   isPractice,
   lastResult,
   matchTitle,
@@ -74,12 +75,13 @@ export function fieldWord(state, fieldId) {
 
 /**
  * The note beside a match title: "of 48", the count of published matches
- * at its level. Practice and a single match have none.
+ * at its level. Practice, a single match, and the playoffs have none: the
+ * bracket adds matches as it goes, so a count would be wrong.
  * @param {PublicState} state
  * @param {MatchRecord} record
  */
 export function matchOf(state, record) {
-  if (isPractice(record.match)) return '';
+  if (isPractice(record.match) || isPlayoff(record.match.level)) return '';
   const level = record.match.level;
   const total = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === level).length;
   return total > 1 ? ofTotal(total) : '';
