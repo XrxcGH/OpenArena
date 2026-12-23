@@ -114,6 +114,8 @@ export function withdrawnTeams(edits: readonly ScheduleEdit[] = []): TeamNumber[
     else if (e.kind === 'lateTeam' || e.kind === 'putBack') out.delete(e.team);
     else if (e.kind === 'clearNoShow') plays(e.team, e.matchKeys.filter((k) => out.get(e.team)?.from.has(k)));
     else leaves(e.team, e.matchKeys);
+    // A team that only filled the place loses it again.
+    if (e.kind === 'putBack') for (const w of edits) if (w.kind === 'withdraw' && w.team === e.team && w.replacement) leaves(w.replacement, e.matchKeys.filter((k) => w.matchKeys.includes(k)));
     if (e.replacement) plays(e.replacement, e.matchKeys);
   }
   return [...out].filter(([, t]) => t.back.size === 0).map(([team]) => team);
@@ -295,7 +297,12 @@ function planOnly(ctx: ScheduleEditContext, input: ScheduleEditInput): ScheduleE
       const off = onListProblem(ctx, team);
       if (off) return off;
       const taken = new Map<string, ScheduleEdit>();
-      for (const e of ctx.edits ?? []) if (e.kind === 'withdraw' && e.team === team) for (const k of e.matchKeys) taken.set(k, e);
+      for (const e of ctx.edits ?? []) {
+        if (e.team !== team) continue;
+        if (e.kind === 'withdraw') for (const k of e.matchKeys) taken.set(k, e);
+        // Given back since, or a no-show the desk marked on its own: not the withdrawal's to undo.
+        else if (e.kind === 'putBack' || e.kind === 'lateTeam' || e.kind === 'noShow') for (const k of e.matchKeys) taken.delete(k);
+      }
       const changes: ScheduleEditChange[] = [];
       const names: string[] = [];
       const notes: string[] = [];

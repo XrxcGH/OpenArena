@@ -14,6 +14,7 @@ import {
   sideProblems,
   teamsToPutBack,
   teamsWithRemaining,
+  withdrawnTeams,
   type MatchRecord,
   type MatchResult,
   type MatchState,
@@ -251,6 +252,22 @@ describe('putting a withdrawn team back', () => {
     const ctx = after({ kind: 'withdraw', team: t(2) }, { kind: 'clearNoShow', matchKey: 'qm4', team: t(2) });
     expect(teamsToPutBack(ctx.records, ctx.teams, ctx.edits)).toEqual([t(2)]);
     expect(ok(planScheduleEdit(ctx, { kind: 'putBack', team: t(2) })).changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm5']);
+  });
+
+  it('leaves a no-show marked after the team was put back', () => {
+    const back = [{ kind: 'withdraw', team: t(2) }, { kind: 'putBack', team: t(2) }] as const;
+    const ctx = after(...back, { kind: 'noShow', matchKey: 'qm4', team: t(2) });
+    expect(teamsToPutBack(ctx.records, ctx.teams, ctx.edits)).toEqual([]);
+    expect(refused(planScheduleEdit(ctx, { kind: 'putBack', team: t(2) })).says).toContain('is not withdrawn');
+    // The same for a place the desk gave away again.
+    const swapped = after({ kind: 'withdraw', team: t(2), replacement: t(9) }, back[1], { kind: 'swap', matchKey: 'qm4', team: t(2), replacement: t(9) });
+    expect(teamsToPutBack(swapped.records, swapped.teams, swapped.edits)).toEqual([]);
+  });
+
+  it('keeps a withdrawn team out when it loses the place it was filling', () => {
+    const ctx = after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) });
+    expect(withdrawnTeams(ctx.edits)).toEqual([t(2)]);
+    expect(withdrawnTeams(after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) }, { kind: 'putBack', team: t(2) }).edits)).toEqual([t(7)]);
   });
 
   it('works with no match left, and names a match under way', () => {
