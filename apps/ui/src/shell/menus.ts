@@ -61,7 +61,8 @@ export function buildMenus(c: {
           { kind: 'sep' },
           text('Cut', 'cut', 'Ctrl+X'),
           text('Copy', 'copy', 'Ctrl+C'),
-          text('Paste', 'paste', 'Ctrl+V'),
+          // A page cannot paste by itself. The desktop app does it; in a browser only the keys work.
+          { ...text('Paste', 'paste', 'Ctrl+V'), ...(bridge?.paste ? { onSelect: () => (editable?.focus(), void bridge.paste!()) } : { disabled: true, ...(editable ? { desc: 'Press Ctrl+V in this browser' } : {}) }) },
           text('Select all', 'selectAll', 'Ctrl+A'),
         ];
       },

@@ -21,6 +21,8 @@ vi.mock('electron', async () => {
     crashed = false;
     setWindowOpenHandler = nothing;
     send = nothing;
+    pasted = 0;
+    paste = () => void this.pasted++;
     isCrashed = () => this.crashed;
   }
   class BrowserWindow extends Emitter {
@@ -105,6 +107,14 @@ it('lets a page copy text, and use no camera, microphone, location, or other bro
   };
   expect(answers('clipboard-sanitized-write')).toEqual([true, true]);
   for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'deprecated-sync-clipboard-read', 'display-capture', 'idle-detection', 'local-fonts', 'window-management', 'openExternal', 'usb', 'serial', 'hid', 'unknown']) expect(answers(p)).toEqual([false, false]);
+});
+
+it('pastes for the main window only', () => {
+  const main = (fake.windows[0] as unknown as { webContents: { pasted: number } }).webContents;
+  fake.handlers.get('openarena:paste')!({ sender: {} });
+  expect(main.pasted).toBe(0);
+  fake.handlers.get('openarena:paste')!({ sender: main });
+  expect(main.pasted).toBe(1);
 });
 
 describe('a page that OpenArena gave up on and that came back another way', () => {

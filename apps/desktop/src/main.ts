@@ -262,6 +262,9 @@ function setUpFiles(): void {
       tellSaved(path, false);
     }
   });
+  ipcMain.handle('openarena:paste', (e) => {
+    if (e.sender === win?.webContents) win.webContents.paste();
+  });
   let picking = false;
   ipcMain.handle('openarena:open-csv', async (e) => {
     if (e.sender !== win?.webContents) return { ok: false };

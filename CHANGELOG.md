@@ -46,6 +46,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Times by the event clock**: Results, Roles and access, Sources and health, and Reports and backup show times in the time zone of the event, like the clock at the top. Before, they used the time zone of the computer.
 - **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when the code of the desktop window (`app.asar`) was changed. This does not check the core, the operator UI, or the screens, which are separate files.
 - **Emergency banner**: the question before you raise it says where it shows. The front page and the test card do not show it.
+- **Edit, Paste** in the desktop app works. In a browser it is off and names the keys, Ctrl+V.
 
 ## 0.1.0-beta.10
 
