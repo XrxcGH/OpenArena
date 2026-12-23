@@ -239,8 +239,9 @@ describe('a stopped match on the core computer', () => {
     expect(load.status).toBe(409);
     expect(load.body.says).toMatch(/still waiting for scorers on this field\. Post it first\./);
     expect(core.log.events.length).toBe(replies);
-    const ret = await d.desk.post('/api/review/return', { matchKey: 'qm1' });
+    const ret = await d.desk.post('/api/review/return', { matchKey: 'qm3' });
     expect(ret.status).toBe(409);
+    expect(core.log.events.length).toBe(replies);
     for (const body of [load.body, ret.body]) expect(body.says).not.toBe('Done.');
   });
 

@@ -519,6 +519,28 @@ describe('send final, review counts, and points by part', () => {
     expect(core.state().scoring.returned.qm1).toBeUndefined();
   });
 
+  it('sends back a match that waits for its scorers in one step, as the head referee panel and Matches do', async () => {
+    // Out of review again, as a match waits before every commit: no page starts a review on its own.
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(200);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    const before = core.log.events.length;
+    expect((await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'x'.repeat(201) })).status).toBe(422);
+    expect((await d.tablets.red.post('/api/review/return', { matchKey: 'qm1' })).status).toBe(403);
+    expect(core.log.events.length).toBe(before);
+    const back = await d.ref.post('/api/review/return', { matchKey: 'qm1', reason: 'Recount Blue gears.' });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(back.body.says).toBe('Qualification 1 went back to the scorers.');
+    expect(core.log.events.slice(before).map((e) => e.type)).toEqual(['score.review.started', 'score.review.decided']);
+    expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
+    const ctx = (await d.tablets.red.get('/api/score/context?station=red')).body.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1');
+    expect(ctx.sentBack).toEqual({ reason: 'Recount Blue gears.' });
+    expect(ctx.returns).toBe(3);
+    for (const [st, seq, values] of [['red', 6, { 's.red.autoGears': 2, 's.red.teleopGears': 3 }], ['blue', 3, {}], ['field', 4, {}]] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm1', stationId: st, device: `tablet-${st}`, seq, values, final: true, returns: 3 })).status).toBe(200);
+    }
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.blockers).toEqual([]);
+  });
+
   it('names each match the head referee can pick, and gives each side its points by part before commit', async () => {
     const r = (await d.ref.get('/api/review?match=qm1')).body;
     expect(r.candidates.find((c: { matchKey: string }) => c.matchKey === 'qm1')).toEqual({ matchKey: 'qm1', state: expect.any(String), title: 'Qualification 1' });

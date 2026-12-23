@@ -905,19 +905,25 @@ export class Engine {
     return { ok: true, events: [ev], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.` };
   }
 
-  /** Sends a match back to its scorers, with what to check: the scorer tablets show the reason. */
+  /**
+   * Sends a match back to its scorers, with what to check: the scorer tablets
+   * show the reason. A match waiting for its scorers goes under review first, as in commit().
+   */
   returnToScorers(actor: Actor, input: { matchKey?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or Official code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
-    const why = this.#canMove(record, 'return');
+    const why = record.state === 'scoring' ? null : this.#canMove(record, 'return');
     if (why) return refuse(why);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
+    const started = record.state === 'scoring' ? this.startReview(actor, { matchKey: record.match.matchKey }) : null;
+    if (started && !started.ok) return started;
     return {
       ok: true,
       events: [
+        ...(started?.events ?? []),
         this.#write(
           'score.review.decided',
           { matchKey: record.match.matchKey, decision: 'returned', reviewerRole: role, ...(reason ? { reason } : {}) },

@@ -678,8 +678,11 @@ function returnSheet(matchKey, title) {
   yes.addEventListener('click', () => {
     const reason = backReason.trim();
     returning = null;
-    backReason = '';
-    void act(words.done, post('/api/review/return', { matchKey, reason }));
+    // A refused send back keeps the reason for the next try.
+    void act(words.done, post('/api/review/return', { matchKey, reason }).then((r) => {
+      if (r.ok) backReason = '';
+      return r;
+    }));
   });
   const cancel = () => {
     returning = null;

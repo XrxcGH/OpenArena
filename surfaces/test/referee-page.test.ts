@@ -4,90 +4,14 @@
  * (disqualifications, the committed line) never reaches another.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-class El {
-  children: Array<El | string> = [];
-  parent: El | null = null;
-  attrs = new Map<string, string>();
-  dataset: Record<string, string> = {};
-  listeners = new Map<string, Array<(e: unknown) => void>>();
-  value = '';
-  disabled = false;
-  private classes = new Set<string>();
-  constructor(readonly tagName: string) {}
-  classList = {
-    add: (c: string) => void this.classes.add(c),
-    remove: (c: string) => void this.classes.delete(c),
-    contains: (c: string) => this.classes.has(c),
-    toggle: (c: string, on?: boolean) => void ((on ?? !this.classes.has(c)) ? this.classes.add(c) : this.classes.delete(c)),
-  };
-  setAttribute(k: string, v: string) {
-    this.attrs.set(k, v);
-    if (k === 'class') for (const c of v.split(' ')) this.classes.add(c);
-  }
-  getAttribute(k: string) {
-    return this.attrs.get(k) ?? null;
-  }
-  toggleAttribute(k: string, on: boolean) {
-    if (on) this.attrs.set(k, '');
-    else this.attrs.delete(k);
-  }
-  private adopt(nodes: Array<El | string>) {
-    for (const n of nodes) {
-      if (typeof n === 'string') continue;
-      n.remove();
-      n.parent = this;
-    }
-    return nodes;
-  }
-  append(...nodes: Array<El | string>) {
-    this.children.push(...this.adopt(nodes));
-  }
-  prepend(...nodes: Array<El | string>) {
-    this.children.unshift(...this.adopt(nodes));
-  }
-  replaceChildren(...nodes: Array<El | string>) {
-    for (const c of this.children) if (typeof c !== 'string') c.parent = null;
-    this.children = [];
-    this.append(...nodes);
-  }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
-    this.parent = null;
-  }
-  get isConnected() {
-    return this.parent !== null;
-  }
-  get textContent(): string {
-    return this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join('');
-  }
-  set textContent(v: string) {
-    this.replaceChildren(...(v ? [v] : []));
-  }
-  all(): El[] {
-    return this.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...c.all()]));
-  }
-  contains(el: El) {
-    return el === this || this.all().includes(el);
-  }
-  querySelectorAll() {
-    return [];
-  }
-  addEventListener(type: string, fn: (e: unknown) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  click() {
-    if (!this.disabled) for (const fn of this.listeners.get('click') ?? []) fn({});
-  }
-  focus() {}
-}
+import { El } from './el.js';
 
 const side = (id: string, teams: string[]) => ({ id, teams });
 
 /** What GET /api/review answers for one match in review. */
-function review(n: number, red: string[] = ['99901', '99902'], patch: { totals?: Record<string, number>; flat?: Record<string, number> } = {}) {
+function review(n: number, red: string[] = ['99901', '99902'], patch: { state?: string; totals?: Record<string, number>; flat?: Record<string, number> } = {}) {
   const matchKey = `demo:qm${n}`;
-  const state = 'underReview';
+  const state = patch.state ?? 'underReview';
   const match = { matchKey, level: 'qualification', number: n, fieldId: '1', scheduledStart: '', sides: [side('red', red), side('blue', ['99903', '99904'])] };
   return {
     ok: true,
@@ -129,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }> };
+  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string } };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   vi.stubGlobal('document', {
     activeElement: null,
@@ -142,7 +66,8 @@ async function panel(first: unknown) {
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
     if (core.down) throw new Error('offline');
     if (url === '/api/review/commit') core.commits.push(JSON.parse(init?.body ?? '{}'));
-    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? { ok: true } : core.answer) : { pack: null, profile: null };
+    if (url === '/api/review/return') core.returns.push(JSON.parse(init?.body ?? '{}'));
+    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : core.answer) : { pack: null, profile: null };
     const status = (body as { http?: number }).http ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(body) };
   });
@@ -174,7 +99,7 @@ async function panel(first: unknown) {
     for (const fn of form!.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
     await vi.advanceTimersByTimeAsync(10);
   };
-  return { core, app, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent };
+  return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent };
 }
 
 // The first import of the page and everything it uses is slow on a busy computer.
@@ -223,6 +148,26 @@ describe('the head referee panel after a sign-in', () => {
     await p.signIn();
     await p.poll();
     expect(p.text()).toContain('99901');
+  });
+});
+
+describe('a send back on the head referee panel', () => {
+  const reason = (p: Awaited<ReturnType<typeof panel>>) => p.app.all().find((el) => el.getAttribute('id') === 'return-reason')!;
+  it('keeps the typed reason when the desk refuses, and clears it once the match goes back', async () => {
+    const p = await panel(review(4, undefined, { state: 'scoring' }));
+    p.core.refuse = { ok: false, says: 'The desk is busy.' };
+    p.sendBack.click();
+    reason(p).value = 'Recount Red gears.';
+    for (const fn of reason(p).listeners.get('input') ?? []) fn({});
+    await p.press('Send back');
+    expect(p.text()).toContain('The desk is busy.');
+    p.sendBack.click();
+    expect(reason(p).value).toBe('Recount Red gears.');
+    p.core.refuse = null;
+    await p.press('Send back');
+    expect(p.core.returns.at(-1)).toEqual({ matchKey: 'demo:qm4', reason: 'Recount Red gears.' });
+    p.sendBack.click();
+    expect(reason(p).value).toBe('');
   });
 });
 
