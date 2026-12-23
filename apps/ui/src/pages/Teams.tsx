@@ -55,7 +55,7 @@ export function TeamsPage(_props: PageProps) {
 export function TeamImport() {
   const { desk, refresh, toast } = useDesk();
   const [csv, setCsv] = useKept(setupKey(desk, 'teams'), () => '');
-  const [replace, setReplace] = useState(false);
+  const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
@@ -66,6 +66,7 @@ export function TeamImport() {
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setCsv('');
+    setReplace(false);
     toast(`Imported ${r.imported} teams.`);
     await refresh();
   };

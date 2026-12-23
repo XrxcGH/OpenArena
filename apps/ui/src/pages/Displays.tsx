@@ -257,8 +257,9 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
   const interfaces = desk.lan.interfaces.filter((i) => !isLoopbackAddress(i.address));
   // A saved network that is not on this computer now still gets a row, so it can be unchecked; with no row it would
   // stay in the bindings, and every save would be refused for it. The row comes from the saved list, so it stays
-  // after an uncheck, and checking it again puts the saved kind back.
-  const gone = [...current.keys()].filter((a) => !interfaces.some((i) => i.address === a));
+  // after an uncheck, and checking it again puts the saved kind back. One that was picked but not saved has a row
+  // until it is unchecked.
+  const gone = [...new Set([...current.keys(), ...picked.keys()])].filter((a) => !interfaces.some((i) => i.address === a));
   const needsAck = bindings.some((b) => b.category === 'field' || looksLikeFieldNetwork(b.address));
   const save = async () => {
     const p = networkProblems(bindings, desk.lan.interfaces.map((i) => i.address), port, ack);
