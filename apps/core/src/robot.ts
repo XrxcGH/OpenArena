@@ -62,9 +62,12 @@ export interface RobotActor {
 
 /** The highest role a session holds, for the log; `loopback` when there is none. */
 export function actorLabel(roles: readonly Role[]): string {
-  for (const r of ['admin', 'fieldLead', 'official', 'desk', 'judgeAdvisor', 'scorer', 'talent'] as const) if (roles.includes(r)) return r;
+  for (const r of ['admin', 'fieldLead', 'official', 'desk', 'judgeAdvisor', 'scorer', 'referee', 'talent'] as const) if (roles.includes(r)) return r;
   return 'loopback';
 }
+
+/** Who a Stop All names on the screens. Its route answers only this computer, and the key is on it too. */
+export const stoppedHere = (byRole: string, via?: 'desktopKey') => ({ role: byRole === 'loopback' ? 'desk' : byRole, device: via ? 'STOP KEY' : 'THIS COMPUTER' });
 
 /** The result of one Stop All for one station. */
 export interface StationStopResult {
@@ -646,7 +649,7 @@ export class RobotService {
       for (const [key, record] of Object.entries(matches)) {
         if (record.state !== 'running' || !only(record)) continue;
         try {
-          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key, ...(cause === 'stopAll' ? { stoppedBy: stoppedHere(byRole, via) } : {}) } } as unknown as EnvelopeInput);
         } catch {
           this.logFailures += 1;
         }

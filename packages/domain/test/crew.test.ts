@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREW_REFUSALS, cardProblem, crewRefusal, crewRules, crewSetupProblems, foulProblem, pathsForStation, placesProblem, rotationProblem, startingCrew, startingRotation, type CrewSetup } from '../src/index.js';
+import { CREW_REFUSALS, cardProblem, cardsNow, crewRefusal, crewRules, crewSetupProblems, foulProblem, movedPlaces, pathsForStation, placesProblem, rotationProblem, startPlaces, startingCrew, startingRotation, type CrewCard, type CrewSetup } from '../src/index.js';
 import { CREW_EXAMPLES } from './crew-examples.js';
 import { loadPack } from './data.js';
 
@@ -108,5 +108,27 @@ describe('crew words', () => {
     expect(CREW_EXAMPLES.afterTheMatch!.desk.waitingFor).toBe(crewRefusal('notSubmitted', { match: 'Qualification 14' }).says);
     expect(CREW_EXAMPLES.submitted!.desk.waitingFor).toBe(crewRefusal('announceFirst').says);
     expect(CREW_EXAMPLES.duringTheMatch!.desk.waitingFor).toBe(crewRefusal('matchRuns', { match: 'Qualification 14' }).says);
+  });
+});
+
+describe('moves and carried cards', () => {
+  const field = crew('frc').fields[0]!;
+  it('moves each referee to the next place, and keeps an empty place empty', () => {
+    expect(movedPlaces(field, startPlaces(field))).toEqual({ blueNear: 'ref4', blueFar: 'ref1', redFar: 'ref2', redNear: 'ref3' });
+    // Three referees: the two places that also score climbs come first.
+    const three = startPlaces({ ...field, referees: field.referees.slice(0, 3) });
+    expect(three).toEqual({ blueNear: 'ref1', blueFar: 'ref3', redFar: null, redNear: 'ref2' });
+    expect(movedPlaces(field, three)).toEqual({ blueNear: 'ref2', blueFar: 'ref1', redFar: null, redNear: 'ref3' });
+  });
+
+  it('turns a second yellow red in the same part of the event only, and not after the first was taken back', () => {
+    const card = (order: number, matchKey: string, more: Partial<CrewCard> = {}): CrewCard => ({ cardId: `c${order}`, version: 1, matchKey, side: 'red', team: '25501', alliance: null, card: 'yellow', rule: 'G417', matchClock: 9, order, withdrawn: null, at: '', ...more });
+    const now = (...cards: CrewCard[]) => cardsNow(Object.fromEntries(cards.map((c) => [c.cardId, c])), (k) => (k.startsWith('p') ? 'practice' : k.startsWith('f') ? 'final' : 'qualification')).map((c) => c.now);
+    expect(now(card(2, 'q2'), card(1, 'q1'))).toEqual(['yellow', 'red']);
+    expect(now(card(1, 'q1', { card: 'red' }), card(2, 'q2'))).toEqual(['red', 'red']);
+    expect(now(card(1, 'q1', { card: 'warning' }), card(2, 'q2'))).toEqual(['warning', 'yellow']);
+    expect(now(card(1, 'q1', { withdrawn: { reason: 'Wrong team', at: '' } }), card(2, 'q2'))).toEqual(['yellow']);
+    expect(now(card(1, 'p1'), card(2, 'q1'), card(3, 'f1', { team: null, alliance: 2 }), card(4, 'f2', { team: null, alliance: 2 }))).toEqual(['yellow', 'yellow', 'yellow', 'red']);
+    expect(now(card(1, 'q1'), card(2, 'q2', { team: '25502' }))).toEqual(['yellow', 'yellow']);
   });
 });

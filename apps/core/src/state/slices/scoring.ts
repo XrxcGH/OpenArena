@@ -42,6 +42,8 @@ function toResult(ev: AnyEnvelope, data: ScoreFinal, supersedes?: string): Match
     breakdown: pack.breakdown ?? { sides: {}, field: {} },
     committedAt: ev.at,
     ...(supersedes ? { supersedes } : {}),
+    ...(pack.cards ? { cards: pack.cards } : {}),
+    ...(pack.playedScores ? { playedScores: pack.playedScores } : {}),
   };
 }
 

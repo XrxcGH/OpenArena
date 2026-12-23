@@ -19,6 +19,8 @@ import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
 import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
+import { CREW_API_ROUTES, headGate } from './crew-api.js';
+import type { CrewAccess } from './crew-access.js';
 import { PITS_API_ROUTES } from './pits-api.js';
 import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
@@ -50,6 +52,8 @@ export interface ApiDeps {
   playoffs?: Playoffs;
   /** The pit layout; absent where the core keeps none. */
   pits?: Pits;
+  /** The head referee PIN and the join links; absent where the core runs no crew. */
+  crewAccess?: CrewAccess;
 }
 
 interface Ctx {
@@ -97,7 +101,8 @@ const DESK: Role[] = ['desk'];
 const REVIEW: Role[] = ['desk', 'official'];
 const OFFICIAL: Role[] = ['official', 'desk'];
 const ADMIN: Role[] = ['admin'];
-const SCORER: Role[] = ['scorer'];
+/** A referee scores the climb boxes of the own place. */
+const SCORER: Role[] = ['scorer', 'referee'];
 const ANY: Role[] = [];
 
 /** Every all-in-one route. The core's route table includes these. */
@@ -137,12 +142,13 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(unload(d, c)) },
+  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: async (d, c) => (d.engine.state.matches.byKey[String(c.body.matchKey)]?.state === 'aborted' ? await headGate(d, c, { deskToo: true }) : null) ?? fromCommand(unload(d, c)) },
   { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Aborts a match (Official).', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
-  { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: (d, c) => fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Stops a match, or every running one.', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/drivers-told', roles: OFFICIAL, loopbackOnly: false, says: 'Records that the drivers of a stopped match were told.', handle: (d, c) => fromCommand(d.engine.driversTold(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: async (d, c) => (await headGate(d, c, { deskToo: true })) ?? fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: async (d, c) => (await headGate(d, c, { deskToo: true })) ?? fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.postMatch(c.actor, c.body))) },
   {
     method: 'GET',
@@ -165,15 +171,15 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'GET', path: '/api/review', roles: REVIEW, loopbackOnly: false, says: 'The head referee panel view of one match.', handle: reviewView },
   { method: 'POST', path: '/api/review/start', roles: REVIEW, loopbackOnly: false, says: 'Starts head referee review.', handle: (d, c) => fromCommand(d.engine.startReview(c.actor, c.body)) },
-  { method: 'POST', path: '/api/review/adjust', roles: REVIEW, loopbackOnly: false, says: 'Sets values on the head referee panel, with a reason.', handle: (d, c) => fromCommand(d.engine.adjust(c.actor, c.body)) },
-  { method: 'POST', path: '/api/review/lost', roles: REVIEW, loopbackOnly: false, says: 'Marks a scorer station lost for one match.', handle: (d, c) => fromCommand(d.engine.markStationLost(c.actor, c.body)) },
-  { method: 'POST', path: '/api/review/disqualify', roles: REVIEW, loopbackOnly: false, says: 'Marks a team for disqualification, or takes the mark back.', handle: (d, c) => fromCommand(d.engine.markDisqualified(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/adjust', roles: REVIEW, loopbackOnly: false, says: 'Sets values on the head referee panel, with a reason.', handle: async (d, c) => (await headGate(d, c)) ?? fromCommand(d.engine.adjust(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/lost', roles: REVIEW, loopbackOnly: false, says: 'Marks a scorer station lost for one match.', handle: async (d, c) => (await headGate(d, c)) ?? fromCommand(d.engine.markStationLost(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/disqualify', roles: REVIEW, loopbackOnly: false, says: 'Marks a team for disqualification, or takes the mark back.', handle: async (d, c) => (await headGate(d, c, { pin: true })) ?? fromCommand(d.engine.markDisqualified(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/fouls-checked', roles: REVIEW, loopbackOnly: false, says: 'Records that the head referee checked the fouls.', handle: (d, c) => fromCommand(d.engine.checkFouls(c.actor, c.body)) },
-  { method: 'POST', path: '/api/review/return', roles: REVIEW, loopbackOnly: false, says: 'Sends a match back to its scorers.', handle: (d, c) => fromCommand(d.engine.returnToScorers(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/return', roles: REVIEW, loopbackOnly: false, says: 'Sends a match back to its scorers.', handle: async (d, c) => (await headGate(d, c)) ?? fromCommand(d.engine.returnToScorers(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/commit', roles: REVIEW, loopbackOnly: false, says: 'Commits a result as the event\'s record.', handle: commit },
   { method: 'POST', path: '/api/review/confirm-restore', roles: REVIEW, loopbackOnly: false, says: 'Confirms the next match after a restore.', handle: (d, c) => fromCommand(d.engine.confirmRestore(c.actor, c.body)) },
 
-  { method: 'POST', path: '/api/correction', roles: ['official'], loopbackOnly: false, says: 'Corrects a committed score (Official).', handle: correction },
+  { method: 'POST', path: '/api/correction', roles: ['official', 'desk'], signIn: 'official', loopbackOnly: false, says: 'Corrects a committed score (Official, or the head referee at the desk).', handle: async (d, c) => (await headGate(d, c, { pin: true })) ?? correction(d, c) },
   { method: 'POST', path: '/api/dispute', roles: ['official'], loopbackOnly: false, says: 'Records a team\'s request for review and its outcome.', handle: (d, c) => fromCommand(d.engine.dispute(c.actor, c.body)) },
 
   { method: 'GET', path: '/api/export/*', roles: ['desk', 'official', 'admin'], loopbackOnly: false, says: 'Downloads one export.', handle: exportFile },
@@ -188,6 +194,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   ...PLAYOFF_API_ROUTES,
   ...PITS_API_ROUTES,
+  ...CREW_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
 ];
@@ -198,10 +205,16 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
   const stationId = c.url.searchParams.get('station');
   const stations = e.stations();
   const station = stations.find((s) => s.stationId === stationId) ?? null;
+  if (station) {
+    const no = e.placeRefusal(c.actor, station.stationId);
+    if (no) return fromCommand(no);
+  }
   const state = e.state;
   const open = state.matches.order
     .map((k) => state.matches.byKey[k]!)
     .filter((m) => m.state === 'loaded' || m.state === 'running' || m.state === 'scoring' || m.state === 'underReview')
+    // At an event with a crew a station scores only its own field.
+    .filter((m) => !station || e.stations(m.match.matchKey).some((s) => s.stationId === station.stationId))
     .map((m) => ({
       matchKey: m.match.matchKey,
       level: m.match.level,
@@ -218,7 +231,7 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       returns: state.scoring.returns?.[m.match.matchKey] ?? 0,
     }));
   // A GET never claims: it only says whether this tablet holds its station.
-  const claim = station ? e.claimOf(station.stationId, c.actor.device) : 'free';
+  const claim = station ? e.claimOf(station.stationId, c.actor.device, c.actor) : 'free';
   return ok({ mode: state.mode, packName: pack?.gameName ?? null, stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
 }
 
@@ -231,9 +244,13 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
     .map((k) => state.matches.byKey[k]!)
     .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitAgain(m.match.matchKey));
   // A commit that stopped partway waits here too, so the head referee can commit it again. A posted match comes last: it never hides one in review.
+  // A head referee tablet opens on its own field.
+  e.crew?.hearHead(c.actor);
+  const ownField = e.crew?.headField(c.actor) ?? null;
+  const shown = ownField === null ? null : e.crew!.shown(ownField);
   const waiting = candidates.filter((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey));
   // The running match comes next, so the head referee enters fouls without picking it.
-  const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? candidates.find((m) => m.state === 'running') ?? waiting[0])?.match.matchKey ?? null;
+  const key = matchKey ?? (shown ?? waiting.find((m) => m.state !== 'posted') ?? candidates.find((m) => m.state === 'running') ?? waiting[0])?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
   const next = e.nextUnplayed();
@@ -259,6 +276,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
     nextUnplayed: next,
     nextUnplayedTitle: next ? matchName(state.matches.byKey[next]!.match) : null,
     reviewWaiting: says('aio.reviewWaiting'),
+    crew: e.crew?.headView(c.actor, key) ?? null,
   });
 }
 
@@ -285,12 +303,13 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
     matchKey: key,
     state: record.state,
     deskDecides: e.deskDecides(key),
-    stations: e.stations().map((s) => {
+    stations: e.stations(key).map((s) => {
       const lastSeenMsAgo = e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null;
       return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS, ...e.claimView(s.stationId) };
     }),
     start: record.state === 'loaded' ? e.startCheck(key) : null,
     stopped,
+    crew: e.crew?.deskView(c.actor, key) ?? null,
   });
 }
 
@@ -468,7 +487,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
     const roles: Role[] = session ? rolesOf(session) : [];
     if ((d.deskTrust ? d.deskTrust.isDesk(req) : loopback && d.loopbackIsDesk) && !roles.includes('desk')) roles.push('desk');
-    const actor: Actor = { roles, ...(session ? { device: session.device } : {}) };
+    const actor: Actor = { roles, ...(session ? { device: session.device } : {}), ...(session?.seat ? { seat: session.seat } : {}), cookie: device, here: loopback };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
         const existing = reply.headers?.['Set-Cookie'];

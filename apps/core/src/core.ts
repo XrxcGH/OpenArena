@@ -38,6 +38,8 @@ import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
+import { Crew } from './allinone/crew.js';
+import { CrewAccess } from './allinone/crew-access.js';
 import { Playoffs } from './allinone/playoffs.js';
 import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
@@ -391,6 +393,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
   });
   playoffs = new Playoffs({ append, state: () => state, now: nowFn }, engine);
+  const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn });
+  undo.push(() => crewAccess.close());
+  engine.crew = new Crew({ state: () => state, now: nowFn, events: () => log.all(), access, crewAccess, machine, folder, scoreChanged: (k) => liveScores?.schedule(k) }, engine);
 
   const robot = new RobotService({
     program: () => engine.program(),
@@ -556,7 +561,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   for (const ev of log.events.slice(-bus.size)) feed.track(ev);
   bus.subscribe(feed.onEvent);
   // The last run may have stopped before it showed the newest entry or foul.
-  for (const [k, r] of Object.entries(state.matches.byKey)) if (['running', 'scoring', 'underReview'].includes(r.state) && state.scoring.entries[k]) feed.schedule(k);
+  for (const [k, r] of Object.entries(state.matches.byKey)) if (['running', 'scoring', 'underReview'].includes(r.state) && (state.scoring.entries[k] || state.crew?.matches[k])) feed.schedule(k);
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
@@ -609,6 +614,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     now: () => nowFn().getTime(),
     playoffs,
     pits: new Pits({ append, state: () => state }, engine),
+    crewAccess,
   };
 
   let closed = false;
@@ -873,6 +879,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       access.close();
+      crewAccess.close();
       await stopLan(lanState);
       await endServer(server);
       try {

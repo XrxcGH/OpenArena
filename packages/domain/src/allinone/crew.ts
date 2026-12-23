@@ -179,6 +179,7 @@ export function crewSetupProblems(setup: unknown, c: { programId: string; pack: 
     }
     if (scorers.length < shape.minScorers) out.push(`This program needs at least ${shape.minScorers} scorers.`);
     if (referees.length > places.length) out.push('There are more referees than places.');
+    if (referees.length < places.filter((p) => Array.isArray(p.boxes) && p.boxes.length > 0).length) out.push('A place that also scores needs a referee.');
     const covered = new Set<string>();
     for (const t of [...places, ...scorers]) {
       const label = typeof t.label === 'string' ? t.label.trim() : '';
@@ -342,6 +343,8 @@ export interface CrewMatch {
   takenBack: { cause: 'headReferee' | 'desk' | 'changed'; reason: 'card' | 'score' | 'other' | null; text: string | null; at: string } | null;
   announced: { fingerprint: string; at: string } | null;
   replayCause: ReplayCause | null;
+  /** When it ended, or was set to score what was played. Null before that. */
+  endedAt: string | null;
 }
 
 export interface CrewCard {
@@ -371,6 +374,8 @@ export interface CrewSlice {
   heads: Record<string, { deviceRef: string; at: string } | null>;
   matches: Record<string, CrewMatch>;
   cards: Record<string, CrewCard>;
+  /** Fields whose referees must move: a post reached the number, and the move is not in the log yet. Absent when none. */
+  moveDue?: Record<string, true>;
 }
 
 export function emptyCrew(): CrewSlice {

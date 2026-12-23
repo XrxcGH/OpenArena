@@ -78,12 +78,12 @@ export function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-const secureFlag = (ctx: Ctx) => (ctx.secure ? '; Secure' : '');
+const secureFlag = (ctx: Pick<Ctx, 'secure'>) => (ctx.secure ? '; Secure' : '');
 
 export const deviceCookie = (ctx: Ctx) => `fs_device=${ctx.device}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secureFlag(ctx)}`;
 
 /** The cookie outlives the session by the hold, so a session held while a match is on a field keeps working. */
-export function sessionCookie(ctx: Ctx, token: string, expiresAt: Date, now: Date): string {
+export function sessionCookie(ctx: Pick<Ctx, 'secure'>, token: string, expiresAt: Date, now: Date): string {
   const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now.getTime() + SESSION_HOLD_MS) / 1000));
   return `fs_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag(ctx)}`;
 }
