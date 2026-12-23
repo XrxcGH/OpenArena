@@ -603,6 +603,27 @@ describe('a setup file that is missing or empty at a start', () => {
     expect((await desk()).health.setupRepairs).toEqual([]);
   });
 
+  it('event.json missing: the settings logged last come back, also when the clock was set back before them', async () => {
+    let clock = Date.parse('2027-01-16T15:00:00.000Z');
+    await boot({ now: () => new Date(clock) });
+    const admin = await signIn();
+    const name = async (text: string) => {
+      const r = await admin.post('/api/event/settings', { settings: { eventKey: 'shop-a', name: text, shortName: 'shop-a', startDate: '2027-01-16', endDate: '2027-01-16', timeZone: 'America/Chicago', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Shop', fields: [{ fieldId: '1', label: 'Field 1' }] } });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    };
+    await name('Old name');
+    clock -= 3_600_000;
+    await name('New name');
+    await core!.close();
+    core = null;
+    rmSync(file('event.json'));
+    expect(library().list().find((e) => e.id === 'shop-a')).toMatchObject({ name: 'New name' });
+    await boot({ now: () => new Date(clock) });
+    expect((await desk()).event).toMatchObject({ name: 'New name' });
+    const logged = core!.log.events.filter((e) => e.type === 'desk.event.set').map((e) => (e.data.settings as { name: string }).name);
+    expect(logged.at(-1)).toBe('New name');
+  });
+
   it('a new event with neither, and an event that never had teams, start as before', async () => {
     await boot();
     expect((await desk()).health.setupRepairs).toEqual([]);

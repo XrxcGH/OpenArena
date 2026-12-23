@@ -30,20 +30,24 @@ export const isSettings = (v: unknown): v is Partial<StoredEvent> => v !== null 
 
 const LOG_FILE = /^(.+)\.ndjson$/;
 
-/** The settings a folder's logs hold, their event key, and when that event was first logged, or null. The newest settings win. */
+/** The settings a folder's logs hold, their event key, and when that event was first logged, or null. Within one event the last entry wins, whatever its clock said; between two, the newest does. */
 export function eventInLog(folder: EventFolder): { eventKey: string; since: string; settings: EventSettings } | null {
   if (!existsSync(folder.path('logs'))) return null;
-  let found: { eventKey: string; at: number; settings: EventSettings } | null = null;
+  const last = new Map<string, { eventKey: string; at: number; settings: EventSettings }>();
   const first = new Map<string, number>();
+  const files: Array<{ name: string; stream: string }> = [];
   for (const name of readdirSync(folder.path('logs'))) {
     const coded = LOG_FILE.exec(name)?.[1];
     if (!coded) continue;
-    let stream: string;
     try {
-      stream = decodeURIComponent(coded);
+      files.push({ name, stream: decodeURIComponent(coded) });
     } catch {
       continue;
     }
+  }
+  // A stream, then the ones it goes on in: x, x:2, x:10.
+  files.sort((a, b) => a.stream.localeCompare(b.stream, 'en', { numeric: true }));
+  for (const { name, stream } of files) {
     for (const ev of readStreamFile(folder.path('logs', name), stream).events) {
       if (ev.type !== 'desk.event.set') continue;
       const settings = ev.data.settings as unknown as EventSettings;
@@ -51,9 +55,10 @@ export function eventInLog(folder: EventFolder): { eventKey: string; since: stri
       if (stream !== `openarena:${eventKey}` && !stream.startsWith(`openarena:${eventKey}:`)) continue;
       const at = Date.parse(ev.at);
       first.set(eventKey, Math.min(first.get(eventKey) ?? at, at));
-      if (!found || at >= found.at) found = { eventKey, at, settings };
+      last.set(eventKey, { eventKey, at, settings });
     }
   }
+  const found = [...last.values()].reduce<{ eventKey: string; at: number; settings: EventSettings } | null>((a, b) => (a && a.at > b.at ? a : b), null);
   return found && { eventKey: found.eventKey, since: new Date(first.get(found.eventKey)!).toISOString(), settings: found.settings };
 }
 
