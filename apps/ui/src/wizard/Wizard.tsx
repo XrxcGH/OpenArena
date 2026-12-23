@@ -235,20 +235,17 @@ export function Wizard() {
       break;
     case 'teams':
       content = (
-        <>
-          <TeamImport />
-          <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
-          <Problems items={problems} />
-          <div className="actions" style={{ marginTop: 16 }}>
+        <TeamImport
+          next={next}
+          nav={
             <button type="button" className="btn" onClick={back} disabled={busy}>
               Back
             </button>
-            <span className="spacer" />
-            <button type="button" className="btn primary" onClick={next} disabled={busy}>
-              Save and continue
-            </button>
-          </div>
-        </>
+          }
+        >
+          <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
+          <Problems items={problems} />
+        </TeamImport>
       );
       break;
     case 'ready':
