@@ -130,7 +130,7 @@ export class Playoffs {
     const choice = choices.find((c) => c.count === count);
     if (!choice) {
       const need = fewestPlayoffTeams(pack, teams);
-      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${out.length > 0 ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}`);
+      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${out.length > 0 && teams >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}`);
       if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(Math.min(present, teams), count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }

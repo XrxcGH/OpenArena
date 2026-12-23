@@ -156,7 +156,7 @@ function TooFew({ c, pack }: { c: ReturnType<typeof useCountChoice>; pack: Pack 
   return (
     <Callout kind="warn">
       <p>{PLAYOFF_SAYS.tooFewForAny(c.teams, need)}</p>
-      <p>{c.marked ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}</p>
+      <p>{c.marked && c.played >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}</p>
     </Callout>
   );
 }
