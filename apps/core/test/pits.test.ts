@@ -332,6 +332,10 @@ describe('through the day', () => {
     const bundle = await admin.get('/api/export/bundle.json');
     const pits = bundle.body.log.filter((e: { type: string }) => e.type === 'desk.pits.set');
     expect(pits.at(-1).data.placements[0]).toEqual({ team: '99901', areaId: expect.any(String), row: expect.any(Number), column: expect.any(Number) });
+    // Two layouts around a draw, or its seed, would show who stayed: the locked teams.
+    expect(core.log.events.filter((e) => e.type === 'desk.pits.set').length).toBeGreaterThan(1);
+    expect(pits.filter((e: { data: object }) => 'placements' in e.data)).toHaveLength(1);
+    expect(pits.some((e: { data: object }) => 'seed' in e.data)).toBe(false);
     expect(bundle.text).not.toMatch(/powerOrAccess|"locked"|"reason": "(host|pick|other)"|"action": "(un)?lock"/);
   });
 
