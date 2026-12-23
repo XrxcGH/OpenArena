@@ -100,7 +100,7 @@ export function signInForm(el, roles, done, title = 'Sign in') {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     button.disabled = true;
-    line.textContent = '';
+    line.textContent = 'Checking the code.';
     const r = await post('/api/session/sign-in', { role: select.value, code: input.value });
     input.value = '';
     button.disabled = false;
