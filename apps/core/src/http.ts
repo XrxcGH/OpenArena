@@ -11,7 +11,7 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicCards, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
@@ -246,6 +246,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const pits = publicPits(state);
+  const cards = publicCards(state);
   const waiting = unpostedMatches(full);
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -271,6 +272,8 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     playoffs: publicPlayoffs(state),
     // Each team's area and pit label, only while the host has the pit list on. Absent otherwise.
     ...(pits ? { pits } : {}),
+    // The yellow cards posted results left. Absent without a crew.
+    ...(cards ? { cards } : {}),
   };
 }
 
@@ -308,9 +311,9 @@ const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated'
 /** Private events that may change where a team's pit is. */
 const PIT_CHANGES = new Set(['desk.pits.set', 'desk.teams.set', 'desk.schedule.edited']);
 
-/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), and pits while the pit list is on. */
+/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), a crew, and pits while the pit list is on. */
 function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return e.type === 'desk.event.set' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+  return e.type === 'desk.event.set' || e.type === 'desk.crew.set' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
@@ -480,7 +483,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/state') {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
-      const { pits: _pits, ...state } = deps.getState();
+      // The crew's fouls, answers, and cards stay out too.
+      const { pits: _pits, crew: _crew, ...state } = deps.getState();
       return sendJson(res, 200, state);
     }
     if (path === '/api/public-state') {

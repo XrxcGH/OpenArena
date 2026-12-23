@@ -8,6 +8,7 @@ export * from './timer.js';
 export * from './review.js';
 export * from './crew.js';
 export * from './crew-says.js';
+export * from './crew-review.js';
 export * from './crew-views.js';
 export * from './rankings.js';
 export * from './exports.js';

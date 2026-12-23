@@ -73,6 +73,8 @@ interface StoredSession {
   address: string;
   startedAt: string;
   expiresAt: string;
+  /** The tablet of the crew this device is, at one event (allinone/crew-access.ts). */
+  seat?: { event: string; seatId: string };
 }
 
 /** Where a code came from. Loopback has its own count and check slots. */
@@ -625,6 +627,26 @@ export class AccessStore {
     if (role === 'admin') s.role = 'admin';
     this.#save();
     return true;
+  }
+
+  /** Makes this session one tablet of the crew, or with null none. No other session keeps that seat. */
+  setSeat(token: string | undefined, seat: { event: string; seatId: string } | null): void {
+    const s = this.session(token);
+    if (seat) this.freeSeat(seat);
+    if (s && seat) s.seat = seat;
+    else if (s) delete s.seat;
+    this.#save();
+  }
+
+  /** Takes a seat from every session that has it. */
+  freeSeat(seat: { event: string; seatId: string }): void {
+    for (const s of this.#sessions.values()) if (s.seat?.event === seat.event && s.seat.seatId === seat.seatId) delete s.seat;
+    this.#save();
+  }
+
+  /** The device in each seat of an event. */
+  seats(event: string): Map<string, string> {
+    return new Map([...this.#sessions.values()].filter((s) => s.seat?.event === event).map((s) => [s.seat!.seatId, s.device]));
   }
 
   /**
