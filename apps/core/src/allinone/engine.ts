@@ -29,10 +29,12 @@ import {
   noShowCommit,
   outcomeWords,
   planScheduleEdit,
+  planScheduleFit,
   playoffOutcome,
   playoffWrites,
   PLAYOFF_SAYS,
   says,
+  scheduleFitSteps,
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
@@ -46,7 +48,11 @@ import {
   type MatchResult,
   type NoShowCount,
   type Role,
+  type QualityCheck,
+  type ScheduleDraft,
   type ScheduleEditKind,
+  type ScheduleFitFacts,
+  type ScheduleFitInput,
   type ScheduleRequest,
   type ScorerStationDefinition,
   type Side,
@@ -57,6 +63,7 @@ import type { MatchLevel, ProgramProfile, SeasonPack } from '@openarena/schemas'
 import { matchLengthSec } from '@openarena/schemas';
 import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
+import { runInSlices } from './slices.js';
 import type { PackRegistry } from './packs.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
@@ -126,6 +133,9 @@ export class Engine {
   readonly contested = new Map<string, number>();
   /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
+
+  /** True while a fitted schedule is being worked out, so a second one does not slow the event down. */
+  #fitting = false;
 
   constructor(private readonly d: EngineDeps) {
     for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
@@ -279,20 +289,90 @@ export class Engine {
   // Schedule
   // -------------------------------------------------------------------------
 
-  generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
+  /** Why no draft can be made for this level now, or null. */
+  #draftGate(actor: Actor, level: MatchLevel): CommandResult<never> | null {
     if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
+    if (gate) return gate;
+    if (!this.profile()!.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
+    if (this.state.schedule.publishedLevels.includes(level)) return refuse(`A ${level} schedule is already published.`);
+    return this.state.teams.order.length === 0 ? refuse(says('aio.noTeams')) : null;
+  }
+
+  #writeDraft(draft: ScheduleDraft): AnyEnvelope {
+    const { request, matches, quality, fit } = draft;
+    return this.#write(
+      'schedule.generated',
+      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}) },
+      { visibility: 'private', by: 'admin' },
+    );
+  }
+
+  /**
+   * Drafts as many equal matches as the days hold. A dry run answers with the
+   * facts at once and writes nothing. The search runs in short slices, so the
+   * core keeps answering while an event runs.
+   */
+  async fitSchedule(actor: Actor, input: Record<string, unknown>): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; quality: QualityCheck[] }>> {
+    const level = (input.level ?? 'qualification') as MatchLevel;
+    const gate = this.#draftGate(actor, level);
+    if (gate) return gate;
+    const s = this.settings()!;
+    const pack = this.pack()!;
+    const given = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
+    const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
+    const unknownField = fieldIds.find((f) => !s.fields.some((x) => x.fieldId === f));
+    if (unknownField) return refuse(`Field "${unknownField}" is not in the event settings.`, 422);
+    const ownTurnaround = given(input.minGapMatches) || given(input.turnaroundMin);
+    const teams = [...this.state.teams.order];
+    // Values of the wrong type go through as they are: the plan answers each with a sentence.
+    const req = {
+      level,
+      teams,
+      days: input.days,
+      fieldIds,
+      cycleTimeSec: given(input.cycleTimeSec) ? input.cycleTimeSec : Math.max(matchLengthSec(pack) + pack.fieldResetSec, 300),
+      matchSec: matchLengthSec(pack),
+      resetSec: pack.fieldResetSec,
+      ...(given(input.minGapMatches) ? { minGapMatches: input.minGapMatches } : {}),
+      ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin }),
+      ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
+      timeZone: s.timeZone,
+      seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
+    } as ScheduleFitInput;
+    const shape = shapeFromProfile(this.profile()!, s.tables.map((t) => t.tableId));
+    const r = planScheduleFit(req, shape);
+    if (!r.ok) return refuse('No schedule fits this request.', 422, r.problems);
+    const fit = r.plan.facts;
+    if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, quality: [] }, says: fit.says.join(' ') };
+    if (this.#fitting) return refuse('A schedule is already being generated. Wait for it to finish.');
+    this.#fitting = true;
+    let draft: ScheduleDraft;
+    try {
+      draft = await runInSlices(
+        scheduleFitSteps(r.plan, shape, {
+          surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
+          ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
+        }),
+      );
+    } finally {
+      this.#fitting = false;
+    }
+    // Others kept working meanwhile.
+    const late = this.#draftGate(actor, level);
+    if (late) return late;
+    if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
+    return { ok: true, events: [this.#writeDraft(draft)], body: { dryRun: false, draftId: draft.draftId, fit, quality: draft.quality }, says: fit.says.join(' ') };
+  }
+
+  generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
+    const level = (input.level ?? 'qualification') as MatchLevel;
+    const gate = this.#draftGate(actor, level);
     if (gate) return gate;
     const s = this.settings()!;
     const pack = this.pack()!;
     const profile = this.profile()!;
-    const level = (input.level ?? 'qualification') as MatchLevel;
-    if (!profile.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
-    if (this.state.schedule.publishedLevels.includes(level)) {
-      return refuse(`A ${level} schedule is already published.`);
-    }
     const teams = this.state.teams.order;
-    if (teams.length === 0) return refuse(says('aio.noTeams'));
     const startAt = typeof input.startAt === 'string' ? input.startAt.trim() : '';
     if (!startAt) return refuse('Set the date and time of the first match.', 422);
     const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
@@ -319,13 +399,7 @@ export class Engine {
       ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
     });
     if (!r.ok) return refuse('The schedule was not generated.', 422, r.problems);
-    const draft = r.draft;
-    const ev = this.#write(
-      'schedule.generated',
-      { level, method: draft.method, seed: draft.seed, matchesPerTeam: req.matchesPerTeam, draftId: draft.draftId, request: req, matches: draft.matches, quality: draft.quality },
-      { visibility: 'private', by: 'admin' },
-    );
-    return { ok: true, events: [ev], body: { draftId: draft.draftId } };
+    return { ok: true, events: [this.#writeDraft(r.draft)], body: { draftId: r.draft.draftId } };
   }
 
   publishSchedule(actor: Actor, input: { draftId?: unknown; acceptFailedChecks?: unknown }): CommandResult {
