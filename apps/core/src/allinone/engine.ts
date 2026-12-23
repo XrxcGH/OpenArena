@@ -581,6 +581,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
+    if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
     const missing = this.startCheck(record.match.matchKey).missing;
     const labels = missing.map((m) => m.label).join(', ');
     const name = matchName(record.match);

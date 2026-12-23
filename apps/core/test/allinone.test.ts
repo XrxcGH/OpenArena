@@ -236,6 +236,18 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
   });
 
+  it('starts no match while the emergency banner is up, not even with an override', async () => {
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/emergency/raise', { kind: 'hold', confirm: true })).status).toBe(200);
+    for (const [who, body] of [[d.desk, {}], [d.ref, { override: true }]] as const) {
+      const r = await who.post('/api/match/start', { matchKey: 'qm1', ...body });
+      expect(r.status).toBe(409);
+      expect(r.body.says).toMatch(/emergency banner is up/);
+    }
+    expect((await d.desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
+  });
+
   it('keeps every scorer entry through a dropped connection, with none counted twice', async () => {
     await presence(d.tablets);
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);

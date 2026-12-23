@@ -208,6 +208,7 @@ export const MESSAGES = {
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
   'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is on every screen, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
+  'emergency.blocksStart': m('emergency.blocksStart', 'The emergency banner is up, so no match can start.', 'Clear the banner when it is safe, then start the match.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.
