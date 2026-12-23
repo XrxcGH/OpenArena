@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { CREW_REFUSALS, cardProblem, crewRefusal, crewRules, crewSetupProblems, foulProblem, pathsForStation, placesProblem, rotationProblem, startingCrew, startingRotation, type CrewSetup } from '../src/index.js';
+import { CREW_EXAMPLES } from './crew-examples.js';
+import { loadPack } from './data.js';
+
+const PACKS = { frc: 'frc-2026-rebuilt', ftc: 'ftc-2026-27-biobuzz' } as const;
+type Program = keyof typeof PACKS;
+const check = (programId: Program, setup: unknown, fieldIds = ['1']) => crewSetupProblems(setup, { programId, pack: loadPack(PACKS[programId]), sideIds: ['red', 'blue'], fieldIds });
+const crew = (programId: Program, fieldIds = ['1']): CrewSetup => startingCrew(programId, loadPack(PACKS[programId]), fieldIds);
+const sides = [{ id: 'red', teams: ['25501', '25502'] }, { id: 'blue', teams: ['25511', '25512'] }];
+
+describe('crew setup', () => {
+  it('starts with four places and the head referee in FRC, and two referees and two scorers in FTC', () => {
+    expect(crew('frc').fields[0]!.places.map((p) => p.label).sort()).toEqual(['BLUE FAR', 'BLUE NEAR', 'RED FAR', 'RED NEAR']);
+    expect(crew('ftc').fields[0]!.places).toHaveLength(2);
+    expect(crew('ftc').fields[0]!.scorers).toHaveLength(2);
+    expect(startingRotation('frc')).toEqual({ qualification: 2, playoff: 2 });
+    for (const p of ['frc', 'ftc'] as const) for (const fields of [['1'], ['1', '2']]) expect(check(p, crew(p, fields), fields)).toEqual([]);
+  });
+
+  it('takes a desk with no tablets, and refuses fewer places or scorers than the program needs', () => {
+    const alone = { ...crew('frc'), headReferee: 'desk', fields: [{ fieldId: '1', referees: [], places: [], scorers: [] }] };
+    expect(check('frc', alone)).toEqual([]);
+    expect(check('frc', { ...alone, headReferee: 'tablet' })).toEqual(['With no tablets, the head referee is at the desk.']);
+    const three = crew('frc');
+    three.fields[0]!.places.pop();
+    three.fields[0]!.referees.pop();
+    expect(check('frc', three)).toContain('The places are BLUE NEAR, BLUE FAR, RED FAR, RED NEAR.');
+    const one = crew('ftc');
+    one.fields[0]!.scorers.pop();
+    expect(check('ftc', one)).toContain('This program needs at least 2 scorers.');
+  });
+
+  it('refuses a box nobody scores, since it would count as zero', () => {
+    for (const p of ['frc', 'ftc'] as const) {
+      const c = crew(p);
+      const box = c.fields[0]!.scorers[1]!.boxes.shift()!;
+      expect(check(p, c)).toHaveLength(1);
+      expect(check(p, c)[0]).toMatch(/^Nobody scores ".+" for blue\. Give it to a tablet\.$/);
+      expect(loadPack(PACKS[p]).scoringSchema.fields.some((f) => f.id === box)).toBe(true);
+    }
+  });
+
+  it('refuses an id used twice, automatic counting, and count only outside FRC', () => {
+    const twice = crew('frc');
+    twice.fields[0]!.scorers[0]!.stationId = 'redNear';
+    expect(check('frc', twice)).toContain('"redNear" is used twice.');
+    expect(check('frc', { ...crew('frc'), counting: 'automatic' })).toEqual(['No counter is set up, so counting is by hand.']);
+    expect(check('frc', { ...crew('frc'), foulRecord: 'countOnly' })).toEqual([]);
+    expect(check('ftc', { ...crew('ftc'), foulRecord: 'countOnly' })).toEqual(['This program saves the full details of each foul.']);
+    for (const junk of [null, 'x', { fields: 'x' }, { ...crew('frc'), fields: [{ fieldId: '1', places: [{}], scorers: [null] }] }]) expect(check('frc', junk).length).toBeGreaterThan(0);
+  });
+
+  it('never gives a referee the fouls as a scoring box', () => {
+    for (const p of ['frc', 'ftc'] as const) {
+      const pack = loadPack(PACKS[p]);
+      for (const x of crew(p).fields[0]!.scorers) for (const side of x.sides) expect([...pathsForStation(pack, { stationId: x.stationId, side, fields: x.boxes }, sides).keys()].some((k) => /Fouls/.test(k))).toBe(false);
+    }
+  });
+});
+
+describe('places and rotation', () => {
+  const field = crew('frc').fields[0]!;
+  const good = { blueNear: 'ref1', blueFar: 'ref2', redFar: 'ref3', redNear: 'ref4' };
+  it('names every place, each person once, and nobody missing where climbs are scored', () => {
+    expect(placesProblem(field, good)).toBeNull();
+    expect(placesProblem(field, { ...good, redFar: null })).toBeNull();
+    expect(placesProblem(field, { ...good, redNear: null })).toBe('RED NEAR also scores. Put a referee there.');
+    expect(placesProblem(field, { ...good, redFar: 'ref1' })).toBe('One referee cannot stand in two places.');
+    expect(placesProblem(field, { ...good, redFar: 'ref9' })).toBe('That referee is not on the crew of this field.');
+    const { redFar: _gone, ...three } = good;
+    expect(placesProblem(field, three)).toBe('Name every place once.');
+  });
+  it('takes 0 to 20 matches', () => {
+    expect(rotationProblem({ qualification: 2, playoff: 0 })).toBeNull();
+    for (const bad of [-1, 1.5, 21, '2', undefined]) expect(rotationProblem({ qualification: bad, playoff: 2 })).toBe('Move after 1 to 20 matches, or 0 for never.');
+  });
+});
+
+describe('fouls and cards', () => {
+  const rules = crewRules('frc-2026-rebuilt');
+  const foul = { foulId: 'f-12345678', side: 'red', kind: 'minor', team: null, rule: null };
+  it('checks the side, the team, and the kind a rule allows', () => {
+    expect(foulProblem(foul, sides, rules)).toBeNull();
+    expect(foulProblem({ ...foul, team: '25501', rule: 'Own words' }, sides, rules)).toBeNull();
+    expect(foulProblem({ ...foul, team: '25511' }, sides, rules)).toBe('Team 25511 is not on that side in this match.');
+    expect(foulProblem({ ...foul, rule: 'G417' }, sides, rules)).toBe('G417 is always a major foul.');
+    expect(foulProblem({ ...foul, rule: 'G417', kind: 'major' }, sides, rules)).toBeNull();
+    for (const bad of [{ side: 'green' }, { kind: 'huge' }, { foulId: 'x' }]) expect(foulProblem({ ...foul, ...bad }, sides, rules)).toBe('That foul is not readable. Reload this page.');
+    expect(foulProblem({ ...foul, rule: undefined }, sides, rules)).toBe('A rule is one line of at most 60 characters.');
+  });
+  it('gives a card to a team, or to the alliance in playoffs, and always with a rule', () => {
+    const card = { cardId: 'c-12345678', side: 'red', team: '25501', card: 'yellow', rule: 'G417' };
+    expect(cardProblem(card, sides, false)).toBeNull();
+    expect(cardProblem({ ...card, team: null }, sides, false)).toBe('Pick the team first.');
+    expect(cardProblem({ ...card, team: null }, sides, true)).toBeNull();
+    expect(cardProblem(card, sides, true)).toBe('In playoffs the whole alliance gets the card.');
+    expect(cardProblem({ ...card, rule: ' ' }, sides, false)).toBe('Pick the rule first.');
+  });
+});
+
+describe('crew words', () => {
+  it('fills in every name it has', () => {
+    expect(crewRefusal('notSubmitted', { match: 'Qualification 14' })).toEqual({ status: 409, code: 'notSubmitted', says: 'Waiting for the head referee to send Qualification 14.' });
+    for (const r of Object.values(CREW_REFUSALS)) expect(r.says).not.toMatch(/[\u2013\u2014]/);
+  });
+  it('has the same words on the examples as in the refusals', () => {
+    expect(CREW_EXAMPLES.afterTheMatch!.desk.waitingFor).toBe(crewRefusal('notSubmitted', { match: 'Qualification 14' }).says);
+    expect(CREW_EXAMPLES.submitted!.desk.waitingFor).toBe(crewRefusal('announceFirst').says);
+    expect(CREW_EXAMPLES.duringTheMatch!.desk.waitingFor).toBe(crewRefusal('matchRuns', { match: 'Qualification 14' }).says);
+  });
+});

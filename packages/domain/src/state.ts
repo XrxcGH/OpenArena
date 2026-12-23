@@ -7,7 +7,7 @@
  * (apps/core/src/state/slices). Add new keys rather than reshaping others.
  */
 
-import type { FieldMode, LogMode } from '@openarena/event-log';
+import type { FieldMode, LogMode, StoppedBy } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import type { EmergencyState, StatusCardState } from './emergency.js';
 import type { MatchState, ScheduledMatch } from './match.js';
@@ -17,6 +17,7 @@ import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
+import type { CrewSlice } from './allinone/crew.js';
 import { emptyPits, type PitsSlice } from './allinone/pits.js';
 
 export interface MetaSlice {
@@ -48,6 +49,8 @@ export interface MatchRecord {
   postedAt?: string;
   /** A count that goes up with each post in the log. It orders posts, since the event computer's clock may be turned back. */
   postedSeq?: number;
+  /** Who stopped it and when, and when the drivers were told, until it is loaded again. Absent in older logs. */
+  stopped?: StoppedBy & { at: string; driversTold?: string };
 }
 
 export interface MatchesSlice {
@@ -242,6 +245,8 @@ export interface OpenArenaState {
   playoffs: PlayoffsSlice;
   /** The pit layout. Private: viewers get only publicPits. */
   pits: PitsSlice;
+  /** The referee crew, its fouls, answers, and cards. Private. Absent until an event saves a crew, so older logs give the same state. */
+  crew?: CrewSlice;
 }
 
 export function initialState(): OpenArenaState {
