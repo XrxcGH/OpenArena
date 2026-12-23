@@ -8,10 +8,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
 import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
-import { Notification, globalShortcut } from 'electron';
 import { stopQuestion } from './stopQuestion.js';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
@@ -36,28 +35,32 @@ const surfaceWins = new Map<string, BrowserWindow>();
 
 /** The theme (mode) and the color theme are mirrored to a small file, so the window opens in them before the UI loads. */
 const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
-function readSavedTheme(): Theme {
+
+/** ui.json as text, or null. Writes merge into it (mergeUiJson), so the theme and the Stop All key never drop each other. */
+function readUiText(): string | null {
   try {
-    const t = (JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { theme?: unknown }).theme;
-    return t === 'light' ? 'light' : 'dark';
+    return readFileSync(uiSettingsPath(), 'utf8');
   } catch {
-    return 'dark';
+    return null;
   }
 }
-function readSavedColors(): Colors {
+
+function readSavedUi(): { theme?: unknown; colors?: unknown } {
   try {
-    return readColors((JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { colors?: unknown }).colors);
+    return (JSON.parse(readUiText() ?? '') as { theme?: unknown; colors?: unknown } | null) ?? {};
   } catch {
-    return 'iris';
+    return {};
   }
 }
-function saveTheme(next: Theme, nextColors: Colors = colors): void {
+
+function writeUi(patch: Record<string, unknown>): void {
   try {
-    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), { theme: next, colors: nextColors }));
+    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), patch));
   } catch {
-    // The UI keeps its own copy; the next start opens dark at worst.
+    // The UI keeps its own theme copy, so the next start opens dark at worst. The key stays armed for this run only.
   }
 }
+
 /** Set when the operator picks another port after a port conflict; saved to machine settings by the core. */
 let portOverride: number | null = null;
 
@@ -95,7 +98,7 @@ function showStandby(title: string, body: string, state: StandbyState = 'busy'):
 }
 
 function applyTheme(next: Theme, nextColors: Colors = colors): void {
-  if (next !== theme || nextColors !== colors) saveTheme(next, nextColors);
+  if (next !== theme || nextColors !== colors) writeUi({ theme: next, colors: nextColors });
   theme = next;
   colors = nextColors;
   nativeTheme.themeSource = next;
@@ -319,6 +322,11 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   return { ok: true };
 }
 
+/** The origins the operator UI loads from: the core, and the Vite dev server when developing. */
+function uiOrigins(): Array<string | null> {
+  return [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null];
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1600,
@@ -345,12 +353,12 @@ function createWindow(): void {
       return { action: 'deny' };
     }
     // OpenArena's own screens (the head referee link, Join codes) open in an app window.
-    const p = surfacePathFrom(url, [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null]);
+    const p = surfacePathFrom(url, uiOrigins());
     if (p) openSurfaceWindow(p, null);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    const allowed = [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null].filter(Boolean) as string[];
+    const allowed = uiOrigins().filter(Boolean) as string[];
     if (!allowed.some((origin) => url.startsWith(`${origin}/`))) e.preventDefault();
   });
   win.on('close', (e) => {
@@ -367,22 +375,6 @@ function createWindow(): void {
     for (const s of surfaceWins.values()) if (!s.isDestroyed()) s.destroy();
     surfaceWins.clear();
   });
-}
-
-/** ui.json as text, or null. Writes merge into it (mergeUiJson), so the theme and the Stop All key never drop each other. */
-function readUiText(): string | null {
-  try {
-    return readFileSync(uiSettingsPath(), 'utf8');
-  } catch {
-    return null;
-  }
-}
-function writeUi(patch: Record<string, unknown>): void {
-  try {
-    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), patch));
-  } catch {
-    // The key stays armed for this run; the next start shows it off.
-  }
 }
 
 /**
@@ -479,8 +471,9 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('resume', () => supervisor.woke());
     // The operator UI draws its own menus and owns Ctrl+= and Ctrl+- (UI scale), so Windows gets no native menu.
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
-    theme = readSavedTheme();
-    colors = readSavedColors();
+    const saved = readSavedUi();
+    theme = saved.theme === 'light' ? 'light' : 'dark';
+    colors = readColors(saved.colors);
     nativeTheme.themeSource = theme;
     createWindow();
     // A display that goes away or changes can move a full-screen surface onto the main window's display.
