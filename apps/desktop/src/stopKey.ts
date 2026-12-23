@@ -145,10 +145,12 @@ export interface SendResult {
 
 /** The sentence for the core's answer to a desk-key Stop All. Never says a robot stopped: the tiles show that. */
 export function stopAllOutcome(accelerator: string, status: number, body: unknown): SendResult {
-  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }> };
+  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; waits?: { saved?: unknown; says?: unknown } };
   if (status < 200 || status >= 300 || b.ok === false) return { ok: false, says: typeof b.says === 'string' && b.says ? `${b.says} ${CORE_UNREACHABLE}` : CORE_UNREACHABLE };
   const stops = Array.isArray(b.stops) ? b.stops : [];
   const refused = stops.filter((s) => s && s.queued === false).map((s) => String(s.says ?? ''));
+  // The Events home, while an event with a running match waits to open.
+  if (stops.length === 0 && typeof b.waits?.says === 'string') return b.waits.saved === false ? { ok: false, says: b.waits.says } : { ok: true, says: `Stop All sent from the desk key (${accelerator}). ${b.waits.says}` };
   // No robot linked (always so on an FRC event): never point anyone at robot tiles.
   if (stops.length === 0) return { ok: true, says: `Stop All sent from the desk key (${accelerator}). No robot is connected to OpenArena; any running match is stopped.` };
   if (refused.length > 0) return { ok: false, says: `Stop All sent from the desk key (${accelerator}), but OpenArena could not send STOP to every robot: ${refused.join(' ')} Call for the team STOP.` };

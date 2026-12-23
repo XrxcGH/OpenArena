@@ -47,6 +47,9 @@ describe('the desktop Stop All key', () => {
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true, says: 'STOP sent.' }] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Watch each robot tile.' });
     // No robot connected (always so on an FRC event): never points at robot tiles.
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). No robot is connected to OpenArena; any running match is stopped.' });
+    // On the Events home: what the press does to the match of the event that waits to open.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], waits: { saved: true, says: 'It stops Practice 1 in Shop A as soon as that event opens again.' } })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). It stops Practice 1 in Shop A as soon as that event opens again.' });
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } })).toEqual({ ok: false, says: 'This Stop All is not saved.' });
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: false, says: 'Red 1 is not linked.' }] }).ok).toBe(false);
     expect(stopAllOutcome('F13', 403, { ok: false, says: 'No.' }).says).toContain('Call for the team STOP');
     expect(stopAllOutcome('F13', 0, null).ok).toBe(false);

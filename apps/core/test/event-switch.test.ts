@@ -280,6 +280,7 @@ describe('what staff do on the Events home while it stands in', () => {
     const r = (await admin.post('/api/robot/stop-all')).body;
     expect(r).toMatchObject({ ok: true });
     expect(r.saved).toBeUndefined();
+    expect(r.waits).toEqual({ saved: true, says: 'It stops Practice 1 in Practice shop-a as soon as that event opens again.' });
     chmodSync(logFile('shop-a'), 0o666);
     await restart();
     expect(core!.log.stream).toBe('openarena:shop-a');
@@ -295,17 +296,40 @@ describe('what staff do on the Events home while it stands in', () => {
 
   it('without a Stop All, or with one after the clock ran out, the match goes on to its end', async () => {
     const admin = await withMatch({ now: () => new Date(Date.now() + 3_600_000) });
-    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true });
+    const r = (await admin.post('/api/robot/stop-all')).body;
+    expect(r).toMatchObject({ ok: true });
+    // Its clock had run out, so there is no match left to stop.
+    expect(r.waits).toBeUndefined();
     chmodSync(logFile('shop-a'), 0o666);
     await restart();
     expect(matchState('pm1')).toBe('running');
+  });
+
+  it('a Stop All there says it stops any match when the log of the event cannot be read', async () => {
+    await boot();
+    await core!.close();
+    lock(logFile('shop-a'));
+    full.held = logFile('shop-a');
+    await boot();
+    expect((await desk()).library).toMatchObject({ home: true });
+    expect((await device().post('/api/robot/stop-all')).body.waits).toEqual({ saved: true, says: 'It stops any running match in Practice shop-a as soon as that event opens again.' });
+  });
+
+  it('a Stop All there names no match when the event had none running', async () => {
+    await boot();
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot();
+    expect((await device().post('/api/robot/stop-all')).body).not.toHaveProperty('waits');
   });
 
   it('a Stop All that could not be kept for the event says so, and the event waits until it is', async () => {
     const asked = { times: 0 };
     const admin = await withMatch({ requestRestart: () => (asked.times += 1), reopenMs: 40 });
     full.under = join(machine, 'home-stops.json');
-    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true, saved: false });
+    const r = (await admin.post('/api/robot/stop-all')).body;
+    expect(r).toMatchObject({ ok: true, saved: false, waits: { saved: false } });
+    expect(r.waits.says).toMatch(/^This Stop All is not saved, so Practice 1 in Practice shop-a may go on when that event opens again\. Free disk space/);
     expect(core!.restartLoses()).toBe(true);
     chmodSync(logFile('shop-a'), 0o666);
     await new Promise((r) => setTimeout(r, 400));

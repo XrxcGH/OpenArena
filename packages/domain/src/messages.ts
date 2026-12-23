@@ -286,6 +286,9 @@ export const MESSAGES = {
   'auth.wrongCode': m('auth.wrongCode', 'That is not the admin code.', 'Check the code and try again.'),
 
   // Opening, closing, or making an event. {event} and {folder} are filled in.
+  // A Stop All on the Events home, for the event that waits to open. {matches} and {event} are filled in.
+  'events.homeStop': m('events.homeStop', 'It stops {matches} in {event} as soon as that event opens again.', ''),
+  'events.homeStopNotSaved': m('events.homeStopNotSaved', 'This Stop All is not saved, so {matches} in {event} may go on when that event opens again.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
   'events.staysOpen': m('events.staysOpen', 'OpenArena cannot write to the log of the open event, so that event stays open and nothing changed.', 'Free disk space or check the drive, then try again.'),
   'events.cannotWrite': m('events.cannotWrite', 'OpenArena cannot write to {event}, so it was not opened. Its folder is {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then try again.'),
   'events.closingNoMatch': m('events.closingNoMatch', 'This event is closing, so no match can load or start.', 'Wait for OpenArena to restart.'),

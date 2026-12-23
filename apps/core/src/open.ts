@@ -43,7 +43,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
     const why = !(err instanceof CoreStartError) ? 'boot.eventFailed' : err.messageId === 'boot.folderNotWritable' ? 'boot.eventNotWritable' : err.messageId;
     const event = { name: library.list().find((e) => e.id === currentId)?.name || `the event ${currentId}`, folder: dataDir };
     console.error(`${fillEvent(says(why), event)} (${String((err as Error).cause ?? err)})`);
-    const emergency = config.settingsDir ? bannerOf(dataDir, config.eventKey, config.settingsDir) : null;
+    const left = config.settingsDir ? stateOf(dataDir, config.eventKey, config.settingsDir) : null;
     // The key is read now: a locked log may not be readable later either.
     const stream = `openarena:${keyIn(dataDir, config.eventKey)}`;
     const check = async () => {
@@ -62,7 +62,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
     config.dataDir = library.lobbyDir();
     config.eventKey = LOBBY_KEY;
     try {
-      return await startCore(config, { ...options, library, home: true, currentId: null, openFailed: { says: fillEvent(says(why), event), emergency, comeBack } });
+      return await startCore(config, { ...options, library, home: true, currentId: null, openFailed: { says: fillEvent(says(why), event), emergency: left?.state.alerts.emergency ?? null, stops: { id: currentId, name: event.name, state: left?.whole ? left.state : null }, comeBack } });
     } catch (second) {
       throw second instanceof CoreStartError && second.messageId === 'boot.portInUse' ? second : new CoreStartError(why, err, event);
     }
@@ -80,22 +80,19 @@ function keyIn(dataDir: string, setupKey: string): string {
   }
 }
 
-/** An event's log, or nothing when it cannot be read: a banner kept beside the settings still counts then. */
-function eventsIn(dataDir: string, setupKey: string): AnyEnvelope[] {
+/** An event as far as its log and the changes kept beside the settings can be read. `whole`: the log could be read. */
+function stateOf(dataDir: string, setupKey: string, machineDir: string): { state: OpenArenaState; whole: boolean } | null {
+  let events: AnyEnvelope[] = [];
+  let whole = true;
   try {
-    return readStreams(new EventFolder(dataDir), `openarena:${keyIn(dataDir, setupKey)}`);
+    events = readStreams(new EventFolder(dataDir), `openarena:${keyIn(dataDir, setupKey)}`);
   } catch {
-    return [];
+    whole = false;
   }
-}
-
-/** The emergency banner an event has up, as far as its log and the changes kept beside the settings can be read. */
-function bannerOf(dataDir: string, setupKey: string, machineDir: string): OpenArenaState['alerts']['emergency'] {
   try {
-    const events = eventsIn(dataDir, setupKey);
     const have = new Set(events.map((e) => e.id));
     const kept = new UnsavedFile(machineDir, dataDir).read().filter((e) => !have.has(e.id));
-    return replay([...events, ...kept], initialState()).alerts.emergency;
+    return { state: replay([...events, ...kept], initialState()), whole };
   } catch {
     return null;
   }

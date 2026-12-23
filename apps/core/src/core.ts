@@ -10,8 +10,8 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, initialState, says, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
-import { matchLengthSec } from '@openarena/schemas';
+import { DEFAULT_PORT, andList, initialState, matchName, says, type EventSettings, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
@@ -165,6 +165,8 @@ export interface StartOptions {
   openFailed?: {
     says: string;
     emergency: OpenArenaState['alerts']['emergency'];
+    /** That event, for the answer to a Stop All here. state: null when its log could not be read. */
+    stops: { id: string; name: string; state: OpenArenaState | null };
     /** Only the disk stopped it: this home restarts the core on it once `check` does not throw. */
     comeBack?: { id: string; says: string; check: () => Promise<void> } | null;
   } | null;
@@ -515,6 +517,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     });
   }
 
+  /** Whether the clock of a running match had started and not run out at a time. After that the match timer logs its end. */
+  const clockRan = (r: MatchRecord, pack: SeasonPack | null, at: number): boolean => {
+    const from = Date.parse(r.startedAt ?? '');
+    return from <= at && (!pack || at < from + matchLengthSec(pack) * 1000);
+  };
   /** The Stop Alls pressed here that no file has yet. */
   let stopsToKeep: HomeStop[] = [];
   const homeStops = (): HomeStop[] => {
@@ -541,13 +548,20 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const pack = engine.pack();
     for (const stop of homeStops()) {
       const at = Date.parse(stop.at);
-      // One whose clock had run out by then has ended, and the match timer logs that.
-      engine.stopAllAborts(stop.byRole, stop.via, 'stopAll', (r) => {
-        const from = Date.parse(r.startedAt ?? '');
-        return from <= at && (!pack || at < from + matchLengthSec(pack) * 1000);
-      });
+      engine.stopAllAborts(stop.byRole, stop.via, 'stopAll', (r) => clockRan(r, pack, at));
     }
   }
+  /** What a Stop All here at `at` does to the event that waits to open, or null when it had no match to stop. */
+  let waiting = options.openFailed?.stops ?? null;
+  const waits = (at: number): { saved: boolean; says: string } | null => {
+    if (!waiting) return null;
+    const { name, state: left } = waiting;
+    const running = left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && clockRan(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
+    if (running?.length === 0) return null;
+    const matches = running ? andList(running.map((r) => matchName(r.match))) : 'any running match';
+    const saved = stopsToKeep.length === 0;
+    return { saved, says: says(saved ? 'events.homeStop' : 'events.homeStopNotSaved').replace('{matches}', () => matches).replace('{event}', () => name) };
+  };
 
   // Opened from the Events home or the File menu: the one-shot marker names who opened it and the key it came from.
   const currentId = home ? null : (options.currentId ?? null);
@@ -774,6 +788,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       for (const h of holds) await h.release();
     }
     if (!r.ok) return r;
+    if (waiting?.id === id) waiting = null;
     // A later event can get the same folder name; nothing kept for this one is for it.
     for (const f of folders ?? []) new UnsavedFile(machine.dir, f).remove();
     let logged = true;
@@ -911,7 +926,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     view: () => robot.view(),
     act: async (action, body, actor) => {
       const r = await robot.act(action, body, actor);
-      return action === 'stop-all' && r.ok && (log.held.length > 0 || stopsToKeep.length > 0) ? { ...r, saved: false } : r;
+      if (action !== 'stop-all' || !r.ok) return r;
+      const there = waits(nowFn().getTime());
+      return { ...r, ...(log.held.length > 0 || stopsToKeep.length > 0 ? { saved: false } : {}), ...(there ? { waits: there } : {}) };
     },
   };
   const serverDeps = {
