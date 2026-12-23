@@ -8,6 +8,7 @@ const P: Record<string, string> = {
   overview: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z',
   event: 'M3 4.5h12v10.5H3zM3 7.5h12M6 2.5v3M12 2.5v3',
   teams: 'M2.5 15v-1.5a3 3 0 0 1 6 0V15M9.5 15v-1.5a3 3 0 0 1 6 0V15M5.5 6a2 2 0 1 0 0.01 0M12.5 6a2 2 0 1 0 0.01 0',
+  pits: 'M9 16s5-4.7 5-8.7a5 5 0 0 0-10 0C4 11.3 9 16 9 16zM9 5.6a1.8 1.8 0 1 0 0.01 0',
   schedule: 'M3 4h12M3 9h12M3 14h12M6 2.5v3M6 7.5v3M6 12.5v3',
   displays: 'M2 3h14v9H2zM6 15h6M9 12v3',
   roles: 'M9 2l6 2.5v4c0 3.5-2.6 6-6 7.5-3.4-1.5-6-4-6-7.5v-4z',
@@ -32,6 +33,7 @@ const P: Record<string, string> = {
   search: 'M8 3a5 5 0 1 0 0.01 0M15 15l-3.5-3.5',
   download: 'M9 3v8.5M5.5 8L9 11.5 12.5 8M3.5 15h11',
   clipboard: 'M6 3h6v2.5H6zM6 4H4.5v12h9V4H12M6.5 9h5M6.5 12h5',
+  lock: 'M4.5 8h9v7h-9zM6 8V5.5a3 3 0 0 1 6 0V8',
   qr: 'M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM5 5h1M12 5h1M5 12h1M10.5 10.5h1.5v1.5M14.5 10.5v1M10.5 14.5h1M13 13h2v2',
 };
 
