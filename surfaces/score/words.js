@@ -27,7 +27,7 @@ export const SCORER_WORDS = {
   sent: 'Sent',
   closed: 'Entries are closed',
   reviewing: 'The head referee is reviewing.',
-  committedHint: 'The head referee committed the final score.',
+  committedHint: 'The final score is committed.',
   foulsNote: 'Fouls are set by the head referee, not on this tablet.',
   steps: ['Sent final', 'Head referee reviewing', 'Final score'],
 };

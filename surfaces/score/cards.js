@@ -282,7 +282,7 @@ export function cardGate(card, timing, record, nowMs) {
  * - check: the match is over; check every value, then Send final.
  * - sent: final sent (or saved and sending); locked while the head referee reviews.
  * - review: under review and this tablet never sent final; entries are closed.
- * - committed: the head referee committed the score.
+ * - committed: the score is committed.
  * @param {{ state: string, final: boolean, finalQueued: boolean, sentBack: boolean }} o
  * @returns {Phase}
  */
