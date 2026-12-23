@@ -22,17 +22,18 @@ async function read(res) {
 }
 
 /** How long a read may go unanswered. On a link that went silent a request never fails on its own. */
-const READ_MS = 4000;
+export const READ_MS = 4000;
 
 /** How long an action may go unanswered: longer, since the core may still be doing it. */
 const ACT_MS = 10_000;
 
 /**
- * Sends a request and reads its answer, giving up after `ms` with no answer.
+ * Sends a request and reads its answer, and throws after `ms` with no answer.
  * A timer that fires late means the device slept, so the request gets its full time again.
- * @param {string} path @param {RequestInit} init @param {number} ms @returns {Promise<Reply>}
+ * @template T
+ * @param {string} path @param {RequestInit} init @param {number} ms @param {(res: Response) => Promise<T>} take @returns {Promise<T>}
  */
-async function ask(path, init, ms) {
+export async function fetchWithin(path, init, ms, take) {
   const stop = new AbortController();
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -42,11 +43,18 @@ async function ask(path, init, ms) {
   };
   wait();
   try {
-    return await read(await fetch(path, { ...init, signal: stop.signal }));
-  } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
+    return await take(await fetch(path, { ...init, signal: stop.signal }));
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** @param {string} path @param {RequestInit} init @param {number} ms @returns {Promise<Reply>} */
+async function ask(path, init, ms) {
+  try {
+    return await fetchWithin(path, init, ms, read);
+  } catch {
+    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
   }
 }
 

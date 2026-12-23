@@ -128,6 +128,111 @@ describe('client.js and a silent link', () => {
   });
 });
 
+describe('client.js when the link is back and the state is not', () => {
+  /** A page whose state answers can hang: a new request can go out on an old connection that is already dead. */
+  function slow() {
+    vi.useFakeTimers();
+    const p = { hang: false, asked: 0, gaveUp: 0, seq: 10, log: [] as string[] };
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+      p.asked += 1;
+      if (!p.hang) return Promise.resolve({ ok: true, json: async () => ({ meta: { lastSeq: p.seq } }) });
+      return new Promise((_ok, no) =>
+        init.signal?.addEventListener('abort', () => {
+          p.gaveUp += 1;
+          no(new Error('aborted'));
+        }),
+      );
+    });
+    connect({ onState: (s: any) => p.log.push(`state ${s.meta.lastSeq}`), onStatus: (s: string) => p.log.push(s) });
+    return p;
+  }
+
+  /** Loads once, goes silent, and stops at the new connection's hello. */
+  async function backAgain(p: ReturnType<typeof slow>) {
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['connecting', 'live', 'state 10']);
+    await vi.advanceTimersByTimeAsync(5500);
+    p.log.length = 0;
+    p.asked = 0;
+    p.seq = 11;
+    last().receive({ ...hello(), lastSeq: 11 });
+  }
+
+  it('gives up on a state request that never answers, asks again, and says it is back only with the new state', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    await beats(last(), 4);
+    expect(p.asked).toBe(1);
+    expect(p.log).toEqual([]);
+    await beats(last(), 2);
+    expect(p.gaveUp).toBe(1);
+    p.hang = false;
+    await beats(last(), 6);
+    expect(p.log).toEqual(['state 11', 'live']);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it('keeps saying it is reconnecting for the moment the new state takes', async () => {
+    const p = slow();
+    await backAgain(p);
+    expect(p.log).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['state 11', 'live']);
+  });
+
+  it('stays reconnecting through a second drop, though a new log was named and its state never came', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    last().receive({ ...hello(), stream: 'openarena:other', lastSeq: 11 });
+    await vi.advanceTimersByTimeAsync(100);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(600);
+    p.log.length = 0;
+    last().receive({ ...hello(), stream: 'openarena:other', lastSeq: 11 });
+    expect(p.log).toEqual([]);
+  });
+
+  it('waits longer on each try, so a slow network still gets its state', async () => {
+    const p = slow();
+    await backAgain(p);
+    p.hang = true;
+    const gaps: number[] = [];
+    let from = performance.now();
+    for (let n = 1; n <= 4; n += 1) {
+      while (p.asked < n) await beats(last(), 1);
+      from = performance.now();
+      while (p.gaveUp < n) await beats(last(), 1);
+      gaps.push(performance.now() - from);
+    }
+    expect(gaps[3]!).toBeGreaterThan(gaps[0]!);
+  });
+
+  it('is back at once when nothing changed while a closed link was down', async () => {
+    const p = slow();
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(600);
+    p.log.length = 0;
+    last().receive(hello());
+    expect(p.log).toEqual(['live']);
+  });
+
+  it('gives up on a clock or season request that never answers', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_ok, no) => init?.signal?.addEventListener('abort', () => no(new Error('aborted')))));
+    const { fetchSeason, measureClockOffset } = await import('../shared/client.js');
+    const ended = Promise.all([fetchSeason(), measureClockOffset()].map((r) => r.then(() => 'ok', () => 'gave up')));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await Promise.race([ended, Promise.resolve('waiting')])).toEqual(['gave up', 'gave up']);
+  });
+});
+
 describe('act.js and a silent link', () => {
   /** A fetch that never answers, and ends only when it is given up on. */
   const hang = (seen: string[] = []) =>

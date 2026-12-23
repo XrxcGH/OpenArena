@@ -5,6 +5,7 @@
  * blank: it always shows the last picture or a line that says why.
  */
 
+import { READ_MS, fetchWithin } from './act.js';
 import { groundworkCredit } from './dom.js';
 import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS, crashLine } from './says.js';
 
@@ -21,18 +22,26 @@ export { SAYS };
  * }} ConnectOptions
  */
 
-/** Reads public state. */
-export async function fetchPublicState() {
-  const res = await fetch('/api/public-state', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`public-state ${res.status}`);
-  return res.json();
+/**
+ * Reads one of the core's public answers. After a link died, a browser may send the
+ * request on an old connection that never answers, so it gives up after `ms`.
+ * @param {string} name @param {number} [ms] @returns {Promise<any>}
+ */
+function read(name, ms = READ_MS) {
+  return fetchWithin(`/api/${name}`, { cache: 'no-store' }, ms, async (res) => {
+    if (!res.ok) throw new Error(`${name} ${res.status}`);
+    return res.json();
+  });
+}
+
+/** Reads public state. @param {number} [ms] How long it may take. */
+export async function fetchPublicState(ms) {
+  return read('public-state', ms);
 }
 
 /** Reads the season's public timing and the program's side labels. */
 export async function fetchSeason() {
-  const res = await fetch('/api/public-season', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`public-season ${res.status}`);
-  return res.json();
+  return read('public-season');
 }
 
 /**
@@ -41,9 +50,7 @@ export async function fetchSeason() {
  */
 export async function measureClockOffset() {
   const sent = Date.now();
-  const res = await fetch('/api/time', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`time ${res.status}`);
-  const body = /** @type {{ now: number }} */ (await res.json());
+  const body = /** @type {{ now: number }} */ (await read('time'));
   const back = Date.now();
   return body.now - (sent + back) / 2;
 }
@@ -71,7 +78,8 @@ const HELLO_MS = 8000;
  * small message every `beatMs` (from its hello); when nothing at all comes for
  * a few of them, the page drops the link itself, says so with how long it was
  * silent, connects again, and loads the state again. A core that names no
- * `beatMs` is an older one, and is never given up on.
+ * `beatMs` is an older one, and is never given up on. A page that has a
+ * picture is `live` again only once the state it missed has landed.
  *
  * `onClock` gets the core's clock minus this device's from each hello, a
  * first reading until measureClockOffset answers. `tell` sends the core a
@@ -95,10 +103,14 @@ export function connect(options) {
   let log = 0;
   /** The sequence of the state the screen shows; -1 before the first of this log. */
   let loadedSeq = -1;
+  /** True once a state has landed: the page has a picture, which may be old. */
+  let drawn = false;
   /** How many fetches have gone out. */
   let asked = 0;
   /** True from the moment a load is wanted until the newest fetch for it answers. */
   let owed = false;
+  /** @type {number | null} After a reconnect that owes a state: how many fetches had gone out before it. A later one that lands makes the page live. */
+  let behind = null;
   /** @type {WebSocket | null} The link that is up. */
   let socket = null;
   /** The last thing this screen told the core about itself. */
@@ -109,12 +121,20 @@ export function connect(options) {
     retry = null;
   };
 
+  /** Says the page is live, once a fetch asked after the reconnect has landed. @param {number} mine */
+  const caughtUp = (mine) => {
+    if (behind === null || mine <= behind) return;
+    behind = null;
+    options.onStatus?.('live');
+  };
+
   const load = async () => {
     const from = log;
     const mine = ++asked;
     let state;
     try {
-      state = await fetchPublicState();
+      // Longer on each try, so a slow network still gets its state.
+      state = await fetchPublicState(READ_MS + retryDelay);
     } catch {
       // Keep the last picture and try again. With the socket down, the next hello asks instead.
       if (owed && up && !retry && !refresh) {
@@ -127,8 +147,10 @@ export function connect(options) {
       return;
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
-    if (from !== log || state.meta.lastSeq < loadedSeq) return;
+    if (from !== log) return;
+    if (state.meta.lastSeq < loadedSeq) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    drawn = true;
     lastSeq = Math.max(lastSeq, loadedSeq);
     if (mine === asked && !refresh) {
       owed = false;
@@ -140,6 +162,7 @@ export function connect(options) {
     } catch {
       // Keep the last picture; the next state draws again.
     }
+    caughtUp(mine);
   };
 
   const reloadState = () => {
@@ -177,6 +200,7 @@ export function connect(options) {
       clearInterval(watch);
       up = false;
       socket = null;
+      behind = null;
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
       setTimeout(open, jittered(delay));
@@ -230,7 +254,9 @@ export function connect(options) {
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: lastSeq }));
         }
         if (told) ws.send(told);
-        options.onStatus?.('live');
+        // An old picture is not called live: a match on it may have been stopped since.
+        if (drawn && owed) behind = asked;
+        else options.onStatus?.('live');
       } else if (msg.t === 'events') {
         for (const ev of msg.events) handle(ev);
       } else if (msg.t === 'event') {

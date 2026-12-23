@@ -35,6 +35,8 @@ const SETTINGS = {
 /** Passes bytes both ways until `cut()`: from then on every open link, and every new one until `mend()`, drops all bytes in silence. */
 class Relay {
   dead = false;
+  /** While set, the next link that asks for it goes silent, as an old connection a browser used again would. */
+  swallow: string | null = null;
   #links = new Set<{ dead: boolean; ends: Socket[] }>();
   #server: Server;
   constructor(to: () => number) {
@@ -43,7 +45,13 @@ class Relay {
       const b = link.ends[1]!;
       this.#links.add(link);
       for (const [from, other] of [[a, b], [b, a]] as const) {
-        from.on('data', (chunk) => void (link.dead || other.write(chunk)));
+        from.on('data', (chunk) => {
+          if (this.swallow && !link.dead && String(chunk).includes(this.swallow)) {
+            this.swallow = null;
+            link.dead = true;
+          }
+          if (!link.dead) other.write(chunk);
+        });
         from.on('error', () => undefined);
         from.on('close', () => void (link.dead || other.destroy()));
       }
@@ -137,8 +145,10 @@ describe('a link that goes silent and never closes', () => {
     const band = new El('div');
     band.classList.add('fs-hidden');
     let view: ReturnType<typeof timer.timerView> | null = null;
+    const seen: string[] = [];
     const render = (ctx: any) => {
       view = timer.timerView(ctx.state, ctx.season, ctx.now(), { stoppedAt: ctx.stopped, lostForMs: ctx.lostForMs });
+      seen.push(view.state);
     };
     surface.startSurface({ render, tick: render, reconnectStrip: band });
     await took(() => view?.state === 'running' && view.clock !== '', 5000);
@@ -164,9 +174,14 @@ describe('a link that goes silent and never closes', () => {
     expect(clock).toMatch(/^\d:\d\d$/);
     await took(() => view!.clock !== clock, 3000);
 
-    // The network is back: old sockets stay dead, a new one gets through and brings the stop.
+    // The network is back: old sockets stay dead, and so does the first state request. The next brings the stop.
+    relay.swallow = 'GET /api/public-state';
+    seen.length = 0;
     relay.mend();
     await took(() => view!.state === 'stop', 25_000);
+    expect(relay.swallow).toBeNull();
+    // It never said the match was running in between.
+    expect(new Set(seen)).toEqual(new Set(['lost', 'stop']));
     expect(band.classList.contains('fs-hidden')).toBe(true);
     await took(async () => (await screens()).filter((s) => s.kind === 'timer').length === 1, 2000);
   });
