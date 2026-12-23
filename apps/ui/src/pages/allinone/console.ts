@@ -15,6 +15,7 @@ import {
   pathsForStation,
   readClock,
   formatClock,
+  isPlayoffLevel,
   type MatchRecord,
   type MatchResult,
   type ScreenSeen,
@@ -177,9 +178,10 @@ export interface BreakdownRow {
 /**
  * A committed result by part, one column per side: each period, points from
  * no one period, penalty points earned ("+10"), ranking points, then the
- * total. Null for a result with no breakdown (copied from a field system).
+ * total. A playoff match earns no ranking points, so it has no row for them.
+ * Null for a result with no breakdown (copied from a field system).
  */
-export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typeof computeSideScores>[0], result: Pick<MatchResult, 'sides' | 'breakdown'>): BreakdownRow[] | null {
+export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typeof computeSideScores>[0], result: Pick<MatchResult, 'sides' | 'breakdown'>, level = 'qualification'): BreakdownRow[] | null {
   const ids = result.sides.map((s) => s.id);
   let parts: Record<string, Array<{ period: string; points: number }>> = Object.fromEntries(result.sides.filter((s) => s.parts).map((s) => [s.id, s.parts!]));
   if (Object.keys(parts).length !== ids.length) {
@@ -197,7 +199,7 @@ export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typ
     if (period === 'penalty') rows.push({ id: period, label: 'Penalty points earned', values: values.map((v) => `+${v}`) });
     else rows.push({ id: period, label: period === 'any' ? 'Other points' : (labels.get(period) ?? period), values: values.map(String) });
   }
-  rows.push({ id: 'rank', label: 'Ranking points', values: result.sides.map((s) => String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))) });
+  if (!isPlayoffLevel(level)) rows.push({ id: 'rank', label: 'Ranking points', values: result.sides.map((s) => String(Object.values(s.rankingPoints ?? {}).reduce((a, b) => a + b, 0))) });
   rows.push({ id: 'total', label: 'Total', values: result.sides.map((s) => String(s.score)), total: true });
   return rows;
 }

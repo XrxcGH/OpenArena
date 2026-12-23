@@ -64,7 +64,8 @@ export function scheduleChangesCsv(edits: ScheduleEdit[], names: Record<string, 
   ]);
 }
 
-export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[], names: Record<string, string> = {}): string {
+/** `playoffs` holds the playoff match keys: those earn no ranking points, so their cells stay empty. */
+export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: string[], names: Record<string, string> = {}, playoffs: ReadonlySet<string> = new Set()): string {
   const paths = new Set<string>();
   const flats = results.map((r) => {
     const flat = flattenBreakdown(r.breakdown);
@@ -87,7 +88,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
         const side = r.sides.find((x) => x.id === s);
         cells.push(side?.teams.join(' ') ?? '', side?.score ?? '');
         for (const a of aggIds) cells.push(side?.aggregates[a] ?? '');
-        cells.push(side ? Object.values(side.rankingPoints).reduce((x, y) => x + y, 0) : '', side?.disqualified.join(' ') ?? '');
+        cells.push(side && !playoffs.has(r.matchKey) ? Object.values(side.rankingPoints).reduce((x, y) => x + y, 0) : '', side?.disqualified.join(' ') ?? '');
       }
       for (const p of pathList) cells.push(flat[p] ?? '');
       return cells;

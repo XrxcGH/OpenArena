@@ -391,6 +391,9 @@ describe('a disqualification, a late correction, and a commit that stops partway
     const head = rows.find((x) => x[0] === 'match')!;
     const row = rows.find((x) => x[0] === 'sf1m1')!;
     expect([row[head.indexOf('winner')], row[head.indexOf('tie')], row[head.indexOf('decidedBy')]]).toEqual(['blue', 'no', 'disqualification']);
+    // A playoff match earns no ranking points, so its cells stay empty.
+    expect([row[head.indexOf('redRP')], row[head.indexOf('blueRP')]]).toEqual(['', '']);
+    expect(rows.find((x) => x[0] === 'qm1')![head.indexOf('redRP')]).toMatch(/^\d+$/);
     expect(await text('playoffs.csv')).toContain('(Blue wins by disqualification)');
     const bundle = JSON.parse(await text('bundle.json'));
     expect(bundle.results.find((x: { matchKey: string }) => x.matchKey === 'sf1m1').outcome).toEqual(outcome);

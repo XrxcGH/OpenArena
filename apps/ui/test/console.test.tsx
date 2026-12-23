@@ -202,6 +202,10 @@ describe('the committed result', () => {
     expect(breakdownRows(pack, { ...plain, breakdown: { sides: {}, field: {} } })).toBeNull();
   });
 
+  it('leaves ranking points out for a playoff match, which earns none', () => {
+    for (const level of ['playoff', 'final']) expect(breakdownRows(pack, result(87, 64), level)!.map((r) => r.label)).toEqual(['AUTO', 'TELEOP', 'Penalty points earned', 'Total']);
+  });
+
   it('says who won and by how much, or the tie', () => {
     expect(winnerLine(result(87, 64), sideLabel)).toBe('Red wins by 23');
     expect(winnerLine(result(40, 52), sideLabel)).toBe('Blue wins by 12');

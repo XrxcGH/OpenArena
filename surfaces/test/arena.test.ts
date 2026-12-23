@@ -105,6 +105,9 @@ describe('the center breakdown', () => {
   it('is absent for a result with no parts, such as one copied from a field system', () => {
     expect(breakdownView(result({ sides: [{ id: 'red', teams: [], score: 1 }, { id: 'blue', teams: [], score: 0 }] }), timing)).toBeNull();
     expect(breakdownView(null, timing)).toBeNull();
+    // Playoff matches earn no ranking points, whatever the log stored with the score.
+    for (const level of ['playoff', 'final']) expect(breakdownView(result(), timing, level)!.rows.map((r) => r.label)).not.toContain(ARENA_WORDS.rankPts);
+    expect(breakdownView(result(), timing, 'qualification')!.rows.map((r) => r.label)).toContain(ARENA_WORDS.rankPts);
   });
 });
 

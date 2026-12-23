@@ -12,6 +12,7 @@ import {
   alliancesCsv,
   bracketView,
   correctionsCsv,
+  isPlayoffLevel,
   isPracticeMatch,
   heldEntriesCsv,
   matchName,
@@ -60,7 +61,7 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
     case 'schedule-changes.csv':
       return csv(scheduleChangesCsv(state.schedule.edits ?? [], names));
     case 'results.csv':
-      return pack ? csv(resultsCsv(pack, results, shape.sideIds, names)) : null;
+      return pack ? csv(resultsCsv(pack, results, shape.sideIds, names, new Set(matches.filter((m) => isPlayoffLevel(m.level)).map((m) => m.matchKey)))) : null;
     case 'rankings.csv':
       return pack ? csv(rankingsCsv(pack, state.rankings.standings, { teamNames, asOfName: asOf ? (names[asOf] ?? asOf) : null })) : null;
     case 'corrections.csv':

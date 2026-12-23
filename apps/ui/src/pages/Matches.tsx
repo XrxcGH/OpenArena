@@ -441,7 +441,7 @@ function FieldConsole({
     if (record?.state === 'running' && id === leader) return `${sideLabel(id)} · leading`;
     return sideLabel(id);
   };
-  const rows = committed && pack && !practice ? breakdownRows(pack, committed) : null;
+  const rows = committed && pack && !practice ? breakdownRows(pack, committed, record?.match.level) : null;
   const stations = view?.stations ?? [];
   const showStations = Boolean(std && ['loaded', 'running', 'scoring', 'underReview'].includes(std.state) && stations.length > 0);
   const entries = key ? (state.scoring.entries[key] ?? {}) : {};

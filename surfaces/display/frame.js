@@ -169,7 +169,7 @@ export function matchFrame(state, record, opts) {
       center.label = words?.label ?? ARENA_WORDS.finalScore;
       center.headline = words?.headline ?? '';
       center.line = words?.line ?? '';
-      center.breakdown = breakdownView(result, timing);
+      center.breakdown = breakdownView(result, timing, record.match.level);
       half = (side) => ({ score: true, pill: sidePill(side) });
       break;
     }

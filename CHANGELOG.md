@@ -24,6 +24,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Results**: Results lists qualification results and playoff results in their own sections, practice matches stay out, and once playoffs exist the rankings say Qualification rankings.
 - **Exports**: alliances.csv lists each alliance's captain, picks, backup, and lineup, and playoffs.csv lists each series with its alliances, matches, results, winner, and status. Reports lists both, and bundle.json has the playoffs.
 - **Disqualified in playoffs**: when a disqualification decides a playoff match, the desk, the audience display, the pit screen, the head referee panel, and the exports all name the same winner and say it was by disqualification.
+- **Playoff results**: a playoff match shows no ranking points on the audience display, on Matches, or in results.csv, because it earns none.
 - **Results export**: results.csv has a new decidedBy column, and playoffs.csv says when a disqualification decided a match.
 - **Interrupted commits**: if the disk fills or a write fails while a score is being committed, OpenArena says so, and committing the match again finishes the job without recording the score twice. The same goes for a correction whose rankings were not saved. Posting a match and starting alliance selection bring the rankings up to date first.
 - **Late corrections**: a correction that changes the rankings after alliance selection has started asks you to confirm, and Alliances and playoffs tells you when the captains no longer match the rankings.

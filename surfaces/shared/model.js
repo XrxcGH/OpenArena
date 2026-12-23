@@ -780,16 +780,23 @@ export function nextPeriodLine(timing, record, nowMs) {
  * @typedef {{ sides: string[], rows: BreakdownRow[] }} BreakdownView
  */
 
+/** True for a playoff or final match. @param {string | undefined} level */
+export function isPlayoff(level) {
+  return level === 'playoff' || level === 'final';
+}
+
 /**
  * The final's center breakdown: one row per part (each period, then
  * Penalty shown as "+N"), then Rank pts when the result carries ranking
- * points. Null when the result has no parts (a result copied from a field
+ * points. A playoff match earns none, whatever its log stored, so it has no
+ * such row. Null when the result has no parts (a result copied from a field
  * system, or a core with no pack loaded): show the totals only.
  * @param {MatchResult | null | undefined} result
  * @param {import('./clock.js').Timing | null | undefined} timing The pack's periods, for their words.
+ * @param {string} [level] The match's level.
  * @returns {BreakdownView | null}
  */
-export function breakdownView(result, timing) {
+export function breakdownView(result, timing, level) {
   if (!result || !result.sides.some((s) => Array.isArray(s.parts) && s.parts.length > 0)) return null;
   /** @type {string[]} */
   const ids = [];
@@ -808,7 +815,7 @@ export function breakdownView(result, timing) {
     ),
     total: false,
   }));
-  if (result.sides.some((s) => s.rankingPoints && Object.keys(s.rankingPoints).length > 0)) {
+  if (!isPlayoff(level) && result.sides.some((s) => s.rankingPoints && Object.keys(s.rankingPoints).length > 0)) {
     rows.push({
       id: 'rankPts',
       label: ARENA_WORDS.rankPts,
