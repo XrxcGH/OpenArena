@@ -2,6 +2,38 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+**Run matches**
+
+- **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.
+- **Matches that never started**: OpenArena no longer offers to score a match that was stopped before it started. Load it again to play it.
+- **Screens card**: a screen opened without a field now shows the name of the match it follows.
+- **Ready check**: once a match has started, Overview no longer says "before the first match".
+
+**Scores and screens**
+
+- **Same score everywhere**: between the commit and the post, every screen keeps the last live score, marked Unofficial, also one that is opened or reloaded then.
+- **Latest result**: screens pick the last posted result by the order of the event log, so a computer clock that was set back no longer shows an older one.
+- **End of the playoffs**: the final score and the bracket name the winning alliance. The timer and the pit display say that all matches are played.
+- **FRC score tables**: every part of teleop is under the name TELEOP.
+- **Head referee on a phone**: on a phone held upright, the foul counters for Red and Blue are under each other, so all of them can be reached.
+
+**Teams, pits, and playoffs**
+
+- **Pit after a return**: a team that withdrew and comes back gets its old pit again if it is still free.
+- **Late teams in the rankings**: a team added after the first result is ranked at once.
+- **Too few teams for playoffs**: the message gives the number of teams the smallest playoff really needs, and says what to do.
+- **Team list in setup**: **Save and continue** imports the list you pasted. Before, it was lost without a word.
+
+**Desk and exports**
+
+- **Damaged settings file**: an event whose settings file is damaged opens again when its event log can repair it.
+- **Clock style**: every desk page shows times in the same style.
+- **schedule.csv**: three new columns at the end give the local date, the local time, and the time zone. The other columns stay as they were.
+- **CSV files in Excel**: names with accents read right when you open an export in Excel on Windows.
+- **Emergency dialog**: the keyboard starts on the choice that is picked.
+- **Side menu**: "Alliances and playoffs" fits on a small laptop screen.
 ## 0.1.0-beta.9
 
 Released 2026-12-23.
