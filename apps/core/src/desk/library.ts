@@ -13,6 +13,7 @@ import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
+import { keepRestorePlace } from '../allinone/backup.js';
 import type { CoreConfig } from '../config.js';
 import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
@@ -645,6 +646,7 @@ export function resolveEventFolder(config: CoreConfig, now?: () => Date): Resolv
   const library = new EventLibrary({ root: config.eventsDir, machineDir: settingsDir, ...(now ? { now } : {}) });
   library.migrate();
   void library.sweepDeleted();
+  keepRestorePlace(settingsDir);
   const id = library.current();
   if (id) return { dataDir: join(config.eventsDir, id), eventKey: config.eventKey, settingsDir, home: false, library, currentId: id };
   return { dataDir: library.lobbyDir(), eventKey: LOBBY_KEY, settingsDir, home: true, library, currentId: null };

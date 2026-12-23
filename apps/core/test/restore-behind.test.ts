@@ -1,7 +1,7 @@
 // A restore from a backup that is behind the open event, with real cores: the question, the Events list, opening, and deleting.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { blankEvent, type BackupCompare, type EventSummary } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
@@ -18,6 +18,8 @@ let dir: string;
 let root: string;
 let core: RunningCore;
 let admin: Device;
+/** What each start said about a restore: its backup before the copy, null after it. */
+let restoring: Array<string | null>;
 
 const config = (over: Partial<CoreConfig> = {}): CoreConfig => ({
   dataDir: join(dir, 'unused'),
@@ -38,7 +40,7 @@ const config = (over: Partial<CoreConfig> = {}): CoreConfig => ({
 async function boot(): Promise<void> {
   const cfg = config();
   const opened = resolveEventFolder(cfg);
-  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true });
+  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, restoring: (from) => void restoring.push(from) });
 }
 
 async function restart(): Promise<void> {
@@ -63,9 +65,12 @@ async function restore(path = backupDir()): Promise<void> {
   expect((await admin.post('/api/backup/restore', { path, confirm: true, adminCode: ADMIN })).status).toBe(200);
   await restart();
   expect(core.log.events.map((e) => e.type)).toContain('desk.backup.restored');
+  expect(restoring).toEqual([basename(path), null]);
+  restoring = [];
 }
 
 beforeEach(async () => {
+  restoring = [];
   dir = mkdtempSync(join(tmpdir(), 'openarena-behind-'));
   root = join(dir, 'events');
   mkdirSync(join(root, 'default'), { recursive: true });

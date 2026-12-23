@@ -3,7 +3,8 @@
 const andList = (names: readonly string[]): string => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`);
 
 /** `running`: the names of the matches that run. `loses`: a Stop All, match end, or banner change is on no disk yet. */
-export function stopQuestion(running: readonly string[], loses: boolean): { message: string; detail: string } {
+export function stopQuestion(running: readonly string[], loses: boolean, restoring = false): { message: string; detail: string } {
+  if (restoring) return { message: 'Stop OpenArena?', detail: 'OpenArena is restoring an event from a backup. It stops when the restore is done, never in the middle. Leave the drive with the backup plugged in.' };
   const one = running.length === 1;
   return {
     message: running.length === 0 ? 'Stop OpenArena?' : `${andList(running)} ${one ? 'is' : 'are'} running. Stop OpenArena?`,

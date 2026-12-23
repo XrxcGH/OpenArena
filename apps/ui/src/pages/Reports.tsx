@@ -102,7 +102,11 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
   );
 }
 
-const NOT_ARMED = 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
+/** What the staged restore waits for. One that ran and failed is told apart from one that never ran. */
+export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean): string {
+  if (staged.armed) return `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.`;
+  return failed ? `The restore from ${staged.label} did not finish. Stage it again, or cancel it.` : 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
+}
 
 /** Result exports, the backup location and status, and staging a restore. */
 export function ReportsPage(_props: PageProps) {
@@ -238,7 +242,7 @@ export function ReportsPage(_props: PageProps) {
       <Section title="Restore from a backup">
         {staged ? (
           <Callout kind="warn" role="status">
-            <p>{staged.armed ? `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.` : NOT_ARMED}</p>
+            <p>{stagedSays(staged, Boolean(backup?.restoreFailure))}</p>
             {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD).lines.map((l) => <p key={l}>{l}</p>) : null}
             <div className="actions">
               {staged.armed ? (

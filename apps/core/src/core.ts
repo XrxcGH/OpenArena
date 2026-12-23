@@ -35,7 +35,7 @@ import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -158,6 +158,8 @@ export interface StartOptions {
   } | null;
   /** The first REOPEN_MS (tests shorten it). */
   reopenMs?: number;
+  /** Called before this start copies a backup, with its name, and with null after it. The copy can take minutes and gives no sign of life, so it waits for this. */
+  restoring?: (from: string | null) => void | Promise<void>;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -222,7 +224,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let machine: MachineStore;
   let restoreOutcome: ReturnType<typeof applyStagedRestore> = null;
   try {
-    restoreOutcome = applyStagedRestore(settingsDir, config.dataDir);
+    const from = restoreAhead(settingsDir, config.dataDir);
+    if (from !== null) await options.restoring?.(from);
+    try {
+      restoreOutcome = applyStagedRestore(settingsDir, config.dataDir);
+    } finally {
+      if (from !== null) await options.restoring?.(null);
+    }
     folder.ensure();
     machine = new MachineStore(settingsDir);
   } catch (err) {
@@ -412,8 +420,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     console.error(`The restore from ${restoreOutcome.from} did not finish: ${restoreOutcome.problems.join(' ')}`);
   }
 
-  const restored = takeRestoreMarker(config.dataDir);
-  if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
+  takeRestoreMarker(config.dataDir, ({ from }) => engine.writeDesk('desk.backup.restored', { fromLabel: from, throughSeq: log.lastSeq }));
 
   const library = options.library ?? null;
   const home = Boolean(library && options.home);

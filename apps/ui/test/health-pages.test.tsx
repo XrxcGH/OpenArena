@@ -6,7 +6,7 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
-import { ReportsPage, RestoreSummary, backupNotes, restoreRows } from '../src/pages/Reports.js';
+import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -173,6 +173,14 @@ describe('Reports, backup and restore', () => {
   it('lists what the backup holds', () => {
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 }).map(([k]) => k)).toEqual(['Event key', 'Written', 'Through log entry', 'Files']);
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 })[2]).toEqual(['Through log entry', '42']);
+  });
+});
+
+describe('the staged restore', () => {
+  it('tells one that ran and failed apart from one that never ran', () => {
+    expect(stagedSays({ label: 'usb', armed: true }, true)).toContain('It runs when you restart OpenArena from here.');
+    expect(stagedSays({ label: 'usb', armed: false }, false)).toContain('so the staged restore did not run.');
+    expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Stage it again, or cancel it.');
   });
 });
 

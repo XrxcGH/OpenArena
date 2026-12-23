@@ -150,9 +150,10 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     handle: (d) => {
       const r = restoreOf(d);
       if (!r) return ok({ ok: true, says: BACKUP_SAYS.noneStaged });
+      const keptIn = r.stager.lastFailure()?.keptIn;
       const had = r.stager.cancel();
       if (had) r.logChange({ section: 'restore', byRole: 'admin', action: 'cancelled' });
-      return ok({ ok: true, says: had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
+      return ok({ ok: true, says: had && keptIn ? BACKUP_SAYS.cancelledKeptIn(keptIn) : had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
     },
   },
 ];

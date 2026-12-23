@@ -3,7 +3,8 @@
  * or directly with `npm run core` for development.
  *
  * Messages to the parent: {t:'ready', port, url, dataDir}, {t:'heartbeat', ...},
- * {t:'fatal', says, retry?} (retry: only the disk stopped it, so a later start may work), {t:'restart'} (stop this core and start it again).
+ * {t:'fatal', says, retry?} (retry: only the disk stopped it, so a later start may work), {t:'restart'} (stop this core and start it again),
+ * {t:'restoring', from} (this start copies a backup and sends nothing until {t:'restored'}, however long it takes).
  * From the parent: {t:'stop'}. With no parent, or one that does not answer,
  * the core restarts inside this process.
  */
@@ -11,6 +12,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { says as sayLine } from '@openarena/domain';
 import { configFromEnv } from './config.js';
 import { DEMO_EVENT_KEY, runDemo } from './demo.js';
@@ -38,6 +40,7 @@ function onParent(listener: (message: unknown) => void): void {
 
 /** How long a parent has to answer {t:'restart'} with {t:'stop'}. */
 const PARENT_RESTART_MS = 3000;
+const RESTORE_NOTICE_MS = 200;
 /** How long a core has to close. After that the process ends, which lets go of the port and the event folder. */
 const CLOSE_MS = 15_000;
 
@@ -58,7 +61,14 @@ async function main(): Promise<void> {
   monitor.start();
   let core: RunningCore;
   let restartCore: () => void = () => undefined;
-  const open = (): Promise<RunningCore> => openCore(config, { monitor, requestRestart: () => restartCore(), demo });
+  const restoring = async (from: string | null): Promise<void> => {
+    toParent(from === null ? { t: 'restored' } : { t: 'restoring', from });
+    if (from === null) return;
+    console.log(`OpenArena is restoring the event from ${from}. This can take several minutes.`);
+    // The message has to be out before the copy keeps this process busy.
+    await sleep(RESTORE_NOTICE_MS);
+  };
+  const open = (): Promise<RunningCore> => openCore(config, { monitor, requestRestart: () => restartCore(), demo, restoring });
   const failed = async (err: unknown): Promise<never> => {
     const says = err instanceof CoreStartError ? err.message : sayLine('boot.coreFailed');
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
