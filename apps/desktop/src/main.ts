@@ -11,6 +11,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
 import { PageGuard, pageStoppedWords } from './pageGuard.js';
+import { limitPermissions } from './permissions.js';
 import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { stopQuestion } from './stopQuestion.js';
@@ -517,6 +518,7 @@ if (!app.requestSingleInstanceLock()) {
     theme = saved.theme === 'light' ? 'light' : 'dark';
     colors = readColors(saved.colors);
     nativeTheme.themeSource = theme;
+    limitPermissions(session.defaultSession);
     createWindow();
     // A display that goes away or changes can move a full-screen surface onto the main window's display.
     screen.on('display-removed', () => {
