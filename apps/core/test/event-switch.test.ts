@@ -4,7 +4,7 @@
  * file, and a disk that refuses. Staff always keep an event or the Events home.
  */
 
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,12 +19,25 @@ type Write = (fd: number, data: Uint8Array, offset: number, length: number) => n
 const real = vi.hoisted(() => ({ write: null as unknown as Write }));
 /** Every write of more than `over` bytes to a file under the folder it names fails as on a full disk. `held`: a file no one else can read. */
 const full = vi.hoisted(() => ({ under: null as string | null, over: 0, held: null as string | null, open: new Map<number, string>() }));
+/** A folder another program holds, so it can be neither moved nor copied. */
+const stuck = vi.hoisted(() => ({ folder: null as string | null }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   real.write = fs.writeSync as unknown as Write;
+  const refuseStuck = (from: unknown) => {
+    if (stuck.folder && String(from) === stuck.folder) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+  };
   return {
     ...fs,
+    renameSync: (...args: Parameters<typeof fs.renameSync>) => {
+      refuseStuck(args[0]);
+      fs.renameSync(...args);
+    },
+    cpSync: (...args: Parameters<typeof fs.cpSync>) => {
+      refuseStuck(args[0]);
+      fs.cpSync(...args);
+    },
     readFileSync: (...args: Parameters<typeof fs.readFileSync>) => {
       if (full.held && String(args[0]) === full.held) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
       return fs.readFileSync(...args);
@@ -100,6 +113,7 @@ afterEach(async () => {
   full.under = null;
   full.over = 0;
   full.held = null;
+  stuck.folder = null;
   await core?.close();
   core = null;
   for (const f of readOnly) if (existsSync(f)) chmodSync(f, 0o666);
@@ -642,6 +656,48 @@ describe('a setup file that is missing or empty at a start', () => {
     await restart();
     expect((await desk()).teams).toEqual([]);
     expect(listsInLog()).toEqual([2, 0]);
+  });
+});
+
+describe('an event a restore moved aside that cannot go back yet', () => {
+  it('never opens as an empty event: the Events home names it, and it goes back once its folder is free', async () => {
+    await boot();
+    await signIn();
+    await core!.close();
+    core = null;
+    // As after a power cut in the middle of the swap.
+    const aside = join(root, 'shop-a-before-restore-1798046611078');
+    renameSync(join(root, 'shop-a'), aside);
+    writeFileSync(join(machine, 'restore-pending.json'), JSON.stringify({ id: 'x', path: join(dir, 'usb'), dataDir: join(root, 'shop-a'), label: 'usb', run: { step: 'back', movedTo: 'shop-a-before-restore-1798046611078' } }));
+    stuck.folder = aside;
+    for (let start = 0; start < 2; start += 1) {
+      await boot();
+      expect((await desk()).library).toMatchObject({ home: true });
+      expect((await desk()).library!.openFailed).toContain('Practice shop-a');
+      expect((await desk()).library!.openFailed).toContain(aside);
+      expect(existsSync(aside)).toBe(true);
+      expect(readdirSync(join(root, 'shop-a'))).toEqual([]);
+      // Opened by hand, it does not open empty either.
+      const r = await (await again()).post('/api/events/open', { id: 'shop-a' });
+      expect(r.status).toBe(409);
+      expect(r.body.says).toContain(aside);
+      expect(readdirSync(join(root, 'shop-a'))).toEqual([]);
+      await core!.close();
+      core = null;
+    }
+    let asked = 0;
+    await boot({ reopenMs: 5, requestRestart: () => void (asked += 1) });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(asked).toBe(0);
+    stuck.folder = null;
+    await vi.waitFor(() => expect(asked).toBe(1), { timeout: 5000 });
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect((await desk()).event).toMatchObject({ name: 'Practice shop-a' });
+    expect((await desk()).library).toMatchObject({ home: false, currentId: 'shop-a' });
+    expect(existsSync(aside)).toBe(false);
+    expect(JSON.parse(readFileSync(join(machine, 'restore-pending.json'), 'utf8')).run).toBeUndefined();
+    expect(types()).toContain('desk.config.changed');
   });
 });
 

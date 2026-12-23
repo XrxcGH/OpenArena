@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
-import { RestoreStager, fullestBackupOf, isInside, type BackupStore } from '../allinone/backup.js';
+import { RestoreStager, eventAside, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
 import type { EventBus } from '../bus.js';
 import { EventFolder } from '../folder.js';
@@ -123,6 +123,15 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
     if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
     if (robot.benchRunning()) return no(LIBRARY_SAYS.benchRunning);
+    if (next.kind === 'open' && library.dirOf(next.id)) {
+      const dir = join(library.root, next.id);
+      const aside = eventAside(deps.machineDir, dir);
+      try {
+        returnEvent(deps.machineDir, dir);
+      } catch {
+        return no(fillEvent(says('events.cannotWrite'), { name: library.list().find((e) => aside && e.path === aside)?.name || `the event ${next.id}`, folder: aside ?? dir }));
+      }
+    }
     const target = next.kind === 'open' ? library.list().find((e) => e.id === next.id) : undefined;
     if (next.kind === 'open') {
       if (next.id === currentId) return no(LIBRARY_SAYS.current);

@@ -35,7 +35,7 @@ import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -231,6 +231,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     } finally {
       if (from !== null) await options.restoring?.(null);
     }
+    const aside = eventAside(settingsDir, config.dataDir);
+    if (aside) throw new Error(`The event is still in ${aside}.`);
     folder.ensure();
     machine = new MachineStore(settingsDir);
   } catch (err) {

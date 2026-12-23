@@ -115,6 +115,13 @@ describe('backup folders', () => {
     const kept = readdirSync(dir).find((n) => n.startsWith('e6-before-restore-'))!;
     expect(stager.lastFailure()).toMatchObject({ from: 'usb', keptIn: kept });
     expect(readFileSync(join(dir, kept, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
+    // The next start tries again.
+    refuse.rename = null;
+    refuse.copy = false;
+    expect(apply()).toMatchObject({ ok: false });
+    expect(existsSync(join(dir, kept))).toBe(false);
+    expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
+    expect(stager.lastFailure()!.keptIn).toBeUndefined();
   });
 
   it('puts the event folder back when the last step of a restore cannot be written', () => {

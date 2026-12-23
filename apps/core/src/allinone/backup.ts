@@ -361,6 +361,8 @@ function putBack(movedTo: string, eventDir: string): boolean {
     return true;
   } catch {
     clearAway(copy);
+    // An empty folder keeps the event's place.
+    mkdirSync(eventDir, { recursive: true });
     return false;
   }
 }
@@ -529,6 +531,26 @@ export function keepRestorePlace(machineDir: string): void {
   if (pending?.run && typeof pending.dataDir === 'string' && existsSync(dirname(pending.dataDir))) mkdirSync(pending.dataDir, { recursive: true });
 }
 
+/** The folder an event is in while a restore could not put it back, or null. Its own folder is empty then, and must never open or be written to. */
+export function eventAside(machineDir: string, dataDir: string): string | null {
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  if (!pending?.run?.movedTo || pending.dataDir !== dataDir || isFilled(dataDir)) return null;
+  const aside = join(dirname(dataDir), basename(pending.run.movedTo));
+  return existsSync(aside) ? aside : null;
+}
+
+/** Moves such an event back into its own folder. Throws while Windows does not let it. The next start of the event ends the restore. */
+export function returnEvent(machineDir: string, dataDir: string): void {
+  const aside = eventAside(machineDir, dataDir);
+  if (!aside) return;
+  try {
+    makeRoom(dataDir);
+    renameSync(aside, dataDir);
+  } finally {
+    mkdirSync(dataDir, { recursive: true });
+  }
+}
+
 /** What was left of a restore that was cut off: finished when its copy was whole, else the event is as it was, or goes back. */
 function endCutRestore(dataDir: string, run: NonNullable<StagedRestore['run']>, onStep: (step: RestoreStep, movedTo: string | null) => void): ReturnType<typeof restoreFromBackup> {
   const copy = besideEvent(dataDir, 'restoring');
@@ -581,7 +603,8 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
     return { ok: true, from, problems: [] };
   }
   atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString(), ...(r.movedTo ? { keptIn: basename(r.movedTo) } : {}) }, null, 2)}\n`);
-  note();
+  // An event that is still aside goes back at a later start.
+  note(r.movedTo ? { step: 'back', movedTo: basename(r.movedTo) } : undefined);
   return { ok: false, from, problems: r.problems };
 }
 /** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */

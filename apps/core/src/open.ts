@@ -9,10 +9,10 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { initialState, says, type OpenArenaState } from '@openarena/domain';
-import { BACKUP_FILES } from './allinone/backup.js';
+import { BACKUP_FILES, eventAside, returnEvent } from './allinone/backup.js';
 import type { CoreConfig } from './config.js';
 import { CoreStartError, startCore, type RunningCore, type StartOptions } from './core.js';
 import { eventInLog } from './desk/eventStore.js';
@@ -41,16 +41,20 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
     // Another program on the port or another OpenArena on the event: the Events home would not help.
     if (!library || !currentId || (err instanceof CoreStartError && ['boot.portInUse', 'boot.folderInUse'].includes(err.messageId))) throw err;
     const why = !(err instanceof CoreStartError) ? 'boot.eventFailed' : err.messageId === 'boot.folderNotWritable' ? 'boot.eventNotWritable' : err.messageId;
-    const event = { name: library.list().find((e) => e.id === currentId)?.name || `the event ${currentId}`, folder: dataDir };
+    // A restore that could not put the event back left it in the folder beside its own.
+    const machineDir = config.settingsDir ?? null;
+    const eventDir = (machineDir && eventAside(machineDir, dataDir)) ?? dataDir;
+    const event = { name: library.list().find((e) => e.id === basename(eventDir))?.name || `the event ${currentId}`, folder: eventDir };
     console.error(`${fillEvent(says(why), event)} (${String((err as Error).cause ?? err)})`);
-    const left = config.settingsDir ? stateOf(dataDir, config.eventKey, config.settingsDir) : null;
+    const left = machineDir ? stateOf(eventDir, config.eventKey, new UnsavedFile(machineDir, dataDir)) : null;
     // The key is read now: a locked log may not be readable later either.
-    const stream = `openarena:${keyIn(dataDir, config.eventKey)}`;
+    const stream = `openarena:${keyIn(eventDir, config.eventKey)}`;
     const check = async () => {
       const free = await holdFolder(dataDir, 0);
       if (!free) throw new Error('Another OpenArena has this event open.');
       try {
         library.checkSave();
+        if (machineDir) returnEvent(machineDir, dataDir);
         for (const name of BACKUP_FILES) if (existsSync(join(dataDir, name))) readFileSync(join(dataDir, name));
         checkLogWrites(new EventFolder(dataDir), stream, true);
       } finally {
@@ -81,7 +85,7 @@ function keyIn(dataDir: string, setupKey: string): string {
 }
 
 /** An event as far as its log and the changes kept beside the settings can be read. `whole`: the log could be read. */
-function stateOf(dataDir: string, setupKey: string, machineDir: string): { state: OpenArenaState; whole: boolean } | null {
+function stateOf(dataDir: string, setupKey: string, unsaved: UnsavedFile): { state: OpenArenaState; whole: boolean } | null {
   let events: AnyEnvelope[] = [];
   let whole = true;
   try {
@@ -91,7 +95,7 @@ function stateOf(dataDir: string, setupKey: string, machineDir: string): { state
   }
   try {
     const have = new Set(events.map((e) => e.id));
-    const kept = new UnsavedFile(machineDir, dataDir).read().filter((e) => !have.has(e.id));
+    const kept = unsaved.read().filter((e) => !have.has(e.id));
     return { state: replay([...events, ...kept], initialState()), whole };
   } catch {
     return null;
