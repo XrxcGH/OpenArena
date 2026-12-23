@@ -1,7 +1,7 @@
 /**
  * The pit screen's now strip, on-deck card, schedule, and rankings pages,
  * and the field timer's plates: running with a station chip, waiting with
- * the next match at this station, clock lost, and stopped with time left.
+ * the next match at this station, link lost, and stopped with time left.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -81,6 +81,24 @@ describe('the pit now strip', () => {
     expect(label('committed')).toBe('Now \u00b7 Committed');
   });
 
+  it('says the score is unofficial or practice does not count before it names a state or a long field', () => {
+    const live = { 'demo:qm2': [{ id: 'red', score: 85 }, { id: 'blue', score: 60 }] };
+    const label = (state: string, field: string, level = 'qualification') => {
+      const base = schedule(2, state, { startedAt: iso(start) });
+      base.matches.byKey['demo:qm2']!.match.level = level;
+      base.matches.onField['2'] = 'demo:qm3';
+      base.event = { name: 'Demo Regional', fields: [{ fieldId: '1', label: field }, { fieldId: '2', label: 'Field 2' }] };
+      return nowCard(base, start + 98_000, { timing, live, labels, clockText }).label;
+    };
+    for (const state of ['running', 'scoring', 'underReview', 'committed']) {
+      expect(label(state, 'North practice field')).toBe('Now \u00b7 North practice field \u00b7 Score unofficial');
+      expect(label(state, 'North practice field', 'practice')).toBe('Now \u00b7 Practice \u00b7 does not count');
+      expect(label(state, 'The field beside the north door')).toBe('Now \u00b7 Score unofficial');
+    }
+    expect(label('underReview', 'Field 1')).toBe('Now \u00b7 Field 1 \u00b7 Under review \u00b7 Score unofficial');
+    expect(label('loaded', 'The practice field beside the north door')).toBe('Now \u00b7 Setting up');
+  });
+
   it('shows the last result with Final between matches', () => {
     const card = nowCard(schedule(0, 'scheduled'), T0, { timing, labels, clockText });
     expect(card).toMatchObject({ kind: 'last', label: `${PIT_WORDS.lastResult} \u00b7 ${ARENA_WORDS.final}`, short: 'Q1' });
@@ -107,7 +125,7 @@ describe('the pit now strip', () => {
 describe('the pit on-deck card and schedule', () => {
   it('names the first match not on the field, with its time and kind', () => {
     const state = schedule(2, 'running', { startedAt: iso(start) });
-    expect(deckCard(state, start, { clockText })).toEqual({ label: `${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`, short: 'Q3', time: clockText(T0 + 14 * 60_000), timeLabel: SCHEDULED });
+    expect(deckCard(state, T0, { clockText })).toEqual({ label: `${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`, short: 'Q3', time: clockText(T0 + 14 * 60_000), timeLabel: SCHEDULED });
     expect(deckCard(stateWith([record(1, 'posted', ['99901'], ['99902'])]), T0, { clockText })).toBeNull();
   });
 
@@ -228,15 +246,21 @@ describe('the field timer', () => {
     expect(v.chip).toBeNull();
   });
 
-  it('says clock lost and stop your robot once the feed is gone mid-match', () => {
+  it('keeps counting once the feed is gone mid-match, says the link is lost, and never says the match is in progress', () => {
     const v = timerView(running, season, start + 60_000, { station: 'red1', lostForMs: 5000 });
-    expect(v).toMatchObject({ state: 'lost', word: TIMER_WORDS.clockLost, icon: 'bang', headline: TIMER_WORDS.stopYourRobot, clock: '', what: SAYS.clockLost.todo, rail: null });
+    expect(v).toMatchObject({ state: 'lost', word: TIMER_WORDS.linkLost, icon: 'bang', clock: '1:38', clockLabel: 'TELEOP \u00b7 Match clock', what: SAYS.linkLost.what, todo: SAYS.linkLost.todo, rail: null });
+    expect(JSON.stringify(v)).not.toContain(SAYS.running.what);
+    expect(timerView(running, season, start + 61_000, { lostForMs: 6000 }).clock).toBe('1:37');
+    // A skipped period still counts itself down, over the match clock.
+    expect(timerView(running, season, start + 33_000, { lostForMs: 5000 })).toMatchObject({ state: 'lost', clock: '0:05', clockLabel: `Transition \u00b7 ${TIMER_WORDS.matchClock} 2:00` });
+    // At the end it stays at 0:00 and still says the link is lost.
+    expect(timerView(running, season, start + 600_000, { lostForMs: 500_000 })).toMatchObject({ state: 'lost', clock: '0:00', word: TIMER_WORDS.linkLost });
     expect(timerView(running, season, start + 60_000, { lostForMs: 1000 }).state).toBe('running');
-    // At exactly the threshold the plate turns: the reconnect band and the clock-lost plate come up together.
+    // At exactly the threshold the plate turns: the reconnect band and the link-lost plate come up together.
     expect(timerView(running, season, start + 60_000, { lostForMs: 3000 }).state).toBe('lost');
   });
 
-  it('never says clock lost with no match running: a waiting or stopped timer keeps its plate when the feed drops', () => {
+  it('never says link lost with no match running: a waiting or stopped timer keeps its plate when the feed drops', () => {
     expect(timerView(schedule(0, 'scheduled'), season, T0, { station: 'red1', lostForMs: 60_000 }).state).toBe('waiting');
     const stopped = schedule(5, 'aborted', { startedAt: iso(start) });
     expect(timerView(stopped, season, start + 90_000, { lostForMs: 60_000 }).state).toBe('stop');
@@ -250,6 +274,20 @@ describe('the field timer', () => {
 
   it('shows setting up with a quiet match length', () => {
     expect(timerView(schedule(5, 'loaded'), season, T0)).toMatchObject({ state: 'pre', word: ARENA_WORDS.settingUp, tone: 'quiet', clock: '2:30', clockQuiet: true, clockLabel: ARENA_WORDS.matchLength });
+  });
+
+  it('marks a no-show beside the team, on the field and while waiting, and only at that station', () => {
+    const mark = (state: typeof running, key: string) => {
+      const r = state.matches.byKey[key]!;
+      const sides = r.match.sides.map((s) => (s.id === 'red' ? { ...s, noShows: [{ team: s.teams[0]!, counts: 'zero' }] } : s));
+      return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [key]: { ...r, match: { ...r.match, sides } } } } };
+    };
+    const live = mark(running, 'demo:qm5');
+    expect(timerView(live, season, start + 1000, { station: 'red1' }).chip).toMatchObject({ team: '99905', noShow: true });
+    expect(timerView(live, season, start + 1000, { station: 'red2' }).chip?.noShow).toBeUndefined();
+    expect(timerView(live, season, start + 1000, { station: 'blue1' }).chip?.noShow).toBeUndefined();
+    const waiting = mark(schedule(0, 'scheduled'), 'demo:qm2');
+    expect(timerView(waiting, season, T0, { station: 'red1' }).chip).toMatchObject({ team: '99902', noShow: true });
   });
 
   it('reads no chip from a station id with no position', () => {
@@ -271,7 +309,7 @@ describe('the Reconnecting band', () => {
 });
 
 describe('the field timer under the Reconnecting band', () => {
-  it('keeps its bottom line above the band on every plate but clock lost, which clears it with its own band', () => {
+  it('keeps its bottom line above the band on every plate but link lost, which clears it with its own band', () => {
     const css = readFileSync(new URL('../timer/timer.css', import.meta.url), 'utf8');
     expect(css).toMatch(/body:has\(#reconnect:not\(\.fs-hidden\)\) \.arena\.timer:not\(\[data-state='lost'\]\) \{ padding-bottom: calc\(var\(--d-margin\) \+ 72 \* var\(--px\)\); \}/);
     expect(css).toMatch(/\.arena\.timer\[data-state='lost'\] \{ padding-top: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); padding-bottom: calc\(48 \* var\(--px\) \+ var\(--d-margin\)\); \}/);

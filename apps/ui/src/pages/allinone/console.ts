@@ -9,11 +9,11 @@
 import {
   STATUS_CARD_LABELS,
   computeSideScores,
-  emptyBreakdown,
-  flattenBreakdown,
+  lostPartWords,
   matchShort,
+  message,
   outcomeWords,
-  pathsForStation,
+  stationEntered,
   readClock,
   formatClock,
   isPlayoffLevel,
@@ -22,6 +22,8 @@ import {
   type MatchResult,
   type ScreenSeen,
   type ScorerStationDefinition,
+  type Side,
+  type StationEntered,
   type StationEntry,
   type StatusCardKind,
 } from '@openarena/domain';
@@ -94,28 +96,110 @@ export function endEarlyWords(name: string): { title: string; body: string } {
   return { title: `End ${name} now?`, body: 'The clock stops and scorers score what was played.' };
 }
 
-/** How many values a station has set away from empty, of the values it scores. */
+const clockOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+/** Whether the head referee checked the fouls, for the desk. The review state never says it: it only means the scorers are done. */
+export function foulsLine(checked: { at: string } | null | undefined): string {
+  return checked ? `Fouls checked at ${clockOf(checked.at)}.` : 'The head referee has not checked the fouls yet.';
+}
+
+/** Who committed a score, from the role in the log. A correction replaces it, and only an Official corrects. */
+export function committedLine(by: string | undefined, corrected: boolean, time: string): string {
+  if (corrected) return `Corrected by an Official at ${time}`;
+  const who = by === 'desk' ? ' by the desk' : by === 'official' || by === 'headReferee' ? ' by the head referee' : '';
+  return `Committed${who} at ${time}`;
+}
+
+/** The Mark lost dialog for one station: its name, and what to know before it is marked. */
+export function lostWords(label: string, s: { here: boolean; sent: Omit<StationEntered, 'stationId'> | null }): { title: string; warn: string[]; yes: string } {
+  return {
+    title: `Mark ${label} lost?`,
+    warn: [...(s.here ? [`${label} is connected now. Ask the scorer to send final first.`] : []), s.sent ? lostPartWords(s.sent) : 'It sent nothing. The head referee then sets its values, or scores them as zero.'],
+    yes: `Mark ${label} lost`,
+  };
+}
+
+/** The desk's open questions: the station the Mark lost dialog is about, and whether the commit sheet is up. */
+export interface OpenDialogs {
+  losing: string | null;
+  committing: boolean;
+}
+
+/** What stays open: a station no longer waited for closes its dialog, and a match that left the review closes both. */
+export function openDialogs(open: OpenDialogs, now: { inReview: boolean; missing: readonly string[] }): OpenDialogs {
+  return { losing: now.inReview && open.losing !== null && now.missing.includes(open.losing) ? open.losing : null, committing: now.inReview && open.committing };
+}
+
+/** What the review says about a result besides its values: the core's private marks and checks. */
+export interface ResultFacts {
+  totals: Record<string, number>;
+  dqMarks?: string[];
+  noShows?: Array<{ team: string; counts: string }>;
+  foulsChecked?: { byRole: string; at: string } | null;
+  /** Set where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. */
+  dqLoses?: { sides: string[] } | null;
+  /** What decides a tied playoff match, by the season's tiebreakers. */
+  tiebreak?: { winner: string; criterion: string } | null;
+  lost?: Record<string, string>;
+  sentFinal?: string[];
+  entered?: StationEntered[];
+}
+
+/** The desk's commit sheet: the score, each disqualified team, no-show, and lost station, and the question when the fouls are not checked. */
+export function commitWords(name: string, v: ResultFacts, sides: ReadonlyArray<{ id: string; teams: string[] }>, station: (id: string) => string, side: (id: string) => string): { title: string; scores: string; lines: string[]; ask: string | null; yes: string } {
+  const noShows = v.noShows ?? [];
+  const zero = noShows.filter((n) => n.counts === 'zero').map((n) => n.team);
+  const uncounted = noShows.filter((n) => n.counts !== 'zero').map((n) => n.team);
+  const dq = (v.dqMarks ?? []).filter((t) => !zero.includes(t));
+  const them = (teams: string[]) => (teams.length === 1 ? 'that team' : 'those teams');
+  const noShow = (id: 'review.noShowZero' | 'review.noShowOut', teams: string[]) => `${message(id).what} ${message(id).todo}`.replace('{teams}', teams.join(', ')).replace('{them}', them(teams));
+  const lines = [dq.length > 0 ? `Disqualified: ${dq.join(', ')}. ${dq.length === 1 ? 'That team gets' : 'Those teams get'} 0 points and 0 ranking points for this match.` : zero.length > 0 ? 'No other team disqualified.' : 'No team disqualified.'];
+  if (zero.length > 0) lines.push(noShow('review.noShowZero', zero));
+  if (uncounted.length > 0) lines.push(noShow('review.noShowOut', uncounted));
+  const losing = v.dqLoses ? sides.filter((s) => v.dqLoses!.sides.includes(s.id) || s.teams.some((t) => dq.includes(t))) : [];
+  if (v.dqLoses) {
+    if (losing.length === 1) lines.push(`${side(losing[0]!.id)} has a disqualified team, so it loses this playoff match.`);
+    if (losing.length > 1) lines.push('Both sides have a disqualified team, so this playoff match is a tie.');
+  }
+  if (losing.length === 0 && v.tiebreak) lines.push(`${side(v.tiebreak.winner)} wins on ${v.tiebreak.criterion}.`);
+  for (const id of Object.keys(v.lost ?? {})) {
+    if (v.sentFinal?.includes(id)) continue;
+    const sent = v.entered?.find((e) => e.stationId === id);
+    lines.push(`${station(id)} was marked lost.${sent ? ` ${lostPartWords(sent)}` : ''}`);
+  }
+  const ranked = sides.map((s) => ({ id: s.id, n: v.totals[s.id] ?? 0 })).sort((a, b) => b.n - a.n);
+  const [a, b] = ranked;
+  const lead = a && b ? (a.n === b.n ? ' Level.' : ` ${side(a.id)} leads by ${a.n - b.n}.`) : '';
+  const checked = Boolean(v.foulsChecked);
+  return {
+    title: `Commit ${name}?`,
+    scores: `${sides.map((s) => `${side(s.id)} ${v.totals[s.id] ?? 0}`).join(', ')}.${lead}`,
+    lines,
+    ask: checked ? null : `${message('aio.foulsNotChecked').what} ${message('aio.foulsNotChecked').todo}`,
+    yes: checked ? 'Commit result' : 'Commit anyway',
+  };
+}
+
+/** How many of its values a station's tablet sent. A zero sent on purpose counts, as on the head referee panel. */
 export function stationValues(
   pack: SeasonPack,
   station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
   sides: ReadonlyArray<{ id: string; teams: string[] }>,
   entry: Pick<StationEntry, 'flat'> | null | undefined,
 ): { entered: number; total: number } {
-  const paths = pathsForStation(pack, station, sides);
-  const empty = flattenBreakdown(emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: [...s.teams] }))));
-  const flat = entry?.flat ?? {};
-  let entered = 0;
-  for (const p of paths.keys()) {
-    if (!(p in flat)) continue;
-    if (JSON.stringify(flat[p]) !== JSON.stringify(empty[p] ?? 0)) entered += 1;
-  }
-  return { entered, total: paths.size };
+  return stationEntered(pack, station, sides, entry);
+}
+
+/** A side's team numbers, with No-show beside a team that did not come. */
+export function sideTeams(side: Pick<Side, 'teams' | 'noShows'>): string[] {
+  return side.teams.map((t) => (side.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : t));
 }
 
 /** The teams a station scores, for the stations table: its side's teams, or "Field" for shared elements. */
-export function stationTeams(station: Pick<ScorerStationDefinition, 'side'>, sides: ReadonlyArray<{ id: string; teams: string[] }>): string {
+export function stationTeams(station: Pick<ScorerStationDefinition, 'side'>, sides: ReadonlyArray<Pick<Side, 'id' | 'teams' | 'noShows'>>): string {
   if (station.side === 'field') return 'Field';
-  const teams = sides.find((s) => s.id === station.side)?.teams ?? [];
+  const own = sides.find((s) => s.id === station.side);
+  const teams = own ? sideTeams(own) : [];
   return teams.length > 0 ? teams.join(' ') : 'No teams';
 }
 
@@ -279,29 +363,40 @@ function timerWords(f: FieldNow): string {
   return 'Match over';
 }
 
+/** Whether the timers in one row can be heard, from those that have said so: ", sound on", ", sound off", ", sound on at 1 of 2". */
+function soundWords(sound: boolean[]): string {
+  const on = sound.filter(Boolean).length;
+  if (sound.length === 0) return '';
+  if (on === 0) return ', sound off';
+  return on === sound.length ? ', sound on' : `, sound on at ${on} of ${sound.length}`;
+}
+
 /**
  * Each connected screen, once per kind, field, and station, with what it
  * shows now. `card` is the status card that is up. Tablets are left out: the stations table names them.
  */
 export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null): Array<{ key: string; label: string; shows: string }> {
-  const groups = new Map<string, { s: ScreenSeen; n: number }>();
+  const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
     const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}`;
     const g = groups.get(key);
-    if (g) g.n += 1;
-    else groups.set(key, { s, n: 1 });
+    const sound = s.sound === undefined ? [] : [s.sound];
+    if (g) {
+      g.n += 1;
+      g.sound.push(...sound);
+    } else groups.set(key, { s, n: 1, sound });
   }
   const order: Array<ScreenSeen['kind']> = ['display', 'pit', 'timer', 'testcard'];
   return [...groups.entries()]
     .sort(([, a], [, b]) => order.indexOf(a.s.kind) - order.indexOf(b.s.kind))
-    .map(([key, { s, n }]) => {
+    .map(([key, { s, n, sound }]) => {
       const f = fields.find((x) => x.fieldId === s.field) ?? fields[0] ?? null;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
       if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
-      else if (s.kind === 'timer') shows = f ? timerWords(f) : 'Waiting for the next match';
+      else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
         const next = fields.map((x) => x.next).find(Boolean);

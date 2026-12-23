@@ -38,7 +38,7 @@ export interface MatchResult {
   sides: SideResult[];
   /** What the score says. Absent for table play. */
   result?: MatchResultFlag;
-  /** Who won, when a disqualification and not the score decided a playoff match. Read it before `result`. */
+  /** Who won, when a disqualification or a tiebreaker and not the score decided a playoff match. Read it before `result`. */
   outcome?: MatchOutcome;
   breakdown: MatchBreakdown;
   committedAt: string;

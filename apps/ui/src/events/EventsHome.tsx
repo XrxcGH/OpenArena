@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { DeskInfo, EventSummary } from '@openarena/domain';
+import { says, type DeskInfo, type EventSummary } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { dateRange, modeWord } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
@@ -40,6 +40,7 @@ function lastOpened(iso: string | null): string {
 /** The badges a row carries: still in setup, an unreadable settings file, or a key another event uses. */
 export function rowBadges(e: EventSummary): ReactNode[] {
   const out: ReactNode[] = [];
+  if (e.movedAside) out.push(<span key="aside" className="badge info">{says('events.movedAside')}</span>);
   if (e.status === 'setup') out.push(<span key="setup" className="badge warn">Setup not finished</span>);
   if (e.status === 'damaged') out.push(<span key="damaged" className="badge err">Cannot read its settings</span>);
   if (e.keyClash) out.push(<span key="clash" className="badge warn">Same key as another event</span>);
@@ -50,7 +51,7 @@ export function rowBadges(e: EventSummary): ReactNode[] {
 export const cannotOpen = (e: EventSummary): boolean => e.status === 'damaged' || e.keyClash;
 
 /** The folder to name with an event, when its name and dates or its key do not tell it from another one. */
-export const folderNote = (e: EventSummary): string => ((e.name || e.shortName) && (e.sameName || e.keyClash) ? `in the folder ${e.id}` : '');
+export const folderNote = (e: EventSummary): string => ((e.name || e.shortName) && (e.sameName || e.keyClash || e.movedAside) ? `in the folder ${e.id}` : '');
 
 /** A row's Delete button. The open event has none. */
 export function DeleteButton({ event: e, onClick }: { event: EventSummary; onClick: () => void }) {
@@ -86,6 +87,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
             <tr key={e.id}>
               <td>
                 <div>{e.name || 'Not named yet'}</div>
+                {e.movedAside ? <div className="muted mono">{e.id}</div> : null}
                 {e.shortName ? <div className="muted">{e.shortName}</div> : null}
                 {rowBadges(e).length > 0 ? <div className="row">{rowBadges(e)}</div> : null}
               </td>

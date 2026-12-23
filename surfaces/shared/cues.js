@@ -2,7 +2,9 @@
 /**
  * Sound cues for any timer page. Which cues play, and when, comes from the
  * season pack's sounds; this file only turns them into tones. Browsers play
- * sound only after a tap, so a page calls toggle() from a button.
+ * sound only after a tap, so a page calls turnOn() from a button. The choice
+ * stays on this device: after a reload sound comes back where the browser
+ * allows it, and is `blocked` until one tap where it does not.
  */
 import { cuesBetween, matchLength } from './match-clock.js';
 
@@ -35,26 +37,84 @@ const PATTERNS = {
   cue: [[660, 0, 0.18], [660, 0.25, 0.18]],
 };
 
+/** Where this device remembers that sound was turned on. */
+const SOUND_KEY = 'openarena.sound';
+
+/** @returns {Pick<Storage, 'getItem' | 'setItem'> | null} */
+function deviceStore() {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 export class CuePlayer {
   /** @type {AudioContext | null} */
   #audio = null;
 
-  /** Turns sound on or off; returns true when on. */
-  toggle() {
-    if (this.#audio) {
-      void this.#audio.close();
-      this.#audio = null;
-      return false;
+  #wanted = false;
+  #store;
+
+  /** @param {Pick<Storage, 'getItem' | 'setItem'> | null} [store] */
+  constructor(store = deviceStore()) {
+    this.#store = store;
+    try {
+      this.#wanted = store?.getItem(SOUND_KEY) === 'on';
+    } catch {
+      // Storage off: sound starts off, as on a new device.
     }
-    this.#audio = new AudioContext();
+    if (this.#wanted) this.#open();
+  }
+
+  /** `on` when a cue can be heard, `blocked` when sound is wanted and the browser waits for a tap. @returns {'on' | 'off' | 'blocked'} */
+  get state() {
+    if (!this.#wanted) return 'off';
+    return this.#audio?.state === 'running' ? 'on' : 'blocked';
+  }
+
+  #open() {
+    try {
+      this.#audio ??= new AudioContext();
+    } catch {
+      // No audio on this device: it stays blocked, and the desk sees that its sound is off.
+    }
+  }
+
+  /** @param {boolean} on */
+  #want(on) {
+    this.#wanted = on;
+    try {
+      this.#store?.setItem(SOUND_KEY, on ? 'on' : 'off');
+    } catch {
+      // Remembered for this page only.
+    }
+  }
+
+  /** Turns sound on, from a tap, and plays the short cue so the room hears that it works. */
+  async turnOn() {
+    this.#want(true);
+    this.#open();
+    try {
+      await this.#audio?.resume();
+    } catch {
+      return;
+    }
     this.tone('cue');
-    return true;
+  }
+
+  async turnOff() {
+    this.#want(false);
+    const audio = this.#audio;
+    this.#audio = null;
+    await audio?.close();
   }
 
   /** @param {ToneKind} kind */
   tone(kind) {
     const audio = this.#audio;
-    if (!audio) return;
+    // A blocked player's clock stands still: a cue put in now would sound with every other one at the tap.
+    if (!audio || audio.state !== 'running') return;
     const t0 = audio.currentTime + 0.02;
     for (const [freq, at, dur] of PATTERNS[kind]) {
       const osc = audio.createOscillator();

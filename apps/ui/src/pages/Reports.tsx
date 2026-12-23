@@ -85,7 +85,8 @@ export function ReportsPage(_props: PageProps) {
   const check = useAction();
   const restore = useAction();
   const cancel = useAction();
-  const { restartCore } = useDesk();
+  const { desk, restartCore } = useDesk();
+  const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   const [path, setPath] = useState('');
   const [label, setLabel] = useState('');
   const [restorePath, setRestorePath] = useState('');
@@ -136,7 +137,13 @@ export function ReportsPage(_props: PageProps) {
             </tbody>
           </table>
         </div>
+        {bridge?.showSaved ? <p className="aio-muted">Files are saved in the exports folder of this event: {desk.dataDir}</p> : null}
         <div className="actions end">
+          {bridge?.showSaved ? (
+            <button type="button" className="btn" onClick={() => void bridge.showSaved?.()}>
+              Open folder
+            </button>
+          ) : null}
           <button type="button" className="btn" disabled={write.busy} onClick={() => void write.run('/api/export/write')}>
             Write every export to the event folder
           </button>

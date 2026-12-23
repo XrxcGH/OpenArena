@@ -6,8 +6,9 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { FieldToolsPage } from '../src/pages/FieldTools.js';
 import { PAGES } from '../src/pages/index.js';
 import { JoinPage } from '../src/pages/Join.js';
+import { printRequest, printTabUrl } from '../src/lib/printTab.js';
 
-const w = globalThis as { window?: { openarena?: unknown } };
+const w = globalThis as { window?: { openarena?: unknown; location?: unknown } };
 w.window ??= {};
 
 function desk(endpoints: DeskInfo['lan']['endpoints']): DeskInfo {
@@ -70,6 +71,18 @@ describe('field tools pages', () => {
     const html = render(<JoinPage state={oneField()} />, desk([]));
     expect(html).toContain('Go to Displays');
     expect(html).not.toContain('class="qr"');
+  });
+
+  it('Join codes never opens a print window from the desk page, only from a tab made for it', () => {
+    const page = () => render(<JoinPage state={oneField()} />, desk(LISTENING));
+    expect(page()).toContain('>Open a tab to print<');
+    expect(page()).not.toContain('>Print<');
+    const url = printTabUrl('10.0.0.2', '1');
+    expect(printRequest(url.slice(url.indexOf('?')))).toEqual({ address: '10.0.0.2', fieldId: '1' });
+    expect(printRequest('')).toBeNull();
+    w.window!.location = { search: '?print=join' };
+    expect(page()).toContain('>Print<');
+    delete w.window!.location;
   });
 
   it('Join codes draws the certificate and the screens, and no code in any address', () => {

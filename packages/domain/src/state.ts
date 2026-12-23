@@ -74,6 +74,12 @@ export interface ScoringSlice {
   returned: Record<string, string>;
   /** How many times each match was sent back, so a final made before the last one is known. Never goes down. Absent in states reduced before beta 6. */
   returns?: Record<string, number>;
+  /** Teams the head referee marked for disqualification, by match, until its score is saved or it is played again. Private: never shown to viewers. Absent until the first mark. */
+  dqMarks?: Record<string, string[]>;
+  /** Matches whose fouls the head referee checked: who and when. A send back, a replay, or a changed foul or disqualification clears it. */
+  foulsChecked?: Record<string, { byRole: string; at: string }>;
+  /** The role that committed each score ("desk", "official"). */
+  committedBy?: Record<string, string>;
 }
 
 /** The event's settings (event.json), as last saved through the log. */
@@ -173,6 +179,8 @@ export interface PlayoffsSlice {
     captainPromotion: boolean;
     declinedCannotBePicked: boolean;
     backupsAllowed: boolean;
+    /** Set when an alliance may play short of teams (the pack's rule). */
+    incompleteAlliances?: boolean;
     formatId: string | null;
     /** Teams in rank order when selection started. */
     seedOrder: string[];
@@ -181,6 +189,8 @@ export interface PlayoffsSlice {
     finalEventId: string | null;
   };
   backups: Array<{ eventId: string; alliance: number; replaced: string; backup: string }>;
+  /** Teams marked not taking part in the playoffs. They stay in `seedOrder`; the selection fold skips them. */
+  notPlaying?: string[];
   bracket: {
     published: boolean;
     format: PlayoffFormat | null;

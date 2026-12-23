@@ -23,7 +23,7 @@ import {
   upcomingWithTimes,
 } from '../shared/model.js';
 import { clockView } from '../shared/clock.js';
-import { ESTIMATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, unofficialLabel } from '../shared/says.js';
+import { ESTIMATE, LATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, unofficialLabel } from '../shared/says.js';
 import { Rotator } from '../shared/views.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -169,6 +169,12 @@ describe('pace of play', () => {
     expect(fresh[0]?.atMs).toBe(Date.parse(next[0]!.match.scheduledStart));
   });
 
+  it('says a published time that has passed is running late', () => {
+    const next = stateWith([record(1, 'scheduled', ['99903'], ['99904'])]);
+    expect(upcomingWithTimes(next, T0 + 59_000).map((t) => t.label)).toEqual([SCHEDULED]);
+    expect(upcomingWithTimes(next, T0 + 60_000).map((t) => [t.label, t.atMs])).toEqual([[LATE, T0]]);
+  });
+
   it('puts a loaded match first', () => {
     const s = stateWith([record(1, 'scheduled', ['99901'], ['99902']), record(2, 'loaded', ['99903'], ['99904'])]);
     expect(upcomingWithTimes(s, T0).map((t) => t.record.match.number)).toEqual([2, 1]);
@@ -262,12 +268,12 @@ describe('field timer plate', () => {
     expect(timerPlate(run, clockView(timing, run, start + 33_000), 0)).toMatchObject({ state: 'skip', word: 'Transition' });
   });
 
-  it('says the clock is lost after the feed has been down a few seconds', () => {
+  it('says the link is lost after the feed has been down a few seconds', () => {
     expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS - 1).state).toBe('running');
-    expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS)).toMatchObject({ state: 'lost', line: SAYS.clockLost });
+    expect(timerPlate(run, clockView(timing, run, start + 5000), CLOCK_LOST_AFTER_MS)).toMatchObject({ state: 'lost', line: SAYS.linkLost });
   });
 
-  it('says the clock is lost only while a match runs: no match, a stopped match, or one being scored keep their plate', () => {
+  it('says the link is lost only while a match runs: no match, a stopped match, or one being scored keep their plate', () => {
     const long = CLOCK_LOST_AFTER_MS * 10;
     expect(timerPlate(null, null, long).state).toBe('waiting');
     const aborted = { ...run, state: 'aborted' };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, selectionHead } from '../shared/playoffs.js';
-import type { PublicState } from '../shared/model.js';
+import { matchName, matchShort } from '@openarena/domain';
+import { matchShort as shortOnSurface, matchTitle, type PublicState } from '../shared/model.js';
 import { stateWith } from './fixtures.js';
 
 const ftcAlliances = [
@@ -55,6 +56,21 @@ describe('playoffs on the audience display', () => {
     const card = bracketColumns(state)[0]!.cards[0]!;
     expect(card.word).toBe('By disqualification');
     expect(card.rows.map((r) => r.won)).toEqual([false, true]);
+  });
+
+  it('says on the card which tiebreaker decided a match, and that a final stayed tied', () => {
+    const cards = [series({ status: 'decided', scores: { red: 50, blue: 50 }, winner: 4, decidedBy: 'tiebreak', criterion: 'major foul points' }), series({ seriesId: 'F1', status: 'tied', scores: { red: 50, blue: 50 } })];
+    const state = withPlayoffs({ selection: { status: 'final', alliances: ftcAlliances }, bracket: { columns: ['upper'], series: cards }, byMatch: {} });
+    expect(bracketColumns(state)[0]!.cards.map((c) => c.word)).toEqual(['On major foul points', 'Tied']);
+  });
+
+  it('names overtime matches as the desk does', () => {
+    const m = (set: number, number: number) => ({ matchKey: `f${set}m${number}`, level: 'final', set, number, fieldId: '1', scheduledStart: '', sides: [] }) as never;
+    for (const [set, number] of [[3, 1], [4, 1], [6, 2]] as const) {
+      expect(matchTitle(m(set, number))).toBe(matchName(m(set, number)));
+      expect(shortOnSurface(m(set, number))).toBe(matchShort(m(set, number)));
+    }
+    expect(matchTitle(m(4, 1))).toBe('Overtime 1');
   });
 
   it('marks the winner row Won in words, and names the champion', () => {

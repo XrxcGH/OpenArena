@@ -21,22 +21,51 @@ async function read(res) {
   return { ...body, status: res.status, ok: res.ok && body.ok !== false };
 }
 
-/** @param {string} path @returns {Promise<Reply>} */
-export async function get(path) {
+/** How long a read may go unanswered. On a link that went silent a request never fails on its own. */
+export const READ_MS = 4000;
+
+/** How long an action may go unanswered: longer, since the core may still be doing it. */
+const ACT_MS = 10_000;
+
+/**
+ * Sends a request and reads its answer, and throws after `ms` with no answer.
+ * A timer that fires late means the device slept, so the request gets its full time again.
+ * @template T
+ * @param {string} path @param {RequestInit} init @param {number} ms @param {(res: Response) => Promise<T>} take @returns {Promise<T>}
+ */
+export async function fetchWithin(path, init, ms, take) {
+  const stop = new AbortController();
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const wait = () => {
+    const due = performance.now() + ms;
+    timer = setTimeout(() => (performance.now() - due > 2000 ? wait() : stop.abort()), ms);
+  };
+  wait();
   try {
-    return await read(await fetch(path, { credentials: 'same-origin', cache: 'no-store' }));
+    return await take(await fetch(path, { ...init, signal: stop.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** @param {string} path @param {RequestInit} init @param {number} ms @returns {Promise<Reply>} */
+async function ask(path, init, ms) {
+  try {
+    return await fetchWithin(path, init, ms, read);
   } catch {
     return { status: 0, ok: false, says: 'OpenArena did not answer.' };
   }
 }
 
+/** @param {string} path @returns {Promise<Reply>} */
+export function get(path) {
+  return ask(path, { credentials: 'same-origin', cache: 'no-store' }, READ_MS);
+}
+
 /** @param {string} path @param {unknown} [body] @returns {Promise<Reply>} */
-export async function post(path, body = {}) {
-  try {
-    return await read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }));
-  } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
-  }
+export function post(path, body = {}) {
+  return ask(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
 }
 
 /**
@@ -71,11 +100,15 @@ export function signInForm(el, roles, done, title = 'Sign in') {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     button.disabled = true;
+    line.textContent = 'Checking the code.';
     const r = await post('/api/session/sign-in', { role: select.value, code: input.value });
     input.value = '';
     button.disabled = false;
-    if (r.ok) done();
-    else line.textContent = r.says ?? 'That did not work.';
+    if (r.ok) {
+      // Sent with Enter or Go, the box still has the focus, and a page never redraws under a box in use.
+      input.blur();
+      done();
+    } else line.textContent = r.says ?? 'That did not work.';
   });
   el.append(form);
   input.focus();

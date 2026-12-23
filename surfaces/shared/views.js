@@ -167,9 +167,10 @@ export function renderHalf(el, side, opts = {}) {
   el.setAttribute('aria-label', side.label);
   if (same(el, [side, opts])) return;
   const pill = opts.pill ? h('span', { class: 'tag inv' }, icon(opts.pill.icon), opts.pill.word) : opts.tag ? h('span', { class: 'tag out' }, opts.tag) : null;
-  const top = h('div', { class: 'half-top' }, h('span', { class: 'side-word' }, side.label.split(',')[0] ?? side.label), pill);
-  const score = opts.score && side.score !== null ? h('div', { class: 'score' }, String(side.score)) : null;
-  const sideWord = side.label.split(',')[0] ?? side.label;
+  // A playoff side's label names its alliance: "Red, alliance 1".
+  const [sideWord = side.label, alliance] = side.label.split(', ');
+  const top = h('div', { class: 'half-top' }, h('div', {}, h('span', { class: 'side-word' }, sideWord), alliance ? h('span', { class: 'side-alliance' }, alliance) : null), pill);
+  const score = opts.score && side.score !== null ? h('div', { class: 'score', 'data-wide': String(side.score).length > 3 }, String(side.score)) : null;
   const teams = h(
     'div',
     { class: 'teams' },
@@ -202,7 +203,7 @@ export function renderRail(el, rail) {
         const seg = h(
           'div',
           { class: 'seg', 'data-now': s.state === 'now', 'data-gap': s.gap },
-          h('span', { class: 'seg-l' }, s.label ? h('b', {}, s.label) : null, s.label && s.state === 'done' ? ' ' : null, s.label && s.state === 'done' ? icon('check') : null),
+          h('span', { class: 'seg-l' }, s.label ? h('b', {}, s.label) : null, s.label && s.state === 'done' ? icon('check') : null),
           h('div', { class: 'seg-t' }, h('div', { class: 'seg-f' }), s.state === 'now' ? h('i', { class: 'head-mark' }) : null),
         );
         seg.style.flexGrow = String(s.flex);
@@ -247,6 +248,12 @@ export function renderSteps(el, steps) {
   );
 }
 
+/** A short match name longer than this ("M13 replay") takes two small lines. */
+export const LONG_SHORT = 5;
+
+/** A part name longer than this steps down a size and may take two lines, so it never pushes the points out. */
+const LONG_PART = 11;
+
 /**
  * Fills the center breakdown (`.bkc`): the left side's value, the part,
  * the right side's value, a row each. `order` is the sides left to right
@@ -263,10 +270,14 @@ export function renderBreakdown(el, view, order) {
     el.replaceChildren();
     return;
   }
+  const long = view.rows.filter((r) => r.label.length > LONG_PART).length;
+  el.setAttribute('style', `--short: ${Math.max(1, view.rows.length - long)}; --long: ${long}`);
+  // Past seven rows the points step down a size with the rows.
+  el.toggleAttribute('data-dense', view.rows.length > 7);
   el.replaceChildren(
     ...view.rows.flatMap((r) => [
       h('span', { class: `v l${r.total ? ' tot' : ''}` }, r.values[order[0]] ?? ''),
-      h('span', { class: 'k' }, r.label),
+      h('span', { class: 'k', 'data-long': r.label.length > LONG_PART }, h('span', {}, r.label)),
       h('span', { class: `v r${r.total ? ' tot' : ''}` }, r.values[order[1]] ?? ''),
     ]),
   );
@@ -307,13 +318,13 @@ export function renderQueueRow(row, labels = [], timeText = wallClock) {
     const s = row.record.match.sides.find((x) => x.id === id);
     const word = labels.find((l) => l.id === id)?.label ?? id.charAt(0).toUpperCase() + id.slice(1);
     const nums = (s?.teams ?? []).map((t) => h('span', { class: 'num' }, t));
-    return id === 'red' ? h('div', { 'data-side': 'red' }, h('span', { class: 'sw' }, word), ...nums) : h('div', { 'data-side': id }, ...nums, h('span', { class: 'sw' }, word));
+    return id === 'red' ? h('div', { 'data-side': 'red', 'data-teams': String(nums.length) }, h('span', { class: 'sw' }, word), ...nums) : h('div', { 'data-side': id, 'data-teams': String(nums.length) }, ...nums, h('span', { class: 'sw' }, word));
   };
   return h(
     'div',
     { class: 'qrow' },
     side('red'),
-    h('div', { class: 'qc' }, h('span', { class: 'lbl' }, row.word), h('span', { class: 'm' }, row.short), h('span', { class: 'tm' }, row.atMs === null ? '' : timeText(row.atMs))),
+    h('div', { class: 'qc' }, h('span', { class: 'lbl' }, row.word), h('span', { class: 'm', 'data-long': row.short.length > LONG_SHORT }, row.short), h('span', { class: 'tm' }, row.atMs === null ? '' : timeText(row.atMs))),
     side('blue'),
   );
 }

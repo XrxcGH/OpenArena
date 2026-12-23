@@ -12,9 +12,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AnyEnvelope } from '@openarena/event-log';
-import { bracketView, initialState, matchName, selectionView } from '@openarena/domain';
+import { bracketView, initialState, matchName, publicPlayoffs, selectionView } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
+import { heldFromViewers } from '../src/http.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { playoffsSlice } from '../src/state/slices/playoffs.js';
 import { Device } from './device.js';
@@ -74,9 +75,22 @@ async function play(core: RunningCore, c: Crew, matchKey: string, outcome: 'red'
     const r = await c.tablets.get(st.stationId)!.post('/api/score/entry', { matchKey, stationId: st.stationId, device: `po-${st.stationId}`, seq: c.seq, values: values[st.side] ?? values[st.stationId] ?? {}, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
+  const viewer = new Device(() => `http://127.0.0.1:${core.port}`);
+  const pub = async () => (await viewer.get('/api/public-state')).body;
+  const mark = core.log.lastSeq;
+  /** The kinds of events since the commit that viewers get now. */
+  const heard = () => [...new Set(since(core, mark).filter((e) => e.visibility === 'public' && !heldFromViewers(e, core.state())).map((e) => e.type))].sort();
+  const open = await pub();
   const committed = await c.ref.post('/api/review/commit', { matchKey, ...(dq.length > 0 ? { dq } : {}) });
   expect(committed.status, JSON.stringify(committed.body)).toBe(200);
+  // Until the desk posts it, the public bracket, schedule, and events are as they were, with the match still on the field.
+  const held = await pub();
+  expect(held.playoffs).toEqual(open.playoffs);
+  expect(held.matches.order).toEqual(open.matches.order);
+  expect(heard()).toEqual(['match.committed', 'score.review.decided', 'score.review.started'].filter((t) => since(core, mark).some((e) => e.type === t)));
   expect((await c.desk.post('/api/match/post', { matchKey })).status).toBe(200);
+  expect((await pub()).playoffs).toEqual(publicPlayoffs(core.state()));
+  expect(heard()).toContain('score.final');
   return committed;
 }
 
@@ -203,16 +217,13 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     await play(core, c, 'sf4m1', 'red', 'teleopGears');
 
     await play(core, c, 'sf5m1', 'blue', 'teleopGears');
-    // Finals are first to 2 wins: one win is not the playoffs.
-    const first = await play(core, c, 'f1m1', 'red', 'teleopGears');
-    expect(first.body.says).toContain('Final 2 is scheduled.');
-    expect(first.body.says).not.toContain('wins the playoffs');
-    const final = await play(core, c, 'f2m1', 'red', 'teleopGears');
+    // Alliance 1 has not lost, so its win in Final 1 is the other alliance's second loss (FTC manual 13.7.2, Table 13-4).
+    const final = await play(core, c, 'f1m1', 'red', 'teleopGears');
     expect(final.body.says).toContain('Alliance 1 wins the playoffs.');
     const view = bracketView(core.state())!;
     expect(view.champion).toBe(1);
-    expect(view.series.find((s) => s.seriesId === 'F3')!.status).toBe('notNeeded');
-    expect(core.state().matches.byKey.f3m1).toBeUndefined();
+    expect(view.series.find((s) => s.seriesId === 'F2')!.status).toBe('notNeeded');
+    expect(core.state().matches.byKey.f2m1).toBeUndefined();
     expect(core.log.events.filter((e) => e.type === 'rankings.updated').length).toBe(rankings);
   }, 60_000);
 

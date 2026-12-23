@@ -161,12 +161,15 @@ function bracketName(word: string, set: number, attempt: number): string {
   return attempt === 2 ? `${word} ${set} (tie replay)` : `${word} ${set} (tie replay ${attempt - 1})`;
 }
 
+/** Finals after this one are overtime matches (FRC manual 10.6.2.2): Final 3, then Overtime 1. */
+export const LAST_FINAL = 3;
+
 /** The name a person reads: "Qualification 4", "Practice 2", "Playoff match 3", "Final 1". Headings, sentences, pickers, the TV. Never the storage key. */
 export function matchName(m: Nameable): string {
   const word = LEVEL_WORDS[m.level];
   if (!word) return m.matchKey ?? `Match ${m.number}`;
   if (m.set !== undefined && m.level === 'playoff') return bracketName('Playoff match', m.set, m.number);
-  if (m.set !== undefined && m.level === 'final') return bracketName('Final', m.set, m.number);
+  if (m.set !== undefined && m.level === 'final') return m.set > LAST_FINAL ? bracketName('Overtime', m.set - LAST_FINAL, m.number) : bracketName('Final', m.set, m.number);
   return m.set !== undefined ? `${word} ${m.set}-${m.number}` : `${word} ${m.number}`;
 }
 
@@ -176,7 +179,8 @@ export function matchShort(m: Nameable): string {
   const letter = LEVEL_SHORT[m.level];
   if (!letter) return matchName(m);
   if (m.set !== undefined && (m.level === 'playoff' || m.level === 'final')) {
-    return m.number <= 1 ? `${letter}${m.set}` : m.number === 2 ? `${letter}${m.set} replay` : `${letter}${m.set} replay ${m.number - 1}`;
+    const short = m.level === 'final' && m.set > LAST_FINAL ? `OT${m.set - LAST_FINAL}` : `${letter}${m.set}`;
+    return m.number <= 1 ? short : m.number === 2 ? `${short} replay` : `${short} replay ${m.number - 1}`;
   }
   return m.set !== undefined ? `${letter}${m.set}-${m.number}` : `${letter}${m.number}`;
 }

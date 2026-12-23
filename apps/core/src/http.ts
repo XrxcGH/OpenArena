@@ -6,10 +6,12 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
+import { realpathSync, statSync } from 'node:fs';
+import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPlayoffs, says, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
@@ -36,6 +38,55 @@ export interface RobotApi {
 }
 
 const MAX_POST_BYTES = 16 * 1024;
+
+/** How often the core sends each live feed socket a small message and a ping. Pages cannot see a ping, so they watch for the message. */
+const BEAT_MS = 1000;
+/**
+ * A socket that leaves this many pings in a row unanswered is ended and leaves the screens count. It counts pings, not
+ * time, so a core that was busy never blames the screens. A browser answers a ping on its own, even in a background tab.
+ */
+const MISSED_BEATS = 5;
+
+// The feed needs no sign-in, so every link has limits. A screen sends two or three small messages when it connects
+// and almost nothing after, so the limits are far above any real screen.
+/** The largest message a link may send. */
+const MAX_MESSAGE_BYTES = 4 * 1024;
+/** Messages and pings a link may send between two beats, and the bytes; one that sends more is ended. */
+export const FLOOD_MESSAGES = 50;
+const FLOOD_BYTES = 64 * 1024;
+/** What a link may leave unread. A screen that falls this far behind is ended; it connects again and picks up where it was. */
+const MAX_UNREAD_BYTES = 1024 * 1024;
+/** Missed events go out this many at a time, and the next lot only once the last has left. */
+const RESEND_EVENTS = 100;
+/** Open links on one server: from one address (a venue's screens can share one), and in all. */
+export const ADDRESS_LINKS = 150;
+const ALL_LINKS = 600;
+/** New links one address may open at once, and per second after that. */
+const NEW_LINKS = 300;
+const NEW_LINKS_PER_S = 30;
+/** Open connections of any kind: from one address (a page load uses about 6 on each screen), and in all. This computer is not counted. */
+export const ADDRESS_CONNECTIONS = 900;
+const ALL_CONNECTIONS = 2000;
+/** Page and data reads one address on the network may make at once, and per second after that. A page takes about 30. */
+const READS = 6000;
+const READS_PER_S = 500;
+/**
+ * Reads one connection may have waiting. A browser sends the next only after the last is answered, so a network
+ * address that piles up more is turned away for a while: twice as long each time, until it has behaved for a while.
+ */
+const WAITING_READS = 3;
+const TURNED_AWAY_MS = 10_000;
+const LONGEST_AWAY_MS = 120_000;
+const FORGIVEN_MS = 600_000;
+/** What arrives on a connection is read this much at a time, so a pile of requests is dropped before most of it is read. */
+const SIP_BYTES = 512;
+/** A browser sends about 20. */
+const MAX_HEADERS = 100;
+/** An answer a device on the network has stopped taking for this long is dropped. */
+const UNREAD_MS = 30_000;
+/** Whole-feed reads (/api/feed) per second and unfinished, for everyone together. No screen uses it. */
+const FEED_READS_PER_S = 10;
+const FEED_READS_OPEN = 4;
 
 export interface ServerDeps {
   version: string;
@@ -129,9 +180,22 @@ function sendText(res: ServerResponse, status: number, text: string): void {
   res.end(`${text}\n`);
 }
 
+/** Page files as last read, shared by every answer until the file changes. Kept by true path, since a disk may take many spellings of one name. */
+export const keptFiles = new Map<string, { mtimeMs: number; size: number; body: Buffer }>();
+/** Far more than OpenArena serves. */
+const MAX_KEPT_FILES = 1000;
+
 function sendFile(res: ServerResponse, file: string): void {
   res.writeHead(200, { 'Content-Type': contentType(file), 'Cache-Control': 'no-cache' });
-  res.end(readStatic(file));
+  const { mtimeMs, size } = statSync(file);
+  const path = realpathSync.native(file);
+  let kept = keptFiles.get(path);
+  if (kept?.mtimeMs !== mtimeMs || kept.size !== size) {
+    kept = { mtimeMs, size, body: readStatic(file) };
+    if (keptFiles.size >= MAX_KEPT_FILES) keptFiles.clear();
+    keptFiles.set(path, kept);
+  }
+  res.end(kept.body);
 }
 
 /**
@@ -174,8 +238,12 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
   return out;
 }
 
-/** State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches only. */
-export function publicState(state: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null) {
+/**
+ * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches
+ * only. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
+ */
+export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
+  const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -214,11 +282,66 @@ export function forViewers(e: AnyEnvelope): AnyEnvelope {
   return { ...e, data } as unknown as AnyEnvelope;
 }
 
+/**
+ * True for a public event that would give away a committed result the desk has not posted, so viewers do not get it
+ * yet. Screens load the public state again when it is posted, and from then on the feed has the event. Every rankings
+ * event waits with a qualification match, since it may count that match.
+ */
+export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean {
+  if (!HELD_TYPES.has(e.type)) return false;
+  const waiting = unpostedMatches(state);
+  if (waiting.size === 0) return false;
+  if (e.type === 'rankings.updated') return [...waiting].some((k) => state.matches.byKey[k]!.match.level === 'qualification');
+  const matchKey = (e.data as { matchKey?: string }).matchKey ?? '';
+  if (e.type === 'match.scheduled') return unpostedPlayoffMatches(state, waiting).has(matchKey);
+  if (e.type === 'playoff.match.dropped') return [...waiting].some((k) => state.playoffs?.bracket.matchSeries[k]);
+  return waiting.has(matchKey);
+}
+const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
+
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
-function feed(bus: EventBus, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
+function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public').map(forViewers) };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map(forViewers) };
+}
+
+/** Each event's text as viewers get it, made once and shared by every link. */
+const viewerTexts = new WeakMap<AnyEnvelope, string>();
+function viewerText(e: AnyEnvelope): string {
+  let text = viewerTexts.get(e);
+  if (text === undefined) {
+    text = JSON.stringify(forViewers(e));
+    viewerTexts.set(e, text);
+  }
+  return text;
+}
+
+/** Lets `burst` through at once, then `perSecond`. */
+class Allowance {
+  #left: number;
+  #at = performance.now();
+  constructor(
+    readonly burst: number,
+    readonly perSecond: number,
+  ) {
+    this.#left = burst;
+  }
+  #refill(): void {
+    const at = performance.now();
+    this.#left = Math.min(this.burst, this.#left + ((at - this.#at) / 1000) * this.perSecond);
+    this.#at = at;
+  }
+  take(): boolean {
+    this.#refill();
+    if (this.#left < 1) return false;
+    this.#left -= 1;
+    return true;
+  }
+  full(): boolean {
+    this.#refill();
+    return this.#left >= this.burst;
+  }
 }
 
 function sameHost(origin: string, host: string): boolean {
@@ -258,7 +381,12 @@ const WRONG_HOST = "OpenArena answers only at this computer's own address. Open 
 
 export function createOpenArenaServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, autoPong: false });
+  const feedReads = new Allowance(FEED_READS_PER_S, FEED_READS_PER_S);
+  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number }>();
+  const waiting = new WeakMap<object, number>();
+  let feedsOpen = 0;
+  let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
 
   const listener = (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -268,9 +396,49 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       else res.end();
     }
   };
-  const server: Server = deps.tls ? (createTlsServer({ cert: deps.tls.cert, key: deps.tls.key }, listener) as unknown as Server) : createServer(listener);
+  // Every request comes to the listener, so none gets past the limits: it refuses a missing Host itself.
+  const server: Server = deps.tls
+    ? (createTlsServer({ cert: deps.tls.cert, key: deps.tls.key, requireHostHeader: false }, listener) as unknown as Server)
+    : createServer({ requireHostHeader: false }, listener);
+  server.on('checkExpectation', listener);
+  server.maxHeadersCount = MAX_HEADERS;
+
+  /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
+  function publicStateBody(): Buffer {
+    const state = deps.getState();
+    const pack = deps.getPack?.() ?? null;
+    if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack) {
+      publicBody = { state, lastSeq: state.meta.lastSeq, pack, body: Buffer.from(JSON.stringify(publicState(state, deps.getLive?.() ?? {}, pack))) };
+    }
+    return publicBody.body;
+  }
+
+  /** The desk or an Official by session, or this computer, which reads the full state from /api/state anyway. */
+  function seesUnposted(req: IncomingMessage): boolean {
+    if (!deps.tls && isLoopback(req.socket.remoteAddress)) return true;
+    return deps.actorOf?.(req).roles.some((r) => r === 'desk' || r === 'official') ?? false;
+  }
 
   function handle(req: IncomingMessage, res: ServerResponse): void {
+    const { socket } = req;
+    const ahead = waiting.get(socket) ?? 0;
+    if (dropped.has(socket)) return;
+    if (ahead >= WAITING_READS) {
+      turnAway(addressOf(socket.remoteAddress ?? ''));
+      return drop(socket);
+    }
+    waiting.set(socket, ahead + 1);
+    res.once('close', () => waiting.set(socket, (waiting.get(socket) ?? 1) - 1));
+    // This computer is the desk and the operator UI, so it has no allowance to run out of.
+    if (!isLoopback(socket.remoteAddress)) {
+      // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
+      if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
+      res.setTimeout(UNREAD_MS, () => socket.destroy());
+      if (!addressOf(socket.remoteAddress ?? '').reads.take()) {
+        res.setHeader('Connection', 'close');
+        return sendText(res, 429, says('net.busy'));
+      }
+    }
     securityHeaders(res);
     if (!hostAllowed(req.headers.host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls))) return sendText(res, 403, WRONG_HOST);
     const url = new URL(req.url ?? '/', 'http://openarena.invalid');
@@ -297,7 +465,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
     if (path === '/api/state') return sendJson(res, 200, deps.getState());
-    if (path === '/api/public-state') return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null));
+    if (path === '/api/public-state') {
+      // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
+      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true));
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return void res.end(publicStateBody());
+    }
     if (path === '/api/public-season') return sendJson(res, 200, deps.getSeason ? deps.getSeason() : { pack: null, profile: null });
     if (path === '/api/interfaces') return sendJson(res, 200, listInterfaces());
     if (path === '/api/robot') {
@@ -309,7 +482,10 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       const stream = url.searchParams.get('stream') ?? deps.getStream();
       const afterSeq = Number.parseInt(url.searchParams.get('afterSeq') ?? '0', 10);
       if (!Number.isFinite(afterSeq) || afterSeq < 0) return sendJson(res, 400, { ok: false, says: 'afterSeq must be a whole number of 0 or more.' });
-      return sendJson(res, 200, feed(deps.bus, stream, afterSeq));
+      if (feedsOpen >= FEED_READS_OPEN || !feedReads.take()) return sendJson(res, 429, { ok: false, says: says('net.busy') });
+      feedsOpen += 1;
+      res.once('close', () => (feedsOpen -= 1));
+      return sendJson(res, 200, feed(deps.bus, deps.getState(), stream, afterSeq));
     }
     if (path === '/ws') return sendText(res, 426, 'This address is for live updates. Screens connect to it on their own.');
 
@@ -370,40 +546,189 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     sendFile(res, file);
   }
 
+  const turnedAway = (address = '') => !isLoopback(address) && (addresses.get(address)?.awayUntil ?? 0) > performance.now();
+  function turnAway(from: ReturnType<typeof addressOf>): void {
+    const at = performance.now();
+    if (from.awayUntil > at) return;
+    if (at - from.awayUntil > FORGIVEN_MS) from.timesAway = 0;
+    from.awayUntil = at + Math.min(TURNED_AWAY_MS * 2 ** from.timesAway, LONGEST_AWAY_MS);
+    from.timesAway += 1;
+  }
+
+  let connections = 0;
+  server.on('connection', (socket: Socket) => {
+    const address = socket.remoteAddress ?? '';
+    if (isLoopback(address)) return;
+    const from = addressOf(address);
+    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || connections >= ALL_CONNECTIONS) return void socket.destroy();
+    from.connections += 1;
+    connections += 1;
+    socket.once('close', () => {
+      from.connections -= 1;
+      connections -= 1;
+    });
+  });
+  server.on(deps.tls ? 'secureConnection' : 'connection', sip);
+
+  /** Hands what arrives to the HTTP reader a little at a time. In one go, it would read every request of a pile before any limit could stop it. */
+  function sip(socket: Socket): void {
+    const [read] = socket.listeners('data') as Array<(chunk: Buffer) => void>;
+    if (!read || socket.destroyed) return;
+    const take = (chunk: Buffer) => {
+      if (turnedAway(socket.remoteAddress)) return drop(socket);
+      for (let at = 0; at < chunk.length && !socket.destroyed; at += SIP_BYTES) {
+        // The reader has enough for now: the rest waits until it goes on.
+        if (socket.isPaused()) return void socket.unshift(chunk.subarray(at));
+        // It became a live link, and no screen sends on one before it is answered.
+        if (!socket.listeners('data').includes(take)) return void socket.destroy();
+        read.call(socket, chunk.subarray(at, at + SIP_BYTES));
+      }
+    };
+    socket.removeListener('data', read);
+    socket.on('data', take);
+  }
+
+  const dropped = new WeakSet<Socket>();
+  /** Closes a connection. Requests already read from it get no answer. */
+  function drop(socket: Socket): void {
+    dropped.add(socket);
+    socket.destroy();
+  }
+
+  function addressOf(address: string) {
+    let from = addresses.get(address);
+    if (!from) {
+      // Forget addresses with nothing open and full allowances, so the list stays small.
+      if (addresses.size > ALL_LINKS) for (const [k, a] of addresses) if (a.open === 0 && a.connections === 0 && a.opens.full() && a.reads.full() && (a.awayUntil === 0 || a.awayUntil + FORGIVEN_MS < performance.now())) addresses.delete(k);
+      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0 }));
+    }
+    return from;
+  }
+
+  /** Takes a place for one more link from `address`, or says no. The caller gives it back with `leave`. */
+  function enter(address: string): boolean {
+    const from = addressOf(address);
+    if (!from.opens.take() || from.open >= ADDRESS_LINKS || wss.clients.size >= ALL_LINKS) return false;
+    from.open += 1;
+    return true;
+  }
+
+  function leave(address: string): void {
+    const from = addresses.get(address);
+    if (from) from.open -= 1;
+  }
+
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = new URL(req.url ?? '/', 'http://openarena.invalid');
+    // A link that drops while it is being answered is not an error here.
+    socket.on('error', () => undefined);
+    // Requests end here, so what arrives next is for the link (see sip).
+    socket.removeAllListeners('data');
+    const refuse = (status: string) => {
+      socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
+    };
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://openarena.invalid');
+    } catch {
+      return refuse('400 Bad Request');
+    }
     const origin = req.headers.origin;
     const host = req.headers.host;
     // A page from another site may not open a feed to this one, nor a page reached by another name.
     const hostOk = hostAllowed(host, req.socket.localAddress, req.socket.localPort, Boolean(deps.tls));
     const originOk = !origin || (host !== undefined && sameHost(origin, host));
     if (url.pathname !== '/ws' || !hostOk || !originOk) {
-      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
+      return refuse('403 Forbidden');
     }
+    const address = req.socket.remoteAddress ?? '';
+    // The page tries again on its own, a little later each time.
+    if (!enter(address)) return refuse('503 Service Unavailable');
+    socket.once('close', () => leave(address));
     wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, url, req));
   });
 
   function onSocket(ws: WebSocket, url: URL, req: IncomingMessage): void {
     let live = false;
+    /** The oldest point this link asked to resume from and has not been answered, so repeats become one answer. */
+    let asked: { stream: string; afterSeq: number } | null = null;
+    /** True while missed events are going out. */
+    let resending = false;
+    /** True once this link had its answer for this beat. */
+    let answered = false;
+    let messages = 0;
+    let bytes = 0;
     // The desk's projector preview is the desk looking, not a screen in the room: it is not counted.
     const preview = url.searchParams.get('preview') === '1';
     if (!preview) {
       deps.clients?.add(ws);
       deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
     }
-    const send = (msg: unknown) => {
-      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+    const sendText = (text: string, sent?: () => void) => {
+      if (ws.readyState !== ws.OPEN) return;
+      if (ws.bufferedAmount > MAX_UNREAD_BYTES) return ws.terminate();
+      ws.send(text, sent);
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
+    const send = (msg: unknown) => sendText(JSON.stringify(msg));
+    /** Counts what the link sends. False once it is a flood, and the link is ended. */
+    const counted = (): boolean => {
+      messages += 1;
+      if (messages > FLOOD_MESSAGES) ws.terminate();
+      return ws.readyState === ws.OPEN;
+    };
+    /**
+     * Sends the events after `afterSeq` a few at a time, in the shared turns, each lot once the last has left. New
+     * events wait for their place at the end, so a screen gets every event once and in order.
+     */
+    const resend = (stream: string, afterSeq: number, first: boolean): void =>
+      deps.bus.turns.add(() => {
+        if (ws.readyState !== ws.OPEN) return;
+        const r = stream === deps.getStream() ? deps.bus.since(stream, afterSeq, RESEND_EVENTS) : { ok: false as const, reason: 'otherStream' };
+        const last = !r.ok || !r.more;
+        if (last) {
+          live = true;
+          resending = false;
+        }
+        if (!r.ok) return send({ t: 'reload', reason: r.reason });
+        const next = () => {
+          if (!last) resend(stream, r.events.at(-1)!.seq, false);
+        };
+        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map(viewerText);
+        // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
+        if (texts.length === 0 && !first && !last) return next();
+        sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
+      });
+    /** Answers the resume asked for: the first at once, repeats at most once a beat. */
+    const answer = () => {
+      if (!asked || resending || answered) return;
+      const { stream, afterSeq } = asked;
+      asked = null;
+      answered = true;
+      live = false;
+      resending = true;
+      resend(stream, afterSeq, true);
+    };
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (live && event.visibility === 'public') send({ t: 'event', event: forViewers(event) });
+      if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
+        // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
+        if (preview) send({ t: 'reload', reason: 'unposted' });
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
-      else if (live && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
+      else if ((live || resending) && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
+    });
+    let missed = 0;
+    // A message that is too large or malformed ends the link.
+    ws.on('error', () => ws.terminate());
+    ws.on('pong', () => {
+      if (counted()) missed = 0;
+    });
+    ws.on('ping', (data) => {
+      if (counted()) ws.pong(data);
     });
     ws.on('message', (raw) => {
-      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown };
+      if (!counted()) return;
+      missed = 0;
+      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown };
       try {
         msg = JSON.parse(String(raw));
       } catch {
@@ -412,15 +737,25 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if (msg.t === 'resume') {
         const stream = typeof msg.stream === 'string' ? msg.stream : deps.getStream();
         const afterSeq = typeof msg.afterSeq === 'number' && msg.afterSeq >= 0 ? msg.afterSeq : 0;
-        const r = stream === deps.getStream() ? feed(deps.bus, stream, afterSeq) : { ok: false as const, reason: 'otherStream' };
-        if (r.ok) send({ t: 'events', stream, events: r.events });
-        else send({ t: 'reload', reason: r.reason });
-        live = true;
+        asked = { stream, afterSeq: asked?.stream === stream ? Math.min(asked.afterSeq, afterSeq) : afterSeq };
+        answer();
+      } else if (msg.t === 'sound' && typeof msg.on === 'boolean') {
+        // A field timer says whether its sound can be heard, for the desk.
+        const seen = deps.screens?.get(ws);
+        if (seen?.kind === 'timer') seen.sound = msg.on;
       }
     });
     const ping = setInterval(() => {
+      const read = req.socket.bytesRead;
+      if (missed >= MISSED_BEATS || read - bytes > FLOOD_BYTES) return ws.terminate();
+      missed += 1;
+      messages = 0;
+      bytes = read;
+      answered = false;
+      answer();
+      send({ t: 'beat' });
       if (ws.readyState === ws.OPEN) ws.ping();
-    }, 10_000);
+    }, BEAT_MS);
     ws.on('close', () => {
       deps.clients?.delete(ws);
       deps.screens?.delete(ws);
@@ -429,9 +764,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     });
   }
 
-  server.on('close', () => {
+  // A server waits for its open links before it closes, so they end first; else one screen would hold up a restart.
+  const close = server.close.bind(server);
+  server.close = (done) => {
     for (const client of wss.clients) client.terminate();
     wss.close();
-  });
+    return close(done);
+  };
   return server;
 }

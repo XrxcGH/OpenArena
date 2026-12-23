@@ -2,21 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
+import { signInAskStore } from './lib/signInAsk.js';
+import { useStore } from './lib/store.js';
 import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES, PAGE_SECTIONS } from './pages/index.js';
+import { SignInAsk } from './shell/AdminGate.js';
 import { setColors, setMode, syncDesktopAppearance, useAppearance, type Colors } from './shell/appearance.js';
 import { EventBar, type Theme } from './shell/EventBar.js';
 import { Icon } from './shell/icons.js';
 import type { MenuEntry } from './shell/Menu.js';
 import { Modal, Problems } from './shell/Modal.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
-import { restartNoticeText } from './shell/status.js';
+import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
-import { notify, ToastHost } from './shell/toast.js';
+import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
+import { printRequest } from './lib/printTab.js';
 import { EventsHome } from './events/EventsHome.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
+import { restartFromBrowser } from './events/eventsApi.js';
 import { eventMenuItems } from './events/menu.js';
 import { stopAll } from './pages/robotApi.js';
 import { requestPractice } from './lib/practice.js';
@@ -28,7 +33,7 @@ const DESK_POLL_MS = 3000;
 export function App() {
   const [status, setStatus] = useState<CoreStatus>({ kind: 'connecting' });
   const [desk, setDesk] = useState<DeskInfo | null>(null);
-  const [pageId, setPageId] = useState(HOME_PAGE);
+  const [pageId, setPageId] = useState(() => (printRequest() ? 'join' : HOME_PAGE));
   const { mode: theme, colors } = useAppearance();
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
   const [cardOpen, setCardOpen] = useState(false);
@@ -39,6 +44,7 @@ export function App() {
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
   const narrow = useNarrowWindow();
+  const signInAsked = useStore(signInAskStore) !== null;
   const [narrowOpen, setNarrowOpen] = useState(false);
   const collapsed = narrow ? !narrowOpen : collapsedPref;
   const overlay = narrow && narrowOpen;
@@ -51,6 +57,16 @@ export function App() {
     if (bridge) document.documentElement.classList.add(bridge.platform === 'darwin' ? 'desktop-mac' : 'desktop-win');
     syncDesktopAppearance();
   }, []);
+
+  // The desktop app saves every export without asking where, so say where it went.
+  useEffect(
+    () =>
+      window.openarena?.desktop?.onSaved?.((f) => {
+        if (f.ok) notify(`${f.name} is saved in ${f.folder}.`, 'ok', ERROR_MS, { label: 'Open folder', onSelect: () => void window.openarena?.desktop?.showSaved?.(f.path) });
+        else notify(`${f.name} was not saved in ${f.folder}. Free disk space or check the drive, then try again.`, 'err');
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!narrow) setNarrowOpen(false);
@@ -102,12 +118,21 @@ export function App() {
       toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
       return;
     }
+    const health = await fetchDesk().then(
+      (d) => d.health,
+      () => null,
+    );
+    const wait = restartWaits(health);
+    if (wait) {
+      toast(wait, 'warn');
+      return;
+    }
     const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
       toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
       await bridge.restartCore();
     } else {
-      toast('Stop the OpenArena core and start it again to use the new settings.', 'info');
+      await restartFromBrowser();
     }
   }, [toast, matchRunning]);
 
@@ -341,7 +366,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null} />
+      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
@@ -349,6 +374,7 @@ export function App() {
           {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
           {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
+          <SignInAsk />
         </DeskContext.Provider>
       ) : (
         body
@@ -473,7 +499,7 @@ export function buildMenus(c: {
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
-  const { toast } = useDesk();
+  const { desk, toast } = useDesk();
   const clearCard = async () => {
     const r = await post('/api/status-card', { kind: 'cleared' });
     toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
@@ -488,6 +514,12 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
+        </div>
+      ) : null}
+      {desk.health?.unsaved ? (
+        <div className="desk-status-card" role="alert">
+          <span className="badge err">Not saved</span>
+          <span>{says(desk.health.unsavedKept === false ? 'log.restartLoses' : 'log.safetyNotSaved')}</span>
         </div>
       ) : null}
       {card ? (
@@ -518,7 +550,8 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
     const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: kind === 'custom' ? text : '', confirm: true }) : await post('/api/emergency/clear', { confirm: true });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
-    toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
+    if (r.saved === false) toast(String(r.says), 'warn');
+    else toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
     onClose();
   };
   if (mode === 'clear') {

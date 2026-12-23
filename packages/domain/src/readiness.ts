@@ -34,7 +34,7 @@ export interface ReadinessInput {
   /** Scorer stations and whether a tablet is here; null before the core serves the network. */
   scorers: Array<{ label: string; here: boolean }> | null;
   /** Open live feed sockets; null from an older core or before the network is served. */
-  screens: Array<Pick<ScreenSeen, 'kind' | 'station'>> | null;
+  screens: Array<Pick<ScreenSeen, 'kind' | 'station' | 'sound'>> | null;
   backup: { label: string; sameDrive: boolean; lastOk: boolean | null } | null;
   /** offered is false for a program with no robot control (FRC), so that row never shows. */
   robot: { offered: boolean; setting: 'off' | 'test' | 'on' };
@@ -81,7 +81,11 @@ function networkItem(i: ReadinessInput): ReadyItem {
   return { ...base, tone: 'warn', says: 'This computer only. Tablets cannot join until you pick the event network.' };
 }
 
-const DEFAULT_CODE_ITEM: ReadyItem = { id: 'adminCode', label: 'Admin code', page: 'roles', tone: 'ok', says: says('access.defaultCode') };
+/** The default code is fine on this computer alone. Once a network is served, anyone on it can type the code. */
+function defaultCodeItem(i: ReadinessInput): ReadyItem {
+  const served = i.lan.listening.length > 0 || i.lan.pending.length > 0;
+  return { id: 'adminCode', label: 'Admin code', page: 'roles', tone: served ? 'warn' : 'ok', says: says(served ? 'access.defaultCodeServed' : 'access.defaultCode') };
+}
 
 function scorersItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'scorers', label: 'Scorer tablets', page: 'join' } as const;
@@ -105,7 +109,11 @@ function screensItem(i: ReadinessInput): ReadyItem {
   }
   if (parts.length === 0) return { ...base, tone: 'warn', says: 'No screen is open yet. Open the audience display from Join codes.' };
   const ref = i.screens.some((s) => s.kind === 'ref') ? ' Head referee panel open.' : '';
-  return { ...base, tone: 'ok', says: `${upFirst(andList(parts))}.${ref}` };
+  // A note only: a timer with its sound off never counts as something to check.
+  const told = i.screens.filter((s) => s.kind === 'timer' && s.sound !== undefined);
+  const on = told.filter((s) => s.sound).length;
+  const sound = told.length === 0 ? '' : on === told.length ? ' Timer sound is on.' : on === 0 ? ' Timer sound is off. Tap the sound button on the timer.' : ` Sound is on at ${on} of ${told.length} timers.`;
+  return { ...base, tone: 'ok', says: `${upFirst(andList(parts))}.${ref}${sound}` };
 }
 
 function backupItem(i: ReadinessInput): ReadyItem {
@@ -128,7 +136,7 @@ function robotItem(i: ReadinessInput): ReadyItem {
 export function readinessItems(i: ReadinessInput): ReadyItem[] {
   const items = [teamsItem(i), scheduleItem(i), networkItem(i), scorersItem(i), screensItem(i), backupItem(i)];
   if (i.robot.offered) items.push(robotItem(i));
-  if (i.defaultCode) items.push(DEFAULT_CODE_ITEM);
+  if (i.defaultCode) items.push(defaultCodeItem(i));
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
   return items;
 }

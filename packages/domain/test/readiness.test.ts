@@ -53,12 +53,22 @@ describe('readinessItems', () => {
     noDashes(items);
   });
 
-  it('notes the default admin code without counting it', () => {
+  it('warns about the default admin code while a network is served, and only notes it on this computer alone', () => {
     expect(item(readinessItems(happy()), 'adminCode')).toBeUndefined();
     const items = readinessItems(happy({ defaultCode: true }));
-    expect(item(items, 'adminCode')).toMatchObject({ tone: 'ok', page: 'roles' });
-    expect(item(items, 'adminCode').says).toMatch(/still the default, 2027/);
-    expect(readinessHeadline(items)).toBe('Ready for the first match.');
+    expect(item(items, 'adminCode')).toEqual({
+      id: 'adminCode',
+      label: 'Admin code',
+      page: 'roles',
+      tone: 'warn',
+      says: 'The admin code is still 2027, which is public, so anyone on this network can sign in and change scores. To change it, press Change code on the Roles and access page.',
+    });
+    expect(readinessHeadline(items)).toBe('1 thing to check before the first match.');
+    // In setup, before the saved network is served.
+    expect(item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: ['192.168.1.20'], problem: null } })), 'adminCode').tone).toBe('warn');
+    const alone = item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: [], problem: null } })), 'adminCode');
+    expect(alone.tone).toBe('ok');
+    expect(alone.says).toMatch(/still the default, 2027/);
   });
 
   it('names scorer stations here and missing', () => {
@@ -95,6 +105,20 @@ describe('readinessItems', () => {
     );
     expect(s).toMatchObject({ tone: 'ok', says: 'Audience display and 2 field timers. Head referee panel open.' });
     expect(item(readinessItems(happy({ screens: [{ kind: 'front', station: null }] })), 'screens')).toMatchObject({ tone: 'warn', says: 'No screen is open yet. Open the audience display from Join codes.' });
+  });
+
+  it("says whether a timer's sound is on, and never counts it as something to check", () => {
+    const s = (...sound: Array<boolean | undefined>) => {
+      const items = readinessItems(happy({ screens: sound.map((x) => ({ kind: 'timer' as const, station: null, ...(x === undefined ? {} : { sound: x }) })) }));
+      expect(readinessHeadline(items)).toBe('Ready for the first match.');
+      noDashes(items);
+      return item(items, 'screens');
+    };
+    expect(s(true)).toMatchObject({ tone: 'ok', says: 'Field timer. Timer sound is on.' });
+    expect(s(false)).toMatchObject({ tone: 'ok', says: 'Field timer. Timer sound is off. Tap the sound button on the timer.' });
+    expect(s(true, false)).toMatchObject({ tone: 'ok', says: '2 field timers. Sound is on at 1 of 2 timers.' });
+    // An older page says nothing about sound, so neither does the list.
+    expect(s(undefined)).toMatchObject({ tone: 'ok', says: 'Field timer.' });
   });
 
   it('backup failures and the same drive', () => {

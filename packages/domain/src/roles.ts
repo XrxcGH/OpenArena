@@ -37,8 +37,54 @@ export const MIN_CODE_LENGTH = 4;
 /** Trivial codes refused at setup. The donor's published defaults are refused by the trivial-sequence rule too. */
 const BLOCKED_CODES = new Set(['password', 'openarena', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
 
+/**
+ * A code as OpenArena reads it, wherever it is set or typed: no spaces or
+ * invisible characters at its ends, and wide digits read as plain ones. A
+ * phone keyboard or a paste adds these, and a person cannot see them.
+ */
+export function cleanCode(code: string): string {
+  return code.normalize('NFKC').replace(/^[\s\p{Cc}\p{Cf}]+|[\s\p{Cc}\p{Cf}]+$/gu, '');
+}
+
+/** Robot control asks for this many characters. */
+const ROBOT_CODE_LENGTH = 8;
+
+/** Words a stranger would try early, alone or with numbers. Longest first, so a word inside another never hides it. */
+const EASY_WORDS = [
+  '2027', 'admin', 'pass', 'password', 'passwort', 'code', 'pin', 'secret', 'test', 'team', 'teams', 'robot', 'robots', 'robotics', 'field', 'arena', 'openarena', 'event', 'match',
+  'referee', 'ref', 'scorer', 'score', 'desk', 'judge', 'official', 'volunteer', 'crew', 'staff', 'coach', 'mentor', 'guest', 'root', 'user', 'demo', 'default', 'first', 'ftc', 'frc', 'login',
+  'welcome', 'hello', 'changeme', 'letmein', 'iloveyou', 'monkey', 'dragon', 'sunshine', 'princess', 'football', 'baseball', 'superman', 'batman', 'master', 'shadow',
+  'qwerty', 'qwertyui', 'qwertyuiop', 'qwer', 'asdf', 'asdfgh', 'asdfghjkl', 'zxcv', 'zxcvbn', 'zxcvbnm', '1q2w3e', '1q2w3e4r', '1q2w3e4r5t', 'q1w2e3r4', '1qaz2wsx', 'qazwsx', 'zaq12wsx', 'abc', 'abcd', 'xyz',
+].sort((a, b) => b.length - a.length);
+
+/** Each word also with the signs people put for its letters: p@ssw0rd. */
+const LOOKALIKES: Record<string, string> = { a: '[a4@]', e: '[e3]', i: '[i1!]', o: '[o0]', s: '[s5$]' };
+const EASY_WORD = new RegExp(EASY_WORDS.map((w) => w.replace(/[aeios]/g, (c) => LOOKALIKES[c]!)).join('|'), 'g');
+
+/** True for one block over and over, the last one cut short perhaps: 12341234, 12312312. */
+function isRepeated(code: string): boolean {
+  for (let n = 1; n <= code.length / 2; n += 1) if (code.slice(n) === code.slice(0, -n)) return true;
+  return false;
+}
+
+/** True when every character is the one before it or next to it: 11223344, 12344321. */
+const isCounting = (code: string) => [...code].every((c, i) => i === 0 || Math.abs(c.charCodeAt(0) - code.charCodeAt(i - 1)) <= 1);
+
+/**
+ * True for a code a stranger would try early: a short one, a repeated or counted one, or common words with nothing
+ * but digits and signs around them. It stays fine for an event; robot control asks for a better one.
+ */
+export function isEasyCode(code: string): boolean {
+  const c = cleanCode(code).toLowerCase().replace(/[\s._-]+/g, '');
+  if (c.length < ROBOT_CODE_LENGTH || codeProblems(c).length > 0 || c === '1234567890') return true;
+  if (new Set(c).size <= 2 || isRepeated(c) || isCounting(c)) return true;
+  const rest = c.replace(EASY_WORD, '');
+  return rest !== c && !/\p{L}/u.test(rest);
+}
+
 /** Plain sentences for every reason an admin code is refused; empty when the code is acceptable. */
-export function codeProblems(code: string): string[] {
+export function codeProblems(typed: string): string[] {
+  const code = cleanCode(typed);
   const problems: string[] = [];
   if (code.length < MIN_CODE_LENGTH) problems.push(`The admin code needs at least ${MIN_CODE_LENGTH} characters.`);
   const lower = code.toLowerCase();

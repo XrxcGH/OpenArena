@@ -292,6 +292,24 @@ describe('pack validation, new checks', () => {
     expect(all.some((m) => m.includes('Only the last match of a bracket'))).toBe(true);
   });
 
+  it('refuses finals that cannot end the way the format says', () => {
+    const with4 = (change: (f: { finals?: unknown; matches: Array<Record<string, unknown>> }) => void) => {
+      const pack = biobuzz();
+      change(pack.playoffFormats.find((f: { id: string }) => f.id === 'double-4'));
+      return messages(pack);
+    };
+    expect(with4((f) => { delete f.finals; }).some((m) => m.includes('finals must say when they end'))).toBe(true);
+    expect(with4((f) => { f.finals = { endsWhen: 'twoWins' }; }).some((m) => m.includes('Finals to two wins need three finals'))).toBe(true);
+    expect(with4((f) => { delete f.matches.at(-1)!.ifNeeded; }).some((m) => m.includes('one final and one more if needed'))).toBe(true);
+    expect(with4((f) => { f.finals = { endsWhen: 'twoWins', tiesStand: true }; }).some((m) => m.includes('three overtime matches'))).toBe(true);
+  });
+
+  it('refuses a playoff tiebreaker on an aggregate the pack does not have', () => {
+    const pack = biobuzz();
+    pack.playoffTiebreakers = [{ id: 'x', label: 'x points', aggregate: 'nope' }];
+    expect(messages(pack).some((m) => m.includes('"nope" is not an aggregate'))).toBe(true);
+  });
+
   it('refuses a digest that does not match after an edit', () => {
     const pack = biobuzz();
     pack.scoringSchema.fields[0].points = 4;

@@ -86,7 +86,7 @@ export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: Read
     lan: lanOf(desk),
     defaultCode: desk.adminCode.isDefault,
     scorers: live ? live.stations.map((s) => ({ label: s.label, here: s.here })) : null,
-    screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station })) : null,
+    screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station, ...(s.sound === undefined ? {} : { sound: s.sound }) })) : null,
     backup: live?.backup ? { label: live.backup.label, sameDrive: live.backup.sameDrive, lastOk: live.backup.lastOk } : null,
     robot: { offered: robotControlOffered(desk), setting: state.robot.setting?.value ?? 'off' },
   };

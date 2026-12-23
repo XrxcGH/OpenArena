@@ -88,6 +88,7 @@
     "captainPromotion": true,
     "declinedCannotBePicked": true,
     "backups": false,
+    "incompleteAlliances": true,
     "allianceCountByTeams": [
       [4, 10, 2],
       [11, 64, 4]
@@ -100,6 +101,7 @@
       "alliances": 2,
       "kind": "bestOf",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins" },
       "matches": [
         { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
         { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
@@ -112,6 +114,7 @@
       "alliances": 4,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "secondLoss" },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
@@ -119,8 +122,7 @@
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
       ]
     }
   ],
@@ -130,5 +132,5 @@
     { "id": "how", "title": "How Gear Garden works", "body": "A made-up game for demos and tests. Alliances score gears, own planters, and park." }
   ],
   "triviaBankRef": null,
-  "digest": "e5c69281f58a7ced959d4e31c95cd7078d7876494b57abfeb5f4308d99c30904"
+  "digest": "2f699403ce49f7b8dfbede20456140703b3877ac7fadc7d6b566c785a91d8c64"
 }

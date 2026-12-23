@@ -33,6 +33,7 @@ const route = (path: string, text: string, handle: (p: Playoffs, c: Ctx) => Comm
   method: 'POST',
   path,
   roles: ROLES,
+  signIn: 'desk',
   loopbackOnly: false,
   says: text,
   handle: (d, c) => run(d, (p) => handle(p, c)),
@@ -41,6 +42,7 @@ const route = (path: string, text: string, handle: (p: Playoffs, c: Ctx) => Comm
 export const PLAYOFF_API_ROUTES: readonly ApiRoute[] = [
   route('/api/playoffs/selection/start', 'Starts or restarts alliance selection from the rankings.', (p, c) => p.startSelection(c.actor, c.body)),
   route('/api/playoffs/selection/answer', "Records an invited team's answer.", (p, c) => p.answer(c.actor, c.body)),
+  route('/api/playoffs/selection/taking-part', 'Marks a team not taking part in the playoffs, or taking part again.', (p, c) => p.setTakingPart(c.actor, c.body)),
   route('/api/playoffs/selection/undo', 'Undoes the last answer, or reopens the alliances before the bracket.', (p, c) => p.undo(c.actor)),
   route('/api/playoffs/selection/finish', 'Sets the alliances.', (p, c) => p.finish(c.actor)),
   route('/api/playoffs/bracket/publish', 'Publishes the playoff bracket and schedules its first matches.', (p, c) => p.publish(c.actor, c.body)),

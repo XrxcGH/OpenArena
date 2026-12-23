@@ -44,8 +44,8 @@ import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
 const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on there first.';
-/** After a restart no engine runs (a restart never re-enables a robot), though the log still says test. */
-export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when OpenArena restarted. Turn it off and on again in Settings to reconnect.';
+/** Every start turns robot control off: after a restart, a restore, an upgrade, or opening another event, a person turns it on again. */
+export const ROBOT_STOPPED_AT_RESTART = 'Robot control turned off when OpenArena started. Turn it on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';
 const NEEDS_FIELD_LEAD = 'This robot action needs the field lead. Sign in as Field lead with the admin code on this computer first.';
 export type RobotTransportKind = 'sim' | 'udp';
@@ -110,6 +110,8 @@ export interface RobotServiceDeps {
   adminCodeSet?: () => boolean;
   /** Whether the admin code is still the public default; while it is, robot control cannot be turned on. */
   adminCodeIsDefault?: () => boolean;
+  /** Whether the admin code is one a stranger would try early (or not known yet); while it is, nothing here starts a robot. */
+  adminCodeTooEasy?: () => boolean;
   /**
    * The machine's experimental switch (Settings, behind the admin code and the
    * unverified acknowledgment). When given and off, robot control stays off.
@@ -235,6 +237,10 @@ export class RobotService {
   private lastRetireConfirmed = true;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
   private stopGen = 0;
+  /** A person turned robot control on since this core started. What an older run left in the log never counts. */
+  private turnedOn = false;
+  /** The log said robot control was on when this core started, so it was turned off. */
+  private offAtStart = false;
   /** OpenArena's own recent robot log lines, for the hub panel. Never a telemetry line. */
   private readonly recent: Array<{ at: number; text: string }> = [];
   /** The bench test runner; null without a machine folder. */
@@ -253,6 +259,8 @@ export class RobotService {
           matchTiming: () => this.deps.matchTiming?.() ?? null,
           setSlot: (run) => this.setBenchRun(run ? this.slotFor(run) : null),
           mode: () => this.benchMode(),
+          refusal: () => this.startRefusal(),
+          stops: () => this.stopGen,
         })
       : null;
   }
@@ -261,17 +269,42 @@ export class RobotService {
     return this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 
+  /** The setting, off until a person turns it on in this run. */
+  private setting(): OpenArenaState['robot']['setting'] {
+    const s = this.deps.getState().robot.setting;
+    return s && this.turnedOn ? s : { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: s?.changedAt ?? null };
+  }
+
+  /** At start: robot control that an earlier run, a backup, or another event left on goes off in the log too. */
+  turnOffAtStart(): void {
+    if ((this.deps.getState().robot.setting?.value ?? 'off') === 'off') return;
+    this.offAtStart = true;
+    this.log({ type: 'desk.robot.setting', data: { value: 'off', transport: null, byRole: 'core', reason: 'OpenArena started. Robot control stays off until a person turns it on.', acknowledgedUnverified: false } });
+  }
+
+  /**
+   * Why nothing here may start a robot now, or null. Checked at every start, on the simulator too:
+   * the experimental switch, and an admin code that is set, not the public default, and not easy to guess.
+   */
+  private startRefusal(): string | null {
+    if (this.deps.experimentalOn && !this.deps.experimentalOn()) return EXPERIMENTAL_OFF;
+    if (!this.adminCodeReady()) return 'No admin code is set on this computer, so robot control stays off.';
+    if (this.deps.adminCodeIsDefault?.()) return line('robot.defaultCode');
+    if (this.deps.adminCodeTooEasy?.()) return line('robot.easyCode');
+    return null;
+  }
+
   /** The purpose the log last set (Mode D only). */
   private purpose(): 'bench' | 'practice' | null {
-    const s = this.deps.getState().robot.setting;
-    if (!s || s.value === 'off' || s.transport !== 'udp') return null;
+    const s = this.setting();
+    if (s.value === 'off' || s.transport !== 'udp') return null;
     return s.purpose ?? 'bench';
   }
 
   /** Where bench tests may run now: the simulator, or Mode D with purpose bench. */
   private benchMode(): 'sim' | 'udp' | null {
-    const s = this.deps.getState().robot.setting;
-    if (!s || s.value === 'off') return null;
+    const s = this.setting();
+    if (s.value === 'off') return null;
     if (s.transport === 'sim') return 'sim';
     if (s.transport === 'udp' && this.purpose() === 'bench') return 'udp';
     return null;
@@ -311,7 +344,7 @@ export class RobotService {
   };
 
   view(): RobotPanelView {
-    const setting = this.deps.getState().robot.setting ?? { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null };
+    const setting = this.setting();
     const stations = this.engine ? [this.engine.controller.view()] : [];
     const says: string[] = [];
     const purpose = this.purpose();
@@ -319,7 +352,7 @@ export class RobotService {
     if (purpose === 'practice') this.benchSvc?.refreshWifiSoon();
     if (setting.value === 'off') says.push('FTC robot control is off. Stop All still works and is always logged.');
     else if (purpose === 'bench') says.push('Bench tests on one hub: OpenArena sends nothing to a robot until a bench test runs.');
-    else if (!this.engine) says.push(ROBOT_STOPPED_AT_RESTART);
+    if (this.offAtStart) says.push(ROBOT_STOPPED_AT_RESTART);
     if (!this.adminCodeReady()) says.push('No admin code is set on this computer, so the experimental switch cannot be turned on.');
     if (setting.value === 'off' && this.deps.adminCodeIsDefault?.()) says.push(line('robot.defaultCode'));
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) says.push(EXPERIMENTAL_OFF);
@@ -439,8 +472,7 @@ export class RobotService {
 
   /** Why no engine runs, for an action that needs one. */
   private noEngineSays(): string {
-    const value = this.deps.getState().robot.setting?.value ?? 'off';
-    if (value !== 'off') return ROBOT_STOPPED_AT_RESTART;
+    if (this.offAtStart) return ROBOT_STOPPED_AT_RESTART;
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) return EXPERIMENTAL_OFF;
     return ROBOT_OFF;
   }
@@ -459,7 +491,7 @@ export class RobotService {
       const bench = this.stopBench(actor.label);
       if (!c) {
         if (bench.ran) return this.ok();
-        return this.no(this.engine === null && (this.deps.getState().robot.setting?.value ?? 'off') !== 'off' ? ROBOT_STOPPED_AT_RESTART : 'There is no robot connected to disable.');
+        return this.no(this.offAtStart ? ROBOT_STOPPED_AT_RESTART : 'There is no robot connected to disable.');
       }
       c.disable(actor.label);
       return this.ok();
@@ -482,6 +514,10 @@ export class RobotService {
     // Everything else can start or arm a robot, so it needs the field lead (or the admin).
     if (!actor.roles.includes('fieldLead') && !actor.roles.includes('admin')) return { ok: false, status: 403, says: NEEDS_FIELD_LEAD, signIn: 'fieldLead' };
     if (!c) return this.no(this.noEngineSays());
+    if (PRACTICE_ACTIONS.has(action)) {
+      const refused = this.startRefusal();
+      if (refused) return this.no(refused);
+    }
     // Mode D practice: every action that can start a robot needs the bench gate open for this hub now. The scheduled STOPs always run.
     if (PRACTICE_ACTIONS.has(action) && this.engine?.transport === 'udp') {
       const locked = this.practiceLocked();
@@ -599,6 +635,8 @@ export class RobotService {
       this.stopGen += 1;
       this.stopBench(actor.label);
       this.retire(actor.label);
+      this.turnedOn = false;
+      this.offAtStart = false;
       this.log({ type: 'desk.robot.setting', data: { value: 'off', transport: null, byRole: actor.label, reason: reason ?? 'Turned off.', acknowledgedUnverified: false } });
       return this.ok();
     }
@@ -634,6 +672,9 @@ export class RobotService {
     const verdict = await this.deps.verifyAdminCode(code, actor.device ?? 'no-cookie:127.0.0.1');
     if (verdict === false) return this.no(line('access.wrongCode'), 403);
     if (verdict !== true && !verdict.ok) return this.no(verdict.says, 403);
+    // Asked again now: OpenArena knows an older code only once it is typed.
+    const easy = this.startRefusal();
+    if (easy) return this.no(easy);
     if (!reason) return this.no('Type the reason for turning on robot control. It goes in the log.', 400);
     if (body.acknowledgeUnverified !== true) return this.no(`Acknowledge first: ${UNVERIFIED_LABEL}`, 400);
     const transport: RobotTransportKind = body.transport === 'udp' ? 'udp' : 'sim';
@@ -655,6 +696,8 @@ export class RobotService {
       if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
       // Bench tests open their own socket only while a test runs.
       if (this.engine) this.retire(byRole);
+      this.turnedOn = true;
+      this.offAtStart = false;
       this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
       return this.ok();
     }
@@ -682,14 +725,16 @@ export class RobotService {
     }
     if (this.engine) this.retire(byRole);
     this.engine = started;
+    this.turnedOn = true;
+    this.offAtStart = false;
     this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
     this.ensureLoop();
     return this.ok();
   }
 
-  /** True when a stop or turn-off happened since `gen`, or the experimental switch is now off. */
+  /** True when a stop or turn-off happened since `gen`, or the experimental switch or the admin code no longer allows a start. */
   private stoppedSince(gen: number): boolean {
-    return this.stopGen !== gen || (this.deps.experimentalOn !== undefined && !this.deps.experimentalOn());
+    return this.stopGen !== gen || this.startRefusal() !== null;
   }
 
   /**

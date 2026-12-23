@@ -1,6 +1,6 @@
 {
   "name": "@openarena/surfaces",
-  "version": "0.1.0-beta.7",
+  "version": "0.1.0-beta.8",
   "private": true,
   "description": "OpenArena web surfaces: plain HTML, CSS, and checked JavaScript served by the core.",
   "license": "Apache-2.0",

@@ -126,10 +126,13 @@ describe('venue type floor', () => {
         const tok = /^var\(--d-([a-z]+)\)$/.exec(value);
         // The match surface sizes (--a-score, --t-clock, the pit tier): declared at 28 px or more.
         const named = /^var\((--(?:a|t|pit)-[a-z-]+)\)$/.exec(value);
+        // A word fitted to its room: --word never goes below the fine size (checked below).
+        const fitted = /^min\(var\(--d-([a-z]+)\), var\(--word\)\)$/.exec(value);
         const calc = /^calc\((\d+) \* var\(--px\)\)$/.exec(value);
         const namedOk = named !== null && /^calc\((\d+) \* var\(--px\)\)$/.test(base[named[1]!] ?? '') && px(named[1]!) >= 28;
-        expect(tok !== null || namedOk || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
+        expect(tok !== null || namedOk || fitted !== null || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
       }
+      for (const m of read(file).matchAll(/--word:\s*([^;]+);/g)) expect(m[1], file).toMatch(/^max\(var\(--d-fine\), /);
     }
   });
 });

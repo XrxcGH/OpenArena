@@ -7,6 +7,7 @@
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
 import { says } from '@openarena/domain';
+import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
   const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
@@ -16,16 +17,19 @@ export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
 
 export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: false; says: string; problems?: string[]; status: number };
 
-/** POSTs JSON to a desk route. Codes go only in this body, never in the address. */
+/** POSTs JSON to a desk route. Codes go only in this body, never in the address. A refusal for want of a sign-in asks for the code, then sends again. */
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
-    const res = await fetch(path, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body ?? {}),
+    const { res, data } = await withSignIn(async () => {
+      const res = await fetch(path, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      return { res, data, status: res.status, signIn: data.signIn };
     });
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || data.ok === false) {
       return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}) };
     }
@@ -40,7 +44,7 @@ export interface DeskContextValue {
   /** Polls /api/desk again now (after a save). */
   refresh: () => Promise<void>;
   toast: (text: string, kind?: 'ok' | 'err' | 'info' | 'warn') => void;
-  /** Asks the desktop app to restart the core; in a browser, says how. */
+  /** Restarts the core, through the desktop app or, in a browser, the core itself. */
   restartCore: () => Promise<void>;
   /** Moves to another page. */
   go: (pageId: string) => void;

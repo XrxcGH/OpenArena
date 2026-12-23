@@ -15,8 +15,9 @@ export const SCORER_WORDS = {
   wholeMatch: 'Whole match',
   scoring: 'Scoring',
   locked: 'Locked',
-  change: 'Change',
-  done: 'Done',
+  notEntered: 'Not entered',
+  goBack: 'Go back',
+  confirmAll: 'These are right. Send final',
   none: 'None',
   yes: 'Yes',
   no: 'No',
@@ -26,7 +27,7 @@ export const SCORER_WORDS = {
   sent: 'Sent',
   closed: 'Entries are closed',
   reviewing: 'The head referee is reviewing.',
-  committedHint: 'The head referee committed the final score.',
+  committedHint: 'The final score is committed.',
   foulsNote: 'Fouls are set by the head referee, not on this tablet.',
   steps: ['Sent final', 'Head referee reviewing', 'Final score'],
 };
@@ -55,6 +56,15 @@ export const finalCount = (sent, stations) => `${sent} of ${stations} final`;
 /** At the end of the match: check, then send final. @type {Line} */
 export const CHECK_BAND = PANEL_SAYS['scorer.check'];
 
+/** The check with values nobody entered. @param {number} count @returns {Line} */
+export const checkMissingBand = (count) => ({ what: PANEL_SAYS['scorer.checkMissing'].what, todo: fill(PANEL_SAYS['scorer.checkMissing'].todo, { count: String(count) }) });
+
+/** The list before Send final: how many values nobody entered, and that they count as shown. @param {number} count @returns {Line} */
+export const missingAsk = (count) => {
+  const line = PANEL_SAYS[count === 1 ? 'scorer.missingOne' : 'scorer.missingMany'];
+  return { what: fill(line.what, { count: String(count) }), todo: line.todo };
+};
+
 /**
  * The head referee sent the match back to the scorers, with what to check when they said.
  * @param {string} [reason]
@@ -70,7 +80,16 @@ export function sentBackBand(reason = '') {
 export const REVIEW_BAND = PANEL_SAYS['scorer.review'];
 
 /** A loaded match: entry waits for the start. @type {Line} */
-export const CLOSED_BAND = PANEL_SAYS['scorer.closed'];
+export const CLOSED_BAND = PANEL_SAYS['scorer.closedStation'];
+
+/** The match runs: entry is open. @type {Line} */
+export const LIVE_BAND = PANEL_SAYS['scorer.live'];
+
+/** The desk refused an entry; its card is under the rows. @type {Line} */
+export const HELD_BAND = PANEL_SAYS['scorer.held'];
+
+/** Another tablet holds this station. @type {Line} */
+export const TAKEN_BAND = PANEL_SAYS['scorer.taken'];
 
 /**
  * After Send final, once the desk has it.

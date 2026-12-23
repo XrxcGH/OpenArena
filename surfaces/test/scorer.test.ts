@@ -12,8 +12,11 @@ import {
   cardTotal,
   choiceOptions,
   committedScore,
+  confirmShown,
   endClockText,
   entryTotal,
+  isEntered,
+  missingRows,
   parsePath,
   previewPaths,
   rowPoints,
@@ -235,6 +238,25 @@ describe('values in words', () => {
   });
 });
 
+describe('values nobody entered', () => {
+  const values = { 'r.red.red1.autoLeave': false, 's.red.autoGears': 0, 's.red.bonus': null };
+
+  it('tells a zero or a No someone entered from a row nobody touched', () => {
+    expect([0, false, 'none'].map(isEntered)).toEqual([true, true, true]);
+    expect([undefined, null, ''].map(isEntered)).toEqual([false, false, false]);
+    expect(missingRows(cards(), values).map((r) => r.path)).toEqual(['r.red.red2.autoLeave', 's.red.teleopGears', 's.red.bonus']);
+  });
+
+  it('confirms them all as shown, keeps what was entered, and never makes up a choice', () => {
+    const before = { ...values };
+    expect(confirmShown(cards(), { ...values, 's.red.autoGears': 4 })).toEqual({ 'r.red.red1.autoLeave': false, 'r.red.red2.autoLeave': false, 's.red.autoGears': 4, 's.red.teleopGears': 0, 's.red.bonus': 0 });
+    expect(values).toEqual(before);
+    const choice = (choices: string[]) => scorerCards({ 'f.owner.0': info('choice', { choices, side: null }) }, { fields: FIELDS, periods: PERIODS, sides: SIDES, stations: [], labels: LABELS });
+    expect(confirmShown(choice(['red', 'blue', 'none']), {})).toEqual({ 'f.owner.0': 'none' });
+    expect(confirmShown(choice(['red', 'blue']), {})).toEqual({});
+  });
+});
+
 describe('the clock gate', () => {
   const start = Date.parse('2026-12-20T17:00:00.000Z');
   const record = { state: 'running', startedAt: new Date(start).toISOString() };
@@ -386,6 +408,10 @@ describe('scorer styles', () => {
       if (!/button|\.btn|\.frow/.test(selector)) continue;
       for (const m of body.matchAll(/min-height:\s*(\d+)px/g)) expect(Number(m[1]), `${selector}: ${m[0]}`).toBeGreaterThanOrEqual(44);
     }
+  });
+
+  it('never sizes or drops part of a row by what the tablet is doing, so rows stay in place', () => {
+    for (const [selector, body] of rules(css)) if (/data-mode|data-missing|data-locked/.test(selector)) expect(body, selector).not.toMatch(/display|height|width|padding|margin|font/);
   });
 
   it('paints alliance colors only as empty bars', () => {

@@ -18,7 +18,7 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 - **Never-blank screens.** Every surface shows the last picture or a line that says why, and the emergency banner shows everywhere until it is cleared.
 - **Setup and the operator UI.** A first-run wizard (the admin code, whose event, program and field system mode, name and dates, network, and teams) with no defaults where a person must choose. Pages for the event, teams (CSV import that refuses unknown columns), schedule, roles and access, sources and health, settings, and About. The field system mode badge is always on screen, and Switch mode works only between matches, with the admin code and a reason.
 - **One admin code.** Every device signs in with the same code, and the role it signs in as decides what it may do. Setup fills in 2027, and the operator keeps it or types another. Wrong codes are counted together across every sign-in.
-- **Displays.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate authority; each device installs it once, after checking the fingerprint on screen. The Displays page also has the host's switch for the software credit on the audience and pit screens (on by default).
+- **Displays.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate; each device installs it about once a season, after checking the fingerprint on screen. The Displays page also has the host's switch for the software credit on the audience and pit screens (on by default).
 - **All-in-one scoring.** Schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, and backup and restore, for events with no field system.
 - **Season pack.** The 2026-27 FTC season pack.
 
@@ -34,7 +34,7 @@ Running an event? Read the [crew guide](docs/crew-guide.md).
 OpenArena includes the rules for FTC robot control (one relay per robot, or a single team's Driver Station), with a fake Robot Controller for tests. **This feature is experimental and unverified.** It has not passed bench tests B0 to B16, and nothing in OpenArena claims it is safe.
 
 - It is **off by default**.
-- It cannot be turned on until an admin checks the acknowledgment that it is experimental and unverified and sets the Settings switch, with the admin code. While the admin code is still the default, 2027, it cannot be turned on at all.
+- It cannot be turned on until an admin checks the acknowledgment that it is experimental and unverified and sets the Settings switch, with the admin code. While the admin code is still the default, 2027, or another code that is easy to guess, it cannot be turned on at all. Every start of OpenArena turns it off.
 - Even then, OpenArena turns it on only for a Groundwork in-house event that has finished setup, in all-in-one mode, never at an official event, and only after the admin confirms that a named adult field lead with a current certificate is at the field.
 - Starting a robot (a new match, INIT, or GO) needs the field lead's sign-in. Stop All, a per-robot disable, and the team STOP never need a sign-in.
 - Every Driver Station STOP is passed on at once, never delayed or changed.

@@ -134,7 +134,29 @@ export interface PackContext {
 
 const ENTRY_TIMES = ['endOfAuto', 'endOfMatch', 'live', 'headReferee'];
 const TIEBREAKER_KINDS = ['rankingScore', 'average', 'total', 'max', 'random'];
+const FINALS_ENDS = ['secondLoss', 'twoWins'];
 const PLAYOFF_KINDS = ['doubleElimination', 'singleElimination', 'bestOf'];
+
+/** The finals must be able to end the way the format says they do. */
+function finalsProblems(add: Add, format: Record<string, unknown>, bracket: unknown[], path: string): void {
+  const rule = format.finals;
+  if (rule === undefined && format.kind === 'singleElimination') return;
+  if (!isObject(rule) || !FINALS_ENDS.includes(rule.endsWhen as string)) return add(`${path}.finals`, 'finals must say when they end: secondLoss or twoWins.');
+  if (rule.tiesStand !== undefined && typeof rule.tiesStand !== 'boolean') add(`${path}.finals.tiesStand`, 'tiesStand must be true or false when present.');
+  const matches = bracket.filter(isObject);
+  const slots = (m: Record<string, unknown> | undefined) => JSON.stringify([m?.red, m?.blue]);
+  let first = matches.length;
+  while (first > 0 && slots(matches[first - 1]) === slots(matches[matches.length - 1])) first -= 1;
+  const finals = matches.slice(first);
+  // f: a final that is always played, n: one played if needed, o: overtime.
+  const shape = finals.map((m) => (m.overtime === true ? (m.ifNeeded === true ? 'o' : '?') : m.ifNeeded === true ? 'n' : 'f')).join('');
+  if (rule.endsWhen === 'secondLoss') {
+    if (format.kind !== 'doubleElimination') add(`${path}.finals`, 'Only double elimination ends at the second loss.');
+    if (shape !== 'fn' || rule.tiesStand === true) add(`${path}.finals`, 'Finals that end at the second loss are one final and one more if needed, with ties replayed.');
+  } else if (shape !== (rule.tiesStand === true ? 'ffnooo' : 'ffn')) {
+    add(`${path}.finals`, rule.tiesStand === true ? 'Finals to two wins whose ties stand need three finals and three overtime matches, the third final and overtime if needed.' : 'Finals to two wins need three finals, the third if needed.');
+  }
+}
 
 export function validatePack(value: unknown, context: PackContext = {}): SchemaProblem[] {
   const problems: SchemaProblem[] = [];
@@ -304,6 +326,18 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     });
     if (!aggIds.has('total')) add('scoringSchema.aggregates', 'The scoring schema needs a "total" aggregate.');
 
+    if (p.playoffTiebreakers !== undefined) {
+      const ids = new Set<string>();
+      arr(add, p, 'playoffTiebreakers', '').forEach((t, i) => {
+        const path = `playoffTiebreakers[${i}]`;
+        if (!isObject(t) || typeof t.id !== 'string' || t.id.length === 0) return add(path, 'Each playoff tiebreaker needs an id.');
+        if (ids.has(t.id)) add(`${path}.id`, `Playoff tiebreaker "${t.id}" is used twice.`);
+        ids.add(t.id);
+        str(add, t, 'label', `${path}.`);
+        if (!aggIds.has(t.aggregate as string)) add(`${path}.aggregate`, `"${String(t.aggregate)}" is not an aggregate.`);
+      });
+    }
+
     // Ranking references.
     if (!isObject(p.ranking)) add('ranking', 'ranking is required.');
     else {
@@ -409,6 +443,7 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
       for (const key of ['captainPromotion', 'declinedCannotBePicked', 'backups']) {
         if (typeof a[key] !== 'boolean') add(`alliances.${key}`, `${key} must be true or false.`);
       }
+      if (a.incompleteAlliances !== undefined && typeof a.incompleteAlliances !== 'boolean') add('alliances.incompleteAlliances', 'incompleteAlliances must be true or false when present.');
       let lastMax = 0;
       arr(add, a, 'allianceCountByTeams', 'alliances.').forEach((row, i) => {
         const path = `alliances.allianceCountByTeams[${i}]`;
@@ -441,7 +476,9 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     bracket.forEach((m, j) => {
       if (!isObject(m) || typeof m.id !== 'string') return add(`playoffFormats[${i}].matches[${j}]`, 'Each bracket match needs an id.');
       if (seen.has(m.id)) add(`playoffFormats[${i}].matches[${j}].id`, `Bracket match "${m.id}" is used twice.`);
-      if (m.ifNeeded === true && j !== bracket.length - 1) add(`playoffFormats[${i}].matches[${j}].ifNeeded`, 'Only the last match of a bracket is played if needed.');
+      if (m.ifNeeded === true && m.overtime !== true && bracket.slice(j + 1).some((x) => !isObject(x) || x.overtime !== true)) {
+        add(`playoffFormats[${i}].matches[${j}].ifNeeded`, 'Only the last match of a bracket is played if needed, and overtime after it.');
+      }
       for (const side of ['red', 'blue'] as const) {
         const ref = m[side];
         if (isObject(ref) && typeof ref.seed === 'number') seeds.add(ref.seed);
@@ -456,6 +493,7 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
       }
       seen.add(m.id);
     });
+    finalsProblems(add, raw, bracket, `playoffFormats[${i}]`);
     for (let seed = 1; seed <= alliances; seed += 1) {
       if (!seeds.has(seed)) add(`playoffFormats[${i}].matches`, `Alliance ${seed} never enters the bracket.`);
     }

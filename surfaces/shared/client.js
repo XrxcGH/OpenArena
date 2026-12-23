@@ -5,33 +5,46 @@
  * blank: it always shows the last picture or a line that says why.
  */
 
+import { READ_MS, fetchWithin } from './act.js';
 import { groundworkCredit } from './dom.js';
 import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS, crashLine } from './says.js';
 
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
- *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting') => void,
+ *   onUrgent?: (change: (state: any) => any) => void,
+ *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
+ *   onClock?: (offsetMs: number) => void,
  * }} ConnectOptions
  */
 
-/** Reads public state. */
-export async function fetchPublicState() {
-  const res = await fetch('/api/public-state', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`public-state ${res.status}`);
-  return res.json();
+/**
+ * Reads one of the core's public answers. After a link died, a browser may send the
+ * request on an old connection that never answers, so it gives up after `ms`.
+ * @param {string} name @param {number} [ms] @returns {Promise<any>}
+ */
+function read(name, ms = READ_MS) {
+  return fetchWithin(`/api/${name}`, { cache: 'no-store' }, ms, async (res) => {
+    if (!res.ok) throw new Error(`${name} ${res.status}`);
+    return res.json();
+  });
+}
+
+/** Reads public state. @param {number} [ms] How long it may take. */
+export async function fetchPublicState(ms) {
+  // The desk's preview of the screen after the post needs the result that waits for it; the core gives it to the desk only.
+  const q = new URLSearchParams(location.search ?? '');
+  return read(q.get('preview') === '1' && q.get('as') === 'posted' ? 'public-state?unposted=1' : 'public-state', ms);
 }
 
 /** Reads the season's public timing and the program's side labels. */
 export async function fetchSeason() {
-  const res = await fetch('/api/public-season', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`public-season ${res.status}`);
-  return res.json();
+  return read('public-season');
 }
 
 /**
@@ -40,20 +53,65 @@ export async function fetchSeason() {
  */
 export async function measureClockOffset() {
   const sent = Date.now();
-  const res = await fetch('/api/time', { cache: 'no-store' });
-  if (!res.ok) throw new Error(`time ${res.status}`);
-  const body = /** @type {{ now: number }} */ (await res.json());
+  const body = /** @type {{ now: number }} */ (await read('time'));
   const back = Date.now();
   return body.now - (sent + back) / 2;
+}
+
+/** The events a screen draws at once, without waiting for the state that has them. */
+const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
+
+/** The public events that move a stopped match on. The state that has them draws what it became. */
+const PAST_STOP = new Set(['match.unloaded', 'match.loaded', 'match.started', 'score.review.started', 'score.review.decided']);
+
+/** `state` with one urgent event in it, as the core's own reducers put it there. @param {any} state @param {FeedEvent} ev */
+function withUrgent(state, ev) {
+  const data = /** @type {any} */ (ev.data);
+  if (ev.type === 'match.aborted') {
+    const record = state.matches?.byKey?.[data.matchKey];
+    if (record?.state !== 'running' && record?.state !== 'loaded') return state;
+    return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [data.matchKey]: { ...record, state: 'aborted', period: null } } } };
+  }
+  const up = state.alerts?.emergency ?? null;
+  if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
+  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
 }
 
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
 const jittered = (ms) => ms / 2 + Math.random() * (ms / 2);
 
+/** How often a page looks at how long the core has been silent. */
+const CHECK_MS = 500;
+
+/** A look this late means the device slept or the tab was held back, not that the core went silent. */
+const SLEPT_MS = 2000;
+
+/** The shortest silence that ends a link. With CHECK_MS, a page notices a dead link within 5 s. */
+const SILENT_MS = 4000;
+
+/** How long a new connection may take to say hello before the page tries another. */
+const HELLO_MS = 8000;
+
 /**
  * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
  * fetch that fails is tried again with the same backoff.
+ *
+ * A link can die and stay open, and a browser never says so. The core sends a
+ * small message every `beatMs` (from its hello); when nothing at all comes for
+ * a few of them, the page drops the link itself, says so with how long it was
+ * silent, connects again, and loads the state again. A core that names no
+ * `beatMs` is an older one, and is never given up on. A page that has a
+ * picture is `live` again only once the state it missed has landed.
+ *
+ * An emergency raised or cleared, and a stopped match, never wait for a fetch:
+ * `onUrgent` gets the change to make to the state on screen, at once. A state
+ * fetched before such an event has it added, so an older answer undoes nothing.
+ *
+ * `onClock` gets the core's clock minus this device's from each hello, a
+ * first reading until measureClockOffset answers. `tell` sends the core a
+ * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
+ * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
  */
 export function connect(options) {
   let stream = '';
@@ -71,14 +129,50 @@ export function connect(options) {
   let log = 0;
   /** The sequence of the state the screen shows; -1 before the first of this log. */
   let loadedSeq = -1;
+  /** True once a state has landed: the page has a picture, which may be old. */
+  let drawn = false;
+  /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
+  let ahead = [];
+  /** @type {FeedEvent[]} Urgent events that came while more missed ones are on their way: a later one may undo them, so they wait for the last. */
+  let unsettled = [];
+  /** The last event that moved a stopped match on. A picture from before it would show the stopped match running. */
+  let movedOnSeq = 0;
   /** How many fetches have gone out. */
   let asked = 0;
   /** True from the moment a load is wanted until the newest fetch for it answers. */
   let owed = false;
+  /** @type {number | null} After a reconnect that owes a state: how many fetches had gone out before it. A later one that lands makes the page live. */
+  let behind = null;
+  /** @type {WebSocket | null} The link that is up. */
+  let socket = null;
+  /** The last thing this screen told the core about itself. */
+  let told = '';
 
   const stopRetry = () => {
     if (retry) clearTimeout(retry);
     retry = null;
+  };
+
+  /** Says the page is live, once a fetch asked after the reconnect has landed. @param {number} mine */
+  const caughtUp = (mine) => {
+    if (behind === null || mine <= behind) return;
+    behind = null;
+    options.onStatus?.('live');
+  };
+
+  /** @param {any} state */
+  const caughtUpState = (state) => ahead.reduce(withUrgent, state);
+
+  /** Draws the urgent events that came, now. Missed events come in lots, so only where the last lot ends is drawn. */
+  const drawUrgent = () => {
+    if (unsettled.length === 0) return;
+    ahead.push(...unsettled);
+    unsettled = [];
+    try {
+      options.onUrgent?.(caughtUpState);
+    } catch {
+      // Keep the last picture; the next state draws again.
+    }
   };
 
   const load = async () => {
@@ -86,7 +180,8 @@ export function connect(options) {
     const mine = ++asked;
     let state;
     try {
-      state = await fetchPublicState();
+      // Longer on each try, so a slow network still gets its state.
+      state = await fetchPublicState(READ_MS + retryDelay);
     } catch {
       // Keep the last picture and try again. With the socket down, the next hello asks instead.
       if (owed && up && !retry && !refresh) {
@@ -99,8 +194,12 @@ export function connect(options) {
       return;
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
-    if (from !== log || state.meta.lastSeq < loadedSeq) return;
+    if (from !== log) return;
+    if (state.meta.lastSeq < loadedSeq || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    ahead = ahead.filter((ev) => ev.seq > loadedSeq);
+    unsettled = unsettled.filter((ev) => ev.seq > loadedSeq);
+    drawn = true;
     lastSeq = Math.max(lastSeq, loadedSeq);
     if (mine === asked && !refresh) {
       owed = false;
@@ -108,10 +207,11 @@ export function connect(options) {
       stopRetry();
     }
     try {
-      options.onState(state);
+      options.onState(caughtUpState(state));
     } catch {
       // Keep the last picture; the next state draws again.
     }
+    caughtUp(mine);
   };
 
   const reloadState = () => {
@@ -138,7 +238,40 @@ export function connect(options) {
     // The desk's projector preview says so, and the core leaves it out of the screen count.
     if (q.get('preview') === '1') id.set('preview', '1');
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
+    let over = false;
+    let heard = performance.now();
+    let checked = heard;
+    let limit = HELLO_MS;
+    /** Ends this link once, however it ended. @param {number} [silentMs] */
+    const end = (silentMs) => {
+      if (over) return;
+      over = true;
+      clearInterval(watch);
+      up = false;
+      socket = null;
+      behind = null;
+      stopRetry();
+      options.onStatus?.('reconnecting', silentMs);
+      setTimeout(open, jittered(delay));
+      delay = Math.min(delay * 2, 10_000);
+    };
+    const watch = setInterval(() => {
+      const at = performance.now();
+      if (at - checked > SLEPT_MS) heard = at;
+      checked = at;
+      if (at - heard < limit) return;
+      // The state may have moved on while the link was dead: load it on the next hello, whatever that says.
+      owed = true;
+      end(at - heard);
+      try {
+        ws.close();
+      } catch {
+        // It is given up on either way.
+      }
+    }, CHECK_MS);
     ws.addEventListener('message', (e) => {
+      if (over) return;
+      heard = performance.now();
       /** @type {any} */
       let msg;
       try {
@@ -150,6 +283,9 @@ export function connect(options) {
         delay = 500;
         retryDelay = 500;
         up = true;
+        socket = ws;
+        limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
+        if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
         if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
@@ -159,6 +295,9 @@ export function connect(options) {
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;
+          ahead = [];
+          unsettled = [];
+          movedOnSeq = 0;
           reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: msg.lastSeq }));
         } else {
@@ -166,34 +305,52 @@ export function connect(options) {
           if (owed || msg.lastSeq > loadedSeq) reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: lastSeq }));
         }
-        options.onStatus?.('live');
+        if (told) ws.send(told);
+        // An old picture is not called live: a match on it may have been stopped since.
+        if (drawn && owed) behind = asked;
+        else options.onStatus?.('live');
       } else if (msg.t === 'events') {
         for (const ev of msg.events) handle(ev);
+        // The core says when more missed events follow.
+        if (!msg.more) drawUrgent();
       } else if (msg.t === 'event') {
         handle(msg.event);
+        drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
       }
     });
-    ws.addEventListener('close', () => {
-      up = false;
-      stopRetry();
-      options.onStatus?.('reconnecting');
-      setTimeout(open, jittered(delay));
-      delay = Math.min(delay * 2, 10_000);
-    });
+    ws.addEventListener('close', () => end());
   };
 
   /** @param {FeedEvent} ev */
   const handle = (ev) => {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
+    if (URGENT.has(ev.type)) unsettled.push(ev);
+    if (PAST_STOP.has(ev.type)) {
+      /** @param {FeedEvent} e */
+      const past = (e) => e.type === 'match.aborted' && e.data.matchKey === ev.data.matchKey;
+      if (ahead.some(past)) movedOnSeq = ev.seq;
+      ahead = ahead.filter((e) => !past(e));
+      unsettled = unsettled.filter((e) => !past(e));
+    }
     options.onEvent?.(ev);
     // A live score changes no state: screens take it from the event, so it never refetches.
     if (ev.type !== 'score.realtime') reloadState();
   };
 
   open();
+  return {
+    tell: (msg) => {
+      told = JSON.stringify(msg);
+      try {
+        socket?.send(told);
+      } catch {
+        // The next hello says it again.
+      }
+    },
+  };
 }
 
 /**

@@ -64,6 +64,13 @@ function readyEvent(eventKey: string): StoredEvent {
   };
 }
 
+/** Logs that start with the same entry are one event's: a copy a restore moved aside, or a backup. */
+function writeLog(folder: string, eventKey: string, first: string, matches = 0): void {
+  mkdirSync(join(folder, 'logs'), { recursive: true });
+  const lines = [{ id: first, seq: 1, type: 'log.opened', data: {} }, ...Array.from({ length: matches }, (_, i) => ({ id: `${first}-${i}`, seq: i + 2, type: 'match.committed', data: { matchKey: `qm${i + 1}` } }))];
+  writeFileSync(join(folder, 'logs', `${encodeURIComponent(`openarena:${eventKey}`)}.ndjson`), lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+}
+
 function writeEvent(id: string, event: StoredEvent): void {
   mkdirSync(join(root, id), { recursive: true });
   writeFileSync(join(root, id, 'event.json'), JSON.stringify(event));
@@ -167,22 +174,41 @@ describe('deleting an event while another is open', () => {
     expect(matchRoute('POST', '/api/events/delete')).toMatchObject({ role: 'admin', loopbackOnly: true });
     writeEvent('old-a', readyEvent('shop-practice-old'));
     writeEvent('old-a-before-restore-1766000000000', readyEvent('shop-practice-old'));
+    writeEvent('old-a-before-restore-1766000000001', readyEvent('shop-practice-other'));
+    writeLog(join(root, 'old-a'), 'shop-practice-old', 'OLD', 2);
+    writeLog(join(root, 'old-a-before-restore-1766000000000'), 'shop-practice-old', 'OLD', 3);
+    writeLog(join(root, 'old-a-before-restore-1766000000001'), 'shop-practice-other', 'OTHER', 1);
     const backup = join(dir, 'backups', backupFolderName('shop-practice-old'));
-    mkdirSync(backup, { recursive: true });
+    writeLog(backup, 'shop-practice-old', 'OLD', 1);
     writeFileSync(join(backup, 'event.json'), '{}');
+    writeFileSync(join(backup, 'backup.json'), JSON.stringify({ eventKey: 'shop-practice-old', writtenAt: '2026-12-20T18:00:00.000Z' }));
     expect((await desk()).library!.backupFolder).toBe(join(dir, 'backups'));
     // A restore staged in the old event goes with it.
     new RestoreStager(machine, join(root, 'old-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-old', writtenAt: null, throughSeq: null });
 
-    expect((await stranger.post('/api/events/delete', { id: 'old-a' })).status).toBe(401);
-    expect((await admin.post('/api/events/delete', { id: 'shop-a' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteOpen });
-    expect((await admin.post('/api/events/delete', { id: '../machine' })).status).toBe(404);
+    // What the dialog says before anything goes.
+    expect(matchRoute('GET', '/api/events/details')).toMatchObject({ role: 'admin', loopbackOnly: true });
+    expect((await stranger.get('/api/events/details?id=old-a')).status).toBe(401);
+    expect((await admin.get('/api/events/details?id=../machine')).status).toBe(404);
+    expect((await admin.get('/api/events/details?id=old-a')).body.details).toEqual({ matchesScored: 3, lastChangedAt: expect.any(String), backupFolder: join(dir, 'backups'), backup: { path: backup, writtenAt: '2026-12-20T18:00:00.000Z' } });
+    // Another event's backup under the same key is not this event's.
+    expect((await admin.get('/api/events/details?id=old-a-before-restore-1766000000001')).body.details).toMatchObject({ matchesScored: 1, backup: null });
+
+    const sure = { confirm: true, adminCode: ADMIN };
+    expect((await stranger.post('/api/events/delete', { id: 'old-a', ...sure })).status).toBe(401);
+    expect((await admin.post('/api/events/delete', { id: 'old-a', adminCode: ADMIN })).status).toBe(400);
+    expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true })).status).toBe(403);
+    expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true, adminCode: 'wrong-code-1' })).status).toBe(403);
+    expect((await admin.post('/api/events/delete', { id: 'shop-a', ...sure })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteOpen });
+    expect((await admin.post('/api/events/delete', { id: '../machine', ...sure })).status).toBe(404);
     expect(existsSync(join(root, 'shop-a', 'event.json'))).toBe(true);
+    expect(existsSync(join(root, 'old-a', 'event.json'))).toBe(true);
 
     const listed = (await admin.get('/api/events')).body.events as Array<{ id: string; restoreCopies: number }>;
     expect(listed.find((e) => e.id === 'old-a')!.restoreCopies).toBe(1);
-    expect((await admin.post('/api/events/delete', { id: 'old-a' })).body).toEqual({ ok: true, cleared: true, logged: true });
-    expect(readdirSync(root).sort()).toEqual(['shop-a', 'shop-b']);
+    expect((await admin.post('/api/events/delete', { id: 'old-a', ...sure })).body).toEqual({ ok: true, cleared: true, logged: true });
+    expect(readdirSync(root).sort()).toEqual(['old-a-before-restore-1766000000001', 'shop-a', 'shop-b']);
+    rmSync(join(root, 'old-a-before-restore-1766000000001'), { recursive: true, force: true });
     expect(existsSync(join(backup, 'event.json'))).toBe(true);
     expect(existsSync(join(machine, 'restore-pending.json'))).toBe(false);
     expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.deleted', data: { eventKey: 'shop-practice-old', copies: 1, byRole: 'admin' } });
@@ -191,8 +217,14 @@ describe('deleting an event while another is open', () => {
   it('refuses while the backup folder is inside that event', async () => {
     writeEvent('old-a', readyEvent('shop-practice-old'));
     writeFileSync(join(machine, 'backup.json'), JSON.stringify({ path: join(root, 'old-a', 'backups'), label: 'Old' }));
-    expect((await admin.post('/api/events/delete', { id: 'old-a' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
+    expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
     expect(existsSync(join(root, 'old-a'))).toBe(true);
+    // Nor when it is inside a copy that would go with it.
+    writeEvent('old-a-before-restore-1', readyEvent('shop-practice-old'));
+    for (const f of ['old-a', 'old-a-before-restore-1']) writeLog(join(root, f), 'shop-practice-old', 'OLD');
+    writeFileSync(join(machine, 'backup.json'), JSON.stringify({ path: join(root, 'old-a-before-restore-1', 'backups'), label: 'Old' }));
+    expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
+    rmSync(join(root, 'old-a-before-restore-1'), { recursive: true, force: true });
     rmSync(join(machine, 'backup.json'));
     rmSync(join(root, 'old-a'), { recursive: true, force: true });
   });
@@ -234,7 +266,7 @@ describe('opening another event', () => {
     expect(info.library!.restartPending).toBe(true);
     expect(info.lan.restartReasons).toContain('eventSwitch');
     expect((await admin.post('/api/events/close', {})).body.says).toBe(LIBRARY_SAYS.switching);
-    expect((await admin.post('/api/events/delete', { id: 'shop-b' })).body.says).toBe(LIBRARY_SAYS.switching);
+    expect((await admin.post('/api/events/delete', { id: 'shop-b', confirm: true, adminCode: ADMIN })).body.says).toBe(LIBRARY_SAYS.switching);
     expect(existsSync(join(root, 'shop-b'))).toBe(true);
   });
 
@@ -355,12 +387,12 @@ describe('the Events home', () => {
     writeEvent('old-b', readyEvent('shop-practice-old'));
     expect((await stranger.post('/api/events/delete', { id: 'old-b' })).status).toBe(401);
     expect(existsSync(join(root, 'old-b'))).toBe(true);
-    const r = await admin.post('/api/events/delete', { id: 'old-b' });
+    const r = await admin.post('/api/events/delete', { id: 'old-b', confirm: true, adminCode: ADMIN });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toEqual({ ok: true, cleared: true, logged: true });
     expect(existsSync(join(root, 'old-b'))).toBe(false);
     expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.deleted', visibility: 'private', data: { eventKey: 'shop-practice-old', copies: 0, byRole: 'admin' } });
-    expect((await admin.post('/api/events/delete', { id: 'old-b' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.unknown });
+    expect((await admin.post('/api/events/delete', { id: 'old-b', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.unknown });
     expect((await admin.post('/api/events/delete', {})).status).toBe(400);
   });
 

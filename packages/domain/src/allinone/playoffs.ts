@@ -10,13 +10,14 @@
  * share the last entry's two slots are the finals (F1, F2, ...); every other
  * entry is a playoff match numbered in list order (M1, M2, ...). Attempt 2 and
  * later of an entry is a tie replay. The bracket moves only on a committed or
- * posted result.
+ * posted result. The format's `finals` rule says when the finals end.
  */
 
 import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
-import type { AllianceRules, BracketMatch, PlayoffFormat, SeasonPack, SlotRef } from '@openarena/schemas';
+import type { AllianceRules, BracketMatch, PlayoffFormat, PlayoffTiebreaker, SeasonPack, SlotRef } from '@openarena/schemas';
 import type { EventSettings } from '../event.js';
-import type { MatchLevel, MatchState } from '../match.js';
+import { LAST_FINAL, type MatchLevel, type MatchState } from '../match.js';
+import { message, type MessageId } from '../messages.js';
 import type { MatchResult } from '../results.js';
 import type { OpenArenaState, PlayoffAnswer, PlayoffsSlice } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
@@ -27,6 +28,12 @@ import { emptyPlayoffs } from '../state.js';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
+/** A catalog line with its values filled in. */
+function line(id: MessageId, values: Record<string, string | number> = {}): string {
+  const m = message(id);
+  return [m.what, m.todo].filter(Boolean).join(' ').replace(/\{(\w+)\}/g, (all, key: string) => String(values[key] ?? all));
+}
+
 /** Every sentence the desk shows for alliance selection and playoffs. */
 export const PLAYOFF_SAYS = {
   title: 'Alliances and playoffs',
@@ -36,6 +43,8 @@ export const PLAYOFF_SAYS = {
   linkedTodo: 'OpenArena shows what the field system sends.',
   noRankings: 'Alliance selection opens after a qualification match is committed.',
   notStarted: 'Start alliance selection first.',
+  unposted: (name: string) => `${name} is committed and not posted yet. Post it first, then start alliance selection, so the screens never show rankings from a result nobody has seen.`,
+  loadAfterPost: (next: string, waiting: string) => `${next} comes from the result of ${waiting}, which is not posted yet. Post ${waiting} first.`,
   openMatches: (n: number) => `${n} qualification ${plural(n, 'match has', 'matches have')} no committed result yet.`,
   openMatchesTodo: (asOfName: string) => `Commit them first, or start anyway. Captains come from the rankings after ${asOfName}.`,
   tooFew: (teams: number, count: number) => `${teams} teams is too few for ${count} alliances.`,
@@ -67,6 +76,20 @@ export const PLAYOFF_SAYS = {
   stuck: (alliance: number) => `No team is left for alliance ${alliance} to pick.`,
   stuckTodo: 'Restart alliance selection with fewer alliances.',
   incomplete: (alliance: number) => `Alliance ${alliance} still needs a pick.`,
+  shortAlliance: (alliance: number) => line('playoffs.shortAlliance', { alliance }),
+  noNextCaptain: (team: string) => line('playoffs.noNextCaptain', { team }),
+  out: (team: string) => line('playoffs.out', { team }),
+  outRefused: (team: string) => message('playoffs.out').what.replace('{team}', team),
+  outNote: line('playoffs.outNote'),
+  back: (team: string) => line('playoffs.back', { team }),
+  alreadyOut: (team: string) => line('playoffs.alreadyOut', { team }),
+  alreadyIn: (team: string) => line('playoffs.alreadyIn', { team }),
+  captainChose: (alliance: number) => line('playoffs.captainChose', { alliance }),
+  pickedAlready: (team: string, alliance: number) => line('playoffs.pickedAlready', { team, alliance }),
+  cannotReturn: (team: string) => line('playoffs.cannotReturn', { team }),
+  reopenFirst: line('playoffs.reopenFirst'),
+  extraFinal: (titles: string[]) => line('playoffs.extraFinal', { matches: titles.join(' and ') }),
+  offSchedule: (title: string) => line('playoffs.offSchedule', { match: title }),
   finished: 'Alliances are set. Publish the bracket next.',
   alreadyFinished: 'The alliances are already set. Publish the bracket next.',
   notFinished: 'Finish alliance selection first.',
@@ -92,9 +115,10 @@ export const PLAYOFF_SAYS = {
   replacedNotOn: (team: string, alliance: number) => `Team ${team} is not on alliance ${alliance}.`,
   backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,
   backupPool: (teams: string[]) => (teams.length > 0 ? `Backup teams, in rank order: ${teams.join(', ')}` : 'There are no backup teams left.'),
-  status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
+  status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', tied: 'Tied', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
   replayed: 'Replayed after a tie',
   byDisqualification: 'Decided by disqualification',
+  byTiebreak: (criterion: string) => `Decided on ${criterion}`,
   won: 'Won',
   columns: { upper: 'Upper bracket', lower: 'Lower bracket', finals: 'Finals' } as Record<BracketColumn, string>,
   fromSeed: (alliance: number) => `Alliance ${alliance}`,
@@ -111,6 +135,8 @@ export interface SelectionRules {
   picksPerAlliance: number;
   captainPromotion: boolean;
   declinedCannotBePicked: boolean;
+  /** An alliance may play short of teams when none is left to pick. */
+  incompleteAlliances?: boolean;
 }
 
 export interface AllianceView {
@@ -135,6 +161,8 @@ export interface SelectionView {
   /** Ranked teams on no alliance, in seed order (declined teams included). */
   available: string[];
   declined: string[];
+  /** Teams marked not taking part. Neither seated nor available. */
+  out: string[];
   onClock: SelectionClock | null;
   complete: boolean;
   /** The alliance on the clock has no team it may pick. */
@@ -170,6 +198,25 @@ export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedul
     .map((r) => r.team);
 }
 
+/**
+ * How many teams the bracket size counts: every ranked team that came to a committed
+ * qualification match, whether or not it takes part in the playoffs. A team
+ * that was only ever a no-show is left out (FTC manual 13.7.2, Table 13-2).
+ */
+export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankings' | 'scoring'>): number {
+  const came = new Set<string>();
+  for (const { match, state: at } of Object.values(state.matches.byKey)) {
+    if (match.level !== 'qualification' || !DONE.includes(at)) continue;
+    const dq = state.scoring.results[match.matchKey]?.sides.flatMap((s) => s.disqualified);
+    for (const s of match.sides) {
+      // A correction that takes the zero back says the team was there after all.
+      const absent = (s.noShows ?? []).filter((n) => n.counts === 'notCounted' || !dq || dq.includes(n.team)).map((n) => n.team);
+      for (const t of s.teams) if (!absent.includes(t)) came.add(t);
+    }
+  }
+  return (state.rankings.standings?.rows ?? []).filter((r) => came.has(r.team)).length;
+}
+
 /** The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. */
 export function fewestPlayoffTeams(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>): number | null {
   const size = pack.alliances?.size ?? 0;
@@ -188,11 +235,16 @@ export interface AllianceCountChoice {
   formats: Array<{ id: string; label: string }>;
 }
 
-/** Every alliance count with a playoff format and enough teams for full alliances, ascending. */
-export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>, teamCount: number): AllianceCountChoice[] {
+/**
+ * Every alliance count with a playoff format and enough teams, ascending.
+ * `teamCount` is every team that played qualification matches, and `present`
+ * the ones taking part. Alliances must be complete unless the pack lets one
+ * play short; then each still needs a captain.
+ */
+export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>, teamCount: number, present = teamCount): AllianceCountChoice[] {
   const size = pack.alliances?.size ?? 0;
   if (!pack.alliances || size < 1) return [];
-  const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount).sort((a, b) => a - b);
+  const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount && (pack.alliances!.incompleteAlliances ? c : c * size) <= present).sort((a, b) => a - b);
   return counts.map((count) => ({ count, formats: pack.playoffFormats.filter((f) => f.alliances === count).map((f) => ({ id: f.id, label: f.label })) }));
 }
 
@@ -201,8 +253,9 @@ export function defaultChoice(
   pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>,
   teamCount: number,
   settings?: Pick<EventSettings, 'allianceCount' | 'playoffFormat'> | null,
+  present = teamCount,
 ): { count: number; formatId: string } | null {
-  const choices = allianceCountChoices(pack, teamCount);
+  const choices = allianceCountChoices(pack, teamCount, present);
   if (choices.length === 0) return null;
   const has = (n: number | null | undefined) => (typeof n === 'number' ? choices.find((c) => c.count === n) : undefined);
   const row = pack.alliances ? defaultAllianceCount(pack.alliances, teamCount) : null;
@@ -246,10 +299,11 @@ export function foldSelection(seedOrder: readonly string[], rules: SelectionRule
     onClock = { alliance, round: Math.floor(turn / count) + 1, pick: (turn % count) + 1, of: count };
     const free = available.some((t) => !(rules.declinedCannotBePicked && declined.includes(t)));
     // Inviting a lower captain needs a team left to take that captain's place.
-    const captain = onClock.round === 1 && rules.captainPromotion && available.length > 0 && alliances.some((x) => x.alliance > alliance && x.captain !== '');
+    const captain =
+      onClock.round === 1 && rules.captainPromotion && available.length > 0 && alliances.some((x) => x.alliance > alliance && x.captain !== '' && !(rules.declinedCannotBePicked && declined.includes(x.captain)));
     stuck = !free && !captain;
   }
-  return { alliances, available, declined, onClock, complete, stuck, last: answers[answers.length - 1] ?? null };
+  return { alliances, available, declined, out: [], onClock, complete, stuck, last: answers[answers.length - 1] ?? null };
 }
 
 /** The first reason an answer is refused, or null. */
@@ -258,12 +312,14 @@ export function answerProblem(view: SelectionView, rules: SelectionRules, a: { a
   const clock = view.onClock;
   if (a.alliance !== clock.alliance) return PLAYOFF_SAYS.notChoosing(a.alliance, clock.alliance);
   const on = view.alliances.find((x) => x.captain === a.team || x.picks.includes(a.team));
+  if (view.out.includes(a.team)) return PLAYOFF_SAYS.outRefused(a.team);
   if (!on && !view.available.includes(a.team)) return PLAYOFF_SAYS.notInRankings(a.team);
   if (on && on.captain === a.team && on.alliance !== clock.alliance) {
     if (clock.round > 1) return PLAYOFF_SAYS.captainRound;
     if (!rules.captainPromotion) return PLAYOFF_SAYS.noPromotion;
     if (on.alliance < clock.alliance) return PLAYOFF_SAYS.higherCaptain(a.team, on.alliance, clock.alliance);
-    return rules.declinedCannotBePicked && view.declined.includes(a.team) ? PLAYOFF_SAYS.declinedBefore(a.team) : null;
+    if (rules.declinedCannotBePicked && view.declined.includes(a.team)) return PLAYOFF_SAYS.declinedBefore(a.team);
+    return a.response === 'accepted' && view.available.length === 0 ? PLAYOFF_SAYS.noNextCaptain(a.team) : null;
   }
   if (on) return PLAYOFF_SAYS.onAlliance(a.team, on.alliance);
   if (rules.declinedCannotBePicked && view.declined.includes(a.team)) return PLAYOFF_SAYS.declinedBefore(a.team);
@@ -283,14 +339,17 @@ export function promotionPreview(view: SelectionView, seedOrder: readonly string
 
 export function selectionRules(slice: PlayoffsSlice): SelectionRules {
   const s = slice.selection;
-  return { allianceCount: s.allianceCount, picksPerAlliance: s.picksPerAlliance, captainPromotion: s.captainPromotion, declinedCannotBePicked: s.declinedCannotBePicked };
+  return { allianceCount: s.allianceCount, picksPerAlliance: s.picksPerAlliance, captainPromotion: s.captainPromotion, declinedCannotBePicked: s.declinedCannotBePicked, ...(s.incompleteAlliances ? { incompleteAlliances: true } : {}) };
 }
 
 /** Selection as it stands, with any backup in its replaced team's place; null before it starts. */
 export function selectionView(slice: PlayoffsSlice | undefined): SelectionView | null {
   const p = slice ?? emptyPlayoffs();
   if (p.selection.status === 'none') return null;
-  const view = foldSelection(p.selection.seedOrder, selectionRules(p), p.selection.answers);
+  // A team not taking part is never seated, so every captain below it moves up one (FTC T701, FRC T601).
+  const out = p.notPlaying ?? [];
+  const view = foldSelection(out.length > 0 ? p.selection.seedOrder.filter((t) => !out.includes(t)) : p.selection.seedOrder, selectionRules(p), p.selection.answers);
+  view.out = p.selection.seedOrder.filter((t) => out.includes(t));
   for (const b of p.backups) {
     const a = view.alliances.find((x) => x.alliance === b.alliance);
     if (!a || a.backup) continue;
@@ -303,12 +362,39 @@ export function selectionView(slice: PlayoffsSlice | undefined): SelectionView |
   return view;
 }
 
+/** True when selection may finish: every alliance is full, or no team is left to pick and the season lets an alliance play short. */
+export function selectionCanFinish(view: SelectionView, rules: SelectionRules): boolean {
+  return view.complete || (view.stuck && rules.incompleteAlliances === true && view.alliances.every((a) => a.captain !== ''));
+}
+
+/**
+ * Why a team cannot be marked not taking part, or taking part again, or null.
+ * Free before selection starts; after that only while no alliance that has
+ * chosen would change.
+ */
+export function takingPartProblem(slice: PlayoffsSlice, team: string, takingPart: boolean): string | null {
+  if (slice.bracket.published) return PLAYOFF_SAYS.locked;
+  if (slice.selection.status === 'final') return PLAYOFF_SAYS.reopenFirst;
+  const out = slice.notPlaying ?? [];
+  if (out.includes(team) !== takingPart) return takingPart ? PLAYOFF_SAYS.alreadyIn(team) : PLAYOFF_SAYS.alreadyOut(team);
+  if (slice.selection.status === 'none') return null;
+  if (!slice.selection.seedOrder.includes(team)) return PLAYOFF_SAYS.notInRankings(team);
+  const before = selectionView(slice)!;
+  const picked = before.alliances.find((a) => a.picks.includes(team));
+  if (picked) return PLAYOFF_SAYS.pickedAlready(team, picked.alliance);
+  const after = selectionView({ ...slice, notPlaying: takingPart ? out.filter((t) => t !== team) : [...out, team] })!;
+  const changed = before.alliances.find((a, i) => a.picks.length > 0 && (after.alliances[i]!.captain !== a.captain || after.alliances[i]!.picks.join() !== a.picks.join()));
+  if (changed) return takingPart ? PLAYOFF_SAYS.cannotReturn(team) : PLAYOFF_SAYS.captainChose(changed.alliance);
+  if (after.alliances.some((a) => a.captain === '')) return `${PLAYOFF_SAYS.tooFew(after.alliances.filter((a) => a.captain !== '').length, after.alliances.length)} ${PLAYOFF_SAYS.stuckTodo}`;
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Bracket shape
 // ---------------------------------------------------------------------------
 
 export type BracketColumn = 'upper' | 'lower' | 'finals';
-export type SeriesStatus = 'waiting' | 'scheduled' | 'onField' | 'decided' | 'notNeeded';
+export type SeriesStatus = 'waiting' | 'scheduled' | 'onField' | 'decided' | 'tied' | 'notNeeded';
 
 const sameRefs = (a: BracketMatch, b: BracketMatch) => JSON.stringify([a.red, a.blue]) === JSON.stringify([b.red, b.blue]);
 
@@ -332,12 +418,14 @@ export function seriesSlot(format: Pick<PlayoffFormat, 'matches'>, id: string): 
 
 export function seriesTitle(format: Pick<PlayoffFormat, 'matches'>, id: string): string {
   const s = seriesSlot(format, id);
-  return s.level === 'final' ? `Final ${s.set}` : `Playoff match ${s.set}`;
+  if (s.level === 'playoff') return `Playoff match ${s.set}`;
+  return s.set > LAST_FINAL ? `Overtime ${s.set - LAST_FINAL}` : `Final ${s.set}`;
 }
 
 export function seriesShort(format: Pick<PlayoffFormat, 'matches'>, id: string): string {
   const s = seriesSlot(format, id);
-  return s.level === 'final' ? `F${s.set}` : `M${s.set}`;
+  if (s.level === 'playoff') return `M${s.set}`;
+  return s.set > LAST_FINAL ? `OT${s.set - LAST_FINAL}` : `F${s.set}`;
 }
 
 /** Finals for the final group; lower when a slot comes from a loss, or from a lower entry's winner; else upper. */
@@ -374,16 +462,58 @@ export function playoffMatchOutcome(result: Pick<MatchResult, 'sides' | 'result'
   return flag.winner === 'red' || flag.winner === 'blue' ? flag.winner : null;
 }
 
+/** Who won a committed playoff match: its stored outcome first, then its disqualifications and its score. */
+export function playoffWinner(result: Pick<MatchResult, 'sides' | 'result' | 'outcome'>, dqLosesForAlliance: boolean): 'red' | 'blue' | 'tie' | null {
+  return result.outcome ? playoffMatchOutcome({ sides: [], result: result.outcome }, false) : playoffMatchOutcome(result, dqLosesForAlliance);
+}
+
 /**
- * The outcome to store with a bracket match's result when a disqualification,
- * not the score, decided it. Undefined when the score decided it, and for a
+ * The outcome to store with a bracket match's result when a disqualification
+ * or one of the season's tiebreakers, not the score, decided it. Undefined
+ * when the score decided it, when a tie stands or is replayed, and for a
  * match outside the bracket. Everyone else reads the stored outcome.
  */
-export function playoffOutcome(slice: PlayoffsSlice | undefined, matchKey: string, result: Pick<MatchResult, 'sides' | 'result'>): MatchOutcome | undefined {
-  if (!slice?.bracket.matchSeries[matchKey]) return undefined;
+export function playoffOutcome(slice: PlayoffsSlice | undefined, matchKey: string, result: Pick<MatchResult, 'sides' | 'result'>, tiebreakers: readonly PlayoffTiebreaker[] = []): MatchOutcome | undefined {
+  const series = slice?.bracket.matchSeries[matchKey];
+  if (!slice || !series) return undefined;
   const decided = playoffMatchOutcome(result, slice.bracket.dqLosesForAlliance);
-  if (decided === null || decided === playoffMatchOutcome(result, false)) return undefined;
+  if (decided === null) return undefined;
+  if (decided === playoffMatchOutcome(result, false)) {
+    const format = slice.bracket.format;
+    const disqualified = slice.bracket.dqLosesForAlliance && result.sides.some((s) => s.disqualified.length > 0);
+    if (decided !== 'tie' || disqualified || !format || tieStands(format, series.seriesId)) return undefined;
+    return tiebreak(result, tiebreakers);
+  }
   return { winner: decided === 'tie' ? null : decided, tie: decided === 'tie', reason: 'disqualification' };
+}
+
+/** The first tiebreaker the two alliances are not level on, or undefined when they are level on all of them. */
+function tiebreak(result: Pick<MatchResult, 'sides'>, tiebreakers: readonly PlayoffTiebreaker[]): MatchOutcome | undefined {
+  const of = (side: string, t: PlayoffTiebreaker) => result.sides.find((s) => s.id === side)?.aggregates[t.aggregate] ?? 0;
+  const t = tiebreakers.find((x) => of('red', x) !== of('blue', x));
+  return t ? { winner: of('red', t) > of('blue', t) ? 'red' : 'blue', tie: false, reason: 'tiebreak', criterion: t.label } : undefined;
+}
+
+/** True for a final whose tie counts for neither alliance: no tiebreaker and no replay. Overtime is not one. */
+function tieStands(format: PlayoffFormat, seriesId: string): boolean {
+  return format.finals?.tiesStand === true && finalGroup(format).includes(seriesId) && !format.matches.find((m) => m.id === seriesId)?.overtime;
+}
+
+/**
+ * The bracket with its season's finals rule. An earlier version saved a
+ * bracket without one and played every finals to two wins with ties replayed.
+ * `formats` are the event's season's: the one with the same id gives the rule
+ * and any overtime. Without it the bracket keeps the old rule. The same state when there is nothing to add.
+ */
+export function withPlayoffRules(state: OpenArenaState, formats: readonly PlayoffFormat[] = []): OpenArenaState {
+  const format = state.playoffs?.bracket.format;
+  if (!format || format.finals || format.kind === 'singleElimination') return state;
+  const season = formats.find((f) => f.id === format.id);
+  const later = finalGroup(format).slice(1);
+  const matches = season?.finals?.endsWhen === 'secondLoss' ? format.matches.map((m) => (later.includes(m.id) ? { ...m, ifNeeded: true } : m)) : format.matches;
+  const overtime = season?.matches.filter((m) => m.overtime) ?? [];
+  const next: PlayoffFormat = { ...format, finals: season?.finals ?? { endsWhen: 'twoWins' }, matches: [...matches, ...overtime] };
+  return { ...state, playoffs: { ...state.playoffs, bracket: { ...state.playoffs.bracket, format: next } } };
 }
 
 /** Adds the outcome to results a log or snapshot from before it was stored left without one. The same state when none is missing. */
@@ -398,6 +528,8 @@ export function withPlayoffOutcomes(state: OpenArenaState): OpenArenaState {
 }
 
 export type PlayoffWrite =
+  /** A match still scheduled for an entry the bracket does not need. */
+  | { kind: 'drop'; seriesId: string; matchKey: string }
   | { kind: 'advance'; seriesId: string; winner: number; loser: number; matchKey: string }
   | { kind: 'schedule'; seriesId: string; matchKey: string; level: Extract<MatchLevel, 'playoff' | 'final'>; set: number; number: number; red: number; blue: number };
 
@@ -413,37 +545,31 @@ function attemptOutcome(state: OpenArenaState, slice: PlayoffsSlice, key: string
   const record = state.matches.byKey[key];
   const result = state.scoring.results[key];
   if (!record || !result || !DONE.includes(record.state)) return null;
-  return playoffMatchOutcome(result, slice.bracket.dqLosesForAlliance);
+  return playoffWinner(result, slice.bracket.dqLosesForAlliance);
 }
 
-/**
- * True while an if-needed entry still has to be played. A double elimination
- * final group is a series: it ends when one alliance has won most of its
- * entries, whatever either alliance lost before the finals.
- */
-function stillNeeded(format: PlayoffFormat, decided: Map<string, { winner: number; loser: number }>, entryId: string): boolean {
-  const finals = finalGroup(format);
-  if (format.kind === 'doubleElimination' && finals.includes(entryId)) {
-    const groupWins = new Map<number, number>();
-    for (const id of finals) {
-      const d = decided.get(id);
-      if (d) groupWins.set(d.winner, (groupWins.get(d.winner) ?? 0) + 1);
-    }
-    const majority = Math.floor(finals.length / 2) + 1;
-    return ![...groupWins.values()].some((w) => w >= majority);
-  }
+type Decided = Map<string, { winner: number; loser: number }>;
+
+/** The alliance with two wins among these entries, or null. */
+function twoWins(decided: Decided, ids: readonly string[]): number | null {
   const wins = new Map<number, number>();
-  const losses = new Map<number, number>();
-  for (const d of decided.values()) {
-    wins.set(d.winner, (wins.get(d.winner) ?? 0) + 1);
-    losses.set(d.loser, (losses.get(d.loser) ?? 0) + 1);
+  for (const id of ids) {
+    const d = decided.get(id);
+    if (d) wins.set(d.winner, (wins.get(d.winner) ?? 0) + 1);
   }
-  if (format.kind === 'bestOf') return ![...wins.values()].some((w) => w >= 2);
-  if (format.kind === 'doubleElimination') return Array.from({ length: format.alliances }, (_, i) => i + 1).filter((a) => (losses.get(a) ?? 0) < 2).length > 1;
-  return true;
+  return [...wins].find(([, w]) => w >= 2)?.[0] ?? null;
 }
 
-function resolveRef(ref: SlotRef, decided: Map<string, { winner: number; loser: number }>): number | null {
+/** True while an if-needed final still has to be played, by the format's finals rule. */
+function stillNeeded(format: PlayoffFormat, decided: Decided): boolean {
+  if (format.kind === 'singleElimination') return true;
+  if (format.finals?.endsWhen !== 'secondLoss') return twoWins(decided, finalGroup(format)) === null;
+  const losses = new Map<number, number>();
+  for (const d of decided.values()) losses.set(d.loser, (losses.get(d.loser) ?? 0) + 1);
+  return Array.from({ length: format.alliances }, (_, i) => i + 1).filter((a) => (losses.get(a) ?? 0) < 2).length > 1;
+}
+
+function resolveRef(ref: SlotRef, decided: Decided): number | null {
   if ('seed' in ref) return ref.seed;
   if ('winnerOf' in ref) return decided.get(ref.winnerOf)?.winner ?? null;
   return decided.get(ref.loserOf)?.loser ?? null;
@@ -453,33 +579,58 @@ interface EntryPlan {
   entry: BracketMatch;
   red: number | null;
   blue: number | null;
-  status: 'decided' | 'notNeeded' | 'blocked' | 'ready';
+  status: 'decided' | 'tied' | 'notNeeded' | 'blocked' | 'ready';
 }
 
-/** Each entry's slots and whether it may be played, from the decided entries. */
-function planEntries(format: PlayoffFormat, decided: Map<string, { winner: number; loser: number }>): EntryPlan[] {
+const SETTLED: ReadonlySet<EntryPlan['status']> = new Set(['decided', 'tied', 'notNeeded']);
+
+/** Each entry's slots and whether it may be played, from the decided entries and the finals whose tie stands. */
+function planEntries(format: PlayoffFormat, decided: Decided, tied: ReadonlySet<string>): EntryPlan[] {
   const finals = finalGroup(format);
   const out: EntryPlan[] = [];
   format.matches.forEach((entry, i) => {
     const red = resolveRef(entry.red, decided);
     const blue = resolveRef(entry.blue, decided);
     if (decided.has(entry.id)) return out.push({ entry, red, blue, status: 'decided' });
-    const earlierSettled = out.slice(0, i).every((p) => p.status === 'decided' || p.status === 'notNeeded');
+    if (tied.has(entry.id)) return out.push({ entry, red, blue, status: 'tied' });
+    const earlierSettled = out.slice(0, i).every((p) => SETTLED.has(p.status));
     if (finals.includes(entry.id) && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
-    if (entry.ifNeeded && earlierSettled && !stillNeeded(format, decided, entry.id)) return out.push({ entry, red, blue, status: 'notNeeded' });
+    if (entry.ifNeeded && earlierSettled && !stillNeeded(format, decided)) return out.push({ entry, red, blue, status: 'notNeeded' });
     if (entry.ifNeeded && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
     out.push({ entry, red, blue, status: red !== null && blue !== null ? 'ready' : 'blocked' });
   });
   return out;
 }
 
-function decidedOf(slice: PlayoffsSlice): Map<string, { winner: number; loser: number }> {
-  return new Map(slice.bracket.advanced.map((a) => [a.seriesId, { winner: a.winner, loser: a.loser }]));
+/** The entries the log advanced. */
+function decidedOf(slice: PlayoffsSlice): Decided {
+  const decided: Decided = new Map(slice.bracket.advanced.map((a) => [a.seriesId, { winner: a.winner, loser: a.loser }]));
+  const format = slice.bracket.format;
+  if (format?.finals?.endsWhen !== 'secondLoss') return decided;
+  // An earlier version played on after the second loss. A champion it crowned, by two wins, stays; otherwise a final past the end counts for nothing.
+  const finals = finalGroup(format);
+  if (twoWins(decided, finals) !== null) return decided;
+  const kept: Decided = new Map([...decided].filter(([id]) => !finals.includes(id)));
+  for (const id of finals) {
+    const d = decided.get(id);
+    if (d && stillNeeded(format, kept)) kept.set(id, d);
+  }
+  return kept;
+}
+
+/** Finals whose last attempt was committed as a tie that stands. */
+function tiedOf(state: OpenArenaState, slice: PlayoffsSlice, format: PlayoffFormat): Set<string> {
+  const stands = (id: string) => {
+    const last = tieStands(format, id) ? attemptsOf(state, slice, id).at(-1) : undefined;
+    return last !== undefined && attemptOutcome(state, slice, last) === 'tie';
+  };
+  return new Set(format.matches.map((m) => m.id).filter(stands));
 }
 
 /**
  * What the bracket should write now: advances for committed results, then
- * matches whose slots are known. Applying them and calling again gives [].
+ * matches whose slots are known, and scheduled matches it does not need.
+ * Applying them and calling again gives [].
  */
 export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   const slice = state.playoffs ?? emptyPlayoffs();
@@ -487,8 +638,11 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   if (!slice.bracket.published || !format) return [];
   const writes: PlayoffWrite[] = [];
   const decided = decidedOf(slice);
+  const tied = tiedOf(state, slice, format);
   for (const entry of format.matches) {
     if (decided.has(entry.id)) continue;
+    // A final played after the bracket ended (an earlier version scheduled it) decides nothing.
+    if (entry.ifNeeded && !stillNeeded(format, decided)) continue;
     const key = attemptsOf(state, slice, entry.id).at(-1);
     if (!key) continue;
     const outcome = attemptOutcome(state, slice, key);
@@ -499,9 +653,12 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
     writes.push({ kind: 'advance', seriesId: entry.id, winner, loser, matchKey: key });
     decided.set(entry.id, { winner, loser });
   }
-  for (const plan of planEntries(format, decided)) {
-    if (plan.status !== 'ready') continue;
+  for (const plan of planEntries(format, decided, tied)) {
     const attempts = attemptsOf(state, slice, plan.entry.id);
+    if (plan.status === 'notNeeded') {
+      for (const matchKey of attempts) if (['scheduled', 'replayPending'].includes(state.matches.byKey[matchKey]?.state ?? '')) writes.push({ kind: 'drop', seriesId: plan.entry.id, matchKey });
+    }
+    if (plan.status !== 'ready') continue;
     const last = attempts.at(-1);
     const slot = seriesSlot(format, plan.entry.id);
     const schedule = (n: number) =>
@@ -510,6 +667,36 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
     else if (format.tiesReplay && attemptOutcome(state, slice, last) === 'tie') schedule(attempts.length + 1);
   }
   return writes;
+}
+
+/** The state as if the matches in `held` had no result yet and moved nothing. Matches scheduled from them go too, when named in `drop`. */
+export function withoutPlayoffResults(state: OpenArenaState, held: ReadonlySet<string>, drop: ReadonlySet<string> = new Set()): OpenArenaState {
+  const slice = state.playoffs;
+  if (!slice || ![...held].some((k) => slice.bracket.matchSeries[k])) return state;
+  const keep = <T>(map: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(map).filter(([k]) => !drop.has(k)));
+  return {
+    ...state,
+    matches: { ...state.matches, byKey: keep(state.matches.byKey), order: state.matches.order.filter((k) => !drop.has(k)) },
+    scoring: { ...state.scoring, results: Object.fromEntries(Object.entries(state.scoring.results).filter(([k]) => !held.has(k))) },
+    playoffs: { ...slice, bracket: { ...slice.bracket, matchSeries: keep(slice.bracket.matchSeries), advanced: slice.bracket.advanced.filter((a) => !held.has(a.matchKey)) } },
+  };
+}
+
+/** Matches on the schedule only because of a result in `held`: the next ones in the bracket, or a tie's replay. One already on a field is not among them. */
+export function unpostedPlayoffMatches(state: OpenArenaState, held: ReadonlySet<string>): ReadonlySet<string> {
+  const before = withoutPlayoffResults(state, held);
+  const slice = before.playoffs;
+  const format = slice?.bracket.format;
+  if (before === state || !slice || !format) return new Set();
+  const out = new Set<string>();
+  for (const plan of planEntries(format, decidedOf(slice), tiedOf(before, slice, format))) {
+    let afterHeld = false;
+    for (const k of attemptsOf(before, slice, plan.entry.id)) {
+      if (before.matches.byKey[k]!.state === 'scheduled' && (afterHeld || plan.status === 'blocked')) out.add(k);
+      afterHeld ||= held.has(k);
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -532,8 +719,10 @@ export interface SeriesView {
   replays: number;
   scores: { red: number; blue: number } | null;
   winner: number | null;
-  /** Set when a disqualification, not the score, decided the series. */
-  decidedBy: 'disqualification' | null;
+  /** Set when a disqualification or a tiebreaker, not the score, decided the series. */
+  decidedBy: MatchOutcome['reason'] | null;
+  /** What broke the tie, such as "major foul points". Only when `decidedBy` is `tiebreak`. */
+  criterion?: string;
 }
 
 export interface BracketView {
@@ -562,17 +751,19 @@ export function bracketView(state: OpenArenaState): BracketView | null {
   const format = slice.bracket.format;
   if (!slice.bracket.published || !format) return null;
   const decided = decidedOf(slice);
-  const plans = planEntries(format, decided);
-  const series: SeriesView[] = plans.map((p) => {
+  const plans = planEntries(format, decided, tiedOf(state, slice, format));
+  // Overtime is on the bracket only once it is scheduled: most finals never need it.
+  const shown = plans.filter((p) => !p.entry.overtime || attemptsOf(state, slice, p.entry.id).length > 0);
+  const series: SeriesView[] = shown.map((p) => {
     const id = p.entry.id;
     const keys = attemptsOf(state, slice, id);
     const last = keys.at(-1);
     const record = last ? state.matches.byKey[last] : undefined;
     const result = last ? state.scoring.results[last] : undefined;
     let status: SeriesStatus = 'waiting';
-    if (p.status === 'decided') status = 'decided';
-    else if (p.status === 'notNeeded') status = 'notNeeded';
-    else if (record) status = ON_FIELD.includes(record.state) ? 'onField' : 'scheduled';
+    if (p.status === 'decided' || p.status === 'tied' || p.status === 'notNeeded') status = p.status;
+    // Committed with no result here: its score waits for the desk to post it.
+    else if (record) status = ON_FIELD.includes(record.state) || (record.state === 'committed' && !result) ? 'onField' : 'scheduled';
     const score = (side: string) => result?.sides.find((s) => s.id === side)?.score ?? 0;
     return {
       seriesId: id,
@@ -590,9 +781,10 @@ export function bracketView(state: OpenArenaState): BracketView | null {
       scores: result ? { red: score('red'), blue: score('blue') } : null,
       winner: decided.get(id)?.winner ?? null,
       decidedBy: status === 'decided' ? (result?.outcome?.reason ?? null) : null,
+      ...(status === 'decided' && result?.outcome?.criterion ? { criterion: result.outcome.criterion } : {}),
     };
   });
-  const settled = plans.every((p) => p.status === 'decided' || p.status === 'notNeeded');
+  const settled = plans.every((p) => SETTLED.has(p.status));
   const lastDecided = [...plans].reverse().find((p) => p.status === 'decided');
   const champion = settled && lastDecided ? decided.get(lastDecided.entry.id)!.winner : null;
   const finalist = settled && lastDecided ? decided.get(lastDecided.entry.id)!.loser : null;

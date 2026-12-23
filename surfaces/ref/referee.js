@@ -3,8 +3,9 @@
  * Head referee panel. Shows the match in review: each side's score, a band
  * that says what stands between the panel and the commit, the values where
  * stations differ (settled with one tap), the breakdown by part, the head
- * referee's own fouls, every station's entry and when it sent final, a
- * guarded disqualify, and the commit sheet. A station can be marked lost,
+ * referee's own fouls (open while the match runs) and the Fouls checked tap,
+ * a guarded disqualify the core keeps, the values nobody entered, every
+ * station's entry and when it sent final, and the commit sheet. A station can be marked lost,
  * its values scored as zero, and any value set with a reason. Before commit,
  * scores say leads or tied.
  */
@@ -16,12 +17,14 @@ import { fieldLabel, matchTitle, sideLabel, stationLabel } from '../shared/model
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
+  DQ_CHANGED,
   DQ_WORDS,
   SCORES_CHANGED,
   choiceOptions,
   commitAction,
   commitSummary,
   dqLabel,
+  enteredWords,
   foulReason,
   leadWords,
   pathWords,
@@ -38,7 +41,7 @@ import {
   whatLine,
 } from './review-words.js';
 import { touchGuard } from '../shared/guard.js';
-import { SAYS } from '../shared/says.js';
+import { PANEL_SAYS, SAYS, fill } from '../shared/says.js';
 
 restartOnError();
 
@@ -54,6 +57,8 @@ const guard = touchGuard(app, document, () => {
 });
 /** @type {string | null} */
 let chosen = null;
+/** @type {string | null} The match that opened by itself. It stays while it runs or is in review, so another field never moves the panel. */
+let held = null;
 /** @type {Record<string, unknown>} Values staged in "Set a value", saved together with a reason. */
 let pending = {};
 /** @type {Record<string, unknown>} Values sent on a tap (a settled difference, a foul), shown until the core answers. */
@@ -61,8 +66,8 @@ let inflight = {};
 let reason = '';
 let setReason = '';
 let editing = false;
-/** @type {Map<string, Set<string>>} Teams marked for disqualification, under the match they were marked in, so a mark never reaches another match. */
-const dqMarks = new Map();
+/** @type {Record<string, boolean>} Disqualification marks on their way to the core, by team. The core keeps the marks; this page only shows them. */
+let marking = {};
 /** @type {string | null} The match the page last drew. */
 let drawn = null;
 /** @type {HTMLElement | null} The band over the last review while the desk does not answer. */
@@ -78,13 +83,13 @@ let signingIn = false;
 let last = null;
 /** @type {string} */
 let lastShape = '';
-/** @type {{ matchKey: string, totals: string, dq: string[] } | null} The commit sheet, open after the first tap on Commit. */
+/** @type {{ matchKey: string, totals: string, dq: string[] } | null} The scores and marks shown on the commit sheet, open after the first tap on Commit. */
 let confirming = null;
 /** @type {{ matchKey: string } | null} The send-back sheet, open after a tap on Send back to scorers. */
 let returning = null;
 /** What the head referee asks the scorers to check, kept while the sheet redraws. */
 let backReason = '';
-/** @type {{ matchKey: string, totals: Record<string, number> } | null} The open match the action bar acts on. */
+/** @type {{ matchKey: string, totals: Record<string, number>, dq: string[] } | null} The open match the action bar acts on. */
 let current = null;
 /** @type {{ pack: any, profile: any }} */
 let season = { pack: null, profile: null };
@@ -97,9 +102,15 @@ const timeOf = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 };
 
+/** Whether a match waits for the head referee, or with `running` also runs. A posted one never does. @param {{ state: string, unfinished?: unknown }} m @param {boolean} [running] */
+const inReview = (m, running = false) => m.state === 'scoring' || m.state === 'underReview' || (Boolean(m.unfinished) && m.state !== 'posted') || (running && m.state === 'running');
+
 async function refresh() {
   if (signingIn) return;
-  const r = await get(`/api/review${chosen ? `?match=${encodeURIComponent(chosen)}` : ''}`);
+  const asked = chosen ?? held;
+  const r = await get(`/api/review${asked ? `?match=${encodeURIComponent(asked)}` : ''}`);
+  // The panel moved to another match while this answer was on its way.
+  if (asked !== (chosen ?? held)) return;
   if (r.status === 401 || r.status === 403) {
     signingIn = true;
     lastShape = '';
@@ -126,6 +137,12 @@ async function refresh() {
     return;
   }
   lostBand?.remove();
+  if (!chosen) {
+    const was = held;
+    held = r.view && inReview({ state: r.view.record.state, unfinished: r.view.unfinished }, true) ? r.matchKey : null;
+    // Done with: the core picks the next one.
+    if (was && !held) return refresh();
+  }
   const loaded = new Set(Object.values(tabletState()?.matches?.onField ?? {}).filter(Boolean));
   // With no match in review the last line stays, but only until the next match is on the field.
   if (onField && !r.view && line && [...loaded].some((k) => !onField?.has(k))) {
@@ -145,6 +162,8 @@ async function refresh() {
     r.view?.parts,
     r.view?.result?.committedAt,
     r.view?.unfinished,
+    r.view?.dqMarks,
+    r.view?.foulsChecked,
     r.stations?.map((/** @type {any} */ s) => (s.lastSeenMsAgo === null ? -1 : Math.floor(s.lastSeenMsAgo / 20000))),
     r.candidates,
     r.restoredAwaitingConfirm,
@@ -197,6 +216,27 @@ async function send(matchKey, path, value, why) {
   } else if (lineBad) line = '';
   lastShape = '';
   await refresh();
+  render();
+}
+
+/** Posts a fact the core keeps (a disqualification mark, Fouls checked) and draws its answer. Staged values stay. @param {string} path @param {Record<string, unknown>} body */
+async function record(path, body) {
+  const r = await post(path, body);
+  if (!r.ok) {
+    line = [r.says, ...(r.problems ?? [])].filter(Boolean).join(' ');
+    lineBad = true;
+  } else if (lineBad) line = '';
+  lastShape = '';
+  await refresh();
+}
+
+/** Marks a team for disqualification in the core, or takes the mark back. @param {string} matchKey @param {string} team @param {boolean} marked */
+async function mark(matchKey, team, marked) {
+  marking = { ...marking, [team]: marked };
+  render();
+  await record('/api/review/disqualify', { matchKey, team, marked });
+  const { [team]: _sent, ...rest } = marking;
+  marking = rest;
   render();
 }
 
@@ -280,6 +320,7 @@ function draw() {
     drawn = r.matchKey ?? null;
     pending = {};
     inflight = {};
+    marking = {};
     dqStep = null;
     editing = false;
     confirming = null;
@@ -287,10 +328,6 @@ function draw() {
     backReason = '';
     // With no match to show, the last line stays: it says how the last one ended.
     if (drawn) line = '';
-  }
-  // A mark lasts until the score is saved: committed, stopped, or to be played again, the match starts with none.
-  for (const key of dqMarks.keys()) {
-    if (!(r.candidates ?? []).some((/** @type {any} */ c) => c.matchKey === key && (c.state === 'scoring' || c.state === 'underReview' || c.unfinished))) dqMarks.delete(key);
   }
   /** @param {string} id */
   const stationName = (id) => r.stations?.find((/** @type {any} */ s) => s.stationId === id)?.label ?? stationLabel(id, labels);
@@ -303,7 +340,7 @@ function draw() {
     app.append(band({ tone: 'warn', icon: 'bang', what: 'This event was rebuilt from a backup.', todo: 'Confirm the next match before anything starts.' }, [h('div', { class: 'band-act' }, [b])]));
   }
 
-  const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string }>} */ (r.candidates ?? []);
+  const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string, unfinished?: boolean }>} */ (r.candidates ?? []);
   const v = r.view;
   if (candidates.length > 1 || (!v && candidates.length > 0) || chosen) {
     const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
@@ -314,6 +351,7 @@ function draw() {
     pick.value = chosen ?? '';
     pick.addEventListener('change', () => {
       chosen = pick.value || null;
+      held = null;
       pending = {};
       inflight = {};
       dqStep = null;
@@ -338,6 +376,10 @@ function draw() {
       confirming = null;
       line = SCORES_CHANGED;
       lineBad = true;
+    } else if (!v.result && [...confirming.dq].sort().join() !== [...(v.dqMarks ?? [])].sort().join()) {
+      confirming = null;
+      line = DQ_CHANGED;
+      lineBad = true;
     }
   }
   if (line) app.append(band({ tone: lineBad ? 'bad' : 'info', icon: lineBad ? 'bang' : 'check', what: line, todo: '' }));
@@ -353,6 +395,12 @@ function draw() {
   const state = v.record.state;
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
+  const running = state === 'running';
+  // The core's marks, with the ones on their way.
+  const dq = new Set(v.dqMarks ?? []);
+  for (const [team, on] of Object.entries(marking)) on ? dq.add(team) : dq.delete(team);
+  /** @type {Array<{ team: string, counts: string }>} */
+  const noShows = v.noShows ?? [];
   // A commit that stopped partway: it can only be committed again, with its disqualified teams while no score is saved.
   const again = Boolean(v.unfinished);
   const fieldId = v.record.match.fieldId;
@@ -368,11 +416,12 @@ function draw() {
       'div',
       { class: 'totals' },
       v.record.match.sides.map((/** @type {any} */ s) =>
-        h('div', { class: 'tside', 'data-side': s.id }, [h('span', { class: 'label' }, [lead[s.id] ?? sideWord(s.id)]), h('span', { class: 'n' }, [String(totals[s.id] ?? 0)]), h('span', { class: 'tm' }, [s.teams.join(' \u00b7 ')])]),
+        h('div', { class: 'tside', 'data-side': s.id }, [h('span', { class: 'label' }, [lead[s.id] ?? sideWord(s.id)]), h('span', { class: 'n' }, [String(totals[s.id] ?? 0)]), h('span', { class: 'tm' }, [s.teams.map((/** @type {string} */ t) => (noShows.some((n) => n.team === t) ? `${t} (no-show)` : t)).join(' \u00b7 ')])]),
       ),
     ),
   );
-  if (!open && !committed && !again) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
+  if (running) app.append(band({ tone: 'info', icon: 'clock', ...PANEL_SAYS['review.running'] }));
+  else if (!open && !committed && !again) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
 
   // What stands between the panel and the commit, in one band.
   const unsettled = v.differences.filter((/** @type {any} */ d) => !d.settled);
@@ -393,6 +442,7 @@ function draw() {
           blockers: v.blockers,
           counts: v.counts ?? { sentFinal: 0, stations: 0 },
           notFinal,
+          lost: (r.stations ?? []).filter((/** @type {any} */ s) => v.lost[s.stationId] !== undefined && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => ({ station: stationName(s.stationId), part: (v.entered ?? []).some((/** @type {any} */ x) => x.stationId === s.stationId && x.entered > (x.refereeChanged ?? 0)) })),
           practice: Boolean(v.practice),
           unfinished: again,
         }),
@@ -405,7 +455,7 @@ function draw() {
     const rows = [];
     for (const d of unsettled) {
       const info = v.paths[d.path] ?? { kind: typeof d.values[0]?.value === 'boolean' ? 'boolean' : 'count', label: d.label };
-      const w = pathWords(d.path, { fields, periods, labels, fallback: d.label });
+      const w = pathWords(d.path, { fields, periods, labels, fallback: d.label, team: info.team });
       /** @type {unknown[]} */
       const distinct = [];
       for (const x of d.values) if (!distinct.some((y) => JSON.stringify(y) === JSON.stringify(x.value))) distinct.push(x.value);
@@ -432,16 +482,18 @@ function draw() {
     }
     for (const d of settled) {
       const info = v.paths[d.path] ?? { kind: undefined };
-      const w = pathWords(d.path, { fields, periods, labels, fallback: d.label });
+      const w = pathWords(d.path, { fields, periods, labels, fallback: d.label, team: info.team });
       rows.push(h('div', { class: 'rcpt' }, [icon('check'), ' ', settledLine(w, valueWord(v.flat[d.path], info.kind, labels), '')]));
     }
     app.append(card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows)));
   }
 
-  // Breakdown by part, then the total.
+  // Breakdown by part, then the total. It goes under what the head referee acts on.
+  /** @type {Node[]} */
+  const below = [];
   const bd = refBreakdown(v.parts ?? {}, totals, season.pack);
   if (bd) {
-    app.append(
+    below.push(
       card(
         'Breakdown',
         null,
@@ -457,16 +509,27 @@ function draw() {
     );
   }
 
-  // The head referee's own values: fouls as a grid of counters.
+  // The head referee's own values: fouls as a grid of counters, open from the start of the match.
   const cells = refCells(v.paths, fields, v.record.match.sides.map((/** @type {any} */ s) => s.id), labels);
-  if (cells.length > 0) {
+  if (cells.length > 0 || open) {
     const grid = cells.map((c) => {
       const value = c.path in inflight ? inflight[c.path] : v.flat[c.path] ?? (c.kind === 'count' ? 0 : null);
       const info = { ...(v.paths[c.path] ?? {}), label: c.label };
-      const ctl = open ? control(c.path, info, value, (nv) => void send(r.matchKey, c.path, nv, foulReason(c.label, Number(nv)))) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
-      return h('div', { class: 'frow' }, [h('span', { class: 'fl' }, [c.label, ...(c.hint ? [h('small', {}, [c.hint])] : [])]), ctl]);
+      const ctl = open || running ? control(c.path, info, value, (nv) => void send(r.matchKey, c.path, nv, foulReason(c.label, Number(nv)))) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
+      return h('div', { class: 'frow', ...(c.side ? { 'data-side': c.side } : {}) }, [h('span', { class: 'fl' }, [c.label, ...(c.hint ? [h('small', {}, [c.hint])] : [])]), ctl]);
     });
-    app.append(card('Fouls', null, h('div', { class: 'card-body fgrid' }, grid)));
+    /** @type {Node[]} */
+    const checked = [];
+    if (open) {
+      const done = v.foulsChecked;
+      const words = PANEL_SAYS[done ? 'review.foulsDone' : 'review.foulsAsk'];
+      const b = h('button', { type: 'button', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Fouls checked']);
+      if (done) b.setAttribute('aria-label', 'Undo Fouls checked');
+      b.disabled = confirming !== null || Object.keys(inflight).length + Object.keys(marking).length > 0;
+      b.addEventListener('click', () => void record('/api/review/fouls-checked', { matchKey: r.matchKey, checked: !done }));
+      checked.push(h('div', { class: `checked${done ? ' done' : ''}` }, [h('div', {}, [h('b', {}, [fill(words.what, { time: done ? timeOf(done.at) : '' })]), words.todo]), b]));
+    }
+    app.append(card('Fouls', null, ...(grid.length ? [h('div', { class: 'card-body fgrid' }, grid)] : []), ...checked));
   }
 
   // Stations: each tablet, its entry, and when it sent final.
@@ -485,7 +548,7 @@ function draw() {
   const stationRows = (r.stations ?? []).map((/** @type {any} */ s) => {
     const entry = v.entries[s.stationId];
     const lost = v.lost[s.stationId];
-    const row = stationRow(s, entry, lost, timeOf);
+    const row = stationRow(s, entry, lost, timeOf, (v.entered ?? []).find((/** @type {any} */ x) => x.stationId === s.stationId) ?? null);
     /** @type {Array<Node | string>} */
     const entryCell = [row.entry];
     if (open && canMarkLost(s)) {
@@ -528,7 +591,7 @@ function draw() {
     lostTools.push(h('div', { class: 'reason' }, [reasonInput]));
   }
   const counts = v.counts ?? { sentFinal: 0, stations: 0 };
-  app.append(
+  below.unshift(
     card(
       'Stations',
       `${counts.sentFinal} of ${counts.stations} final`,
@@ -558,7 +621,7 @@ function draw() {
       for (const [path, info] of Object.entries(/** @type {Record<string, any>} */ (v.paths))) {
         if (info.entry === 'headReferee') continue;
         const value = path in pending ? pending[path] : v.flat[path];
-        const w = pathWords(path, { fields, periods, labels, fallback: info.label });
+        const w = pathWords(path, { fields, periods, labels, fallback: info.label, team: info.team });
         const notes = [v.adjusted.includes(path) ? 'Set by the head referee' : '', path in pending ? 'Not saved' : ''].filter(Boolean).join(' \u00b7 ');
         body.push(h('div', { class: 'frow' }, [h('span', { class: 'fl' }, [whatLine(w), ...(notes ? [h('small', {}, [notes])] : [])]), control(path, info, value, (nv) => stage(path, nv))]));
       }
@@ -583,13 +646,11 @@ function draw() {
       });
       body.push(h('div', { class: 'reason' }, [reasonInput, close, saveBtn]));
     }
-    app.append(card('Set a value', staged ? `${staged} not saved` : null, h('div', { class: 'card-body' }, body)));
+    below.push(card('Set a value', staged ? `${staged} not saved` : null, h('div', { class: 'card-body' }, body)));
   }
 
   if (open || (again && !committed)) {
     // Disqualify: asks which team, then asks again. It takes effect only through the commit sheet.
-    const dq = dqMarks.get(r.matchKey) ?? new Set();
-    dqMarks.set(r.matchKey, dq);
     /** @type {Node[]} */
     const dqBody = [];
     const locked = confirming !== null;
@@ -629,23 +690,49 @@ function draw() {
       });
       const yes = h('button', { type: 'button', class: 'fs-dq', 'aria-pressed': 'true' }, [DQ_WORDS.yes(team)]);
       yes.addEventListener('click', () => {
-        dq.add(team);
         dqStep = null;
-        render();
+        void mark(r.matchKey, team, true);
       });
       dqBody.push(h('p', { class: 'ask' }, [h('b', {}, [DQ_WORDS.ask(team)]), ' ', DQ_WORDS.sure]), h('div', { class: 'inline' }, [back, yes]));
     }
     for (const t of dq) {
       const undo = h('button', { type: 'button' }, [DQ_WORDS.undo]);
-      undo.disabled = locked;
+      undo.disabled = locked || t in marking;
       undo.addEventListener('click', () => {
-        dq.delete(t);
-        render();
+        void mark(r.matchKey, t, false);
       });
       dqBody.push(h('div', { class: 'frow' }, [h('span', { class: 'fl dq-on' }, [dqLabel(t, true)]), undo]));
     }
     app.append(card('Disqualify', null, h('div', { class: 'card-body' }, dqBody)));
   }
+
+  // Another match waits: a button to it, and never a move. It goes under what is tapped, so nothing shifts.
+  for (const c of candidates.filter((x) => x.matchKey !== r.matchKey && inReview(x))) {
+    const title = c.title || 'Another match';
+    const b = h('button', { type: 'button' }, [`Open ${title}`]);
+    b.addEventListener('click', () => {
+      chosen = null;
+      held = c.matchKey;
+      lastShape = '';
+      void refresh();
+    });
+    app.append(band({ tone: 'info', icon: 'clock', what: fill(PANEL_SAYS['review.otherWaiting'].what, { match: title }), todo: '' }, [h('div', { class: 'band-act' }, [b])]));
+  }
+
+  // Values no tablet sent and nobody set. A zero sent on purpose is not here.
+  const untouched = open ? (v.entered ?? []).filter((/** @type {any} */ x) => x.untouched.length > 0) : [];
+  if (untouched.length > 0) {
+    /** @type {Node[]} */
+    const list = [h('p', { class: 'ask' }, [`${PANEL_SAYS['review.untouched'].what} ${PANEL_SAYS['review.untouched'].todo}`])];
+    for (const x of untouched) {
+      list.push(
+        h('p', { class: 'open-head' }, [`${stationName(x.stationId)}, ${enteredWords(x)}`]),
+        h('ul', { class: 'open-list' }, x.untouched.map((/** @type {string} */ p) => h('li', {}, [whatLine(pathWords(p, { fields, periods, labels, fallback: v.paths[p]?.label, team: v.paths[p]?.team }))]))),
+      );
+    }
+    app.append(card('Not entered', null, h('div', { class: 'card-body' }, list)));
+  }
+  app.append(...below);
 
   // The action bar: send back, and commit with the words for what is in the way.
   const action = commitAction({
@@ -654,20 +741,20 @@ function draw() {
     notFinal: v.practice ? [] : notFinal,
     lostUnset: (v.lostUnset ?? []).length,
     blockers: v.blockers.length,
-    pending: Object.keys(pending).length + Object.keys(inflight).length,
+    pending: Object.keys(pending).length + Object.keys(inflight).length + Object.keys(marking).length,
   });
   actions.classList.toggle('fs-hidden', !(open || again) || confirming !== null || returning !== null);
   hint.textContent = '';
   backBtn.disabled = !open;
   commitBtn.textContent = action.label;
   commitBtn.disabled = !(open || again) || !action.ready || confirming !== null;
-  current = open || again ? { matchKey: r.matchKey, totals: v.totals } : null;
+  current = open || again ? { matchKey: r.matchKey, totals: v.totals, dq: [...dq] } : null;
   if (confirming) {
     // The core says where a disqualified team's alliance loses, and which sides a no-show already costs the match.
     // A score already saved keeps its disqualified teams: committing again only finishes the rest.
     const out = committed ? committed.sides.flatMap((/** @type {any} */ s) => s.disqualified ?? []) : confirming.dq;
     const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
-    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing));
+    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows, v.tiebreak ?? null));
   } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
@@ -727,7 +814,7 @@ function returnSheet(matchKey, title) {
 // The first tap opens the sheet; only the sheet commits.
 commitBtn.addEventListener('click', () => {
   if (!current) return;
-  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: [...(dqMarks.get(current.matchKey) ?? [])] };
+  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: current.dq };
   dqStep = null;
   line = '';
   render();
@@ -744,15 +831,17 @@ commitBtn.addEventListener('click', () => {
  * @param {Record<string, number>} totals
  * @param {string[]} dqList
  * @param {string[]} losing
+ * @param {Array<{ team: string, counts: string }>} noShows
+ * @param {{ winner: string, criterion: string } | null} tiebreak
  */
-function commitSheet(matchKey, title, totals, dqList, losing) {
-  const words = commitSummary(title, totals, sideWord, dqList, losing);
+function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak) {
+  const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak);
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
     const list = confirming?.dq ?? dqList;
     confirming = null;
-    void act(COMMITTED, post('/api/review/commit', { matchKey, dq: list }));
+    void act(COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));
   });
   const cancel = () => {
     confirming = null;
@@ -769,6 +858,7 @@ function commitSheet(matchKey, title, totals, dqList, losing) {
     h('div', { class: 'fs-confirm', role: 'group', 'aria-labelledby': 'commit-title' }, [
       heading,
       h('p', { class: 'sum' }, [words.scores]),
+      ...words.noShows.map((x) => h('p', { class: 'dq-on' }, [x])),
       h('p', { class: dqList.length ? 'dq-on' : 'fs-muted' }, [words.dq, ' ', words.note]),
       h('div', { class: 'fs-confirm-actions' }, [back, yes]),
     ]),

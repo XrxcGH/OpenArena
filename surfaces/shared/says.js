@@ -15,6 +15,7 @@ export const SAYS = {
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
   firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
+  firstMatchLate: { what: 'No match is loaded yet.', todo: 'The first match is running late.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
@@ -22,13 +23,14 @@ export const SAYS = {
   running: { what: 'Match in progress.', todo: '' },
   scoring: { what: 'Scorers are entering this match.', todo: 'The final score shows when the head referee commits it.' },
   underReview: { what: 'The head referee is reviewing the scores.', todo: 'The final score shows when it is committed.' },
-  committed: { what: 'Final score, committed by the head referee.', todo: '' },
-  committedHeld: { what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' },
+  committed: { what: 'Final score, committed.', todo: '' },
+  committedHeld: { what: 'The score is committed.', todo: 'The final score shows when the desk posts it.' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
   replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
   liveScore: { what: 'Live score.', todo: 'It is unofficial until the head referee commits it.' },
   clockLost: { what: 'Clock lost: stop your robot.', todo: 'Wait for the head referee before you start again.' },
+  linkLost: { what: 'This timer lost its link to the desk.', todo: 'The clock keeps counting, but it cannot show a stop. Follow the head referee.' },
   tabletClosed: { what: 'Score entry is not open on this tablet.', todo: 'It opens when the desk loads a match for this station.' },
   preview: { what: 'Preview only. Nothing entered here is saved.', todo: 'Use this page to check the layout on this tablet.' },
   practiceRunning: { what: 'Practice match in progress.', todo: 'It does not count toward rankings or results.' },
@@ -80,6 +82,9 @@ export const ESTIMATE = 'Estimate';
 
 /** Label on a start time taken straight from the published schedule. */
 export const SCHEDULED = 'Scheduled';
+
+/** Label on a published start time that has passed. */
+export const LATE = 'Running late';
 
 /** What a match on a field is doing, in the pit deck's Starts column. @type {Record<string, string>} */
 export const FIELD_NOW = {
@@ -162,6 +167,7 @@ export const ARENA_WORDS = {
   onDeck: 'On deck',
   then: 'Then',
   startsAt: 'Starts at',
+  scheduledFor: 'Scheduled for',
   firstMatch: 'First match',
   nextOnStation: 'Next on this station',
   reportToQueuing: 'Report to queuing',
@@ -182,18 +188,34 @@ export const PANEL_SAYS = {
   'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
   'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
   'review.elseAgrees': { what: 'Everything else agrees.', todo: '' },
+  'review.foulsAsk': { what: 'Fouls are not checked yet.', todo: 'Press Fouls checked once the counts and any disqualification are right. The desk sees it.' },
+  'review.foulsDone': { what: 'Fouls checked at {time}.', todo: 'Changing a foul or a disqualification clears this.' },
   'review.lost': { what: '{station} was marked lost: {count} of its {values} not set.', todo: 'Set them below, or score them as zero with a reason.' },
+  'review.lostNamed': { what: '{stations} {was} marked lost.', todo: '' },
+  'review.lostPart': { what: 'The part {stations} sent will stand.', todo: '' },
   'review.noDiffs': { what: 'No values differed between stations.', todo: '' },
+  'review.noShowOut': { what: 'No-show: {teams}.', todo: 'This match does not count for {them}.' },
+  'review.noShowZero': { what: 'No-show: {teams}.', todo: 'Saved as disqualified: 0 points and 0 ranking points for this match.' },
   'review.oneSent': { what: 'The station sent final.', todo: '' },
+  'review.otherWaiting': { what: '{match} is waiting for review.', todo: '' },
   'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
+  'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
   'review.settledOne': { what: 'The one difference is settled.', todo: '' },
   'review.unfinished': { what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' },
   'review.unfinishedRest': { what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' },
+  'review.untouched': { what: 'No tablet entered these values, so they count as zero.', todo: 'If one is wrong, set it under Set a value, or send the match back.' },
   'review.waitingFinal': { what: 'Waiting for {stations} to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' },
   'review.waitingSync': { what: 'Waiting for {stations} to send final.', todo: 'Wait for the entry to sync, or mark the station lost with a reason.' },
   'scorer.check': { what: 'Check every value against the field.', todo: 'Change anything that is wrong, then send final. Send final works with nothing entered: zero is an answer.' },
+  'scorer.checkMissing': { what: 'Check every value against the field.', todo: 'Change anything that is wrong. {count} not entered: Send final lists them first.' },
+  'scorer.closedStation': { what: 'Entry opens when the match starts.', todo: 'Wrong station? Change it at the bottom of this page.' },
+  'scorer.held': { what: 'The desk refused an entry.', todo: 'It is at the bottom of this page. Send it again or discard it.' },
+  'scorer.live': { what: 'Entry is open.', todo: 'Every change is saved on this tablet and sent to the desk.' },
+  'scorer.missingMany': { what: '{count} values are not entered.', todo: 'They count as shown. Check them against the field, then send final.' },
+  'scorer.missingOne': { what: 'One value is not entered.', todo: 'It counts as shown. Check it against the field, then send final.' },
+  'scorer.taken': { what: 'Another tablet already scores this station.', todo: 'Use that tablet, or ask the desk to free this station on Matches.' },
   'scorer.closed': { what: 'Entry opens when the match starts.', todo: '' },
   'scorer.review': { what: 'The head referee is reviewing this match.', todo: 'Entries are closed. If something is wrong, tell the head referee.' },
   'scorer.sending': { what: 'Sending final to the head referee.', todo: '' },
@@ -217,8 +239,8 @@ export function fill(text, values) {
  * current step (`now`) and once it is behind (`done`).
  */
 export const REVIEW_STEPS = [
-  { now: 'Scorers are entering', done: 'Scorers sent their entries' },
-  { now: 'Head referee is reviewing', done: 'Head referee committed' },
+  { now: 'Scorers are entering', done: 'Scoring is closed' },
+  { now: 'Head referee is reviewing', done: 'Score committed' },
   { now: 'Final score', done: 'Final score' },
 ];
 
@@ -234,8 +256,8 @@ export const nextPeriodIn = (label, time) => `${label} in ${time}`;
 /** The center line when a transition comes first: "TELEOP next". @param {string} label */
 export const nextPeriodNext = (label) => `${label} next`;
 
-/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". @param {string} kind ESTIMATE or SCHEDULED @param {number} minutes */
-export const startsIn = (kind, minutes) => (minutes < 1 ? `${kind} \u00b7 in under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
+export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
 
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
@@ -251,6 +273,9 @@ export const tiedLine = (score) => `${score} each`;
 
 /** How a playoff match was won or tied when a disqualification, not the score, decided it. */
 export const DQ_OUTCOME = { won: 'by disqualification', tied: 'both sides disqualified' };
+
+/** How a decided playoff match was won, after "Blue wins": "on major foul points" when a tiebreaker decided it, else "by disqualification". @param {{ reason?: string, criterion?: string } | null | undefined} outcome */
+export const wonHow = (outcome) => (outcome?.reason === 'tiebreak' ? `on ${outcome.criterion ?? 'a tiebreaker'}` : DQ_OUTCOME.won);
 
 /** "Blue wins by disqualification", or "Tied, both sides disqualified" with no winner. @param {string | null} side */
 export const dqOutcomeLine = (side) => (side === null ? `Tied, ${DQ_OUTCOME.tied}` : `${winsWord(side)} ${DQ_OUTCOME.won}`);
@@ -282,7 +307,9 @@ export const pageOf = (page, total) => `${page} of ${total}`;
 /** Words on the field timer's plates. The sentences are in SAYS. */
 export const TIMER_WORDS = {
   waiting: 'Waiting',
-  clockLost: 'Clock lost',
-  stopYourRobot: 'Stop your robot.',
+  linkLost: 'Link lost',
   matchClock: 'Match clock',
+  noShow: 'No-show',
+  soundOff: 'Turn on sound',
+  soundOn: 'Sound is on. Tap to turn off.',
 };

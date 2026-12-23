@@ -1,12 +1,15 @@
 // Sources and health, and the backup and restore sections of Reports, rendered without a browser.
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { EmergencyStrip } from '../src/App.js';
+import { TeamImport } from '../src/pages/Teams.js';
+import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
-import { certificateNote } from '../src/shell/status.js';
+import { certificateNote, restartWaits } from '../src/shell/status.js';
 
 (globalThis as { window?: unknown }).window ??= {};
 
@@ -79,6 +82,34 @@ describe('disk and certificate notices', () => {
     expect(bar(desk)).toContain('! New certificate');
   });
 
+  it.each([
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', '! New certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', '! New certificate'],
+    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', '! Old certificate'],
+    [{ authorityHeld: true, authorityExpiresAt: '2027-01-20T12:00:00Z', authorityRenewsAt: '2026-12-21T12:00:00Z' }, 'keeps its security certificate for this event', null],
+  ])('says what changed or ends: %o', (over, words, inBar) => {
+    const desk = tls(over);
+    expect(certificateNote(desk, NOW)).toContain(words);
+    expect(certificateNote(desk, NOW)).not.toContain('{date}');
+    if (inBar) expect(bar(desk)).toContain(inBar);
+  });
+
+  it('says when an old key could not be removed', () => {
+    expect(bar(tls({ oldKeyLeft: true }))).toContain('! Old certificate key');
+  });
+
+  it('shows the root to install, who refused it, and how to remove an old one', () => {
+    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
+    const html = displays({ authorityName: 'OpenArena local root (2027-01-10 AB12)', authorityReplacedAt: '2027-01-09T00:00:00Z', authorityWhy: 'upgraded', refused: ['10.0.0.31', '10.0.0.32'] });
+    expect(html).toContain('<dd>OpenArena local root (2027-01-10 AB12)</dd>');
+    expect(html).toContain('do not trust the certificate yet: 10.0.0.31, 10.0.0.32.');
+    expect(html).toContain('Every device is set up');
+    expect(html).toContain('Keep OpenArena local root (2027-01-10 AB12).');
+    expect(html).toContain('Fire tablet');
+    // While the old certificate still serves the event, nothing asks to remove it.
+    expect(displays({ authorityName: 'OpenArena local authority (old)', oldAuthorityUntil: '2027-01-12T00:00:00Z' })).not.toContain('To remove an old certificate');
+  });
+
   it('warns before a new certificate is due, sooner when it falls before the event ends', () => {
     const renews = (at: string, endDate: string | null = null) => certificateNote(tls({ authorityReplacedAt: null, authorityRenewsAt: at }, endDate ? { endDate } : null), NOW);
     expect(renews('2027-02-01T12:00:00Z')).toContain('makes a new security certificate');
@@ -111,5 +142,45 @@ describe('Reports, backup and restore', () => {
   it('lists what the backup holds', () => {
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 }).map(([k]) => k)).toEqual(['Event key', 'Written', 'Through log entry', 'Files']);
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 })[2]).toEqual(['Through log entry', '42']);
+  });
+});
+
+describe('files in the desktop app', () => {
+  const w = globalThis as unknown as { window: { openarena?: unknown } };
+  const inApp = () => void (w.window.openarena = { desktop: { showSaved: async () => {}, openCsv: async () => ({ ok: false }) } });
+  afterEach(() => void delete w.window.openarena);
+
+  it('names the folder exports go to, and opens it', () => {
+    inApp();
+    const html = render(<ReportsPage state={initialState()} />, stubDesk()).replace(/<!-- -->/g, '');
+    expect(html).toContain('Files are saved in the exports folder of this event: data');
+    expect(html).toContain('Open folder');
+  });
+
+  it('never opens a file through the page, whose file window blocks Stop All', () => {
+    const desk = stubDesk({}, { programs: [], wizard: { needed: false, missing: [] } });
+    const inBrowser = render(<TeamImport />, desk);
+    expect(inBrowser).not.toContain('type="file"');
+    expect(inBrowser).toContain('drop a CSV file on this page');
+    inApp();
+    expect(render(<TeamImport />, desk)).not.toContain('type="file"');
+  });
+});
+
+describe('a Stop All or banner the log does not have yet', () => {
+  it('says so on the desk until it is saved', () => {
+    const strip = (unsaved: number) => render(<EmergencyStrip state={initialState()} onClear={() => {}} />, stubDesk({ logOk: unsaved === 0, unsaved }));
+    expect(strip(2)).toContain('it is not saved to the event log yet');
+    expect(strip(0)).toBe('');
+    const lost = render(<EmergencyStrip state={initialState()} onClear={() => {}} />, stubDesk({ logOk: false, unsaved: 1, unsavedKept: false }));
+    expect(lost).toContain('If OpenArena stops or restarts now');
+  });
+
+  it('holds a restart from the desk, which could leave no core and no Stop All', () => {
+    const wait = (health: Partial<DeskInfo['health']>) => restartWaits(stubDesk(health).health);
+    expect(wait({})).toBeNull();
+    expect(wait({ unsaved: 0, unsavedKept: true })).toBeNull();
+    expect(wait({ unsaved: 1, unsavedKept: true })).toContain('might not start again');
+    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a stopped match shows as running again');
   });
 });

@@ -6,6 +6,8 @@
  *   last good line.
  * - Every append is validated first (catalog types only) and flushed to disk
  *   before it is acknowledged.
+ * - A Stop All or an emergency banner change cannot wait for the disk: it is
+ *   held, with its seq, and written before anything else once a write works.
  * - An append that fails part way is cut back off, so the file ends after the
  *   last good event. While it cannot be cut, the log refuses every append.
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
@@ -14,7 +16,7 @@
  * - Every open writes `log.opened`.
  */
 
-import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -66,6 +68,8 @@ export interface LogOpenOptions {
   now?: () => Date;
   /** Offset to the reference clock in ms, when measured. */
   clockOffsetMs?: number | null;
+  /** Events an earlier run held and could not write (unsaved.ts), oldest first. They go in before `log.opened`. */
+  held?: readonly AnyEnvelope[];
 }
 
 export interface LogReadResult {
@@ -79,6 +83,26 @@ export interface LogReadResult {
 /** File name for a stream; `:` is not allowed in Windows file names. */
 export function streamFileName(stream: string): string {
   return `${encodeURIComponent(stream)}.ndjson`;
+}
+
+/**
+ * The id of a log file's first entry, or null. Every entry's id is its own, so two folders whose logs start with
+ * the same one hold the same event's log: a backup, or a copy a restore moved aside.
+ */
+export function firstEntryId(file: string): string | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(64 * 1024);
+    const text = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    const end = text.indexOf('\n');
+    const id = end < 0 ? null : (JSON.parse(text.slice(0, end)) as { id?: unknown }).id;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
 }
 
 /** Reads one stream's file: good events in order, stopping at the first damage. */
@@ -119,12 +143,16 @@ export class EventLog {
   readonly tornTailCut: boolean;
   /** The files earlier streams could not be read to the end of. */
   readonly damaged: LogDamage[];
+  /** Held events of an earlier run that no longer follow the last entry here, so they could not go in as they were. */
+  readonly displaced: AnyEnvelope[] = [];
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
   #closed = false;
   /** Where the file must be cut after an append that failed and could not be taken back out; null when it ends clean. */
   #cutTo: number | null = null;
+  /** Events already in force that the file does not have yet, oldest first. */
+  #held: AnyEnvelope[] = [];
 
   private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
     this.#opts = opts;
@@ -158,6 +186,7 @@ export class EventLog {
         const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
         try {
           log.#endLastLine();
+          log.#putBack(opts.held ?? []);
           log.append({
             program: opts.program,
             eventKey: opts.eventKey,
@@ -196,12 +225,57 @@ export class EventLog {
   /** Validates, writes, and flushes one event, then returns it. Throws LogAppendError with plain problems, or LogWriteError when the disk refuses. */
   append(input: EnvelopeInput): AnyEnvelope {
     if (this.#closed) throw new LogAppendError('The event log is closed.', []);
+    this.writeHeld();
+    const event = this.#make(input);
+    this.#write(toNdjsonLine(event));
+    this.events.push(event);
+    return event;
+  }
+
+  /** Validates one event and gives it the next seq without writing it. Every append writes it first; so does writeHeld. */
+  hold(input: EnvelopeInput): AnyEnvelope {
+    if (this.#closed) throw new LogAppendError('The event log is closed.', []);
+    const event = this.#make(input);
+    this.#held.push(event);
+    return event;
+  }
+
+  /** Writes the held events, in order. Throws LogWriteError at the first the disk refuses, and keeps that one and the rest. */
+  writeHeld(): void {
+    while (!this.#closed && this.#held.length > 0) {
+      const event = this.#held[0]!;
+      this.#write(toNdjsonLine(event));
+      this.events.push(event);
+      this.#held.shift();
+    }
+  }
+
+  /** Events in force that are not in the file, oldest first. */
+  get held(): readonly AnyEnvelope[] {
+    return this.#held;
+  }
+
+  /** Writes what an earlier run held, unchanged, where it still follows the last entry. An entry the log has is left out. */
+  #putBack(held: readonly AnyEnvelope[]): void {
+    const have = new Set([...this.previous, ...this.events].map((e) => e.id));
+    for (const event of held) {
+      if (have.has(event.id)) continue;
+      if (event.stream !== this.stream || event.seq !== this.events.length + 1) {
+        this.displaced.push(event);
+        continue;
+      }
+      this.#write(toNdjsonLine(event));
+      this.events.push(event);
+    }
+  }
+
+  #make(input: EnvelopeInput): AnyEnvelope {
     const now = this.#opts.now?.() ?? new Date();
     // Envelope keys first, in the order the schema lists them; the log owns stream, seq, and id.
     const event = {
       schemaVersion: SCHEMA_VERSION,
       stream: this.stream,
-      seq: this.events.length + 1,
+      seq: this.events.length + this.#held.length + 1,
       id: this.#ulid(now.getTime()),
       at: input.at ?? formatAt(now),
     } as AnyEnvelope;
@@ -210,8 +284,6 @@ export class EventLog {
     }
     const check = validateEnvelope(event, { requireKnownType: true, programs: this.#opts.programs });
     if (!check.ok) throw new LogAppendError(`OpenArena refused to log a ${String(input.type)} event.`, check.problems);
-    this.#write(toNdjsonLine(event));
-    this.events.push(event);
     return event;
   }
 

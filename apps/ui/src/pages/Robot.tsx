@@ -6,7 +6,7 @@ import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { BenchView } from './robot/Bench.js';
 import { HubStatusPanel } from './robot/HubStatus.js';
-import { LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
+import { HUB_LINK_WORDS, LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
 import './Robot.css';
 
 const POLL_MS = 250;
@@ -14,6 +14,31 @@ const POLL_MS = 250;
 /** The empty state's title: off when the setting is off; stopped when the setting is on but no engine runs (after a restart). */
 export function robotEmptyTitle(panel: Pick<RobotPanel, 'setting'>): string {
   return panel.setting.value === 'off' ? 'Robot control is off' : 'Robot control stopped';
+}
+
+/** The link's own states, in the hub status panel's words. */
+const LINK_STATE_WORDS: Record<string, string> = {
+  idle: HUB_LINK_WORDS.notStarted,
+  pairing: HUB_LINK_WORDS.discovering,
+  paired: HUB_LINK_WORDS.paired,
+  rejected: HUB_LINK_WORDS.refusedOtherDs,
+  versionMismatch: HUB_LINK_WORDS.refusedVersion,
+  silent: HUB_LINK_WORDS.silent,
+  halted: HUB_LINK_WORDS.halted,
+};
+
+/**
+ * The tile's link line. Good only while OpenArena holds the robot: paired,
+ * packets fresh, and not silent. A robot another Driver Station holds still
+ * answers about once a second, so packet age counts only once paired; without
+ * that the line would switch back and forth.
+ */
+export function robotLink(s: Pick<RobotStationView, 'link' | 'linkFreshness' | 'rttMs' | 'silent'>): { ok: boolean; text: string } {
+  const word = LINK_STATE_WORDS[s.link] ?? s.link;
+  if (s.link !== 'paired') return { ok: false, text: word };
+  if (s.silent) return { ok: false, text: HUB_LINK_WORDS.silent };
+  if (s.linkFreshness !== 'fresh') return { ok: false, text: s.linkFreshness === 'stale' ? HUB_LINK_WORDS.stale : HUB_LINK_WORDS.lost };
+  return { ok: true, text: s.rttMs !== null ? `${word} (${Math.round(s.rttMs)} ms)` : word };
 }
 
 /**
@@ -161,6 +186,7 @@ export function RobotPage({ state }: PageProps) {
 
 function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => void }) {
   const name = s.team ? `Team ${s.team}` : `Station ${s.station}`;
+  const link = robotLink(s);
   return (
     <section className={`card tile${s.latch === 'match' ? ' latched' : ''}`} aria-label={name}>
       <div className="card-head">
@@ -171,10 +197,9 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
       <div className="card-body">
       <dl className="kv facts">
         <dt>Link</dt>
-        <dd className={`link-${s.linkFreshness}`}>
-          {s.linkFreshness === 'fresh' ? '✓ ' : '! '}
-          {s.link} ({s.linkFreshness}
-          {s.rttMs !== null ? `, ${Math.round(s.rttMs)} ms` : ''})
+        <dd className={link.ok ? 'link-ok' : 'link-bad'}>
+          {link.ok ? '✓ ' : '! '}
+          {link.text}
         </dd>
         <dt>Robot</dt>
         <dd>{s.robotState ?? 'Unknown'}</dd>

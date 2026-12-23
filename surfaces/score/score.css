@@ -19,6 +19,11 @@
 .scorer .sc-list, .scorer .sc-match { display: grid; gap: 14px; }
 .scorer .sc-list:empty, .scorer .fs-notices:empty { display: none; }
 .scorer .sc-pick:has(> .fs-hidden + .fs-hidden) { display: none; }
+/* With rows on the page, everything that comes and goes sits under them, and the emergency band covers the side strip instead of pushing the rows. */
+.scorer .has-rows > .fs-held-list { order: 1; }
+.scorer .has-rows > .sc-pick { order: 2; }
+.scorer .has-rows > .fs-notices { order: 3; }
+.scorer:has(.sc-match) .fs-emergency { position: fixed; left: 0; right: 0; }
 
 .scorer .tlabel { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); }
 .scorer .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -29,7 +34,7 @@
 .scorer .mstrip[data-side='red']::before { content: ''; background: var(--alliance-red); }
 .scorer .mstrip[data-side='blue']::before { content: ''; background: var(--alliance-blue); }
 .scorer .mstrip .who { display: grid; gap: 2px; min-width: 0; }
-.scorer .mstrip .who .tlabel { font-size: 15px; color: var(--text-2); }
+.scorer .mstrip .who .tlabel { font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scorer .mstrip .who b { font-family: var(--font-head); font-weight: 800; font-size: 22px; letter-spacing: -0.01em; }
 .scorer .mstrip .who > span:last-child { font-family: var(--font-mono); font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scorer .mstrip .right { display: flex; align-items: center; gap: var(--space-5); }
@@ -49,7 +54,7 @@
 .scorer .card-body { display: block; padding: 4px var(--space-4); }
 .scorer .card-body.off { opacity: 0.5; }
 
-/* Rows: side label, field, then the control (entering) or the value (checking, locked). */
+/* Rows: side label, field, the Not entered mark, then the control (entering, checking) or the value (locked). The hidden one keeps its place, so a row never changes size. */
 .scorer .frow { display: flex; align-items: center; gap: var(--space-3); min-height: 68px; border-bottom: 1px solid var(--border); }
 .scorer .frow:last-child { border-bottom: 0; }
 .scorer .frow .side-tag { flex: 0 0 150px; display: inline-flex; flex-direction: column; min-width: 0; }
@@ -59,11 +64,12 @@
 .scorer .frow .fl small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
 .scorer .frow .ctl { flex: none; display: inline-flex; }
 .scorer .frow .v { flex: none; min-width: 3ch; font: 700 22px/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
-.scorer .frow[data-mode='edit'] .v, .scorer .frow[data-mode='read'] .ctl, .scorer .frow[data-mode='lock'] .ctl, .scorer .frow[data-mode='lock'] .chg { display: none; }
-.scorer .frow[data-mode='read'] .fl small, .scorer .frow[data-mode='lock'] .fl small { display: none; }
-.scorer .rlist .frow { min-height: 54px; }
-.scorer .rlist[data-locked] .v { color: var(--text-2); }
-.scorer .fs-work .frow button.chg, .scorer .frow button.chg { min-height: 48px; padding: 0 var(--space-4); background: transparent; border-color: transparent; color: var(--accent); font: 600 16px/1 var(--font-ui); }
+.scorer .frow .cell { flex: none; display: grid; justify-items: end; align-items: center; }
+.scorer .frow .cell > * { grid-area: 1 / 1; }
+.scorer .frow .miss { flex: none; visibility: hidden; font-size: 14px; font-weight: 600; color: var(--warn); }
+.scorer .frow[data-missing] .miss { visibility: visible; }
+.scorer .frow[data-mode='edit'] .v, .scorer .frow[data-mode='lock'] .ctl { visibility: hidden; }
+.scorer .card-body[data-locked] .v { color: var(--text-2); }
 
 /* Counter: minus, value, plus. */
 .scorer .fs-count button { min-width: 64px; min-height: 56px; font-size: 26px; padding: 0; }
@@ -74,8 +80,18 @@
 .scorer .fs-work .seg button { min-height: 50px; min-width: 78px; padding: 0 var(--space-4); font: 600 16px/1 var(--font-ui); color: var(--text-2); border-radius: var(--radius-xs); }
 .scorer .fs-work .seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
 
-/* Bands: check, sent, sent back, closed. */
-.scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; }
+/* The band's place: the hidden copies hold it at the height of its tallest line, so a new line moves no row. A line longer still scrolls inside it. */
+.scorer .sc-slot { display: grid; position: relative; }
+.scorer .sc-slot > * { grid-area: 1 / 1; min-width: 0; }
+.scorer .sc-size { visibility: hidden; }
+.scorer .sc-size .band { border: 1px solid transparent; }
+.scorer .sc-size [data-text]::before { content: attr(data-text); }
+.scorer .sc-now { display: flex; flex-direction: column; gap: var(--space-2); }
+.scorer .sc-slot > .sc-now { position: absolute; inset: 0; overflow-y: auto; }
+.scorer .sc-now > .band { flex: 1; align-items: center; }
+
+/* Bands: entry open, check, sent, sent back, offline, closed. */
+.scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; overflow-wrap: anywhere; }
 .scorer .band b { display: block; font-size: 17px; }
 .scorer .band .g { display: inline-flex; padding-top: 3px; }
 .scorer .band .g .ic { width: 20px; height: 20px; }
@@ -100,7 +116,10 @@
 
 /* Bottom bar: the status, and Send final. */
 .scorer .tb-actions { padding: 14px var(--space-5); gap: 14px; }
-.scorer .tb-actions .tb-hint { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 15px; }
+.scorer .tb-actions { flex-wrap: wrap; }
+.scorer .tb-actions .tb-hint { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 15px; }
+/* Two lines at most, so the bar keeps its height over the rows. */
+.scorer .tb-hint .ht { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .scorer .tb-hint .hi { display: inline-flex; }
 .scorer .tb-hint .ic { width: 16px; height: 16px; }
 .scorer .tb-hint[data-tone='sent'] .hi { color: var(--go); }
@@ -109,3 +128,32 @@
 .scorer .tb-actions .btn.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
 .scorer .tb-actions .btn.primary.big { min-width: 260px; }
 .scorer .tb-actions .btn .ic { width: 16px; height: 16px; }
+
+/* The values nobody entered, listed over the bottom bar once Send final is tapped. */
+.scorer .sc-missing { flex: 1 0 100%; display: grid; gap: var(--space-3); max-height: calc(100vh - 170px); overflow-y: auto; padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+.scorer .sc-missing b { font-size: 17px; }
+.scorer .sc-missing p { margin: 0; color: var(--text-2); }
+.scorer .sc-missing ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.scorer .sc-missing li { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.scorer .sc-missing li b { font-family: var(--font-mono); }
+.scorer .sc-missing-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+
+/* A phone: the side strip and each row take two lines, and the bottom bar stacks. */
+@media (max-width: 640px) {
+  .scorer .tb-product, .scorer .tb-sep, .scorer .tb-bar .label { display: none; }
+  .scorer .tb-page { padding: var(--space-3) var(--space-3) 190px; }
+  .scorer .mstrip { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-left: 26px; }
+  .scorer .mstrip .right { justify-content: space-between; }
+  .scorer .mstrip .when { justify-items: start; }
+  .scorer .mstrip .who .tlabel { font-size: 13px; }
+  .scorer .band, .scorer .band b { font-size: 15px; }
+  .scorer .sc-size.long { display: none; }
+  .scorer .frow { flex-wrap: wrap; padding: var(--space-2) 0; row-gap: var(--space-2); }
+  .scorer .frow .side-tag { flex: 1 1 40%; }
+  .scorer .frow .fl { flex: 1 1 50%; }
+  .scorer .frow:not(.sided) .fl { flex-basis: 100%; }
+  .scorer .frow .cell { margin-left: auto; }
+  .scorer .progress span { flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-2); line-height: 1.3; }
+  .scorer .tb-actions .tb-hint { flex-basis: 100%; min-height: 46px; }
+  .scorer .tb-actions .btn.big { flex: 1 1 auto; padding: 0 var(--space-3); }
+}

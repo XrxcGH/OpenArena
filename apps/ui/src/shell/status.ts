@@ -90,6 +90,12 @@ export function diskLow(desk: DeskInfo | null): boolean {
   return f != null && f < DISK_LOW_BYTES;
 }
 
+/** Why a restart must wait, or null. With a log that takes no Stop All or banner change, the core may not start again, and Stop All goes with it. */
+export function restartWaits(health: DeskInfo['health'] | null): string | null {
+  if (!health?.unsaved) return null;
+  return says(health.unsavedKept === false ? 'log.restartLoses' : 'log.restartWaits');
+}
+
 /** What each damaged log file means for the results, one sentence pair per file. */
 export function logDamageNotes(desk: DeskInfo | null): string[] {
   return (desk?.health?.logDamage ?? []).map((d) => says('log.damaged').replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq)));
@@ -98,10 +104,17 @@ export function logDamageNotes(desk: DeskInfo | null): string[] {
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
 const CERT_WARN_MS = 30 * 86_400_000;
 
+const day = (iso: string) => new Date(iso).toLocaleDateString();
+
+/** The sentence for a certificate that took the place of another one. */
+const newCertificate = (desk: DeskInfo) => says(desk.lan.tls.authorityWhy === 'upgraded' ? 'net.certUpgraded' : desk.lan.tls.authorityWhy === 'lost' ? 'net.certLost' : 'net.certNew');
+
 /** What the desk must know about the certificate devices install: a new one was made, or one will be soon. Null when nothing. */
 export function certificateNote(desk: DeskInfo | null, now = Date.now()): string | null {
   const tls = desk?.lan?.tls;
-  if (tls?.authorityReplacedAt) return says('net.certNew');
+  if (desk && tls?.authorityReplacedAt) return newCertificate(desk);
+  if (tls?.oldAuthorityUntil) return says('net.certOldUntil').replace('{date}', day(tls.oldAuthorityUntil));
+  if (tls?.authorityHeld && tls.authorityExpiresAt) return says('net.certHeld').replace('{date}', day(tls.authorityExpiresAt));
   if (!tls?.authorityRenewsAt) return null;
   const renews = Date.parse(tls.authorityRenewsAt);
   const eventEnds = desk?.event?.endDate ? Date.parse(`${desk.event.endDate}T23:59:59`) : NaN;
@@ -122,7 +135,9 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const damage = logDamageNotes(desk);
   if (damage.length > 0) faults.push({ tone: 'err', text: 'Event log damaged', says: damage.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
-  if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: says('net.certNew') });
+  if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: newCertificate(desk) });
+  else if (desk?.lan?.tls?.oldAuthorityUntil) faults.push({ tone: 'warn', text: 'Old certificate', says: certificateNote(desk)! });
+  if (desk?.lan?.tls?.oldKeyLeft) faults.push({ tone: 'warn', text: 'Old certificate key', says: says('net.certOldKeyLeft') });
   return faults;
 }
 

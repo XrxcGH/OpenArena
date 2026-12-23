@@ -83,6 +83,9 @@ export interface InterfaceInfo {
   looksLikeField: boolean;
 }
 
+/** Why devices need a new certificate that nobody planned: a safer kind, or the files of the last one were lost. */
+export type CertificateWhy = 'upgraded' | 'lost';
+
 export interface LanInfo {
   port: number;
   /** The desk machine's own address for the operator UI. */
@@ -100,8 +103,20 @@ export interface LanInfo {
     authorityExpiresAt?: string | null;
     /** The first start after this makes a new authority, and every device needs setting up again. Absent from an older core. */
     authorityRenewsAt?: string | null;
-    /** When a new authority took the place of one devices may have installed, for two weeks after. Absent from an older core. */
+    /** When a new authority took the place of one devices may have installed, until the desk says every device is set up. Absent from an older core. */
     authorityReplacedAt?: string | null;
+    /** The name of the certificate devices install, as they list it. Absent from an older core. */
+    authorityName?: string | null;
+    /** Why a new authority took over when no notice came before it. Absent from an older core. */
+    authorityWhy?: CertificateWhy | null;
+    /** True when the authority is due for renewal but stays for an event. Absent from an older core. */
+    authorityHeld?: boolean;
+    /** While the certificate from beta 7 or older still serves an event: when that ends. Absent from an older core. */
+    oldAuthorityUntil?: string | null;
+    /** True when the old authority key could not be removed from this computer. Absent from an older core. */
+    oldKeyLeft?: boolean;
+    /** Addresses of devices that refused the certificate since OpenArena started. Absent from an older core. */
+    refused?: string[];
   };
   /** True when settings changed and the core must restart to serve them (restartReasons is not empty). */
   restartNeeded: boolean;
@@ -150,6 +165,10 @@ export interface CoreHealth {
   startedAt: string;
   lastSeq: number;
   logOk: boolean;
+  /** Stop All and emergency banner changes in force but not in the log yet. Absent from an older core. */
+  unsaved?: number;
+  /** False when a restart now would lose them: no other disk took a copy. Absent from an older core. */
+  unsavedKept?: boolean;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */
@@ -207,6 +226,8 @@ export interface ScreenSeen {
   field: string | null;
   address: string;
   since: string;
+  /** A field timer only: whether its sound can be heard. Absent until it says, and from an older page. */
+  sound?: boolean;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */
@@ -235,6 +256,19 @@ export interface EventSummary {
   restoreCopies?: number;
   /** Another event on this computer has the same name and dates. Absent from an older core. */
   sameName?: boolean;
+  /** A restore moved this folder aside, and nothing in it proves it is a copy of another listed event, so it is listed on its own. */
+  movedAside?: boolean;
+}
+
+/** What the delete dialog says is lost, and what is kept. */
+export interface EventDeleteDetails {
+  /** Matches with a committed score, in this event and its copies, practice matches included. Null when a log could not be read. */
+  matchesScored: number | null;
+  lastChangedAt: string | null;
+  /** Where backups go now, or null. */
+  backupFolder: string | null;
+  /** The newest backup of this event there, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. */
+  backup: { path: string; writtenAt: string | null; unproven?: boolean } | null;
 }
 
 /** What the desk knows about the event library without scanning folders. */

@@ -2,10 +2,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type EventTheme, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
+import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
 import { certificateNote } from '../shell/status.js';
+import { notify } from '../shell/toast.js';
 import type { PageProps } from './index.js';
 
 /** The QR code for an address, drawn as one SVG path with its quiet zone. */
@@ -150,59 +152,92 @@ export function ScreenTheme() {
   );
 }
 
-const DEVICE_STEPS: Array<{ device: string; steps: string[] }> = [
+const DEVICE_STEPS: Array<{ device: string; steps: string[]; remove: string[] }> = [
   {
     device: 'iPad or iPhone',
     steps: [
       'Open the certificate address below in Safari and allow the download.',
       'Settings, General, VPN and Device Management: install the OpenArena profile.',
-      'Settings, General, About, Certificate Trust Settings: turn on full trust for the OpenArena local certificate authority.',
+      'Settings, General, About, Certificate Trust Settings: turn on full trust for the OpenArena certificate.',
     ],
+    remove: ['Settings, General, VPN and Device Management: pick the old OpenArena profile, then Remove Profile.'],
   },
   {
     device: 'Android',
     steps: ['Open the certificate address below and save the file.', 'Settings, Security, Encryption and credentials, Install a certificate, CA certificate: pick the file.'],
+    remove: ['Settings, Security, Encryption and credentials, Trusted credentials, User: pick the old OpenArena certificate, then Uninstall.'],
+  },
+  {
+    device: 'Fire tablet',
+    steps: [
+      'Open the certificate address below and save the file.',
+      'In Settings, search for "certificate" and pick the choice to install a CA certificate, then pick the file. The names differ between Fire tablets.',
+    ],
+    remove: ['In Settings, search for "credentials", then Trusted credentials, User: pick the old OpenArena certificate, then remove it.'],
   },
   {
     device: 'Chromebook',
     steps: ['Open the certificate address below and save the file.', 'Settings, Privacy and security, Security, Manage certificates, Authorities, Import: pick the file and trust it for websites.'],
+    remove: ['Settings, Privacy and security, Security, Manage certificates, Authorities: find the old OpenArena certificate, then Delete.'],
   },
   {
     device: 'Windows',
     steps: ['Open the certificate address below and open the file.', 'Install Certificate, Current User, Place all certificates in Trusted Root Certification Authorities.'],
+    remove: ['Open Manage user certificates, Trusted Root Certification Authorities, Certificates: right-click the old OpenArena certificate, then Delete.'],
   },
   {
     device: 'Mac',
     steps: ['Open the certificate address below and open the file in Keychain Access.', 'Open the OpenArena certificate, Trust, When using this certificate: Always Trust.'],
+    remove: ['In Keychain Access, find the old OpenArena certificate, then delete it.'],
   },
 ];
 
 /** Per-device certificate setup: each device trusts OpenArena's own local authority once, then every address opens without a warning. */
 function CertificateSteps() {
-  const { desk } = useDesk();
+  const { desk, refresh } = useDesk();
   const tls = desk.lan.tls;
   const first = desk.lan.endpoints.find((e) => e.listening)!;
   const certUrl = `${first.url}cert/openarena-local-ca.cer`;
   const [device, setDevice] = useState(DEVICE_STEPS[0]!.device);
   const note = certificateNote(desk);
+  const picked = DEVICE_STEPS.find((d) => d.device === device) ?? DEVICE_STEPS[0]!;
+  const done = async () => {
+    const r = await post('/api/settings/devices-set-up', {});
+    if (!r.ok) return notify(r.says, 'err');
+    await refresh();
+  };
   return (
     <Card title="Set up each device once">
       {note ? (
         <Callout kind="warn" role="status">
-          {note}
+          <p>{note}</p>
+          {tls.authorityReplacedAt ? (
+            <div className="actions">
+              <button type="button" className="btn" onClick={() => void done()}>
+                Every device is set up
+              </button>
+            </div>
+          ) : null}
         </Callout>
       ) : null}
+      {tls.refused && tls.refused.length > 0 ? <Callout kind="warn">{says('net.certRefused').replace('{devices}', tls.refused.join(', '))}</Callout> : null}
       <p>
         OpenArena serves the event network over HTTPS with its own certificate, made on this computer. The first time a device opens the address, the browser warns that it does not
-        know the certificate. Check that the fingerprint it shows matches the one here, then continue and install OpenArena's local certificate authority, so the warning does not
-        come back.
+        know the certificate. Check that the fingerprint it shows matches the server fingerprint here, then continue and install OpenArena's certificate, so the warning does not
+        come back. Before you install it, check it against the certificate fingerprint here.
       </p>
       <dl className="kv">
         <dt>Certificate address</dt>
         <dd className="mono">
           <UrlText url={certUrl} />
         </dd>
-        <dt>Authority fingerprint (SHA-256)</dt>
+        {tls.authorityName ? (
+          <>
+            <dt>Certificate name</dt>
+            <dd>{tls.authorityName}</dd>
+          </>
+        ) : null}
+        <dt>Certificate fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.caFingerprint}</dd>
         <dt>Server fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.serverFingerprint}</dd>
@@ -210,7 +245,7 @@ function CertificateSteps() {
         <dd className="mono">{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
         {tls.authorityExpiresAt ? (
           <>
-            <dt>Authority good until</dt>
+            <dt>Certificate good until</dt>
             <dd className="mono">{new Date(tls.authorityExpiresAt).toLocaleDateString()}</dd>
           </>
         ) : null}
@@ -226,10 +261,21 @@ function CertificateSteps() {
             ))}
           </div>
           <ol id="dev-steps" role="tabpanel" aria-labelledby={`dev-tab-${device}`}>
-            {(DEVICE_STEPS.find((d) => d.device === device) ?? DEVICE_STEPS[0]!).steps.map((s) => (
+            {picked.steps.map((s) => (
               <li key={s}>{s}</li>
             ))}
           </ol>
+          {tls.authorityName && !tls.oldAuthorityUntil ? (
+            <>
+              <p className="label">To remove an old certificate</p>
+              <ol>
+                {picked.remove.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+              <p className="hint">{`Remove any certificate named OpenArena local authority, and old ones you no longer use. Keep ${tls.authorityName}.`}</p>
+            </>
+          ) : null}
         </div>
       </div>
       <p className="hint">If OpenArena ever says it made a new certificate, set each device up again. Only install a certificate whose fingerprint matches this screen.</p>
@@ -245,8 +291,10 @@ function CertificateSteps() {
 export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, note }: { onSaved?: () => void; submitLabel?: string; extra?: ReactNode; note?: ReactNode }) {
   const { desk, refresh, toast } = useDesk();
   const current = new Map(desk.app.bindings.filter((b) => b.address !== '127.0.0.1').map((b) => [b.address, b.category]));
-  const [picked, setPicked] = useState<Map<string, NetworkCategory>>(current);
-  const [port, setPort] = useState(desk.app.port || DEFAULT_PORT);
+  const [kept, setKept] = useKept<Array<[string, NetworkCategory]>>(setupKey(desk, 'networks'), () => [...current]);
+  const picked = new Map(kept);
+  const setPicked = (next: (m: Map<string, NetworkCategory>) => Map<string, NetworkCategory>) => setKept((m) => [...next(new Map(m))]);
+  const [port, setPort] = useKept(setupKey(desk, 'port'), () => desk.app.port || DEFAULT_PORT);
   const [ack, setAck] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -254,8 +302,9 @@ export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, n
   const interfaces = desk.lan.interfaces.filter((i) => !isLoopbackAddress(i.address));
   // A saved network that is not on this computer now still gets a row, so it can be unchecked; with no row it would
   // stay in the bindings, and every save would be refused for it. The row comes from the saved list, so it stays
-  // after an uncheck, and checking it again puts the saved kind back.
-  const gone = [...current.keys()].filter((a) => !interfaces.some((i) => i.address === a));
+  // after an uncheck, and checking it again puts the saved kind back. One that was picked but not saved has a row
+  // until it is unchecked.
+  const gone = [...new Set([...current.keys(), ...picked.keys()])].filter((a) => !interfaces.some((i) => i.address === a));
   const needsAck = bindings.some((b) => b.category === 'field' || looksLikeFieldNetwork(b.address));
   const save = async () => {
     const p = networkProblems(bindings, desk.lan.interfaces.map((i) => i.address), port, ack);

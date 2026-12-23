@@ -202,6 +202,8 @@ export interface AllianceRules {
   /** A team that declines cannot be picked later. */
   declinedCannotBePicked: boolean;
   backups: boolean;
+  /** True when the playoffs go on with an alliance short of teams (FTC 13.7.1). Absent: every alliance must be complete. */
+  incompleteAlliances?: boolean;
   /** [minTeams, maxTeams, allianceCount] rows. */
   allianceCountByTeams: Array<[number, number, number]>;
 }
@@ -215,8 +217,30 @@ export interface BracketMatch {
   blue: SlotRef;
   /** True for a final match played only if needed. */
   ifNeeded?: boolean;
+  /** True for a final played after Final 3 because no alliance has two wins yet. */
+  overtime?: boolean;
   /** Place awarded to the loser, when the loser is out (for example 3). */
   loserPlace?: number;
+}
+
+/** How the finals end, from the season's manual. */
+export interface FinalsRule {
+  /**
+   * `secondLoss`: an alliance is out at its second loss of the whole bracket, so a second final is played only when
+   * the lower bracket alliance wins the first. `twoWins`: first to win two finals, whatever was lost before them.
+   */
+  endsWhen: 'secondLoss' | 'twoWins';
+  /** A tied final counts for neither alliance and is not replayed. Overtime matches are never left tied. */
+  tiesStand?: boolean;
+}
+
+/** One step for breaking a tied playoff match: the alliance with more of an aggregate wins. */
+export interface PlayoffTiebreaker {
+  id: string;
+  /** In words that follow "Blue wins on", such as "major foul points". */
+  label: string;
+  aggregate: string;
+  ruleRef?: string;
 }
 
 export interface PlayoffFormat {
@@ -224,8 +248,10 @@ export interface PlayoffFormat {
   label: string;
   alliances: number;
   kind: 'doubleElimination' | 'singleElimination' | 'bestOf';
-  /** Ties replay until there is a winner when true. */
+  /** Ties replay until there is a winner when true, once `playoffTiebreakers` leave them level. */
   tiesReplay: boolean;
+  /** Required for `doubleElimination` and `bestOf`. Absent only in a bracket an earlier version published. */
+  finals?: FinalsRule;
   matches: BracketMatch[];
   ruleRef?: string;
 }
@@ -257,6 +283,8 @@ export interface SeasonPack {
   schedule: ScheduleRules;
   alliances: AllianceRules | null;
   playoffFormats: PlayoffFormat[];
+  /** In order, what breaks a tied playoff match before it is replayed. Absent when the season replays every tie. */
+  playoffTiebreakers?: PlayoffTiebreaker[];
   /** Event tiers the thresholds know, `standard` first. */
   eventTiers: string[];
   fieldResetSec: number;

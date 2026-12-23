@@ -46,6 +46,38 @@ describe('robot control wording', () => {
   });
 });
 
+describe('the robot tile link line', () => {
+  const view = (o: Partial<{ link: string; linkFreshness: 'fresh' | 'stale' | 'lost' | 'never'; rttMs: number | null; silent: boolean }> = {}) => ({ link: 'paired', linkFreshness: 'fresh' as const, rttMs: 12.4, silent: false, ...o });
+
+  it('is good only while OpenArena holds the robot over a fresh link', async () => {
+    const { robotLink } = await import('../src/pages/Robot.js');
+    expect(robotLink(view())).toEqual({ ok: true, text: 'Paired (12 ms)' });
+    for (const link of ['idle', 'pairing', 'rejected', 'versionMismatch', 'silent', 'halted', 'somethingNew']) expect(robotLink(view({ link })).ok, link).toBe(false);
+    for (const linkFreshness of ['stale', 'lost', 'never'] as const) expect(robotLink(view({ linkFreshness })).ok, linkFreshness).toBe(false);
+    expect(robotLink(view({ silent: true })).ok).toBe(false);
+  });
+
+  it('stays the same while another Driver Station holds the robot and answers once a second', async () => {
+    const { robotLink } = await import('../src/pages/Robot.js');
+    const seen = (['fresh', 'stale', 'lost', 'fresh'] as const).map((linkFreshness, i) => robotLink(view({ link: 'rejected', linkFreshness, rttMs: i })));
+    expect(new Set(seen.map((x) => JSON.stringify(x))).size).toBe(1);
+    expect(seen[0]).toEqual({ ok: false, text: 'Refused: another Driver Station holds the hub' });
+  });
+
+  it('knows a word for every link state the core sends', async () => {
+    const { robotLink } = await import('../src/pages/Robot.js');
+    const link = readFileSync(new URL('../../../packages/robocol/src/link.ts', import.meta.url), 'utf8');
+    const states = [.../export type LinkState = ([^;]+);/.exec(link)![1]!.matchAll(/'(\w+)'/g)].map((m) => m[1]!);
+    expect(states.length).toBeGreaterThan(5);
+    for (const s of states) expect(robotLink(view({ link: s })).text, s).not.toBe(s);
+  });
+
+  it('draws the tile from that line, never from packet age alone', () => {
+    expect(files[0]!.text).toContain("link.ok ? 'link-ok' : 'link-bad'");
+    expect(files[0]!.text).not.toMatch(/linkFreshness === 'fresh' \? '✓/);
+  });
+});
+
 describe('robot control empty state', () => {
   it('says off only when the setting is off, and stopped when the setting is on but nothing runs after a restart', async () => {
     const { robotEmptyTitle } = await import('../src/pages/Robot.js');

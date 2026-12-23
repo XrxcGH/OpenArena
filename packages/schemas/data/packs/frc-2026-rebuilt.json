@@ -46,7 +46,9 @@
       { "id": "autoPoints", "label": "AUTO points", "measure": "points", "select": [{ "period": "auto" }] },
       { "id": "autoFuel", "label": "FUEL in AUTO", "measure": "count", "select": [{ "field": "autoFuel" }] },
       { "id": "fuel", "label": "FUEL in an active HUB", "measure": "count", "select": [{ "tag": "fuel" }] },
-      { "id": "towerPoints", "label": "TOWER points", "measure": "points", "select": [{ "tag": "tower" }] }
+      { "id": "towerPoints", "label": "TOWER points", "measure": "points", "select": [{ "tag": "tower" }] },
+      { "id": "autoFuelPoints", "label": "AUTO FUEL points", "measure": "points", "select": [{ "field": "autoFuel" }] },
+      { "id": "majorFoulPoints", "label": "Points from the other alliance's MAJOR FOULS", "measure": "points", "select": [{ "tag": "majorFoul" }] }
     ]
   },
   "ranking": {
@@ -104,6 +106,11 @@
       [25, 99, 8]
     ]
   },
+  "playoffTiebreakers": [
+    { "id": "majorFoulPoints", "label": "major foul points", "aggregate": "majorFoulPoints", "ruleRef": "Game Manual 10.6.2.1, Table 10-3, 1st" },
+    { "id": "autoFuelPoints", "label": "auto fuel points", "aggregate": "autoFuelPoints", "ruleRef": "Game Manual 10.6.2.1, Table 10-3, 2nd" },
+    { "id": "towerPoints", "label": "tower points", "aggregate": "towerPoints", "ruleRef": "Game Manual 10.6.2.1, Table 10-3, 3rd" }
+  ],
   "playoffFormats": [
     {
       "id": "final-2",
@@ -111,10 +118,14 @@
       "alliances": 2,
       "kind": "bestOf",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins", "tiesStand": true },
       "matches": [
         { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
         { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
-        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true },
+        { "id": "OT1", "label": "Overtime 1", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true, "overtime": true },
+        { "id": "OT2", "label": "Overtime 2", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true, "overtime": true },
+        { "id": "OT3", "label": "Overtime 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true, "overtime": true }
       ]
     },
     {
@@ -123,6 +134,7 @@
       "alliances": 4,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins", "tiesStand": true },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
@@ -131,7 +143,10 @@
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
         { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true },
+        { "id": "OT1", "label": "Overtime 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true },
+        { "id": "OT2", "label": "Overtime 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true },
+        { "id": "OT3", "label": "Overtime 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true }
       ]
     },
     {
@@ -140,6 +155,7 @@
       "alliances": 8,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins", "tiesStand": true },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 8 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 4 }, "blue": { "seed": 5 } },
@@ -156,7 +172,10 @@
         { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
         { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
         { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true },
+        { "id": "OT1", "label": "Overtime 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true },
+        { "id": "OT2", "label": "Overtime 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true },
+        { "id": "OT3", "label": "Overtime 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true }
       ]
     }
   ],
@@ -179,10 +198,10 @@
     "FUEL limits of 999 are a sanity bound, not a rule.",
     "The matches per team, turnaround, and field reset time are event choices, not manual values.",
     "Alliance counts by team count are OpenArena's 2, 4 and 8 shapes (2 alliances up to 12 teams, 4 up to 24, then 8), not manual 10.6.6, which forms the most complete 3-team alliances that leave at least 1 backup team (for example 24 teams gives 7 alliances).",
-    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2), so the 4 and 8 alliance brackets end with Final 1, Final 2, and Final 3 if needed, whatever either alliance lost before the Finals.",
-    "Playoff ties are replayed here. Manual 10.6.2.1 first breaks a tied playoff match by MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points, and replays only after that. A tied Finals match stays a tie, and up to 3 Overtime matches follow, where Table 10-3 applies (manual 10.6.2.2). The head referee applies Table 10-3 by hand.",
+    "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2.2), so the 4 and 8 alliance brackets end with Final 1, Final 2, and Final 3 if needed, whatever either alliance lost before the Finals. A tied Finals match stays a tie, and up to 3 Overtime matches follow Final 3.",
+    "A tied playoff match before the Finals, or a tied Overtime match, goes to Table 10-3 (manual 10.6.2.1): MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points. It is replayed only when all three are level.",
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "c27e8b991ffe299ba1b9fddb9effe3ab39550ee60b450ab3c6553e671e527a3b"
+  "digest": "575372da49f14f5d6e71afc010f7f25b12908844d0fd04b14b4599e09b2e559b"
 }

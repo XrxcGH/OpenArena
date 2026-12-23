@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreDqMarked, DeskScoreFoulsChecked, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
 import { correctionChanges, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
@@ -11,6 +11,8 @@ export interface StationPack {
   enteredAt: string;
   /** Sent with Send final: this station is done with the match. Absent on a working entry. */
   final?: true;
+  /** On a head referee entry: a foul count changed, so Fouls checked no longer holds. */
+  foulsChanged?: true;
 }
 
 export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
@@ -46,12 +48,21 @@ function withoutMatch<T>(map: Record<string, T>, matchKey: string): Record<strin
   return next;
 }
 
+/** The slice with Fouls checked cleared for a match, and with `marks` its disqualification marks too. A log without them gives the same state as before. */
+function clearReferee(slice: ScoringSlice, matchKey: string, marks: boolean): ScoringSlice {
+  const next = { ...slice };
+  if (slice.foulsChecked) next.foulsChecked = withoutMatch(slice.foulsChecked, matchKey);
+  if (marks && slice.dqMarks) next.dqMarks = withoutMatch(slice.dqMarks, matchKey);
+  return next;
+}
+
 /** Scorer entries, committed results, corrections, disputes, and held entries. */
 export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice {
   switch (ev.type) {
     case 'score.scorer.committed': {
       const data = ev.data as unknown as ScoreScorerCommitted;
       const p = data.pack as unknown as StationPack;
+      if (p.foulsChanged === true) slice = clearReferee(slice, data.matchKey, false);
       const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}) };
       const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
@@ -63,16 +74,28 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const d = ev.data as unknown as DeskScoreStationLost;
       return { ...slice, lost: { ...slice.lost, [d.matchKey]: { ...(slice.lost[d.matchKey] ?? {}), [d.stationId]: d.reason } } };
     }
+    case 'desk.score.dqMarked': {
+      const d = ev.data as unknown as DeskScoreDqMarked;
+      const others = (slice.dqMarks?.[d.matchKey] ?? []).filter((t) => t !== d.team);
+      return { ...clearReferee(slice, d.matchKey, false), dqMarks: { ...(slice.dqMarks ?? {}), [d.matchKey]: d.marked ? [...others, d.team] : others } };
+    }
+    case 'desk.score.foulsChecked': {
+      const d = ev.data as unknown as DeskScoreFoulsChecked;
+      if (!d.checked) return clearReferee(slice, d.matchKey, false);
+      return { ...slice, foulsChecked: { ...(slice.foulsChecked ?? {}), [d.matchKey]: { byRole: d.byRole, at: ev.at } } };
+    }
     case 'match.loaded': {
       // A replay is scored fresh.
       const d = ev.data as unknown as MatchLoaded;
       if (!d.isReplay) return slice;
-      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey), returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
+      return { ...clearReferee(slice, d.matchKey, true), entries: withoutMatch(slice.entries, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey), returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
     }
     case 'score.review.started':
       return { ...slice, returned: withoutMatch(slice.returned ?? {}, (ev.data as { matchKey: string }).matchKey) };
     case 'score.review.decided': {
       const d = ev.data as unknown as ScoreReviewDecided;
+      // Played or scored again, the fouls need another look. A send back keeps the disqualification marks.
+      if (d.decision === 'replay' || d.decision === 'returned') slice = clearReferee(slice, d.matchKey, d.decision === 'replay');
       if (d.decision !== 'returned') return { ...slice, returned: withoutMatch(slice.returned ?? {}, d.matchKey) };
       // Sent back to the scorers: every station is working again, so no entry still counts as sent final.
       const returned = { ...(slice.returned ?? {}), [d.matchKey]: typeof d.reason === 'string' ? d.reason : '' };
@@ -99,7 +122,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
     }
     case 'score.final': {
       const data = ev.data as unknown as ScoreFinal;
-      return { ...slice, results: { ...slice.results, [data.matchKey]: toResult(ev, data) } };
+      return { ...clearReferee(slice, data.matchKey, true), ...(ev.by ? { committedBy: { ...(slice.committedBy ?? {}), [data.matchKey]: ev.by } } : {}), results: { ...slice.results, [data.matchKey]: toResult(ev, data) } };
     }
     case 'score.corrected': {
       const data = ev.data as unknown as ScoreCorrected & { secondConfirmation?: boolean };
@@ -129,7 +152,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       // A discarded practice match takes its entries and score with it. Station sequences stay, so tablets stay in order.
       const d = ev.data as unknown as DeskPracticeClosed;
       if (d.outcome !== 'discarded') return slice;
-      return { ...slice, entries: withoutMatch(slice.entries, d.matchKey), results: withoutMatch(slice.results, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
+      return { ...clearReferee(slice, d.matchKey, true), ...(slice.committedBy ? { committedBy: withoutMatch(slice.committedBy, d.matchKey) } : {}), entries: withoutMatch(slice.entries, d.matchKey), results: withoutMatch(slice.results, d.matchKey), lost: withoutMatch(slice.lost, d.matchKey) };
     }
     case 'desk.score.dispute': {
       const d = ev.data as unknown as DeskScoreDispute;

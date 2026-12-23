@@ -204,9 +204,36 @@ export function valueText(row, value) {
   return row.choices.find((c) => c.value === v)?.label ?? (v === 'none' ? SCORER_WORDS.none : v);
 }
 
+/** A person entered this value, a zero or No included. @param {unknown} value */
+export function isEntered(value) {
+  return value !== undefined && value !== null && value !== '';
+}
+
+/** The rows nobody entered a value for, in the order on the page. @param {Card[]} cards @param {Record<string, unknown>} values */
+export function missingRows(cards, values) {
+  return cards.flatMap((c) => c.rows.filter((r) => !isEntered(values[r.path])));
+}
+
+/**
+ * The entry once the scorer confirms what nobody entered: each such row takes
+ * the value it shows, the same value a tap would give. A choice without a None
+ * has no such value and stays not entered.
+ * @param {Card[]} cards
+ * @param {Record<string, unknown>} values
+ * @returns {Record<string, unknown>}
+ */
+export function confirmShown(cards, values) {
+  const out = { ...values };
+  for (const r of missingRows(cards, values)) {
+    const v = shownValue(r, undefined);
+    if (isEntered(v)) out[r.path] = v;
+  }
+  return out;
+}
+
 /** The value a control shows when nothing is entered: No, the minimum, or None. @param {Row} row @param {unknown} value */
 export function shownValue(row, value) {
-  if (value !== undefined && value !== null && value !== '') return value;
+  if (isEntered(value)) return value;
   if (row.kind === 'boolean') return false;
   if (row.kind === 'count') return row.min ?? 0;
   return row.choices.some((c) => c.value === 'none') ? 'none' : '';
@@ -255,7 +282,7 @@ export function cardGate(card, timing, record, nowMs) {
  * - check: the match is over; check every value, then Send final.
  * - sent: final sent (or saved and sending); locked while the head referee reviews.
  * - review: under review and this tablet never sent final; entries are closed.
- * - committed: the head referee committed the score.
+ * - committed: the score is committed.
  * @param {{ state: string, final: boolean, finalQueued: boolean, sentBack: boolean }} o
  * @returns {Phase}
  */

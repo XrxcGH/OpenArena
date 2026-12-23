@@ -58,6 +58,10 @@ export interface BenchDeps {
   setSlot: (run: BenchRun | null) => void;
   /** 'sim' or 'udp' while robot control is test with bench (or sim); null otherwise. */
   mode: () => 'sim' | 'udp' | null;
+  /** Why no robot may be started now (the experimental switch, the admin code), or null. */
+  refusal: () => string | null;
+  /** Counts every Stop All, Disable, Team STOP, and turn-off. */
+  stops: () => number;
   /** Tests: a fixed wall clock. */
   now?: () => Date;
 }
@@ -101,6 +105,7 @@ export type BenchResult =
   | { ok: true; report?: { name: string; mime: string; text: string } }
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
+const STOPPED_WHILE_STARTING = 'Robot control was stopped or turned off while the bench test was starting, so it did not start.';
 const NEEDS_FIELD_LEAD = 'This bench action needs the field lead. Sign in as Field lead with the admin code on this computer first.';
 const WIFI_FRESH_MS = 10_000;
 const B2_FIRST = 'Run B2 first. It reads the hub SDK and Robocol versions that every other result is keyed to.';
@@ -300,6 +305,8 @@ export class BenchService {
       const r = this.run;
       if (!r) return this.no('No bench test is running.');
       if (!BenchRun.isUngated(mark) && !lead) return { ok: false, status: 403, says: NEEDS_FIELD_LEAD, signIn: 'fieldLead' };
+      const blocked = BenchRun.isUngated(mark) ? null : this.deps.refusal();
+      if (blocked) return this.no(blocked);
       const refused = r.mark(mark);
       return refused ? this.no(refused) : { ok: true };
     }
@@ -378,7 +385,10 @@ export class BenchService {
   }
 
   private async start(body: Record<string, unknown>): Promise<BenchResult> {
+    const refused = this.deps.refusal();
+    if (refused) return this.no(refused);
     const mode = this.deps.mode();
+    const stops = this.deps.stops();
     if (!mode) return this.no('Bench tests run when robot control is set to bench tests on one hub, or to the simulator. Change it in Settings.');
     if (this.run?.running()) return this.no('A bench test is running. Press Stop test first.');
     const testId = str(body.test, 8);
@@ -413,11 +423,20 @@ export class BenchService {
       runBssid = this.wifi?.bssid ?? null;
       const address = this.deps.hubAddress();
       if (!address) return this.no("This computer is not on a robot's hub network (192.168.43.x). Join the hub's Wi-Fi in Windows first.");
+      const now = () => (this.deps.refusal() ?? (this.deps.stops() !== stops || this.deps.mode() !== mode ? STOPPED_WHILE_STARTING : null));
+      const early = now();
+      if (early) return this.no(early);
       let socket: Transport;
       try {
         socket = await this.deps.openUdp({ address, port: 20884 });
       } catch {
         return this.no('OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
+      }
+      // A stop that landed while the socket opened wins, and another start that got there first keeps its run.
+      const late = now() ?? (this.run?.running() ? 'A bench test is running. Press Stop test first.' : null);
+      if (late) {
+        socket.close();
+        return this.no(late);
       }
       run = new BenchRun({ runId, test: test.id, variant, trials: trialsIn, clock: systemClock, transport: socket, log: this.deps.log, tz, opMode, ...(match ? { match } : {}) });
     }

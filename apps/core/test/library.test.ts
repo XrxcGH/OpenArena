@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, type StoredEvent } from '@openarena/domain';
+import { newestBackupOf } from '../src/allinone/backup.js';
 import type { CoreConfig } from '../src/config.js';
 import { configFromEnv } from '../src/config.js';
 import { startCore } from '../src/core.js';
@@ -63,10 +64,15 @@ function readyEvent(eventKey: string, patch: Partial<StoredEvent> = {}): StoredE
   };
 }
 
-function writeEvent(id: string, event: unknown): string {
-  const d = join(root, id);
+/** An event folder. `log` names the log it started from: a restore's copy and its event share one. */
+function writeEvent(id: string, event: unknown, log?: string, inside = root): string {
+  const d = join(inside, id);
   mkdirSync(join(d, 'logs'), { recursive: true });
   writeFileSync(join(d, 'event.json'), typeof event === 'string' ? event : JSON.stringify(event));
+  if (log && typeof event === 'object') {
+    const line = (type: string, n: number) => JSON.stringify({ id: `${log}-${n}`, seq: n, type, data: { matchKey: 'qm1' } });
+    writeFileSync(join(d, 'logs', `${encodeURIComponent(`openarena:${(event as StoredEvent).eventKey}`)}.ndjson`), `${line('log.opened', 1)}\n${line('match.committed', 2)}\n`);
+  }
   return d;
 }
 
@@ -237,10 +243,10 @@ describe('EventLibrary', () => {
   });
 
   it('delete() removes one event, its restore copies, and its library entry, and nothing else', async () => {
-    writeEvent('shop-a', readyEvent('shop-a'));
-    writeEvent('shop-a-before-restore-1766000000000', readyEvent('shop-a'));
-    writeEvent('shop-a-2', readyEvent('shop-a-2'));
-    writeEvent('shop-a-2-before-restore-1766000000000', readyEvent('shop-a-2'));
+    writeEvent('shop-a', readyEvent('shop-a'), 'A');
+    writeEvent('shop-a-before-restore-1766000000000', readyEvent('shop-a'), 'A');
+    writeEvent('shop-a-2', readyEvent('shop-a-2'), 'B');
+    writeEvent('shop-a-2-before-restore-1766000000000', readyEvent('shop-a-2'), 'B');
     const l = lib();
     const made = l.create();
     l.setCurrent('shop-a', { fromEventKey: null, byRole: 'admin' });
@@ -257,10 +263,10 @@ describe('EventLibrary', () => {
   });
 
   it('delete() takes damaged and unfinished events, and refuses the current one, unknown ids, paths, and restore copies', () => {
-    writeEvent('open', readyEvent('open'));
+    writeEvent('open', readyEvent('open'), 'O');
     writeEvent('broken', '{ not json');
     writeEvent('half', readyEvent('', { wizardCompletedAt: null }));
-    writeEvent('open-before-restore-1', readyEvent('open'));
+    writeEvent('open-before-restore-1', readyEvent('open'), 'O');
     mkdirSync(join(root, 'not-an-event'));
     const l = lib();
     l.setCurrent('open', null);
@@ -292,9 +298,9 @@ describe('EventLibrary', () => {
   });
 
   it('a locked folder leaves the event, its copies, and library.json as they were', () => {
-    writeEvent('shop-a', readyEvent('shop-a'));
-    writeEvent('shop-a-before-restore-1', readyEvent('shop-a'));
-    writeEvent('shop-a-before-restore-2', readyEvent('shop-a'));
+    writeEvent('shop-a', readyEvent('shop-a'), 'A');
+    writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
+    writeEvent('shop-a-before-restore-2', readyEvent('shop-a'), 'A');
     const l = lib();
     l.setCurrent('shop-a', null);
     l.setCurrent(null, null);
@@ -322,8 +328,8 @@ describe('EventLibrary', () => {
   it('the next start removes what a delete left behind even when a new event took the folder name', async () => {
     const l = lib();
     const id = l.create();
-    writeEvent(id, readyEvent('old'));
-    writeEvent(`${id}-before-restore-1`, readyEvent('old'));
+    writeEvent(id, readyEvent('old'), 'A');
+    writeEvent(`${id}-before-restore-1`, readyEvent('old'), 'A');
     const r = l.delete(id) as { aside: string };
     // Whichever part is stuck, the folder still shows that the delete went through.
     for (const stuck of [`${id}-before-restore-1`, id]) {
@@ -365,6 +371,170 @@ describe('EventLibrary', () => {
     writeEvent('no-name', readyEvent('shop-d', { name: '', shortName: '' }));
     writeEvent('no-name-2', readyEvent('shop-e', { name: '', shortName: '' }));
     expect(lib().list().filter((e) => e.sameName).map((e) => e.id)).toEqual(['shop-a', 'shop-a-copy']);
+  });
+
+  describe('a folder a restore moved aside', () => {
+    it('is listed as its own event, and never deleted with the event that took its folder, unless its log proves it is the same one', async () => {
+      // A backup of the regional was restored into the league meet's folder, by an earlier version.
+      writeEvent('meet', readyEvent('regional'), 'R');
+      writeEvent('meet-before-restore-1', readyEvent('league-meet'), 'L');
+      // The same key set up again another year, a damaged one, and one with no log.
+      writeEvent('meet-before-restore-2', readyEvent('regional'), 'OLD');
+      writeEvent('meet-before-restore-3', '{ not json');
+      writeEvent('meet-before-restore-4', readyEvent('regional'));
+      // A real copy.
+      writeEvent('meet-before-restore-5', readyEvent('regional'), 'R');
+      const l = lib();
+      const rows = Object.fromEntries(l.list().map((e) => [e.id, e]));
+      expect(Object.keys(rows).sort()).toEqual(['meet', 'meet-before-restore-1', 'meet-before-restore-2', 'meet-before-restore-3', 'meet-before-restore-4']);
+      expect(rows.meet).toMatchObject({ restoreCopies: 1, keyClash: false, eventKey: 'regional' });
+      expect(rows.meet!.movedAside).toBeUndefined();
+      expect(rows['meet-before-restore-1']).toMatchObject({ movedAside: true, status: 'ready', eventKey: 'league-meet', keyClash: false, restoreCopies: 0 });
+      expect(rows['meet-before-restore-2']).toMatchObject({ movedAside: true, keyClash: true });
+      expect(rows['meet-before-restore-3']).toMatchObject({ movedAside: true, status: 'damaged' });
+
+      const r = l.delete('meet') as { ok: true; copies: number; aside: string };
+      expect(r).toMatchObject({ ok: true, copies: 1 });
+      expect(await l.clearDeleted(r.aside)).toBe(true);
+      expect(readdirSync(root).sort()).toEqual(['meet-before-restore-1', 'meet-before-restore-2', 'meet-before-restore-3', 'meet-before-restore-4']);
+      expect(l.list()).toHaveLength(4);
+      // Each opens, or goes, on its own.
+      expect(l.dirOf('meet-before-restore-1')).toBe(join(root, 'meet-before-restore-1'));
+      expect(l.delete('meet-before-restore-3')).toMatchObject({ ok: true, eventKey: null, copies: 0 });
+      expect(l.list().map((e) => e.id)).not.toContain('meet-before-restore-3');
+      expect(existsSync(join(root, 'meet-before-restore-1', 'event.json'))).toBe(true);
+    });
+
+    it('is listed when its event is gone, with its own copies under it, and after a restore of a restore', () => {
+      writeEvent('gone-before-restore-1', readyEvent('gone'), 'G');
+      writeEvent('gone-before-restore-2', readyEvent('gone'), 'G');
+      const long = `${'a'.repeat(60)}-before-restore-1766000000000`;
+      writeEvent(`${long}-before-restore-1766000000001`, readyEvent('long'), 'N');
+      expect(lib().list().map((e) => [e.id, e.restoreCopies])).toEqual([
+        [`${long}-before-restore-1766000000001`, 0],
+        ['gone-before-restore-2', 1],
+      ]);
+    });
+
+    it('is listed when it is the open event, and never blocks the event it came from', () => {
+      writeEvent('shop-a', readyEvent('shop-a'), 'A');
+      writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
+      const l = lib();
+      l.setCurrent('shop-a-before-restore-1', null);
+      expect(l.list().map((e) => [e.id, e.current, e.keyClash, e.restoreCopies])).toEqual([
+        ['shop-a', false, false, 0],
+        ['shop-a-before-restore-1', true, true, 0],
+      ]);
+      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+      expect(existsSync(join(root, 'shop-a-before-restore-1'))).toBe(true);
+      expect(l.keyTaken('shop-a', null)).toBe(false);
+    });
+
+    it('stays listed once it was opened, also after a restore inside it and after it is closed', () => {
+      writeEvent('meet', readyEvent('regional'), 'R');
+      writeEvent('meet-before-restore-1', readyEvent('league-meet'), 'L');
+      const l = lib();
+      l.setCurrent('meet-before-restore-1', null);
+      // Its own backup is restored in it: the folder in use is the first one, and the newer name is the older state.
+      writeEvent('meet-before-restore-1-before-restore-2', readyEvent('league-meet'), 'L');
+      const rows = () => l.list().map((e) => [e.id, e.restoreCopies]);
+      const want = [
+        ['meet', 0],
+        ['meet-before-restore-1', 1],
+      ];
+      expect(rows()).toEqual(want);
+      l.setCurrent(null, null);
+      expect(rows()).toEqual(want);
+      l.setCurrent('meet', null);
+      expect(rows()).toEqual(want);
+      // The same with the record of what was opened gone.
+      rmSync(join(machine, 'library.json'));
+      expect(rows()).toEqual(want);
+    });
+
+    it('is never a copy that goes with another event once a person opened it', () => {
+      writeEvent('shop-a', readyEvent('shop-a'), 'A');
+      writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
+      writeEvent('shop-a-before-restore-2', readyEvent('shop-a'), 'A');
+      const l = lib();
+      l.setCurrent('shop-a-before-restore-1', null);
+      l.setCurrent(null, null);
+      expect(l.list().map((e) => [e.id, e.restoreCopies])).toEqual([
+        ['shop-a', 1],
+        ['shop-a-before-restore-1', 0],
+      ]);
+      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 1 });
+      expect(existsSync(join(root, 'shop-a-before-restore-1', 'event.json'))).toBe(true);
+    });
+
+    it('is not listed when it holds nothing', () => {
+      writeEvent('shop-a', readyEvent('shop-a'), 'A');
+      mkdirSync(join(root, 'shop-a-before-restore-1', 'logs'), { recursive: true });
+      mkdirSync(join(root, 'shop-a-before-restore-1', 'exports'), { recursive: true });
+      writeFileSync(join(root, 'shop-a-before-restore-1', 'logs', 'openarena-unconfigured.ndjson'), `${JSON.stringify({ type: 'log.opened' })}\n`);
+      expect(lib().list().map((e) => e.id)).toEqual(['shop-a']);
+      // A results sheet is something, and so is a log that cannot be read.
+      writeFileSync(join(root, 'shop-a-before-restore-1', 'exports', 'results.csv'), 'x');
+      expect(lib().list().map((e) => e.id)).toEqual(['shop-a', 'shop-a-before-restore-1']);
+    });
+
+    it('comes back at the next start when an earlier version was still deleting it with another event', async () => {
+      const aside = join(root, '.deleting-meet-abc123');
+      writeEvent('meet', readyEvent('regional'), 'R', aside);
+      writeEvent('meet-before-restore-1', readyEvent('league-meet'), 'L', aside);
+      writeEvent('meet-before-restore-2', readyEvent('regional'), 'R', aside);
+      const sweep = lib().sweepDeleted();
+      // Back before the first list is read.
+      expect(lib().list().map((e) => e.id)).toEqual(['meet-before-restore-1']);
+      await sweep;
+      expect(readdirSync(root)).toEqual(['meet-before-restore-1']);
+      // One that cannot go back keeps everything where it is.
+      writeEvent('meet', readyEvent('regional'), 'R', aside);
+      const stuck = writeEvent('meet-before-restore-3', readyEvent('league-meet-2'), 'M', aside);
+      locked.path = stuck;
+      await lib().sweepDeleted();
+      expect(existsSync(join(stuck, 'event.json'))).toBe(true);
+    });
+  });
+
+  describe('what the delete dialog says', () => {
+    const committed = (n: number) => `${JSON.stringify({ id: `A-${n}`, seq: n, type: 'match.committed', data: { matchKey: `qm${n}` } })}\n`;
+    const log = (d: string) => join(d, 'logs', 'openarena%3Ashop-a.ndjson');
+
+    it('never says how many matches have scores when part of the log cannot be read', () => {
+      const d = writeEvent('shop-a', readyEvent('shop-a'), 'A');
+      const scored = () => EventLibrary.contents([d]).matchesScored;
+      const whole = Buffer.from(Array.from({ length: 22 }, (_, i) => committed(i + 1)).join(''));
+      writeFileSync(log(d), whole);
+      expect(scored()).toBe(22);
+      // The last line was being written when the power went: every whole entry is there.
+      writeFileSync(log(d), Buffer.concat([whole, Buffer.from('{"id":"A-23","se')]));
+      expect(scored()).toBe(22);
+      const zeroed = (from: number, to: number) => Buffer.from(whole).fill(0, Math.floor(from), to);
+      const damaged: Array<[string, Buffer]> = [
+        ['all of it', zeroed(0, whole.length)],
+        ['the second half', zeroed(whole.length / 2, whole.length)],
+        ['the middle', zeroed(300, 700)],
+        ['cut to nothing', Buffer.alloc(0)],
+        ['a line that is not an entry', Buffer.concat([whole, Buffer.from('x\n')])],
+      ];
+      for (const [name, bytes] of damaged) {
+        writeFileSync(log(d), bytes);
+        expect(scored(), name).toBeNull();
+      }
+    });
+
+    it('says a backup with this key is there when the log is too damaged to match it', () => {
+      const event = writeEvent('shop-a', readyEvent('shop-a'), 'A');
+      const backups = join(dir, 'backups');
+      const backup = writeEvent('openarena-backup-shop-a', readyEvent('shop-a'), 'A', backups);
+      writeFileSync(join(backup, 'backup.json'), JSON.stringify({ eventKey: 'shop-a', writtenAt: '2026-12-20T18:00:00.000Z', throughSeq: 2 }));
+      const found = { path: backup, writtenAt: '2026-12-20T18:00:00.000Z' };
+      expect(newestBackupOf(backups, event, 'shop-a')).toEqual(found);
+      writeFileSync(log(event), Buffer.alloc(500));
+      expect(newestBackupOf(backups, event, 'shop-a')).toEqual({ ...found, unproven: true });
+      expect(newestBackupOf(backups, event, 'shop-b')).toBeNull();
+    });
   });
 
   it('refusal sentences carry no dash', () => {
