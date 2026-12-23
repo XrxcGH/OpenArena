@@ -95,7 +95,7 @@ function renderPreview(state, record, labels) {
   const tiles = h('div', { class: 'totals' }, ...sides.map((s) => h('div', { class: 'tside', 'data-side': s.id }, h('span', { class: 'label' }, lead[s.id] ?? word(s.id)), h('span', { class: 'n' }, '0'), h('span', { class: 'tm' }, s.teams.join(' \u00b7 ')))));
 
   const cells = refCells(refPaths(fields, sideIds), /** @type {any} */ (fields), sideIds, labels);
-  const grid = cells.map((c) => h('div', { class: 'frow' }, h('span', { class: 'fl' }, c.label, c.hint ? h('small', {}, c.hint) : null), previewCount(c.label, c.min, c.max)));
+  const grid = cells.map((c) => h('div', { class: 'frow', ...(c.side ? { 'data-side': c.side } : {}) }, h('span', { class: 'fl' }, c.label, c.hint ? h('small', {}, c.hint) : null), previewCount(c.label, c.min, c.max)));
 
   // The stations the desk sets up: one per side, and one for the shared field when the pack has one.
   const field = fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee');

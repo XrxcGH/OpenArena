@@ -124,6 +124,21 @@ describe('the review band', () => {
     expect(reviewBand({ ...base, settled: 1 })).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: 'The one difference is settled.' });
   });
 
+  it('counts only finals that were sent, names the lost stations, and says when part of a count will stand', () => {
+    const lost = [{ station: 'Red scorer', part: true }, { station: 'Blue scorer', part: true }, { station: 'Field scorer', part: false }];
+    expect(reviewBand({ ...base, counts: { sentFinal: 0, stations: 3 }, lost })).toEqual({
+      tone: 'warn',
+      icon: 'bang',
+      what: '0 of 3 stations sent final. Nothing blocks the commit.',
+      todo: 'Red scorer, Blue scorer, and Field scorer were marked lost. The part Red scorer and Blue scorer sent will stand.',
+    });
+    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 3 }, lost: [lost[2]!] }).todo).toBe('Field scorer was marked lost.');
+  });
+
+  it('does not say that no values differed', () => {
+    expect(reviewBand(base)).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: '' });
+  });
+
   it('waits for a station that has an entry but has not sent final', () => {
     const b = reviewBand({ ...base, counts: { sentFinal: 3, stations: 4 }, notFinal: ['Blue 2'], blockers: ['x'] });
     expect(b).toEqual({ tone: 'warn', icon: 'bang', what: 'Waiting for Blue 2 to send final.', todo: 'Ask the scorer to send final, or mark the station lost with a reason.' });
@@ -179,6 +194,7 @@ describe('values in words', () => {
     expect(parsePath('r.red.red1.park')).toEqual({ kind: 'robot', side: 'red', station: 'red1', field: 'park', instance: null });
     expect(whatLine(pathWords('s.red.teleopGears', ctx))).toBe('Gears scored in TELEOP \u00b7 TELEOP \u00b7 Red');
     expect(whatLine(pathWords('r.blue.blue2.park', ctx))).toBe('Parked at the end \u00b7 TELEOP \u00b7 Blue 2');
+    expect(whatLine(pathWords('r.blue.blue2.park', { ...ctx, team: '99904' }))).toBe('99904 \u00b7 Parked at the end \u00b7 TELEOP \u00b7 Blue 2');
     expect(whatLine(pathWords('f.planterOwner.0', ctx))).toBe('Planter owner \u00b7 TELEOP');
     expect(pathWords('x.unknown', { ...ctx, fallback: 'Red: something' }).label).toBe('Red: something');
   });
@@ -220,13 +236,13 @@ describe('the fouls grid', () => {
     's.blue.majorFouls': { label: 'Blue: Major fouls committed', kind: 'count', side: 'blue', entry: 'headReferee', min: 0, max: null },
   };
 
-  it('lays the head referee values out two by two, the left column crediting the left side', () => {
+  it('lays the head referee values out two by two, each count under the side that broke the rule', () => {
     const cells = refCells(paths, FIELDS, ['red', 'blue'], LABELS);
-    expect(cells.map((c) => [c.path, c.label, c.hint])).toEqual([
-      ['s.blue.minorFouls', 'Minor fouls committed by Blue', '+5 to Red each'],
-      ['s.red.minorFouls', 'Minor fouls committed by Red', '+5 to Blue each'],
-      ['s.blue.majorFouls', 'Major fouls committed by Blue', '+15 to Red each'],
-      ['s.red.majorFouls', 'Major fouls committed by Red', '+15 to Blue each'],
+    expect(cells.map((c) => [c.path, c.side, c.label, c.hint])).toEqual([
+      ['s.red.minorFouls', 'red', 'Minor fouls committed by Red', 'Blue gets 5 points each'],
+      ['s.blue.minorFouls', 'blue', 'Minor fouls committed by Blue', 'Red gets 5 points each'],
+      ['s.red.majorFouls', 'red', 'Major fouls committed by Red', 'Blue gets 15 points each'],
+      ['s.blue.majorFouls', 'blue', 'Major fouls committed by Blue', 'Red gets 15 points each'],
     ]);
   });
 });
@@ -239,6 +255,8 @@ describe('the stations table and the breakdown', () => {
     expect(stationRow({ lastSeenMsAgo: 14_000 }, { rev: 2 }, undefined, at).sent).toBe('Not sent');
     expect(stationRow({ lastSeenMsAgo: 34_000 }, undefined, undefined, at).tablet).toEqual({ ok: false, text: 'Asleep, last seen 34 s ago' });
     expect(stationRow({ lastSeenMsAgo: null }, undefined, 'Battery died.', at)).toEqual({ tablet: { ok: false, text: 'Not signed in' }, entry: 'Marked lost', sent: 'Not sent' });
+    // A lost station that sent part of its count is never shown as only a revision.
+    expect(stationRow({ lastSeenMsAgo: 900 }, { rev: 1 }, 'Battery died.', at, { entered: 2, total: 6 }).entry).toBe('Marked lost. Revision 1 stands, 2 of 6 entered');
   });
 
   it('lists points by period, the penalty points earned, then the total', () => {

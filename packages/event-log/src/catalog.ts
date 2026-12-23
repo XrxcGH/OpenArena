@@ -405,6 +405,21 @@ export interface DeskScoreStationLost {
   byRole: string;
 }
 
+/** The head referee marks a team for disqualification, or takes the mark back. It counts only once the match is committed. */
+export interface DeskScoreDqMarked {
+  matchKey: string;
+  team: TeamNumber;
+  marked: boolean;
+  byRole: string;
+}
+
+/** The head referee says the fouls and disqualifications of a match are right, or takes that back. */
+export interface DeskScoreFoulsChecked {
+  matchKey: string;
+  checked: boolean;
+  byRole: string;
+}
+
 /** An Official starts a match while some scorer stations are not signed in. */
 export interface DeskMatchStartOverride {
   matchKey: string;
@@ -691,6 +706,8 @@ export interface EventPayloads {
   'desk.event.set': DeskEventSet;
   'desk.teams.set': DeskTeamsSet;
   'desk.score.stationLost': DeskScoreStationLost;
+  'desk.score.dqMarked': DeskScoreDqMarked;
+  'desk.score.foulsChecked': DeskScoreFoulsChecked;
   'desk.match.startOverride': DeskMatchStartOverride;
   'desk.backup.restored': DeskBackupRestored;
   'desk.restore.confirmed': DeskRestoreConfirmed;
@@ -780,6 +797,8 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.event.set': 'private',
   'desk.teams.set': 'private',
   'desk.score.stationLost': 'private',
+  'desk.score.dqMarked': 'private',
+  'desk.score.foulsChecked': 'private',
   'desk.match.startOverride': 'private',
   'desk.backup.restored': 'private',
   'desk.restore.confirmed': 'private',
@@ -861,6 +880,8 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.event.set': ['settings', 'byRole'],
   'desk.teams.set': ['teams', 'byRole'],
   'desk.score.stationLost': ['matchKey', 'stationId', 'reason', 'byRole'],
+  'desk.score.dqMarked': ['matchKey', 'team', 'marked', 'byRole'],
+  'desk.score.foulsChecked': ['matchKey', 'checked', 'byRole'],
   'desk.match.startOverride': ['matchKey', 'missing', 'byRole'],
   'desk.backup.restored': ['fromLabel', 'throughSeq'],
   'desk.restore.confirmed': ['nextMatch', 'byRole'],

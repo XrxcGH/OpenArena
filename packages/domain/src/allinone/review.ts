@@ -35,6 +35,8 @@ export interface PathInfo {
   instance: number | null;
   /** Plain label, such as "Red: Gears scored in AUTO" or "Planter owner 2". */
   label: string;
+  /** The team whose robot this is, for robot scope with a team in that slot; else null. */
+  team: TeamNumber | null;
 }
 
 function sideLabel(id: string): string {
@@ -48,12 +50,12 @@ export function allPaths(pack: SeasonPack, sides: ReadonlyArray<{ id: string; te
     if (f.scope === 'field') {
       const count = f.instances ?? 1;
       for (let i = 0; i < count; i += 1) {
-        out.set(`f.${f.id}.${i}`, { field: f, side: null, station: null, instance: i, label: count > 1 ? `${f.label} ${i + 1}` : f.label });
+        out.set(`f.${f.id}.${i}`, { field: f, side: null, station: null, instance: i, label: count > 1 ? `${f.label} ${i + 1}` : f.label, team: null });
       }
       continue;
     }
     for (const side of sides) {
-      if (f.scope === 'side') out.set(`s.${side.id}.${f.id}`, { field: f, side: side.id, station: null, instance: null, label: `${sideLabel(side.id)}: ${f.label}` });
+      if (f.scope === 'side') out.set(`s.${side.id}.${f.id}`, { field: f, side: side.id, station: null, instance: null, label: `${sideLabel(side.id)}: ${f.label}`, team: null });
       else {
         pack.stations
           .filter((st) => st.startsWith(side.id))
@@ -65,6 +67,7 @@ export function allPaths(pack: SeasonPack, sides: ReadonlyArray<{ id: string; te
               station: st,
               instance: null,
               label: `${sideLabel(side.id)} ${team ? `team ${team}` : st}: ${f.label}`,
+              team: team ?? null,
             });
           });
       }
@@ -213,12 +216,42 @@ export interface MergedEntries {
   notFinal: string[];
   /** How many scorer stations sent final, of how many there are: the desk's heading ("2 of 4 stations sent final"). */
   counts: ReviewCounts;
+  /** For each station with an entry: how many of its values the tablet sent, and which nobody touched. */
+  entered: StationEntered[];
 }
 
 /** Scorer stations that sent final, of the stations set up for the event. The head referee panel is not a station here. */
 export interface ReviewCounts {
   sentFinal: number;
   stations: number;
+}
+
+/** The values one station's tablet sent. A zero sent on purpose counts; a value left alone does not. */
+export interface StationEntered {
+  stationId: string;
+  entered: number;
+  total: number;
+  /** Values of this station that no tablet sent and the head referee did not set. They count as zero. */
+  untouched: string[];
+}
+
+/** How many of a station's values its tablet sent. The desk and the head referee panel both read this. */
+export function stationEntered(
+  pack: SeasonPack,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
+  entry: Pick<StationEntry, 'flat'> | null | undefined,
+): { entered: number; total: number } {
+  const paths = [...pathsForStation(pack, station, sides).keys()];
+  const flat = entry?.flat ?? {};
+  return { entered: paths.filter((p) => p in flat).length, total: paths.length };
+}
+
+/** What stays in the score when a station that sent part of its values is marked lost. */
+export function lostPartWords(n: { entered: number; total: number }): string {
+  if (n.entered === 0) return `It sent no values, so all ${n.total} count as zero.`;
+  if (n.entered >= n.total) return `What it sent, all ${n.total} values, stays in the score.`;
+  return `What it sent, ${n.entered} of ${n.total} values, stays in the score. The rest count as zero.`;
 }
 
 type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
@@ -267,10 +300,17 @@ export function mergeEntries(
     if (paths.length === 0) continue;
     lostUnset.push({ stationId: st.stationId, paths, zeros: Object.fromEntries(paths.map((p) => [p, empty[p] ?? 0])) });
   }
+  const entered: StationEntered[] = [];
+  for (const st of stations) {
+    if (!entries[st.stationId] || st.side === undefined || st.stationId === HEAD_REFEREE_STATION) continue;
+    const def = { stationId: st.stationId, side: st.side, fields: st.fields ?? [] };
+    const untouched = [...pathsForStation(pack, def, sides).keys()].filter((p) => !byPath.has(p) && !(p in hr));
+    entered.push({ stationId: st.stationId, ...stationEntered(pack, def, sides, entries[st.stationId]), untouched });
+  }
   const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
   const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);
   const notFinal = scorers.map((s) => s.stationId).filter((id) => entries[id] && entries[id]!.final !== true && !(id in lost));
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length } };
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length }, entered };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. `label` names a station, such as "Red scorer". */

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useState } from 'react';
 import {
   MATCH_STATE_LABELS,
   MATCH_STATE_TONE,
@@ -24,20 +24,27 @@ import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import {
   breakdownRows,
+  commitWords,
+  committedLine,
+  foulsLine,
   heldOnField,
   consoleClock,
+  lostWords,
   miniRail,
   projectorThen,
   reviewHeading,
   screenRows,
+  sideTeams,
   startWhy as consoleStartWhy,
   stationTeams,
   stationValues,
   tabletLine,
   winnerLine,
   type FieldNow,
+  type ResultFacts,
   upcomingStart,
 } from './allinone/console.js';
+import { CommitDialog, LostDialog } from './allinone/CommitSheet.js';
 import { EndEarlyButton } from './allinone/EndEarly.js';
 import { OfficialButton, OfficialStatus, useOfficial } from './allinone/OfficialAccess.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
@@ -92,18 +99,14 @@ interface ReviewReply {
   ok: boolean;
   status: number;
   matchKey: string | null;
-  view: {
+  view: (ResultFacts & {
     blockers: string[];
-    totals: Record<string, number>;
     missing: string[];
     /** Scorer stations with an entry that is not final, and not marked lost: commit waits for them too. */
     notFinal?: string[];
     differences: unknown[];
-    /** Scorer stations whose newest entry was sent final. */
-    sentFinal?: string[];
     counts?: { sentFinal: number; stations: number };
-    lost?: Record<string, string>;
-  } | null;
+  }) | null;
   stations: Array<{ stationId: string; label?: string; side: string; lastSeenMsAgo: number | null }>;
   restoredAwaitingConfirm: boolean;
   nextUnplayed: string | null;
@@ -225,7 +228,7 @@ export function MatchesPage({ state }: PageProps) {
                           <td>{fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}</td>
                           <td>
                             {m.match.sides.map((s) => (
-                              <SideTeams key={s.id} id={s.id} teams={s.teams} />
+                              <SideTeams key={s.id} id={s.id} teams={sideTeams(s)} />
                             ))}
                           </td>
                           <td>
@@ -352,7 +355,9 @@ function FieldConsole({
   const official = useOfficial();
   const startWhyId = useId();
   const [choice, setChoice] = useState('');
-  const [lostReason, setLostReason] = useState('');
+  /** The one station the Mark lost dialog is about. */
+  const [losing, setLosing] = useState<string | null>(null);
+  const [committing, setCommitting] = useState(false);
   // What the scorers should check when the match goes back to them; every scorer tablet shows it.
   const [backReason, setBackReason] = useState('');
   const key = record?.match.matchKey ?? null;
@@ -400,6 +405,16 @@ function FieldConsole({
   useEffect(() => {
     clear();
   }, [key, record?.state, clear]);
+  // A dialog never carries to another match.
+  useEffect(() => {
+    setLosing(null);
+    setCommitting(false);
+  }, [key]);
+  const closeDialogs = useCallback(() => {
+    setLosing(null);
+    setCommitting(false);
+    clear();
+  }, [clear]);
 
   /** Runs an action. A success goes to a toast with the core's sentence; a refusal stays under the console. */
   const run = async (path: string, body: Record<string, unknown>) => {
@@ -415,17 +430,9 @@ function FieldConsole({
 
   const stationName = (id: string) => review?.stations.find((s) => s.stationId === id)?.label ?? id;
 
-  /** Marks each waiting station lost, one after another, with one message at the end. */
-  const markLost = async () => {
-    const labels: string[] = [];
-    for (const stationId of missing) {
-      const r = await act.run('/api/review/lost', { matchKey: key, stationId, reason: lostReason });
-      if (!r.ok) return;
-      labels.push(stationName(stationId));
-    }
-    act.clear();
-    setLostReason('');
-    toast(`${labels.join(', ')} marked lost for ${name}.`, 'ok');
+  const markLost = async (stationId: string, reason: string) => {
+    const r = await run('/api/review/lost', { matchKey: key, stationId, reason });
+    if (r.ok) setLosing(null);
   };
 
   // Scores: the committed result, else the live totals while the match runs or waits for review.
@@ -468,7 +475,7 @@ function FieldConsole({
                 <>
                   <div className="mc-phase">Final</div>
                   <div className="mc-winner">{winnerLine(committed, sideLabel)}</div>
-                  {committedAt && !practice ? <div className="mc-sub">{`Committed by the head referee at ${committedAt}`}</div> : null}
+                  {committedAt && !practice ? <div className="mc-sub">{committedLine(key ? state.scoring.committedBy?.[key] : undefined, committed.supersedes !== undefined, committedAt)}</div> : null}
                 </>
               ) : waiting ? (
                 <>
@@ -492,7 +499,7 @@ function FieldConsole({
             </div>
             <div />
             {record.match.sides.map((s) => (
-              <ScoreTile key={s.id} id={s.id} word={tileWord(s.id)} score={scores ? (scores[s.id] ?? 0) : null} teams={s.teams} />
+              <ScoreTile key={s.id} id={s.id} word={tileWord(s.id)} score={scores ? (scores[s.id] ?? 0) : null} teams={sideTeams(s)} />
             ))}
           </div>
         ) : null}
@@ -543,7 +550,9 @@ function FieldConsole({
                         {entry
                           ? sentFinal.has(s.stationId) || entry.final
                             ? `Sent final, revision ${entry.rev}`
-                            : `Revision ${entry.rev}`
+                            : lostHere[s.stationId]
+                              ? `Lost, revision ${entry.rev} stands`
+                              : `Revision ${entry.rev}`
                           : lostHere[s.stationId]
                             ? 'Marked lost'
                             : record?.state === 'loaded'
@@ -707,15 +716,16 @@ function FieldConsole({
               </p>
             ))}
             {missing.length > 0 ? (
-              <div className="aio-row">
-                <Labeled label={`Reason ${missing.map(stationName).join(' and ')} cannot send final`}>
-                  <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
-                </Labeled>
-                <button type="button" className="btn" disabled={act.busy || !lostReason.trim()} onClick={() => void markLost()}>
-                  Mark lost
-                </button>
+              <div className="aio-actions">
+                {missing.map((id) => (
+                  <button key={id} type="button" className="btn" disabled={act.busy} aria-haspopup="dialog" onClick={() => setLosing(id)}>
+                    {`Mark ${stationName(id)} lost…`}
+                  </button>
+                ))}
               </div>
             ) : null}
+            <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked)}</p>
+            {(review.view?.dqMarks ?? []).length > 0 ? <p className="mc-sub">{`Marked for disqualification: ${review.view!.dqMarks!.join(', ')}. It takes effect with the commit.`}</p> : null}
             <div className="aio-row">
               <Labeled label="What should the scorers check? (shown on every scorer tablet if you send it back)">
                 <input className="input" size={40} maxLength={200} value={backReason} onChange={(e) => setBackReason(e.target.value)} />
@@ -738,15 +748,44 @@ function FieldConsole({
               >
                 Send back to scorers
               </button>
-              <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} onClick={() => void run('/api/review/commit', { matchKey: key })}>
-                Commit result
+              <button type="button" className="btn primary" disabled={act.busy || (review.view?.blockers.length ?? 1) > 0} aria-haspopup="dialog" onClick={() => setCommitting(true)}>
+                Commit result…
               </button>
             </div>
+            {/* A station that sent final since is no longer in the way, so its dialog goes. */}
+            {losing && missing.includes(losing) && pack ? (
+              <LostDialog
+                key={losing}
+                words={lostWords(stationName(losing), {
+                  here: view?.stations.find((s) => s.stationId === losing)?.here ?? false,
+                  sent: review.view?.entered?.find((s) => s.stationId === losing) ?? null,
+                })}
+                busy={act.busy}
+                reply={act.reply}
+                onClose={closeDialogs}
+                onLost={(reason) => void markLost(losing, reason)}
+              />
+            ) : null}
+            {committing && review.view ? (
+              <CommitDialog
+                words={commitWords(name, review.view, record.match.sides, stationName, sideLabel)}
+                busy={act.busy}
+                blocked={review.view.blockers.length > 0}
+                reply={act.reply}
+                onClose={closeDialogs}
+                onCommit={() => {
+                  // The marks this sheet shows go with it: the core refuses the commit when they changed since.
+                  void run('/api/review/commit', { matchKey: key, screen: 'desk', dq: review.view!.dqMarks ?? [], ...(review.view!.foulsChecked ? {} : { confirm: true }) }).then((r) => {
+                    if (r.ok) setCommitting(false);
+                  });
+                }}
+              />
+            ) : null}
           </>
         ) : reviewing && review && !review.ok ? (
           <ReplyLine reply={reviewReply as Reply} />
         ) : null}
-        <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} onRetry={act.retry} />
+        <ReplyLine reply={act.reply && !act.reply.ok && !losing && !committing ? act.reply : null} onRetry={act.retry} />
       </div>
     </section>
   );
@@ -830,7 +869,7 @@ function UpNextCard({ field, timeZone, matches, now }: { field: FieldNow; timeZo
               <div className="mc-qline">
                 {next.match.sides.map((s) => (
                   <span key={s.id} className={`chip mc-bar${s.id === 'red' || s.id === 'blue' ? ` ${s.id}` : ''}`}>
-                    {s.teams.length > 0 ? `${sideLabel(s.id)} ${s.teams.join(' ')}` : `${sideLabel(s.id)} open`}
+                    {s.teams.length > 0 ? `${sideLabel(s.id)} ${sideTeams(s).join(' ')}` : `${sideLabel(s.id)} open`}
                   </span>
                 ))}
               </div>

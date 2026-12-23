@@ -1,0 +1,246 @@
+/**
+ * What makes a committed result trustworthy: disqualification marks and the
+ * fouls check are private facts in the log, either screen commits them, a
+ * desk commit asks when the fouls were not checked, and while a match runs
+ * only the head referee's own values change.
+ */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { canonicalize } from '@openarena/event-log';
+import { startCore, type RunningCore } from '../src/core.js';
+import { replay } from '../src/state/reduce.js';
+import { Device } from './device.js';
+
+const CODE = 'gw-admin-71x';
+const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+
+const SETTINGS = {
+  eventKey: 'shop-trust',
+  name: 'Shop trust',
+  shortName: 'Shop trust',
+  startDate: '2027-02-06',
+  endDate: '2027-02-06',
+  timeZone: 'America/Los_Angeles',
+  programId: 'ftc',
+  seasonPackId: 'demo-fictional-ftc',
+  eventTier: 'standard',
+  fieldSystemMode: 'allInOne',
+  official: false,
+  hostKind: 'groundworkInHouse',
+  hostName: 'Groundwork Robotics',
+  fields: [{ fieldId: '1', label: 'Field 1' }],
+};
+
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-trust-'));
+});
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+const boot = (name: string): Promise<RunningCore> =>
+  startCore(
+    { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-trust', program: 'ftc', version: 'test' },
+    { loopbackIsDesk: false, liveScoreGapMs: 50 },
+  );
+
+type Station = 'red' | 'blue' | 'field';
+const STATIONS: Station[] = ['red', 'blue', 'field'];
+
+async function setUp(core: RunningCore) {
+  const base = () => `http://127.0.0.1:${core.port}`;
+  const admin = new Device(base);
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+  expect((await admin.post('/api/event/settings', { settings: SETTINGS })).status).toBe(200);
+  expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+  expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
+  const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 4, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+  expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
+  const signedIn = async (role: string) => {
+    const x = new Device(base);
+    expect((await x.post('/api/session/sign-in', { role, code: CODE })).status).toBe(200);
+    return x;
+  };
+  const tablets = { red: await signedIn('scorer'), blue: await signedIn('scorer'), field: await signedIn('scorer') };
+  return { admin, desk: await signedIn('desk'), ref: await signedIn('official'), tablets, viewer: new Device(base) };
+}
+
+describe('a trustworthy committed result', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  let seq = 0;
+
+  const good = async (p: Promise<{ status: number; body: any }>) => {
+    const r = await p;
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body;
+  };
+  const view = async (k: string) => (await good(d.ref.get(`/api/review?match=${k}`))).view;
+  const start = async (k: string) => {
+    for (const st of STATIONS) await good(d.tablets[st].post('/api/score/presence', { stationId: st }));
+    await good(d.desk.post('/api/match/load', { matchKey: k }));
+    await good(d.desk.post('/api/match/start', { matchKey: k }));
+  };
+  const send = (k: string, st: Station, values: Record<string, unknown> = {}, final = true) =>
+    d.tablets[st].post('/api/score/entry', { matchKey: k, stationId: st, device: `tablet-${st}`, seq: ++seq, values, ...(final ? { final: true, returns: core.state().scoring.returns?.[k] ?? 0 } : {}) });
+  const finish = async (k: string) => {
+    await good(d.desk.post('/api/match/end', { matchKey: k }));
+    for (const st of STATIONS) await good(send(k, st));
+  };
+  const redTeam = (k: string, i = 0) => core.state().matches.byKey[k]!.match.sides[0]!.teams[i]!;
+  const mark = (who: Device, k: string, team: string, marked = true) => who.post('/api/review/disqualify', { matchKey: k, team, marked });
+  const check = (k: string, checked = true) => d.ref.post('/api/review/fouls-checked', { matchKey: k, checked });
+
+  beforeAll(async () => {
+    core = await boot('main');
+    d = await setUp(core);
+  }, 60_000);
+  afterAll(async () => {
+    await core.close();
+  });
+
+  it('while a match runs, changes fouls only, and gives a true reason for the rest', async () => {
+    await start('qm1');
+    expect((await good(d.ref.get('/api/review'))).matchKey).toBe('qm1');
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.blue.minorFouls': 2 }, reason: 'Blue pinned twice.' }));
+    // The audience's live score moves at once.
+    await vi.waitFor(async () => expect((await d.viewer.get('/api/public-state')).body.live.qm1).toEqual([{ id: 'red', score: 10 }, { id: 'blue', score: 0 }]));
+    const closed = [
+      await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1 }, reason: 'Saw one.' }),
+      await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1, 's.red.minorFouls': 1 }, reason: 'Saw one.' }),
+      await d.desk.post('/api/review/lost', { matchKey: 'qm1', stationId: 'red', reason: 'Battery died.' }),
+      await d.ref.post('/api/review/commit', { matchKey: 'qm1' }),
+      await mark(d.ref, 'qm1', redTeam('qm1')),
+      await check('qm1'),
+    ];
+    for (const r of closed) {
+      expect(r.status).toBe(409);
+      expect(r.body.says).toMatch(/^Qualification 1 is still running\. .+ after the match ends\.$/);
+      expect(r.body.says).not.toMatch(/correction/);
+    }
+    expect(core.state().scoring.entries.qm1!.headReferee!.flat).toEqual({ 's.blue.minorFouls': 2 });
+  });
+
+  it('keeps a disqualification mark as a private fact until the commit', async () => {
+    await finish('qm1');
+    const team = redTeam('qm1');
+    expect((await mark(d.tablets.red, 'qm1', team)).status).toBe(403);
+    expect((await mark(d.ref, 'qm1', '12345')).status).toBe(422);
+    await good(mark(d.ref, 'qm1', team));
+    expect((await view('qm1')).dqMarks).toEqual([team]);
+    expect((await good(d.desk.get('/api/review?match=qm1'))).view.dqMarks).toEqual([team]);
+    const ev = core.log.events.at(-1)!;
+    expect(ev).toMatchObject({ type: 'desk.score.dqMarked', visibility: 'private', data: { matchKey: 'qm1', team, marked: true, byRole: 'official' } });
+    const shown = JSON.stringify([(await d.viewer.get('/api/public-state')).body, (await d.viewer.get('/api/feed?afterSeq=0')).body, (await d.tablets.red.get('/api/score/context?station=red')).body]);
+    expect(shown).not.toMatch(/dqMark|foulsChecked/);
+    await good(mark(d.desk, 'qm1', team, false));
+    expect((await view('qm1')).dqMarks).toEqual([]);
+    await good(mark(d.ref, 'qm1', team));
+  });
+
+  it('stores Fouls checked, and clears it when a foul or a disqualification changes, not when another value does', async () => {
+    expect((await view('qm1')).foulsChecked).toBeNull();
+    await good(check('qm1'));
+    expect((await view('qm1')).foulsChecked).toMatchObject({ byRole: 'official' });
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 3 }, reason: 'Recounted gears.' }));
+    // The same foul count again is no change.
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.blue.minorFouls': 2, 's.red.minorFouls': 0 }, reason: 'Counted again.' }));
+    expect((await view('qm1')).foulsChecked).not.toBeNull();
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.blue.minorFouls': 1 }, reason: 'Only one pin.' }));
+    expect((await view('qm1')).foulsChecked).toBeNull();
+    await good(check('qm1'));
+    await good(mark(d.ref, 'qm1', redTeam('qm1', 1)));
+    expect((await view('qm1')).foulsChecked).toBeNull();
+    await good(check('qm1'));
+    await good(check('qm1', false));
+    expect((await view('qm1')).foulsChecked).toBeNull();
+    await good(mark(d.ref, 'qm1', redTeam('qm1', 1), false));
+  });
+
+  it('a send back keeps the marks and clears Fouls checked', async () => {
+    await good(check('qm1'));
+    await good(d.desk.post('/api/review/return', { matchKey: 'qm1', reason: 'Recount.' }));
+    const v = await view('qm1');
+    expect(v.dqMarks).toEqual([redTeam('qm1')]);
+    expect(v.foulsChecked).toBeNull();
+    for (const st of STATIONS) await good(send('qm1', st));
+  });
+
+  it('a desk commit asks when the fouls were not checked, then commits the marks, and the log names the desk', async () => {
+    const team = redTeam('qm1');
+    // A list that is not the one on record is never committed.
+    const stale = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [] });
+    expect(stale.status).toBe(409);
+    expect(stale.body.says).toMatch(/disqualified teams changed/i);
+    const asked = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [team] });
+    expect(asked.status).toBe(409);
+    expect(asked.body).toMatchObject({ code: 'confirm', says: 'The fouls for this match are not marked as checked. Ask the head referee to press Fouls checked, or commit anyway.' });
+    expect(core.state().scoring.results.qm1).toBeUndefined();
+    // Even with an Official signed in on the desk computer, the desk committed it.
+    await good(d.desk.post('/api/session/sign-in', { role: 'official', code: CODE }));
+    await good(d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [team], confirm: true }));
+    await good(d.desk.post('/api/session/end', { role: 'official' }));
+    expect(core.state().scoring.results.qm1!.sides[0]!.disqualified).toEqual([team]);
+    expect(core.state().scoring.committedBy).toEqual({ qm1: 'desk' });
+    expect(core.state().scoring.dqMarks).toEqual({});
+    expect(core.state().scoring.foulsChecked ?? {}).toEqual({});
+    const late = await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.minorFouls': 1 }, reason: 'Too late.' });
+    expect(late.body.says).toMatch(/only through a correction/);
+  });
+
+  it("the head referee's own commit counts as checked, and is named", async () => {
+    await good(d.desk.post('/api/match/post', { matchKey: 'qm1' }));
+    await start('qm2');
+    await finish('qm2');
+    await good(d.ref.post('/api/review/commit', { matchKey: 'qm2', screen: 'headReferee', dq: [] }));
+    expect(core.state().scoring.committedBy!.qm2).toBe('official');
+  });
+
+  it('a replay clears the marks and Fouls checked', async () => {
+    await good(d.desk.post('/api/match/post', { matchKey: 'qm2' }));
+    await start('qm3');
+    await finish('qm3');
+    await good(mark(d.ref, 'qm3', redTeam('qm3')));
+    await good(check('qm3'));
+    await good(d.ref.post('/api/match/replay', { matchKey: 'qm3' }));
+    expect(core.state().scoring.dqMarks!.qm3).toBeUndefined();
+    expect(core.state().scoring.foulsChecked!.qm3).toBeUndefined();
+    await start('qm3');
+    await good(d.desk.post('/api/match/end', { matchKey: 'qm3' }));
+    expect(await view('qm3')).toMatchObject({ dqMarks: [], foulsChecked: null });
+  });
+
+  it('lists the values nobody touched from what the tablets sent, and the stations whose part will stand', async () => {
+    // Zero sent on purpose is touched; a value left out is not.
+    await good(send('qm3', 'red', { 's.red.autoGears': 0, 's.red.teleopGears': 4 }));
+    await good(send('qm3', 'blue', { 's.blue.autoGears': 1 }, false));
+    const said = await good(d.desk.post('/api/review/lost', { matchKey: 'qm3', stationId: 'blue', reason: 'Battery died.' }));
+    expect(said.says).toBe('Blue scorer is marked lost for Qualification 3. What it sent, 1 of 6 values, stays in the score. The rest count as zero.');
+    const v = await view('qm3');
+    const red = v.entered.find((x: { stationId: string }) => x.stationId === 'red');
+    expect(red).toEqual({ stationId: 'red', entered: 2, total: 6, untouched: ['r.red.red1.autoLeave', 'r.red.red2.autoLeave', 'r.red.red1.park', 'r.red.red2.park'] });
+    // One the head referee set is no longer open, but the tablet still sent 2 of 6.
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm3', values: { 'r.red.red1.park': true }, reason: 'Saw it park.' }));
+    const after = (await view('qm3')).entered.find((x: { stationId: string }) => x.stationId === 'red');
+    expect(after).toMatchObject({ entered: 2, total: 6 });
+    expect(after.untouched).not.toContain('r.red.red1.park');
+    expect(v.paths['r.red.red1.park'].team).toBe(redTeam('qm3'));
+    expect(v.paths['s.red.autoGears'].team).toBeNull();
+  });
+
+  it('survives a restart, and the state replays the same from the log', async () => {
+    const team = redTeam('qm3');
+    await good(mark(d.ref, 'qm3', team));
+    await good(check('qm3'));
+    const events = [...core.log.previous, ...core.log.events];
+    expect(canonicalize(replay(events))).toBe(canonicalize(core.state()));
+    await core.close();
+    core = await boot('main');
+    expect(core.state().scoring.dqMarks!.qm3).toEqual([team]);
+    expect(core.state().scoring.foulsChecked!.qm3).toMatchObject({ byRole: 'official' });
+  }, 60_000);
+});

@@ -124,9 +124,12 @@ describe('the field card', () => {
       breakdown: { sides: {}, field: {} },
       committedAt: '2027-02-06T10:42:30.000-08:00',
     } as never;
+    s.scoring.committedBy = { qm1: 'official' };
     const html = matches(s);
     for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Red · winner', 'Post to screens', 'Correct score…', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
+    s.scoring.committedBy = { qm1: 'desk' };
+    expect(matches(s)).toContain('Committed by the desk at');
   });
 
   it('sends a committed match with no saved score back to the head referee panel, with no Post', () => {

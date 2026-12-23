@@ -53,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string } };
+  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string } };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   vi.stubGlobal('document', {
     activeElement: null,
@@ -67,6 +67,15 @@ async function panel(first: unknown) {
     if (core.down) throw new Error('offline');
     if (url === '/api/review/commit') core.commits.push(JSON.parse(init?.body ?? '{}'));
     if (url === '/api/review/return') core.returns.push(JSON.parse(init?.body ?? '{}'));
+    if (init?.method === 'POST') core.posts.push([url, JSON.parse(init.body ?? '{}')]);
+    // As the core does: it keeps the marks by match, until a commit saves the score.
+    if (url === '/api/review/disqualify' && !core.refuse) {
+      const { matchKey, team, marked } = JSON.parse(init!.body!) as { matchKey: string; team: string; marked: boolean };
+      core.marks[matchKey] = [...(core.marks[matchKey] ?? []).filter((t) => t !== team), ...(marked ? [team] : [])];
+    }
+    if (url === '/api/review/commit') delete core.marks[core.commits.at(-1)!.matchKey];
+    const shown = core.answer as { matchKey?: string | null; view?: Record<string, unknown> | null };
+    if (shown.view && !shown.view.fixed) shown.view.dqMarks = core.marks[shown.matchKey!] ?? [];
     const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : core.answer) : { pack: null, profile: null };
     const status = (body as { http?: number }).http ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(body) };
@@ -230,7 +239,7 @@ describe('a disqualification on the head referee panel', () => {
     expect(p.text()).toContain('99907 disqualified');
     const sheet = await p.commit();
     expect(sheet).toContain('Disqualified: 99907');
-    expect(p.core.commits).toEqual([{ matchKey: 'demo:qm4', dq: ['99907'] }]);
+    expect(p.core.commits).toEqual([{ matchKey: 'demo:qm4', screen: 'headReferee', dq: ['99907'] }]);
   });
 
   it('stays when the commit stopped before saving a score, so committing again sends it', async () => {
@@ -253,7 +262,7 @@ describe('a disqualification on the head referee panel', () => {
     await p.poll();
     expect(p.text()).not.toContain('99907 disqualified');
     expect(await p.commit()).toContain('No team disqualified.');
-    expect(p.core.commits.at(-1)).toEqual({ matchKey: 'demo:qm5', dq: [] });
+    expect(p.core.commits.at(-1)).toEqual({ matchKey: 'demo:qm5', screen: 'headReferee', dq: [] });
   });
 
   it('stays with its own match when the panel moves to another one and back', async () => {
@@ -272,6 +281,8 @@ describe('a disqualification on the head referee panel', () => {
   it('does not come back when its match is played again', async () => {
     const p = await panel(review(4));
     await p.disqualify('99901');
+    // The core clears the marks with the replay; the page keeps none of its own.
+    p.core.marks = {};
     p.core.answer = nothingWaiting;
     await p.poll();
     p.core.answer = review(4);
@@ -289,5 +300,99 @@ describe('a disqualification on the head referee panel', () => {
     await p.poll();
     expect(p.text()).not.toContain('Committed.');
     expect(p.text()).not.toContain('Disqualify 99901?');
+  });
+});
+
+describe('the marks and the fouls check the core keeps', () => {
+  it('sends a mark to the core at once, and shows one the core already has after a reload', async () => {
+    const p = await panel(review(4));
+    await p.disqualify('99901');
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/disqualify', { matchKey: 'demo:qm4', team: '99901', marked: true }]);
+    const again = await panel({ ...review(4), view: { ...review(4).view, fixed: true, dqMarks: ['99902'] } });
+    expect(again.text()).toContain('99902 disqualified');
+  });
+
+  it('never shows a mark the core refused', async () => {
+    const p = await panel(review(4));
+    p.core.refuse = { ok: false, says: 'The desk is busy.' };
+    await p.disqualify('99901');
+    expect(p.text()).toContain('The desk is busy.');
+    expect(p.text()).not.toContain('99901 disqualified');
+  });
+
+  it('closes the commit sheet when the marks change on another screen', async () => {
+    const p = await panel(review(4));
+    p.press('Commit score').catch(() => undefined);
+    await p.poll();
+    expect(p.text()).toContain('Commit Qualification 4?');
+    p.core.marks['demo:qm4'] = ['99901'];
+    await p.poll();
+    expect(p.text()).toContain('The disqualified teams changed. Check them and commit again.');
+    expect(p.text()).not.toContain('Commit Qualification 4?');
+  });
+
+  it('has a Fouls checked tap, then says when, with a way back', async () => {
+    const p = await panel(review(4));
+    expect(p.text()).toContain('Fouls are not checked yet.');
+    await p.press('Fouls checked');
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/fouls-checked', { matchKey: 'demo:qm4', checked: true }]);
+    const done = review(4);
+    p.core.answer = { ...done, view: { ...done.view, foulsChecked: { byRole: 'official', at: '2027-02-06T18:41:07Z' } } };
+    await p.poll();
+    expect(p.text()).toMatch(/Fouls checked at .+\./);
+    await p.press('Undo');
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/fouls-checked', { matchKey: 'demo:qm4', checked: false }]);
+  });
+
+  it('lists a no-show on the commit sheet, and never says that no team is disqualified', async () => {
+    const a = review(4);
+    const p = await panel({ ...a, view: { ...a.view, noShows: [{ side: 'red', team: '99901', counts: 'zero' }, { side: 'blue', team: '99903', counts: 'notCounted' }] } });
+    expect(p.text()).toContain('99901 (no-show)');
+    const sheet = await p.commit();
+    expect(sheet).toContain('No-show: 99901. Saved as disqualified: 0 points and 0 ranking points for this match.');
+    expect(sheet).toContain('No-show: 99903. This match does not count for that team.');
+    expect(sheet).not.toContain('No team disqualified.');
+  });
+});
+
+describe('a running match on the head referee panel', () => {
+  const running = () => {
+    const a = review(4, undefined, { state: 'running' });
+    const foul = (side: string) => ({ label: `${side}: Minor fouls`, kind: 'count', side, entry: 'headReferee', min: 0, max: null });
+    return {
+      ...a,
+      stations: [{ stationId: 'red', side: 'red', label: 'Red scorer', lastSeenMsAgo: null }],
+      view: { ...a.view, missing: ['red'], paths: { 's.red.minorFouls': foul('red'), 's.blue.minorFouls': foul('blue') } },
+    };
+  };
+  it('opens the fouls and shows the stations, and keeps the rest closed with a reason', async () => {
+    const p = await panel(running());
+    expect(p.text()).toContain('The match is running. Fouls are open now.');
+    expect(p.text()).toContain('Stations');
+    expect(p.text()).toContain('Not signed in');
+    for (const closed of ['Disqualify a team', 'Mark lost', 'Set a value', 'Fouls are not checked yet.']) expect(p.text(), closed).not.toContain(closed);
+    const plus = p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!;
+    plus.click();
+    await p.poll();
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { matchKey: 'demo:qm4', values: { 's.red.minorFouls': 1 } }]);
+  });
+});
+
+describe('values nobody entered on the head referee panel', () => {
+  it('lists them by station, with the count the desk shows', async () => {
+    const a = review(4);
+    const p = await panel({
+      ...a,
+      stations: [{ stationId: 'red', side: 'red', label: 'Red scorer', lastSeenMsAgo: 100 }],
+      view: { ...a.view, paths: { 'r.red.red1.park': { label: 'Red team 99901: Parked', kind: 'boolean', side: 'red', entry: 'endOfMatch', team: '99901' } }, entries: { red: { rev: 2, final: true, enteredAt: '' } }, sentFinal: ['red'], entered: [{ stationId: 'red', entered: 5, total: 6, untouched: ['r.red.red1.park'] }] },
+    });
+    expect(p.text()).toContain('Red scorer, 5 of 6 entered');
+    expect(p.text()).toContain('Revision 2, 5 of 6 entered');
+    expect(p.app.all().find((el) => el.tagName === 'LI')!.textContent).toBe('Red team 99901: Parked');
+  });
+
+  it('puts Disqualify above the stations and the breakdown, so it does not start under the action bar', async () => {
+    const p = await panel(review(4));
+    expect(p.text().indexOf('Disqualify')).toBeLessThan(p.text().indexOf('Stations'));
   });
 });
