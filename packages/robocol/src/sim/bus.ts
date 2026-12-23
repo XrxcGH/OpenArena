@@ -161,10 +161,6 @@ export class SimNet {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Ready-made filters
-// ---------------------------------------------------------------------------
-
 /** Drops the first `n` copies of a command with this name (and extra, when given) sent from `fromAddress`. */
 export function dropFirstCommands(fromAddress: string, name: string, n: number, extra?: string): NetFilter {
   let left = n;
@@ -176,19 +172,8 @@ export function dropFirstCommands(fromAddress: string, name: string, n: number, 
   };
 }
 
-/** Drops packets from `fromAddress` at the given rate, from a seeded PRNG. */
-export function dropRate(fromAddress: string, rate: number, seed = 1): NetFilter {
-  const rnd = seededRandom(seed);
-  return ({ from }) => (from.address === fromAddress && rnd() < rate ? { drop: true } : null);
-}
-
 /** Adds latency plus seeded jitter to packets from `fromAddress`. */
 export function jitter(fromAddress: string, baseMs: number, jitterMs: number, seed = 2): NetFilter {
   const rnd = seededRandom(seed);
   return ({ from }) => (from.address === fromAddress ? { delayMs: baseMs + Math.floor(rnd() * jitterMs) } : null);
-}
-
-/** Sends every packet from `fromAddress` twice. */
-export function duplicateFrom(fromAddress: string): NetFilter {
-  return ({ from }) => (from.address === fromAddress ? { duplicate: 1 } : null);
 }

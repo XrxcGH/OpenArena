@@ -12,7 +12,8 @@
  *   last good event. While it cannot be cut, the log refuses every append.
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
  *   Any other damage is never rewritten: the writer starts a new stream whose
- *   `log.opened` names the old one.
+ *   `log.opened` names the old one. Zeros are damage, and so is a file that
+ *   ends before the last entry known to have been in it (log-known.ts).
  */
 
 import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, rmSync, truncateSync } from 'node:fs';
@@ -67,6 +68,8 @@ export interface LogOpenOptions {
   now?: () => Date;
   /** Events an earlier run held and could not write (unsaved.ts), oldest first. They go in before `log.opened`. */
   held?: readonly AnyEnvelope[];
+  /** The last entry a stream is known to have had, by a snapshot or a backup; 0 when nothing says. */
+  knownThrough?: (stream: string) => number;
 }
 
 export interface LogReadResult {
@@ -117,7 +120,8 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
     try {
       parsed = JSON.parse(line);
     } catch {
-      if (isLast && !endsClean) return { events, damaged: false, tornTail: true };
+      // A crash leaves the start of a line. A disk that lost what it had saved leaves zeros.
+      if (isLast && !endsClean && !line.includes('\0')) return { events, damaged: false, tornTail: true };
       return { events, damaged: true, tornTail: false };
     }
     const ev = parsed as AnyEnvelope;
@@ -129,7 +133,7 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
 }
 
 /** A stream, then the ones an open goes on in after damage. */
-const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
+export const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
 
 /** Every event an open of this stream would read, in order, damaged files up to their damage. Writes nothing. */
 export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
@@ -138,12 +142,19 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
     const stream = streamName(base, n);
     const read = readStreamFile(folder.path('logs', streamFileName(stream)), stream);
     events = events.concat(read.events);
-    if (!read.damaged) return events;
+    if (!read.damaged && !existsSync(folder.path('logs', streamFileName(streamName(base, n + 1))))) return events;
   }
 }
 
-/** Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the log. */
-export function checkLogWrites(folder: EventFolder, base: string): void {
+/** More than the first entries of a start need: a disk with only a few bytes left takes one byte, and then not the start. */
+const CHECK_BYTES = 16 * 1024;
+
+/**
+ * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
+ * log. `really`: also writes line ends to the log and takes them out again, because a lock another program holds on the
+ * file shows only then. Only for a log no core has open.
+ */
+export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
   folder.ensure();
   let last: string | null = null;
   for (let n = 1; ; n += 1) {
@@ -151,9 +162,25 @@ export function checkLogWrites(folder: EventFolder, base: string): void {
     if (!existsSync(file)) break;
     last = file;
   }
-  if (last) closeSync(openSync(last, 'a'));
+  if (last) {
+    const fd = openSync(last, 'a');
+    try {
+      if (really) {
+        const size = fstatSync(fd).size;
+        try {
+          writeAll(fd, Buffer.alloc(CHECK_BYTES, '\n'));
+          fsyncSync(fd);
+        } finally {
+          // A disk that is almost full takes some of them. Those that stay are empty lines, which every reader skips.
+          truncateSync(last, size);
+        }
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
   const probe = folder.path('logs', 'write-check');
-  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n');
+  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n'.padEnd(CHECK_BYTES));
   rmSync(probe, { force: true });
 }
 
@@ -171,6 +198,8 @@ export class EventLog {
   readonly damaged: LogDamage[];
   /** Held events of an earlier run that no longer follow the last entry here, so they could not go in as they were. */
   readonly displaced: AnyEnvelope[] = [];
+  /** An older version went on in an earlier file after a later one was started, so the files alone do not give the order. */
+  readonly #mixed: boolean;
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
@@ -180,7 +209,7 @@ export class EventLog {
   /** Events already in force that the file does not have yet, oldest first. */
   #held: AnyEnvelope[] = [];
 
-  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
+  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[], mixed: boolean) {
     this.#opts = opts;
     this.stream = stream;
     this.file = opts.folder.path('logs', streamFileName(stream));
@@ -189,6 +218,7 @@ export class EventLog {
     this.previousStream = previousStream;
     this.tornTailCut = torn;
     this.damaged = damaged;
+    this.#mixed = mixed;
     this.#fd = openSync(this.file, 'a');
   }
 
@@ -199,16 +229,22 @@ export class EventLog {
     let previousStream: string | null = null;
     let torn = false;
     const damaged: LogDamage[] = [];
+    let mixed = false;
     for (let n = 2; ; n += 1) {
       const file = opts.folder.path('logs', streamFileName(stream));
+      const next = streamName(opts.stream, n);
+      const nextFile = opts.folder.path('logs', streamFileName(next));
       const read = readStreamFile(file, stream);
-      if (read.tornTail) {
+      const lacks = (opts.knownThrough?.(stream) ?? 0) > read.events.length;
+      // An earlier start may have gone on in the next file already, when more was known than now.
+      const ends = !read.damaged && !lacks && !existsSync(nextFile);
+      if (ends && read.tornTail) {
         // Cut the unacknowledged partial line so the file ends after the last good event.
         truncateSync(file, readFileSync(file).lastIndexOf(0x0a) + 1);
         torn = true;
       }
-      if (!read.damaged) {
-        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
+      if (ends) {
+        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged, mixed);
         try {
           log.#endLastLine();
           log.#putBack(opts.held ?? []);
@@ -237,10 +273,28 @@ export class EventLog {
       previous = [...previous, ...read.events];
       previousStream = stream;
       const last = read.events.at(-1);
-      damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
+      const nextId = firstEntryId(nextFile);
+      if (!read.damaged && !lacks && last && nextId && last.id > nextId) mixed = true;
+      else damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
+      // One that is gone gets an empty file in its place, so every later start still finds the ones after it.
+      if (!existsSync(file)) closeSync(openSync(file, 'a'));
       // The next stream may already exist from an earlier start; it is read the same way.
-      stream = `${opts.stream}:${n}`;
+      stream = next;
     }
+  }
+
+  /** Every entry of every file, oldest first. */
+  all(): AnyEnvelope[] {
+    const all = [...this.previous, ...this.events];
+    if (!this.#mixed) return all;
+    // Ids sort by time. An entry never goes before one that is above it in its own file.
+    const newest = new Map<string, string>();
+    const keyed = all.map((e) => {
+      const key = e.id > (newest.get(e.stream) ?? '') ? e.id : newest.get(e.stream)!;
+      newest.set(e.stream, key);
+      return { key, e };
+    });
+    return keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((k) => k.e);
   }
 
   get lastSeq(): number {

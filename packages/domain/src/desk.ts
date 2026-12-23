@@ -144,6 +144,16 @@ export interface LogDamage {
   /** 0 when no entry in it could be read. */
   lastGoodSeq: number;
   lastGoodAt: string | null;
+  /** The last entry a snapshot or a backup says it had. Absent when nothing says more was in it. */
+  missingThrough?: number;
+  /** Matches with a result there that the event does not have now, in the short form. */
+  missingMatches?: string[];
+  /** The backup that has the most of the missing entries. Only a person restores it. */
+  backup?: { name: string; path: string; writtenAt: string | null; throughSeq: number } | null;
+  /** The event has newer entries that a restore of this backup would take out, or another backup has more. Nobody should restore this one. */
+  onlyLook?: boolean;
+  /** The backup folder could not be read, so there may be a backup that has them. */
+  backupsUnread?: boolean;
 }
 
 /** A setup file that was damaged at start. OpenArena keeps it under another name and goes on with a new one. */

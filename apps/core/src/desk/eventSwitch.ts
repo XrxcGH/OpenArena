@@ -57,8 +57,8 @@ export interface EventSwitchDeps {
   machineDir: string;
   folder: EventFolder;
   bus: EventBus;
-  /** This start's event could not open, so this is the Events home: what to say. */
-  openFailed: string | null;
+  /** This start's event could not open, so this is the Events home: what to say now. */
+  openFailed: () => string | null;
   state: () => OpenArenaState;
   robot: RobotService;
   access: AccessStore;
@@ -70,6 +70,8 @@ export interface EventSwitchDeps {
   cancelRestart: () => void;
   /** True once the core is closing. */
   closed: () => boolean;
+  /** An event was deleted. */
+  deleted: (id: string) => void;
 }
 
 const no = (says: string, status = 409): Refusal => ({ ok: false, status, says });
@@ -96,7 +98,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
 
   const callOffSwitch = () => {
     // Standing in for an event that did not open, the Events home stays too: the next start would try that event again, without this banner.
-    if (!library || !(chosen || deps.openFailed !== null)) return;
+    if (!library || !(chosen || deps.openFailed() !== null)) return;
     if (chosen) calledOff = true;
     deps.cancelRestart();
     undoSwitch = true;
@@ -190,6 +192,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       }
       // One may have gone up while the robot stopped.
       if (deps.state().alerts.emergency) return stay(LIBRARY_SAYS.emergency);
+      engine.stopMakingSchedule();
       const id = next.kind === 'open' ? next.id : made;
       const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop, matchesAborted, sessionsEnded }, byRole);
@@ -233,6 +236,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       for (const h of holds) await h.release();
     }
     if (!r.ok) return r;
+    deps.deleted(id);
     // A later event can get the same folder name; nothing kept for this one is for it.
     for (const f of folders) new UnsavedFile(deps.machineDir, f).remove();
     let logged = true;
@@ -255,7 +259,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed() }
         : { enabled: false, pinnedSays, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,

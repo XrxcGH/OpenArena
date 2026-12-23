@@ -8,10 +8,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
-import { freePath, saveFolder } from './saves.js';
+import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
+import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
-import { Notification, globalShortcut } from 'electron';
+import { stopQuestion } from './stopQuestion.js';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
@@ -35,28 +35,32 @@ const surfaceWins = new Map<string, BrowserWindow>();
 
 /** The theme (mode) and the color theme are mirrored to a small file, so the window opens in them before the UI loads. */
 const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
-function readSavedTheme(): Theme {
+
+/** ui.json as text, or null. Writes merge into it (mergeUiJson), so the theme and the Stop All key never drop each other. */
+function readUiText(): string | null {
   try {
-    const t = (JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { theme?: unknown }).theme;
-    return t === 'light' ? 'light' : 'dark';
+    return readFileSync(uiSettingsPath(), 'utf8');
   } catch {
-    return 'dark';
+    return null;
   }
 }
-function readSavedColors(): Colors {
+
+function readSavedUi(): { theme?: unknown; colors?: unknown } {
   try {
-    return readColors((JSON.parse(readFileSync(uiSettingsPath(), 'utf8')) as { colors?: unknown }).colors);
+    return (JSON.parse(readUiText() ?? '') as { theme?: unknown; colors?: unknown } | null) ?? {};
   } catch {
-    return 'iris';
+    return {};
   }
 }
-function saveTheme(next: Theme, nextColors: Colors = colors): void {
+
+function writeUi(patch: Record<string, unknown>): void {
   try {
-    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), { theme: next, colors: nextColors }));
+    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), patch));
   } catch {
-    // The UI keeps its own copy; the next start opens dark at worst.
+    // The UI keeps its own theme copy, so the next start opens dark at worst. The key stays armed for this run only.
   }
 }
+
 /** Set when the operator picks another port after a port conflict; saved to machine settings by the core. */
 let portOverride: number | null = null;
 
@@ -94,7 +98,7 @@ function showStandby(title: string, body: string, state: StandbyState = 'busy'):
 }
 
 function applyTheme(next: Theme, nextColors: Colors = colors): void {
-  if (next !== theme || nextColors !== colors) saveTheme(next, nextColors);
+  if (next !== theme || nextColors !== colors) writeUi({ theme: next, colors: nextColors });
   theme = next;
   colors = nextColors;
   nativeTheme.themeSource = next;
@@ -127,6 +131,9 @@ async function offerOtherPort(says: string, suggestedPort: number): Promise<void
   }
 }
 
+/** What the standby page says while the app waits for a disk that refuses writes, or null. */
+let waitsFor: string | null = null;
+
 function onSupervisor(event: SupervisorEvent): void {
   if (event.t === 'ready') {
     portOverride = null;
@@ -139,22 +146,29 @@ function onSupervisor(event: SupervisorEvent): void {
     showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.', 'done');
   } else if (event.t === 'planned') {
     showStandby('Restarting the OpenArena core.', 'It opens the event with the new settings in a few seconds. Screens keep their last picture.');
+  } else if (event.t === 'fatal' && event.retry) {
+    // Said once: the page stays up while the app tries again.
+    if (event.says !== waitsFor) showStandby('OpenArena cannot start yet.', `${event.says} OpenArena tries again every 5 seconds, so leave this window open.`);
+    waitsFor = event.says;
+    return;
   } else if (event.t === 'fatal') {
     showStandby('OpenArena could not start.', event.says, 'done');
     if (event.suggestedPort) void offerOtherPort(event.says, event.suggestedPort);
   }
+  waitsFor = null;
 }
 
 const supervisor = new CoreSupervisor(launchCore, onSupervisor);
 
 /** The open stop question. Asking again takes it down and puts up a new one, so it is never lost behind the main window. */
-let stopQuestion: AbortController | null = null;
+let openQuestion: AbortController | null = null;
 
 /** Not tied to the main window: Stop All there keeps working while the question is up. */
 async function confirmStop(): Promise<boolean> {
   if (!win) return true;
-  stopQuestion?.abort();
-  const question = (stopQuestion = new AbortController());
+  openQuestion?.abort();
+  const question = (openQuestion = new AbortController());
+  const named = supervisor.running;
   const r = await dialog.showMessageBox({
     signal: question.signal,
     type: 'question',
@@ -162,12 +176,11 @@ async function confirmStop(): Promise<boolean> {
     defaultId: 0,
     cancelId: 0,
     title: 'Stop OpenArena?',
-    message: 'Stop OpenArena?',
-    detail: supervisor.restartLoses
-      ? 'Screens and tablets lose their connection until OpenArena starts again. The last Stop All, match end, or emergency banner change is not saved. If OpenArena stops now, a match that stopped or ended shows as running again and the banner change is lost. Free disk space or check the drive first.'
-      : 'Screens and tablets lose their connection until OpenArena starts again. The event log is kept.',
+    ...stopQuestion(named, supervisor.restartLoses),
   });
-  return !question.signal.aborted && r.response === 1;
+  if (question.signal.aborted || r.response !== 1) return false;
+  // A match that started while the question was up was not in it.
+  return supervisor.running.every((name) => named.includes(name)) || confirmStop();
 }
 
 const exportsDir = () => saveFolder([...(eventDir ? [join(eventDir, 'exports')] : []), app.getPath('downloads')]);
@@ -204,7 +217,7 @@ function setUpFiles(): void {
     if (e.sender !== win?.webContents) return;
     const path = freePath(exportsDir(), typeof name === 'string' ? name : 'page.pdf');
     try {
-      await writeFile(path, await win.webContents.printToPDF({}), { flag: 'wx' });
+      await writeFile(path, await win.webContents.printToPDF({ pageSize: paperFor(app.getLocaleCountryCode()) }), { flag: 'wx' });
       tellSaved(path, true);
     } catch {
       tellSaved(path, false);
@@ -309,6 +322,11 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   return { ok: true };
 }
 
+/** The origins the operator UI loads from: the core, and the Vite dev server when developing. */
+function uiOrigins(): Array<string | null> {
+  return [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null];
+}
+
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1600,
@@ -335,12 +353,12 @@ function createWindow(): void {
       return { action: 'deny' };
     }
     // OpenArena's own screens (the head referee link, Join codes) open in an app window.
-    const p = surfacePathFrom(url, [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null]);
+    const p = surfacePathFrom(url, uiOrigins());
     if (p) openSurfaceWindow(p, null);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    const allowed = [coreOrigin, devUiUrl ? new URL(devUiUrl).origin : null].filter(Boolean) as string[];
+    const allowed = uiOrigins().filter(Boolean) as string[];
     if (!allowed.some((origin) => url.startsWith(`${origin}/`))) e.preventDefault();
   });
   win.on('close', (e) => {
@@ -357,22 +375,6 @@ function createWindow(): void {
     for (const s of surfaceWins.values()) if (!s.isDestroyed()) s.destroy();
     surfaceWins.clear();
   });
-}
-
-/** ui.json as text, or null. Writes merge into it (mergeUiJson), so the theme and the Stop All key never drop each other. */
-function readUiText(): string | null {
-  try {
-    return readFileSync(uiSettingsPath(), 'utf8');
-  } catch {
-    return null;
-  }
-}
-function writeUi(patch: Record<string, unknown>): void {
-  try {
-    writeFileSync(uiSettingsPath(), mergeUiJson(readUiText(), patch));
-  } catch {
-    // The key stays armed for this run; the next start shows it off.
-  }
 }
 
 /**
@@ -465,10 +467,13 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     // Keep the screen awake during an event.
     powerSaveBlocker.start('prevent-display-sleep');
+    // A closed lid or the power button still puts the computer to sleep.
+    powerMonitor.on('resume', () => supervisor.woke());
     // The operator UI draws its own menus and owns Ctrl+= and Ctrl+- (UI scale), so Windows gets no native menu.
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
-    theme = readSavedTheme();
-    colors = readSavedColors();
+    const saved = readSavedUi();
+    theme = saved.theme === 'light' ? 'light' : 'dark';
+    colors = readColors(saved.colors);
     nativeTheme.themeSource = theme;
     createWindow();
     // A display that goes away or changes can move a full-screen surface onto the main window's display.

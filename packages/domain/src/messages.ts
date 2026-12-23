@@ -143,6 +143,7 @@ export const MESSAGES = {
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   // The event of this start did not open, so the Events home did. {event} and {folder} are filled in.
   'boot.eventNotWritable': m('boot.eventNotWritable', 'OpenArena could not open {event}, because it cannot write to its folder, {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then open the event again.'),
+  'boot.eventReturns': m('boot.eventReturns', 'OpenArena could not open {event}, because it cannot write to its folder, {folder}.', 'Free disk space, and check that nothing in that folder is read only. OpenArena then opens the event by itself.'),
   'boot.eventDamaged': m('boot.eventDamaged', 'OpenArena could not open {event}. Its settings file, event.json, is damaged, and the event log has no copy of it.', 'Put a good copy of event.json in {folder}, then open the event again.'),
   'boot.eventFailed': m('boot.eventFailed', 'OpenArena could not open {event}. Its folder is {folder}.', 'Try to open it again. If that fails, send the maintainers its logs folder.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
@@ -156,6 +157,13 @@ export const MESSAGES = {
   'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
   'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
   'log.damaged': m('log.damaged', 'The event log file {file} is damaged after entry {seq}, so anything recorded in it after that is not in the results.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.missing': m('log.missing', 'The event log file {file} is damaged after entry {seq}. It had entries up to {through}, and what was in them is not in the results.', ''),
+  'log.missingResults': m('log.missingResults', 'These results are missing or older: {matches}.', ''),
+  'log.missingBackup': m('log.missingBackup', 'The backup in {path} still has entries up to {through}.', 'Before the next match, open Reports, check that backup, and restore it. OpenArena keeps the damaged file.'),
+  'log.missingWentOn': m('log.missingWentOn', 'The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Check the results against the paper score sheets, enter any missing match again, and keep that backup and that file.'),
+  'log.missingEntered': m('log.missingEntered', 'Every match with a result in it has a result again. The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Keep that backup and that file.'),
+  'log.backupsUnread': m('log.backupsUnread', 'OpenArena could not read the backup folder, so there may be a backup that has more.', 'Connect the backup drive, then open Reports before the next match and check the backup there.'),
+  'log.missingNoBackup': m('log.missingNoBackup', 'OpenArena found no backup that has them.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
   'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
 
   // Field system mode.
@@ -281,9 +289,13 @@ export const MESSAGES = {
   'auth.wrongCode': m('auth.wrongCode', 'That is not the admin code.', 'Check the code and try again.'),
 
   // Opening, closing, or making an event. {event} and {folder} are filled in.
+  // A Stop All on the Events home, for the event that waits to open. {matches} and {event} are filled in.
+  'events.homeStop': m('events.homeStop', 'It stops {matches} in {event} as soon as that event opens again.', ''),
+  'events.homeStopNotSaved': m('events.homeStopNotSaved', 'This Stop All is not saved, so {matches} in {event} may go on when that event opens again.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
   'events.staysOpen': m('events.staysOpen', 'OpenArena cannot write to the log of the open event, so that event stays open and nothing changed.', 'Free disk space or check the drive, then try again.'),
   'events.cannotWrite': m('events.cannotWrite', 'OpenArena cannot write to {event}, so it was not opened. Its folder is {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then try again.'),
   'events.closingNoMatch': m('events.closingNoMatch', 'This event is closing, so no match can load or start.', 'Wait for OpenArena to restart.'),
+  'events.closingNoSchedule': m('events.closingNoSchedule', 'This event is closing, so no schedule was made.', 'Open the event again, then make the schedule.'),
   'events.switchCalledOff': m('events.switchCalledOff', 'The emergency banner went up, so OpenArena did not switch events.', 'When the emergency is over, clear the banner and choose the event again. Other devices must sign in again.'),
 
   // Deleting an event from the Events home or the Open an event dialog. {name} marks a value the page fills in.

@@ -284,7 +284,7 @@ function inMatch(slots: Int32Array, perMatch: number, m: number, team: number): 
 }
 
 /** Deals appearances match by match: most matches left first, then longest since last played, ties at random. */
-function deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number, rested?: Uint8Array): Int32Array {
+function* deal(n: number, perMatch: number, matchCount: number, remaining: Int32Array, rand: () => number, rested?: Uint8Array): Generator<void, Int32Array> {
   const slots = new Int32Array(matchCount * perMatch);
   const last = new Int32Array(n).fill(-1_000_000);
   const jitter = new Float64Array(n);
@@ -303,6 +303,7 @@ function deal(n: number, perMatch: number, matchCount: number, remaining: Int32A
       remaining[t]! -= 1;
       last[t] = m;
     });
+    yield;
   }
   return slots;
 }
@@ -346,7 +347,7 @@ function evenSides(L: Layout, slots: Int32Array): Int32Array {
 /** Deals `remaining` appearances, searches, and returns a team index for every slot. Uses up `remaining`. */
 export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => number, iterations?: number, rested?: Uint8Array): Generator<void, Int32Array> {
   const { n, perMatch, tps, sides, matchCount } = L;
-  const dealt = deal(n, perMatch, matchCount, remaining, rand, rested);
+  const dealt = yield* deal(n, perMatch, matchCount, remaining, rand, rested);
   const search = new Search(L, L.strict && sides === 2 ? evenSides(L, dealt) : dealt);
   let best = search.slots.slice();
   let bestCost = search.cost;

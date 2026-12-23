@@ -27,6 +27,14 @@ export function freePath(dir: string, name: string, taken: (path: string) => boo
   }
 }
 
+/** The countries that print on Letter (Unicode CLDR), and the US territories. */
+const LETTER = new Set(['US', 'CA', 'MX', 'BZ', 'CR', 'GT', 'NI', 'PA', 'SV', 'CL', 'CO', 'VE', 'PH', 'PR', 'AS', 'GU', 'MP', 'VI']);
+
+/** The paper of a saved PDF, for the two-letter country of this computer's region ('' when it is not known). */
+export function paperFor(country: string): 'Letter' | 'A4' {
+  return LETTER.has(country) ? 'Letter' : 'A4';
+}
+
 /** The first of these folders that is there or can be made; the last one when none can. */
 export function saveFolder(dirs: readonly string[], make: (dir: string) => void = (dir) => void mkdirSync(dir, { recursive: true })): string {
   for (const dir of dirs) {

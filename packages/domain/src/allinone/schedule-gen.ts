@@ -127,6 +127,7 @@ export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, optio
     surrogateAt.add(pick);
   }
 
+  yield;
   const times = timing?.starts ?? scheduleTimes(matchCount, req);
   const matches: ScheduledMatch[] = [];
   for (let m = 0; m < matchCount; m += 1) {
@@ -152,6 +153,7 @@ export function* scheduleSteps(req: ScheduleRequest, shape: ScheduleShape, optio
     });
   }
 
+  yield;
   const draftId = `d${hashString(`${req.seed}|${JSON.stringify(req)}`).toString(36)}`;
   return { draftId, seed: req.seed, method: GENERATOR_METHOD, request: req, matches, quality: checkScheduleQuality(matches, req, shape) };
 }

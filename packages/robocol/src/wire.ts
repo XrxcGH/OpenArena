@@ -20,7 +20,6 @@ export const MsgType = {
   Telemetry: 5,
   KeepAlive: 6,
 } as const;
-export type MsgTypeValue = (typeof MsgType)[keyof typeof MsgType];
 
 /** The peer type byte inside a PEER_DISCOVERY message (not a message type). */
 export const PeerType = {
@@ -165,10 +164,6 @@ function u16(n: number): number {
   return n & 0xffff;
 }
 
-// ---------------------------------------------------------------------------
-// Encoders
-// ---------------------------------------------------------------------------
-
 export function encodeDiscovery(opts: { seq: number; peerType?: number; version?: number; sdk?: SdkVersion }): Uint8Array {
   const sdk = opts.sdk ?? DEFAULT_SDK_VERSION;
   const out = new Uint8Array(DISCOVERY_BYTES);
@@ -243,10 +238,6 @@ export function encodeGamepad(seq: number, payload: Uint8Array = new Uint8Array(
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Decoder
-// ---------------------------------------------------------------------------
-
 function fail(reason: string, raw: Uint8Array): DecodeResult {
   return { ok: false, reason, raw };
 }
@@ -257,11 +248,6 @@ function readUtf8(buf: Uint8Array, start: number, length: number): string | null
   } catch {
     return null;
   }
-}
-
-/** Reads only byte 0, as the Robot Controller does to classify a datagram. */
-export function peekType(buf: Uint8Array): number | null {
-  return buf.length > 0 ? buf[0]! : null;
 }
 
 export function decode(buf: Uint8Array): DecodeResult {
@@ -354,10 +340,6 @@ function decodeUnsafe(buf: Uint8Array): DecodeResult {
       return { ok: true, msg: { kind: 'empty', seq, typeByte: type, payload } };
   }
 }
-
-// ---------------------------------------------------------------------------
-// Telemetry (display only)
-// ---------------------------------------------------------------------------
 
 /**
  * A TELEMETRY message (SDK 12.0 TelemetryMessage). Payload after the header:

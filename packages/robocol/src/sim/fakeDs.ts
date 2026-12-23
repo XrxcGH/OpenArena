@@ -139,10 +139,6 @@ export class FakeDs {
     return this.command(Cmd.InitOpMode, STOP_OPMODE);
   }
 
-  isAcked(timestampNs: bigint, name: string = Cmd.InitOpMode): boolean {
-    return !this.pending.has(commandKey(name, timestampNs));
-  }
-
   private receive(buf: Uint8Array): void {
     const d = decode(buf);
     if (!d.ok) return;

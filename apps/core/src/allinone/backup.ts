@@ -343,6 +343,8 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
   }
   try {
     mkdirSync(eventDir, { recursive: true });
+    // First: a start after a restore that was cut off then knows why this folder has less than the newest backup.
+    atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
     for (const part of BACKUP_PARTS) {
       rmSync(join(eventDir, part), { recursive: true, force: true });
       copyTree(join(backupDir, part), join(eventDir, part));
@@ -351,13 +353,14 @@ export function restoreFromBackup(backupDir: string, eventDir: string, options: 
       rmSync(join(eventDir, name), { force: true });
       copyFile(join(backupDir, name), join(eventDir, name));
     }
-    atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
   } catch {
     // Put the event folder back as it was. A folder that was there and not moved aside is never deleted.
     if (movedTo) {
       if (putBack(movedTo, eventDir)) movedTo = null;
     } else if (!existed) {
       rmSync(eventDir, { recursive: true, force: true });
+    } else {
+      rmSync(join(eventDir, RESTORE_MARKER), { force: true });
     }
     return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo };
   }

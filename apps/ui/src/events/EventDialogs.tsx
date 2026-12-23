@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { message, says, type DeskInfo, type EventDeleteDetails, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { matchName, message, says, type DeskInfo, type EventDeleteDetails, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { compareSays } from '../lib/backupCompare.js';
 import { dateRange } from '../lib/labels.js';
@@ -26,9 +26,9 @@ export function confirmNotes(kind: 'open' | 'new' | 'close', state: OpenArenaSta
   const info: string[] = [];
   if (!home) {
     if ((state.robot.setting?.value ?? 'off') !== 'off') warn.push('Robot control is on. OpenArena presses Stop All, waits up to 2 seconds for the robot to confirm STOP, and turns robot control off before it closes this event.');
-    for (const [key, r] of Object.entries(state.matches.byKey)) {
-      if (r?.state === 'running') warn.push(`Match ${key} is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.`);
-      else if (r?.state === 'loaded') info.push(`Match ${key} is loaded. It waits, as it is, until this event is open again.`);
+    for (const r of Object.values(state.matches.byKey)) {
+      if (r?.state === 'running') warn.push(`${matchName(r.match)} is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.`);
+      else if (r?.state === 'loaded') info.push(`${matchName(r.match)} is loaded. It waits, as it is, until this event is open again.`);
     }
   }
   return { lines, warn, info, blocked: state.alerts.emergency ? EMERGENCY_BLOCKS : null };

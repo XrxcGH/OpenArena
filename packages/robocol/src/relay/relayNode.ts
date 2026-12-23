@@ -139,10 +139,6 @@ export class RelayNode {
     this.sendControl({ k: 'log', event });
   }
 
-  // -------------------------------------------------------------------------
-  // Team Driver Station side
-  // -------------------------------------------------------------------------
-
   private onDs(buf: Uint8Array, from: Endpoint): void {
     const now = this.clock.now();
     const d = decode(buf);
@@ -220,10 +216,6 @@ export class RelayNode {
     this.link.forward(buf);
     this.counters.forwardedToRc += 1;
   }
-
-  // -------------------------------------------------------------------------
-  // OpenArena control channel
-  // -------------------------------------------------------------------------
 
   private onControl(buf: Uint8Array, from: Endpoint): void {
     if (from.address !== this.openarena.address) return;

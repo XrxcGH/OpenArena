@@ -22,7 +22,6 @@ import {
   entryProblems,
   flattenBreakdown,
   freePitOf,
-  generateSchedule,
   givePitBack,
   breakdownFromFlat,
   isInProgress,
@@ -42,6 +41,8 @@ import {
   PLAYOFF_SAYS,
   says,
   scheduleFitSteps,
+  scheduleRequestProblems,
+  scheduleSteps,
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
@@ -149,8 +150,8 @@ export class Engine {
   /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
 
-  /** True while a fitted schedule is being worked out, so a second one does not slow the event down. */
-  #fitting = false;
+  /** The schedule being worked out now, or null. One at a time, so a second one does not slow the event down. */
+  #making: { stopped: boolean } | null = null;
 
   constructor(private readonly d: EngineDeps) {
     for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
@@ -307,6 +308,7 @@ export class Engine {
   /** Why no draft can be made for this level now, or null. */
   #draftGate(actor: Actor, level: MatchLevel): CommandResult<never> | null {
     if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
+    if (this.d.closing?.()) return refuse(says('events.closingNoSchedule'));
     const gate = this.#scoringGate();
     if (gate) return gate;
     if (!this.profile()!.matchLevels.includes(level)) return refuse(`This program has no ${level} level.`, 422);
@@ -324,11 +326,36 @@ export class Engine {
   }
 
   /**
-   * Drafts as many equal matches as the days hold. A dry run answers with the
-   * facts at once and writes nothing. The search runs in short slices, so the
-   * core keeps answering while an event runs.
+   * Runs a search to its end and writes the draft. It takes seconds, so it runs in short slices: Stop All, the match
+   * clock, and every tablet keep their turn. It ends with no draft when the event closes or `gone` says nobody waits.
    */
-  async fitSchedule(actor: Actor, input: Record<string, unknown>): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
+  async #makeDraft(actor: Actor, level: MatchLevel, teams: string[], steps: Generator<void, ScheduleDraft>, gone: () => boolean): Promise<CommandResult<ScheduleDraft>> {
+    if (this.#making) return refuse('A schedule is already being generated. Wait for it to finish.');
+    const making = (this.#making = { stopped: false });
+    let draft: ScheduleDraft | null;
+    try {
+      draft = await runInSlices(steps, () => making.stopped || gone());
+    } finally {
+      this.#making = null;
+    }
+    // Others kept working meanwhile.
+    const late = this.#draftGate(actor, level);
+    if (late) return late;
+    if (!draft) return refuse(says('events.closingNoSchedule'));
+    if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
+    return { ok: true, events: [this.#writeDraft(draft)], body: draft };
+  }
+
+  /** Ends the schedule being worked out, if any, with no draft: this event is closing. */
+  stopMakingSchedule(): void {
+    if (this.#making) this.#making.stopped = true;
+  }
+
+  /**
+   * Drafts as many equal matches as the days hold. A dry run answers with the
+   * facts at once and writes nothing.
+   */
+  async fitSchedule(actor: Actor, input: Record<string, unknown>, gone: () => boolean = () => false): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
     const level = (input.level ?? 'qualification') as MatchLevel;
     const gate = this.#draftGate(actor, level);
     if (gate) return gate;
@@ -363,27 +390,16 @@ export class Engine {
     if (!r.ok) return { ok: false, status: 422, says: 'No schedule fits this request.', problems: r.problems, body: { used } };
     const fit = r.plan.facts;
     if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, used, quality: [] }, says: fit.says.join(' ') };
-    if (this.#fitting) return refuse('A schedule is already being generated. Wait for it to finish.');
-    this.#fitting = true;
-    let draft: ScheduleDraft;
-    try {
-      draft = await runInSlices(
-        scheduleFitSteps(r.plan, shape, {
-          surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
-          ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
-        }),
-      );
-    } finally {
-      this.#fitting = false;
-    }
-    // Others kept working meanwhile.
-    const late = this.#draftGate(actor, level);
-    if (late) return late;
-    if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
-    return { ok: true, events: [this.#writeDraft(draft)], body: { dryRun: false, draftId: draft.draftId, fit, used, quality: draft.quality }, says: fit.says.join(' ') };
+    const steps = scheduleFitSteps(r.plan, shape, {
+      surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
+      ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
+    });
+    const made = await this.#makeDraft(actor, level, teams, steps, gone);
+    if (!made.ok) return made;
+    return { ok: true, events: made.events, body: { dryRun: false, draftId: made.body!.draftId, fit, used, quality: made.body!.quality }, says: fit.says.join(' ') };
   }
 
-  generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
+  async generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }, gone: () => boolean = () => false): Promise<CommandResult<{ draftId: string }>> {
     const level = (input.level ?? 'qualification') as MatchLevel;
     const gate = this.#draftGate(actor, level);
     if (gate) return gate;
@@ -412,12 +428,15 @@ export class Engine {
       seed: typeof input.seed === 'string' && input.seed ? input.seed.slice(0, 40) : this.d.now().getTime().toString(36),
     };
     const shape = shapeFromProfile(profile, s.tables.map((t) => t.tableId));
-    const r = generateSchedule(req, shape, {
+    const problems = scheduleRequestProblems(req, shape);
+    if (problems.length > 0) return refuse('The schedule was not generated.', 422, problems);
+    const steps = scheduleSteps(req, shape, {
       surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
       ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
     });
-    if (!r.ok) return refuse('The schedule was not generated.', 422, r.problems);
-    return { ok: true, events: [this.#writeDraft(r.draft)], body: { draftId: r.draft.draftId } };
+    const made = await this.#makeDraft(actor, level, req.teams, steps, gone);
+    if (!made.ok) return made;
+    return { ok: true, events: made.events, body: { draftId: made.body!.draftId } };
   }
 
   publishSchedule(actor: Actor, input: { draftId?: unknown; acceptFailedChecks?: unknown }): CommandResult {
@@ -692,15 +711,16 @@ export class Engine {
    * delayed. Where an abort is the Official's call, it is logged as an Official
    * override. An event switch or close passes cause 'eventClosed', which is
    * never an override. Each write stands alone: one that fails is counted,
-   * never thrown, so the next match is still aborted.
+   * never thrown, so the next match is still aborted. `only` leaves out the
+   * running matches it is false for.
    */
-  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): { aborted: string[]; overrides: string[]; failed: number } {
+  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
     const aborted: string[] = [];
     const overrides: string[] = [];
     let failed = 0;
     let running: MatchRecord[] = [];
     try {
-      running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running');
+      running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running' && only(r));
     } catch {
       return { aborted, overrides, failed: 1 };
     }
