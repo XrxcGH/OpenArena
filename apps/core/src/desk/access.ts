@@ -27,6 +27,7 @@
  */
 
 import { createHash, randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, codeProblems, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@openarena/domain';
 import type { MachineStore } from './machine.js';
 
@@ -55,6 +56,16 @@ interface StoredSession {
 export interface CodeSource {
   address: string;
   loopback: boolean;
+}
+
+/**
+ * The device a code check counts against, the same at every door: the device
+ * cookie, or one shared count for every request from an address with no
+ * cookie, which would otherwise get a fresh count on every try.
+ */
+export function codeDevice(req: IncomingMessage): string {
+  const cookie = /(?:^|;)\s*fs_device=([A-Za-z0-9_-]{16,64})\s*(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
+  return cookie ?? `no-cookie:${(req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')}`;
 }
 
 interface DoorState {

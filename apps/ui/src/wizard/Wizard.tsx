@@ -331,7 +331,7 @@ export function AdminCodeStep({ onDone }: { onDone: () => unknown }) {
     return (
       <AdminGate what="set up this event">
         <p>The admin code is already set on this computer. Every device signs in with it. Keep it, or change it with the current one.</p>
-        {desk.adminCode.isDefault ? <p className="hint">{says('access.defaultCode')}</p> : null}
+        {desk.adminCode.isDefault ? <p className="hint">{says('access.defaultCodeHere')}</p> : null}
         <div className="actions" style={{ marginTop: 16 }}>
           <button type="button" className="btn" onClick={() => setChanging(true)}>
             Change the code

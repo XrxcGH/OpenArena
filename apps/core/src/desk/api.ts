@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInput, type EventType, type FieldMode, type Visibility } from '@openarena/event-log';
 import {
   CODED_ROLES,
+  DEFAULT_ADMIN_CODE,
   EMERGENCY_DEFAULT_TEXT,
   NO_QR_SIGN_IN,
   ROLES,
@@ -41,7 +42,7 @@ import {
   type StoredEvent,
   type Team,
 } from '@openarena/domain';
-import { NETWORK_DEVICES, SESSION_HOLD_MS, rolesOf, type AccessStore, type CodeSource } from './access.js';
+import { NETWORK_DEVICES, SESSION_HOLD_MS, codeDevice, rolesOf, type AccessStore, type CodeSource } from './access.js';
 import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
@@ -110,8 +111,6 @@ interface Ctx {
   url: URL;
   body: Record<string, unknown>;
   device: string;
-  /** False when the request carried no device cookie (see doorDevice). */
-  knownDevice: boolean;
   loopback: boolean;
   secure: boolean;
   session: { role: Role; roles: Role[]; expiresAt: string } | null;
@@ -127,12 +126,6 @@ interface Ctx {
 type Handler = (ctx: Ctx) => Promise<void> | void;
 
 const MAX_BODY = 1024 * 1024;
-/**
- * The device a code check counts against. A request with no device cookie
- * would get a fresh count on every try, so every such request from one
- * address shares one.
- */
-const doorDevice = (ctx: Ctx): string => (ctx.knownDevice ? ctx.device : `no-cookie:${ctx.source.address}`);
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -254,13 +247,20 @@ export function createDeskApi(deps: DeskDeps) {
       refuse(ctx, 403, says('access.adminCodeNeeded'));
       return false;
     }
-    const r = await deps.access.check(doorDevice(ctx), code, ctx.source);
+    const r = await deps.access.check(codeDevice(ctx.req), code, ctx.source);
     if (!r.ok) {
       refuse(ctx, 403, r.says);
       return false;
     }
     return true;
   };
+
+  /**
+   * 2027 is public, so it is never the code while robot control is on: for
+   * this event, or on this computer, where another event may have it on.
+   */
+  const defaultCodeBlocked = (code: string): boolean =>
+    code === DEFAULT_ADMIN_CODE && (deps.machine.settings.experimental.ftcRobotControlUnverified || (deps.state().robot.setting?.value ?? 'off') !== 'off');
 
   // The cookie outlives the session by the hold, so a session held while a match is on a field keeps working.
   const sessionCookie = (ctx: Ctx, token: string, expiresAt: Date) => {
@@ -380,7 +380,7 @@ export function createDeskApi(deps: DeskDeps) {
     const role = ctx.body.role;
     if (typeof role !== 'string' || !CODED_ROLES.includes(role as CodedRole)) return refuse(ctx, 400, 'Choose a role to sign in as.');
     if (ctx.body.viaQr === true && NO_QR_SIGN_IN.includes(role as Role)) return refuse(ctx, 403, says('access.noQrForRole'));
-    const r = await deps.access.check(doorDevice(ctx), str(ctx.body.code, 256), ctx.source);
+    const r = await deps.access.check(codeDevice(ctx.req), str(ctx.body.code, 256), ctx.source);
     if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
     if (deps.access.addRole(ctx.token, role as Role)) {
       const s = deps.access.session(ctx.token)!;
@@ -426,6 +426,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (trust.windowRequired && !ctx.deskTrusted) return refuse(ctx, 403, 'Set the admin code in the OpenArena window on this computer.');
     const code = str(ctx.body.code, 256);
     if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
     const r = await deps.access.setCode(code);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     const s = deps.access.startSession('admin', ctx.device, ctx.req.socket.remoteAddress ?? '');
@@ -588,6 +589,7 @@ export function createDeskApi(deps: DeskDeps) {
     const code = str(ctx.body.code, 256);
     if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
     if (!(await stepUp(ctx))) return;
+    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
     const r = await deps.access.setCode(code, ctx.token);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     configChanged('codes', 'admin');
@@ -751,7 +753,6 @@ export function createDeskApi(deps: DeskDeps) {
         url,
         body: {},
         device,
-        knownDevice,
         loopback,
         secure: Boolean((req.socket as TLSSocket).encrypted),
         session: s ? { role: s.role, roles: rolesOf(s), expiresAt: s.expiresAt } : null,

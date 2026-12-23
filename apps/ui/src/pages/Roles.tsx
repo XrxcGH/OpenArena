@@ -40,7 +40,7 @@ function RolesBody() {
           </button>
         }
       >
-        <p className="muted">{desk.adminCode.isDefault ? says('access.defaultCode') : 'Set. It belongs to this computer and every event on it.'}</p>
+        <p className="muted">{desk.adminCode.isDefault ? says('access.defaultCodeHere') : 'Set. It belongs to this computer and every event on it.'}</p>
       </Card>
       <Card title="Roles">
         <TableBox>

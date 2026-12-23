@@ -56,7 +56,7 @@ export interface RobotActor {
   roles: Role[];
   /** What the log records: the session's highest role, or `loopback` for this computer with no session. */
   label: string;
-  /** The signed-in device, so a wrong admin code here counts with its others. */
+  /** The device a wrong admin code here counts against, with its wrong codes at every other door (see codeDevice). */
   device?: string;
 }
 
@@ -92,6 +92,8 @@ export function hubNetworkAddress(ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = 
   return null;
 }
 
+type CodeVerdict = boolean | { ok: true } | { ok: false; says: string };
+
 export interface RobotServiceDeps {
   /** The event's program and key, read at each log write so a setup change applies at once. */
   program: () => string;
@@ -102,8 +104,8 @@ export interface RobotServiceDeps {
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
-  /** Checks the admin code. Absent: no admin code is set on this computer, so the switch stays off. */
-  verifyAdminCode?: ((code: string, device?: string) => boolean | Promise<boolean>) | null;
+  /** Checks the admin code; a refusal may bring its own sentence, such as a lockout. Absent: no admin code is set on this computer, so the switch stays off. */
+  verifyAdminCode?: ((code: string, device: string) => CodeVerdict | Promise<CodeVerdict>) | null;
   /** Whether an admin code is set; when absent, having a verifier counts as set. */
   adminCodeSet?: () => boolean;
   /** Whether the admin code is still the public default; while it is, robot control cannot be turned on. */
@@ -629,7 +631,9 @@ export class RobotService {
     const code = typeof body.adminCode === 'string' ? body.adminCode : '';
     // A stop or turn-off that lands during an await below wins: this request is then refused.
     const gen = this.stopGen;
-    if (!(await this.deps.verifyAdminCode(code, actor.device))) return this.no('That admin code is not right.', 403);
+    const verdict = await this.deps.verifyAdminCode(code, actor.device ?? 'no-cookie:127.0.0.1');
+    if (verdict === false) return this.no(line('access.wrongCode'), 403);
+    if (verdict !== true && !verdict.ok) return this.no(verdict.says, 403);
     if (!reason) return this.no('Type the reason for turning on robot control. It goes in the log.', 400);
     if (body.acknowledgeUnverified !== true) return this.no(`Acknowledge first: ${UNVERIFIED_LABEL}`, 400);
     const transport: RobotTransportKind = body.transport === 'udp' ? 'udp' : 'sim';

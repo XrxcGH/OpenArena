@@ -7,6 +7,7 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { joinTargets } from '../src/lib/joinTargets.js';
 import { JoinPage } from '../src/pages/Join.js';
 import { OverviewPage } from '../src/pages/Overview.js';
+import { RolesPage } from '../src/pages/Roles.js';
 import { fieldStatus } from '../src/shell/status.js';
 import { AdminCodeStep, ReadyStep } from '../src/wizard/Wizard.js';
 
@@ -155,6 +156,13 @@ describe('wizard steps', () => {
     expect(text(set)).toContain('Keep it and continue');
     expect(text(set)).toContain('Change the code');
     expect(set).not.toContain('id="admin-code"');
+    // The default code note points to the button beside it, not to a page.
+    const isDefault = text(render(<AdminCodeStep onDone={() => {}} />, stubDesk({ adminCode: { set: true, isDefault: true } })));
+    expect(isDefault).toContain('The admin code is still the default, 2027. Change it here');
+    expect(isDefault).not.toContain('Roles and access page');
+    const roles = text(render(<RolesPage {...({} as Parameters<typeof RolesPage>[0])} />, stubDesk({ adminCode: { set: true, isDefault: true } })));
+    expect(roles).toContain('The admin code is still the default, 2027. Change it here');
+    expect(roles).not.toContain('Roles and access page');
     // Signed out: the step asks for the code before setup goes on.
     expect(text(render(<AdminCodeStep onDone={() => {}} />, stubDesk({ session: null }))).replace(/\s+/g, ' ')).toContain('Sign in with the admin code to set up this event');
   });

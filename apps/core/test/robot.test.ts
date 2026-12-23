@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { blankEvent, type EventSettings } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { ROBOT_STOPPED_AT_RESTART, adminCodeVerifierFor, hubNetworkAddress, type RobotPanelView } from '../src/robot.js';
@@ -318,6 +318,72 @@ describe('robot control gates', () => {
     await c.close();
     rmSync(d, { recursive: true, force: true });
   });
+});
+
+describe('robot control and the one admin code', () => {
+  const BODY = { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, fieldLeadConfirmed: true };
+  let d: string;
+  let c: RunningCore;
+  let admin: Device;
+  const device = () => new Device(() => `http://127.0.0.1:${c.port}`);
+
+  beforeEach(async () => {
+    d = mkdtempSync(join(tmpdir(), 'openarena-robot-code-'));
+    c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'one-code', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    inHouseEvent(c);
+    admin = device();
+    expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+    expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE })).status).toBe(200);
+  });
+  afterEach(async () => {
+    await c.close();
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  it('refuses 2027 as the admin code while robot control is on, for this event or this computer', async () => {
+    const change = (code: string, adminCode: string) => admin.post('/api/codes/change', { code, confirm: code, adminCode });
+    const says = 'The admin code cannot be 2027 while robot control is on. Choose another code, or turn robot control off on the Settings page first.';
+    expect((await admin.post('/api/robot/setting', { ...BODY, adminCode: CODE })).status).toBe(200);
+    expect(await change('2027', CODE)).toMatchObject({ status: 409, body: { says } });
+    expect((await admin.get('/api/desk')).body.adminCode.isDefault).toBe(false);
+    expect(c.state().robot.setting.value).toBe('test');
+    // Another code is fine while it is on.
+    expect((await change('8642', CODE)).status).toBe(200);
+    // Off for this event only: another event on this computer may still have it on.
+    expect((await admin.post('/api/robot/setting', { value: 'off' })).status).toBe(200);
+    expect(await change('2027', '8642')).toMatchObject({ status: 409, body: { says } });
+    expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
+    expect((await change('2027', '8642')).status).toBe(200);
+  });
+
+  it('counts wrong codes at sign-in and at robot control together, with no session, and says when the device is locked', async () => {
+    const guest = device();
+    await guest.get('/api/desk');
+    for (let i = 0; i < 4; i += 1) expect((await guest.post('/api/session', { role: 'scorer', code: 'wrong-code-1' })).status).toBe(403);
+    const fifth = await guest.post('/api/robot/setting', { ...BODY, adminCode: 'wrong-code-1' });
+    expect(fifth).toMatchObject({ status: 403, body: { says: 'That code is not right. This device is now locked out for 1 minute.' } });
+    const right = await guest.post('/api/robot/setting', { ...BODY, adminCode: CODE });
+    expect(right.status).toBe(403);
+    expect(right.body.says).toMatch(/^This device is locked out until /);
+    expect((await guest.post('/api/session', { role: 'scorer', code: CODE })).status).toBe(403);
+    expect((await admin.get('/api/desk')).body.lockouts).toHaveLength(1);
+    // Another browser on this computer keeps its own count.
+    const other = device();
+    await other.get('/api/desk');
+    expect((await other.post('/api/robot/setting', { ...BODY, adminCode: CODE })).status).toBe(200);
+    // Stops never wait on a lockout.
+    expect((await guest.post('/api/robot/stop-all', {})).status).toBe(200);
+  }, 20_000);
+
+  it('counts wrong codes with no device cookie together at sign-in, robot control, and a restore', async () => {
+    const session = admin.cookies.get('fs_session')!;
+    const bare = (path: string, body: unknown, cookie = '') =>
+      fetch(`http://127.0.0.1:${c.port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body) }).then(async (r) => (await r.json()) as { says: string });
+    for (let i = 0; i < 2; i += 1) await bare('/api/session', { role: 'scorer', code: 'wrong-code-1' });
+    for (let i = 0; i < 2; i += 1) await bare('/api/robot/setting', { ...BODY, adminCode: 'wrong-code-1' });
+    const fifth = await bare('/api/backup/restore', { confirm: true, path: d, adminCode: 'wrong-code-1' }, `fs_session=${session}`);
+    expect(fifth.says).toBe('That code is not right. This device is now locked out for 1 minute.');
+  }, 20_000);
 });
 
 describe('robot timing from the season pack', () => {

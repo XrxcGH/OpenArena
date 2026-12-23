@@ -106,6 +106,7 @@ export const MESSAGES = {
   // Robot control.
   'robot.unverified': m('robot.unverified', 'FTC robot control is experimental and unverified. It has not passed bench tests B0 to B16.', 'Do not rely on it to keep anyone safe. Keep a hand on Stop All and a person at each robot\'s power switch.'),
   'robot.defaultCode': m('robot.defaultCode', `Robot control cannot be turned on while the admin code is the default, ${DEFAULT_ADMIN_CODE}.`, 'Change the admin code on the Roles and access page first.'),
+  'robot.noDefaultCode': m('robot.noDefaultCode', `The admin code cannot be ${DEFAULT_ADMIN_CODE} while robot control is on.`, 'Choose another code, or turn robot control off on the Settings page first.'),
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
   // The restart notice: what changed, and that a restart between matches puts it into effect.
@@ -130,6 +131,7 @@ export const MESSAGES = {
   'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
   'access.lockedOut': m('access.lockedOut', 'This device is locked out for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
   'access.defaultCode': m('access.defaultCode', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it on the Roles and access page if you want one that only your crew knows.'),
+  'access.defaultCodeHere': m('access.defaultCodeHere', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it here if you want one that only your crew knows.'),
   'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
   'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so OpenArena refused it.', 'Use OpenArena\'s own pages.'),
   'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
