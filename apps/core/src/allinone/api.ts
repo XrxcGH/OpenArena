@@ -217,7 +217,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   return ok({
     mode: state.mode,
     // Each candidate carries its name, so the picker never falls back to the key.
-    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match), unfinished: e.commitUnfinished(m.match.matchKey) })),
+    candidates: candidates.map((m) => ({ matchKey: m.match.matchKey, state: m.state, title: matchName(m.match), ...(e.commitUnfinished(m.match.matchKey) ? { unfinished: true } : {}) })),
     matchKey: key,
     view: view
       ? {
