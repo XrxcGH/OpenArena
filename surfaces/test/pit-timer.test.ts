@@ -233,6 +233,12 @@ describe('the pit list', () => {
     expect(pitListPages(world(70), true)).toMatchObject({ names: false, across: 4, pages: { length: 2 } });
   });
 
+  it('keeps the names when leaving them out would not save a page', () => {
+    const three = pitListPages(world(24, (i) => `Room ${(i % 3) + 1}`), false);
+    expect(three).toMatchObject({ names: true, across: 1, pages: { length: 3 } });
+    expect(pitListPages(world(36, (i) => `Room ${(i % 3) + 1}`), false)).toMatchObject({ names: false, across: 2, pages: { length: 3 } });
+  });
+
   it('gives each area its own pages, and says when a team is missing', () => {
     const two = pitListPages(world(14, (i) => (i % 2 ? 'Hall 10' : 'Hall 2')), false);
     expect(two.pages.map((p) => [p.area, p.teams.length])).toEqual([['Hall 2', 7], ['Hall 10', 7]]);

@@ -219,7 +219,7 @@ export function rankingsNote(asOf, page, total) {
   return nowCardLine([asOf, total > 1 ? pageOf(page + 1, total) : '']);
 }
 
-/** More pages than this, and the pit list leaves out the names to hold twice the teams. */
+/** More pages than this, and the pit list leaves out the names to hold twice the teams, when that saves a page. */
 const PAGES_WITH_NAMES = 2;
 
 /**
@@ -239,7 +239,10 @@ export function pitListPages(state, wide) {
   const inOrder = (a, b) => a.localeCompare(b, 'en', { numeric: true });
   const lists = [...areas].sort(([a], [b]) => inOrder(a, b)).map(([area, teams]) => ({ area: areas.size > 1 ? area : '', teams: teams.sort((a, b) => inOrder(a.team, b.team)) }));
   let across = wide ? 2 : 1;
-  const names = lists.reduce((n, l) => n + Math.ceil(l.teams.length / (across * PIT_LIST_ROWS)), 0) <= PAGES_WITH_NAMES;
+  /** @param {number} each */
+  const pagesOf = (each) => lists.reduce((n, l) => n + Math.ceil(l.teams.length / (each * PIT_LIST_ROWS)), 0);
+  // Small areas take a page each with or without names, so the names stay.
+  const names = pagesOf(across) <= Math.max(PAGES_WITH_NAMES, pagesOf(across * 2));
   if (!names) across *= 2;
   return {
     pages: lists.flatMap((l) => pages(l.teams, across * PIT_LIST_ROWS).map((teams) => ({ area: l.area, teams }))),

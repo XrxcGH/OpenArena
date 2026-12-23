@@ -87,6 +87,7 @@ const CASES: Record<string, World> = {
   '4 teams': { teams: 4 },
   '24 teams': { teams: 24, without: 3 },
   '24 teams, three a side': { teams: 24, each: 3 },
+  '24 teams, three areas': { teams: 24, areas: ['Room 1', 'Room 2', LONG_AREA] },
   '60 teams, two areas': { teams: 60, areas: [LONG_AREA, 'Hall 2'] },
   '70 teams': { teams: 70, without: 1 },
   'loading in, 4 teams': { teams: 4, early: true },
@@ -100,7 +101,7 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
   }, 60_000);
   afterAll(async () => {
     await page?.close();
-  }, 30_000);
+  }, 60_000);
 
   for (const [name, w] of Object.entries(CASES)) {
     it(`shows every team once and in full: ${name}`, { timeout: 120_000 }, async () => {
