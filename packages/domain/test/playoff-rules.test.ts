@@ -240,6 +240,20 @@ describe('FRC playoffs, manual 10.6.2', () => {
     expect(sim.view).toMatchObject({ done: true, champion: sides.blue });
   });
 
+  it('names the overtime tie winner champion after one win each, as in the beta 7 audit run', () => {
+    const blueFouls: Aggregates = { ...equal, blue: { ...equal.blue, majorFoulPoints: 45 } };
+    const sim = new Sim(rebuilt, format(rebuilt, 4)).toFinals();
+    const sides = sim.s.playoffs.bracket.matchSeries.f1m1!;
+    sim.play('tie', blueFouls);
+    sim.play('red');
+    sim.play('blue');
+    expect(sim.view.done).toBe(false);
+    expect(sim.next).toBe('f4m1');
+    sim.play('tie', blueFouls);
+    expect(sim.view).toMatchObject({ done: true, champion: sides.blue });
+    expect(sim.next).toBeUndefined();
+  });
+
   it('lets a disqualification decide before the table, and never breaks a tie of two disqualified alliances', () => {
     const slice = new Sim(rebuilt, format(rebuilt, 4)).s.playoffs;
     const side = (id: Side, dq: string[], major: number) => ({ id, teams: ['1'], score: 40, disqualified: dq, surrogates: [], rankingPoints: {}, aggregates: { majorFoulPoints: major, autoFuelPoints: 0, towerPoints: 0 } });

@@ -129,7 +129,7 @@ describe('files in the desktop app', () => {
   });
 
   it('never opens a file through the page, whose file window blocks Stop All', () => {
-    const desk = stubDesk({}, { programs: [] });
+    const desk = stubDesk({}, { programs: [], wizard: { needed: false, missing: [] } });
     const inBrowser = render(<TeamImport />, desk);
     expect(inBrowser).not.toContain('type="file"');
     expect(inBrowser).toContain('drop a CSV file on this page');
