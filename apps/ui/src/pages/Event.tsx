@@ -6,20 +6,68 @@ import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card } from '../shell/pageKit.js';
+import { Icon } from '../shell/icons.js';
 import { EventFields, LinkedNotice } from '../wizard/Wizard.js';
+import { AreaPage, Footer, Hub, ResetDialog, type PageId } from './event/EventSettingsPages.js';
+import { useRules } from './event/rules.js';
+import './event/event.css';
 import type { PageProps } from './index.js';
 
+const TITLES: Record<PageId, string> = { details: 'Event details', times: 'Match times', scoring: 'Scoring', alliances: 'Alliances', schedule: 'Schedule', playoffs: 'Playoffs', screens: 'Screens', system: 'Field system' };
+
+/** Everything that belongs to this one event. The first page names each part and what was changed in it. */
 export function EventPage({ state }: PageProps) {
   const { desk } = useDesk();
   const event = desk.event;
-  const [switching, setSwitching] = useState(false);
+  const rules = useRules();
+  const [open, setOpen] = useState<PageId | null>(null);
+  const [resetting, setResetting] = useState(false);
   if (!event) return null;
-  const mode = event.fieldSystemMode;
   const program = desk.programs.find((p) => p.programId === event.programId);
   const pack = desk.packs.find((p) => p.packId === event.seasonPackId);
+  const system = modeBadge(event.fieldSystemMode, fieldSystemLabel(desk, event.fieldSystemSource));
+  // Without the list, the event details and the field system still open.
+  const rows = rules.rows ?? [];
+  return (
+    <div className="evs">
+      {open ? (
+        <div className="evs-head">
+          <button type="button" onClick={() => setOpen(null)} aria-label="Back to Event">
+            <Icon name="back" size={24} />
+          </button>
+          <h1>{TITLES[open]}</h1>
+        </div>
+      ) : (
+        <PageHeader title="Event" sub={`${program?.displayName ?? event.programId}, ${pack ? `${pack.seasonLabel}: ${pack.gameName}` : event.seasonPackId}. ${HOST_KIND_LABELS[event.hostKind]}${event.official ? ', official' : ''}.`} />
+      )}
+      {rules.problem ? <Callout kind="err">{rules.problem}</Callout> : null}
+      {open === null ? (
+        <>
+          <Hub rows={rows} event={event} system={system} open={setOpen} footer={rules.rows ? <Footer rules={rules} shown={rows} onReset={() => setResetting(true)} resetWords="RESET WHOLE EVENT" /> : null} />
+          {resetting ? <ResetDialog rows={rows} rules={rules} onClose={() => setResetting(false)} /> : null}
+        </>
+      ) : open === 'details' ? (
+        <Card title="Event details">
+          <AdminGate what="change the event details">
+            <EventDetails event={event} />
+          </AdminGate>
+        </Card>
+      ) : open === 'system' ? (
+        <FieldSystem state={state} />
+      ) : (
+        <AreaPage key={open} area={open} rules={rules} rows={rows} event={event} />
+      )}
+    </div>
+  );
+}
+
+function FieldSystem({ state }: PageProps) {
+  const { desk } = useDesk();
+  const [switching, setSwitching] = useState(false);
+  const event = desk.event!;
+  const mode = event.fieldSystemMode;
   return (
     <>
-      <PageHeader title="Event" sub={`${program?.displayName ?? event.programId}, ${pack ? `${pack.seasonLabel}: ${pack.gameName}` : event.seasonPackId}. ${HOST_KIND_LABELS[event.hostKind]}${event.official ? ', official' : ''}.`} />
       <Card title="Field system mode">
         <div className="card-row">
           <div>
@@ -35,11 +83,6 @@ export function EventPage({ state }: PageProps) {
             Switch mode
           </button>
         </div>
-      </Card>
-      <Card title="Event details">
-        <AdminGate what="change the event details">
-          <EventDetails event={event} />
-        </AdminGate>
       </Card>
       {switching ? <SwitchModeDialog state={state} onClose={() => setSwitching(false)} /> : null}
     </>
@@ -72,6 +115,12 @@ function EventDetails({ event }: { event: StoredEvent }) {
         <label htmlFor="ev-host">Host name</label>
         <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => setTyped((d) => ({ ...d, hostName: e.target.value }))} />
       </div>
+      {draft.fields.map((f, i) => (
+        <div key={f.fieldId} className="field-row">
+          <label htmlFor={`ev-field-${i}`}>{draft.fields.length === 1 ? 'Field name' : `Name of field ${i + 1}`}</label>
+          <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => setTyped((d) => ({ ...d, fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) }))} />
+        </div>
+      ))}
       <div className="actions end">
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
           Save
