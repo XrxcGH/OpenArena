@@ -378,6 +378,11 @@ describe('LAN serving over local TLS', () => {
           req.end();
         });
         expect(JSON.parse(body)).toMatchObject({ ok: true });
+        // A device that takes the certificate is noted, so a later start keeps this authority.
+        const replaced = join(lanDir, 'machine', 'tls', 'ca-replaced.json');
+        writeFileSync(replaced, JSON.stringify({ at: new Date().toISOString(), caFingerprint: lan.tls!.caFingerprint }));
+        expect((await fetch(`http://127.0.0.1:${again.port}/cert/openarena-local-ca.cer`)).status).toBe(200);
+        expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ taken: true });
         // The operator UI and setup routes never answer on the LAN.
         const status = await new Promise<number>((resolve, reject) => {
           const req = request({ host: '127.0.0.2', port: again.port, path: '/api/desk', ca: toPem(lan.tls!.caDer) }, (res) => {

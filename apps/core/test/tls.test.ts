@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ensureTls } from '../src/desk/tls.js';
+import { ensureTls, noteAuthorityTaken } from '../src/desk/tls.js';
 
 const DAY = 86_400_000;
 const T0 = new Date('2026-12-20T12:00:00Z');
@@ -72,5 +72,26 @@ describe('the local certificate over time', () => {
     at(5);
     at(60);
     expect(at(201)).toMatchObject({ caFingerprint: real.caFingerprint, authorityReplacedAt: null });
+  });
+
+  it.each([
+    [3, [0, 1], 4],
+    [13, [0, 1, 6], 14],
+    [60, [0, 1], 61],
+  ])('keeps an authority a device took after a clock %s days ahead, though it was in use for a short time', (ahead, starts, later) => {
+    at(ahead);
+    const real = at(0);
+    noteAuthorityTaken(dir, real.caFingerprint);
+    for (const n of starts) expect(at(n).caFingerprint).toBe(real.caFingerprint);
+    expect(at(later).caFingerprint).toBe(real.caFingerprint);
+    expect(at(later + 1).caFingerprint).toBe(real.caFingerprint);
+  });
+
+  it('still goes back when the certificate a device took was the other one', () => {
+    const trusted = at(0);
+    noteAuthorityTaken(dir, trusted.caFingerprint);
+    at(-20);
+    noteAuthorityTaken(dir, trusted.caFingerprint);
+    expect(at(1).caFingerprint).toBe(trusted.caFingerprint);
   });
 });

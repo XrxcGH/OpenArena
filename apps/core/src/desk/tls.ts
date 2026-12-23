@@ -9,7 +9,7 @@
  * one that was replaced is kept aside, and comes back when it fits the clock
  * again, so the devices that trust it need nothing. One made while the clock
  * was behind still looks good once the clock is right, so it gives way too,
- * unless it was in use long enough that devices were set up on it.
+ * unless a device took it or it was in use long enough that devices were set up on it.
  */
 
 import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto';
@@ -47,12 +47,14 @@ interface Replaced {
   at: string;
   caFingerprint: string;
   usedAt?: string;
+  /** A device took this authority's certificate to install, so it stays. */
+  taken?: boolean;
 }
 
-function readReplaced(dir: string, authority: Authority): Replaced | null {
+function readReplaced(dir: string, caFingerprint: string): Replaced | null {
   try {
     const r = JSON.parse(readFileSync(join(dir, REPLACED_FILE), 'utf8')) as Replaced;
-    return r.caFingerprint === fingerprint256(authority.certDer) ? r : null;
+    return r.caFingerprint === caFingerprint ? r : null;
   } catch {
     return null;
   }
@@ -60,13 +62,21 @@ function readReplaced(dir: string, authority: Authority): Replaced | null {
 
 const writeReplaced = (dir: string, r: Replaced) => writeFile(join(dir, REPLACED_FILE), `${JSON.stringify(r)}\n`);
 
+/** Notes that a device took the certificate of the authority in use, when that authority took the place of another one. */
+export function noteAuthorityTaken(machineDir: string, caFingerprint: string): void {
+  const dir = join(machineDir, 'tls');
+  const r = readReplaced(dir, caFingerprint);
+  if (r && !r.taken) writeReplaced(dir, { ...r, taken: true });
+}
+
 /**
  * True when the authority was made by a clock that was behind: before the start of the one it replaced, which the
- * clock has now passed, and used for less than the notice. Until then each start is noted.
+ * clock has now passed, used for less than the notice, and taken by no device. Until then each start is noted. A clock
+ * that was ahead and then put right looks the same, so a device that took the certificate settles it.
  */
 function madeBehind(dir: string, authority: Authority, now: Date): boolean {
-  const r = readReplaced(dir, authority);
-  if (!r) return false;
+  const r = readReplaced(dir, fingerprint256(authority.certDer));
+  if (!r || r.taken) return false;
   let previousFrom: number;
   try {
     previousFrom = new Date(new X509Certificate(readFileSync(join(dir, 'ca-previous.der'))).validFrom).getTime();
@@ -82,7 +92,7 @@ function madeBehind(dir: string, authority: Authority, now: Date): boolean {
 
 /** When the authority in use took the place of another one, while that is news. */
 function replacedAt(dir: string, authority: Authority, now: Date): string | null {
-  const r = readReplaced(dir, authority);
+  const r = readReplaced(dir, fingerprint256(authority.certDer));
   return r && now.getTime() - Date.parse(r.at) < REPLACED_NOTICE_MS ? r.at : null;
 }
 

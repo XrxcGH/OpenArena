@@ -45,6 +45,7 @@ import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
+import { noteAuthorityTaken } from './tls.js';
 import { LogWriteError } from '../log.js';
 import { LIBRARY_SAYS, type DeskEvents, type SwitchTarget } from './library.js';
 import type { MachineSettings, MachineStore } from './machine.js';
@@ -726,6 +727,11 @@ export function createDeskApi(deps: DeskDeps) {
     if (!tls) {
       ctx.res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return void ctx.res.end('OpenArena is not serving the network yet, so there is no certificate to set up.\n');
+    }
+    try {
+      noteAuthorityTaken(deps.machine.dir, tls.caFingerprint);
+    } catch (err) {
+      console.warn(`OpenArena could not note that a device took the certificate: ${(err as Error).message}`);
     }
     ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="openarena-local-ca.cer"', 'Cache-Control': 'no-store' });
     ctx.res.end(tls.caDer);
