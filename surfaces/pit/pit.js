@@ -75,7 +75,7 @@ function render(ctx) {
   byId('now-strip').toggleAttribute('data-single', !deck);
   if (deck) renderDeckCard(deckEl, deck);
 
-  // A page of rankings, then a page of the pit list, so nobody waits through every page of the other.
+  // The pit list comes after each page of rankings, so nobody waits through every page of the other.
   const turn = rotator.current(pitTurns(ranks?.pages.length ?? 0, pits.pages.length), now) ?? '0 0';
   const onPits = turn.startsWith('pits ');
   byId('venue').toggleAttribute('data-list', listed);

@@ -256,15 +256,25 @@ export function pitListPages(state, wide) {
 }
 
 /**
- * The turns of the left part: one page of rankings, then one page of the pit
- * list, each going through its own pages in order. The number at the end
- * keeps each turn apart, so the Rotator can find its place again.
+ * The turns of the left part: after each page of rankings comes the pit list,
+ * each going through its own pages in order. With more pages of rankings the
+ * pit list starts over early. With more pit pages they are shared out over
+ * the rankings, so no page comes back later than after one turn of all pages.
+ * The number at the end keeps each turn apart, so the Rotator can find its
+ * place again.
  * @param {number} rankPages
  * @param {number} pitPages
  * @returns {string[]} "0 0" for the first rankings page, "pits 0 0" for the first pit page
  */
 export function pitTurns(rankPages, pitPages) {
   const turns = [];
+  if (rankPages && pitPages > rankPages) {
+    for (let i = 0, pit = 0; i < rankPages; i += 1) {
+      turns.push(`${i} 0`);
+      for (; pit < Math.floor(((i + 1) * pitPages) / rankPages); pit += 1) turns.push(`pits ${pit} 0`);
+    }
+    return turns;
+  }
   // Until both are at their first page again.
   for (let i = 0; i === 0 || (rankPages && i % rankPages) || (pitPages && i % pitPages); i += 1) {
     if (rankPages) turns.push(`${i % rankPages} ${Math.floor(i / rankPages)}`);

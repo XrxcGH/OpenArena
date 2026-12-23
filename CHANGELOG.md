@@ -26,7 +26,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Status card**: **Back at** is a time on the event's clock, at the desk and on every screen, also when the desk computer is set to another time zone.
 - **Times on every screen follow the event's time zone**, also on a tablet or TV set to another zone.
 - **A match on a later day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
-- **Pit screen**: a page of the pit list now follows each page of rankings, so a team waits less for its pit. A long Hebrew or Arabic team name there is cut at its end.
+- **Pit screen**: the pit list now comes after each page of rankings, not after all of them. When the rankings have more pages than the pit list, a team waits less for its pit, and each page of rankings comes back later. A long Hebrew or Arabic team name there is cut at its end.
 
 ## 0.1.0-beta.10
 

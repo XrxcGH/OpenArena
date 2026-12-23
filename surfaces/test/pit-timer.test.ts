@@ -58,6 +58,18 @@ describe('the turns of the left part of the pit screen', () => {
     }
   });
 
+  it('never makes a pit page wait longer than one turn of all pages', () => {
+    expect(pitTurns(1, 2)).toEqual(['0 0', 'pits 0 0', 'pits 1 0']);
+    expect(pitTurns(2, 3)).toEqual(['0 0', 'pits 0 0', '1 0', 'pits 1 0', 'pits 2 0']);
+    for (let ranks = 1; ranks <= 6; ranks += 1) {
+      for (let pits = 1; pits <= 6; pits += 1) {
+        const pages = pitTurns(ranks, pits).map((t) => t.replace(/ \d+$/, ''));
+        const twice = [...pages, ...pages];
+        pages.forEach((p, i) => p.startsWith('pits') && expect(twice.indexOf(p, i + 1) - i, `${ranks} and ${pits}, ${p}`).toBeLessThanOrEqual(ranks + pits));
+      }
+    }
+  });
+
   it('turns through one kind alone', () => {
     expect(pitTurns(2, 0)).toEqual(['0 0', '1 0']);
     expect(pitTurns(0, 2)).toEqual(['pits 0 0', 'pits 1 0']);
