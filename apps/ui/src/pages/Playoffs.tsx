@@ -540,8 +540,8 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
   const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
   const writes = playoffWrites(state);
   const behind = writes.length > 0;
-  // Only an earlier version schedules a final the bracket does not need.
-  const extra = writes.filter((w) => w.kind === 'drop').map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
+  // Only an earlier version schedules a final the bracket does not need. With anything else to write, a result was not followed.
+  const extra = writes.filter((w) => w.kind === 'drop' && writes.every((x) => x.kind === 'drop')).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
   return (
     <>
       {behind ? (

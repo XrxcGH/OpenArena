@@ -167,10 +167,12 @@ describe('FRC playoff ties by the manual', () => {
     expect(await text('playoffs.csv')).toContain('(Blue wins on major foul points)');
   });
 
-  it('takes a correction after a tiebreak that keeps the winner, and refuses one that changes it', async () => {
+  it('takes a correction after a tiebreak, and moves the bracket when it changes the winner', async () => {
     const flip = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.red.majorFouls': 0 }, reason: 'The foul was not a major foul.', confirm: true });
-    expect(flip.status).toBe(409);
-    expect(flip.body.says).toContain('This correction changes who won Playoff match 1.');
+    expect(flip.status, JSON.stringify(flip.body)).toBe(200);
+    expect(flip.body.says).toBe('Score corrected. Alliance 1 wins Playoff match 1.');
+    const again = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.red.majorFouls': 1 }, reason: 'It was a major foul.', confirm: true });
+    expect(again.body.says).toBe('Score corrected. Alliance 4 wins Playoff match 1.');
     const keep = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.blue.teleopFuel': 16 }, reason: 'Recount of blue fuel.', confirm: true });
     expect(keep.status, JSON.stringify(keep.body)).toBe(200);
     // Blue now wins on the score, so no tiebreaker decided it.
@@ -206,11 +208,13 @@ describe('FRC playoff ties by the manual', () => {
     expect(core.state().scoring.results.sf4m1!.outcome).toBeUndefined();
     expect(core.state().scoring.results.sf4m1!.result).toEqual({ winner: null, tie: true });
     const breaks = await c.ref.post('/api/correction', { matchKey: 'sf4m1', values: { 's.blue.teleopFuel': 11 }, reason: 'Recount of blue fuel.', confirm: true });
-    expect(breaks.status).toBe(409);
-    expect(breaks.body.says).toContain('This correction changes who won Playoff match 4.');
-    // Match 3 was level on every tiebreaker, so breaking that would change who won.
+    expect(breaks.status, JSON.stringify(breaks.body)).toBe(200);
+    expect(breaks.body.says).toContain('Playoff match 4 (tie replay) is not needed, so it is off the schedule.');
+    // Match 3 was level on every tiebreaker, so breaking that decides it.
     const level = await c.ref.post('/api/correction', { matchKey: 'sf3m1', values: { 's.blue.teleopFuel': 15, 's.blue.autoFuel': 5 }, reason: 'Some of the blue fuel was in auto.', confirm: true });
-    expect(level.status).toBe(409);
+    expect(level.status, JSON.stringify(level.body)).toBe(200);
+    expect(core.state().scoring.results.sf3m1!.outcome).toMatchObject({ reason: 'tiebreak' });
+    expect(core.state().matches.byKey.sf3m2).toBeUndefined();
   });
 
   it('lets a tied final stand, then plays overtime, where a tie is decided (10.6.2.2)', async () => {

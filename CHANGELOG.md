@@ -24,6 +24,8 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Playoff times**: playoff matches on one field no longer share a start time. Each gets its own, in bracket order, with the field's cycle and each alliance's rest between them. The later ones move when a match starts late or a posted result puts more matches on the schedule, and a match never moves earlier than its teams were told. A tie is replayed after the next match on the field.
 - **Pit list on the pit display**: with the pit list on, the pit display takes turns between the rankings and each team's pit, in type to read from 5 m. Long lists turn pages by themselves, each area has its own pages, and before there is a schedule the list fills the screen. The switch is on the Pits page and starts off.
 - **Schedule form**: the boxes for minutes between starts and team rest show the season's values also when no schedule fits yet.
+- **Correct a playoff winner**: a correction can now change who won a playoff match, before or after it is posted. OpenArena asks first, then the bracket, the next matches, their teams, and the champion follow the corrected result. If a match that depends on it is loaded, unload it first. Once one has started, the correction is still refused, and the message names that match.
+- **Disqualifications in a correction**: the correction form on Results shows each team's disqualified state. You can disqualify a team or take it back after the commit, and see what it means before you save. The corrections report shows the change.
 
 ## 0.1.0-beta.8
 
