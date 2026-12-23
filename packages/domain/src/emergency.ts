@@ -26,7 +26,7 @@ export const EMERGENCY_LABELS: Record<EmergencyKind, string> = {
 
 /** Default plate text per kind. A host edits these as templates. */
 export const EMERGENCY_DEFAULT_TEXT: Record<Exclude<EmergencyKind, 'custom'>, string> = {
-  evacuate: 'Leave the building now by the nearest exit. Follow staff directions.',
+  evacuate: 'Leave the building now by the nearest safe exit. Follow staff directions.',
   shelter: 'Stay inside. Follow staff directions.',
   medical: 'Medical response in progress. Keep the area clear.',
   hold: 'Matches are on hold. Please stay where you are.',

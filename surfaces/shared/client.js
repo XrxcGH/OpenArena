@@ -398,10 +398,20 @@ export function showEmergency(el, emergency) {
   kind.className = 'fs-emergency-kind';
   const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
   el.dataset.kind = word ? emergency.kind : 'custom';
-  kind.textContent = word ?? emergency.message;
+  // Each line of the word is its own box, so its letters can be centered by eye (surface.css).
+  const lines = emergency.kind === 'shelter' && word ? ['Shelter in ', 'place'] : [word ?? emergency.message];
+  kind.append(
+    ...lines.map((text) => {
+      const line = document.createElement('span');
+      line.textContent = text;
+      return line;
+    }),
+  );
   const message = document.createElement('p');
   message.className = 'fs-emergency-message';
   message.textContent = word ? emergency.message : '';
+  // Events from an older version can hold up to 200 letters. They stay whole, in the smaller size.
+  if (emergency.message.length > 100) message.classList.add('long');
   el.replaceChildren(kind, message);
 }
 

@@ -206,19 +206,31 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     const plate = `(() => {
       const ink = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
       const word = ink(document.querySelector('.fs-emergency-kind'));
+      // The drawn letters, not their boxes: each line of the word.
+      const pen = document.createElement('canvas').getContext('2d');
+      const off = [...document.querySelectorAll('.fs-emergency:not([data-kind="custom"]) .fs-emergency-kind span')].map((line) => {
+        const css = getComputedStyle(line);
+        pen.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily;
+        pen.letterSpacing = css.letterSpacing === 'normal' ? '0px' : css.letterSpacing;
+        const m = pen.measureText(line.textContent.trim().toUpperCase());
+        return Math.abs(ink(line).left + (m.actualBoundingBoxRight - m.actualBoundingBoxLeft) / 2 - innerWidth / 2);
+      });
       const foot = document.querySelector('.fs-emergency-message').getBoundingClientRect();
-      return { text: document.querySelector('.fs-emergency-kind').textContent, off: Math.abs((word.left + word.right) / 2 - innerWidth / 2), wide: word.width / innerWidth, top: word.top, low: foot.top - word.bottom, foot: innerHeight - foot.bottom };
+      return { text: document.querySelector('.fs-emergency-kind').textContent, off: Math.max(0, ...off), wide: word.width / innerWidth, top: word.top, low: foot.top - word.bottom, foot: innerHeight - foot.bottom };
     })()`;
     // The words the box starts with, and the longest message (100).
     const START = 'Please stay in your seats. The event crew is fixing the field and will be done soon.';
     const LONGEST = 'Stay inside, away from the windows. Follow staff directions. We will tell you when it is safe to go.';
-    expect(LONGEST.length).toBe(100);
+    // Older versions took 200 letters. Such a message can still be up after an update.
+    const OLD = `${LONGEST} ${LONGEST.slice(0, 99)}`;
+    expect([LONGEST.length, OLD.length]).toEqual([100, 200]);
     const found: string[] = [];
     for (const [kind, word, message] of [
       ['hold', 'Hold', 'Matches are on hold. Please stay where you are.'],
-      ['evacuate', 'Evacuate', 'Leave the building now by the nearest exit. Follow staff directions.'],
+      ['evacuate', 'Evacuate', 'Leave the building now by the nearest safe exit. Follow staff directions.'],
       ['shelter', 'Shelter in place', 'Stay inside. Follow staff directions.'],
       ['shelter', 'Shelter in place', LONGEST],
+      ['shelter', 'Shelter in place', OLD],
       ['medical', 'Medical', 'Medical response in progress. Keep the area clear.'],
       ['custom', START, START],
       ['custom', LONGEST, LONGEST],
