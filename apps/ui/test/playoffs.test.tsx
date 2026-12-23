@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
 import { foldSelection, initialState, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { InvitePanel, PlayoffsBoard } from '../src/pages/Playoffs.js';
+import { InvitePanel, PlayoffsBoard, countChoice } from '../src/pages/Playoffs.js';
 import { PAGES } from '../src/pages/index.js';
 
 const load = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
 const pack = load('demo-fictional-ftc');
 const frc = load('frc-2026-alliance-score');
+const rebuilt = load('frc-2026-rebuilt');
 
 const SEEDS = Array.from({ length: 12 }, (_, i) => String(99901 + i));
 const team = (number: string, i: number): Team => ({ number, displayName: `Fixture Team ${i + 1}`, shortName: '', pronunciation: '', city: '', region: '', pitLocation: '' }) as unknown as Team;
@@ -24,7 +25,7 @@ function ranked(open = 0): OpenArenaState {
   s.teams = { byNumber: Object.fromEntries(SEEDS.map((t, i) => [t, team(t, i)])), order: SEEDS };
   for (let q = 1; q <= 6 + open; q += 1) {
     const key = `qm${q}`;
-    s.matches.byKey[key] = { match: { matchKey: key, level: 'qualification', number: q, fieldId: '1', scheduledStart: '', sides: [] }, state: q <= 6 ? 'posted' : 'scheduled', isReplay: false, period: null, startedAt: null };
+    s.matches.byKey[key] = { match: { matchKey: key, level: 'qualification', number: q, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: SEEDS }] }, state: q <= 6 ? 'posted' : 'scheduled', isReplay: false, period: null, startedAt: null };
     s.matches.order.push(key);
   }
   s.rankings.standings = { asOfMatch: 'qm6', official: true, randomSeed: 's', rows: SEEDS.map((t, i) => ({ rank: i + 1, team: t, matchesCounted: 3, wins: 1, losses: 1, ties: 1, rankingScore: 12 - i, tiebreakers: {} })) };
@@ -100,6 +101,17 @@ describe('the Alliances and playoffs page', () => {
     const open = html(ranked(2));
     expect(open).toContain('2 qualification matches have no committed result yet.');
     expect(open).toContain('Start with qualification matches still open');
+  });
+
+  it('goes to the season\'s count, not the smallest, when marking teams out rules out the one shown', () => {
+    const at = (present: number, ...picks: Parameters<typeof countChoice>[4]) => countChoice(rebuilt, null, 25, present, picks).choice?.count;
+    expect(at(25)).toBe(8);
+    expect(at(23)).toBe(4);
+    expect(at(23, { count: 8, formatId: '' })).toBe(4);
+    expect(at(23, { count: 2, formatId: '' })).toBe(2);
+    // Restart: the desk's pick first, then the count selection started with.
+    expect(at(25, null, { count: 2, formatId: '' })).toBe(2);
+    expect(at(23, null, { count: 8, formatId: '' })).toBe(4);
   });
 
   it('says why there is nothing to start', () => {

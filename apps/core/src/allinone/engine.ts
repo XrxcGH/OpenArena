@@ -44,6 +44,7 @@ import {
   type OpenArenaState,
   type MatchAction,
   type MatchRecord,
+  type MatchResult,
   type NoShowCount,
   type Role,
   type ScheduleEditKind,
@@ -1074,9 +1075,18 @@ export class Engine {
   }
 
   /** The outcome to write with a playoff match that a disqualification or a tiebreaker, not the score, decided. */
-  #outcomeOf(matchKey: string, c: ReturnType<typeof buildCommit>): ReturnType<typeof playoffOutcome> {
+  #outcomeOf(matchKey: string, c: ReturnType<typeof buildCommit>, tiebreakers = this.pack()?.playoffTiebreakers): ReturnType<typeof playoffOutcome> {
     const sides = c.sides.map((s) => ({ ...s, disqualified: c.pack.dq[s.id] ?? [], surrogates: [], rankingPoints: {}, aggregates: c.pack.aggregates[s.id] ?? {} }));
-    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) }, this.pack()?.playoffTiebreakers);
+    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) }, tiebreakers);
+  }
+
+  /** True for a tie an earlier version replayed although a tiebreaker decides it. The replay counts, so the tie stays one. */
+  #replayedOldTie(record: MatchRecord, before: MatchResult): boolean {
+    if (before.outcome) return false;
+    const series = this.state.playoffs?.bracket.matchSeries ?? {};
+    const { matchKey, number } = record.match;
+    const replayed = Object.keys(series).some((k) => series[k]!.seriesId === series[matchKey]?.seriesId && (this.state.matches.byKey[k]?.match.number ?? 0) > number);
+    return replayed && playoffOutcome(this.state.playoffs, matchKey, before, this.pack()?.playoffTiebreakers)?.reason === 'tiebreak';
   }
 
   /** True when a saved score has not reached the rankings (qualification) or the bracket (playoffs). */
@@ -1380,7 +1390,7 @@ export class Engine {
       const events = this.catchUpRankings();
       return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
     }
-    const decided = this.#outcomeOf(record.match.matchKey, c);
+    const decided = this.#replayedOldTie(record, before) ? this.#outcomeOf(record.match.matchKey, c, []) : this.#outcomeOf(record.match.matchKey, c);
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), dq: c.pack.dq });
     if (guard) return refuse(guard);
 

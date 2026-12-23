@@ -118,22 +118,32 @@ function rankingsLine(state: OpenArenaState): string {
   return asOf ? PLAYOFF_SAYS.rankingsAfter(record ? matchName(record.match) : asOf) : '';
 }
 
+interface CountPick {
+  count: number;
+  formatId: string;
+}
+
+/** The first of these picks whose alliance count is still offered, else the default for the teams there are now. */
+export function countChoice(pack: Pack, settings: OpenArenaState['event']['settings'], played: number, present: number, picks: Array<CountPick | null | undefined>) {
+  const choices = allianceCountChoices(pack, played, present);
+  const offered = (p: CountPick | null | undefined) => choices.find((c) => c.count === p?.count);
+  const pick = picks.find(offered) ?? defaultChoice(pack, played, settings, present);
+  const choice = offered(pick);
+  const format = choice ? (choice.formats.find((f) => f.id === pick?.formatId) ?? choice.formats[0]!) : null;
+  return { choices, choice, format };
+}
+
 /** The alliance count and playoff format to start with, from every team that played and the ones taking part. Null when no count fits. */
-function useCountChoice(state: OpenArenaState, pack: Pack, start?: { count: number; formatId: string }) {
+function useCountChoice(state: OpenArenaState, pack: Pack, start?: CountPick) {
   const played = playoffTeamCount(state);
   const out = state.playoffs?.notPlaying ?? [];
   const teams = selectionSeeds(state).filter((t) => !out.includes(t)).length;
-  const choices = allianceCountChoices(pack, played, teams);
-  const def = start ?? defaultChoice(pack, played, state.event.settings, teams);
-  const [count, setCount] = useState<number>(def?.count ?? 0);
-  const [formatId, setFormatId] = useState<string>(def?.formatId ?? '');
-  const choice = choices.find((c) => c.count === count) ?? choices[0];
-  const format = choice ? (choice.formats.find((f) => f.id === formatId) ?? choice.formats[0]!) : null;
-  const pickCount = (n: number) => {
-    setCount(n);
-    setFormatId(choices.find((c) => c.count === n)?.formats[0]?.id ?? '');
-  };
-  return { teams, choices, choice, format, pickCount, setFormatId };
+  // Null until the desk picks one: marking a team out changes which counts are offered.
+  const [picked, setPicked] = useState<CountPick | null>(null);
+  const { choices, choice, format } = countChoice(pack, state.event.settings, played, teams, [picked, start]);
+  const pickCount = (n: number) => setPicked({ count: n, formatId: '' });
+  const setFormatId = (formatId: string) => setPicked({ count: choice?.count ?? 0, formatId });
+  return { teams: Math.min(teams, played), choices, choice, format, pickCount, setFormatId };
 }
 
 /** Says what to do when no alliance count has enough teams. */

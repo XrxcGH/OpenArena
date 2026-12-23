@@ -348,6 +348,8 @@ describe('a team not taking part, FTC T701 and FRC T601', () => {
   const state = (teams: number, out: string[] = []): OpenArenaState => {
     const s = initialState();
     s.rankings.standings = { asOfMatch: 'qm1', official: true, randomSeed: 's', rows: Array.from({ length: teams }, (_, i) => ({ rank: i + 1, team: String(99901 + i), matchesCounted: 5, wins: 0, losses: 0, ties: 0, rankingScore: 0, tiebreakers: {} })) };
+    s.matches.byKey.qm1 = { match: { matchKey: 'qm1', level: 'qualification', number: 1, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: s.rankings.standings.rows.map((r) => r.team) }] }, state: 'committed', isReplay: false, period: null, startedAt: null };
+    s.matches.order.push('qm1');
     if (out.length > 0) s.playoffs.notPlaying = out;
     return s;
   };
@@ -361,6 +363,24 @@ describe('a team not taking part, FTC T701 and FRC T601', () => {
     // A withdrawn team that played counts for the size as well, though it is never seated.
     const s = state(11);
     s.schedule.edits = [{ seq: 1, at: '', kind: 'withdraw', team: '99911', replacement: null, counts: null, surrogate: false, matchKeys: [], reason: 'Left early', byRole: 'admin' }];
+    expect(playoffTeamCount(s)).toBe(11);
+  });
+
+  it('leaves out a team that never came, Table 13-2 note', () => {
+    const s = state(11);
+    const side = s.matches.byKey.qm1!.match.sides[0]!;
+    side.noShows = [{ team: '99911', counts: 'zero' }];
+    s.scoring.results.qm1 = { matchKey: 'qm1', eventId: 'f1', official: true, source: 'openarena', sides: [{ id: 'red', teams: side.teams, score: 0, disqualified: ['99911'], surrogates: [], rankingPoints: {}, aggregates: {} }], breakdown: { sides: {}, field: {} }, committedAt: '' };
+    expect(playoffTeamCount(s)).toBe(10);
+    // A correction took the zero back: the team was there.
+    s.scoring.results.qm1.sides[0]!.disqualified = [];
+    expect(playoffTeamCount(s)).toBe(11);
+    side.noShows = [{ team: '99911', counts: 'notCounted' }];
+    expect(playoffTeamCount(s)).toBe(10);
+    // It came to a later match, which counts once that match is committed.
+    s.matches.byKey.qm2 = { ...s.matches.byKey.qm1!, match: { ...s.matches.byKey.qm1!.match, matchKey: 'qm2', number: 2, sides: [{ id: 'red', teams: ['99911'] }] }, state: 'scheduled' };
+    expect(playoffTeamCount(s)).toBe(10);
+    s.matches.byKey.qm2.state = 'committed';
     expect(playoffTeamCount(s)).toBe(11);
   });
 

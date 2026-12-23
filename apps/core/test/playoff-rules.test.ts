@@ -188,6 +188,31 @@ describe('FRC playoff ties by the manual', () => {
     expect(core.state().matches.byKey.sf3m2).toBeDefined();
   });
 
+  it('takes a correction that keeps a tie an earlier version already replayed', async () => {
+    // Beta 7 wrote no outcome for this tie, though blue has more auto fuel, and scheduled the replay.
+    const append = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof append>[0]) => {
+      if (input.type !== 'score.final') return append(input);
+      const { outcome: _outcome, ...data } = input.data as unknown as Record<string, unknown>;
+      return append({ ...input, data } as never);
+    }) as typeof core.log.append;
+    await toReview(core, c, 'sf4m1', fuel(20, 10, { red: 5, blue: 15 }));
+    await commit(c, 'sf4m1');
+    core.log.append = append as typeof core.log.append;
+    expect(core.state().matches.byKey.sf4m2).toBeDefined();
+
+    const both = await c.ref.post('/api/correction', { matchKey: 'sf4m1', values: { 's.red.minorFouls': 1, 's.blue.minorFouls': 1 }, reason: 'One minor foul each was missed.', confirm: true });
+    expect(both.status, JSON.stringify(both.body)).toBe(200);
+    expect(core.state().scoring.results.sf4m1!.outcome).toBeUndefined();
+    expect(core.state().scoring.results.sf4m1!.result).toEqual({ winner: null, tie: true });
+    const breaks = await c.ref.post('/api/correction', { matchKey: 'sf4m1', values: { 's.blue.teleopFuel': 11 }, reason: 'Recount of blue fuel.', confirm: true });
+    expect(breaks.status).toBe(409);
+    expect(breaks.body.says).toContain('This correction changes who won Playoff match 4.');
+    // Match 3 was level on every tiebreaker, so breaking that would change who won.
+    const level = await c.ref.post('/api/correction', { matchKey: 'sf3m1', values: { 's.blue.teleopFuel': 15, 's.blue.autoFuel': 5 }, reason: 'Some of the blue fuel was in auto.', confirm: true });
+    expect(level.status).toBe(409);
+  });
+
   it('lets a tied final stand, then plays overtime, where a tie is decided (10.6.2.2)', async () => {
     for (let key = open(); key && !key.startsWith('f'); key = open()) {
       await toReview(core, c, key, fuel(20, 10));
@@ -215,6 +240,61 @@ describe('FRC playoff ties by the manual', () => {
   it('replays the log to the same state', () => {
     expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(core.state()));
   });
+});
+
+describe('the bracket size', () => {
+  it('leaves out a team that never came and was then withdrawn (FTC 13.7.2)', async () => {
+    const core = await startCore(
+      { dataDir: join(root, 'size', 'data'), settingsDir: join(root, 'size', 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'ftc-size-scrim', program: 'ftc', version: 'test' },
+      { loopbackIsDesk: false },
+    );
+    try {
+      const admin = new Device(() => `http://127.0.0.1:${core.port}`);
+      expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+      const settings = {
+        eventKey: 'ftc-size-scrim',
+        name: 'FTC size scrimmage',
+        shortName: 'FTC size',
+        startDate: '2027-02-06',
+        endDate: '2027-02-06',
+        timeZone: 'America/Los_Angeles',
+        programId: 'ftc',
+        seasonPackId: 'demo-fictional-ftc',
+        eventTier: 'standard',
+        fieldSystemMode: 'allInOne',
+        official: false,
+        hostKind: 'groundworkInHouse',
+        hostName: 'Groundwork Robotics',
+        fields: [{ fieldId: '1', label: 'Field 1' }],
+      };
+      const set = await admin.post('/api/event/settings', { settings });
+      expect(set.status, JSON.stringify(set.body)).toBe(200);
+      expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+      const csv = ['number,displayName', ...Array.from({ length: 11 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+      expect((await admin.post('/api/teams/import', { csv })).status).toBe(200);
+      const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 4, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+      const pub = await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });
+      expect(pub.status, JSON.stringify(pub.body)).toBe(200);
+      const c = await crew(core);
+      const keys = [...core.state().matches.order];
+      const first = keys.find((k) => core.state().matches.byKey[k]!.match.sides.some((s) => s.teams.includes('99911')))!;
+      const edit = async (body: Record<string, unknown>) => {
+        const r = await admin.post('/api/schedule/edit', body);
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+      };
+      await edit({ kind: 'noShow', matchKey: first, team: '99911', counts: 'zero', reason: 'Robot not here' });
+      const gears = { red: { 's.red.teleopGears': 6 }, blue: { 's.blue.teleopGears': 2 }, field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 } };
+      for (const key of keys) {
+        await toReview(core, c, key, gears);
+        await commit(c, key);
+        if (key === first) await edit({ kind: 'withdraw', team: '99911', reason: 'Never came' });
+      }
+      expect(core.state().rankings.standings!.rows.find((r) => r.team === '99911')!.matchesCounted).toBe(1);
+      expect((await c.desk.post('/api/playoffs/selection/start', {})).body.says).toBe('Alliance selection started with 2 alliances.');
+    } finally {
+      await core.close();
+    }
+  }, 60_000);
 });
 
 describe('teams not taking part in the playoffs', () => {

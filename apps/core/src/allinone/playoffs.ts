@@ -118,8 +118,8 @@ export class Playoffs {
     const choice = choices.find((c) => c.count === count);
     if (!choice) {
       const need = fewestPlayoffTeams(pack);
-      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(present, need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
-      if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(present, count)} ${PLAYOFF_SAYS.tooFewTodo}`);
+      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
+      if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(Math.min(present, teams), count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }
     const formatId = typeof input.formatId === 'string' && input.formatId ? input.formatId : (choice.formats.find((f) => f.id === fallback?.formatId) ?? choice.formats[0]!).id;

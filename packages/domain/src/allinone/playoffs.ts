@@ -197,12 +197,22 @@ export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedul
 }
 
 /**
- * How many teams the bracket size counts: every team with a counted
- * qualification match, whether or not it takes part in the playoffs
- * (FTC manual 13.7.2, Table 13-2).
+ * How many teams the bracket size counts: every ranked team that came to a committed
+ * qualification match, whether or not it takes part in the playoffs. A team
+ * that was only ever a no-show is left out (FTC manual 13.7.2, Table 13-2).
  */
-export function playoffTeamCount(state: Pick<OpenArenaState, 'rankings'>): number {
-  return (state.rankings.standings?.rows ?? []).filter((r) => r.matchesCounted > 0).length;
+export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankings' | 'scoring'>): number {
+  const came = new Set<string>();
+  for (const { match, state: at } of Object.values(state.matches.byKey)) {
+    if (match.level !== 'qualification' || !DONE.includes(at)) continue;
+    const dq = state.scoring.results[match.matchKey]?.sides.flatMap((s) => s.disqualified);
+    for (const s of match.sides) {
+      // A correction that takes the zero back says the team was there after all.
+      const absent = (s.noShows ?? []).filter((n) => n.counts === 'notCounted' || !dq || dq.includes(n.team)).map((n) => n.team);
+      for (const t of s.teams) if (!absent.includes(t)) came.add(t);
+    }
+  }
+  return (state.rankings.standings?.rows ?? []).filter((r) => came.has(r.team)).length;
 }
 
 /** The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. */
