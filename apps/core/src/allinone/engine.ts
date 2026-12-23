@@ -55,6 +55,7 @@ import {
   type ScheduleDraft,
   type ScheduleEditKind,
   type ScheduleFitFacts,
+  type ScheduleFitUsed,
   type ScheduleFitInput,
   type ScheduleRequest,
   type ScorerStationDefinition,
@@ -316,7 +317,7 @@ export class Engine {
    * facts at once and writes nothing. The search runs in short slices, so the
    * core keeps answering while an event runs.
    */
-  async fitSchedule(actor: Actor, input: Record<string, unknown>): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; quality: QualityCheck[] }>> {
+  async fitSchedule(actor: Actor, input: Record<string, unknown>): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
     const level = (input.level ?? 'qualification') as MatchLevel;
     const gate = this.#draftGate(actor, level);
     if (gate) return gate;
@@ -348,7 +349,8 @@ export class Engine {
     const r = planScheduleFit(req, shape);
     if (!r.ok) return refuse('No schedule fits this request.', 422, r.problems);
     const fit = r.plan.facts;
-    if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, quality: [] }, says: fit.says.join(' ') };
+    const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null };
+    if (input.dryRun === true) return { ok: true, events: [], body: { dryRun: true, draftId: null, fit, used, quality: [] }, says: fit.says.join(' ') };
     if (this.#fitting) return refuse('A schedule is already being generated. Wait for it to finish.');
     this.#fitting = true;
     let draft: ScheduleDraft;
@@ -366,7 +368,7 @@ export class Engine {
     const late = this.#draftGate(actor, level);
     if (late) return late;
     if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
-    return { ok: true, events: [this.#writeDraft(draft)], body: { dryRun: false, draftId: draft.draftId, fit, quality: draft.quality }, says: fit.says.join(' ') };
+    return { ok: true, events: [this.#writeDraft(draft)], body: { dryRun: false, draftId: draft.draftId, fit, used, quality: draft.quality }, says: fit.says.join(' ') };
   }
 
   generateSchedule(actor: Actor, input: Partial<ScheduleRequest> & { iterations?: number }): CommandResult<{ draftId: string }> {
