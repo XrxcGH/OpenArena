@@ -15,7 +15,7 @@ import { matchLengthSec } from '@openarena/schemas';
 import { BACKUP_EVERY_MS } from '../src/allinone/backup.js';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
-import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
+import { EventLog, LogAppendError, LogWriteError, checkLogWrites, readStreamFile } from '../src/log.js';
 import { Snapshotter } from '../src/snapshots.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
@@ -106,6 +106,24 @@ describe('the event log on a failing disk', () => {
     const again = open();
     expect(again.stream).toBe('openarena:demo-event');
     expect(sections(again.events)).toEqual(['one', 'two', 'three']);
+    again.close();
+  });
+
+  it('reads a last line a crash cut off as one, also when the check of the disk was cut off after it', () => {
+    const log = open();
+    log.append(note('one'));
+    log.close();
+    appendFileSync(log.file, '{"schemaVersion":0,"stream":"openar');
+    // A kill between the write of the check and the cut leaves what the check wrote.
+    fault.truncate = broken;
+    expect(() => checkLogWrites(new EventFolder(dir), 'openarena:demo-event', true)).toThrow();
+    fault.truncate = null;
+    const again = open();
+    expect(again.damaged).toEqual([]);
+    expect(again.stream).toBe('openarena:demo-event');
+    again.append(note('two'));
+    expectWhole(again);
+    expect(sections(again.events)).toEqual(['one', 'two']);
     again.close();
   });
 

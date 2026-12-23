@@ -167,7 +167,7 @@ const CHECK_BYTES = 16 * 1024;
 
 /**
  * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
- * log. `really`: also writes line ends to the log and takes them out again, because a lock another program holds on the
+ * log. `really`: also writes spaces to the log and takes them out again, because a lock another program holds on the
  * file shows only then. Only for a log no core has open.
  */
 export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
@@ -184,10 +184,10 @@ export function checkLogWrites(folder: EventFolder, base: string, really = false
       if (really) {
         const size = fstatSync(fd).size;
         try {
-          writeAll(fd, Buffer.alloc(CHECK_BYTES, '\n'));
+          writeAll(fd, Buffer.alloc(CHECK_BYTES, ' '));
           fsyncSync(fd);
         } finally {
-          // A disk that is almost full takes some of them. Those that stay are empty lines, which every reader skips.
+          // A kill here, or a disk that is almost full, leaves some of them. Every reader skips them, also after a last line that a crash cut off.
           truncateSync(last, size);
         }
       }
