@@ -171,7 +171,7 @@ export const STEPS = [
       const teams = selectionView(state.playoffs).alliances.find((a) => a.alliance === champion).lineup;
       sim.champion = { alliance: champion, teams };
       sim.say('Desk', `Alliance ${champion} is the champion: ${teams.join(', ')}.`);
-      await sim.pace.wait({ seconds: 120, min: 2500, label: 'The champion is on the screens' });
+      await sim.pace.wait({ seconds: 120, min: 4500, label: 'The champion is on the screens' });
     },
   },
   { id: 'award-screens', part: 'awards', title: 'Award screens', needs: /\/api\/awards?\b/ },
