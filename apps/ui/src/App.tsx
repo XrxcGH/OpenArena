@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -496,11 +496,19 @@ export function buildMenus(c: {
   ];
 }
 
-/** How many screens an emergency banner reached, or that nobody sees it. */
-export function bannerReach(screens: number | undefined): string {
-  if (screens === undefined) return 'Sent to the connected screens.';
-  if (screens === 0) return 'No screen is connected. Tell people yourself.';
-  return `Sent to ${screens} connected ${screens === 1 ? 'screen' : 'screens'}.`;
+const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
+const TABLETS: ReadonlyArray<ScreenSeen['kind']> = ['score', 'ref'];
+
+/** Where an emergency banner shows. The front page and the test card do not show it, and a crew tablet warns no crowd. */
+export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { says: string; seen: boolean } {
+  if (!screens) return { says: 'Sent to the connected screens.', seen: true };
+  const count = (kinds: ReadonlyArray<ScreenSeen['kind']>, one: string) => {
+    const n = screens.filter((s) => kinds.includes(s.kind)).length;
+    return n === 0 ? '' : `${n} ${one}${n === 1 ? '' : 's'}`;
+  };
+  const inPublic = count(PUBLIC_SCREENS, 'public screen');
+  const sent = [inPublic, count(TABLETS, 'tablet')].filter(Boolean).join(' and ');
+  return { says: [inPublic ? '' : 'No public screen is connected. Tell people yourself.', sent && `Sent to ${sent}.`].filter(Boolean).join(' '), seen: inPublic !== '' };
 }
 
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
@@ -517,7 +525,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
           <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>{bannerReach(desk.health?.screensConnected)} Up since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -560,8 +568,8 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
     if (r.saved === false) toast(String(r.says), 'warn');
     if (r.stillRunning) toast(String(r.stillRunning), 'warn');
     else if (r.saved !== false) {
-      const screens = desk.health?.screensConnected;
-      toast(mode === 'raise' ? `The emergency banner is up. ${bannerReach(screens)}` : 'The emergency banner is cleared.', mode === 'raise' && screens === 0 ? 'warn' : 'ok');
+      const reach = bannerReach(desk.screens);
+      toast(mode === 'raise' ? `The emergency banner is up. ${reach.says}` : 'The emergency banner is cleared.', mode === 'raise' && !reach.seen ? 'warn' : 'ok');
     }
     onClose();
   };

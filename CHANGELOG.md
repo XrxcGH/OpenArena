@@ -32,7 +32,7 @@ Released 2026-12-23.
 **Emergencies and match end**
 
 - **No start during an emergency**: no match and no robot can start while an emergency banner is up. Clear the banner first. When you raise it during a match, the desk sees what still runs, so you can press Stop All.
-- **How far a banner reached**: the desk says how many connected screens got the emergency banner. With none it says so, and to tell people yourself. A very long word or web address in the message no longer pushes the big word off center.
+- **How far a banner reached**: the desk says how many public screens and tablets got the emergency banner. With no public screen connected it says so, and to tell people yourself. A very long word or web address in the message no longer pushes the big word off center.
 - **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
 
 **Playoffs**

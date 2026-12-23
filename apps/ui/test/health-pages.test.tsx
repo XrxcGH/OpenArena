@@ -1,7 +1,7 @@
 // Sources and health, and the backup and restore sections of Reports, rendered without a browser.
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
-import { initialState, type DeskInfo } from '@openarena/domain';
+import { initialState, type DeskInfo, type ScreenSeen } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyStrip, bannerReach } from '../src/App.js';
 import { TeamImport } from '../src/pages/Teams.js';
@@ -214,11 +214,16 @@ describe('files in the desktop app', () => {
 });
 
 describe('an emergency banner', () => {
-  it('says how many screens it reached, and to tell people when there is none', () => {
-    expect([0, 1, 3, undefined].map(bannerReach)).toEqual(['No screen is connected. Tell people yourself.', 'Sent to 1 connected screen.', 'Sent to 3 connected screens.', 'Sent to the connected screens.']);
+  it('says how many screens show it, and to tell people when no public one does', () => {
+    const says = (...kinds: ScreenSeen['kind'][]) => bannerReach(kinds.map((kind) => ({ kind }))).says;
+    expect(says()).toBe('No public screen is connected. Tell people yourself.');
+    expect(says('front', 'testcard', 'other')).toBe('No public screen is connected. Tell people yourself.');
+    expect(says('ref', 'score')).toBe('No public screen is connected. Tell people yourself. Sent to 2 tablets.');
+    expect(says('display')).toBe('Sent to 1 public screen.');
+    expect(says('display', 'pit', 'timer', 'ref', 'front')).toBe('Sent to 3 public screens and 1 tablet.');
     const s = initialState();
     s.alerts.emergency = { kind: 'hold', message: 'Please wait.', raisedAt: '2026-10-10T17:00:00Z' } as never;
-    expect(render(<EmergencyStrip state={s} onClear={() => {}} />, stubDesk({ screensConnected: 0 }))).toContain('No screen is connected. Tell people yourself.');
+    expect(render(<EmergencyStrip state={s} onClear={() => {}} />, { ...stubDesk({}), screens: [] })).toContain('No public screen is connected. Tell people yourself.');
   });
 });
 
