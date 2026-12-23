@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { says, type DeskInfo, type EventSummary } from '@openarena/domain';
 import { useDesk } from '../desk.js';
+import { keptLine } from '../lib/backupCompare.js';
 import { dateRange, modeWord } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
@@ -90,6 +91,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
                 {e.movedAside ? <div className="muted mono">{e.id}</div> : null}
                 {e.shortName ? <div className="muted">{e.shortName}</div> : null}
                 {rowBadges(e).length > 0 ? <div className="row">{rowBadges(e)}</div> : null}
+                {keptLine(e) ? <div className="muted">{keptLine(e)}</div> : null}
               </td>
               <td className="mono">{e.eventKey || 'None yet'}</td>
               <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>

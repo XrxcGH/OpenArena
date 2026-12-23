@@ -1,4 +1,4 @@
-import type { EventLibraryInfo } from '@openarena/domain';
+import { says, type EventLibraryInfo } from '@openarena/domain';
 import { dateRange } from '../lib/labels.js';
 import type { MenuEntry } from '../shell/Menu.js';
 import type { EventRequest } from './EventDialogs.js';
@@ -20,7 +20,7 @@ export function eventMenuItems(lib: EventLibraryInfo | null | undefined, open: (
           { kind: 'title', label: 'Recent events' },
           ...lib.recent.map((r): MenuEntry => {
             const current = r.id === lib.currentId;
-            const desc = [r.eventKey, dateRange(r.startDate, r.endDate)].filter(Boolean).join(', ');
+            const desc = [r.eventKey, dateRange(r.startDate, r.endDate), r.movedAside ? says('events.movedAside') : ''].filter(Boolean).join(', ');
             return { label: r.name || 'Not named yet', checked: current, disabled: current, onSelect: () => open({ kind: 'open', id: r.id }), ...(desc ? { desc } : {}) };
           }),
         ]

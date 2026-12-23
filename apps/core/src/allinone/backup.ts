@@ -27,6 +27,7 @@ import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
+import { compareBackup, logGap } from '../log-compare.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -283,22 +284,27 @@ export function backupInfo(dir: string): { eventKey: string | null; writtenAt: s
 }
 
 /**
- * The newest backup under `root` that holds this event's own log, or null. Another event's backup with the same key is
- * not one. When the event's log is too damaged to tell, the newest one with its key is given as unproven.
+ * The backup under `root` that holds the most of this event's own log, or null: the one that lacks the fewest of its
+ * scores, then of its other entries, then the one with the most scored matches, then the newest. Another event's
+ * backup with the same key is not one. When the event's log is too damaged to tell, one with its key is given as unproven.
  */
-export function newestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
+export function fullestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
   if (!eventKey) return null;
   const file = join('logs', streamFileName(`openarena:${eventKey}`));
   const first = firstEntryId(join(eventDir, file));
-  let best: EventDeleteDetails['backup'] = null;
+  let best: { backup: NonNullable<EventDeleteDetails['backup']>; rank: Array<number | string> } | null = null;
   for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
     const path = join(root, n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`);
     if (first && firstEntryId(join(path, file)) !== first) continue;
     const { writtenAt, eventKey: key } = backupInfo(path);
     if (!first && key !== eventKey) continue;
-    if (!best || (writtenAt ?? '') > (best.writtenAt ?? '')) best = { path, writtenAt, ...(first ? {} : { unproven: true }) };
+    const { entries, matches } = logGap(eventDir, path);
+    const compare = compareBackup(eventDir, path);
+    const rank = [-matches.length, -entries, compare.backupScored ?? -1, writtenAt ?? ''];
+    const at = best ? rank.findIndex((v, i) => v !== best!.rank[i]) : 0;
+    if (!best || (at >= 0 && rank[at]! > best.rank[at]!)) best = { backup: { path, writtenAt, ...(first ? {} : { unproven: true }), compare }, rank };
   }
-  return best;
+  return best?.backup ?? null;
 }
 
 /**

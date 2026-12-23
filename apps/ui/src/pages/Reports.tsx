@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { message } from '@openarena/domain';
+import { message, says, type BackupCompare } from '@openarena/domain';
 import { useDesk } from '../desk.js';
+import { CompareLines } from '../events/EventDialogs.js';
+import { compareSays } from '../lib/backupCompare.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
@@ -34,7 +36,7 @@ interface BackupReply {
   ageMs: number | null;
   amber: boolean;
   says: string | null;
-  staged?: { label: string; armed: boolean } | null;
+  staged?: { label: string; armed: boolean; compare?: BackupCompare | null } | null;
   restoreFailure?: { from: string; problems: string[]; at: string } | null;
 }
 
@@ -46,6 +48,10 @@ export interface RestoreCheck {
   throughSeq: number | null;
   files: number | null;
   otherEvent?: string | null;
+  /** The backup next to the open event. Absent from an older core. */
+  compare?: BackupCompare;
+  /** On a run with no Events page, the folder the open event is kept in. */
+  keptIn?: string | null;
 }
 
 export type BackupNote = { kind: 'info' | 'warn' | 'err'; text: string };
@@ -71,6 +77,25 @@ export function restoreRows(check: RestoreCheck): Array<[string, string]> {
     ['Through log entry', check.throughSeq === null ? unknown : String(check.throughSeq)],
     ['Files', check.files === null ? unknown : String(check.files)],
   ];
+}
+
+const MISSING_LEAD = 'Missing after the restore';
+
+/** What the restore question says about the open event: how the backup compares with it, that it is kept, and where. */
+export function RestoreSummary({ info }: { info: RestoreCheck }) {
+  const compare = info.compare ? compareSays(info.compare, 'The open event', MISSING_LEAD) : null;
+  const where = info.keptIn ? `in a folder with "before-restore" in its name, in ${info.keptIn}` : `on the Events page and under File, Open event, marked "${says('events.movedAside')}"`;
+  return (
+    <>
+      {compare ? <CompareLines says={compare} /> : null}
+      {info.otherEvent ? <Callout kind="warn">{info.otherEvent}</Callout> : null}
+      <p>{info.compare?.behind ? `The open event is kept as it is now. After the restore, find it ${where}.` : 'The current event folder is moved aside and kept.'}</p>
+      <p>
+        The event goes back to this backup. The head referee confirms the next match before anything starts. The restore runs only when you restart OpenArena from here, never
+        after a crash.
+      </p>
+    </>
+  );
 }
 
 const NOT_ARMED = 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
@@ -210,6 +235,7 @@ export function ReportsPage(_props: PageProps) {
         {staged ? (
           <Callout kind="warn" role="status">
             <p>{staged.armed ? `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.` : NOT_ARMED}</p>
+            {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD).lines.map((l) => <p key={l}>{l}</p>) : null}
             <div className="actions">
               {staged.armed ? (
                 <button type="button" className="btn warn" onClick={() => void restartCore()}>
@@ -273,11 +299,7 @@ export function ReportsPage(_props: PageProps) {
             <dl className="kv">
               {restoreRows(checked.info).flatMap(([k, v]) => [<dt key={`${k}-k`}>{k}</dt>, <dd key={`${k}-v`}>{v}</dd>])}
             </dl>
-            {checked.info.otherEvent ? <Callout kind="warn">{checked.info.otherEvent}</Callout> : null}
-            <p>
-              The current event folder is moved aside and kept. The event goes back to this backup. The head referee confirms the next match before anything starts. The restore
-              runs only when you restart OpenArena from here, never after a crash.
-            </p>
+            <RestoreSummary info={checked.info} />
             <Labeled label="Admin code">
               <input className="input" type="password" autoComplete="off" aria-label="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
             </Labeled>

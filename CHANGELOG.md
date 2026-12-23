@@ -26,6 +26,8 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Schedule form**: the boxes for minutes between starts and team rest show the season's values also when no schedule fits yet.
 - **Correct a playoff winner**: a correction can now change who won a playoff match, before or after it is posted. OpenArena asks first, then the bracket, the next matches, their teams, and the champion follow the corrected result. If a match that depends on it is loaded, unload it first. Once one has started, the correction is still refused, and the message names that match.
 - **Disqualifications in a correction**: the correction form on Results shows each team's disqualified state. You can disqualify a team or take it back after the commit, and see what it means before you save. The corrections report shows the change.
+- **Results from before a restore**: when a restore goes back to a backup with fewer results, the event as it was stays on the Events page, marked **Kept from before the restore**, with its number of scored matches. It opens like any event, and deleting the event never deletes it. Beta 8 hid that folder and deleted it with the event.
+- **Backups that are behind**: before a restore, OpenArena says how many scored matches the backup and the open event have, and which scores will be missing. The delete box names the backup that holds the most of the event, and says what it does not have.
 
 ## 0.1.0-beta.8
 
