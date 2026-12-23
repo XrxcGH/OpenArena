@@ -19,7 +19,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Latest result**: screens pick the last posted result by the order of the event log, so a computer clock that was set back no longer shows an older one.
 - **End of the playoffs**: the final score and the bracket name the winning alliance. The timer and the pit display say that all matches are played.
 - **FRC score tables**: every part of teleop is under the name TELEOP.
-- **Head referee on a phone**: on a phone held upright, the foul counters for Red and Blue are under each other, so all of them can be reached.
+- **Head referee on a phone**: on a phone held upright, the foul counters for Red and Blue are under each other, so all of them can be reached. The page is no longer wider than the phone, so the desk link and **Commit score** are always in view.
 
 **Teams, pits, and playoffs**
 

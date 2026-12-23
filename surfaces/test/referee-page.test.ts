@@ -130,7 +130,7 @@ async function panel(first: unknown) {
     for (const fn of form!.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
     await vi.advanceTimersByTimeAsync(10);
   };
-  return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent };
+  return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent, match: () => ids.get('tb-match')!.textContent };
 }
 
 // The first import of the page and everything it uses is slow on a busy computer.
@@ -307,6 +307,12 @@ describe('a disqualification on the head referee panel', () => {
     p.core.marks = {};
     p.core.answer = nothingWaiting;
     await p.poll();
+  it('names the match in short on a phone, where the full name does not fit', async () => {
+    expect((await panel(review(4))).match()).toBe('Qualification 4');
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 700px)' }));
+    expect((await panel(review(4))).match()).toBe('Q4');
+  });
+
     p.core.answer = review(4);
     await p.poll();
     expect(p.text()).not.toContain('99901 disqualified');

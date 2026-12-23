@@ -13,7 +13,7 @@ import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
-import { fieldLabel, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { fieldLabel, matchShort, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
@@ -425,7 +425,9 @@ function draw() {
   const again = Boolean(v.unfinished);
   const fieldId = v.record.match.fieldId;
   const pub = tabletState();
-  setChips(matchTitle(v.record.match), fieldId ? (pub ? fieldLabel(pub, fieldId) : `Field ${fieldId}`) : null);
+  // The bar of a phone has room for the short name only.
+  const phone = globalThis.matchMedia?.('(max-width: 700px)').matches ?? false;
+  setChips((phone ? matchShort : matchTitle)(v.record.match), fieldId ? (pub ? fieldLabel(pub, fieldId) : `Field ${fieldId}`) : null);
 
   // Score tiles: the side, who leads, the score, and the teams.
   /** @type {Record<string, number>} */
