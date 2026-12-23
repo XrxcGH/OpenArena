@@ -585,7 +585,7 @@ export function createDeskApi(deps: DeskDeps) {
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, ...pits });
+    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
   });
 
   // -------------------------------------------------------------------------

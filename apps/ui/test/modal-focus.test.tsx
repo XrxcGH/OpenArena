@@ -89,7 +89,7 @@ let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
 /** Answers in place of the sign-in core, for a test that needs its own routes. */
-let core: ((path: string, body: Record<string, unknown> | null) => Response) | null = null;
+let core: ((path: string, body: Record<string, unknown> | null) => Response | Promise<Response>) | null = null;
 
 beforeAll(async () => {
   vi.stubGlobal('window', win);
@@ -344,6 +344,30 @@ describe('changes that take a pit away', () => {
     expect(props(box('Team name, row 1')).value).toBe('Renamed');
     await click(button('Save teams'));
     expect(saved).toEqual([{ teams: [theirs[0], { ...teams[1], pitLocation: 'B7' }, theirs[2]], askPits: true, version: 'v2' }]);
+  });
+
+  it('Teams keeps what was typed while a save was on its way, and saves it next', async () => {
+    const saves: Array<Record<string, unknown>> = [];
+    let answer: (r: Response) => void = () => undefined;
+    core = (path, b) => {
+      if (path !== '/api/teams/save') return Response.json({ ok: true, pits: view(emptyPits()) });
+      saves.push(b!);
+      return new Promise<Response>((done) => (answer = done));
+    };
+    const page = () => <ui.TeamsPage state={state} />;
+    const box = (label: string) => find(label, (e) => e.attrs.get('aria-label') === label);
+    await draw(desk({ teams, teamsVersion: 'v1' }), page);
+    await type(box('City, row 1'), 'First');
+    await click(button('Save teams'));
+    await type(box('City, row 2'), 'Second');
+    const saved = [{ ...teams[0]!, city: 'First' }, teams[1]!];
+    await act(async () => answer(Response.json({ ok: true, teams: saved, version: 'v2' })));
+    await draw(desk({ teams: saved, teamsVersion: 'v2' }), page);
+    expect(props(box('City, row 2')).value).toBe('Second');
+    await click(button('Save teams'));
+    expect(saves[1]).toEqual({ teams: [saved[0], { ...teams[1], city: 'Second' }], askPits: true, version: 'v2' });
+    await act(async () => answer(Response.json({ ok: true, teams: saves[1]!.teams, version: 'v3' })));
+    expect(body.textContent).not.toContain('Unsaved changes');
   });
 
   it('Teams exports the pit from the layout, and the typed pit while there is none', async () => {

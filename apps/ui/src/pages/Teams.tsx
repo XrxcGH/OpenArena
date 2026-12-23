@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
@@ -207,6 +207,9 @@ export function TeamImport() {
 function TeamTable() {
   const { desk, refresh, toast } = useDesk();
   const [rows, setRows] = useState<Team[]>(desk.teams);
+  /** The rows on the page now, which a save under way may not have. */
+  const shown = useRef(rows);
+  shown.current = rows;
   const [dirty, setDirty] = useState(false);
   /** The saved list these rows started from. */
   const [base, setBase] = useState({ teams: desk.teams, version: desk.teamsVersion });
@@ -229,7 +232,7 @@ function TeamTable() {
   const save = async (allowLosing = false) => {
     setBusy(true);
     // The core checks the list before it asks about pits, so a list it cannot take never asks.
-    const r = await post('/api/teams/save', { teams: rows, askPits: true, version: base.version, ...(allowLosing ? { allowLosing } : {}) });
+    const r = await post<{ teams?: Team[]; version?: string; says?: string }>('/api/teams/save', { teams: rows, askPits: true, version: base.version, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
     if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
     setLosing(null);
@@ -242,7 +245,9 @@ function TeamTable() {
     toast(says('setup.saved'));
     // The saved list first, so the next edit starts from it.
     await refresh();
-    setDirty(false);
+    // Something typed while the save was on its way stays, as a change to the list just saved.
+    if (shown.current === rows) setDirty(false);
+    else setBase({ teams: r.teams ?? rows, version: r.version });
   };
   const merged = changed ? mergeTeamEdits(base.teams, rows, desk.teams, COLUMN_LABELS) : null;
   const addTheirs = () => {

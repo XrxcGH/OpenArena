@@ -261,6 +261,7 @@ describe('teams', () => {
     const now = await desk();
     expect(now.teams.map((t) => t.displayName)).toEqual(['Renamed', 'Sprocket, Inc.', 'Third Team', 'Fourth Team', 'Late Team']);
     expect(now.teamsVersion).not.toBe(page.teamsVersion);
+    expect(first.json.version).toBe(now.teamsVersion);
     // The same save sent again, because its answer was lost, is not another desk.
     expect((await call('/api/teams/save', { teams: [...renamed, { number: '99909', displayName: 'Late Team' }], version: page.teamsVersion })).status).toBe(200);
     expect((await call('/api/teams/save', { teams: page.teams, version: now.teamsVersion })).status).toBe(200);
