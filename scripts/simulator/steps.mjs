@@ -8,7 +8,7 @@
 //        sim.admin, sim.tablets) and sim.pace.wait. A row with a route but no
 //        run is shown as TO DO once a core has the route.
 
-import { bracketView, selectionView } from '@openarena/domain';
+import { bracketView, matchName, selectionView } from '@openarena/domain';
 import { playMatch } from './match.mjs';
 
 export const PARTS = [
@@ -77,10 +77,12 @@ async function playoffs(sim) {
       .filter((r) => state.playoffs.bracket.matchSeries[r.match.matchKey] && r.state !== 'posted' && r.state !== 'committed')
       .sort((a, b) => Date.parse(a.match.scheduledStart) - Date.parse(b.match.scheduledStart))[0];
     if (!next) throw new Error('The bracket is not done, and no playoff match is planned.');
-    const startAt = Date.parse(next.match.scheduledStart);
-    const breakMs = startAt - sim.pace.now();
-    // More than a field reset: a break, with its own card.
-    if (last && breakMs > 8 * 60_000) await sim.card('break', '', { until: startAt - 3 * 60_000, min: 900, label: 'Break before the next playoff match' });
+    // The season's own break before this match. The core plans it from the real time, and the event's clock may be ahead of that.
+    const entry = state.playoffs.bracket.format.matches.find((m) => m.id === state.playoffs.bracket.matchSeries[next.match.matchKey].seriesId);
+    const breakMin = last && next.match.number === 1 ? (entry?.breakBeforeMin ?? 0) : 0;
+    const startAt = Math.max(Date.parse(next.match.scheduledStart), sim.pace.now() + (breakMin - 1) * 60_000);
+    // The card goes off a little before the match, so the teams come to the field.
+    if (breakMin > 5) await sim.card('break', '', { until: startAt - 3 * 60_000, min: 1200, label: `Break before ${matchName(next.match)}` });
     await playMatch(sim, next.match.matchKey, { startAt });
     last = next.match.matchKey;
     if (!backupTried && sim.pack.alliances.backups) {

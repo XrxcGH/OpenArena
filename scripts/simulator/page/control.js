@@ -4,6 +4,7 @@ const STATUS = { done: 'DONE', now: 'NOW', later: '', missing: 'NOT IN THIS CORE
 let drawnDay = '';
 let drawnScreens = '';
 let drawnLines = '';
+let shownPart = '';
 
 document.addEventListener('click', async (e) => {
   const button = e.target.closest('button[data-action]');
@@ -32,6 +33,8 @@ function drawDay(s) {
       return el('li', { className: i === at && !s.finished ? 'here' : '' }, head, el('ul', {}, ...rows, ...extra));
     }),
   );
+  if (s.part !== shownPart) byId('day').children[at]?.scrollIntoView({ block: 'nearest' });
+  shownPart = s.part;
 }
 
 function drawScreens(s) {
@@ -55,7 +58,7 @@ follow((s) => {
   byId('part').textContent = s.finished ? 'The day is over' : (s.parts.find((p) => p.id === s.part)?.title ?? 'Starting');
   byId('step').textContent = s.step?.title ?? '';
   const left = s.pace.waiting?.secondsLeft;
-  byId('wait').textContent = `${s.pace.paused && !s.live ? 'PAUSED. ' : ''}${s.live ? '' : nowLine(s)}${left ? `, ${clock(left)} left` : ''}`;
+  byId('wait').textContent = s.finished ? '' : `${s.pace.paused && !s.live ? 'PAUSED. ' : ''}${s.live ? '' : nowLine(s)}${left ? `, ${clock(left)} left` : ''}`;
   byId('live').hidden = !s.live;
   if (s.live) {
     byId('live-title').textContent = `${s.live.title}${s.live.hurried ? ', cut short' : ''}`;

@@ -23,7 +23,7 @@ export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.flo
 /** What happens now, in one line. */
 export function nowLine(s) {
   if (s.finished) return 'The day is over';
-  if (s.live) return `${s.live.title}  ${clock(s.live.second)} of ${clock(s.live.length)}`;
+  if (s.live) return s.live.hurried ? `${s.live.title}, cut short` : `${s.live.title}, ${clock(s.live.second)} of ${clock(s.live.length)}`;
   return s.pace.waiting?.label ?? s.step?.title ?? '';
 }
 

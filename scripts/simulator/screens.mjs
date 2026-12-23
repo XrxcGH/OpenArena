@@ -10,10 +10,10 @@ const TABLET = [1180, 820];
 const DESK = [1440, 900];
 const NOT_SCREENS = new Set(['shared', 'test', 'node_modules']);
 
-/** `device`: whose sign-in the screen has. `big`: four places on the wall. `wall: false`: a link only. */
-export function screensOf({ surfacesDir, stations }) {
+/** `device`: whose sign-in the screen has. `big`: four places on the wall. `wall: false`: a link only. `hold`: seconds a result stays up, for a day with no waiting. */
+export function screensOf({ surfacesDir, stations, hold = null }) {
   const rows = [
-    { id: 'audience', label: 'Audience', path: '/s/display/', device: 'screens', size: VENUE, big: true },
+    { id: 'audience', label: 'Audience', path: `/s/display/${hold === null ? '' : `?hold=${hold}`}`, device: 'screens', size: VENUE, big: true },
     { id: 'timer', label: 'Field timer', path: '/s/timer/', device: 'screens', size: VENUE },
     { id: 'pit', label: 'Pit', path: '/s/pit/', device: 'screens', size: VENUE },
     { id: 'desk', label: 'Desk', path: '/app/', device: 'desk', size: DESK },

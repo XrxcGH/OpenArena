@@ -91,6 +91,8 @@ try {
 const code = `sim-${randomBytes(6).toString('hex')}`;
 writeNote(folder, [`Admin code of this test event: ${code}`]);
 
+/** With no waiting, a result kept up for its usual 30 seconds would hide what comes next. */
+const SHORT_HOLD_S = 2;
 const surfacesDir = join(root, 'surfaces');
 const coreFile = join(root, 'apps', 'core', 'dist', 'core.cjs');
 // None of this computer's OpenArena settings reach the simulation, so it cannot find a real event.
@@ -175,7 +177,7 @@ control = createControl({
   view: () => ({
     ...sim.view(),
     folder,
-    screens: screensOf({ surfacesDir, stations: sim.stations }).map((s) => ({ ...s, url: `http://${s.device}.localhost:${port + 1}${s.path}` })),
+    screens: screensOf({ surfacesDir, stations: sim.stations, hold: speed === 0 ? SHORT_HOLD_S : null }).map((s) => ({ ...s, url: `http://${s.device}.localhost:${port + 1}${s.path}` })),
   }),
   act: async (action, value) => (Object.hasOwn(actions, action) ? ((await actions[action](value)) ?? null) : 'The simulator does not know that.'),
 });
