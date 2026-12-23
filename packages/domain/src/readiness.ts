@@ -141,11 +141,11 @@ export function readinessItems(i: ReadinessInput): ReadyItem[] {
   return items;
 }
 
-/** One line over the list. Rows still waiting do not count. */
-export function readinessHeadline(items: ReadyItem[]): string {
+/** One line over the list. Rows still waiting do not count. `started`: a match that counts has started, so the first match is no longer ahead. */
+export function readinessHeadline(items: ReadyItem[], started = false): string {
   const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
-  if (n === 0) return 'Ready for the first match.';
-  return `${n} ${n === 1 ? 'thing' : 'things'} to check before the first match.`;
+  if (n === 0) return started ? 'Nothing to check.' : 'Ready for the first match.';
+  return `${n} ${n === 1 ? 'thing' : 'things'} to check${started ? '' : ' before the first match'}.`;
 }
 
 /** The next scheduled match to play: not practice, scheduled or waiting for a replay, and not on a field now. */
