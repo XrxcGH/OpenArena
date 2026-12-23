@@ -10,7 +10,7 @@
  * Every JSON write is atomic: write a temporary file, flush it, then rename.
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
@@ -48,17 +48,34 @@ export class EventFolder {
   }
 }
 
+/** Writes every byte. The system may write only some of them (a disk that is filling up), so it goes on from there. */
+export function writeAll(fd: number, bytes: Uint8Array): void {
+  for (let done = 0; done < bytes.length; ) {
+    const wrote = writeSync(fd, bytes, done, bytes.length - done);
+    if (wrote <= 0) throw Object.assign(new Error('The disk took no more data.'), { code: 'ENOSPC' });
+    done += wrote;
+  }
+}
+
 /** Writes a file so a crash leaves either the old or the new content, never half of one. */
 export function atomicWrite(file: string, content: string | Uint8Array): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  const fd = openSync(tmp, 'w');
   try {
-    if (typeof content === 'string') writeSync(fd, content);
-    else writeSync(fd, content);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    const fd = openSync(tmp, 'w');
+    try {
+      writeAll(fd, typeof content === 'string' ? Buffer.from(content, 'utf8') : content);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, file);
+  } catch (err) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // The first error is the one to report.
+    }
+    throw err;
   }
-  renameSync(tmp, file);
 }

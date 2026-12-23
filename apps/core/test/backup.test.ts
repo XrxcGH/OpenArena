@@ -79,6 +79,107 @@ describe('backup folders', () => {
   });
 });
 
+describe('a backup that already holds a log', () => {
+  const lines = (tag: string, n: number, from = 1) => Array.from({ length: n }, (_, i) => `{"seq":${from + i},"id":"${tag}-${from + i}"}\n`).join('');
+  const logOf = (at: string) => readFileSync(join(at, 'logs', 'openarena-shop.ndjson'), 'utf8');
+  let n = 0;
+  const setup = () => {
+    n += 1;
+    const usb = join(dir, `usb-kept-${n}`);
+    const store = (who: string) => {
+      const m = join(dir, `m-kept-${n}-${who}`);
+      mkdirSync(m, { recursive: true });
+      return new BackupStore(m, { defaultPath: usb });
+    };
+    const grow = (ev: string, text: string) => writeFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), text);
+    return { base: join(usb, backupFolderName('shop')), store, grow, event: (who: string, log: string) => eventFolder(`kept-${n}-${who}`, log) };
+  };
+
+  it('never replaces another event with the same key, writes beside it, and says so', () => {
+    const { base, store, event, grow } = setup();
+    store('old').write(event('old', lines('old', 500)), 'shop', 500);
+    const spare = event('spare', lines('new', 3));
+    const s = store('spare');
+    expect(s.write(spare, 'shop', 3)).toMatchObject({ ok: true });
+    expect(logOf(base)).toBe(lines('old', 500));
+    expect(backupInfo(base).throughSeq).toBe(500);
+    expect(logOf(`${base}-2`)).toBe(lines('new', 3));
+    expect(s.kept()).toMatchObject({ path: base, throughSeq: 500 });
+    expect(s.targetWarnings(spare).join(' ')).toContain(backupFolderName('shop'));
+    // A new event that grows past the old one still never replaces it, and keeps its own folder, also after a restart.
+    grow(spare, lines('new', 900));
+    expect(store('spare').write(spare, 'shop', 900).ok).toBe(true);
+    expect(logOf(base)).toBe(lines('old', 500));
+    expect(logOf(`${base}-2`)).toBe(lines('new', 900));
+    expect(existsSync(`${base}-3`)).toBe(false);
+  });
+
+  it('never replaces a longer log of the same event, or one that went another way', () => {
+    const { base, store, event, grow } = setup();
+    store('a').write(event('a', lines('a', 100)), 'shop', 100);
+    const behind = event('behind', lines('a', 40));
+    const s = store('behind');
+    s.write(behind, 'shop', 40);
+    expect(logOf(base)).toBe(lines('a', 100));
+    // The same first 40 entries, then its own: longer now, but the backup holds 60 entries it does not.
+    grow(behind, lines('a', 40) + lines('b', 200, 41));
+    s.write(behind, 'shop', 240);
+    expect(logOf(base)).toBe(lines('a', 100));
+    expect(logOf(`${base}-2`)).toBe(lines('a', 40) + lines('b', 200, 41));
+  });
+
+  it('keeps one folder for an event that goes on, and for one restored from that folder', () => {
+    const { base, store, event, grow } = setup();
+    const ev = event('a', lines('a', 10));
+    const s = store('a');
+    for (const len of [10, 11, 11, 60]) {
+      grow(ev, lines('a', len));
+      expect(s.write(ev, 'shop', len).ok).toBe(true);
+      expect(logOf(base)).toBe(lines('a', len));
+    }
+    const spare = join(dir, `kept-${n}-restored`);
+    expect(restoreFromBackup(base, spare).ok).toBe(true);
+    grow(spare, lines('a', 60) + lines('r', 5, 61));
+    const r = store('spare');
+    expect(r.write(spare, 'shop', 65).ok).toBe(true);
+    expect(logOf(base)).toBe(lines('a', 60) + lines('r', 5, 61));
+    expect(r.kept()).toBeNull();
+    expect(existsSync(`${base}-2`)).toBe(false);
+    // The old computer comes back: its shorter record does not replace the event that went on.
+    s.write(ev, 'shop', 60);
+    expect(logOf(base)).toBe(lines('a', 60) + lines('r', 5, 61));
+  });
+
+  it('goes on in the numbered folder an event was restored from', () => {
+    const { base, store, event, grow } = setup();
+    store('old').write(event('old', lines('old', 9)), 'shop', 9);
+    store('b').write(event('b', lines('b', 5)), 'shop', 5);
+    const spare = join(dir, `kept-${n}-restored`);
+    restoreFromBackup(`${base}-2`, spare);
+    grow(spare, lines('b', 6));
+    store('c').write(spare, 'shop', 6);
+    expect(logOf(`${base}-2`)).toBe(lines('b', 6));
+    expect(existsSync(`${base}-3`)).toBe(false);
+  });
+
+  it('replaces its own backup that ends in a partial entry', () => {
+    const { base, store, event, grow } = setup();
+    const ev = event('a', `${lines('a', 4)}{"seq":5,"id"`);
+    store('a').write(ev, 'shop', 4);
+    grow(ev, lines('a', 5));
+    store('a').write(ev, 'shop', 5);
+    expect(logOf(base)).toBe(lines('a', 5));
+  });
+
+  it('does not write over a log it cannot check, and leaves it as it was', () => {
+    const { base, store, event } = setup();
+    // A folder where the log file goes cannot be read as a log.
+    mkdirSync(join(base, 'logs', 'openarena-shop.ndjson'), { recursive: true });
+    expect(store('a').write(event('a', lines('a', 2)), 'shop', 2).ok).toBe(true);
+    expect(logOf(`${base}-2`)).toBe(lines('a', 2));
+  });
+});
+
 describe('a staged restore', () => {
   const machine = join(dir, 'machine');
   mkdirSync(machine, { recursive: true });

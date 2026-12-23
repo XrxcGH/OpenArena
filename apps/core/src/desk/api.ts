@@ -30,6 +30,7 @@ import {
   wizardMissing,
   type DeskInfo,
   type InterfaceInfo,
+  type LogDamage,
   type OpenArenaState,
   type NetworkBinding,
   type NetworkCategory,
@@ -78,6 +79,10 @@ export interface DeskDeps {
   interfaces?: () => InterfaceInfo[];
   /** False while the event log cannot write (a disk error on the last append); true when absent. */
   logOk?: () => boolean;
+  /** Log files that could not be read to the end at start; none when absent. */
+  logDamage?: () => LogDamage[];
+  /** False while the snapshot cannot be written; true when absent. */
+  snapshotOk?: () => boolean;
   /** Plain HTTP from this computer counts as the desk role. Tests that stand in for tablets on loopback turn it off. */
   loopbackIsDesk?: boolean;
   /** Which requests are the desk (desk/trust.ts). Absent: built from loopbackIsDesk with no window key, as before. */
@@ -281,7 +286,7 @@ export function createDeskApi(deps: DeskDeps) {
         endpoints: lan.endpoints,
         interfaces: ifaces,
         tls: lan.tls
-          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt }
+          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt, authorityExpiresAt: lan.tls.authorityExpiresAt, authorityRenewsAt: lan.tls.authorityRenewsAt, authorityReplacedAt: lan.tls.authorityReplacedAt }
           : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
         restartNeeded: restartReasons.length > 0,
         restartReasons,
@@ -291,6 +296,8 @@ export function createDeskApi(deps: DeskDeps) {
         startedAt: deps.startedAt,
         lastSeq: state.meta.lastSeq,
         logOk: deps.logOk?.() ?? true,
+        logDamage: deps.logDamage?.() ?? [],
+        snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),
         diskFreeBytes: disk.free,

@@ -11,7 +11,7 @@
 import { useRef } from 'react';
 import type { DeskInfo, OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
-import { coreStatus, diskFreeText, diskLow, fieldStatus } from './status.js';
+import { coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
 
 const MAX_LEVEL = 4;
@@ -30,6 +30,8 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   if (backupFailed) faults.push('Backup failed');
   const codesFault = Boolean(desk?.accessFault);
   if (codesFault) faults.push('Codes file unreadable');
+  const more = deskFaults(desk);
+  faults.push(...more.map((f) => f.text));
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
   const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
@@ -85,6 +87,15 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
             <span className="badge err" title={desk?.accessFault ?? undefined}>✕ Codes file unreadable</span>
           </span>
         ) : null}
+        {folded
+          ? null
+          : more.map((f) => (
+              <span key={f.text} className="statusbar-item">
+                <span className={`badge ${f.tone}`} title={f.says}>
+                  {f.tone === 'err' ? '✕' : '!'} {f.text}
+                </span>
+              </span>
+            ))}
         {disk !== null && !low && level < 2 ? <span className="statusbar-item">Disk {disk} free</span> : null}
         {folded ? (
           <span className="statusbar-item">

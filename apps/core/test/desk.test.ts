@@ -563,6 +563,31 @@ describe('desk trust, codes file, and staged restores', () => {
     }
   });
 
+  it('a spare computer that picks the USB folder before it restores leaves the event record there alone, and offers it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'openarena-spare-'));
+    const usb = join(root, 'usb');
+    const base = join(usb, 'openarena-backup-unconfigured');
+    const signIn = async (c: RunningCore) => /fs_session=[^;]+/.exec((await at(c)('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).setCookie ?? '')![0];
+    const old = await startCore(cfg(join(root, 'old')));
+    for (let i = 0; i < 20; i += 1) old.append({ program: 'ftc', eventKey: 'unconfigured', source: 'openarena', confidence: 'authoritative', visibility: 'private', type: 'desk.config.changed', data: { section: 'test', byRole: 'admin' } });
+    expect((await at(old)('/api/backup/location', { path: usb }, { cookie: await signIn(old) })).json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+    await old.close();
+    const record = readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8');
+    const spare = await startCore(cfg(join(root, 'spare')));
+    try {
+      const set = await at(spare)('/api/backup/location', { path: usb }, { cookie: await signIn(spare) });
+      expect(set.json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+      expect(set.json.warnings.join(' ')).toContain('The folder openarena-backup-unconfigured already holds a different or longer event log');
+      expect(readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8')).toBe(record);
+      const b = (await at(spare)('/api/backup')).json;
+      expect(b.kept).toMatchObject({ path: base, name: 'openarena-backup-unconfigured' });
+      expect(b.lastBackup.ok).toBe(true);
+    } finally {
+      await spare.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('backs up to this computer by default, and stages a restore that runs only after a clean stop from here', async () => {
     const root = mkdtempSync(join(tmpdir(), 'openarena-restore-'));
     const opts = { defaultBackupDir: join(root, 'backups') };
