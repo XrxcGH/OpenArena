@@ -260,7 +260,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     rankings: state.rankings,
     alerts: state.alerts,
     event: state.event.settings
-      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields }
+      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}) }
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
@@ -310,7 +310,7 @@ const PIT_CHANGES = new Set(['desk.pits.set', 'desk.teams.set', 'desk.schedule.e
 
 /** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), and pits while the pit list is on. */
 function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return e.type === 'desk.event.set' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+  return e.type === 'desk.event.set' || e.type === 'desk.settings.applied' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */

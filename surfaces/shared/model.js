@@ -53,7 +53,7 @@ import {
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
- *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown } | null,
+ *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,
  *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,

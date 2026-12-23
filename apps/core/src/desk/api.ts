@@ -12,6 +12,7 @@ import { SetupWriteError } from './eventStore.js';
 import { createDeskInfo } from './info.js';
 import { SavedNotLogged, createDeskKit, type DeskDeps } from './kit.js';
 import { json, readBody, refuse, requestContext, sameOrigin } from './request.js';
+import { ruleRoutes } from './ruleRoutes.js';
 import { sessionRoutes } from './sessionRoutes.js';
 import { settingsRoutes } from './settingsRoutes.js';
 
@@ -22,6 +23,7 @@ export function createDeskApi(deps: DeskDeps) {
   kit.on('GET', '/api/desk', (ctx) => json(ctx, 200, deskInfo(ctx)));
   sessionRoutes(kit);
   eventRoutes(kit);
+  ruleRoutes(kit);
   settingsRoutes(kit);
   alertRoutes(kit);
 

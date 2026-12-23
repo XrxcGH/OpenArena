@@ -2,6 +2,7 @@
 
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
 import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import { codeDevice, type AccessStore } from './access.js';
 import type { EventStore } from './eventStore.js';
 import type { LanState } from './lan.js';
@@ -61,6 +62,8 @@ export interface DeskDeps {
   teamListProblems: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
   settingsProblems: (event: StoredEvent) => string[];
+  /** The open event's season pack as the season has it, without this event's own values. */
+  seasonPack: () => SeasonPack | null;
   eventsLib: DeskEvents;
   now: () => Date;
 }

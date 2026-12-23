@@ -10,7 +10,7 @@
  * URL settings: `station=<id>` (such as red1), `field=<id>`, `preview=1`.
  */
 
-import { fetchSeason } from '../shared/client.js';
+import { followSeason } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
@@ -155,14 +155,15 @@ function paint(state) {
   page.replaceChildren(emptyState(SAYS.tabletClosed));
 }
 
-startTablet({ onState: paint });
+// Without a season the shell stays, and the preview waits for it.
+const takeSeason = followSeason((s) => {
+  season = s;
+  if (lastState) paint(lastState);
+});
+startTablet({
+  onState: (state) => {
+    paint(state);
+    takeSeason(state);
+  },
+});
 if (!preview) void import('./scorer.js');
-
-fetchSeason()
-  .then((s) => {
-    season = s;
-    if (lastState) paint(lastState);
-  })
-  .catch(() => {
-    // Keep the shell; the preview waits for the season.
-  });

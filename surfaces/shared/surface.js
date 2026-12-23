@@ -141,8 +141,11 @@ export function startSurface(options) {
         const at = r.state === 'posted' ? Date.parse(r.postedAt ?? '') : NaN;
         if (Number.isFinite(at)) posted[k] = at;
       }
+      const rules = state && s.event?.rulesSeq !== state.event?.rulesSeq;
       state = s;
       draw();
+      // The event changed its own lengths or points: read the season again, so the clock counts the new ones.
+      if (rules) fetchSeason().then((v) => { season = v; draw(); }, () => undefined);
     },
     onEvent: (ev) => {
       if (ev.type === 'score.realtime') {
