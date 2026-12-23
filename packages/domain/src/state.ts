@@ -43,6 +43,8 @@ export interface MatchRecord {
   /** Current period id while running. */
   period: string | null;
   startedAt: string | null;
+  /** When the desk posted the result, so the console knows how long the screens hold it. */
+  postedAt?: string;
 }
 
 export interface MatchesSlice {

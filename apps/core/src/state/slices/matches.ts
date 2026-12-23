@@ -82,7 +82,7 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice
       if (!action) return slice;
       const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
       if (typeof matchKey !== 'string') return slice;
-      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'end' || action === 'abort' ? { period: null } : {};
+      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at } : action === 'end' || action === 'abort' ? { period: null } : {};
       return move(slice, matchKey, action, patch);
     }
   }

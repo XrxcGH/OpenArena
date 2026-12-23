@@ -13,6 +13,7 @@ import {
   type OpenArenaState,
   type ScorerStationDefinition,
   type ScreenSeen,
+  type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
@@ -23,6 +24,7 @@ import type { PageProps } from './index.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import {
   breakdownRows,
+  heldOnField,
   consoleClock,
   miniRail,
   projectorThen,
@@ -160,6 +162,7 @@ export function MatchesPage({ state }: PageProps) {
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
       next: nextOnField(state, fieldId, key),
+      held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
     };
   });
   const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
@@ -193,7 +196,7 @@ export function MatchesPage({ state }: PageProps) {
               <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
               <div className="mc-stack">
                 <ProjectorCard field={f} />
-                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} /> : null}
+                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} card={state.alerts.statusCard?.kind ?? null} /> : null}
                 <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
               </div>
             </div>
@@ -788,8 +791,8 @@ function ProjectorCard({ field }: { field: FieldNow }) {
 }
 
 /** What each connected screen shows now, from the live feed sockets. */
-function ScreensCard({ screens, fields }: { screens: readonly ScreenSeen[]; fields: FieldNow[] }) {
-  const rows = screenRows(screens, fields);
+function ScreensCard({ screens, fields, card }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; card: StatusCardKind | null }) {
+  const rows = screenRows(screens, fields, card);
   return (
     <Section title="Screens">
       {rows.length === 0 ? (
