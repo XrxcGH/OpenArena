@@ -1,0 +1,68 @@
+# OpenArena crew guide
+
+For the volunteers who run the OpenArena computer. OpenArena is a beta for in-house testing, so keep a paper fallback for scores.
+
+## Before you leave for the event
+
+- Install OpenArena from the latest release. Releases are not signed yet, so Windows warns on first run. The [README](../README.md#install) says how to check the file.
+- Copy the same installer to a USB drive, so a second laptop can be set up with no internet.
+- Keep the admin code somewhere only the event lead can get to. Changing the admin code takes the current one.
+
+## Start of an event day
+
+1. Plug in the laptop and the event network, then open **OpenArena**.
+2. If you see the **Events** list, sign in with the admin code if asked, then press **Open** on your event. To switch events later, use **File**, then **Open event**.
+3. Check the mode badge. It says whether OpenArena scores the event (all-in-one) or a field system does (linked). This beta cannot read a field system, so in linked mode screens show no matches, schedule, or scores.
+4. Open **Overview** and read the **Ready check** card. Fix each row marked to check.
+5. Open **Reports and backup** and set the USB backup (next section).
+6. Open **Join codes**. Open the audience display, field timer, and pit display, and scan the codes with the tablets. Scorers sign in with the scorer code, and the head referee with the Official code.
+7. If OpenArena shows a **Restart** notice, press **Restart the core now** between matches.
+8. In all-in-one mode, run a practice match: **Event** menu, then **Start a practice match**. It does not count toward rankings.
+
+During the day:
+
+- **Lunch or a delay:** **Event** menu, then **Show a status card**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on every screen until someone clears it.
+
+## Back up to a USB drive
+
+OpenArena backs up after every committed score and every 5 minutes. Until you pick a folder, backups stay on this laptop, which does not help if the laptop breaks.
+
+1. Plug in the USB drive and note its letter, such as `E:`.
+2. Open **Reports and backup**. Sign in with the admin code if asked.
+3. In **Backup folder**, type a folder on the drive, such as `E:\OpenArena`. In **Label**, type `USB drive`.
+4. Press **Set backup folder**. A first backup is written right away, into a folder named `openarena-backup-` followed by the event key.
+5. Check the page now and then for **Last good backup**. Before you unplug the drive, press **Back up now** and wait for **Backup written**.
+
+A backup holds the event log, the event settings, and the team list. It does not hold codes, network choices, the security certificate, or the exports.
+
+## Move to another laptop
+
+Use this when the event laptop is broken or has to leave. You need the USB drive with the backup.
+
+**Do not set the USB drive as the backup folder on the new laptop until the restore is done.**
+
+1. If the old laptop still works, press **Back up now** on it, wait for **Backup written**, then close OpenArena there. Only one laptop should run the event.
+2. Install OpenArena on the new laptop and open it.
+3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the codes and the network, which stay with this laptop. Use the same codes as before. Pick the event network. You can skip the teams.
+4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
+5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**.
+6. Read the date in the dialog. A note that the backup is for another event is expected: it names your real event. Type the admin code and press **Stage the restore**.
+7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you stage it again.
+8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.
+9. Set the USB backup folder again (see above).
+10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**.
+
+## When the core will not start
+
+The core is the part of OpenArena that runs the event. The window says what is wrong. Write that sentence down first.
+
+- **The core stopped and is restarting.** Wait. Screens keep their last picture. It restarts on its own.
+- **Port in use.** A box offers the next free port. Press **Use port** and the number. Tablets then need the new address from **Displays**.
+- **Cannot write to its event folder.** Check that the disk is not full and that the folder is not read only. Then close OpenArena and open it again.
+- **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
+- **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.
+
+Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event.
+
+To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the codes and the certificate keys.
