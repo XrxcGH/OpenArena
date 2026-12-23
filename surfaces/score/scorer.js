@@ -19,7 +19,7 @@ import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '.
 import { cardGate, cardTotal, committedScore, endClockText, entryTotal, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, REVIEW_BAND, SCORER_WORDS, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
-import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, valueLines } from './queue.js';
+import { DISCARD, DISCARD_CONFIRM, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -67,7 +67,7 @@ let drafts = load(DRAFTS_KEY, {});
 let offline = false;
 /** @type {Array<import('./queue.js').Held>} Entries the desk refused, kept until sent again or discarded. */
 let held = load(HELD_KEY, []);
-/** @type {string} Why the queue is waiting (another tablet holds the station, signed out), or ''. */
+/** @type {string} Why the queue is waiting (signed out, the desk is not scoring), or ''. */
 let waitWhy = '';
 /** @type {string} The desk's sentence when another tablet holds this station, or ''. */
 let stationSays = '';
@@ -118,7 +118,7 @@ function queueEntry(matchKey, final = false) {
   // The run this entry belongs to: the core refuses it if the match was set for replay since.
   const bar = d ? d.attempt.indexOf('|') : -1;
   const startedAt = d && bar >= 0 ? d.attempt.slice(bar + 1) : '';
-  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, station), ...(final ? { final: /** @type {const} */ (true) } : {}) });
   if (final) {
     // A new final answers a send-back: the tablet locks again.
     delete reviewSeen[matchKey];
@@ -239,7 +239,7 @@ function reconcile() {
 function retry(key) {
   const h = held.find((x) => heldKey(x) === key);
   if (!h) return;
-  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId));
+  const s = retryHeld({ queue, held }, key, nextSeq(h.item.stationId), seenBy(context?.matches ?? [], h.item.matchKey, h.item.stationId).seenRev);
   queue = s.queue;
   held = s.held;
   save('queue', queue);

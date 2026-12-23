@@ -153,6 +153,7 @@ export const MESSAGES = {
   'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
+  'aio.staleEntry': m('aio.staleEntry', 'Another tablet has been the {station} since this entry was made.', 'Check the values, then tap Send again, or discard the entry.'),
 
   // Sign-in and codes.
   'auth.firstRun': m('auth.firstRun', 'OpenArena has no codes yet.', 'Set the admin code on the OpenArena computer first. OpenArena never ships with a code.'),

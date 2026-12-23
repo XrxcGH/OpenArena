@@ -23,6 +23,7 @@ import {
   holdInto,
   makeHeld,
   retryHeld,
+  seenBy,
   valueLines,
 } from '../score/queue.js';
 
@@ -40,7 +41,9 @@ describe('classify', () => {
     [{ status: 401, ok: false }, 'signIn'],
     [{ status: 403, ok: false }, 'signIn'],
     [{ status: 409, ok: false, code: 'notScoring' }, 'wait'],
-    [{ status: 409, ok: false, code: 'stationTaken' }, 'wait'],
+    // Only a person's Send again tries a taken station once more.
+    [{ status: 409, ok: false, code: 'stationTaken' }, 'hold'],
+    [{ status: 409, ok: false, code: 'staleEntry' }, 'hold'],
     [{ status: 409, ok: false, code: 'entriesClosed' }, 'hold'],
     [{ status: 409, ok: false, code: 'earlierRun' }, 'hold'],
     [{ status: 404, ok: false, code: 'unknownMatch' }, 'hold'],
@@ -87,13 +90,21 @@ describe('afterSend', () => {
     expect(afterSend({ queue: [other], held: [] }, a, { status: 409, ok: false, code: 'entriesClosed' }, meta).held).toHaveLength(1);
   });
 
+  it('holds an entry for a taken station, so the other stations behind it still send', () => {
+    const red = item(1);
+    const blue: Queued = { ...item(1), stationId: 'blue' };
+    const r = afterSend({ queue: [red, blue], held: [] }, red, { status: 409, ok: false, says: 'Another tablet is already the Red scorer.', code: 'stationTaken' }, meta);
+    expect(r).toMatchObject({ outcome: 'hold', stop: false, queue: [blue] });
+    expect(r.held).toMatchObject([{ item: red, says: 'Another tablet is already the Red scorer.' }]);
+  });
+
   it('leaves both lists alone while it waits, and says why', () => {
     const a = item(1);
     const s = { queue: [a], held: [] as Held[] };
     for (const [r, why] of [
       [{ status: 0, ok: false }, WAIT_OFFLINE],
       [{ status: 401, ok: false }, WAIT_SIGN_IN],
-      [{ status: 409, ok: false, code: 'stationTaken', says: 'Another tablet.' }, 'Another tablet.'],
+      [{ status: 409, ok: false, code: 'notScoring', says: 'Not scoring.' }, 'Not scoring.'],
     ] as const) {
       const out = afterSend(s, a, r, meta);
       expect(out.queue).toEqual([a]);
@@ -111,6 +122,10 @@ describe('held entries', () => {
     const r = retryHeld({ queue: [], held: [h, other] }, heldKey(h), 7);
     expect(r.queue).toEqual([{ ...h.item, seq: 7 }]);
     expect(r.held).toEqual([other]);
+    // Send again answers what the desk has now, but keeps the send back count the entry was made at.
+    const made = makeHeld({ ...item(1), seenRev: 1, returns: 0 }, { status: 409, ok: false, code: 'stationTaken' }, meta);
+    expect(retryHeld({ queue: [], held: [made] }, heldKey(made), 7, 4).queue).toEqual([{ ...made.item, seq: 7, seenRev: 4 }]);
+    expect(retryHeld({ queue: [], held: [made] }, heldKey(made), 7).queue).toEqual([{ ...item(1), returns: 0, seq: 7 }]);
     expect(discardHeld([h, other], heldKey(h))).toEqual([other]);
     expect(canRetry(h, 'demo')).toBe(true);
     expect(canRetry(h, 'other')).toBe(false);
@@ -170,6 +185,17 @@ describe('the scorer page', () => {
   it('never drops by position and sends through afterSend', () => {
     expect(src).not.toContain('queue.shift(');
     expect(src).toMatch(/afterSend\(\{ queue, held \}/);
+  });
+
+  it('sends each entry with the revision and the send back count it was made at', () => {
+    expect(src).toMatch(/\.\.\.seenBy\(context\?\.matches \?\? \[\], matchKey, station\)/);
+    expect(src).toMatch(/retryHeld\(\{ queue, held \}, key, nextSeq\(h\.item\.stationId\), seenBy\([^)]*\)\.seenRev\)/);
+    const open = [{ matchKey: 'qm4', revs: { red: 3 }, returns: 1 }];
+    expect(seenBy(open, 'qm4', 'red')).toEqual({ seenRev: 3, returns: 1 });
+    expect(seenBy(open, 'qm4', 'blue')).toEqual({ seenRev: 0, returns: 1 });
+    // Closed, or a core from before this page: nothing to say.
+    expect(seenBy(open, 'qm5', 'red')).toEqual({});
+    expect(seenBy([{ matchKey: 'qm4' }], 'qm4', 'red')).toEqual({});
   });
 
   it('draws in place, with one page rebuild only when the page is missing', () => {

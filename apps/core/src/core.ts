@@ -226,7 +226,23 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
 
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
-  const engine = new Engine({ append, state: () => state, now: nowFn, packs, program, eventKey, resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null });
+  const engine = new Engine({
+    append,
+    state: () => state,
+    now: nowFn,
+    packs,
+    program,
+    eventKey,
+    resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
+    // Beside the sign-ins, not in the log: which tablet holds each scorer station, for this event only.
+    holders: {
+      load: () => {
+        const stored = machine.readJson<{ eventKey?: unknown; stations?: Record<string, unknown> }>('scorer-stations.json');
+        return stored?.eventKey === eventKey ? (stored.stations ?? {}) : {};
+      },
+      save: (stations) => machine.writeJson('scorer-stations.json', { eventKey, stations }),
+    },
+  });
   playoffs = new Playoffs({ append, state: () => state, now: nowFn }, engine);
 
   // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.

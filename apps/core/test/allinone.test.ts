@@ -497,6 +497,18 @@ describe('send final, review counts, and points by part', () => {
     const view = (await d.ref.get('/api/review?match=qm1')).body.view;
     expect(view.counts).toEqual({ sentFinal: 0, stations: 3 });
     expect(view.notFinal).toEqual(['red', 'blue', 'field']);
+    // A final queued before the send back lands as a working entry, so the tablet asks for the check.
+    const qm1 = (m: { matchKey: string }) => m.matchKey === 'qm1';
+    expect(ctx.matches.find(qm1).returns).toBe(1);
+    const old = await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-old', seq: 1, values: { 's.red.autoGears': 1 }, final: true, returns: 0, enteredAt: '2030-01-01T00:00:00.000Z' });
+    expect(old.status, JSON.stringify(old.body)).toBe(200);
+    const after = (await d.tablets.red.get('/api/score/context?station=red')).body.matches.find(qm1);
+    expect(after.sentBack).toEqual({ reason: 'Recount Red gears in AUTO.' });
+    expect(after.myEntry.flat).toEqual({ 's.red.autoGears': 1 });
+    expect(after.myEntry.final).toBeUndefined();
+    // One that answers the send back stays final, whatever the tablet's clock says.
+    expect((await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-old', seq: 2, values: {}, final: true, returns: 1, enteredAt: '2020-01-01T00:00:00.000Z' })).status).toBe(200);
+    expect(core.state().scoring.entries.qm1!.red!.final).toBe(true);
     // Each station sends final again, and the match can be committed.
     expect((await send('red', 5, { 's.red.autoGears': 2, 's.red.teleopGears': 3 })).status).toBe(200);
     expect((await send('blue', 2, {})).status).toBe(200);
