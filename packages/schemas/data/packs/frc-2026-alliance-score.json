@@ -9,7 +9,7 @@
   "periods": [
     { "id": "auto", "label": "AUTO", "startSec": 0, "endSec": 20, "robotPhase": "auto" },
     { "id": "pause", "label": "Pause after AUTO", "startSec": 20, "endSec": 23, "robotPhase": null, "poweredMovement": false },
-    { "id": "teleop", "label": "TELEOP, transition shift", "startSec": 23, "endSec": 33, "robotPhase": "teleop" },
+    { "id": "teleop", "label": "TELEOP, transition shift", "scoreLabel": "TELEOP", "startSec": 23, "endSec": 33, "robotPhase": "teleop" },
     { "id": "shift1", "label": "SHIFT 1", "startSec": 33, "endSec": 58, "robotPhase": "teleop" },
     { "id": "shift2", "label": "SHIFT 2", "startSec": 58, "endSec": 83, "robotPhase": "teleop" },
     { "id": "shift3", "label": "SHIFT 3", "startSec": 83, "endSec": 108, "robotPhase": "teleop" },
@@ -175,5 +175,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "75908772e08a4fbf12df2b33d28455a353eb0f7569d2841176d3b1cffaf72908"
+  "digest": "60154a626ad4a6c18448cd1a4ada74a3fbcdacf3dccd01733e828de890e0c79d"
 }

@@ -102,6 +102,11 @@ describe('the center breakdown', () => {
     ]);
   });
 
+  it('names a part by its score label when the pack has one, so all of teleop is not called by its first shift', () => {
+    const shifts = { ...timing, periods: timing.periods.map((p) => (p.id === 'teleop' ? { ...p, label: 'TELEOP, transition shift', scoreLabel: 'TELEOP' } : p)) };
+    expect(breakdownView(result(), shifts)?.rows.map((r) => r.label).slice(0, 2)).toEqual(['AUTO', 'TELEOP']);
+  });
+
   it('is absent for a result with no parts, such as one copied from a field system', () => {
     expect(breakdownView(result({ sides: [{ id: 'red', teams: [], score: 1 }, { id: 'blue', teams: [], score: 0 }] }), timing)).toBeNull();
     expect(breakdownView(null, timing)).toBeNull();

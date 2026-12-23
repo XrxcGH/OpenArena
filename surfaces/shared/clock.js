@@ -9,7 +9,7 @@
  */
 
 /**
- * @typedef {{ id: string, label: string, startSec: number, endSec: number, robotPhase: 'auto' | 'teleop' | null }} Period
+ * @typedef {{ id: string, label: string, scoreLabel?: string, startSec: number, endSec: number, robotPhase: 'auto' | 'teleop' | null }} Period
  * @typedef {{ direction: 'down' | 'up', zeroAt: 'matchEnd' | 'matchStart', playSeconds: number, skipsPeriods?: string[] }} ClockAxis
  * @typedef {{ periods: Period[], clockAxis: ClockAxis }} Timing
  * @typedef {'pre' | 'play' | 'skip' | 'over' | 'stopped'} ClockPhase

@@ -291,7 +291,7 @@ export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typ
     parts = Object.fromEntries(ids.map((id) => [id, scores[id]?.parts ?? []]));
   }
   const order = parts[ids[0]!]?.map((p) => p.period) ?? [];
-  const labels = new Map(pack.periods.map((p) => [p.id, p.label]));
+  const labels = new Map(pack.periods.map((p) => [p.id, p.scoreLabel ?? p.label]));
   const value = (id: string, period: string) => parts[id]?.find((p) => p.period === period)?.points ?? 0;
   const rows: BreakdownRow[] = [];
   for (const period of order) {

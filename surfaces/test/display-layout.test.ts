@@ -55,7 +55,7 @@ async function shot(name: string) {
 
 /** A posted final, with three-digit points in every part of the pack. */
 function final(p: any, opts: { level?: string; label?: string; dq?: boolean; points?: number } = {}): Shown {
-  const periods = opts.label ? p.periods.map((x: any) => ({ ...x, label: opts.label })) : p.periods;
+  const periods = opts.label ? p.periods.map((x: any) => ({ ...x, label: opts.label, scoreLabel: undefined })) : p.periods;
   const ids = [...periods.filter((x: any) => x.robotPhase).map((x: any) => x.id), 'penalty'];
   const points = opts.points ?? 123;
   const side = (id: string, teams: string[], score: number, rp: number) => ({ id, teams, score, rankingPoints: { win: rp }, parts: ids.map((period) => ({ period, points })) });

@@ -812,7 +812,10 @@ export function breakdownView(result, timing, level) {
   const ids = [];
   for (const s of result.sides) for (const p of s.parts ?? []) if (!ids.includes(p.period)) ids.push(p.period);
   /** @param {string} id */
-  const word = (id) => (id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : timing?.periods.find((p) => p.id === id)?.label ?? id);
+  const word = (id) => {
+    const period = timing?.periods.find((p) => p.id === id);
+    return id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : period?.scoreLabel ?? period?.label ?? id;
+  };
   /** @type {BreakdownRow[]} */
   const rows = ids.map((id) => ({
     id,
