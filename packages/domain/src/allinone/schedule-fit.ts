@@ -67,7 +67,7 @@ function zoneFormat(timeZone: string): Intl.DateTimeFormat {
 }
 
 /** Reads and writes times in the event's zone (this computer's when none is set), across clock changes. */
-class Clock {
+export class Clock {
   readonly #format: Intl.DateTimeFormat;
 
   constructor(timeZone: string | undefined) {
