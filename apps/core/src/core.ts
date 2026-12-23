@@ -37,6 +37,7 @@ import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backup
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
+import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
@@ -463,6 +464,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
     playoffs,
+    pits: new Pits({ append, state: () => state }, engine),
   };
 
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.

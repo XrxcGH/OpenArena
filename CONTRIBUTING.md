@@ -26,7 +26,7 @@ npm run build
 
 - Keep `npm run typecheck`, `npm test`, and `npm run build` passing, and add tests with your change.
 - Programs are data. Add a program profile or a season pack instead of code that branches on a program name.
-- No people names or photos on any surface. Team numbers and team names only.
+- No people names or photos on any surface. Team numbers and team names only, plus pit locations while the host has the pit list turned on.
 - Every line a volunteer sees says what happened and what to do, in plain words. Add it to the message catalog in `packages/domain/src/messages.ts`.
 - Write American English with the Oxford comma, and no em or en dashes in docs or UI text.
 - Robot control is safety work. A change to it needs tests against the fake Robot Controller and must never claim the feature is safe.

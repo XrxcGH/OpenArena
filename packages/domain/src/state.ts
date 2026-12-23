@@ -17,6 +17,7 @@ import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
+import { emptyPits, type PitsSlice } from './allinone/pits.js';
 
 export interface MetaSlice {
   stream: string | null;
@@ -237,6 +238,8 @@ export interface OpenArenaState {
   ops: OpsSlice;
   practice: PracticeSlice;
   playoffs: PlayoffsSlice;
+  /** The pit layout. Private: viewers get only publicPits. */
+  pits: PitsSlice;
 }
 
 export function initialState(): OpenArenaState {
@@ -254,5 +257,6 @@ export function initialState(): OpenArenaState {
     ops: { lastBackup: null, lastGoodBackup: null, restoredAwaitingConfirm: false, startOverrides: [] },
     practice: { lastNumber: 0, discarded: 0 },
     playoffs: emptyPlayoffs(),
+    pits: emptyPits(),
   };
 }

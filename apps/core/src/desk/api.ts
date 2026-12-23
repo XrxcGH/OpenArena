@@ -33,6 +33,7 @@ import {
   says,
   teamProblems,
   duplicateNumbers,
+  pitsFreedBy,
   wizardMissing,
   type DeskInfo,
   type InterfaceInfo,
@@ -471,7 +472,7 @@ export function createDeskApi(deps: DeskDeps) {
   // -------------------------------------------------------------------------
 
   /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
-  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme'] as const;
+  const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
 
   on('POST', '/api/event/settings', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
@@ -487,6 +488,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
     if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
     if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
+    if (next.pitList !== undefined && typeof next.pitList !== 'boolean') return refuse(ctx, 400, 'The pit list is on or off.');
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');
@@ -537,6 +539,16 @@ export function createDeskApi(deps: DeskDeps) {
     return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
   };
 
+  /** Null after refusing a list that frees a locked pit without a yes. Otherwise what to add to the answer about freed pits. */
+  const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number));
+    if (refusal && ctx.body.allowLosing !== true) {
+      refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
+      return null;
+    }
+    return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
+  };
+
   on('POST', '/api/teams/import', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
@@ -546,10 +558,12 @@ export function createDeskApi(deps: DeskDeps) {
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
     const listProblems = deps.teamListProblems?.(merged) ?? [];
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
+    const pits = pitsAfter(ctx, merged);
+    if (!pits) return;
     const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length });
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits });
   });
 
   on('POST', '/api/teams/save', (ctx) => {
@@ -563,10 +577,12 @@ export function createDeskApi(deps: DeskDeps) {
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...(deps.teamListProblems?.(teams) ?? []));
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    const pits = pitsAfter(ctx, teams);
+    if (!pits) return;
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved });
+    json(ctx, 200, { ok: true, teams: saved, ...pits });
   });
 
   // -------------------------------------------------------------------------
