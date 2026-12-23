@@ -1,96 +1,180 @@
-/* Audience display: the arena frame (shared/surface.css) and the few pieces
-   only this screen has: the panel slot the rotation fades through, the
-   status card panel, the frame rows when the rail or the says-why row is
-   not shown, the reconnect band, and the standby with the first match. */
+/* Audience display: the pages of the board (shared/board.css), at 1920 by 1080. */
 
-/* The panel slot: every panel sits in the stage row and fills it. */
-.arena .arena-body { position: relative; min-height: 0; min-width: 0; }
-.arena .arena-body > .panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-.arena .arena-body > #alliance-view, .arena .arena-body > #bracket-view { grid-template-rows: auto; align-content: start; }
+/* A running match full screen. A stop or a lost link makes it shorter, for the wide band under it. */
+.big { position: absolute; left: calc(70 * var(--px)); right: calc(70 * var(--px)); top: calc(174 * var(--px)); height: calc(716 * var(--px)); --k: calc(98 * var(--px)); }
+.big[data-small] { top: calc(126 * var(--px)); height: calc(560 * var(--px)); --k: calc(76 * var(--px)); }
+.big .side { position: absolute; top: calc(44 * var(--px)); left: calc(64 * var(--px)); font-size: calc(46 * var(--px)); }
+.big [data-at='right'] .side { left: auto; right: calc(64 * var(--px)); }
+.big .side-alliance { --card: calc(43 * var(--px)); }
+.big .pts { position: absolute; top: calc(326 * var(--px)); left: calc(97 * var(--px)); width: calc(502 * var(--px)); transform: translateY(-50%); text-align: center; font-size: var(--a-score); }
+.big [data-at='right'] .pts { left: auto; right: calc(97 * var(--px)); }
+.big .pts[data-wide] { font-size: calc(200 * var(--px)); }
+.big[data-small] .pts { font-size: calc(204 * var(--px)); top: calc(269 * var(--px)); }
+.big[data-small] .pts[data-wide] { font-size: calc(180 * var(--px)); }
+.big .tm { height: calc(150 * var(--px)); font-size: calc(62 * var(--px)); padding: 0 calc(30 * var(--px)) 0 calc(44 * var(--px)); }
+.big [data-at='right'] .tm { padding: 0 calc(44 * var(--px)) 0 calc(30 * var(--px)); }
+.big .tm[data-count='4'] { font-size: calc(54 * var(--px)); }
+.big .tm[data-count='4']:has(.tn .cd) { font-size: calc(48 * var(--px)); }
+.big[data-small] .tm { height: calc(126 * var(--px)); }
+.big .out { flex-direction: column; font-size: calc(46 * var(--px)); }
+.big .plate { left: calc(890 * var(--px)); top: calc(326 * var(--px)); }
+.big[data-small] .plate { top: calc(269 * var(--px)); }
+.brd .note[data-high] { bottom: calc(var(--tall) + calc(292 * var(--px))); }
 
-/* The live, review, and stopped stages narrow the center to 540 px (the review steps still fit)
-   and trim the half padding, so a two-digit team name fits beside its number; the final keeps
-   600 for the breakdown. */
-.arena .stage:not(.final) { grid-template-columns: minmax(0, 1fr) calc(540 * var(--px)) minmax(0, 1fr); }
-.arena .stage:not(.final) .half[data-side='red'] { padding-left: calc(28 * var(--px) + var(--a-bar)); padding-right: calc(28 * var(--px)); }
-.arena .stage:not(.final) .half[data-side='blue'] { padding-right: calc(28 * var(--px) + var(--a-bar)); padding-left: calc(28 * var(--px)); }
-.arena .stage:not(.final) .half .teams { column-gap: calc(12 * var(--px)); }
+/* The same match as a strip over a camera picture (?over=video). */
+:root[data-over-video] body, :root[data-over-video] .brd { background: transparent; }
+:root[data-over-video] .back, :root[data-over-video] .fs-standby { display: none; }
+.strip { position: absolute; left: calc(210 * var(--px)); right: calc(210 * var(--px)); bottom: calc(84 * var(--px)); height: calc(140 * var(--px)); --k: calc(40 * var(--px)); }
+.strip .halves { position: relative; }
+.strip .sc { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(222 * var(--px)) 0 calc(52 * var(--px)); }
+.strip [data-at='right'] .sc { flex-direction: row-reverse; padding: 0 calc(52 * var(--px)) 0 calc(222 * var(--px)); }
+.strip .side { font-size: calc(26 * var(--px)); }
+.strip .side-alliance { --card: calc(32 * var(--px)); }
+.strip .pts { font-size: calc(86 * var(--px)); }
+.strip .pts[data-wide] { font-size: calc(72 * var(--px)); }
+.strip .tm { height: calc(50 * var(--px)); font-size: calc(31 * var(--px)); padding: 0 calc(188 * var(--px)) 0 calc(36 * var(--px)); }
+.strip [data-at='right'] .tm { padding: 0 calc(36 * var(--px)) 0 calc(188 * var(--px)); }
+.strip .tm[data-count='4'] { font-size: calc(28 * var(--px)); }
+.strip .tn { --card: calc(34 * var(--px)); }
+.strip .out { padding: calc(3 * var(--px)) calc(9 * var(--px)); border-width: calc(2 * var(--px)); }
+.strip .plate { left: calc(750 * var(--px)); top: calc(45 * var(--px)); }
+.strip .tabx { position: absolute; left: 0; bottom: 100%; height: calc(46 * var(--px)); background: var(--b-ink); color: var(--b-paper); display: flex; align-items: center; gap: calc(16 * var(--px)); padding: 0 calc(44 * var(--px)) 0 calc(20 * var(--px)); font-size: calc(28 * var(--px)); clip-path: polygon(0 0, calc(100% - calc(30 * var(--px))) 0, 100% 100%, 0 100%); white-space: nowrap; }
+.strip .tag { font-size: calc(24 * var(--px)); padding: calc(5 * var(--px)) calc(12 * var(--px)); }
+.strip .shift { position: absolute; left: 0; right: 0; top: 100%; height: calc(46 * var(--px)); background: var(--b-ink); display: flex; align-items: center; padding: 0 calc(14 * var(--px)); z-index: 4; }
+.strip .seg { height: calc(34 * var(--px)); }
+.strip .alarm { position: absolute; bottom: calc(200 * var(--px)); height: calc(84 * var(--px)); font-size: calc(48 * var(--px)); }
+.strip .alarm[data-kind='stop'] { background: var(--b-hazard); }
+.strip .alarm[data-kind='stop'] span { background: var(--b-ink); }
+.strip .alarm[data-kind='link'] { left: calc(430 * var(--px)); right: calc(430 * var(--px)); box-shadow: inset 0 0 0 calc(6 * var(--px)) var(--b-ink); }
 
-/* With neither the rail nor the says-why row: head, panel, foot. */
-.arena.no-rail.no-says { grid-template-rows: var(--a-head) minmax(0, 1fr) var(--a-foot); }
+/* Up next */
+.next { position: absolute; left: calc(90 * var(--px)); right: calc(90 * var(--px)); top: calc(134 * var(--px)); height: calc(680 * var(--px)); display: flex; box-shadow: 0 0 0 calc(10 * var(--px)) var(--b-paper), var(--b-shade); }
+.next .half { background: var(--c); padding: calc(40 * var(--px)) calc(56 * var(--px)) calc(44 * var(--px)); }
+.next .half[data-at='right'] { align-items: flex-end; }
+.next .hd { font-size: calc(46 * var(--px)); height: calc(54 * var(--px)); display: flex; align-items: center; }
+.next .ts { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin-top: calc(14 * var(--px)); }
+.next .t { display: flex; align-items: center; gap: calc(26 * var(--px)); font-size: calc(108 * var(--px)); }
+.next [data-four] .t { font-size: calc(100 * var(--px)); }
+.next [data-at='right'] .t { flex-direction: row-reverse; }
+.next .pos { width: calc(73 * var(--px)); height: calc(73 * var(--px)); background: var(--b-paper); color: var(--c); display: grid; place-items: center; font-size: calc(52 * var(--px)); letter-spacing: 0; }
+.next .tn { --card: calc(68 * var(--px)); }
+.next .tn:has(.cd) { gap: calc(20 * var(--px)); }
+.next [data-at='right'] .tn { flex-direction: row-reverse; }
+.next .cd b { font-size: calc(36 * var(--px)); }
+.next .t.o { font-size: calc(58 * var(--px)); }
+.next .t.o small { font-size: calc(30 * var(--px)); letter-spacing: 0.04em; border: calc(3 * var(--px)) dashed var(--b-edge); padding: calc(10 * var(--px)) calc(14 * var(--px)); }
+.next .plate { left: calc(870 * var(--px)); top: calc(340 * var(--px)); }
+.lt { position: fixed; left: 0; right: 0; bottom: 0; height: calc(204 * var(--px)); background: var(--b-ink); color: var(--b-paper); display: grid; grid-template-rows: calc(28 * var(--px)) repeat(2, minmax(0, 1fr)); padding: calc(10 * var(--px)) var(--edge) calc(12 * var(--px)); gap: calc(6 * var(--px)); }
+/* The last match but one: the bar is one row. */
+.lt:not(:has(.r:nth-child(3))) { height: calc(134 * var(--px)); grid-template-rows: calc(28 * var(--px)) minmax(0, 1fr); }
+.lt .r { display: grid; grid-template-columns: calc(130 * var(--px)) calc(170 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); align-items: center; font-size: calc(44 * var(--px)); gap: calc(14 * var(--px)); white-space: nowrap; }
+.lt .r > [data-long] { font-size: calc(32 * var(--px)); }
+.lt .w { font-size: calc(36 * var(--px)); color: var(--b-lil); }
+.lt .sides { font-size: calc(24 * var(--px)); letter-spacing: 0.06em; text-align: center; }
+.lt .st { text-align: left; color: var(--b-lil); letter-spacing: 0.03em; }
+.brd .s { height: calc(62 * var(--px)); background: var(--c); color: var(--b-paper); transform: skewX(-14deg); display: flex; align-items: center; justify-content: center; font-size: calc(40 * var(--px)); white-space: nowrap; }
+.brd .s > span { transform: skewX(14deg); }
+.brd .s .an { margin-left: calc(18 * var(--px)); }
 
-/* Center words a view leaves empty take no room. */
-.arena .center > :empty { display: none; }
-.arena .bkc[hidden] { display: none; }
-/* The center STOP word carries its icon at the word's size. */
-.arena .center.stop .big-word .ic { width: 0.7em; height: 0.7em; }
+/* The posted result */
+.blocks { position: absolute; left: calc(80 * var(--px)); right: calc(80 * var(--px)); top: calc(124 * var(--px)); height: calc(600 * var(--px)); display: flex; gap: calc(36 * var(--px)); align-items: flex-end; }
+.rb { flex: 1; min-width: 0; height: calc(510 * var(--px)); background: var(--c); color: var(--b-paper); display: flex; flex-direction: column; box-shadow: var(--b-shade); }
+.rb[data-won] { flex: none; width: calc(1060 * var(--px)); height: calc(600 * var(--px)); border: calc(14 * var(--px)) solid var(--b-gold); }
+.rb .hd { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(34 * var(--px)); height: calc(78 * var(--px)); font-size: calc(32 * var(--px)); white-space: nowrap; flex: none; }
+.rb[data-won] .hd { height: calc(88 * var(--px)); font-size: calc(40 * var(--px)); padding: 0 0 0 calc(34 * var(--px)); align-items: flex-start; }
+.rb[data-won] .hd .side-alliance { height: calc(74 * var(--px)); }
+.rb[data-at='right'] .hd { flex-direction: row-reverse; }
+.rb[data-won][data-at='right'] .hd { padding: 0 calc(34 * var(--px)) 0 0; }
+/* The gold frame is part of the gold tab, so the word is in the middle of both. */
+.rb .wt { background: var(--b-gold); color: var(--b-ink); font-size: calc(56 * var(--px)); padding: calc(9 * var(--px)) calc(21 * var(--px)) calc(23 * var(--px)) calc(35 * var(--px)); text-transform: uppercase; }
+.rb[data-at='right'] .wt { padding: calc(9 * var(--px)) calc(35 * var(--px)) calc(23 * var(--px)) calc(21 * var(--px)); }
+.rb .mid { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.rb .pts { font-size: calc(180 * var(--px)); }
+.rb[data-won] .pts { font-size: calc(270 * var(--px)); }
+.rb .tm { display: grid; justify-items: center; height: calc(128 * var(--px)); font-size: calc(48 * var(--px)); padding: 0 calc(10 * var(--px)); flex: none; }
+.rb[data-won] .tm { font-size: calc(62 * var(--px)); }
+.rb .tn { --card: calc(34 * var(--px)); }
+.rb:not([data-won]) .tm:has(.out) { font-size: calc(40 * var(--px)); }
+.rb:not([data-won]) .tm:has(.out):has(.cd) { font-size: calc(36 * var(--px)); }
+.rb .tm > div { display: flex; flex-direction: column; align-items: center; gap: calc(18 * var(--px)); }
+.rb .tm small { font-size: calc(44 * var(--px)); height: calc(56 * var(--px)); }
+.rb[data-won] .tm small { font-size: calc(54 * var(--px)); }
+.rb .tm[data-ranked] { height: calc(172 * var(--px)); }
+.rb .out { flex-direction: column; font-size: calc(41 * var(--px)); }
+.rb .out small { font-size: calc(24 * var(--px)); height: calc(24 * var(--px)); }
+.rb[data-won] .out small { font-size: calc(24 * var(--px)); }
+.rb .go { height: calc(86 * var(--px)); flex: none; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--px)); font-size: calc(30 * var(--px)); letter-spacing: 0.02em; background: var(--b-ink); }
+.rb .go b { font-size: calc(40 * var(--px)); }
+.rb[data-won] .go { font-size: calc(36 * var(--px)); background: var(--b-gold); color: var(--b-ink); padding-top: calc(14 * var(--px)); }
+.rb[data-won] .go b { font-size: calc(46 * var(--px)); }
+.rb .dqb { height: calc(70 * var(--px)); background: var(--b-ink); display: flex; align-items: center; justify-content: center; font-size: calc(44 * var(--px)); letter-spacing: 0.06em; flex: none; }
+.rb[data-dq] .pts { font-size: calc(128 * var(--px)); }
+.blocks .band { position: absolute; left: 0; right: 0; top: 0; height: calc(80 * var(--px)); background: var(--b-paper); display: flex; align-items: center; justify-content: center; gap: calc(30 * var(--px)); font-size: calc(58 * var(--px)); letter-spacing: 0.06em; }
+.blocks .band span { display: flex; align-items: center; gap: calc(18 * var(--px)); color: var(--b-vio); font-size: calc(44 * var(--px)); letter-spacing: 0.02em; }
+.blocks[data-band='tie'] { gap: 0; box-shadow: var(--b-shade); }
+.blocks[data-band='tie'] .rb { height: calc(520 * var(--px)); box-shadow: none; }
+.blocks[data-band='tie'] .pts { font-size: calc(240 * var(--px)); }
+.blocks[data-band='broke'] .band { height: calc(72 * var(--px)); font-size: calc(40 * var(--px)); letter-spacing: 0.03em; }
+.blocks[data-band='broke'] .rb { height: calc(440 * var(--px)); }
+.blocks[data-band='broke'] .rb[data-won] { height: calc(512 * var(--px)); }
+.blocks[data-band='broke'] .pts { font-size: calc(150 * var(--px)); }
+.blocks[data-band='broke'] .rb[data-won] .pts { font-size: calc(204 * var(--px)); }
 
-/* While the feed is down the clock dims: the time shown may be old. */
-.arena[data-stale] .clock { color: var(--theme-ink-muted); }
+/* The score cards, and the ranking points. */
+.why { position: absolute; left: calc(80 * var(--px)); right: calc(80 * var(--px)); top: calc(760 * var(--px)); height: calc(276 * var(--px)); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(16 * var(--px)); }
+.why .part { background: var(--b-paper); box-shadow: var(--b-shade-s); padding: calc(24 * var(--px)) calc(16 * var(--px)) calc(18 * var(--px)); display: grid; grid-template-rows: calc(44 * var(--px)) 1fr 1fr; gap: calc(10 * var(--px)); min-width: 0; }
+.why .l { display: flex; align-items: center; justify-content: center; gap: calc(10 * var(--px)); font-size: calc(27 * var(--px)); letter-spacing: 0.02em; white-space: nowrap; }
+.why .l .ic { width: calc(36 * var(--px)); height: calc(36 * var(--px)); color: var(--b-vio); }
+.why .nb { background: var(--c); color: var(--b-paper); display: grid; place-items: center; font-size: calc(54 * var(--px)); letter-spacing: -0.02em; }
+.why .nb[data-off] { background: var(--b-gone); color: var(--b-mute); }
+.why[data-cards='5'] .l, .why[data-cards='6'] .l { font-size: calc(24 * var(--px)); letter-spacing: 0; gap: calc(7 * var(--px)); white-space: normal; text-align: center; }
+.why[data-cards='5'] .l .ic, .why[data-cards='6'] .l .ic { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
+.why .rp { column-gap: calc(18 * var(--px)); padding: calc(24 * var(--px)) calc(18 * var(--px)) calc(18 * var(--px)); }
+.why .h { display: grid; place-items: center; font-size: calc(24 * var(--px)); letter-spacing: 0; text-align: center; }
+.why .pg { display: grid; align-content: center; gap: calc(12 * var(--px)); color: var(--b-mute); min-width: 0; }
+.why .pg[data-got] { color: var(--c); }
+.why .have { display: flex; align-items: center; gap: calc(14 * var(--px)); font-size: calc(40 * var(--px)); letter-spacing: -0.02em; }
+.why .meter { height: calc(24 * var(--px)); background: var(--b-gone); display: flex; }
+.why .meter i { background: var(--c); }
 
-/* Reconnecting: a 48 px Gold band across the top; the picture stays up under it. */
-.fs-reconnect { top: 0; bottom: auto; height: calc(48 * var(--px)); padding-top: 0; padding-bottom: 0; display: flex; align-items: center; font-size: var(--d-fine); }
+/* Champion */
+.champ { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+.champ .cup { width: calc(330 * var(--px)); height: calc(330 * var(--px)); margin-top: calc(64 * var(--px)); border-radius: 50%; background: var(--b-gold); display: grid; place-items: center; font-size: calc(200 * var(--px)); box-shadow: 0 0 0 calc(14 * var(--px)) var(--b-paper), var(--b-shade); flex: none; }
+.champ h1 { margin: calc(52 * var(--px)) 0 0; font-weight: 900; font-size: calc(150 * var(--px)); letter-spacing: -0.02em; color: var(--b-paper); }
+.champ .who { display: flex; align-items: center; margin-top: calc(44 * var(--px)); background: var(--b-paper); box-shadow: var(--b-shade); height: calc(180 * var(--px)); }
+.champ .a { width: calc(230 * var(--px)); height: calc(180 * var(--px)); background: var(--b-gold); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(10 * var(--px)); padding-top: calc(12 * var(--px)); font-size: calc(116 * var(--px)); }
+.champ .a small { font-size: calc(30 * var(--px)); }
+.champ .t { font-size: calc(96 * var(--px)); padding: 0 calc(44 * var(--px)); }
+.champ .sub { margin-top: calc(46 * var(--px)); display: flex; align-items: center; gap: calc(26 * var(--px)); font-size: calc(46 * var(--px)); color: var(--b-paper); background: var(--b-ink); padding: calc(20 * var(--px)) calc(36 * var(--px)); }
+.champ .sub b { color: var(--b-gold); }
 
-/* A status card with no match on the field: the kind, the message, the return time. */
-.arena .card { display: grid; align-content: center; gap: var(--a-gap); }
-.arena .card p { margin: 0; }
-.arena .card-message { overflow-wrap: anywhere; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; letter-spacing: -0.02em; max-width: 24ch; }
-/* The desk's 80 characters at the size below take four lines at most, so the label and the return time stay between the rules. */
-.arena .card-message[data-long] { font-size: var(--d-title); max-width: none; }
-.arena .card-return { font-family: var(--theme-font-mono); font-weight: 700; font-size: calc(160 * var(--px)); line-height: 1; white-space: nowrap; }
-/* A status card in the says-why row: the message gives way, never the return time. */
-.arena .sayswhy[data-card] b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.arena .sayswhy[data-card] span { flex: none; }
-/* A long message steps down a size and takes two lines. */
-.arena .sayswhy[data-card][data-long] { align-items: center; }
-.arena .sayswhy[data-card][data-long] b { font-size: calc(32 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Rankings: large and calm, a page at a time. */
+.rank-board { position: fixed; left: 0; right: 0; top: calc(84 * var(--px)); bottom: calc(96 * var(--px)); background: var(--b-paper); display: grid; grid-template-rows: calc(76 * var(--px)) repeat(8, minmax(0, 1fr)); }
+.rank-row { display: grid; grid-template-columns: 320fr 700fr 420fr 480fr; align-items: center; text-align: center; font-size: calc(76 * var(--px)); }
+.rank-row:nth-child(odd) { background: var(--b-panel); }
+.rank-row.h { background: var(--b-paper); font-size: calc(34 * var(--px)); letter-spacing: 0.04em; color: var(--b-mute); border-bottom: calc(4 * var(--px)) solid var(--b-ink); }
+.rank-row .rk { color: var(--b-vio); }
+#rank-view .fb { font-size: calc(36 * var(--px)); }
 
-/* Header slots a view leaves empty (the page dots, the page note, the tag, the field) take no room. */
-.arena .head .right > :empty { display: none; }
+/* Delay card, and the next match under it. */
+.delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; }
+.delay::before { content: ''; position: fixed; left: 0; right: 0; top: calc(var(--tall) + calc(264 * var(--px))); height: calc(540 * var(--px)); background: var(--b-veil); z-index: -1; }
+.delay b { display: flex; align-items: center; gap: calc(50 * var(--px)); font-size: calc(210 * var(--px)); color: var(--b-gold); white-space: nowrap; }
+.delay b[data-long] { font-size: calc(150 * var(--px)); }
+.delay span { font-size: calc(110 * var(--px)); }
+.delay p { margin: 0; max-width: calc(1700 * var(--px)); font-family: var(--theme-font-body); font-size: calc(56 * var(--px)); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.delay p[data-long] { font-size: calc(44 * var(--px)); }
+.brd .nextup { gap: calc(24 * var(--px)); }
+.nextup small { font-size: calc(32 * var(--px)); letter-spacing: 0.04em; color: var(--b-lil); }
+.nextup b { font-size: calc(56 * var(--px)); margin-right: calc(14 * var(--px)); }
+.nextup .s { flex: 1; font-size: calc(42 * var(--px)); }
 
-/* The credit slot sits at the far right of the foot. */
-.arena .foot > #credit { margin-left: auto; }
+/* Standby: the event, and one line. */
+.idle { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: calc(70 * var(--px)); text-align: center; color: var(--b-paper); }
+.idle b { max-width: calc(1760 * var(--px)); font-size: calc(170 * var(--px)); line-height: 1.08; text-wrap: balance; }
+.idle b[data-long] { font-size: calc(110 * var(--px)); }
+.idle span { max-width: calc(1600 * var(--px)); font-size: calc(64 * var(--px)); line-height: 1.2; color: var(--b-lil); text-wrap: balance; }
+.idle small { position: absolute; bottom: calc(48 * var(--px)); font-size: calc(28 * var(--px)); letter-spacing: 0.04em; color: var(--b-lil); }
 
-/* A long title takes two smaller lines, whole, beside the tag and the field. */
-.arena .head h1:has(#title[data-long]) { font-size: calc(40 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* The period word and the line under the clock size to the center column (540 px, 0.75 em a letter): --n is the
-   letters in the longest line, from setMono. Past one line's worth they take two. */
-.arena .phase, .arena .center .sub { --word: max(var(--d-fine), calc(720 * var(--px) / var(--n, 1))); }
-.arena .phase { font-size: min(var(--d-primary), var(--word)); }
-.arena .center .sub { font-size: min(var(--d-label), var(--word)); }
-
-/* ======================================================================
-   Standby with an event open: the drafting grid (allowed on standby
-   backdrops only), the event name, the time now, and the first match card.
-   The foot carries the name-only line, never the mark and caps lockup.
-   ====================================================================== */
-.arena.idle {
-  grid-template-rows: auto minmax(0, 1fr) auto var(--a-foot);
-  background-color: var(--theme-surface);
-  background-image: url('/s/shared/brand/drafting-grid.svg');
-  background-size: calc(200 * var(--px)) calc(200 * var(--px));
-  background-position: center;
-}
-.arena .idle-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
-.arena .idle-name { min-width: 0; }
-.arena .idle-event { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); letter-spacing: -0.02em; line-height: 1.05; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.arena .idle-event[data-long] { font-size: var(--d-title); -webkit-line-clamp: 3; }
-.arena .idle-game { font-size: var(--d-secondary); color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.arena .idle-now { text-align: right; flex: none; }
-.arena .idle-now .wall { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-title); line-height: 1; }
-.arena .idle-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; min-height: 0; }
-.arena .first {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(48 * var(--px));
-  background: var(--theme-surface-alt); border: var(--d-rule) solid var(--theme-rule); border-radius: var(--d-corner);
-  padding: calc(44 * var(--px)) calc(56 * var(--px));
-}
-.arena .first-what { display: grid; gap: calc(20 * var(--px)); min-width: 0; }
-.arena .first-title { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-title); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.arena .first-sides { display: flex; flex-wrap: wrap; gap: calc(16 * var(--px)) calc(48 * var(--px)); }
-.arena .first-side { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); white-space: nowrap; }
-.arena .first-side em { font-style: normal; font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); margin-right: calc(32 * var(--px)); }
-.arena .first-side[data-side='red']::before { content: ''; width: calc(14 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-red); }
-.arena .first-side[data-side='blue']::before { content: ''; width: calc(14 * var(--px)); height: calc(36 * var(--px)); border-radius: var(--d-corner-hair); background: var(--alliance-blue); }
-.arena .first-when { display: grid; gap: calc(8 * var(--px)); justify-items: end; text-align: right; }
-.arena.idle .foot { justify-content: center; }
-.arena .name-only { font-size: var(--d-fine); color: var(--theme-ink-muted); white-space: nowrap; }
+/* With no link during a match the wide band says it, so the thin one at the foot would only cover the period bar. */
+body:has(#arena[data-offline]) #reconnect { display: none; }

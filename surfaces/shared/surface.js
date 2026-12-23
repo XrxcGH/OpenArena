@@ -134,7 +134,8 @@ export function startSurface(options) {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
         // A committed match held under review keeps its last live score there until the desk posts it.
-        for (const k of Object.keys(live)) delete live[k];
+        // A stopped match keeps the last one this screen saw: the core drops it at the stop.
+        for (const k of Object.keys(live)) if (s.matches?.byKey?.[k]?.state !== 'aborted') delete live[k];
         Object.assign(live, s.live);
       }
       for (const [k, r] of Object.entries(s.matches?.byKey ?? {})) {

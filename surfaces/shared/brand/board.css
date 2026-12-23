@@ -1,0 +1,66 @@
+/* The colors of the audience, pit, and field timer screens: the approved
+   broadcast look. Two solid alliance halves, an ink bar at the top and the
+   foot, white plates, and gold for the winner, a stop, and what is next.
+   Pages use these names only, so no color is written in page CSS.
+
+   Alliance colors here are deeper than the fixed --alliance colors, so paper
+   text on them passes 4.5:1. They always come with the word RED or BLUE. */
+:root {
+  --b-red: #cf1624;
+  --b-red-deep: #8f0c18;
+  --b-red-tint: #fbe6e7;
+  --b-red-gone: #96505b;     /* the alliance number on a lost bracket row */
+  --b-blue: #0b5cc0;
+  --b-blue-deep: #083e85;
+  --b-blue-tint: #e3eefb;
+  --b-blue-gone: #436693;
+  --b-gold: #ffc21a;
+  --b-green: #7ff0b4;        /* on time */
+  --b-card-yellow: #ffe14a;
+  --b-card-red: #e5202a;
+
+  --b-ink: #120d2b;          /* bars, dark plates, text on paper */
+  --b-paper: #f8f7fd;        /* plates, text on ink */
+  --b-panel: #eeebf7;        /* every other row */
+  --b-mute: #524b72;         /* labels on paper */
+  --b-line: #cdc6e3;
+  --b-gone: #e6e1f5;         /* a lost row */
+  --b-gone-ink: #2f2752;
+  --b-vio: #5a34c4;
+  --b-vio-l: #7650e0;
+  --b-vio-dd: #22125c;
+  --b-lil: #ddd4ff;          /* second line on ink */
+  --b-wait: #4a3d86;         /* a period still to come */
+  --b-off: #39324f;          /* the period bar with no link */
+  --b-off-ink: #a9a3c0;
+  --b-off-wall: #2f2c38;     /* the field timer with no link */
+  --b-mid: #2b1a70;          /* between the two alliances behind the board */
+  --b-calm: #241a4f;
+  --b-hall: linear-gradient(104deg, transparent 0 8%, rgba(255, 255, 255, 0.07) 8% 15%, transparent 15% 19%, rgba(255, 255, 255, 0.05) 19% 20%, transparent 20% 63%, rgba(12, 4, 50, 0.28) 63% 74%, transparent 74% 79%, rgba(255, 255, 255, 0.08) 79% 88%, transparent 88%), linear-gradient(76deg, transparent 0 30%, rgba(12, 4, 50, 0.18) 30% 47%, transparent 47% 70%, rgba(255, 255, 255, 0.05) 70% 84%, transparent 84%), linear-gradient(180deg, #5b36c9, #321b82);
+  --b-low: rgba(34, 18, 92, 0.7);
+  --b-veil: rgba(18, 13, 43, 0.88);
+  --b-dim: rgba(18, 13, 43, 0.5);
+  --b-edge: rgba(255, 255, 255, 0.75);
+  --b-lines: #a89dcf;
+  --b-wire: #c3b8ef;
+  --b-shade: 0 calc(16 * var(--px)) calc(50 * var(--px)) rgba(8, 6, 30, 0.45);
+  --b-shade-s: 0 calc(8 * var(--px)) calc(20 * var(--px)) rgba(8, 6, 30, 0.4);
+  --b-drop: drop-shadow(0 calc(6 * var(--px)) calc(14 * var(--px)) rgba(8, 6, 30, 0.45));
+  --b-hazard: repeating-linear-gradient(-45deg, var(--b-ink) 0 calc(34 * var(--px)), var(--b-gold) calc(34 * var(--px)) calc(68 * var(--px)));
+}
+
+/* Graphite: the same board with gray in place of violet. */
+:root[data-event-theme='graphite'] {
+  --b-ink: #14181c;
+  --b-vio: #4e356e;
+  --b-vio-l: #7a5ca3;
+  --b-vio-dd: #2b3138;
+  --b-lil: #d8d3cb;
+  --b-wait: #4a525b;
+  --b-mid: #262c33;
+  --b-calm: #1c2126;
+  --b-hall: linear-gradient(104deg, transparent 0 8%, rgba(255, 255, 255, 0.05) 8% 15%, transparent 15% 63%, rgba(0, 0, 0, 0.2) 63% 74%, transparent 74%), linear-gradient(180deg, #3a434d, #1f252b);
+  --b-low: rgba(20, 24, 28, 0.6);
+  --b-lines: #a9aeb4;
+  --b-wire: #aab2bb;
+}

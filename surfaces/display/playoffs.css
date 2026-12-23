@@ -1,39 +1,50 @@
-/* Audience display: alliance selection and the playoff bracket. Venue tokens only. */
-#alliance-view { display: grid; grid-template-rows: auto 1fr; gap: var(--d-gap); align-content: start; }
-#alliance-table col, #alliance-table th:first-child { width: calc(260 * var(--px)); }
-/* Rows about 88 px at 1080, so 8 alliances fit with the line under them. */
-#alliance-table td { padding-top: calc(8 * var(--px)); padding-bottom: calc(8 * var(--px)); }
-#alliance-table .team-num { white-space: nowrap; }
-#alliance-table .team-nm { font-size: var(--d-fine); color: var(--theme-ink-muted); margin-left: calc(16 * var(--px)); }
-#alliance-says { min-height: 1.2em; }
+/* The playoff bracket and the alliance selection board, at 1920 by 1080. */
+.bracket { position: absolute; inset: 0; color: var(--b-paper); }
+.bracket .wires { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bracket .wires path { fill: none; stroke: var(--b-wire); stroke-width: 4; stroke-dasharray: 4 8; }
+.bracket .wires [data-tone='won'] { stroke: var(--b-paper); stroke-width: 5; stroke-dasharray: none; }
+.bracket .wires [data-tone='gold'] { stroke: var(--b-gold); stroke-width: 6; stroke-dasharray: none; }
+.bracket .ab { position: absolute; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.bracket .rounds { position: fixed; left: 0; right: 0; top: calc(var(--tall) + calc(84 * var(--px))); height: calc(40 * var(--px)); background: var(--b-vio-l); }
+.bracket .round { font-size: calc(24 * var(--px)); letter-spacing: 0.05em; }
+.bracket .low { position: absolute; left: 0; width: calc(1586 * var(--px)); top: calc(730 * var(--px)); height: calc(322 * var(--px)); background: var(--b-low); }
+.bracket .zone { display: block; font-size: calc(44 * var(--px)); line-height: 1.05; color: var(--b-lil); font-style: italic; padding-left: calc(40 * var(--px)); }
+.bracket .mb { position: absolute; width: calc(298 * var(--px)); height: calc(112 * var(--px)); color: var(--b-ink); }
+.bracket .tt { position: absolute; left: 0; right: 0; top: calc(-31 * var(--px)); height: calc(28 * var(--px)); display: flex; align-items: center; gap: calc(8 * var(--px)); font-size: calc(25 * var(--px)); color: var(--b-paper); white-space: nowrap; }
+.bracket .tt .tag { font-size: calc(24 * var(--px)); height: calc(36 * var(--px)); padding: 0 calc(12 * var(--px)); background: var(--b-gold); }
+.bracket .sco { margin-left: auto; display: flex; gap: calc(5 * var(--px)); letter-spacing: -0.02em; }
+.bracket .sco [data-low] { color: var(--b-lil); font-weight: 600; }
+.bracket .drop { font-size: calc(24 * var(--px)); letter-spacing: -0.04em; word-spacing: 0; color: var(--b-lil); font-weight: 700; }
+.bracket .row { height: calc(56 * var(--px)); display: flex; align-items: center; background: var(--b-paper); }
+.bracket .row + .row { border-top: calc(2 * var(--px)) solid var(--b-lines); }
+.bracket .no { width: calc(62 * var(--px)); height: 100%; flex: none; display: grid; place-items: center; padding-right: calc(8 * var(--px)); background: var(--c); color: var(--b-paper); font-size: calc(42 * var(--px)); clip-path: polygon(0 0, 100% 0, calc(100% - calc(8 * var(--px))) 100%, 0 100%); }
+.bracket .tms { flex: 1; min-width: 0; display: flex; justify-content: center; gap: calc(22 * var(--px)); font-size: calc(30 * var(--px)); letter-spacing: -0.02em; }
+.bracket .tms[data-count='3'], .bracket .tms[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: space-evenly; gap: 0; font-size: calc(26 * var(--px)); line-height: calc(24 * var(--px)); }
+.bracket .tms[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
+.bracket .from { padding-left: calc(12 * var(--px)); color: var(--b-mute); font-size: calc(24 * var(--px)); white-space: nowrap; }
+.bracket .row[data-won] { background: var(--c); color: var(--b-paper); }
+.bracket .row[data-lost] { background: var(--b-gone); color: var(--b-gone-ink); }
+.bracket .row[data-lost] .no { background: var(--gone); }
+.bracket .mb[data-next], .bracket .mb[data-champion] { outline: calc(6 * var(--px)) solid var(--b-gold); }
+.bracket .mb[data-next] .tt { top: calc(-41 * var(--px)); left: calc(-6 * var(--px)); height: calc(36 * var(--px)); }
+.bracket .mb[data-champion] .tt { top: calc(-38 * var(--px)); }
+.bracket .bigcup { font-size: calc(230 * var(--px)); color: var(--b-wire); }
+.bracket .stem { background: var(--b-gold); }
+.bracket .cupbar { background: var(--b-gold); color: var(--b-ink); font-size: calc(66 * var(--px)); }
+.bracket .winner { display: grid; align-content: center; justify-items: center; gap: calc(18 * var(--px)); background: var(--c); font-size: calc(36 * var(--px)); }
+.bracket .winner b { font-size: calc(104 * var(--px)); line-height: 0.76; }
+.bracket .ct { display: grid; grid-template-columns: auto auto; gap: calc(4 * var(--px)) calc(20 * var(--px)); font-size: calc(30 * var(--px)); }
+.bracket .ct span:nth-child(3):last-child { grid-column: 1 / 3; justify-self: center; }
+/* Two alliances: one box, drawn larger. */
+.bracket[data-single] { transform: scale(1.35); transform-origin: 50% 44%; }
 
-/* Every match at once, with no scrolling: the fullest column (--cards, from the renderer) sets the
-   card height. The panel is 816 px high at 1080: a 43 px column title, then the cards with 8 px
-   between them, so seven cards (8 alliances) get 101 px for three lines at the fine size. Across,
-   a card holds the alliance, three five-digit teams, a four-digit score, and Won. */
-.bracket-grid {
-  --card-h: min(calc(150 * var(--px)), calc((764 * var(--px) - 8 * var(--px) * var(--cards, 1)) / var(--cards, 1)));
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(16 * var(--px)); align-items: start;
-}
-.bracket-col { display: grid; gap: calc(8 * var(--px)); align-content: start; grid-template-rows: calc(43 * var(--px)); grid-auto-rows: var(--card-h); min-width: 0; }
-.bracket-col > .label { margin: 0; line-height: 1.1; }
-.bracket-card {
-  background: var(--theme-surface-alt); border-radius: var(--d-corner-sm);
-  padding: 0 calc(10 * var(--px)); display: grid; align-content: center; gap: calc(1 * var(--px)); min-width: 0;
-}
-.bracket-head { display: flex; justify-content: space-between; align-items: baseline; gap: calc(12 * var(--px)); }
-.bracket-title { font-size: var(--d-fine); line-height: 1.1; font-weight: 700; white-space: nowrap; }
-.bracket-word { font-family: var(--theme-font-mono); font-size: var(--d-fine); line-height: 1.1; color: var(--theme-ink-muted); text-transform: uppercase; white-space: nowrap; }
-.bracket-row {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: calc(8 * var(--px)); align-items: baseline;
-  font-size: var(--d-fine); line-height: 1.15; padding-left: calc(8 * var(--px)); border-left: calc(10 * var(--px)) solid var(--theme-rule);
-}
-.bracket-row[data-side='red'] { border-left-color: var(--alliance-red); }
-.bracket-row[data-side='blue'] { border-left-color: var(--alliance-blue); }
-.bracket-label { white-space: nowrap; }
-.bracket-teams { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--theme-ink-muted); letter-spacing: -0.02em; min-width: 0; }
-.bracket-score { font-family: var(--theme-font-mono); font-weight: 700; }
-.bracket-won { font-family: var(--theme-font-mono); font-weight: 700; color: var(--theme-accent); min-width: 3ch; }
-.bracket-row[data-won] .bracket-label { font-weight: 800; }
-/* One or two columns leave room for larger rows. */
-.bracket-grid[data-roomy] .bracket-row { font-size: var(--d-label); gap: calc(16 * var(--px)); }
+/* Alliance selection */
+.brd .sel { left: calc(50 * var(--px)); right: calc(50 * var(--px)); top: calc(112 * var(--px)); bottom: calc(36 * var(--px)); padding: 0 calc(22 * var(--px)) calc(22 * var(--px)); display: grid; grid-template-rows: calc(62 * var(--px)) repeat(var(--rows), minmax(0, 1fr)); gap: calc(10 * var(--px)); }
+.sel .r { display: grid; grid-template-columns: calc(110 * var(--px)) repeat(var(--picks), minmax(0, 1fr)); gap: calc(12 * var(--px)); background: var(--b-panel); font-size: calc(62 * var(--px)); }
+.sel .r > div { display: grid; place-items: center; }
+.sel .hd { background: none; font-size: calc(26 * var(--px)); letter-spacing: 0.03em; color: var(--b-mute); border-bottom: calc(4 * var(--px)) solid var(--b-ink); }
+.sel .a { background: var(--b-ink); color: var(--b-paper); }
+.sel .e { margin: calc(12 * var(--px)) calc(10 * var(--px)); border: calc(3 * var(--px)) dashed var(--b-lines); font-size: calc(42 * var(--px)); }
+.sel .r[data-now] { background: var(--b-gold); box-shadow: 0 0 0 calc(5 * var(--px)) var(--b-gold); }
+.sel .r[data-now] .e { border-color: var(--b-dim); }
+.sel .r[data-now] .e[data-pick] { border: calc(5 * var(--px)) solid var(--b-ink); background: var(--b-paper); }

@@ -738,7 +738,7 @@ export function deckTimesNote(rows, nowMs) {
 // ---------------------------------------------------------------------------
 
 /** Rankings rows a page on the audience display. */
-export const RANK_PAGE = 6;
+export const RANK_PAGE = 8;
 /** Rankings rows on the pit screen at the dense tier; more teams page by this many. */
 export const PIT_RANK_ROWS = 12;
 /** Rows of the pit list on the pit screen; each holds one, two, or four teams. */
