@@ -314,6 +314,15 @@ describe('putting a withdrawn team back', () => {
     expect(sides(cleared)).toEqual(sides(after()));
   });
 
+  it('forgets a no-show from before the team withdrew once a change has it play that match again', () => {
+    const out = after({ kind: 'noShow', matchKey: 'qm4', team: t(2), counts: 'zero' }, { kind: 'withdraw', team: t(2), replacement: t(9) });
+    for (const again of [{ kind: 'swap', matchKey: 'qm4', team: t(9), replacement: t(2) }, { kind: 'withdraw', team: t(9), replacement: t(2) }] as const) {
+      const p = ok(planScheduleEdit(more(out, again, { kind: 'withdraw', team: t(2) }), { kind: 'putBack', team: t(2) }));
+      expect(p.changes.find((c) => c.matchKey === 'qm4')!.after.flatMap((s) => s.noShows ?? [])).toEqual([]);
+      expect(p.notes.join(' ')).not.toContain('as before it withdrew');
+    }
+  });
+
   it('works with no match left, and names a match under way', () => {
     const ctx = after({ kind: 'withdraw', team: t(2) });
     const records = ctx.records.map((r) => ({ ...r, state: r.match.number === 5 ? ('running' as const) : ('posted' as const) }));

@@ -338,6 +338,8 @@ function planPutBack(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
   /** The no-shows from before it withdrew. A second withdrawal finds only the mark of the first. */
   const absent = new Map<string, NoShowCount>();
   for (const e of ctx.edits ?? []) {
+    // A swap, or a place it filled for another team, has it play there again: the old mark is over.
+    if (e.kind === 'swap' ? e.team === team || e.replacement === team : e.replacement === team) for (const k of e.matchKeys) if (e.kind === 'swap' || taken.get(k)?.replacement) absent.delete(k);
     if (e.team !== team) continue;
     if (e.kind === 'withdraw') {
       for (const k of e.matchKeys) {
