@@ -337,7 +337,8 @@ function oneMoreWords(more: FitOneMore, stop: FitStop, resetSec: number): string
   const ways = [`${hours(more.extraMinutes)} more on the last day`];
   if (more.cycleTimeSec !== null) {
     const short = more.resetSec! < resetSec ? `, which leaves ${minutes(more.resetSec!)} to reset the field instead of ${minutes(resetSec)}` : '';
-    ways.push(`a cycle of ${minutes(more.cycleTimeSec)}${short}`);
+    // In the unit of the box on the page, rounded down so that it works as typed.
+    ways.push(`${Math.floor(more.cycleTimeSec / 0.6) / 100} minutes between starts on one field${short}`);
   }
   if (more.fieldsTogether) ways.push('fields that start their matches at the same time');
   if (stop === 'turnaround') ways.push('a shorter turnaround');
