@@ -364,7 +364,7 @@ export function qualificationBlocks(c: DayContext, starts: readonly number[], ot
   return out;
 }
 
-export const byTime = (a: TimedBlock, b: TimedBlock): number => a.day - b.day || a.start - b.start || a.end - b.end;
+export const byTime = (a: TimedBlock, b: TimedBlock): number => a.start - b.start || Number(Boolean(a.inside)) - Number(Boolean(b.inside)) || a.end - b.end;
 
 /** Every day's end, and the last day's three finish times. */
 export function dayEnds(c: DayContext, starts: readonly number[], blocks: readonly TimedBlock[]): DayEnd[] {
@@ -396,9 +396,10 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
     const start = openings.find((b) => b.day === day && b.kind !== 'doors');
     if (start && c.doors[day] != null && start.start < c.doors[day]!) say('amber', `${start.title} on day ${day + 1} would start ${oClock(start.start)}, before the doors open`);
   });
-  for (const lunch of plan.blocks.filter((b) => b.kind === 'lunch')) {
+  const lunches = plan.blocks.filter((b) => b.kind === 'lunch');
+  for (const lunch of lunches) {
     const min = blockSec(plan, lunch, s) / 60;
-    if (min > lunch.min) say('amber', `A lunch takes ${min} minutes, was ${lunch.min}. Tell the food people`);
+    if (min > lunch.min) say('amber', `Lunch${lunches.length > 1 ? ` on day ${('day' in lunch.place ? lunch.place.day : qualDay(plan)) + 1}` : ''} takes ${min} minutes, was ${lunch.min}. Tell the food people`);
   }
   if (r.each === 0) return out;
   const last = r.days.length - 1;
@@ -564,11 +565,14 @@ export function placesFor(plan: DayPlan, s: DaySeason, id: string): PlaceChoice[
   const dayWord = (day: number) => (plan.days.length > 1 ? `, day ${day + 1}` : '');
   if (block.fun && plan.funInLunch) for (const l of plan.blocks.filter((b) => b.kind === 'lunch')) places.push([{ at: 'lunch', block: l.id }, `Lunch${dayWord('day' in l.place ? l.place.day : qualDay(plan))}`]);
   if (block.kind !== 'lunch' && !block.fun) plan.days.forEach((_, day) => places.push([{ at: 'start', day }, `Before the first match${dayWord(day)}`]));
-  if (block.kind === 'lunch' || block.kind === 'break' || block.kind === 'own') plan.days.forEach((_, day) => places.push([{ at: 'time', day, time: block.kind === 'lunch' ? '12:00' : '15:00' }, `At ${block.kind === 'lunch' ? '12:00' : '3:00'}${dayWord(day)}`]));
+  const lunchDay = 'day' in block.place ? block.place.day : qualDay(plan);
+  // A lunch stays on its day: every day has its own.
+  if (block.kind === 'lunch') for (const time of ['11:30', '12:00', '12:30', '13:00']) places.push([{ at: 'time', day: lunchDay, time }, `At ${sayTime(time)}${dayWord(lunchDay)}`]);
+  if (block.kind === 'break' || block.kind === 'own') plan.days.forEach((_, day) => places.push([{ at: 'time', day, time: '15:00' }, `At 3:00${dayWord(day)}`]));
   if (block.kind !== 'lunch') plan.days.forEach((_, day) => (day < qualDay(plan) || !plan.playoffs ? places.push([{ at: 'dayEnd', day }, `End of day ${day + 1}`]) : undefined));
   if (plan.selection) {
     if (block.kind !== 'lunch') places.push([{ at: 'qualEnd' }, 'End of qualification']);
-    places.push([{ at: 'selection' }, 'After selection']);
+    if (block.kind !== 'lunch' || lunchDay === plan.selection.day) places.push([{ at: 'selection' }, 'After selection']);
   }
   if (format && plan.playoffs && block.kind !== 'lunch') for (const m of plannedPlayoffs(format).matches.slice(1)) if ((plan.playoffs.breaks[m.id] ?? 0) > 0) places.push([{ at: 'playoff', before: m.id }, `Before ${playoffName(format, m.id).toLowerCase()}`]);
   if (block.kind !== 'lunch') places.push([{ at: 'end' }, plan.playoffs ? 'After the finals' : 'At the end']);

@@ -144,6 +144,8 @@ export class Day {
     if (!saved || !this.#published()) return refuse('Publish the schedule first.');
     const old = this.#old(input.rev);
     if (old) return old;
+    // Working out the ways takes up to a second, and Stop All must never wait for it.
+    if (input.way !== 'plan' && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A match is running. Choose after it ends.');
     const facts = this.#facts();
     const way = input.way === 'plan' ? { plan: saved.plan, run: runDay(saved.plan, season, facts), title: '' } : lateWays(saved.plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
     if (!way) return refuse('The day has changed. Look at the ways again.', 409);
