@@ -270,14 +270,18 @@ describe('a flood from the event network', () => {
     // The piles above came from the attacker's address, so this one is new.
     const all: Socket[] = [];
     let closed = 0;
+    // Each batch connects before the next is dialed: a busy system refuses a longer queue before OpenArena sees it.
+    const batch: Promise<unknown>[] = [];
     for (let i = 0; i < ADDRESS_CONNECTIONS + 20; i += 1) {
-      if (i % 100 === 0) await wait(50);
+      if (i % 20 === 0) await Promise.all(batch.splice(0));
       const s = dial({ port: core.port, host: '127.0.0.1', localAddress: '127.0.0.3' });
+      batch.push(new Promise((r) => s.once('connect', r).once('close', r)));
       all.push(s);
       s.on('error', () => undefined);
       s.on('close', () => (closed += 1));
       s.resume();
     }
+    await Promise.all(batch);
     await wait(1500);
     expect(closed).toBe(20);
     expect((await desk.get('/api/health')).status).toBe(200);
