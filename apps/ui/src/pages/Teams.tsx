@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
@@ -53,7 +54,7 @@ export function TeamsPage(_props: PageProps) {
 /** Paste or open a CSV. Unknown columns are refused by name, before any row is read. */
 export function TeamImport() {
   const { desk, refresh, toast } = useDesk();
-  const [csv, setCsv] = useState('');
+  const [csv, setCsv] = useKept(setupKey(desk, 'teams'), () => '');
   const [replace, setReplace] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);

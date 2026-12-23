@@ -2,8 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, GROUNDWORK_URL, PRODUCT_NAME, STATUS_CARD_LABELS, message, robotsMayRun, says, type DeskInfo, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, post, useDesk, type DeskContextValue } from './desk.js';
+import { signInAskStore } from './lib/signInAsk.js';
+import { useStore } from './lib/store.js';
 import { setUiScale, stepUiScale, UI_SCALES, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES, PAGE_SECTIONS } from './pages/index.js';
+import { SignInAsk } from './shell/AdminGate.js';
 import { setColors, setMode, syncDesktopAppearance, useAppearance, type Colors } from './shell/appearance.js';
 import { EventBar, type Theme } from './shell/EventBar.js';
 import { Icon } from './shell/icons.js';
@@ -39,6 +42,7 @@ export function App() {
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
   const narrow = useNarrowWindow();
+  const signInAsked = useStore(signInAskStore) !== null;
   const [narrowOpen, setNarrowOpen] = useState(false);
   const collapsed = narrow ? !narrowOpen : collapsedPref;
   const overlay = narrow && narrowOpen;
@@ -341,7 +345,7 @@ export function App() {
 
   return (
     <div className="shell">
-      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null} />
+      <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
@@ -349,6 +353,7 @@ export function App() {
           {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
           {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
+          <SignInAsk />
         </DeskContext.Provider>
       ) : (
         body

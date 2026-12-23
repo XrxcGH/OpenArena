@@ -70,6 +70,8 @@ export interface ApiRoute {
   path: string;
   /** Roles that may use it; empty means anyone, signed in or not. */
   roles: Role[];
+  /** The role the operator UI offers to sign in as when this route refuses. A route for one role needs none. */
+  signIn?: Role;
   loopbackOnly: boolean;
   says: string;
   handle: (d: ApiDeps, c: Ctx) => Reply | Promise<Reply>;
@@ -431,8 +433,8 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
           session ? 403 : 401,
           `${message('auth.needRole').what} It needs: ${route.roles.map((r) => ROLE_LABELS[r]).join(' or ')}.`,
           undefined,
-          // Official-only routes (corrections, disputes): the operator UI offers the Official sign-in in place.
-          route.roles.length === 1 && route.roles[0] === 'official' ? { signIn: 'official' } : undefined,
+          // Routes for one role (corrections, the schedule, backups): the operator UI offers that sign-in in place.
+          route.signIn ? { signIn: route.signIn } : route.roles.length === 1 && (route.roles[0] === 'official' || route.roles[0] === 'admin') ? { signIn: route.roles[0] } : undefined,
         ),
       );
     }

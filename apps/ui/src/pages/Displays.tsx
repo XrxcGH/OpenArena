@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type EventTheme, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
+import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
@@ -245,8 +246,10 @@ function CertificateSteps() {
 export function NetworkPicker({ onSaved, submitLabel = 'Save networks', extra, note }: { onSaved?: () => void; submitLabel?: string; extra?: ReactNode; note?: ReactNode }) {
   const { desk, refresh, toast } = useDesk();
   const current = new Map(desk.app.bindings.filter((b) => b.address !== '127.0.0.1').map((b) => [b.address, b.category]));
-  const [picked, setPicked] = useState<Map<string, NetworkCategory>>(current);
-  const [port, setPort] = useState(desk.app.port || DEFAULT_PORT);
+  const [kept, setKept] = useKept<Array<[string, NetworkCategory]>>(setupKey(desk, 'networks'), () => [...current]);
+  const picked = new Map(kept);
+  const setPicked = (next: (m: Map<string, NetworkCategory>) => Map<string, NetworkCategory>) => setKept((m) => [...next(new Map(m))]);
+  const [port, setPort] = useKept(setupKey(desk, 'port'), () => desk.app.port || DEFAULT_PORT);
   const [ack, setAck] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);

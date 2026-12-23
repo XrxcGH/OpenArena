@@ -33,6 +33,7 @@ const route = (path: string, text: string, handle: (p: Playoffs, c: Ctx) => Comm
   method: 'POST',
   path,
   roles: ROLES,
+  signIn: 'desk',
   loopbackOnly: false,
   says: text,
   handle: (d, c) => run(d, (p) => handle(p, c)),

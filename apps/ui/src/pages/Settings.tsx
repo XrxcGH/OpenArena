@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FTC_BENCH_TESTS, UNVERIFIED_LABEL, says } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { robotNotOffered, robotUiShown } from '../lib/program.js';
-import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { AdminGate, PageHeader, useAdmin } from '../shell/AdminGate.js';
 import { AppearanceCard } from '../shell/AppearanceCard.js';
 import { Problems } from '../shell/Modal.js';
 import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
@@ -11,7 +11,7 @@ import { robotAction } from './robotApi.js';
 
 export function SettingsPage({ state }: PageProps) {
   const { desk, restartCore, matchRunning } = useDesk();
-  const admin = desk.session?.role === 'admin';
+  const { shown: adminShown } = useAdmin();
   return (
     <>
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
@@ -36,7 +36,7 @@ export function SettingsPage({ state }: PageProps) {
               <RobotSwitch />
             </AdminGate>
           </Card>
-          {admin && desk.app.experimental.ftcRobotControlUnverified ? (
+          {adminShown && desk.app.experimental.ftcRobotControlUnverified ? (
             <Card title="Robot control for this event">
               <RobotControlTest state={state} />
             </Card>

@@ -134,6 +134,8 @@ export const MESSAGES = {
   'access.defaultCode': m('access.defaultCode', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it on the Roles and access page if you want one that only your crew knows.'),
   'access.defaultCodeHere': m('access.defaultCodeHere', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it here if you want one that only your crew knows.'),
   'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
+  'access.signInToGoOn': m('access.signInToGoOn', 'Type the admin code to go on.', 'What you typed is still here.'),
+  'access.signInEnded': m('access.signInEnded', 'Your admin sign-in ended.', 'Type the admin code to go on. What you typed is still here.'),
   'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so OpenArena refused it.', 'Use OpenArena\'s own pages.'),
   'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
   'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for Admin or Field lead.', 'Type the admin code on the device.'),

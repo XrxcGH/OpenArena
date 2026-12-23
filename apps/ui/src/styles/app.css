@@ -344,6 +344,7 @@
   flex: none;
 }
 .admin-form {
+  margin-bottom: var(--space-3);
   max-width: 520px;
 }
 .admin-form .input {
