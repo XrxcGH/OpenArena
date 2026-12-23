@@ -12,7 +12,7 @@ import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
-import { matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { fieldLabel, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
@@ -138,6 +138,8 @@ async function refresh() {
     r.stations?.map((/** @type {any} */ s) => (s.lastSeenMsAgo === null ? -1 : Math.floor(s.lastSeenMsAgo / 20000))),
     r.candidates,
     r.restoredAwaitingConfirm,
+    // The field names arrive with public state, which may land after the first review.
+    tabletState()?.event?.fields,
   ]);
   last = r;
   if (shape !== lastShape) {
@@ -340,7 +342,9 @@ function draw() {
   const state = v.record.state;
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
-  setChips(matchTitle(v.record.match), v.record.match.fieldId ? `Field ${v.record.match.fieldId}` : null);
+  const fieldId = v.record.match.fieldId;
+  const pub = tabletState();
+  setChips(matchTitle(v.record.match), fieldId ? (pub ? fieldLabel(pub, fieldId) : `Field ${fieldId}`) : null);
 
   // Score tiles: the side, who leads, the score, and the teams.
   /** @type {Record<string, number>} */

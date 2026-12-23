@@ -162,7 +162,7 @@ describe('fields', () => {
     const state = stateWith([one, two]);
     expect(nowPlaying(state, '1').map((r) => r.match.number)).toEqual([4]);
     expect(nowPlaying(state, null).map((r) => r.match.number)).toEqual([3, 4]);
-    expect(nowPlayingLine(two)).toBe('Now playing on Field 2: Qualification 4');
+    expect(nowPlayingLine(state, two)).toBe('Now playing on Field 2: Qualification 4');
   });
 });
 

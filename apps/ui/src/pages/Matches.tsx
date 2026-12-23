@@ -217,7 +217,7 @@ export function MatchesPage({ state }: PageProps) {
                       return (
                         <tr key={k} className={ACTIVE.has(m.state) ? 'current' : undefined}>
                           <td className="num">{matchShort(m.match)}</td>
-                          <td>{m.match.fieldId}</td>
+                          <td>{fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}</td>
                           <td>
                             {m.match.sides.map((s) => (
                               <SideTeams key={s.id} id={s.id} teams={s.teams} />

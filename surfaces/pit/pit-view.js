@@ -95,7 +95,7 @@ export function nowCard(state, nowMs, opts) {
       words = [clock.periodLabel || ARENA_WORDS.liveScore, practice ? ARENA_WORDS.practiceTag : unofficial];
       time = clock.text;
     } else {
-      words = [statusTag(kind, { practice })?.word ?? '', practice ? '' : unofficial];
+      words = [statusTag(kind, { practice, state: record.state })?.word ?? '', practice ? '' : unofficial];
       if (kind === 'setup' || kind === 'replay') {
         time = clock.text;
         timeLabel = ARENA_WORDS.matchLength;

@@ -620,9 +620,9 @@ export function nowPlaying(state, exceptFieldId) {
   return out.sort((a, b) => a.match.fieldId.localeCompare(b.match.fieldId, undefined, { numeric: true }));
 }
 
-/** "Now playing on Field 2: Qualification 4". @param {MatchRecord} record */
-export function nowPlayingLine(record) {
-  return `${NOW_PLAYING} on Field ${record.match.fieldId}: ${matchTitle(record.match)}`;
+/** "Now playing on Field 2: Qualification 4", with the event's name for the field. @param {PublicState} state @param {MatchRecord} record */
+export function nowPlayingLine(state, record) {
+  return `${NOW_PLAYING} on ${fieldLabel(state, record.match.fieldId)}: ${matchTitle(record.match)}`;
 }
 
 /**
@@ -889,7 +889,7 @@ export function saysFor(kind, opts = {}) {
  * The header's status tag: a word, an icon, and its tone (`out` outline,
  * `inv` ink fill, `fill` accent fill, `stop` Ember).
  * @param {MatchViewKind} kind
- * @param {{ practice?: boolean }} [opts]
+ * @param {{ practice?: boolean, state?: string }} [opts] `state` tells scoring and committed from under review, as in saysFor.
  * @returns {{ word: string, icon: IconName | null, tone: 'out' | 'inv' | 'fill' | 'stop' } | null}
  */
 export function statusTag(kind, opts = {}) {
@@ -901,8 +901,10 @@ export function statusTag(kind, opts = {}) {
       return { word: ARENA_WORDS.replay, icon: 'clock', tone: 'out' };
     case 'live':
       return { word: ARENA_WORDS.liveScore, icon: 'dot', tone: 'out' };
-    case 'review':
-      return { word: ARENA_WORDS.underReview, icon: 'clock', tone: 'out' };
+    case 'review': {
+      const word = opts.state === 'scoring' ? ARENA_WORDS.scorersEntering : opts.state === 'committed' ? ARENA_WORDS.committed : ARENA_WORDS.underReview;
+      return { word, icon: 'clock', tone: 'out' };
+    }
     case 'final':
       return { word: ARENA_WORDS.final, icon: 'check', tone: 'inv' };
     case 'stopped':

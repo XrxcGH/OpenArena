@@ -69,9 +69,16 @@ describe('the pit now strip', () => {
     const state = { ...base, results: { ...base.results, 'demo:qm2': result('demo:qm2', 90, 60) } };
     const live = { 'demo:qm2': [{ id: 'red', score: 85 }, { id: 'blue', score: 60 }] };
     const card = nowCard(state, start + 200_000, { timing, live, labels, clockText });
-    expect(card.label).toBe(`Now · ${ARENA_WORDS.underReview} · ${PIT_WORDS.scoreUnofficial}`);
+    expect(card.label).toBe(`Now · ${ARENA_WORDS.committed} · ${PIT_WORDS.scoreUnofficial}`);
     expect(card.sides?.map((s) => s.score)).toEqual([85, 60]);
     expect(nowCard(state, start + 200_000, { timing, labels, clockText }).sides).toBeNull();
+  });
+
+  it('tells scorers still entering from the head referee reviewing and a committed score', () => {
+    const label = (state: string) => nowCard(schedule(2, state, { startedAt: iso(start) }), start + 200_000, { timing, labels, clockText }).label;
+    expect(label('scoring')).toBe('Now \u00b7 Scorers entering');
+    expect(label('underReview')).toBe('Now \u00b7 Under review');
+    expect(label('committed')).toBe('Now \u00b7 Committed');
   });
 
   it('shows the last result with Final between matches', () => {

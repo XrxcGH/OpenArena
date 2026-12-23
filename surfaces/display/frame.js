@@ -94,8 +94,8 @@ export function matchOf(state, record) {
  * @returns {Tag | null}
  */
 export function headTag(state, kind, record) {
-  if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(record.match.fieldId), icon: null, tone: 'out' };
-  return statusTag(kind, { practice: record ? isPractice(record.match) : false });
+  if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(fieldWord(state, record.match.fieldId)), icon: null, tone: 'out' };
+  return statusTag(kind, { practice: record ? isPractice(record.match) : false, state: record?.state });
 }
 
 /**
@@ -236,7 +236,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
     sub: up.atMs !== null ? startsIn(up.label, minutesUntil(up.atMs, nowMs)) : '',
     rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }),
     says: timed ? { ...(up.label === ESTIMATE ? SAYS.upNextEstimated : SAYS.upNextScheduled), icon: 'clock' } : null,
-    rec: last || (playing ? nowPlayingLine(playing) : ''),
+    rec: last || (playing ? nowPlayingLine(state, playing) : ''),
   };
 }
 

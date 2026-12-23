@@ -174,7 +174,7 @@ async function panel(first: unknown) {
     for (const fn of form!.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
     await vi.advanceTimersByTimeAsync(10);
   };
-  return { core, app, poll, press, disqualify, commit, signIn, text: () => app.textContent };
+  return { core, app, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent };
 }
 
 // The first import of the page and everything it uses is slow on a busy computer.
@@ -223,6 +223,16 @@ describe('the head referee panel after a sign-in', () => {
     await p.signIn();
     await p.poll();
     expect(p.text()).toContain('99901');
+  });
+});
+
+describe('the head referee panel bar', () => {
+  it("names the field by the event's label, never by its id", async () => {
+    const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
+    vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => ({ event: { fields: [{ fieldId: '1', label: 'North field' }] } }) }));
+    const p = await panel(review(4));
+    expect(p.field()).toBe('North field');
+    vi.doUnmock('../shared/tablet.js');
   });
 });
 
