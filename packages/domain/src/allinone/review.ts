@@ -233,6 +233,10 @@ export interface StationEntered {
   total: number;
   /** Values of this station that no tablet sent and the head referee did not set. They count as zero. */
   untouched: string[];
+  /** Values its tablet did not send that the head referee set. */
+  refereeSet: number;
+  /** Values its tablet sent that the head referee set to something else. */
+  refereeChanged: number;
 }
 
 /** How many of a station's values its tablet sent. The desk and the head referee panel both read this. */
@@ -248,10 +252,22 @@ export function stationEntered(
 }
 
 /** What stays in the score when a station that sent part of its values is marked lost. */
-export function lostPartWords(n: { entered: number; total: number }): string {
-  if (n.entered === 0) return `It sent no values, so all ${n.total} count as zero.`;
-  if (n.entered >= n.total) return `What it sent, all ${n.total} values, stays in the score.`;
-  return `What it sent, ${n.entered} of ${n.total} values, stays in the score. The rest count as zero.`;
+export function lostPartWords(n: Omit<StationEntered, 'stationId'>): string {
+  const rest = n.total - n.entered;
+  const zero = n.untouched.length;
+  if (n.entered === 0 && zero === n.total) return `It sent no values, so all ${n.total} count as zero.`;
+  const count = n.entered >= n.total ? `all ${n.total}` : `${n.entered} of ${n.total}`;
+  const sent =
+    n.entered === 0
+      ? 'It sent no values.'
+      : n.refereeChanged > 0
+        ? `It sent ${count} values, and the head referee changed ${n.refereeChanged} of them.`
+        : `What it sent, ${count} values, stays in the score.`;
+  if (rest <= 0) return sent;
+  const them = n.entered === 0 ? 'them all' : 'the rest';
+  if (zero === rest) return `${sent} The rest count as zero.`;
+  if (zero > 0) return `${sent} Of ${n.entered === 0 ? 'them' : 'the rest'}, ${zero} ${zero === 1 ? 'counts' : 'count'} as zero.`;
+  return `${sent} The head referee ${n.refereeSet === rest ? '' : 'or another station '}set ${them}.`;
 }
 
 type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
@@ -304,8 +320,12 @@ export function mergeEntries(
   for (const st of stations) {
     if (!entries[st.stationId] || st.side === undefined || st.stationId === HEAD_REFEREE_STATION) continue;
     const def = { stationId: st.stationId, side: st.side, fields: st.fields ?? [] };
-    const untouched = [...pathsForStation(pack, def, sides).keys()].filter((p) => !byPath.has(p) && !(p in hr));
-    entered.push({ stationId: st.stationId, ...stationEntered(pack, def, sides, entries[st.stationId]), untouched });
+    const paths = [...pathsForStation(pack, def, sides).keys()];
+    const untouched = paths.filter((p) => !byPath.has(p) && !(p in hr));
+    const sent = entries[st.stationId]!.flat ?? {};
+    const refereeSet = paths.filter((p) => p in hr && !(p in sent)).length;
+    const refereeChanged = paths.filter((p) => p in hr && p in sent && JSON.stringify(hr[p]) !== JSON.stringify(sent[p])).length;
+    entered.push({ stationId: st.stationId, ...stationEntered(pack, def, sides, entries[st.stationId]), untouched, refereeSet, refereeChanged });
   }
   const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
   const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);

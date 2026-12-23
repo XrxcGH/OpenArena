@@ -74,9 +74,11 @@ async function panel(first: unknown) {
       core.marks[matchKey] = [...(core.marks[matchKey] ?? []).filter((t) => t !== team), ...(marked ? [team] : [])];
     }
     if (url === '/api/review/commit') delete core.marks[core.commits.at(-1)!.matchKey];
-    const shown = core.answer as { matchKey?: string | null; view?: Record<string, unknown> | null };
+    // A function answers by address, as the core does for ?match=.
+    const answer = typeof core.answer === 'function' ? (core.answer as (url: string) => unknown)(url) : core.answer;
+    const shown = answer as { matchKey?: string | null; view?: Record<string, unknown> | null };
     if (shown.view && !shown.view.fixed) shown.view.dqMarks = core.marks[shown.matchKey!] ?? [];
-    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : core.answer) : { pack: null, profile: null };
+    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : answer) : { pack: null, profile: null };
     const status = (body as { http?: number }).http ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(body) };
   });
@@ -375,6 +377,48 @@ describe('a running match on the head referee panel', () => {
     plus.click();
     await p.poll();
     expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { matchKey: 'demo:qm4', values: { 's.red.minorFouls': 1 } }]);
+  });
+});
+
+describe('the head referee panel with two fields', () => {
+  /** Answers as the core does: the match asked for, else one waiting for review, else a running one. */
+  const twoFields = (states: Record<number, string>) => (url: string) => {
+    const all = Object.entries(states).map(([n, state]) => review(Number(n), [`9991${n}`, `9992${n}`], { state }));
+    const asked = new URL(url, 'http://core').searchParams.get('match');
+    const inState = (...s: string[]) => all.find((a) => s.includes(a.view.record.state));
+    const hit = asked ? all.find((a) => a.matchKey === asked) : (inState('scoring', 'underReview') ?? inState('running'));
+    return { ...(hit ?? nothingWaiting), candidates: all.flatMap((a) => a.candidates) };
+  };
+
+  it('stays on the running match it opened when a match on the other field ends, and offers a button to it', async () => {
+    const states: Record<number, string> = { 1: 'running', 2: 'running' };
+    const p = await panel(twoFields(states));
+    expect(p.text()).toContain('99911');
+    states[2] = 'scoring';
+    await p.poll();
+    await p.poll();
+    expect(p.text()).toContain('99911');
+    expect(p.text()).not.toContain('99912');
+    expect(p.text()).toContain('Qualification 2 is waiting for review.');
+    // Under the fouls, so no foul button moves when it appears.
+    expect(p.text().indexOf('is waiting for review.')).toBeGreaterThan(p.text().indexOf('The match is running.'));
+    states[1] = 'scoring';
+    await p.poll();
+    expect(p.text()).toContain('99911');
+    await p.press('Open Qualification 2');
+    expect(p.text()).toContain('99912');
+    await p.poll();
+    expect(p.text()).toContain('99912');
+    expect(p.text()).toContain('Qualification 1 is waiting for review.');
+  });
+
+  it('moves on by itself once its match is committed', async () => {
+    const states: Record<number, string> = { 1: 'underReview', 2: 'underReview' };
+    const p = await panel(twoFields(states));
+    states[1] = 'committed';
+    await p.poll();
+    expect(p.text()).toContain('99912');
+    expect(p.text()).not.toContain('is waiting for review.');
   });
 });
 

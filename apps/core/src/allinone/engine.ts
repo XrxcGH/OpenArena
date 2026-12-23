@@ -34,7 +34,6 @@ import {
   PLAYOFF_SAYS,
   says,
   shapeFromProfile,
-  stationEntered,
   SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
   HEAD_REFEREE_STATION,
@@ -1027,8 +1026,8 @@ export class Engine {
     if (why) return refuse(why);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type why the station is lost (3 to 200 characters).', 422);
-    const entry = this.state.scoring.entries[record.match.matchKey]?.[station.stationId];
-    const part = entry ? ` ${lostPartWords(stationEntered(this.pack()!, station, record.match.sides, entry))}` : '';
+    const sent = this.reviewView(record.match.matchKey)?.entered.find((s) => s.stationId === station.stationId);
+    const part = sent ? ` ${lostPartWords(sent)}` : '';
     const ev = this.#write('desk.score.stationLost', { matchKey: record.match.matchKey, stationId: input.stationId, reason, byRole: role }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
     return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], says: `${this.#stationLabel(String(input.stationId))} is marked lost for ${matchName(record.match)}.${part}` };
   }

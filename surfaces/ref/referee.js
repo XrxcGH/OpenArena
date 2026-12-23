@@ -57,6 +57,8 @@ const guard = touchGuard(app, document, () => {
 });
 /** @type {string | null} */
 let chosen = null;
+/** @type {string | null} The match that opened by itself. It stays while it runs or is in review, so another field never moves the panel. */
+let held = null;
 /** @type {Record<string, unknown>} Values staged in "Set a value", saved together with a reason. */
 let pending = {};
 /** @type {Record<string, unknown>} Values sent on a tap (a settled difference, a foul), shown until the core answers. */
@@ -100,9 +102,15 @@ const timeOf = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 };
 
+/** Whether a match waits for the head referee, or with `running` also runs. A posted one never does. @param {{ state: string, unfinished?: unknown }} m @param {boolean} [running] */
+const inReview = (m, running = false) => m.state === 'scoring' || m.state === 'underReview' || (Boolean(m.unfinished) && m.state !== 'posted') || (running && m.state === 'running');
+
 async function refresh() {
   if (signingIn) return;
-  const r = await get(`/api/review${chosen ? `?match=${encodeURIComponent(chosen)}` : ''}`);
+  const asked = chosen ?? held;
+  const r = await get(`/api/review${asked ? `?match=${encodeURIComponent(asked)}` : ''}`);
+  // The panel moved to another match while this answer was on its way.
+  if (asked !== (chosen ?? held)) return;
   if (r.status === 401 || r.status === 403) {
     signingIn = true;
     lastShape = '';
@@ -129,6 +137,12 @@ async function refresh() {
     return;
   }
   lostBand?.remove();
+  if (!chosen) {
+    const was = held;
+    held = r.view && inReview({ state: r.view.record.state, unfinished: r.view.unfinished }, true) ? r.matchKey : null;
+    // Done with: the core picks the next one.
+    if (was && !held) return refresh();
+  }
   const loaded = new Set(Object.values(tabletState()?.matches?.onField ?? {}).filter(Boolean));
   // With no match in review the last line stays, but only until the next match is on the field.
   if (onField && !r.view && line && [...loaded].some((k) => !onField?.has(k))) {
@@ -326,7 +340,7 @@ function draw() {
     app.append(band({ tone: 'warn', icon: 'bang', what: 'This event was rebuilt from a backup.', todo: 'Confirm the next match before anything starts.' }, [h('div', { class: 'band-act' }, [b])]));
   }
 
-  const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string }>} */ (r.candidates ?? []);
+  const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string, unfinished?: boolean }>} */ (r.candidates ?? []);
   const v = r.view;
   if (candidates.length > 1 || (!v && candidates.length > 0) || chosen) {
     const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
@@ -337,6 +351,7 @@ function draw() {
     pick.value = chosen ?? '';
     pick.addEventListener('change', () => {
       chosen = pick.value || null;
+      held = null;
       pending = {};
       inflight = {};
       dqStep = null;
@@ -427,7 +442,7 @@ function draw() {
           blockers: v.blockers,
           counts: v.counts ?? { sentFinal: 0, stations: 0 },
           notFinal,
-          lost: (r.stations ?? []).filter((/** @type {any} */ s) => v.lost[s.stationId] !== undefined && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => ({ station: stationName(s.stationId), part: Boolean(v.entries[s.stationId]) })),
+          lost: (r.stations ?? []).filter((/** @type {any} */ s) => v.lost[s.stationId] !== undefined && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => ({ station: stationName(s.stationId), part: (v.entered ?? []).some((/** @type {any} */ x) => x.stationId === s.stationId && x.entered > (x.refereeChanged ?? 0)) })),
           practice: Boolean(v.practice),
           unfinished: again,
         }),
@@ -689,6 +704,19 @@ function draw() {
       dqBody.push(h('div', { class: 'frow' }, [h('span', { class: 'fl dq-on' }, [dqLabel(t, true)]), undo]));
     }
     app.append(card('Disqualify', null, h('div', { class: 'card-body' }, dqBody)));
+  }
+
+  // Another match waits: a button to it, and never a move. It goes under what is tapped, so nothing shifts.
+  for (const c of candidates.filter((x) => x.matchKey !== r.matchKey && inReview(x))) {
+    const title = c.title || 'Another match';
+    const b = h('button', { type: 'button' }, [`Open ${title}`]);
+    b.addEventListener('click', () => {
+      chosen = null;
+      held = c.matchKey;
+      lastShape = '';
+      void refresh();
+    });
+    app.append(band({ tone: 'info', icon: 'clock', what: fill(PANEL_SAYS['review.otherWaiting'].what, { match: title }), todo: '' }, [h('div', { class: 'band-act' }, [b])]));
   }
 
   // Values no tablet sent and nobody set. A zero sent on purpose is not here.

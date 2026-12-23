@@ -138,9 +138,9 @@ describe('the match view words', () => {
     expect(saysFor('stopped')).toEqual({ ...SAYS.aborted, icon: 'x' });
     expect(saysFor('review', { state: 'scoring' })).toEqual({ ...SAYS.scoring, icon: 'clock' });
     expect(saysFor('review')).toEqual({ ...SAYS.underReview, icon: 'clock' });
-    // Committed and held for the post: the head referee is done, and the line says the desk posts it.
+    // Committed and held for the post: the desk or the head referee committed it, so neither is named, and the line says the desk posts it.
     expect(saysFor('review', { state: 'committed' })).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
-    expect(SAYS.committedHeld).toEqual({ what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' });
+    expect(SAYS.committedHeld).toEqual({ what: 'The score is committed.', todo: 'The final score shows when the desk posts it.' });
     expect(saysFor('review', { state: 'committed', practice: true })).toEqual({ ...SAYS.practiceScoring, icon: 'clock' });
     expect(saysFor('final', { practice: true })).toEqual({ ...SAYS.practiceFinal, icon: 'check' });
     expect(SAYS.replayPending).toEqual({ what: 'This match will be played again.', todo: 'The earlier result does not count.' });
@@ -167,7 +167,7 @@ describe('the match view words', () => {
     expect(reviewSteps('scoring').map((s) => s.label)).toEqual(['Scorers are entering', 'Head referee is reviewing', 'Final score']);
     expect(reviewSteps('scoring')[0]).toEqual({ label: REVIEW_STEPS[0]!.now, state: 'now' });
     expect(reviewSteps('underReview').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee is reviewing', 'Final score']);
-    expect(reviewSteps('committed').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee committed', 'Final score']);
+    expect(reviewSteps('committed').map((s) => s.label)).toEqual(['Scorers sent their entries', 'Score committed', 'Final score']);
   });
 
   it('builds the final headline from the result flag', () => {

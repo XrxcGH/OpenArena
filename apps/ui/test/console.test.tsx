@@ -13,6 +13,7 @@ import {
   foulsLine,
   heldOnField,
   lostWords,
+  openDialogs,
   consoleClock,
   endEarlyWords,
   miniRail,
@@ -154,7 +155,7 @@ describe('a station row', () => {
 
 describe('marking a station lost at the desk', () => {
   it('names the station, and warns when it is connected or has values', () => {
-    expect(lostWords('Red scorer', { here: true, sent: { entered: 1, total: 6 } })).toEqual({
+    expect(lostWords('Red scorer', { here: true, sent: { entered: 1, total: 6, untouched: ['a', 'b', 'c', 'd', 'e'], refereeSet: 0, refereeChanged: 0 } })).toEqual({
       title: 'Mark Red scorer lost?',
       warn: ['Red scorer is connected now. Ask the scorer to send final first.', 'What it sent, 1 of 6 values, stays in the score. The rest count as zero.'],
       yes: 'Mark Red scorer lost',
@@ -171,9 +172,24 @@ describe('marking a station lost at the desk', () => {
   });
 });
 
+describe('a desk dialog that closes by itself', () => {
+  it('stays closed when the station is waited for again after a send back', () => {
+    const open = openDialogs({ losing: 'red', committing: false }, { inReview: true, missing: ['red'] });
+    expect(open).toEqual({ losing: 'red', committing: false });
+    const sentFinal = openDialogs(open, { inReview: true, missing: [] });
+    expect(sentFinal).toEqual({ losing: null, committing: false });
+    expect(openDialogs(sentFinal, { inReview: true, missing: ['red'] })).toEqual({ losing: null, committing: false });
+  });
+
+  it('closes both when the match leaves the review', () => {
+    expect(openDialogs({ losing: 'red', committing: true }, { inReview: false, missing: ['red'] })).toEqual({ losing: null, committing: false });
+    expect(openDialogs({ losing: null, committing: true }, { inReview: true, missing: [] })).toEqual({ losing: null, committing: true });
+  });
+});
+
 describe('the desk commit sheet', () => {
   const name = (id: string) => ({ red: 'Red scorer', field: 'Field scorer' })[id] ?? id;
-  const view = { totals: { red: 24, blue: 8 }, dqMarks: [] as string[], noShows: [] as Array<{ team: string; counts: string }>, foulsChecked: { byRole: 'official', at: '2027-02-06T18:41:07Z' } as { byRole: string; at: string } | null, dqLoses: null as { sides: string[] } | null, lost: {} as Record<string, string>, sentFinal: ['red'], entered: [{ stationId: 'red', entered: 1, total: 6 }] };
+  const view = { totals: { red: 24, blue: 8 }, dqMarks: [] as string[], noShows: [] as Array<{ team: string; counts: string }>, foulsChecked: { byRole: 'official', at: '2027-02-06T18:41:07Z' } as { byRole: string; at: string } | null, dqLoses: null as { sides: string[] } | null, lost: {} as Record<string, string>, sentFinal: ['red'], entered: [{ stationId: 'red', entered: 1, total: 6, untouched: ['a', 'b', 'c', 'd', 'e'], refereeSet: 0, refereeChanged: 0 }] };
 
   it('shows the score, the marks, the no-shows, and the lost stations', () => {
     const w = commitWords('Qualification 14', view, sides, name, sideLabel);
@@ -187,6 +203,12 @@ describe('the desk commit sheet', () => {
       'Field scorer was marked lost.',
     ]);
     expect(commitWords('Q', { ...view, noShows: [{ team: '99903', counts: 'zero' }] }, sides, name, sideLabel).lines[0]).toBe('No other team disqualified.');
+  });
+
+  it('says nothing about zeros once the head referee set what a lost station did not send', () => {
+    const w = commitWords('Qualification 14', { ...view, lost: { red: 'x' }, sentFinal: [], entered: [{ stationId: 'red', entered: 1, total: 6, untouched: [], refereeSet: 5, refereeChanged: 1 }] }, sides, name, sideLabel);
+    expect(w.lines).toContain('Red scorer was marked lost. It sent 1 of 6 values, and the head referee changed 1 of them. The head referee set the rest.');
+    expect(w.lines.join(' ')).not.toContain('zero');
   });
 
   it('asks when the fouls are not checked, and still offers the commit', () => {

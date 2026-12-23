@@ -23,6 +23,7 @@ import {
   type ScreenSeen,
   type ScorerStationDefinition,
   type Side,
+  type StationEntered,
   type StationEntry,
   type StatusCardKind,
 } from '@openarena/domain';
@@ -110,12 +111,23 @@ export function committedLine(by: string | undefined, corrected: boolean, time: 
 }
 
 /** The Mark lost dialog for one station: its name, and what to know before it is marked. */
-export function lostWords(label: string, s: { here: boolean; sent: { entered: number; total: number } | null }): { title: string; warn: string[]; yes: string } {
+export function lostWords(label: string, s: { here: boolean; sent: Omit<StationEntered, 'stationId'> | null }): { title: string; warn: string[]; yes: string } {
   return {
     title: `Mark ${label} lost?`,
     warn: [...(s.here ? [`${label} is connected now. Ask the scorer to send final first.`] : []), s.sent ? lostPartWords(s.sent) : 'It sent nothing. The head referee then sets its values, or scores them as zero.'],
     yes: `Mark ${label} lost`,
   };
+}
+
+/** The desk's open questions: the station the Mark lost dialog is about, and whether the commit sheet is up. */
+export interface OpenDialogs {
+  losing: string | null;
+  committing: boolean;
+}
+
+/** What stays open: a station no longer waited for closes its dialog, and a match that left the review closes both. */
+export function openDialogs(open: OpenDialogs, now: { inReview: boolean; missing: readonly string[] }): OpenDialogs {
+  return { losing: now.inReview && open.losing !== null && now.missing.includes(open.losing) ? open.losing : null, committing: now.inReview && open.committing };
 }
 
 /** What the review says about a result besides its values: the core's private marks and checks. */
@@ -128,7 +140,7 @@ export interface ResultFacts {
   dqLoses?: { sides: string[] } | null;
   lost?: Record<string, string>;
   sentFinal?: string[];
-  entered?: Array<{ stationId: string; entered: number; total: number }>;
+  entered?: StationEntered[];
 }
 
 /** The desk's commit sheet: the score, each disqualified team, no-show, and lost station, and the question when the fouls are not checked. */

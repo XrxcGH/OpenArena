@@ -130,6 +130,8 @@ describe('the field card', () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
     s.scoring.committedBy = { qm1: 'desk' };
     expect(matches(s)).toContain('Committed by the desk at');
+    expect(matches(s)).not.toContain('head referee committed');
+    expect(matches(s)).toContain('The score is committed. Screens show it only when you post.');
   });
 
   it('sends a committed match with no saved score back to the head referee panel, with no Post', () => {

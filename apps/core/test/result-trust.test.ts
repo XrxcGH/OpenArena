@@ -222,12 +222,19 @@ describe('a trustworthy committed result', () => {
     expect(said.says).toBe('Blue scorer is marked lost for Qualification 3. What it sent, 1 of 6 values, stays in the score. The rest count as zero.');
     const v = await view('qm3');
     const red = v.entered.find((x: { stationId: string }) => x.stationId === 'red');
-    expect(red).toEqual({ stationId: 'red', entered: 2, total: 6, untouched: ['r.red.red1.autoLeave', 'r.red.red2.autoLeave', 'r.red.red1.park', 'r.red.red2.park'] });
+    expect(red).toEqual({ stationId: 'red', entered: 2, total: 6, refereeSet: 0, refereeChanged: 0, untouched: ['r.red.red1.autoLeave', 'r.red.red2.autoLeave', 'r.red.red1.park', 'r.red.red2.park'] });
     // One the head referee set is no longer open, but the tablet still sent 2 of 6.
     await good(d.ref.post('/api/review/adjust', { matchKey: 'qm3', values: { 'r.red.red1.park': true }, reason: 'Saw it park.' }));
     const after = (await view('qm3')).entered.find((x: { stationId: string }) => x.stationId === 'red');
     expect(after).toMatchObject({ entered: 2, total: 6 });
     expect(after.untouched).not.toContain('r.red.red1.park');
+    // Once the head referee set or changed them, a lost station's values no longer count as zero.
+    const blue = Object.fromEntries(Object.keys(v.paths).filter((p) => p.includes('.blue.') && v.paths[p].entry !== 'headReferee').map((p) => [p, v.paths[p].kind === 'boolean' ? true : 7]));
+    expect(Object.keys(blue)).toHaveLength(6);
+    await good(d.ref.post('/api/review/adjust', { matchKey: 'qm3', values: blue, reason: 'Counted Blue by hand.' }));
+    expect((await view('qm3')).entered.find((x: { stationId: string }) => x.stationId === 'blue')).toEqual({ stationId: 'blue', entered: 1, total: 6, refereeSet: 5, refereeChanged: 1, untouched: [] });
+    const again = await good(d.desk.post('/api/review/lost', { matchKey: 'qm3', stationId: 'blue', reason: 'Still dead.' }));
+    expect(again.says).toBe('Blue scorer is marked lost for Qualification 3. It sent 1 of 6 values, and the head referee changed 1 of them. The head referee set the rest.');
     expect(v.paths['r.red.red1.park'].team).toBe(redTeam('qm3'));
     expect(v.paths['s.red.autoGears'].team).toBeNull();
   });

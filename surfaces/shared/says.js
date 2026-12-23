@@ -22,8 +22,8 @@ export const SAYS = {
   running: { what: 'Match in progress.', todo: '' },
   scoring: { what: 'Scorers are entering this match.', todo: 'The final score shows when the head referee commits it.' },
   underReview: { what: 'The head referee is reviewing the scores.', todo: 'The final score shows when it is committed.' },
-  committed: { what: 'Final score, committed by the head referee.', todo: '' },
-  committedHeld: { what: 'The head referee committed the score.', todo: 'The final score shows when the desk posts it.' },
+  committed: { what: 'Final score, committed.', todo: '' },
+  committedHeld: { what: 'The score is committed.', todo: 'The final score shows when the desk posts it.' },
   posted: { what: 'Final score.', todo: '' },
   aborted: { what: 'This match was stopped.', todo: 'The head referee decides what happens next.' },
   replayPending: { what: 'This match will be played again.', todo: 'The earlier result does not count.' },
@@ -191,6 +191,7 @@ export const PANEL_SAYS = {
   'review.noShowOut': { what: 'No-show: {teams}.', todo: 'This match does not count for {them}.' },
   'review.noShowZero': { what: 'No-show: {teams}.', todo: 'Saved as disqualified: 0 points and 0 ranking points for this match.' },
   'review.oneSent': { what: 'The station sent final.', todo: '' },
+  'review.otherWaiting': { what: '{match} is waiting for review.', todo: '' },
   'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
@@ -226,7 +227,7 @@ export function fill(text, values) {
  */
 export const REVIEW_STEPS = [
   { now: 'Scorers are entering', done: 'Scorers sent their entries' },
-  { now: 'Head referee is reviewing', done: 'Head referee committed' },
+  { now: 'Head referee is reviewing', done: 'Score committed' },
   { now: 'Final score', done: 'Final score' },
 ];
 

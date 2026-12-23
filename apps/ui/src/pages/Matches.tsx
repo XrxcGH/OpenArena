@@ -31,6 +31,7 @@ import {
   consoleClock,
   lostWords,
   miniRail,
+  openDialogs,
   projectorThen,
   reviewHeading,
   screenRows,
@@ -410,6 +411,13 @@ function FieldConsole({
     setLosing(null);
     setCommitting(false);
   }, [key]);
+  // One that closed by itself is let go, so it never opens again without a press.
+  const inReview = Boolean(waiting && !practice && review?.ok && review.view && !committed);
+  const open = openDialogs({ losing, committing }, { inReview, missing });
+  useEffect(() => {
+    if (losing !== open.losing) setLosing(open.losing);
+    if (committing !== open.committing) setCommitting(open.committing);
+  }, [losing, committing, open.losing, open.committing]);
   const closeDialogs = useCallback(() => {
     setLosing(null);
     setCommitting(false);
@@ -698,7 +706,7 @@ function FieldConsole({
         ) : null}
         {std?.state === 'committed' && committed ? (
           <div className="mc-actions">
-            <p className="mc-note">Screens say the head referee committed the score, and show it only when you post. Post shows the final score for 30 s, then Up next.</p>
+            <p className="mc-note">The score is committed. Screens show it only when you post. Post shows the final score for 30 s, then Up next.</p>
             <button type="button" className="btn" title="Corrections are on Results and rankings, for a signed-in Official." onClick={() => go('results')}>
               Correct score…
             </button>
@@ -753,20 +761,20 @@ function FieldConsole({
               </button>
             </div>
             {/* A station that sent final since is no longer in the way, so its dialog goes. */}
-            {losing && missing.includes(losing) && pack ? (
+            {open.losing ? (
               <LostDialog
-                key={losing}
-                words={lostWords(stationName(losing), {
-                  here: view?.stations.find((s) => s.stationId === losing)?.here ?? false,
-                  sent: review.view?.entered?.find((s) => s.stationId === losing) ?? null,
+                key={open.losing}
+                words={lostWords(stationName(open.losing), {
+                  here: view?.stations.find((s) => s.stationId === open.losing)?.here ?? false,
+                  sent: review.view?.entered?.find((s) => s.stationId === open.losing) ?? null,
                 })}
                 busy={act.busy}
                 reply={act.reply}
                 onClose={closeDialogs}
-                onLost={(reason) => void markLost(losing, reason)}
+                onLost={(reason) => void markLost(open.losing!, reason)}
               />
             ) : null}
-            {committing && review.view ? (
+            {open.committing && review.view ? (
               <CommitDialog
                 words={commitWords(name, review.view, record.match.sides, stationName, sideLabel)}
                 busy={act.busy}
@@ -785,7 +793,7 @@ function FieldConsole({
         ) : reviewing && review && !review.ok ? (
           <ReplyLine reply={reviewReply as Reply} />
         ) : null}
-        <ReplyLine reply={act.reply && !act.reply.ok && !losing && !committing ? act.reply : null} onRetry={act.retry} />
+        <ReplyLine reply={act.reply && !act.reply.ok && !open.losing && !open.committing ? act.reply : null} onRetry={act.retry} />
       </div>
     </section>
   );
