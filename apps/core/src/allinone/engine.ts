@@ -1598,7 +1598,7 @@ export class Engine {
     if (record.match.level === 'qualification') events.push(this.#writeRankings());
     // The guard has nothing to say about a bracket match whose winner stays.
     const keeps = guard == null && playoffs?.bracket.matchSeries[matchKey] !== undefined;
-    return { ok: true, events, body: { rankChanges }, ...(keeps ? { says: PLAYOFF_SAYS.correctionKeeps } : {}) };
+    return { ok: true, events, body: { rankChanges }, ...(keeps ? { says: (decided ?? c.result)?.winner ? PLAYOFF_SAYS.correctionKeeps : PLAYOFF_SAYS.correctionKeepsTie } : {}) };
   }
 
   /** Teams whose rank a correction would change, in words. */

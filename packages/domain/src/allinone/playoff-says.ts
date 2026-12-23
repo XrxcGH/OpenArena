@@ -91,6 +91,7 @@ export const PLAYOFF_SAYS = {
   /** `before` and `now` are the alliances that won, null for a tie. */
   correctionMoves: (title: string, before: number | null, now: number | null) => line('playoffs.correctionMoves', { match: title, before: before === null ? 'a tie' : `Alliance ${before}`, now: now === null ? 'a tie' : `Alliance ${now}` }),
   correctionKeeps: 'Score corrected. The winner and the bracket stay the same.',
+  correctionKeepsTie: 'Score corrected. The match is still a tie, and the bracket stays the same.',
   correctionStarted: (title: string, later: string[]) => line('playoffs.correctionStarted', { match: title, later: `${list(later)} ${plural(later.length, 'has', 'have')}` }),
   correctionUnload: (title: string, later: string[]) => line('playoffs.correctionUnload', { match: title, later: `${list(later)} ${plural(later.length, 'is', 'are')}` }),
   seedsChanged: 'The rankings or the team list changed after alliance selection started.',

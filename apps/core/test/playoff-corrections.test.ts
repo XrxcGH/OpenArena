@@ -187,6 +187,7 @@ describe('a correction that changes who won a playoff match', () => {
     expect(alliances('sf1m2')).toEqual([1, 4]);
     expect(bracketView(state())!.series.find((s) => s.seriesId === 'M1')).toMatchObject({ status: 'scheduled', winner: null });
     sound();
+    expect((await correct('sf1m1', gears(7, 7))).body.says).toBe('Score corrected. The match is still a tie, and the bracket stays the same.');
     expect((await correct('sf1m1', gears(2, 6), {})).body.says).toContain('who won Playoff match 1: Alliance 4 instead of a tie.');
     const win = await correct('sf1m1', gears(2, 6));
     ok(win);
