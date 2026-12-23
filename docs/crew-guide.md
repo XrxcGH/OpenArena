@@ -60,6 +60,7 @@ The core is the part of OpenArena that runs the event. The window says what is w
 
 - **The core stopped and is restarting.** Wait. Screens keep their last picture. It restarts on its own.
 - **Port in use.** A box offers the next free port. Press **Use port** and the number. Tablets then need the new address from **Displays**.
+- **Another OpenArena already has this event open.** Only one OpenArena can run an event. Close the other window, then open OpenArena again. If you cannot find it, restart the laptop.
 - **Cannot write to its event folder.** Check that the disk is not full and that the folder is not read only. Then close OpenArena and open it again.
 - **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
 - **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.

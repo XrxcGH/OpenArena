@@ -86,6 +86,7 @@ export const MESSAGES = {
   // Boot.
   'boot.coreFailed': m('boot.coreFailed', 'The OpenArena core could not start.', 'Restart the computer. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
   'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'OpenArena offers the next free port. Choose it, or close the other program.'),
+  'boot.folderInUse': m('boot.folderInUse', 'Another OpenArena on this computer already has this event open.', 'Close the other OpenArena, then start this one again.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 

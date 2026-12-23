@@ -16,6 +16,7 @@ import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder } from './folder.js';
+import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor } from './http.js';
 import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
@@ -44,7 +45,7 @@ export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse',
     cause?: unknown,
   ) {
     const m = message(messageId);
@@ -70,6 +71,8 @@ export interface RunningCore {
    * session ended, and desk.event.closed. The caller restarts the core to open the next one.
    */
   switchEvent: (next: SwitchTarget, byRole: string, keepToken?: string) => Promise<SwitchOutcome>;
+  /** Deletes an event that is not open. */
+  deleteEvent: (id: string, byRole: string) => Promise<DeleteDone>;
   /** Machine settings (network, codes, TLS, the backup location), outside the event folder. */
   machine: MachineStore;
   /** event.json and teams.json. */
@@ -151,7 +154,24 @@ export function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
   return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
 }
 
+/** Starts a core on an event folder. The folder is this core's until it closes; a second core is refused before it reads or writes anything there. */
 export async function startCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
+  let hold: FolderHold | null;
+  try {
+    hold = await holdFolder(config.dataDir);
+  } catch (err) {
+    throw new CoreStartError('boot.folderNotWritable', err);
+  }
+  if (!hold) throw new CoreStartError('boot.folderInUse');
+  try {
+    return await startHeld(config, options, hold);
+  } catch (err) {
+    await hold.release();
+    throw err;
+  }
+}
+
+async function startHeld(config: CoreConfig, options: StartOptions, hold: FolderHold): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
   const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
   let machine: MachineStore;
@@ -164,6 +184,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
+  // A restore put a new folder here.
+  if (!(await hold.follow())) throw new CoreStartError('boot.folderInUse');
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
   const events = new EventStore(folder);
@@ -403,6 +425,14 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
     switching = next.kind;
     try {
+      if (next.kind === 'open') {
+        const free = await holdFolder(join(library.root, next.id), 0);
+        if (!free) {
+          switching = null;
+          return { ok: false, status: 409, says: LIBRARY_SAYS.inUse };
+        }
+        await free.release();
+      }
       const stop = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
       try {
         backupNow('manual');
@@ -435,7 +465,20 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     const dir = folders?.[0] ?? null;
     const backupFolder = backups.target()?.path;
     if (backupFolder && folders?.some((f) => isInside(backupFolder, f))) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
-    const r = library.delete(id);
+    const holds: FolderHold[] = [];
+    let r: ReturnType<EventLibrary['delete']>;
+    try {
+      for (const f of folders ?? []) {
+        const free = await holdFolder(f, 0);
+        if (!free) return { ok: false, status: 409, says: LIBRARY_SAYS.inUse };
+        holds.push(free);
+      }
+      // The locks took a moment, and a switch may have started in it.
+      if (switching || closed) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
+      r = library.delete(id);
+    } finally {
+      for (const h of holds) await h.release();
+    }
     if (!r.ok) return r;
     let logged = true;
     try {
@@ -624,6 +667,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     packs,
     robot,
     switchEvent,
+    deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
@@ -666,6 +710,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       }
       snapshotter.maybeWrite(state, true);
       log.close();
+      await hold.release();
     },
   };
 }

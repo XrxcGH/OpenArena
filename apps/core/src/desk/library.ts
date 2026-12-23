@@ -48,6 +48,7 @@ export const LIBRARY_SAYS = {
   demo: 'The demo opens its own event. Close OpenArena to leave it.',
   unknown: 'OpenArena cannot find that event. Reload the Events list.',
   current: 'That event is already open.',
+  inUse: 'Another OpenArena on this computer has that event open. Close the other OpenArena first.',
   damaged: "OpenArena cannot read that event's settings file. Show its folder and check event.json.",
   duplicateKey: (key: string) => `Another event on this computer uses the key ${key}. Move one of the two event folders out of the events folder first.`,
   keyTaken: (key: string) => `Another event on this computer uses the key ${key}. Pick another key.`,
