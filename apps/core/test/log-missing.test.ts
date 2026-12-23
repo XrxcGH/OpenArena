@@ -3,7 +3,7 @@
  * backups say so, the desk hears what is missing, and only a person puts a backup in its place. Real cores.
  */
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -21,7 +21,7 @@ let dir: string;
 let core: RunningCore | null = null;
 let admin: Device;
 
-const boot = async () => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true }));
+const boot = async (now?: () => Date) => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, ...(now ? { now } : {}) }));
 const stop = async () => {
   await core?.close(undefined, { operator: true });
   core = null;
@@ -318,6 +318,83 @@ describe('what the desk is told to do about it', () => {
       expect(['Q1', 'Q2', 'Q3'].map(stateOf)).toEqual(['posted', 'posted', 'posted']);
       await stop();
     }
+  }, 60_000);
+});
+
+describe('an older version that went on in the first file, and then this one again', () => {
+  const press = async (path: string, body: object = {}) => expect((await admin.post(path, { confirm: true, ...body })).status).toBe(200);
+  const banner = () => core!.state().alerts.emergency?.kind ?? null;
+  const team = (number: string, displayName: string) => ({ number, displayName });
+  /** This version went on in the second file with `here`, then beta 9 in the first with `older`. */
+  const both = async (here: () => Promise<void>, older: () => Promise<void>, clock?: () => Date) => {
+    const { length } = readFileSync(logFile());
+    await stop();
+    truncateSync(logFile(), length);
+    await boot();
+    expect(core!.log.stream).toBe('openarena:shop-a:2');
+    await here();
+    await stop();
+    // Beta 9 knows nothing of the second file.
+    renameSync(logFile(2), join(dir, 'second'));
+    rmSync(join(event(), 'snapshots'), { recursive: true });
+    await boot(clock);
+    await older();
+    await stop();
+    renameSync(join(dir, 'second'), logFile(2));
+  };
+
+  it('the Events home and a repair of teams.json read both files in the order they were written', async () => {
+    await press('/api/emergency/raise', { kind: 'evacuate' });
+    await both(
+      async () => {
+        await press('/api/emergency/clear');
+        await press('/api/teams/save', { teams: [team('99901', 'Gears old')] });
+      },
+      async () => {
+        await press('/api/emergency/clear');
+        await press('/api/emergency/raise', { kind: 'evacuate' });
+        await press('/api/teams/save', { teams: [team('99901', 'Gears new'), team('99902', 'Torque')] });
+      },
+    );
+    await boot();
+    expect(banner()).toBe('evacuate');
+    await stop();
+    chmodSync(logFile(2), 0o444);
+    try {
+      await boot();
+      expect((await admin.get('/api/desk')).body.library.home).toBe(true);
+      expect(banner()).toBe('evacuate');
+      await stop();
+    } finally {
+      chmodSync(logFile(2), 0o666);
+    }
+    writeFileSync(join(event(), 'teams.json'), '[');
+    await boot();
+    expect((await admin.get('/api/desk')).body.teams.map((t: { displayName: string }) => t.displayName)).toEqual(['Gears new', 'Torque']);
+  }, 60_000);
+
+  it('what is entered now counts as the newest, also when the clock was ahead in the older version', async () => {
+    await both(
+      async () => undefined,
+      async () => {
+        await press('/api/emergency/raise', { kind: 'medical' });
+        await press('/api/emergency/clear');
+      },
+      () => new Date(Date.now() + 3_600_000),
+    );
+    await boot();
+    expect(await damage()).toEqual([]);
+    await press('/api/emergency/raise', { kind: 'evacuate' });
+    for (let i = 0; i < 2; i += 1) {
+      await stop();
+      await boot();
+      expect(banner()).toBe('evacuate');
+      expect(core!.state().meta.stream).toBe('openarena:shop-a:2');
+    }
+    await press('/api/emergency/clear');
+    await stop();
+    await boot();
+    expect(banner()).toBeNull();
   }, 60_000);
 });
 

@@ -22,6 +22,7 @@ import {
   createUlidFactory,
   formatAt,
   toNdjsonLine,
+  ulidTime,
   validateEnvelope,
   type AnyEnvelope,
   type EnvelopeInput,
@@ -135,6 +136,21 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
 /** A stream, then the ones an open goes on in after damage. */
 export const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
 
+/**
+ * Every entry of an event's files, oldest first. An older version may have gone on in an earlier file after a later one
+ * was started, so the order of the files alone does not say. Ids sort by time. An entry never goes before one that is
+ * above it in its own file.
+ */
+function inOrder(entries: AnyEnvelope[]): AnyEnvelope[] {
+  const newest = new Map<string, string>();
+  const keyed = entries.map((e) => {
+    const key = e.id > (newest.get(e.stream) ?? '') ? e.id : newest.get(e.stream)!;
+    newest.set(e.stream, key);
+    return { key, e };
+  });
+  return keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((k) => k.e);
+}
+
 /** Every event an open of this stream would read, in order, damaged files up to their damage. Writes nothing. */
 export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
   let events: AnyEnvelope[] = [];
@@ -142,7 +158,7 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
     const stream = streamName(base, n);
     const read = readStreamFile(folder.path('logs', streamFileName(stream)), stream);
     events = events.concat(read.events);
-    if (!read.damaged && !existsSync(folder.path('logs', streamFileName(streamName(base, n + 1))))) return events;
+    if (!read.damaged && !existsSync(folder.path('logs', streamFileName(streamName(base, n + 1))))) return n === 1 ? events : inOrder(events);
   }
 }
 
@@ -198,18 +214,18 @@ export class EventLog {
   readonly damaged: LogDamage[];
   /** Held events of an earlier run that no longer follow the last entry here, so they could not go in as they were. */
   readonly displaced: AnyEnvelope[] = [];
-  /** An older version went on in an earlier file after a later one was started, so the files alone do not give the order. */
-  readonly #mixed: boolean;
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
+  /** The time in the next id is never before this, so a new entry sorts after every one here, also when the clock was set back. */
+  #idMs: number;
   #closed = false;
   /** Where the file must be cut after an append that failed and could not be taken back out; null when it ends clean. */
   #cutTo: number | null = null;
   /** Events already in force that the file does not have yet, oldest first. */
   #held: AnyEnvelope[] = [];
 
-  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[], mixed: boolean) {
+  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
     this.#opts = opts;
     this.stream = stream;
     this.file = opts.folder.path('logs', streamFileName(stream));
@@ -218,7 +234,7 @@ export class EventLog {
     this.previousStream = previousStream;
     this.tornTailCut = torn;
     this.damaged = damaged;
-    this.#mixed = mixed;
+    this.#idMs = [...previous, ...events].reduce((ms, e) => Math.max(ms, ulidTime(e.id) + 1), 0);
     this.#fd = openSync(this.file, 'a');
   }
 
@@ -229,7 +245,6 @@ export class EventLog {
     let previousStream: string | null = null;
     let torn = false;
     const damaged: LogDamage[] = [];
-    let mixed = false;
     for (let n = 2; ; n += 1) {
       const file = opts.folder.path('logs', streamFileName(stream));
       const next = streamName(opts.stream, n);
@@ -244,7 +259,7 @@ export class EventLog {
         torn = true;
       }
       if (ends) {
-        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged, mixed);
+        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
         try {
           log.#endLastLine();
           log.#putBack(opts.held ?? []);
@@ -274,8 +289,9 @@ export class EventLog {
       previousStream = stream;
       const last = read.events.at(-1);
       const nextId = firstEntryId(nextFile);
-      if (!read.damaged && !lacks && last && nextId && last.id > nextId) mixed = true;
-      else damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
+      // An older version went on in this file after the next one was started. It lacks nothing.
+      const wentOn = !read.damaged && !lacks && last && nextId && last.id > nextId;
+      if (!wentOn) damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
       // One that is gone gets an empty file in its place, so every later start still finds the ones after it.
       if (!existsSync(file)) closeSync(openSync(file, 'a'));
       // The next stream may already exist from an earlier start; it is read the same way.
@@ -285,16 +301,7 @@ export class EventLog {
 
   /** Every entry of every file, oldest first. */
   all(): AnyEnvelope[] {
-    const all = [...this.previous, ...this.events];
-    if (!this.#mixed) return all;
-    // Ids sort by time. An entry never goes before one that is above it in its own file.
-    const newest = new Map<string, string>();
-    const keyed = all.map((e) => {
-      const key = e.id > (newest.get(e.stream) ?? '') ? e.id : newest.get(e.stream)!;
-      newest.set(e.stream, key);
-      return { key, e };
-    });
-    return keyed.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((k) => k.e);
+    return this.previous.length === 0 ? [...this.events] : inOrder([...this.previous, ...this.events]);
   }
 
   get lastSeq(): number {
@@ -350,12 +357,13 @@ export class EventLog {
 
   #make(input: EnvelopeInput): AnyEnvelope {
     const now = this.#opts.now?.() ?? new Date();
+    this.#idMs = Math.max(this.#idMs, now.getTime());
     // Envelope keys first, in the order the schema lists them; the log owns stream, seq, and id.
     const event = {
       schemaVersion: SCHEMA_VERSION,
       stream: this.stream,
       seq: this.events.length + this.#held.length + 1,
-      id: this.#ulid(now.getTime()),
+      id: this.#ulid(this.#idMs),
       at: input.at ?? formatAt(now),
     } as AnyEnvelope;
     for (const [key, value] of Object.entries(input)) {
