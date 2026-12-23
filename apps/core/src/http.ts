@@ -221,14 +221,14 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
 /**
  * Committed results with each side's points by part (each period, then
  * penalty), worked out from the committed breakdown with the event's pack.
- * Totals only, as screens show them: never a station, a tablet, or a value.
+ * Totals only, as screens show them: never a station, a tablet, a value, or
+ * a team whose disqualification a correction took back.
  * A result with no breakdown (copied from a field system) gets no parts.
  */
 export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined): Record<string, MatchResult> {
-  if (!pack) return results;
   const out: Record<string, MatchResult> = {};
-  for (const [k, r] of Object.entries(results)) {
-    if (Object.keys(r.breakdown?.sides ?? {}).length === 0) {
+  for (const [k, { wasThere: _wasThere, ...r }] of Object.entries(results)) {
+    if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) {
       out[k] = r;
       continue;
     }
