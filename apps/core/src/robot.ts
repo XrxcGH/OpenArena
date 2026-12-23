@@ -237,7 +237,7 @@ export class RobotService {
   private bench: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
-  /** The answers to the last presses of the desktop Stop All key, by press id: the app sends copies until one is answered. */
+  /** The answers to the last presses of Stop All, by press id: the page and the app send copies until one is answered. */
   private readonly presses = new Map<string, RobotResult>();
   private readonly startedAt = Date.now();
   /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
@@ -493,7 +493,7 @@ export class RobotService {
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
-    if (action === 'stop-all') return body.via === 'desktopKey' ? this.stopKeyPress(actor.label, body.press) : this.stopAll(actor.label);
+    if (action === 'stop-all') return this.stopPress(actor.label, body.press, body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
     if (action === 'disable') {
       this.stopGen += 1;
@@ -571,17 +571,17 @@ export class RobotService {
   }
 
   /**
-   * One press of the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
-   * stops everything, like the button. Only a later copy that finds a core started after the press looks at the time:
+   * One press of the Stop All button or the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
+   * stops everything. Only a later copy that finds a core started after the press looks at the time:
    * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
    */
-  private stopKeyPress(byRole: string, raw: unknown): RobotResult {
+  private stopPress(byRole: string, raw: unknown, via?: 'desktopKey'): RobotResult {
     const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
-    if (typeof press.id !== 'string') return this.stopAll(byRole, 'desktopKey');
+    if (typeof press.id !== 'string') return this.stopAll(byRole, via);
     const done = this.presses.get(press.id);
     if (done) return done.ok ? { ...done, view: this.view() } : done;
     const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
-    const r = this.stopAll(byRole, 'desktopKey', 'stopAll', late ? (press.at as number) : undefined);
+    const r = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
     this.presses.set(press.id, r);
     if (this.presses.size > PRESSES_KEPT) this.presses.delete(this.presses.keys().next().value!);
     return r;

@@ -24,6 +24,7 @@ import { SideNav } from './shell/SideNav.js';
 import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { pressStopAll } from './shell/stopPress.js';
+import { StopWaiting } from './shell/StopWaiting.js';
 import { TitleBar } from './shell/TitleBar.js';
 import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
@@ -308,6 +309,7 @@ export function App() {
   return (
     <div className="shell">
       <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
+      <StopWaiting />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}

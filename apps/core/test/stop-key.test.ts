@@ -146,4 +146,18 @@ describe('the desktop Stop All key', () => {
     expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'], later: true });
     expect([stateOf(1), stateOf(2)]).toEqual(['aborted', 'running']);
   });
+
+  it('acts once on a press of the button too, however many copies the page and the app send', async () => {
+    await boot();
+    const page = (press: object) => fetch(`http://127.0.0.1:${PORT}/api/robot/stop-all`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ press }) }).then((r) => r.json());
+    start(1);
+    const at = Date.now();
+    expect(await page({ id: 'p', at, copy: 1 }).catch(() => page({ id: 'p', at, copy: 1 }))).toMatchObject({ aborted: ['Q1'] });
+    start(2);
+    expect(await page({ id: 'p', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    expect(stateOf(2)).toBe('running');
+    const stop = core!.log.events.filter((e) => e.type === 'desk.robot.stopAll');
+    expect(stop).toHaveLength(1);
+    expect(stop[0]!.data).not.toHaveProperty('via');
+  });
 });
