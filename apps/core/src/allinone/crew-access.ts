@@ -56,7 +56,10 @@ export class CrewAccess {
   }
 
   async setPin(typed: string): Promise<{ ok: true } | { ok: false; problems: string[] }> {
-    const r = await this.#event().pin.setCode(typed);
+    const { pin } = this.#event();
+    const r = await pin.setCode(typed);
+    // An admin who sets it again also opens it for a device that is locked out.
+    if (r.ok) pin.clearLockouts();
     return r.ok ? r : { ok: false, problems: r.problems.map((p) => p.replace(/^The admin code/, 'The PIN').replace(/^(That|A) code/, '$1 PIN').replace('list of codes', 'list of PINs')) };
   }
 
