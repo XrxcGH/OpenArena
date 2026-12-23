@@ -8,9 +8,10 @@
  *   never after a crash or a supervisor kill, and it can be cancelled.
  */
 
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { message, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
+import { compareBackup } from '../log-compare.js';
 import type { ApiRoute } from './api.js';
 import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
 
@@ -44,6 +45,8 @@ function backupStatus(d: Deps): Reply {
   const ageMs = last ? d.now() - Date.parse(last.at) : null;
   const r = restoreOf(d);
   const staged = r?.stager.staged() ?? null;
+  // Matches go on after a restore is staged, so what it would leave behind is read again each time.
+  const compare = staged?.armed && backupProblems(staged.path).length === 0 ? compareBackup(d.folder.root, staged.path) : null;
   return ok({
     target: t ? { label: t.label, path: t.path, isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
     warnings: d.backups.targetWarnings(d.folder.root),
@@ -55,10 +58,11 @@ function backupStatus(d: Deps): Reply {
     says: !t ? says('backup.noLocation') : ageMs === null || ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
     restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
     // The staged restore names its backup by label; the full path stays on this computer.
-    staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed } : null,
+    staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare } : null,
     restoreFailure: r?.stager.lastFailure() ?? null,
   });
 }
+
 
 /** Problems with a backup to restore, or the 409 for a key another event uses. */
 function checkBackup(d: Deps, r: RestoreDeps, path: string): Reply | null {
@@ -111,7 +115,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (refused) return refused;
       const info = backupInfo(path);
       const current = r.currentEventKey();
-      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null });
+      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root) });
     },
   },
   {

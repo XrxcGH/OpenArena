@@ -33,7 +33,7 @@ import { endServer, startLan, stopLan, trackConnections, type LanState } from '.
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, newestBackupOf, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, fullestBackupOf, isInside, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -597,6 +597,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const free = await holdFolder(join(library.root, next.id), 0);
         if (!free) return stay(409, LIBRARY_SAYS.inUse);
         const dir = join(library.root, next.id);
+        // A folder a restore moved aside has its event's key. Two of one key are never open at once, not even in two OpenArenas.
+        for (const e of library.list().filter((o) => target?.eventKey && o.eventKey === target.eventKey && o.id !== next.id && o.id !== currentId)) {
+          const other = await holdFolder(e.path, 0);
+          if (!other) {
+            await free.release();
+            return stay(409, LIBRARY_SAYS.inUse);
+          }
+          await other.release();
+        }
         try {
           checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' ? target.eventKey : 'unconfigured'}`);
         } catch {
@@ -702,7 +711,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       if (!folders) return null;
       const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? newestBackupOf(backupFolder, folders[0]!, key) : null };
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null };
     },
     deleteEvent,
   };

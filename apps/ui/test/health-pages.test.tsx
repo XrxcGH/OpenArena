@@ -6,7 +6,7 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyStrip } from '../src/App.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
-import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
+import { ReportsPage, RestoreSummary, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -143,11 +143,51 @@ describe('Reports, backup and restore', () => {
     expect(backupNotes({ says: null, lastBackup: null, warnings: ['Same drive.'] })).toEqual([{ kind: 'warn', text: 'Same drive.' }]);
     const restore = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '' } });
     expect(restore[0]).toMatchObject({ kind: 'err', text: 'The restore from usb did not finish: Could not copy. The event folder is as it was before.' });
+    const kept = backupNotes({ says: null, lastBackup: null, restoreFailure: { from: 'usb', problems: ['Could not copy.'], at: '', keptIn: 'shop-before-restore-1' } });
+    expect(kept[0]!.text).toBe('The restore from usb did not finish: Could not copy. OpenArena could not put the event back in its folder. Everything in it is kept beside that, in the folder shop-before-restore-1.');
   });
 
   it('lists what the backup holds', () => {
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 }).map(([k]) => k)).toEqual(['Event key', 'Written', 'Through log entry', 'Files']);
     expect(restoreRows({ eventKey: 'shop', writtenAt: null, throughSeq: 42, files: 3 })[2]).toEqual(['Through log entry', '42']);
+  });
+});
+
+describe('the restore question', () => {
+  const info = { eventKey: 'shop', writtenAt: null, throughSeq: 1, files: 3 };
+  const compare = { behind: true, backupScored: 1, eventScored: 4, missingMatches: ['Q2', 'Q3', 'Q4'], missingSince: '2027-01-17T12:00:00.000Z' };
+  const ask = (over: object, keptIn: string | null = null) => renderToString(<RestoreSummary info={{ ...info, compare: { ...compare, ...over }, keptIn }} />).replace(/<!-- -->/g, '').replace(/&quot;/g, '"');
+
+  it('says that the backup is behind, what will be missing, and where the open event is kept', () => {
+    const html = ask({});
+    expect(html).toContain('This backup has 1 scored match. The open event has 4.');
+    expect(html).toMatch(/Missing after the restore: the scores of Q2, Q3, and Q4, and everything else entered since Jan 17, 2027/);
+    expect(html).toContain('The open event is kept as it is now. After the restore, find it on the Events page and under File, Open event, marked "Kept from before the restore".');
+    expect(html).toContain('cd-callout warn');
+    expect(html).not.toMatch(/[\u2013\u2014]/);
+    expect(ask({}, 'D:/shop')).toContain('find it in a folder with "before-restore" in its name, in D:/shop.');
+    expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
+    expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
+    expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('says when only the settings or the team list are older', () => {
+    expect(ask({ backupScored: 4, missingMatches: [], missingSince: null })).toContain('Missing after the restore: changes to the event settings or the team list.');
+  });
+
+  it('raises no alarm when the backup is equal or ahead', () => {
+    for (const eventScored of [0, 4, 3]) {
+      const html = ask({ behind: false, backupScored: 4, eventScored, missingMatches: [], missingSince: null });
+      expect(html).toContain(`This backup has 4 scored matches. The open event has ${eventScored || 'none'}.`);
+      expect(html).not.toContain('cd-callout');
+      expect(html).not.toContain('Missing');
+    }
+  });
+
+  it('never says a count it does not have', () => {
+    expect(ask({ behind: false, backupScored: null })).toContain('OpenArena could not read all of this backup, so it cannot say how many scored matches it has.');
+    expect(ask({ behind: false, backupScored: null })).toContain('cd-callout warn');
+    expect(ask({ eventScored: null, missingMatches: [], missingSince: null })).toContain('OpenArena could not read all of the log of the open event');
   });
 });
 

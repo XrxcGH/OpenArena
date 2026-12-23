@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, type StoredEvent } from '@openarena/domain';
-import { newestBackupOf } from '../src/allinone/backup.js';
+import { fullestBackupOf } from '../src/allinone/backup.js';
 import type { CoreConfig } from '../src/config.js';
 import { configFromEnv } from '../src/config.js';
 import { startCore } from '../src/core.js';
@@ -390,7 +390,8 @@ describe('EventLibrary', () => {
       expect(rows.meet).toMatchObject({ restoreCopies: 1, keyClash: false, eventKey: 'regional' });
       expect(rows.meet!.movedAside).toBeUndefined();
       expect(rows['meet-before-restore-1']).toMatchObject({ movedAside: true, status: 'ready', eventKey: 'league-meet', keyClash: false, restoreCopies: 0 });
-      expect(rows['meet-before-restore-2']).toMatchObject({ movedAside: true, keyClash: true });
+      // The same key never keeps a folder moved aside from opening.
+      expect(rows['meet-before-restore-2']).toMatchObject({ movedAside: true, keyClash: false });
       expect(rows['meet-before-restore-3']).toMatchObject({ movedAside: true, status: 'damaged' });
 
       const r = l.delete('meet') as { ok: true; copies: number; aside: string };
@@ -423,7 +424,7 @@ describe('EventLibrary', () => {
       l.setCurrent('shop-a-before-restore-1', null);
       expect(l.list().map((e) => [e.id, e.current, e.keyClash, e.restoreCopies])).toEqual([
         ['shop-a', false, false, 0],
-        ['shop-a-before-restore-1', true, true, 0],
+        ['shop-a-before-restore-1', true, false, 0],
       ]);
       expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
       expect(existsSync(join(root, 'shop-a-before-restore-1'))).toBe(true);
@@ -497,6 +498,156 @@ describe('EventLibrary', () => {
     });
   });
 
+  describe('a folder a restore moved aside that holds something of its own', () => {
+    type Line = Record<string, unknown>;
+    const at = (n: number) => `2027-01-16T${String(9 + n).padStart(2, '0')}:00:00.000-06:00`;
+    const opened: Line = { id: 'A-1', type: 'log.opened', at: at(0), data: {} };
+    const scored = (n: number, from = 'A'): Line => ({ id: `${from}-Q${n}`, type: 'match.committed', at: at(n), data: { matchKey: `Q${n}` } });
+    const house = (id: string, type: string, data: object = {}): Line => ({ id, type, at: at(5), data });
+    const file = (id: string, key = 'shop-a') => join(root, id, 'logs', `${encodeURIComponent(`openarena:${key}`)}.ndjson`);
+    /** An event folder with these entries in its log. */
+    const withLog = (id: string, lines: Line[], inside = root): string => {
+      const d = writeEvent(id, readyEvent('shop-a'), 'A', inside);
+      writeFileSync(join(d, 'logs', 'openarena%3Ashop-a.ndjson'), lines.map((l, i) => `${JSON.stringify({ seq: i + 1, ...l })}\n`).join(''));
+      return d;
+    };
+    const rows = () => lib().list().map((e) => [e.id, e.matchesScored, e.restoreCopies]);
+
+    it('is a row of its own, with when that was and its scored matches, and opens like any event', () => {
+      withLog('shop-a', [opened, scored(1), house('A-r', 'desk.backup.restored'), house('A-o', 'log.opened')]);
+      withLog('shop-a-before-restore-1800000000000', [opened, scored(1), scored(2), scored(3), scored(4)]);
+      expect(rows()).toEqual([
+        ['shop-a', 1, 0],
+        ['shop-a-before-restore-1800000000000', 4, 0],
+      ]);
+      const aside = lib().list()[1]!;
+      expect(aside).toMatchObject({ movedAside: true, keyClash: false, keptAt: new Date(1800000000000).toISOString() });
+      expect(lib().list()[0]).toMatchObject({ keyClash: false });
+      expect(lib().foldersOf('shop-a')).toEqual([join(root, 'shop-a')]);
+    });
+
+    it('never goes with its event', async () => {
+      withLog('shop-a', [opened, scored(1)]);
+      withLog('shop-a-before-restore-1', [opened, scored(1), scored(2)]);
+      const r = lib().delete('shop-a') as { copies: number; aside: string };
+      expect(r).toMatchObject({ ok: true, copies: 0 });
+      expect(await lib().clearDeleted(r.aside)).toBe(true);
+      expect(rows()).toEqual([['shop-a-before-restore-1', 2, 0]]);
+      expect(lib().delete('shop-a-before-restore-1')).toMatchObject({ ok: true });
+    });
+
+    it('is told by what the logs say, not by how long or how new they are', () => {
+      // The same start, then other matches on each side. The event has more of them.
+      withLog('shop-a', [opened, scored(1), scored(2, 'B'), scored(3, 'B'), scored(4, 'B')]);
+      withLog('shop-a-before-restore-1', [opened, scored(1), scored(2)]);
+      expect(rows()).toEqual([
+        ['shop-a', 4, 0],
+        ['shop-a-before-restore-1', 2, 0],
+      ]);
+      // A correction after the backup is a result too, and a note about a team is only in teams.json.
+      for (const own of [house('A-c', 'score.corrected', { matchKey: 'Q1' }), house('A-t', 'desk.config.changed', { section: 'teams', byRole: 'admin' })]) {
+        withLog('shop-a-before-restore-1', [opened, scored(1), own]);
+        expect(rows()[1], String(own.type)).toEqual(['shop-a-before-restore-1', 1, 0]);
+      }
+    });
+
+    it('is a copy when only the closing and the backup are its own', () => {
+      withLog('shop-a', [opened, scored(1)]);
+      const closing = [house('A-b', 'desk.backup.written'), house('A-s', 'desk.config.changed', { section: 'restore', byRole: 'admin' }), house('A-e', 'desk.event.deleted'), house('A-x', 'log.closed')];
+      withLog('shop-a-before-restore-1', [opened, scored(1), ...closing]);
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+      // A last line that was still being written was never said to be saved.
+      appendFileSync(file('shop-a-before-restore-1'), '{"seq":7,"id":"A-');
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+    });
+
+    it('is kept when it has a file or a team list the event lacks, though the logs are the same', () => {
+      const id = 'shop-a-before-restore-1';
+      withLog('shop-a', [opened, scored(1)]);
+      withLog(id, [opened, scored(1)]);
+      const kept = (name: string) => join(root, id, name);
+      // What a stop in the middle of a write leaves is not a file of the event.
+      writeFileSync(kept('teams.json.42.tmp'), '[');
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+      // The notes of a team list that was damaged and replaced are only in this file, which no backup has.
+      writeFileSync(kept('teams-damaged-1.json'), '[{"number":"99901","notes":"Needs a ramp"}');
+      expect(rows()[1]).toEqual([id, 1, 0]);
+      rmSync(kept('teams-damaged-1.json'));
+      // A backup that stopped part way has the whole log and an older team list.
+      writeFileSync(kept('teams.json'), '[{"number":"99901","notes":"Needs a ramp"}]');
+      expect(rows()[1], 'no team list').toEqual([id, 1, 0]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[]');
+      expect(rows()[1], 'an older team list').toEqual([id, 1, 0]);
+      expect(lib().delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+    });
+
+    it('is still a copy when the team list or the settings of the event changed after the restore', () => {
+      const [teams, mode] = [house('A-t', 'desk.config.changed', { section: 'teams', byRole: 'admin' }), house('A-m', 'event.mode.set')];
+      withLog('shop-a-before-restore-1', [opened, scored(1)]);
+      writeFileSync(join(root, 'shop-a-before-restore-1', 'teams.json'), '[]');
+      withLog('shop-a', [opened, scored(1), teams]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[{"number":"99901"}]');
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+      withLog('shop-a', [opened, scored(1), mode]);
+      writeFileSync(join(root, 'shop-a', 'teams.json'), '[]');
+      writeFileSync(join(root, 'shop-a', 'event.json'), JSON.stringify(readyEvent('shop-a', { fieldSystemMode: 'linked' })));
+      expect(rows()).toEqual([['shop-a', undefined, 1]]);
+    });
+
+    it('is kept when any part of its log cannot be read', () => {
+      withLog('shop-a', [opened, scored(1)]);
+      const aside = 'shop-a-before-restore-1';
+      withLog(aside, [opened, scored(1)]);
+      const whole = readFileSync(file(aside));
+      const damaged: Array<[string, Buffer]> = [
+        ['zeros at the end', Buffer.concat([whole, Buffer.alloc(300)])],
+        ['a line that is not an entry', Buffer.concat([whole, Buffer.from('x\n')])],
+        ['zeros in the middle', Buffer.from(whole).fill(0, whole.length - 60, whole.length - 20)],
+        ['nothing left', Buffer.alloc(0)],
+      ];
+      for (const [name, bytes] of damaged) {
+        writeFileSync(file(aside), bytes);
+        expect(rows()[1], name).toEqual([aside, null, 0]);
+        expect(lib().foldersOf('shop-a'), name).toHaveLength(1);
+      }
+    });
+
+    it('after several restores, each folder with something of its own stays, and one that adds nothing goes with the fuller one', () => {
+      withLog('shop-a', [opened, scored(1), scored(5, 'D')]);
+      withLog('shop-a-before-restore-1', [opened, scored(1), scored(2), scored(3), scored(4)]);
+      withLog('shop-a-before-restore-2', [opened, scored(1), scored(2, 'C')]);
+      withLog('shop-a-before-restore-3', [opened, scored(1), scored(2), scored(3), house('A-x', 'log.closed')]);
+      withLog('shop-a-before-restore-4', [opened, scored(1)]);
+      expect(rows()).toEqual([
+        ['shop-a', 2, 1],
+        ['shop-a-before-restore-1', 4, 1],
+        ['shop-a-before-restore-2', 2, 0],
+      ]);
+    });
+
+    it('sees a change at once, and a delete reads the logs again', () => {
+      withLog('shop-a', [opened, scored(1), scored(2)]);
+      withLog('shop-a-before-restore-1', [opened, scored(1)]);
+      const l = lib();
+      expect(l.list()).toHaveLength(1);
+      const same = statSync(file('shop-a-before-restore-1'));
+      withLog('shop-a-before-restore-1', [opened, scored(3)]);
+      utimesSync(file('shop-a-before-restore-1'), same.atime, same.mtime);
+      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+      expect(l.list().map((e) => e.id)).toEqual(['shop-a-before-restore-1']);
+    });
+
+    it('comes back when beta 8 was still deleting it as a copy', async () => {
+      const aside = join(root, '.deleting-shop-a-abc123');
+      withLog('shop-a', [opened, scored(1)], aside);
+      withLog('shop-a-before-restore-1', [opened, scored(1), scored(2)], aside);
+      withLog('shop-a-before-restore-2', [opened, scored(1)], aside);
+      writeFileSync(join(aside, 'proven.json'), JSON.stringify(['shop-a-before-restore-1', 'shop-a-before-restore-2']));
+      await lib().sweepDeleted();
+      expect(readdirSync(root)).toEqual(['shop-a-before-restore-1']);
+      expect(rows()).toEqual([['shop-a-before-restore-1', 2, 0]]);
+    });
+  });
   describe('what the delete dialog says', () => {
     const committed = (n: number) => `${JSON.stringify({ id: `A-${n}`, seq: n, type: 'match.committed', data: { matchKey: `qm${n}` } })}\n`;
     const log = (d: string) => join(d, 'logs', 'openarena%3Ashop-a.ndjson');
@@ -529,12 +680,35 @@ describe('EventLibrary', () => {
       const backups = join(dir, 'backups');
       const backup = writeEvent('openarena-backup-shop-a', readyEvent('shop-a'), 'A', backups);
       writeFileSync(join(backup, 'backup.json'), JSON.stringify({ eventKey: 'shop-a', writtenAt: '2026-12-20T18:00:00.000Z', throughSeq: 2 }));
-      const found = { path: backup, writtenAt: '2026-12-20T18:00:00.000Z' };
-      expect(newestBackupOf(backups, event, 'shop-a')).toEqual(found);
+      const found = { path: backup, writtenAt: '2026-12-20T18:00:00.000Z', compare: { behind: false, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: null } };
+      expect(fullestBackupOf(backups, event, 'shop-a')).toEqual(found);
       writeFileSync(log(event), Buffer.alloc(500));
-      expect(newestBackupOf(backups, event, 'shop-a')).toEqual({ ...found, unproven: true });
-      expect(newestBackupOf(backups, event, 'shop-b')).toBeNull();
+      expect(fullestBackupOf(backups, event, 'shop-a')).toEqual({ ...found, unproven: true, compare: { ...found.compare, behind: true, eventScored: null } });
+      expect(fullestBackupOf(backups, event, 'shop-b')).toBeNull();
     });
+  });
+
+  it('names the backup that holds the most of the event, not the one written last', () => {
+    const line = (id: string, type: string, matchKey?: string) => `${JSON.stringify({ id, type, data: { matchKey } })}\n`;
+    const log = (d: string, ...parts: string[]) => writeFileSync(join(d, 'logs', 'openarena%3Ashop-a.ndjson'), parts.join(''));
+    const [open, q1, q2, q3] = [line('A-1', 'log.opened'), line('A-2', 'match.committed', 'Q1'), line('A-3', 'match.committed', 'Q2'), line('A-4', 'match.committed', 'Q3')] as [string, string, string, string];
+    const event = writeEvent('shop-a', readyEvent('shop-a'), 'A');
+    log(event, open, q1, q2, q3);
+    const backups = join(dir, 'backups');
+    const backup = (n: number, day: number, ...parts: string[]) => {
+      const d = writeEvent(`openarena-backup-shop-a${n === 1 ? '' : `-${n}`}`, readyEvent('shop-a'), 'A', backups);
+      log(d, ...parts);
+      writeFileSync(join(d, 'backup.json'), JSON.stringify({ eventKey: 'shop-a', writtenAt: `2026-12-${day}T18:00:00.000Z` }));
+      return d;
+    };
+    const fuller = backup(1, 20, open, q1, q2);
+    backup(2, 22, open, q1);
+    // More matches, but fewer of this event's.
+    backup(3, 23, open, q1, line('B-3', 'match.committed', 'Q8'), line('B-4', 'match.committed', 'Q9'), line('B-5', 'match.committed', 'Q10'));
+    expect(fullestBackupOf(backups, event, 'shop-a')).toMatchObject({ path: fuller, compare: { behind: true, backupScored: 2, eventScored: 3, missingMatches: ['Q3'] } });
+    // Of two that hold the same, the newest.
+    log(join(backups, 'openarena-backup-shop-a-2'), open, q1, q2);
+    expect(fullestBackupOf(backups, event, 'shop-a')!.path).toBe(join(backups, 'openarena-backup-shop-a-2'));
   });
 
   it('refusal sentences carry no dash', () => {

@@ -269,8 +269,25 @@ export interface EventSummary {
   restoreCopies?: number;
   /** Another event on this computer has the same name and dates. Absent from an older core. */
   sameName?: boolean;
-  /** A restore moved this folder aside, and nothing in it proves it is a copy of another listed event, so it is listed on its own. */
+  /** A restore moved this folder aside. It is listed on its own unless its logs show that another listed event has everything in it. */
   movedAside?: boolean;
+  /** When the restore moved it aside. */
+  keptAt?: string;
+  /** Matches with a committed score, or null when a log could not be read. Only for a folder a restore moved aside and the event it came from. */
+  matchesScored?: number | null;
+}
+
+/** What a backup holds next to the event it is a backup of. */
+export interface BackupCompare {
+  /** The event holds results or changes the backup does not, or part of its log cannot be read. */
+  behind: boolean;
+  /** Matches with a committed score. Null when a log could not be read. */
+  backupScored: number | null;
+  eventScored: number | null;
+  /** The matches whose score in the event is not in the backup. */
+  missingMatches: string[];
+  /** When the first entry the backup does not have was written. */
+  missingSince: string | null;
 }
 
 /** What the delete dialog says is lost, and what is kept. */
@@ -280,8 +297,8 @@ export interface EventDeleteDetails {
   lastChangedAt: string | null;
   /** Where backups go now, or null. */
   backupFolder: string | null;
-  /** The newest backup of this event there, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. */
-  backup: { path: string; writtenAt: string | null; unproven?: boolean } | null;
+  /** The backup there that holds the most of this event, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. compare is absent from an older core. */
+  backup: { path: string; writtenAt: string | null; unproven?: boolean; compare?: BackupCompare } | null;
 }
 
 /** What the desk knows about the event library without scanning folders. */
@@ -297,7 +314,7 @@ export interface EventLibraryInfo {
   backupFolder?: string | null;
   currentId: string | null;
   /** The last events opened, newest first, at most 5. */
-  recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate'>>;
+  recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate' | 'movedAside'>>;
   /** Another event was chosen; the core restarts to open it. */
   restartPending: boolean;
   /** An emergency kept this event open after another one was chosen. Absent from an older core. */
