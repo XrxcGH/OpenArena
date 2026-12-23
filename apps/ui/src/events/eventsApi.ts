@@ -76,7 +76,7 @@ export async function restartForSwitch(): Promise<boolean> {
   if (bridge?.restartCore) {
     // An emergency since then kept this event open, so there is nothing to restart for.
     const desk = await fetchDesk().catch(() => null);
-    if (desk?.library && !desk.library.restartPending) {
+    if (desk?.library?.switchCalledOff) {
       notify(says('events.switchCalledOff'), 'err', 0);
       return false;
     }

@@ -143,6 +143,14 @@ describe('an event whose log cannot be written', () => {
     expect((await d.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
     await restart();
     expect(core!.state().alerts.emergency).toBeNull();
+    // Nor does it come back on its own when the event opens again. A new one stays up.
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect(core!.state().alerts.emergency).toBeNull();
+    expect((await d.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
+    await restart();
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
   });
 
   it('an emergency raised on the Events home that stands in for it is still up after a restart', async () => {
@@ -179,7 +187,7 @@ describe('between choosing another event and the restart', () => {
     expect(await admin.post('/api/core/restart', {})).toMatchObject({ status: 409, body: { says: says('events.switchCalledOff') } });
     await new Promise((r) => setTimeout(r, 500));
     expect(asked).toBe(0);
-    expect((await desk()).library!.restartPending).toBe(false);
+    expect((await desk()).library).toMatchObject({ restartPending: false, switchCalledOff: true });
     expect(readdirSync(root).sort()).toEqual(['shop-a', 'shop-b']);
     // The desktop app may restart the core all the same.
     await restart();
@@ -345,6 +353,20 @@ describe('a disk that refuses writes', () => {
     expect(info.event!.name).toBe('Practice shop-a');
     expect((await admin.post('/api/wizard/finish', {})).status).toBe(200);
     expect(JSON.stringify(core!.state())).not.toContain('Refused');
+  });
+
+  it('a refused change to this computer is not in force: robot control stays off and the network stays as it was', async () => {
+    await boot();
+    const admin = await signIn();
+    const before = structuredClone(core!.machine.settings);
+    full.under = machine;
+    const saves = [
+      await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: ADMIN }),
+      await admin.post('/api/settings/network', { bindings: [], port: 9123 }),
+    ];
+    full.under = null;
+    for (const r of saves) expect(r).toEqual({ status: 500, body: { ok: false, says: says('setup.notSaved') } });
+    expect(core!.machine.settings).toEqual(before);
   });
 
   it('a refused mode switch leaves the log and the settings in the same mode', async () => {

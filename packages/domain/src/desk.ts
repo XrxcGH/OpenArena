@@ -298,6 +298,8 @@ export interface EventLibraryInfo {
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate'>>;
   /** Another event was chosen; the core restarts to open it. */
   restartPending: boolean;
+  /** An emergency kept this event open after another one was chosen. Absent from an older core. */
+  switchCalledOff?: boolean;
   /** No event on this computer has finished setup yet. */
   firstEvent: boolean;
   /** Why the event of this start did not open, so the Events home is open instead. Absent from an older core. */

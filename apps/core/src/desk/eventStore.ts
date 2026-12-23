@@ -17,7 +17,7 @@ export class DamagedEventError extends Error {
   }
 }
 
-/** The disk refused event.json or teams.json, so the change is nowhere. */
+/** The disk refused event.json, teams.json, or the machine settings, so the change is nowhere. */
 export class SetupWriteError extends Error {
   constructor(cause: unknown) {
     super(says('setup.notSaved'), { cause });

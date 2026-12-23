@@ -49,6 +49,9 @@ export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 /** How often a Stop All or banner change the disk refused is tried again. */
 const SAVE_RETRY_MS = 5000;
 
+/** The banner of an event that could not open, once staff cleared it on the Events home that stood in for it. */
+const CLEARED_BANNER = 'cleared-banner.json';
+
 /** Puts an event's name and folder in a sentence from the message catalog. */
 export const fillEvent = (text: string, event: { name: string; folder: string }): string => text.replaceAll('{event}', () => event.name).replaceAll('{folder}', () => event.folder);
 
@@ -430,6 +433,21 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   if (up && !log.events.some((e) => e.type === 'emergency.raised' && Date.parse(e.at) >= Date.parse(up.raisedAt))) {
     appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
   }
+  // Cleared here, it must not come back on its own when that event opens again: its own log gets the clear then.
+  if (up) {
+    bus.subscribe((ev) => {
+      if (ev.type !== 'emergency.cleared') return;
+      try {
+        machine.writeJson(CLEARED_BANNER, { eventId: up.eventId });
+      } catch {
+        // The banner then comes back with that event, and staff clear it once more.
+      }
+    });
+  }
+  const own = state.alerts.emergency;
+  if (own && machine.readJson<{ eventId?: unknown }>(CLEARED_BANNER)?.eventId === own.eventId) {
+    appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: own.kind, clearedBy: 'desk' } } as EnvelopeInput);
+  }
 
   // Opened from the Events home or the File menu: the one-shot marker names who opened it and the key it came from.
   const library = options.library ?? null;
@@ -673,7 +691,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, firstEvent, openFailed: options.openFailed?.says ?? null }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, switchCalledOff: calledOff, firstEvent, openFailed: options.openFailed?.says ?? null }
         : { enabled: false, pinnedSays: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,

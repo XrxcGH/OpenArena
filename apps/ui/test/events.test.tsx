@@ -243,13 +243,16 @@ describe('the delete dialog', () => {
   it('in the desktop app, does not restart the core when an emergency kept this event open', async () => {
     const restartCore = vi.fn(async () => undefined);
     vi.stubGlobal('window', { openarena: { desktop: { restartCore } } });
-    const answer = (restartPending: boolean) => vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ library: library({ restartPending }) }) }));
-    answer(false);
+    const answer = (info: Partial<EventLibraryInfo>) => vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ library: library(info) }) }));
+    answer({ switchCalledOff: true });
     expect(await restartForSwitch()).toBe(false);
     expect(restartCore).not.toHaveBeenCalled();
-    answer(true);
+    answer({ restartPending: true });
     expect(await restartForSwitch()).toBe(true);
-    expect(restartCore).toHaveBeenCalledTimes(1);
+    // Another desk restarted it first: there was no emergency, so the page never says there was.
+    answer({ restartPending: false });
+    expect(await restartForSwitch()).toBe(true);
+    expect(restartCore).toHaveBeenCalledTimes(2);
   });
 
   it('the Events home says why the event of this start did not open', () => {
