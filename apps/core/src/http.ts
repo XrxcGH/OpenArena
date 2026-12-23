@@ -289,7 +289,8 @@ export function forViewers(e: AnyEnvelope): AnyEnvelope {
 /**
  * True for a public event that would give away a committed result the desk has not posted, so viewers do not get it
  * yet. Screens load the public state again when it is posted, and from then on the feed has the event. Every rankings
- * event waits with a qualification match, since it may count that match.
+ * event waits with a qualification match, since it may count that match. A bracket match that is off the schedule again
+ * waits with a playoff match: a correction may have taken it off, and it says what was committed first.
  */
 export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean {
   if (!HELD_TYPES.has(e.type)) return false;
@@ -297,8 +298,9 @@ export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean 
   if (waiting.size === 0) return false;
   if (e.type === 'rankings.updated') return [...waiting].some((k) => state.matches.byKey[k]!.match.level === 'qualification');
   const matchKey = (e.data as { matchKey?: string }).matchKey ?? '';
+  const offSchedule = e.type === 'playoff.match.dropped' || (e.type === 'match.scheduled' && 'seriesId' in e.data && !state.matches.byKey[matchKey]);
+  if (offSchedule) return [...waiting].some((k) => state.playoffs?.bracket.matchSeries[k]);
   if (e.type === 'match.scheduled') return unpostedPlayoffMatches(state, waiting).has(matchKey);
-  if (e.type === 'playoff.match.dropped') return [...waiting].some((k) => state.playoffs?.bracket.matchSeries[k]);
   return waiting.has(matchKey);
 }
 const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);

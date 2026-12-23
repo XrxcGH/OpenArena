@@ -47,6 +47,12 @@ const alliances = (key: string) => {
 const teams = (key: string) => state().matches.byKey[key]!.match.sides.map((s) => s.teams);
 const lineups = (key: string) => alliances(key).map((n) => selectionView(state().playoffs)!.alliances.find((a) => a.alliance === n)!.lineup);
 const pub = async () => (await new Device(() => `http://127.0.0.1:${core.port}`).get('/api/public-state')).body;
+/** The kinds of events since `mark` that a viewer with no sign-in reads from the feed. */
+const heard = async (mark: number): Promise<string[]> => {
+  const r = await new Device(() => `http://127.0.0.1:${core.port}`).get(`/api/feed?stream=${encodeURIComponent(state().meta.stream!)}&afterSeq=${mark}`);
+  expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+  return r.body.events.map((e: AnyEnvelope) => e.type);
+};
 const text = async (name: string): Promise<string> => (await desk.get(`/api/export/${name}`)).text;
 const ok = (r: { status: number; body: any }) => expect(r.status, JSON.stringify(r.body)).toBe(200);
 const gears = (red: number, blue: number) => ({ 's.red.teleopGears': red, 's.blue.teleopGears': blue });
@@ -102,6 +108,7 @@ afterAll(async () => {
 
 describe('a correction that changes who won a playoff match', () => {
   it('takes back the replay of a tie in a match played before its turn, and the public never hears of it', async () => {
+    const mark = core.log.lastSeq;
     await commit('sf2m1', 4, 4);
     const before = await pub();
     expect(before.matches.byKey.sf2m2).toBeUndefined();
@@ -110,6 +117,9 @@ describe('a correction that changes who won a playoff match', () => {
     ok(await correct('sf2m1', gears(6, 2)));
     expect(state().matches.byKey.sf2m2).toBeUndefined();
     expect((await pub()).playoffs).toEqual(before.playoffs);
+    // The replay's own event would say that the match was first committed as a tie.
+    expect(since(mark).map((e) => e.type)).toContain('match.scheduled');
+    expect(await heard(mark)).not.toContain('match.scheduled');
     sound();
   });
 
