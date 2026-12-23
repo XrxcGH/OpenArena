@@ -17,14 +17,18 @@ import { Device } from './device.js';
 
 type Write = (fd: number, data: Uint8Array, offset: number, length: number) => number;
 const real = vi.hoisted(() => ({ write: null as unknown as Write }));
-/** While `on`, every write to a file under a folder it names fails as on a full disk. */
-const full = vi.hoisted(() => ({ under: null as string | null, open: new Map<number, string>() }));
+/** Every write of more than `over` bytes to a file under the folder it names fails as on a full disk. `held`: a file no one else can read. */
+const full = vi.hoisted(() => ({ under: null as string | null, over: 0, held: null as string | null, open: new Map<number, string>() }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   real.write = fs.writeSync as unknown as Write;
   return {
     ...fs,
+    readFileSync: (...args: Parameters<typeof fs.readFileSync>) => {
+      if (full.held && String(args[0]) === full.held) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return fs.readFileSync(...args);
+    },
     openSync: (...args: Parameters<typeof fs.openSync>) => {
       const fd = fs.openSync(...args);
       full.open.set(fd, String(args[0]));
@@ -32,7 +36,11 @@ vi.mock('node:fs', async (importOriginal) => {
     },
     writeSync: (fd: number, data: Uint8Array | string, offset?: number, length?: number) => {
       const bytes = typeof data === 'string' ? Buffer.from(data) : data;
-      if (full.under && full.open.get(fd)?.startsWith(full.under)) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      if (full.under && bytes.length > full.over && full.open.get(fd)?.startsWith(full.under)) {
+        // What still fits is written before the disk says no.
+        if (full.over) real.write(fd, bytes, offset ?? 0, full.over);
+        throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      }
       return real.write(fd, bytes, offset ?? 0, length ?? bytes.length - (offset ?? 0));
     },
   };
@@ -84,6 +92,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   full.under = null;
+  full.over = 0;
+  full.held = null;
   await core?.close();
   core = null;
   for (const f of readOnly) if (existsSync(f)) chmodSync(f, 0o666);
@@ -246,6 +256,104 @@ describe('the Events home that stands in for an event that could not be written'
     chmodSync(logFile('shop-a'), 0o666);
     await vi.waitFor(() => expect(again.times).toBe(1), 3000);
     expect(JSON.parse(readFileSync(join(machine, 'reopen.json'), 'utf8'))).toMatchObject({ id: 'shop-a', tries: 2 });
+  });
+});
+
+describe('what staff do on the Events home while it stands in', () => {
+  const sides = [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: [] }];
+  const matchState = (key: string) => core!.state().matches.byKey[key]!.state;
+  /** A match runs in shop-a, and the core stops while its log cannot be written. */
+  const withMatch = async (options: StartOptions = {}) => {
+    await boot();
+    const admin = await signIn();
+    expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
+    expect((await admin.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot(options);
+    expect((await desk()).library).toMatchObject({ home: true });
+    return admin;
+  };
+
+  it('a Stop All there also stops the match of the event, and never a later one', async () => {
+    const admin = await withMatch();
+    const r = (await admin.post('/api/robot/stop-all')).body;
+    expect(r).toMatchObject({ ok: true });
+    expect(r.saved).toBeUndefined();
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect(matchState('pm1')).toBe('aborted');
+    expect(core!.timer.active).toEqual([]);
+    expect(core!.log.events.find((e) => e.type === 'match.aborted')!.data).toMatchObject({ matchKey: 'pm1', cause: 'stopAll' });
+    expect((await admin.post('/api/practice/discard', { matchKey: 'pm1' })).status).toBe(200);
+    expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
+    expect((await admin.post('/api/match/start', { matchKey: 'pm2' })).status).toBe(200);
+    await restart();
+    expect(matchState('pm2')).toBe('running');
+  });
+
+  it('without a Stop All, or with one after the clock ran out, the match goes on to its end', async () => {
+    const admin = await withMatch({ now: () => new Date(Date.now() + 3_600_000) });
+    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true });
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect(matchState('pm1')).toBe('running');
+  });
+
+  it('a Stop All that could not be kept for the event says so, and the event waits until it is', async () => {
+    const asked = { times: 0 };
+    const admin = await withMatch({ requestRestart: () => (asked.times += 1), reopenMs: 40 });
+    full.under = join(machine, 'home-stops.json');
+    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true, saved: false });
+    expect(core!.restartLoses()).toBe(true);
+    chmodSync(logFile('shop-a'), 0o666);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(asked.times).toBe(0);
+    full.under = null;
+    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    await restart();
+    expect(matchState('pm1')).toBe('aborted');
+  });
+
+  it('the banner it shows for the event goes when the event clears it, and stays while the event has it up', async () => {
+    await boot();
+    expect((await device().post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
+    for (let i = 0; i < 2; i += 1) {
+      await core!.close();
+      lock(logFile('shop-a'));
+      await boot();
+      expect((await desk()).library!.home).toBe(true);
+      expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+      chmodSync(logFile('shop-a'), 0o666);
+      await restart();
+      expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    }
+    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot();
+    expect((await desk()).library!.home).toBe(true);
+    expect(core!.state().alerts.emergency).toBeNull();
+    // A new one in the event is shown again, and one staff raise here stays.
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect((await device().post('/api/emergency/raise', { kind: 'shelter', confirm: true })).status).toBe(200);
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot();
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'shelter' });
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    const admin = await signIn();
+    expect((await admin.post('/api/events/close', { confirm: true })).status).toBe(200);
+    await restart();
+    expect((await desk()).library!.home).toBe(true);
+    expect(core!.state().alerts.emergency).toBeNull();
+    expect((await device().post('/api/emergency/raise', { kind: 'medical', confirm: true })).status).toBe(200);
+    await restart();
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'medical' });
   });
 });
 

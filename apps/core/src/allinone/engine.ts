@@ -704,15 +704,16 @@ export class Engine {
    * delayed. Where an abort is the Official's call, it is logged as an Official
    * override. An event switch or close passes cause 'eventClosed', which is
    * never an override. Each write stands alone: one that fails is counted,
-   * never thrown, so the next match is still aborted.
+   * never thrown, so the next match is still aborted. `only` leaves out the
+   * running matches it is false for.
    */
-  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): { aborted: string[]; overrides: string[]; failed: number } {
+  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
     const aborted: string[] = [];
     const overrides: string[] = [];
     let failed = 0;
     let running: MatchRecord[] = [];
     try {
-      running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running');
+      running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running' && only(r));
     } catch {
       return { aborted, overrides, failed: 1 };
     }

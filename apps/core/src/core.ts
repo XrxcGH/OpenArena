@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
 import { DEFAULT_PORT, initialState, says, type EventSettings, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { matchLengthSec } from '@openarena/schemas';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
@@ -60,6 +61,23 @@ const REOPEN_FORGET_MS = 10 * 60_000;
 
 /** The banner of an event that could not open, once staff cleared it on the Events home that stood in for it. */
 const CLEARED_BANNER = 'cleared-banner.json';
+
+/** The banner the Events home raised in its own log for an event, and that event's own. `over`: the event does not have it up any more. */
+const HOME_BANNER = 'home-banner.json';
+interface HomeBanner {
+  eventId: string;
+  of: string;
+  over?: boolean;
+}
+
+/** Every Stop All on the Events home. An event whose match ran at that time could not open then, so it stops the match when it opens. */
+const HOME_STOPS = 'home-stops.json';
+const HOME_STOPS_MOST = 200;
+interface HomeStop {
+  at: string;
+  byRole: string;
+  via?: 'desktopKey';
+}
 
 /** Puts an event's name and folder in a sentence from the message catalog. */
 export const fillEvent = (text: string, event: { name: string; folder: string }): string => text.replaceAll('{event}', () => event.name).replaceAll('{folder}', () => event.folder);
@@ -449,10 +467,22 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const restored = takeRestoreMarker(config.dataDir);
   if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
 
+  const library = options.library ?? null;
+  const home = Boolean(library && options.home);
   // The screens keep the banner of the event that did not open. Its log still says it is up, so one cleared here stays cleared.
   const up = options.openFailed?.emergency;
-  if (up && !log.events.some((e) => e.type === 'emergency.raised' && Date.parse(e.at) >= Date.parse(up.raisedAt))) {
-    appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
+  const shown = state.alerts.emergency;
+  const copy = home && shown ? machine.readJson<HomeBanner>(HOME_BANNER) : null;
+  // One that was here only for an event goes once that event does not have it up any more. One raised here stays.
+  const over = shown !== null && copy?.over === true && copy.eventId === shown.eventId && copy.of !== up?.eventId;
+  if (over) appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: shown.kind, clearedBy: 'desk' } } as EnvelopeInput);
+  if (up && (over || !log.events.some((e) => e.type === 'emergency.raised' && Date.parse(e.at) >= Date.parse(up.raisedAt)))) {
+    const raised = appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
+    try {
+      machine.writeJson(HOME_BANNER, { eventId: raised.id, of: up.eventId } satisfies HomeBanner);
+    } catch {
+      // The Events home then keeps it until staff clear it there.
+    }
   }
   // Cleared here, it must not come back on its own when that event opens again: its own log gets the clear then.
   if (up) {
@@ -469,10 +499,57 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   if (own && machine.readJson<{ eventId?: unknown }>(CLEARED_BANNER)?.eventId === own.eventId) {
     appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: own.kind, clearedBy: 'desk' } } as EnvelopeInput);
   }
+  if (library && !home) {
+    const endCopy = (): void => {
+      const there = machine.readJson<HomeBanner>(HOME_BANNER);
+      if (!there || there.over || there.of === state.alerts.emergency?.eventId) return;
+      try {
+        machine.writeJson(HOME_BANNER, { ...there, over: true } satisfies HomeBanner);
+      } catch {
+        // Tried again at the next banner change and the next start.
+      }
+    };
+    endCopy();
+    bus.subscribe((ev) => {
+      if (ev.type.startsWith('emergency.')) endCopy();
+    });
+  }
+
+  /** The Stop Alls pressed here that no file has yet. */
+  let stopsToKeep: HomeStop[] = [];
+  const homeStops = (): HomeStop[] => {
+    const stops = machine.readJson<{ stops?: unknown }>(HOME_STOPS)?.stops;
+    return Array.isArray(stops) ? (stops as HomeStop[]).filter((s) => typeof s?.at === 'string' && typeof s.byRole === 'string') : [];
+  };
+  const keepStops = (): void => {
+    if (stopsToKeep.length === 0) return;
+    try {
+      machine.writeJson(HOME_STOPS, { stops: [...homeStops(), ...stopsToKeep].slice(-HOME_STOPS_MOST) });
+      stopsToKeep = [];
+    } catch {
+      // Tried again with the save timer. The answer to the Stop All says it is not saved.
+    }
+  };
+  if (home) {
+    bus.subscribe((ev) => {
+      if (ev.type !== 'desk.robot.stopAll') return;
+      const { byRole, via } = ev.data as Omit<HomeStop, 'at'>;
+      stopsToKeep.push({ at: ev.at, byRole, ...(via ? { via } : {}) });
+      keepStops();
+    });
+  } else if (library && Object.values(state.matches.byKey).some((r) => r.state === 'running')) {
+    const pack = engine.pack();
+    for (const stop of homeStops()) {
+      const at = Date.parse(stop.at);
+      // One whose clock had run out by then has ended, and the match timer logs that.
+      engine.stopAllAborts(stop.byRole, stop.via, 'stopAll', (r) => {
+        const from = Date.parse(r.startedAt ?? '');
+        return from <= at && (!pack || at < from + matchLengthSec(pack) * 1000);
+      });
+    }
+  }
 
   // Opened from the Events home or the File menu: the one-shot marker names who opened it and the key it came from.
-  const library = options.library ?? null;
-  const home = Boolean(library && options.home);
   const currentId = home ? null : (options.currentId ?? null);
   if (library && currentId) {
     const opened = library.takeOpenMarker(currentId);
@@ -727,7 +804,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         try {
           if (!comingBack()) return reopenLater();
           await comeBack.check();
-          if (!comingBack() || !unsavedFile.holds(log.held)) return reopenLater();
+          keepStops();
+          if (!comingBack() || !unsavedFile.holds(log.held) || stopsToKeep.length > 0) return reopenLater();
           machine.writeJson(REOPEN_FILE, { id: comeBack.id, tries: tries + 1, at: nowFn().getTime() });
         } catch {
           return reopenLater();
@@ -833,7 +911,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     view: () => robot.view(),
     act: async (action, body, actor) => {
       const r = await robot.act(action, body, actor);
-      return action === 'stop-all' && r.ok && log.held.length > 0 ? { ...r, saved: false } : r;
+      return action === 'stop-all' && r.ok && (log.held.length > 0 || stopsToKeep.length > 0) ? { ...r, saved: false } : r;
     },
   };
   const serverDeps = {
@@ -879,6 +957,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   snapTimer.unref();
   const saveTimer = setInterval(() => {
     if (log.held.length > 0) saveHeld();
+    keepStops();
     if (undoSwitch) callOffSwitch();
   }, options.saveRetryMs ?? SAVE_RETRY_MS);
   saveTimer.unref();
@@ -927,7 +1006,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     timer,
     packs,
     robot,
-    restartLoses: () => !unsavedFile.holds(log.held) || undoSwitch,
+    restartLoses: () => !unsavedFile.holds(log.held) || undoSwitch || stopsToKeep.length > 0,
     switchEvent,
     deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {
@@ -937,6 +1016,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       if (restartTimer) clearTimeout(restartTimer);
       if (reopenTimer) clearTimeout(reopenTimer);
       if (undoSwitch) callOffSwitch();
+      keepStops();
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {
         await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });
