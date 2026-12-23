@@ -43,7 +43,7 @@ export interface CoreProcess {
 }
 
 export type SupervisorEvent =
-  | { t: 'ready'; port: number; url: string; restarts: number }
+  | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
   | { t: 'restarting'; reason: string; restarts: number }
   | { t: 'gaveUp'; reason: string }
   | { t: 'fatal'; says: string; suggestedPort?: number }
@@ -91,9 +91,9 @@ export class CoreSupervisor {
     let fatal = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; says?: string; suggestedPort?: number };
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number };
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
-      if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts });
+      if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
         fatal = true;

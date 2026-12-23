@@ -1946,6 +1946,10 @@ input[type='range']:focus-visible {
 .toast.err {
   border-color: var(--stop);
 }
+.toast > .btn {
+  flex: none;
+  align-self: center;
+}
 .toast .toast-body {
   flex: 1;
   min-width: 0;

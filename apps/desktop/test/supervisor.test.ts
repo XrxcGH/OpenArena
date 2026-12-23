@@ -85,8 +85,8 @@ describe('core supervisor', () => {
   it('reports ready and restarts a crashed core', () => {
     const { timers, procs, events, sup } = setup();
     sup.start();
-    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/' });
-    expect(events[0]).toMatchObject({ t: 'ready', port: 8720 });
+    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/', dataDir: 'events/shop' });
+    expect(events[0]).toMatchObject({ t: 'ready', port: 8720, dataDir: 'events/shop' });
     procs[0]!.exit(1);
     expect(events[1]).toMatchObject({ t: 'restarting', restarts: 1 });
     timers.advance(1000);

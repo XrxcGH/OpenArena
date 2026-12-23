@@ -52,7 +52,13 @@ export function TeamsPage(_props: PageProps) {
 
 /** Paste or open a CSV. Unknown columns are refused by name, before any row is read. */
 export function TeamImport() {
-  const { desk, refresh, toast } = useDesk();
+  const { desk, refresh, toast, matchRunning } = useDesk();
+  const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
+  const openCsv = async () => {
+    const r = await bridge?.openCsv?.();
+    if (r?.ok) setCsv(r.text);
+    else if (r?.says) toast(r.says, 'warn');
+  };
   const [csv, setCsv] = useState('');
   const [replace, setReplace] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
@@ -80,19 +86,30 @@ export function TeamImport() {
         <textarea id="team-csv" className="textarea mono" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} />
       </div>
       <div className="actions">
-        <label className="btn">
-          Open a file
-          <input
-            type="file"
-            accept=".csv,text/csv"
-            className="sr-only"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (f) setCsv(await f.text());
-              e.target.value = '';
-            }}
-          />
-        </label>
+        {bridge?.openCsv ? (
+          <button type="button" className="btn" onClick={() => void openCsv()}>
+            Open a file
+          </button>
+        ) : matchRunning ? (
+          // A browser's file window blocks the page, and Stop All with it.
+          <button type="button" className="btn" disabled title="Open a file after this match ends, or paste the list here.">
+            Open a file
+          </button>
+        ) : (
+          <label className="btn">
+            Open a file
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="sr-only"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setCsv(await f.text());
+                e.target.value = '';
+              }}
+            />
+          </label>
+        )}
         <label className="checkbox">
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
           Replace the whole list (otherwise teams merge by number)

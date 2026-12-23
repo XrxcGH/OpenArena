@@ -109,6 +109,7 @@ export const MESSAGES = {
   // The event log and the disk.
   'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
   'log.savedNotLogged': m('log.savedNotLogged', 'The change is saved, but OpenArena could not add it to the event log.', 'Free disk space or check the drive, then save it again.'),
+  'log.safetyNotSaved': m('log.safetyNotSaved', 'The last Stop All or emergency banner change took effect, but it is not saved to the event log yet.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
   'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
   'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
   'log.damaged': m('log.damaged', 'The event log file {file} is damaged after entry {seq}, so anything recorded in it after that is not in the results.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
@@ -168,6 +169,8 @@ export const MESSAGES = {
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
+  'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is on every screen, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
+  'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.

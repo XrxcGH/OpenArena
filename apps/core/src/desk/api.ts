@@ -64,6 +64,8 @@ export interface DeskDeps {
   state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];
   append: (input: EnvelopeInput) => AnyEnvelope;
+  /** For the emergency banner: on every screen first, then the log, now or once the disk works. */
+  appendSafety: (input: EnvelopeInput) => AnyEnvelope;
   lan: () => LanState;
   /** The port this core is serving on now. */
   port: () => number;
@@ -83,6 +85,8 @@ export interface DeskDeps {
   interfaces?: () => InterfaceInfo[];
   /** False while the event log cannot write (a disk error on the last append); true when absent. */
   logOk?: () => boolean;
+  /** How many Stop All and banner changes are in force but not in the log yet; none when absent. */
+  unsaved?: () => number;
   /** Log files that could not be read to the end at start; none when absent. */
   logDamage?: () => LogDamage[];
   /** False while the snapshot cannot be written; true when absent. */
@@ -207,8 +211,8 @@ export function createDeskApi(deps: DeskDeps) {
   const boot = { bindings: bindingsKey(deps.machine.settings.bindings), port: deps.bootPort ?? (() => createdPort) };
   const on = (method: 'GET' | 'POST', path: string, h: Handler) => routes.set(`${method} ${path}`, h);
 
-  const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string) =>
-    deps.append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
+  const write = <T extends EventType>(type: T, data: Record<string, unknown>, visibility: Visibility, by: string, append = deps.append) =>
+    append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
   /** Runs a log write that follows a saved change. If the disk refuses it, the change itself stands, and the answer says so. */
   const afterSave = <T>(log: () => T): T => {
     try {
@@ -316,6 +320,7 @@ export function createDeskApi(deps: DeskDeps) {
         startedAt: deps.startedAt,
         lastSeq: state.meta.lastSeq,
         logOk: deps.logOk?.() ?? true,
+        unsaved: deps.unsaved?.() ?? 0,
         logDamage: deps.logDamage?.() ?? [],
         snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
@@ -690,6 +695,9 @@ export function createDeskApi(deps: DeskDeps) {
   // Emergency banner and status cards (desk role)
   // -------------------------------------------------------------------------
 
+  /** The banner changed on every screen, but the log does not have it yet. */
+  const notSaved = (id: 'emergency.raisedNotSaved' | 'emergency.clearedNotSaved') => ((deps.unsaved?.() ?? 0) > 0 ? { saved: false, says: says(id) } : {});
+
   // Emergency is never gated on this computer: any plain browser here raises and clears it.
   on('POST', '/api/emergency/raise', (ctx) => {
     if (!ctx.loopback && !needDesk(ctx)) return;
@@ -702,8 +710,8 @@ export function createDeskApi(deps: DeskDeps) {
     if (problem) return refuse(ctx, 400, problem);
     if (message.length > 200 || /[\r\n]/.test(message)) return refuse(ctx, 400, 'The banner is one line of at most 200 characters.');
     const role = ctx.session?.role ?? 'desk';
-    const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role);
-    json(ctx, 200, { ok: true, id: ev.id });
+    const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
+    json(ctx, 200, { ok: true, id: ev.id, ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', (ctx) => {
@@ -712,8 +720,8 @@ export function createDeskApi(deps: DeskDeps) {
     const current = deps.state().alerts.emergency;
     if (!current) return refuse(ctx, 409, says('emergency.noneUp'));
     const role = ctx.session?.role ?? 'desk';
-    write('emergency.cleared', { kind: current.kind, clearedBy: role }, 'public', role);
-    json(ctx, 200, { ok: true });
+    write('emergency.cleared', { kind: current.kind, clearedBy: role }, 'public', role, deps.appendSafety);
+    json(ctx, 200, { ok: true, ...notSaved('emergency.clearedNotSaved') });
   });
 
   on('POST', '/api/status-card', (ctx) => {

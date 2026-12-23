@@ -150,6 +150,8 @@ export interface CoreHealth {
   startedAt: string;
   lastSeq: number;
   logOk: boolean;
+  /** Stop All and emergency banner changes in force but not in the log yet. Absent from an older core. */
+  unsaved?: number;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */

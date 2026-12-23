@@ -1,7 +1,8 @@
 /**
  * Composes the core: event folder, log, state, bus, snapshots, and server.
  * Every write goes through `append`, which logs first and only then updates
- * state and tells listeners, so state is always what the log says.
+ * state and tells listeners, so state is always what the log says. The one
+ * exception is `appendSafety`: Stop All and the emergency banner act first.
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -16,7 +17,7 @@ import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder } from './folder.js';
-import { createOpenArenaServer, type RequestActor } from './http.js';
+import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
@@ -41,6 +42,9 @@ import { publicSeason } from './season.js';
 
 const BUILTIN_PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile];
 export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
+
+/** How often a Stop All or banner change the disk refused is tried again. */
+const SAVE_RETRY_MS = 5000;
 
 export class CoreStartError extends Error {
   constructor(
@@ -88,6 +92,8 @@ export interface StartOptions {
   monitor?: LoopLagMonitor;
   /** Least ms between live score writes per match (tests shorten it). */
   liveScoreGapMs?: number;
+  /** How often a Stop All or banner change the disk refused is tried again (tests shorten it). */
+  saveRetryMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
   /** Season packs and program profiles; the built-in ones when absent. */
@@ -227,14 +233,40 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     logError = null;
     state = reduce(state, ev);
     bus.publish(ev);
-    snapshotter.maybeWrite(state);
+    snapshot();
     return ev;
+  };
+  /**
+   * Stop All and the emergency banner: in force and on every screen first, then the log. When the disk refuses, the
+   * event is held and written, unchanged, before anything else once a write works. Until then every other append fails.
+   */
+  const appendSafety = (input: EnvelopeInput): AnyEnvelope => {
+    const ev = log.hold(input);
+    state = reduce(state, ev);
+    bus.publish(ev);
+    saveHeld();
+    return ev;
+  };
+  const saveHeld = (): void => {
+    try {
+      log.writeHeld();
+    } catch (err) {
+      logError = (err as NodeJS.ErrnoException).code ?? 'write';
+      return;
+    }
+    logError = null;
+    snapshot();
+  };
+  // A snapshot holds only what the log holds.
+  const snapshot = (force = false): void => {
+    if (log.unsaved === 0) snapshotter.maybeWrite(state, force);
   };
 
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
   const engine = new Engine({
     append,
+    appendSafety,
     state: () => state,
     now: nowFn,
     packs,
@@ -260,7 +292,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       const pack = engine.pack();
       return pack ? matchTimingFromPack(pack) : null;
     },
-    append,
+    append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     getState: () => state,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
     abortRunning: (byRole, via, cause) => engine.stopAllAborts(byRole, via, cause),
@@ -338,12 +370,12 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
     if (home || (library && !events.setupComplete) || !backups.target()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
-    const r = backups.write(config.dataDir, engine.eventKey(), state.meta.lastSeq);
+    const r = backups.write(config.dataDir, engine.eventKey(), log.lastSeq);
     const prev = state.ops.lastBackup;
     // A repeated failure on the timer is logged once, not every 5 minutes.
     if (r.ok || why !== 'interval' || !prev || prev.ok || prev.reason !== r.reason) {
       try {
-        engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: state.meta.lastSeq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
+        engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: log.lastSeq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
       } catch {
         // The commit or the backup already happened. The status bar says the log is not writing.
       }
@@ -482,6 +514,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     state: () => state,
     recent: () => log.events,
     append: (input) => append(input),
+    appendSafety,
     lan: () => lanState,
     port: () => servingPort,
     clients,
@@ -494,6 +527,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     lanEnabled: config.lan !== false,
     ...(options.lanHooks?.interfaces ? { interfaces: options.lanHooks.interfaces } : {}),
     logOk: () => logError === null,
+    unsaved: () => log.unsaved,
     logDamage: () => log.damaged,
     snapshotOk: () => snapshotter.ok,
     loopbackIsDesk,
@@ -527,8 +561,16 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
     return { roles, label: actorLabel(roles), device: codeDevice(req) };
   };
+  // Stop All says so when it acted but the log does not have it yet.
+  const robotApi: RobotApi = {
+    view: () => robot.view(),
+    act: async (action, body, actor) => {
+      const r = await robot.act(action, body, actor);
+      return action === 'stop-all' && r.ok && log.unsaved > 0 ? { ...r, saved: false } : r;
+    },
+  };
   const serverDeps = {
-    robot,
+    robot: robotApi,
     actorOf,
     version: config.version,
     surfacesDir: config.surfacesDir,
@@ -569,8 +611,12 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     throw err;
   }
 
-  const snapTimer = setInterval(() => snapshotter.maybeWrite(state), 60_000);
+  const snapTimer = setInterval(() => snapshot(), 60_000);
   snapTimer.unref();
+  const saveTimer = setInterval(() => {
+    if (log.unsaved > 0) saveHeld();
+  }, options.saveRetryMs ?? SAVE_RETRY_MS);
+  saveTimer.unref();
   const backupTimer = setInterval(() => {
     // A copy on the main thread never runs during a match: Stop All and the robot link never wait on it.
     if (Object.values(state.matches.byKey).some((r) => r.state === 'running')) return;
@@ -631,6 +677,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       }
       reason ??= switching ? 'The event was closed in OpenArena.' : 'OpenArena stopped normally.';
       clearInterval(snapTimer);
+      clearInterval(saveTimer);
       clearInterval(backupTimer);
       timer.stopAll();
       liveScores.stop();
@@ -654,7 +701,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       } catch {
         // A full disk never stops a close. The log is whole without this line.
       }
-      snapshotter.maybeWrite(state, true);
+      snapshot(true);
       log.close();
     },
   };

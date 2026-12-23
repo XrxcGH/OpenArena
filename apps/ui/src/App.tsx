@@ -13,7 +13,7 @@ import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCo
 import { restartNoticeText } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
-import { notify, ToastHost } from './shell/toast.js';
+import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
 import { EventsHome } from './events/EventsHome.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
@@ -51,6 +51,16 @@ export function App() {
     if (bridge) document.documentElement.classList.add(bridge.platform === 'darwin' ? 'desktop-mac' : 'desktop-win');
     syncDesktopAppearance();
   }, []);
+
+  // The desktop app saves every export without asking where, so say where it went.
+  useEffect(
+    () =>
+      window.openarena?.desktop?.onSaved?.((f) => {
+        if (f.ok) notify(`${f.name} is saved in ${f.folder}.`, 'ok', ERROR_MS, { label: 'Open folder', onSelect: () => void window.openarena?.desktop?.showSaved?.(f.path) });
+        else notify(`${f.name} was not saved in ${f.folder}. Free disk space or check the drive, then try again.`, 'err');
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!narrow) setNarrowOpen(false);
@@ -473,7 +483,7 @@ export function buildMenus(c: {
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
-  const { toast } = useDesk();
+  const { desk, toast } = useDesk();
   const clearCard = async () => {
     const r = await post('/api/status-card', { kind: 'cleared' });
     toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
@@ -488,6 +498,12 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
+        </div>
+      ) : null}
+      {desk.health?.unsaved ? (
+        <div className="desk-status-card" role="alert">
+          <span className="badge err">Not saved</span>
+          <span>{says('log.safetyNotSaved')}</span>
         </div>
       ) : null}
       {card ? (
@@ -518,7 +534,8 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
     const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: kind === 'custom' ? text : '', confirm: true }) : await post('/api/emergency/clear', { confirm: true });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
-    toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
+    if (r.saved === false) toast(String(r.says), 'warn');
+    else toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
     onClose();
   };
   if (mode === 'clear') {

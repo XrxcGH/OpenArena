@@ -67,6 +67,8 @@ export type CommandResult<T = unknown> =
 
 export interface EngineDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
+  /** For the aborts of Stop All: in force before the log has them (core.ts). Absent (engine tests): `append`. */
+  appendSafety?: (input: EnvelopeInput) => AnyEnvelope;
   state: () => OpenArenaState;
   now: () => Date;
   packs: PackRegistry;
@@ -174,8 +176,8 @@ export class Engine {
     return s.scorerStations.length > 0 ? s.scorerStations : defaultStations(pack, this.sideIds());
   }
 
-  #write(type: string, data: object, opts: { visibility: Visibility; by?: string; matchKey?: string | null; matchClock?: number | null; confidence?: Confidence; source?: string; at?: string }): AnyEnvelope {
-    return this.d.append({
+  #write(type: string, data: object, opts: { visibility: Visibility; by?: string; matchKey?: string | null; matchClock?: number | null; confidence?: Confidence; source?: string; at?: string; safety?: boolean }): AnyEnvelope {
+    return (opts.safety ? (this.d.appendSafety ?? this.d.append) : this.d.append)({
       program: this.program(),
       eventKey: this.eventKey(),
       source: opts.source ?? 'openarena',
@@ -290,6 +292,8 @@ export class Engine {
     }
     const teams = this.state.teams.order;
     if (teams.length === 0) return refuse(says('aio.noTeams'));
+    const startAt = typeof input.startAt === 'string' ? input.startAt.trim() : '';
+    if (!startAt) return refuse('Set the date and time of the first match.', 422);
     const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
     const unknownField = fieldIds.find((f) => !s.fields.some((x) => x.fieldId === f));
     if (unknownField) return refuse(`Field "${unknownField}" is not in the event settings.`, 422);
@@ -303,7 +307,7 @@ export class Engine {
       matchesPerTeam: typeof input.matchesPerTeam === 'number' ? input.matchesPerTeam : pack.schedule.matchesPerTeamDefault,
       fieldIds,
       cycleTimeSec,
-      startAt: typeof input.startAt === 'string' && input.startAt ? input.startAt : this.#nowIso(),
+      startAt,
       breaks: Array.isArray(input.breaks) ? input.breaks : [],
       minGapMatches,
       seed: typeof input.seed === 'string' && input.seed ? input.seed.slice(0, 40) : this.d.now().getTime().toString(36),
@@ -587,7 +591,7 @@ export class Engine {
       try {
         const matchKey = record.match.matchKey;
         const officialOverride = cause === 'stopAll' && !this.#deskDecidesReplays(record);
-        this.#write('match.aborted', { matchKey, cause, officialOverride, ...(via ? { via } : {}) }, { visibility: 'public', by: byRole, matchKey });
+        this.#write('match.aborted', { matchKey, cause, officialOverride, ...(via ? { via } : {}) }, { visibility: 'public', by: byRole, matchKey, safety: true });
         aborted.push(matchKey);
         if (officialOverride) overrides.push(matchKey);
       } catch {

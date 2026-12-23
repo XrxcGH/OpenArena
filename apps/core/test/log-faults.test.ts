@@ -5,7 +5,7 @@
  * acknowledged is still there at the next open.
  */
 
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +15,7 @@ import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
 import { Snapshotter } from '../src/snapshots.js';
+import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
 
 type Write = (fd: number, data: Uint8Array, offset: number, length: number) => number;
@@ -297,19 +298,137 @@ describe('the core on a failing disk', () => {
     const desk = new Device(() => `http://127.0.0.1:${core.port}`);
     expect((await desk.post('/api/wizard/admin-code', { code: 'lf-admin-5t9', confirm: 'lf-admin-5t9' })).status).toBe(200);
     expect((await desk.post('/api/event/settings', { settings: { programId: 'ftc' } })).status).toBe(200);
-    const raise = { kind: 'evacuate', confirm: true };
-    fault.write = (fd, data, offset, length) => (/"type":"(emergency|desk)\./.test(Buffer.from(data).toString()) ? full() : real.write(fd, data, offset, length));
-    for (const r of [await desk.post('/api/emergency/raise', raise), await desk.post('/api/status-card', { kind: 'lunch' })]) {
-      expect(r.status).toBe(500);
-      expect(r.body).toEqual({ ok: false, says: says('log.writeFailed') });
-    }
-    expect(core.state().alerts.emergency).toBeNull();
+    fault.write = (fd, data, offset, length) => (/"type":"desk\./.test(Buffer.from(data).toString()) ? full() : real.write(fd, data, offset, length));
+    const card = await desk.post('/api/status-card', { kind: 'lunch' });
+    expect(card.status).toBe(500);
+    expect(card.body).toEqual({ ok: false, says: says('log.writeFailed') });
+    expect(core.state().alerts.statusCard).toBeNull();
     const teams = await desk.post('/api/teams/save', { teams: [{ number: '99901', displayName: 'Gear Grinders' }] });
     expect(teams.status).toBe(500);
     expect(teams.body.says).toBe('The change is saved, but OpenArena could not add it to the event log. Free disk space or check the drive, then save it again.');
     expect((await desk.get('/api/desk')).body.teams).toHaveLength(1);
     fault.write = null;
-    expect((await desk.post('/api/emergency/raise', raise)).status).toBe(200);
+    expect((await desk.post('/api/status-card', { kind: 'lunch' })).status).toBe(200);
+    await core.close();
+  });
+
+  /** A live screen: the types it hears, and the state it would draw. */
+  const screen = async (port: number) => {
+    const heard: string[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?surface=display`);
+    ws.addEventListener('message', (e) => {
+      const m = JSON.parse(String(e.data)) as { t: string; event?: { type: string } };
+      if (m.t === 'hello') ws.send(JSON.stringify({ t: 'resume', afterSeq: (m as unknown as { lastSeq: number }).lastSeq }));
+      if (m.event) heard.push(m.event.type);
+    });
+    await new Promise((r) => ws.addEventListener('message', r, { once: true }));
+    await fetch(`http://127.0.0.1:${port}/api/time`);
+    return { heard, close: () => ws.close() };
+  };
+  const pub = async (port: number) => (await (await fetch(`http://127.0.0.1:${port}/api/public-state`)).json()) as OpenArenaState;
+  const types = (events: readonly { type: string }[]) => events.map((e) => e.type).filter((t) => /^(emergency|match)\.|stopAll|desk\.config/.test(t));
+  const sides = [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }];
+  const startMatch = (core: Awaited<ReturnType<typeof startCore>>, k: string, n: number) => {
+    const ev = (type: string, data: object) => core.append({ ...base, visibility: 'public', type, data } as unknown as EnvelopeInput);
+    ev('match.scheduled', { matchKey: k, level: 'practice', number: n, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
+    ev('match.loaded', { matchKey: k, fieldId: '1', isReplay: false, sides });
+    ev('match.started', { matchKey: k, fieldId: '1' });
+  };
+
+  it('raises and clears the emergency banner on every screen while the log cannot be written, and logs each once it can', async () => {
+    let core = await startCore(config());
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    const tv = await screen(core.port);
+    fault.write = full;
+    const up = await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+    expect(up.status).toBe(200);
+    expect(up.body).toMatchObject({ ok: true, saved: false, says: says('emergency.raisedNotSaved') });
+    expect((await pub(core.port)).alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    await vi.waitFor(() => expect(tv.heard).toEqual(['emergency.raised']));
+    expect(await health(core.port)).toMatchObject({ logOk: false, unsaved: 1 });
+    // Nothing else goes on without a log.
+    expect(() => core.append(note('lost'))).toThrow(says('log.writeFailed'));
+    expect((await desk.post('/api/status-card', { kind: 'lunch' })).status).toBe(500);
+
+    const down = await desk.post('/api/emergency/clear', { confirm: true });
+    expect(down.body).toMatchObject({ ok: true, saved: false, says: says('emergency.clearedNotSaved') });
+    expect((await pub(core.port)).alerts.emergency).toBeNull();
+    await vi.waitFor(() => expect(tv.heard).toEqual(['emergency.raised', 'emergency.cleared']));
+    expect((await desk.post('/api/emergency/raise', { kind: 'hold', confirm: true })).body.saved).toBe(false);
+    expect(types(core.log.events)).toEqual([]);
+
+    // The next entry that can be written goes in after them, in the order it all happened.
+    fault.write = null;
+    core.append(note('kept'));
+    expect(await health(core.port)).toMatchObject({ logOk: true, unsaved: 0 });
+    expect(types(core.log.events)).toEqual(['emergency.raised', 'emergency.cleared', 'emergency.raised', 'desk.config.changed']);
+    expect(tv.heard).toEqual(['emergency.raised', 'emergency.cleared', 'emergency.raised']);
+    expectWhole(core.log);
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
+    tv.close();
+    await core.close();
+    core = await startCore(config());
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'hold' });
+    await core.close();
+  });
+
+  it('saves a held banner by itself once the disk works, with no other action', async () => {
+    const core = await startCore(config(), { saveRetryMs: 20 });
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    fault.write = full;
+    await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+    fault.write = null;
+    await vi.waitFor(() => expect(types(core.log.events)).toEqual(['emergency.raised']));
+    expect(await health(core.port)).toMatchObject({ logOk: true, unsaved: 0 });
+    await core.close();
+  });
+
+  it('says nothing about saving when the banner was saved', async () => {
+    const core = await startCore(config());
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    const r = await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+    expect(r.body).toEqual({ ok: true, id: core.log.events.at(-1)!.id });
+    await core.close();
+  });
+
+  it('stops the match on every screen with Stop All while the log cannot be written', async () => {
+    let core = await startCore(config());
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    startMatch(core, 'demo-event:p1', 1);
+    const tv = await screen(core.port);
+    expect((await pub(core.port)).matches.byKey['demo-event:p1']!.state).toBe('running');
+    fault.write = full;
+    const r = await desk.post('/api/robot/stop-all');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, aborted: ['demo-event:p1'], saved: false });
+    expect((await pub(core.port)).matches.byKey['demo-event:p1']!.state).toBe('aborted');
+    expect(core.timer.active).toEqual([]);
+    await vi.waitFor(() => expect(tv.heard).toEqual(['match.aborted']));
+    // The stopped match goes nowhere until the log works.
+    expect(() => core.append({ ...base, visibility: 'public', type: 'match.unloaded', data: { matchKey: 'demo-event:p1' } })).toThrow(LogWriteError);
+    expect(core.state().matches.byKey['demo-event:p1']!.state).toBe('aborted');
+    fault.write = null;
+    expect((await desk.post('/api/robot/stop-all')).body.saved).toBeUndefined();
+    expect(types(core.log.events).slice(3)).toEqual(['desk.robot.stopAll', 'match.aborted', 'desk.robot.stopAll']);
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
+    tv.close();
+    await core.close();
+    core = await startCore(config());
+    expect(core.state().matches.byKey['demo-event:p1']!.state).toBe('aborted');
+    await core.close();
+  });
+
+  it('never keeps a snapshot of what the log does not hold', async () => {
+    let core = await startCore(config());
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    fault.write = (fd, data, offset, length) => (/"type":"(emergency\.|log\.closed)/.test(Buffer.from(data).toString().slice(0, 600)) && !Buffer.from(data).includes('throughSeq') ? full() : real.write(fd, data, offset, length));
+    await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+    await core.close();
+    fault.write = null;
+    const file = join(dir, 'data', 'snapshots', 'openarena%3Ademo-event.json');
+    if (existsSync(file)) expect(readFileSync(file, 'utf8')).not.toContain('evacuate');
+    core = await startCore(config());
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
     await core.close();
   });
 

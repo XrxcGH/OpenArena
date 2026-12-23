@@ -5,9 +5,11 @@
  * supervisor, and opens the operator UI the core serves on this computer.
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, screen, shell, utilityProcess } from 'electron';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
+import { freePath, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
@@ -24,6 +26,8 @@ const devUiUrl = process.env.OPENARENA_UI_DEV_URL;
 let win: BrowserWindow | null = null;
 let coreOrigin: string | null = null;
 let quitting = false;
+/** The open event's folder, from the core. Exports go into its exports folder. */
+let eventDir: string | null = null;
 let theme: Theme = 'dark';
 let colors: Colors = 'iris';
 /** Screens opened from the operator UI, by path@display, so a second Open brings the same window forward. */
@@ -99,7 +103,10 @@ function applyTheme(next: Theme, nextColors: Colors = colors): void {
   if (process.platform !== 'darwin') win.setTitleBarOverlay(TITLEBAR_COLORS[nextColors][next]);
 }
 
-/** The core could not use its port: offer the next free one instead of a dead end. */
+/**
+ * The core could not use its port: offer the next free one instead of a dead end. The one native window tied to the
+ * main window: no core runs while it is up, so there is no match and no Stop All for it to block.
+ */
 async function offerOtherPort(says: string, suggestedPort: number): Promise<void> {
   if (!win) return;
   const r = await dialog.showMessageBox(win, {
@@ -123,6 +130,7 @@ async function offerOtherPort(says: string, suggestedPort: number): Promise<void
 function onSupervisor(event: SupervisorEvent): void {
   if (event.t === 'ready') {
     portOverride = null;
+    eventDir = event.dataDir ?? null;
     coreOrigin = `http://127.0.0.1:${event.port}`;
     void win?.loadURL(devUiUrl ?? `${coreOrigin}/app/`);
   } else if (event.t === 'restarting') {
@@ -139,9 +147,16 @@ function onSupervisor(event: SupervisorEvent): void {
 
 const supervisor = new CoreSupervisor(launchCore, onSupervisor);
 
+/** The open stop question. Asking again takes it down and puts up a new one, so it is never lost behind the main window. */
+let stopQuestion: AbortController | null = null;
+
+/** Not tied to the main window: Stop All there keeps working while the question is up. */
 async function confirmStop(): Promise<boolean> {
   if (!win) return true;
-  const r = await dialog.showMessageBox(win, {
+  stopQuestion?.abort();
+  const question = (stopQuestion = new AbortController());
+  const r = await dialog.showMessageBox({
+    signal: question.signal,
     type: 'question',
     buttons: ['Keep running', 'Stop OpenArena'],
     defaultId: 0,
@@ -150,7 +165,66 @@ async function confirmStop(): Promise<boolean> {
     message: 'Stop OpenArena?',
     detail: 'Screens and tablets lose their connection until OpenArena starts again. The event log is kept.',
   });
-  return r.response === 1;
+  return !question.signal.aborted && r.response === 1;
+}
+
+const exportsDir = () => saveFolder([...(eventDir ? [join(eventDir, 'exports')] : []), app.getPath('downloads')]);
+
+/** The files saved in this run: the only ones Open folder shows. */
+const saved = new Set<string>();
+
+/** Tells the operator UI where a file went, or that it did not get there. */
+function tellSaved(path: string, ok: boolean): void {
+  if (ok) saved.add(path);
+  win?.webContents.send('openarena:saved', { ok, path, name: basename(path), folder: dirname(path) });
+}
+
+/**
+ * Files in and out with nothing that turns the main window off. A download goes straight to the exports folder, the
+ * Join codes print to a PDF there, and the window to open a file is not tied to the main window.
+ */
+function setUpFiles(): void {
+  const saving = new Set<string>();
+  session.defaultSession.on('will-download', (_e, item) => {
+    const path = freePath(exportsDir(), item.getFilename(), (p) => existsSync(p) || saving.has(p));
+    saving.add(path);
+    item.setSavePath(path);
+    item.once('done', (_done, state) => {
+      saving.delete(path);
+      tellSaved(path, state === 'completed');
+    });
+  });
+  ipcMain.handle('openarena:show-saved', (_e, path: unknown) => {
+    if (typeof path === 'string' && saved.has(path)) shell.showItemInFolder(path);
+    else void shell.openPath(exportsDir());
+  });
+  ipcMain.handle('openarena:save-pdf', async (e, name: unknown) => {
+    if (e.sender !== win?.webContents) return;
+    const path = freePath(exportsDir(), typeof name === 'string' ? name : 'page.pdf');
+    try {
+      await writeFile(path, await win.webContents.printToPDF({}), { flag: 'wx' });
+      tellSaved(path, true);
+    } catch {
+      tellSaved(path, false);
+    }
+  });
+  let picking = false;
+  ipcMain.handle('openarena:open-csv', async (e) => {
+    if (e.sender !== win?.webContents) return { ok: false };
+    if (picking) return { ok: false, says: 'The window to pick a file is already open. It may be behind this one.' };
+    picking = true;
+    try {
+      const r = await dialog.showOpenDialog({ title: 'Open a team list', properties: ['openFile'], filters: [{ name: 'CSV', extensions: ['csv'] }] });
+      const file = r.filePaths[0];
+      if (r.canceled || !file) return { ok: false };
+      if ((await stat(file)).size > 1024 * 1024) return { ok: false, says: 'That file is too large for a team list.' };
+      return { ok: true, text: await readFile(file, 'utf8') };
+    } catch {
+      return { ok: false, says: 'OpenArena could not read that file.' };
+    } finally {
+      picking = false;
+    }
+  });
 }
 
 async function stopAndQuit(): Promise<void> {
@@ -403,6 +477,11 @@ if (!app.requestSingleInstanceLock()) {
     });
     screen.on('display-metrics-changed', unfullOverMain);
     setUpStopKey();
+    setUpFiles();
+    // Electron answers an uncaught error with a native window that stops this whole process, and every button with it.
+    process.on('uncaughtException', (err) => {
+      console.error(`OpenArena caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
+    });
     supervisor.start();
   });
   app.on('window-all-closed', () => {

@@ -248,12 +248,12 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[] };
+    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
     const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
-    if (stops.length === 0) return { refused, says: `Stop All logged. No robot is connected to OpenArena.${stopped}` };
+    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. No robot is connected to OpenArena.${stopped}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

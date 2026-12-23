@@ -81,6 +81,12 @@ async function setUp(core: RunningCore, opts: { matchesPerTeam?: number; backupD
   expect(core.state().mode.fieldMode).toBe('allInOne');
   expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
   if (opts.backupDir) expect((await admin.post('/api/backup/location', { path: opts.backupDir, label: 'USB drive' })).status).toBe(200);
+  // A blank first match is refused, never read as now.
+  for (const startAt of [undefined, '', '  ']) {
+    const r = await admin.post('/api/schedule/generate', { startAt });
+    expect([r.status, r.body.says]).toEqual([422, 'Set the date and time of the first match.']);
+  }
+  expect(core.state().schedule.latestDraftId).toBeNull();
   const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: opts.matchesPerTeam ?? 3, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 20000 });
   expect(gen.status).toBe(200);
   const pub = await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });
