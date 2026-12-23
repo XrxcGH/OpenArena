@@ -115,6 +115,9 @@ describe('moves and carried cards', () => {
   const field = crew('frc').fields[0]!;
   it('moves each referee to the next place, and keeps an empty place empty', () => {
     expect(movedPlaces(field, startPlaces(field))).toEqual({ blueNear: 'ref4', blueFar: 'ref1', redFar: 'ref2', redNear: 'ref3' });
+    // The other way around, back where they came from.
+    expect(movedPlaces(field, movedPlaces(field, startPlaces(field)), 'counterclockwise')).toEqual(startPlaces(field));
+    expect(rotationProblem({ qualification: 2, playoff: 2, direction: 'left' })).toBe('The referees move clockwise or counterclockwise.');
     // Three referees: the two places that also score climbs come first.
     const three = startPlaces({ ...field, referees: field.referees.slice(0, 3) });
     expect(three).toEqual({ blueNear: 'ref1', blueFar: 'ref3', redFar: null, redNear: 'ref2' });

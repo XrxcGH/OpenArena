@@ -732,6 +732,8 @@ export interface DeskCrewRotationSet {
   fieldId: string;
   qualification: number;
   playoff: number;
+  /** Which way around the field they move. Absent: as before this line, clockwise at first. */
+  direction?: 'clockwise' | 'counterclockwise';
   byRole: string;
 }
 

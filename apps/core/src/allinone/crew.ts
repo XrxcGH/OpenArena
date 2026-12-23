@@ -246,7 +246,7 @@ export class Crew {
   }
 
   #rotation(fieldId: string) {
-    return this.slice?.rotation[fieldId] ?? startingRotation(this.e.program());
+    return { direction: 'clockwise' as const, ...(this.slice?.rotation[fieldId] ?? startingRotation(this.e.program())) };
   }
 
   /** The coming move, or null when the referees stay. */
@@ -257,7 +257,7 @@ export class Crew {
     const kind = (coming && rotationKind(coming.match.level)) ?? (s.playoffs?.bracket.published ? 'playoff' : 'qualification');
     const every = this.#rotation(fieldId)[kind];
     if (every === 0 || field.places.length === 0) return null;
-    return { inMatches: Math.max(1, every - (this.slice?.sinceMove[fieldId]?.[kind] ?? 0)), places: this.#placeViews(field, movedPlaces(field, this.#now(fieldId))) };
+    return { inMatches: Math.max(1, every - (this.slice?.sinceMove[fieldId]?.[kind] ?? 0)), places: this.#placeViews(field, movedPlaces(field, this.#now(fieldId), this.#rotation(fieldId).direction)) };
   }
 
   // -------------------------------------------------------------------------
@@ -464,14 +464,14 @@ export class Crew {
     if (refused) return refused;
     const problem = rotationProblem(input);
     if (problem) return no('badInput', { problem });
-    return done([this.#write('desk.crew.rotationSet', { fieldId: field.fieldId, qualification: input.qualification, playoff: input.playoff, byRole: this.#headRole() }, this.#headRole())]);
+    return done([this.#write('desk.crew.rotationSet', { fieldId: field.fieldId, qualification: input.qualification, playoff: input.playoff, direction: input.direction ?? this.#rotation(field.fieldId).direction, byRole: this.#headRole() }, this.#headRole())]);
   }
 
   /** Moves the referees when a post reached the number. Also before the next match is loaded, when that write failed. */
   moveIfDue(fieldId: string): AnyEnvelope[] {
     const field = crewField(this.setup, fieldId);
     if (!field || !this.slice?.moveDue?.[fieldId]) return [];
-    return [this.#write('desk.crew.placed', { fieldId, places: movedPlaces(field, this.#now(fieldId)), cause: 'rotation', byRole: 'core' }, 'core')];
+    return [this.#write('desk.crew.placed', { fieldId, places: movedPlaces(field, this.#now(fieldId), this.#rotation(fieldId).direction), cause: 'rotation', byRole: 'core' }, 'core')];
   }
 
   /** The role a seat signs in with, or null when the crew has no such tablet. The head referee is never one of them. */

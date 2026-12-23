@@ -30,15 +30,15 @@ export function startPlaces(field: CrewField): Record<string, string | null> {
   return Object.fromEntries(field.places.map((p) => [p.placeId, who.get(p.placeId) ?? null]));
 }
 
-/** After a move: each referee stands at the next place, the last one at the first. Empty places stay empty. */
-export function movedPlaces(field: CrewField, now: Readonly<Record<string, string | null>>): Record<string, string | null> {
+/** After a move: each referee stands at the next place around the field. Empty places stay empty and are skipped. */
+export function movedPlaces(field: CrewField, now: Readonly<Record<string, string | null>>, direction: CrewRotation['direction'] = 'clockwise'): Record<string, string | null> {
   const used = field.places.map((p) => p.placeId).filter((id) => now[id] != null);
-  const from = new Map(used.map((id, i) => [id, used[(i + used.length - 1) % used.length]!]));
+  const from = new Map(used.map((id, i) => [id, used[(i + (direction === 'clockwise' ? used.length - 1 : 1)) % used.length]!]));
   return Object.fromEntries(field.places.map((p) => [p.placeId, from.has(p.placeId) ? now[from.get(p.placeId)!]! : null]));
 }
 
 /** Which of the two rotation numbers a match counts for, or null. */
-export const rotationKind = (level: string): keyof CrewRotation | null => (level === 'qualification' ? 'qualification' : isPlayoffLevel(level) ? 'playoff' : null);
+export const rotationKind = (level: string): 'qualification' | 'playoff' | null => (level === 'qualification' ? 'qualification' : isPlayoffLevel(level) ? 'playoff' : null);
 
 // ---------------------------------------------------------------------------
 // Fouls

@@ -410,6 +410,14 @@ describe('an FRC event with a head referee tablet', () => {
     expect((await e.review()).submit.blockers).toMatchObject([{ code: 'toPick', count: pick.length }]);
     ok(await e.on('head').post('/api/review/adjust', { matchKey: second, values: Object.fromEntries(pick.map((p: any) => [p.path ?? p, String(p.path ?? p).endsWith('autoTower') ? false : 0])), reason: 'Tablet lost' }));
 
+    // The head referee turns the direction around, and back. A page that sends only the numbers keeps it.
+    const turn = async (more: object) => ok(await e.on('head').post('/api/crew/rotation', { fieldId: '1', qualification: 2, playoff: 3, ...more }));
+    const goes = async () => (await e.review()).next.places.map((p: any) => p.refereeId);
+    await turn({ direction: 'counterclockwise' });
+    await turn({});
+    expect(await goes()).toEqual(['ref2', 'ref3', 'ref4', 'ref1']);
+    await turn({ direction: 'clockwise' });
+    expect(await goes()).toEqual(['ref4', 'ref1', 'ref2', 'ref3']);
     expect((await e.review()).next).toMatchObject({ inMatches: 1 });
     await e.submit(second);
     await e.post(second);
@@ -504,9 +512,11 @@ describe('an FRC event that only counts fouls', () => {
     await e.crew((s) => {
       s.foulRecord = 'countOnly';
       s.missingTablet = 'askDesk';
+      // Two people score blue.
+      s.fields[0].scorers.push({ ...s.fields[0].scorers[1], stationId: 'blueScorer2', label: 'BLUE SCORER 2' });
     });
     ok(await e.on('admin').post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
-    for (const seat of ['ref1', 'ref2', 'ref3', 'ref4', 'redScorer', 'blueScorer']) await e.join(seat);
+    for (const seat of ['ref1', 'ref2', 'ref3', 'ref4', 'redScorer', 'blueScorer', 'blueScorer2']) await e.join(seat);
     await e.signIn('head', 'official');
     ok(await e.on('head').post('/api/head-referee/claim', { fieldId: '1', pin: PIN }));
   }, 60_000);
@@ -530,7 +540,8 @@ describe('an FRC event that only counts fouls', () => {
     // A tablet cannot take back what another one counted.
     expect((await e.review()).count).toMatchObject({ total: { red: { minor: 2, major: 1 } }, agrees: true });
     await e.end(matchKey);
-    await e.scorers(matchKey);
+    await e.scorers(matchKey, {}, { 's.blue.teleopFuel': 5 });
+    ok(await e.score('blueScorer2', matchKey, 'blueScorer2', { 's.blue.teleopFuel': 4 }));
     for (const [placeId, who] of Object.entries(e.state.crew!.matches[matchKey]!.places)) {
       if (placeId.endsWith('Near')) ok(await e.score(who!, matchKey, placeId));
       const count = ok(await e.on(who!).get('/api/referee/context')).count;
@@ -540,11 +551,14 @@ describe('an FRC event that only counts fouls', () => {
     no(await total(3, 1), 'changed');
     ok(await total(3, 2));
     expect((await e.review()).count).toMatchObject({ total: { red: { minor: 3, major: 1 } }, agrees: false });
+    // The two scorers do not agree, so the head referee picks.
+    expect((await e.review()).submit.blockers.map((b: any) => b.says)).toEqual(['1 TO PICK']);
+    ok(await e.on('head').post('/api/review/adjust', { matchKey, values: { 's.blue.teleopFuel': 5 }, reason: 'Counted again' }));
     await e.submit(matchKey);
     const logged = e.core.log.events.filter((x) => x.type === 'desk.foul.counted');
     expect(logged.map((x) => (x.data as any).counts)).toEqual([{ red: { minor: 3, major: 1 }, blue: { minor: 0, major: 0 } }]);
     await e.post(matchKey);
-    expect(e.state.scoring.results[matchKey]!.sides[1]!.score).toBe(3 * 5 + 15);
+    expect(e.state.scoring.results[matchKey]!.sides[1]!.score).toBe(3 * 5 + 15 + 5);
     e.sound();
   });
 });
