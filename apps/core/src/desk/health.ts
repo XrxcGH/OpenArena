@@ -52,12 +52,12 @@ export function sourceRows(state: OpenArenaState, event: StoredEvent | null, rec
     id: 'manual',
     name: 'Manual entry',
     kind: 'Console',
-    state: mode ? 'live' : 'off',
+    state: mode === 'allInOne' ? 'live' : 'off',
     says:
       mode === 'allInOne'
         ? 'Console entries arrive at the head referee panel as one more scorer station.'
         : mode === 'linked'
-          ? 'The labeled fallback: results entered here show as "Unofficial, entered at the desk".'
+          ? 'This beta has no manual entry in linked mode.'
           : 'Manual entry opens once the event has a field system mode.',
     lastGoodAt: lastAt(recent, isManual),
     eventsPerMinute: perMinute(recent, isManual, now),
@@ -70,7 +70,7 @@ export function sourceRows(state: OpenArenaState, event: StoredEvent | null, rec
       name: fieldSystemLabel ?? 'Field system',
       kind: 'Field adapter',
       state: 'absent',
-      says: `The ${fieldSystemLabel ?? 'field system'} adapter is not in this beta, so this row stays gray. Use manual entry as the labeled fallback.`,
+      says: `The ${fieldSystemLabel ?? 'field system'} adapter is not in this beta, so this row stays gray and screens stay on standby. Show matches and scores from the field system itself.`,
       lastGoodAt: null,
       eventsPerMinute: 0,
       errors10m: 0,

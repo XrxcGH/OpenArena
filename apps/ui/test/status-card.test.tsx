@@ -1,0 +1,61 @@
+// The desk's status card control, and the wizard words for what linked mode cannot do yet.
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { EmergencyStrip, StatusCardDialog, buildMenus, statusCardRequest } from '../src/App.js';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { LinkedNotice, offeredPrograms } from '../src/wizard/Wizard.js';
+
+(globalThis as { window?: unknown }).window ??= {};
+
+const ctx: DeskContextValue = { desk: {} as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+const render = (node: React.ReactNode) => renderToString(<DeskContext.Provider value={ctx}>{node}</DeskContext.Provider>);
+
+function withCard(): OpenArenaState {
+  const s = initialState();
+  s.alerts.statusCard = { kind: 'lunch', message: '', returnAt: null, raisedAt: '2027-01-16T12:00:00.000Z' };
+  return s;
+}
+
+describe('status cards from the desk', () => {
+  it('names the card that is up and has a Clear button on the strip', () => {
+    const html = render(<EmergencyStrip state={withCard()} onClear={() => {}} />);
+    expect(html).toContain('Lunch');
+    expect(html).toContain('Clear card');
+  });
+
+  it('opens from the Event menu', () => {
+    const opened: string[] = [];
+    const menus = buildMenus({ inShell: true, theme: 'dark', colors: 'iris', collapsed: false, scale: 1, emergencyUp: false, matchRunning: false, go: () => {}, setTheme: () => {}, restartCore: async () => {}, openEmergency: () => {}, openStatusCard: () => opened.push('card'), eventItems: [] });
+    const item = menus.find((m) => m.id === 'event')!.items().find((e) => 'label' in e && e.label === 'Show a status card') as { onSelect: () => void };
+    item.onSelect();
+    expect(opened).toEqual(['card']);
+  });
+
+  it('offers a kind, one line of at most 80 characters, and a return time', () => {
+    const html = render(<StatusCardDialog onClose={() => {}} />);
+    for (const word of ['Lunch', 'Break', 'Technical delay', 'Field reset', 'Announcement']) expect(html).toContain(word);
+    expect(html).toContain('maxLength="80"');
+    expect(html).toContain('type="time"');
+  });
+
+  it('turns the typed return time into a time later today', () => {
+    const now = new Date(2027, 0, 16, 11, 50);
+    expect(statusCardRequest('lunch', ' Pizza ', '12:30', now)).toEqual({ body: { kind: 'lunch', message: 'Pizza', returnAt: new Date(2027, 0, 16, 12, 30).toISOString() } });
+    expect(statusCardRequest('break', '', '', now)).toEqual({ body: { kind: 'break', message: '', returnAt: null } });
+    expect(statusCardRequest('lunch', '', '11:00', now)).toEqual({ problem: expect.stringMatching(/later than now/) });
+  });
+});
+
+describe('the wizard', () => {
+  it('says linked mode cannot read a field system in this beta', () => {
+    expect(renderToString(<LinkedNotice />)).toContain('cannot read a field system');
+  });
+
+  it('offers only programs with a season pack, and keeps the one already chosen', () => {
+    const programs = [{ programId: 'ftc' }, { programId: 'table' }, { programId: 'fictional' }];
+    const packs = [{ programId: 'ftc' }];
+    expect(offeredPrograms(programs, packs, '').map((p) => p.programId)).toEqual(['ftc']);
+    expect(offeredPrograms(programs, packs, 'table').map((p) => p.programId)).toEqual(['ftc', 'table']);
+  });
+});

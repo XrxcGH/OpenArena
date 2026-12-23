@@ -128,7 +128,7 @@ function onSupervisor(event: SupervisorEvent): void {
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
   } else if (event.t === 'gaveUp') {
-    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena, start it again, and make a diagnostics bundle if it happens again.', 'done');
+    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.', 'done');
   } else if (event.t === 'planned') {
     showStandby('Restarting the OpenArena core.', 'It opens the event with the new settings in a few seconds. Screens keep their last picture.');
   } else if (event.t === 'fatal') {

@@ -358,7 +358,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if (r.ok) return sendJson(res, 200, r);
       return sendJson(res, r.status, { ok: false, says: r.says, ...(r.signIn ? { signIn: r.signIn } : {}) });
     } catch {
-      return sendJson(res, 500, { ok: false, says: 'OpenArena hit an error on that robot action. Press Stop All if a robot is moving, then make a diagnostics bundle.' });
+      return sendJson(res, 500, { ok: false, says: 'OpenArena hit an error on that robot action. Press Stop All if a robot is moving, then send the maintainers this event\'s logs folder.' });
     }
   }
 

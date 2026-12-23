@@ -9,6 +9,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { says as sayLine } from '@openarena/domain';
 import { configFromEnv } from './config.js';
 import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
     if (opened.settingsDir) config.settingsDir = opened.settingsDir;
     core = await startCore(config, { monitor, ...(opened.library ? { library: opened.library, home: opened.home, currentId: opened.currentId } : {}), demo });
   } catch (err) {
-    const says = err instanceof CoreStartError ? err.message : 'The OpenArena core could not start. Make a diagnostics bundle and tell the maintainers.';
+    const says = err instanceof CoreStartError ? err.message : sayLine('boot.coreFailed');
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
     toParent({ t: 'fatal', says, ...(suggestedPort ? { suggestedPort } : {}) });
     console.error(says);

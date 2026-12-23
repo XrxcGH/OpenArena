@@ -360,7 +360,7 @@ export const HOST_KIND_LABELS: Record<HostKind, string> = {
 // ---------------------------------------------------------------------------
 
 export const MODE_CHOICES: Array<{ mode: FieldMode; answer: string }> = [
-  { mode: 'linked', answer: 'Yes: OpenArena links to it and never changes it' },
+  { mode: 'linked', answer: 'Yes: it scores the matches. This beta cannot read it yet' },
   { mode: 'allInOne', answer: 'No: OpenArena runs and scores the matches' },
 ];
 
@@ -398,7 +398,8 @@ export function modeSwitchEffects(target: FieldMode, fieldSystemLabel: string | 
   }
   const name = fieldSystemLabel ?? 'the field system';
   return [
-    `${name} becomes the scorer of record. OpenArena only reads it and never changes it.`,
+    `${name} becomes the scorer of record. OpenArena never changes it.`,
+    says('mode.noAdapter'),
     'Scorer tablets and the head referee panel stop taking scores.',
     'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never air.',
     'Committed results stay in the log unchanged.',

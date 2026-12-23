@@ -7,10 +7,11 @@
 
 import type { ScreenSeen } from './desk.js';
 import { isPracticeMatch } from './match.js';
+import { says } from './messages.js';
 import type { MatchRecord, OpenArenaState } from './state.js';
 
 export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait';
-export type ReadyId = 'teams' | 'schedule' | 'network' | 'codes' | 'scorers' | 'screens' | 'backup' | 'robot';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'codes' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem';
 
 export interface ReadyItem {
   id: ReadyId;
@@ -22,6 +23,8 @@ export interface ReadyItem {
 }
 
 export interface ReadinessInput {
+  /** The event runs linked to a field system, which this beta cannot read. */
+  linked?: boolean;
   teams: number;
   qualMatches: number;
   published: boolean;
@@ -131,6 +134,7 @@ function robotItem(i: ReadinessInput): ReadyItem {
 export function readinessItems(i: ReadinessInput): ReadyItem[] {
   const items = [teamsItem(i), scheduleItem(i), networkItem(i), codesItem(i), scorersItem(i), screensItem(i), backupItem(i)];
   if (i.robot.offered) items.push(robotItem(i));
+  if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
   return items;
 }
 

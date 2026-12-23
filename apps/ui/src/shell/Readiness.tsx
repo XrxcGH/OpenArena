@@ -23,6 +23,7 @@ import './Readiness.css';
 
 /** The button on a row that needs a look, by the page that fixes it. */
 export const GO_LABEL: Record<string, string> = {
+  event: 'Go to Event',
   teams: 'Go to Teams',
   schedule: 'Go to Schedule',
   displays: 'Go to Displays',
@@ -83,6 +84,7 @@ function lanOf(desk: DeskInfo): ReadinessInput['lan'] {
 /** The ready check on the Overview, from the desk, the state, and the live reply. */
 export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: ReadinessLive | null): ReadinessInput {
   return {
+    linked: (state.mode.fieldMode ?? desk.event?.fieldSystemMode) === 'linked',
     teams: desk.teams.length,
     qualMatches: state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification').length,
     published: state.schedule.publishedLevels.some((l) => l !== 'practice'),
@@ -100,6 +102,7 @@ export function wizardReadinessInput(desk: DeskInfo): ReadinessInput {
   const lan = lanOf(desk);
   const pending = lan.listening.length === 0 ? desk.app.bindings.map((b) => b.address).filter((a) => !isLoopbackAddress(a)) : [];
   return {
+    linked: desk.event?.fieldSystemMode === 'linked',
     teams: desk.teams.length,
     qualMatches: 0,
     published: false,
