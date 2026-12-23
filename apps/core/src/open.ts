@@ -15,13 +15,16 @@ import { initialState, says, type OpenArenaState } from '@openarena/domain';
 import { BACKUP_FILES } from './allinone/backup.js';
 import type { CoreConfig } from './config.js';
 import { CoreStartError, startCore, type RunningCore, type StartOptions } from './core.js';
-import { eventInLog } from './desk/eventStore.js';
+import { SetupWriteError, eventInLog } from './desk/eventStore.js';
 import { LOBBY_KEY, fillEvent, resolveEventFolder, type ResolvedEvent } from './desk/library.js';
 import { holdFolder } from './folder-lock.js';
 import { EventFolder } from './folder.js';
-import { checkLogWrites, readStreams } from './log.js';
+import { LogWriteError, checkLogWrites, readStreams } from './log.js';
 import { replay } from './state/reduce.js';
 import { UnsavedFile } from './unsaved.js';
+
+/** A disk that is full or refuses a file. A disk can take the first entries of a start and then no more. */
+const fromDisk = (err: unknown): boolean => err instanceof LogWriteError || err instanceof SetupWriteError || ['ENOSPC', 'EPERM', 'EBUSY', 'EIO'].includes((err as NodeJS.ErrnoException)?.code ?? '');
 
 /** Starts a core on the folder the event library names (pinned runs keep dataDir), and puts that folder in `config`. */
 export async function openCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
@@ -40,7 +43,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
   } catch (err) {
     // Another program on the port or another OpenArena on the event: the Events home would not help.
     if (!library || !currentId || (err instanceof CoreStartError && ['boot.portInUse', 'boot.folderInUse'].includes(err.messageId))) throw err;
-    const why = !(err instanceof CoreStartError) ? 'boot.eventFailed' : err.messageId === 'boot.folderNotWritable' ? 'boot.eventNotWritable' : err.messageId;
+    const why = !(err instanceof CoreStartError) ? (fromDisk(err) ? 'boot.eventNotWritable' : 'boot.eventFailed') : err.messageId === 'boot.folderNotWritable' ? 'boot.eventNotWritable' : err.messageId;
     const event = { name: library.list().find((e) => e.id === currentId)?.name || `the event ${currentId}`, folder: dataDir };
     console.error(`${fillEvent(says(why), event)} (${String((err as Error).cause ?? err)})`);
     const left = config.settingsDir ? stateOf(dataDir, config.eventKey, config.settingsDir) : null;

@@ -458,6 +458,20 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'medical' });
   });
 
+  it('opens the event again by itself when the disk took only the first entry of the start', async () => {
+    let asked = 0;
+    // The start of the log fits in this many bytes, and the settings of the event do not.
+    Object.assign(full, { under: logFile('shop-a'), over: 450 });
+    await boot({ requestRestart: () => (asked += 1), reopenMs: 40 });
+    expect(readFileSync(logFile('shop-a'), 'utf8')).toContain('log.opened');
+    expect((await desk()).library).toMatchObject({ home: true, openFailed: says('boot.eventReturns').replace('{event}', 'Practice shop-a').replace('{folder}', join(root, 'shop-a')) });
+    Object.assign(full, { under: null, over: 0 });
+    await vi.waitFor(() => expect(asked).toBe(1), 3000);
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect(core!.log.damaged).toEqual([]);
+  });
+
   it.each(['a few bytes free', 'event.json held by another program'])('does not restart for an event that still could not open (%s)', async (why) => {
     await boot();
     await core!.close();
