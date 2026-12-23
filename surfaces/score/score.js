@@ -16,6 +16,7 @@ import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
 import { emptyState, segmented, setBar, startTablet, yesNoControl } from '../shared/tablet.js';
 import { cardTotal, clockAt, entryTotal, previewPaths, scorerCards, stripWho } from './cards.js';
+import { load, save } from './entry.js';
 import { PREVIEW_WORDS, SCORER_WORDS } from './words.js';
 
 const params = new URLSearchParams(location.search);
@@ -130,9 +131,22 @@ function renderPreview(state, record, labels) {
 /** @type {any} */
 let lastState = null;
 
+/** Seasons counted by hand on pages drawn for them. */
+const DRAWN = ['frc-2026-rebuilt', 'ftc-2026-27-biobuzz'];
+let live = false;
+/** Opens entry: the drawn pages for a season that has them, else the list of values. @param {string} pack */
+function openLive(pack) {
+  if (live) return;
+  live = true;
+  save('pack', pack);
+  if (DRAWN.includes(pack) && params.get('look') !== 'list') void import('./hand.js').then((m) => m.startHand());
+  else void import('./scorer.js');
+}
+
 /** @param {any} state */
 function paint(state) {
   lastState = state;
+  if (!preview) openLive(state.event?.seasonPackId ?? '');
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
   setBar({ ...(preview ? { station } : {}), match: record ? matchShort(record.match) : null, labels });
@@ -156,7 +170,12 @@ function paint(state) {
 }
 
 startTablet({ onState: paint });
-if (!preview) void import('./scorer.js');
+if (location.hash?.startsWith('#join=')) location.replace(`/s/ref/${location.hash}`);
+else if (!preview) {
+  if (params.get('look') === 'list') openLive('');
+  // A page that never hears from the desk still opens what was saved on it.
+  else setTimeout(() => openLive(load('pack', '')), 4000);
+}
 
 fetchSeason()
   .then((s) => {
