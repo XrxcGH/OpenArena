@@ -5,11 +5,12 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_SAYS, BackupStore, RESTORE_GO, RESTORE_MARKER, RESTORE_PENDING, RESTORE_RESULT, RestoreStager, applyStagedRestore, backupFolderName, backupInfo, isInside, restoreFromBackup, sameDrive } from '../src/allinone/backup.js';
 
 // Renames and copies can be made to fail, the way Windows refuses a folder another program has open.
-const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, copy: false }));
+const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, copy: false, onRename: null as ((to: string) => void) | null }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const refused = () => Object.assign(new Error('locked'), { code: 'EPERM' });
   const rename: typeof fs.renameSync = (from, to) => {
+    refuse.onRename?.(String(to));
     if (refuse.rename?.test(`${String(from)} > ${String(to)}`)) throw refused();
     fs.renameSync(from, to);
   };
@@ -22,6 +23,7 @@ vi.mock('node:fs', async (original) => {
 afterEach(() => {
   refuse.rename = null;
   refuse.copy = false;
+  refuse.onRename = null;
 });
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-backup-'));
@@ -122,6 +124,22 @@ describe('backup folders', () => {
     refuse.rename = new RegExp(`${RESTORE_MARKER}$`);
     expect(restoreFromBackup(from, ev, { moveAside: true })).toMatchObject({ ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null });
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
+  });
+
+  it('marks the folder as restored before anything is copied, so a restore that is cut off never looks like a damaged log', () => {
+    const from = eventFolder('e8-backup');
+    const ev = eventFolder('e8', '{"seq":1,"original":true}\n');
+    const marked: Array<[string, boolean]> = [];
+    refuse.onRename = (to) => void (/(ndjson|event\.json)$/.test(to) && marked.push([to.slice(ev.length + 1), existsSync(join(ev, RESTORE_MARKER))]));
+    expect(restoreFromBackup(from, ev, { moveAside: true }).ok).toBe(true);
+    expect(marked).toEqual([[join('logs', 'openarena-shop.ndjson'), true], ['event.json', true]]);
+    // A copy that fails into an empty folder leaves no mark.
+    const spare = join(dir, 'e8-spare');
+    mkdirSync(spare);
+    refuse.onRename = null;
+    refuse.rename = /e8-spare.*event\.json$/;
+    expect(restoreFromBackup(from, spare).ok).toBe(false);
+    expect(existsSync(join(spare, RESTORE_MARKER))).toBe(false);
   });
 
   it('keeps an event folder with setup files but no log when the copy fails', () => {
