@@ -172,7 +172,7 @@ export const MESSAGES = {
   'aio.notAllInOne': m('aio.notAllInOne', 'OpenArena does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
   'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack OpenArena has on the Event page.'),
   'aio.partlySaved': m('aio.partlySaved', 'OpenArena saved only part of this.', 'Check that the disk is not full, then check the match before you try again.'),
-  'aio.rankingsCaughtUp': m('aio.rankingsCaughtUp', 'The score was already corrected. The rankings are up to date now.', ''),
+  'aio.rankingsCaughtUp': m('aio.rankingsCaughtUp', 'The score already has these values. The rankings are up to date now.', ''),
   'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),

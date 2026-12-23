@@ -643,6 +643,23 @@ describe('send final, review counts, and points by part', () => {
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm4' })).status).toBe(200);
   });
 
+  it('does not call a match corrected when a correction that changes nothing only catches up the rankings', async () => {
+    for (const st of ['red', 'blue', 'field'] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm4', stationId: st, device: `tablet-${st}`, seq: 40, values: {}, final: true })).status).toBe(200);
+    }
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm4' })).status).toBe(500);
+    core.log.append = real;
+    const r = await d.ref.post('/api/correction', { matchKey: 'qm4', values: {}, reason: 'Checked the sheet.' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.says).toBe('The score already has these values. The rankings are up to date now.');
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm4');
+  });
+
   it("gives screens each field's points and who they go to", async () => {
     const season = (await new Device(d.base).get('/api/public-season')).body;
     const fouls = season.pack.scoringFields.find((f: { id: string }) => f.id === 'minorFouls');
