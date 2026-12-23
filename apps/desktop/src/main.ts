@@ -455,6 +455,7 @@ const stopKey = new StopKeyMachine({
   // A window with no page shows no answer, so the notification does.
   focused: () => Boolean(win?.isFocused() && !win.webContents.isCrashed()),
   now: () => Date.now(),
+  elapsed: () => performance.now(),
   onPress: onStopKeyPress,
   save: (accelerator) => writeUi({ stopKey: accelerator }),
 });

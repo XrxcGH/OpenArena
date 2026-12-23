@@ -179,6 +179,8 @@ export interface StopKeyDeps {
   send(accelerator: string, waiting: (r: SendResult) => void): Promise<SendResult>;
   focused(): boolean;
   now(): number;
+  /** Milliseconds on a clock that nobody can set: setting the computer clock back must not make a press look like a repeat. */
+  elapsed(): number;
   /** Every press, test or armed, for the renderer, the notification, and the beep. */
   onPress(press: StopKeyPress): void;
   /** Saves the armed key (or null) to ui.json. */
@@ -246,9 +248,10 @@ export class StopKeyMachine {
   async press(): Promise<void> {
     const accelerator = this.#accelerator;
     if (!accelerator || (this.#state !== 'testing' && this.#state !== 'armed')) return;
+    const elapsed = this.deps.elapsed();
+    if (elapsed - this.#lastPress < DEBOUNCE_MS) return;
+    this.#lastPress = elapsed;
     const at = this.deps.now();
-    if (at - this.#lastPress < DEBOUNCE_MS) return;
-    this.#lastPress = at;
     const focused = this.deps.focused();
     if (this.#state === 'testing') return this.deps.onPress({ mode: 'test', accelerator, focused, at });
     let waited = false;

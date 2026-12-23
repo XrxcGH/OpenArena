@@ -64,6 +64,7 @@ function rig(registerOk = true) {
   const saved: Array<string | null> = [];
   let sends = 0;
   let t = 1000;
+  let set = 0;
   const m = new StopKeyMachine({
     register: (a, cb) => {
       if (!registerOk) return false;
@@ -76,11 +77,12 @@ function rig(registerOk = true) {
       return { ok: true, says: `sent ${a}` };
     },
     focused: () => false,
-    now: () => t,
+    now: () => t + set,
+    elapsed: () => t,
     onPress: (p) => void presses.push(p),
     save: (a) => void saved.push(a),
   });
-  return { m, registered, presses, saved, sends: () => sends, advance: (ms: number) => (t += ms) };
+  return { m, registered, presses, saved, sends: () => sends, advance: (ms: number) => (t += ms), setClock: (by: number) => (set += by) };
 }
 
 describe('the Stop All key state machine', () => {
@@ -115,6 +117,7 @@ describe('the Stop All key state machine', () => {
       },
       focused: () => true,
       now: () => 1000,
+      elapsed: () => 1000,
       onPress: (p) => void presses.push(p),
       save: () => {},
     });
@@ -135,6 +138,18 @@ describe('the Stop All key state machine', () => {
     r.advance(1);
     await r.m.press();
     expect(r.sends()).toBe(2);
+  });
+
+  it('counts a press after the computer clock was set back', async () => {
+    const r = rig();
+    r.m.learn({ code: 'F14' });
+    r.m.arm();
+    await r.m.press();
+    r.setClock(-600_000);
+    r.advance(1000);
+    await r.m.press();
+    expect(r.sends()).toBe(2);
+    expect(r.presses.at(-1)!.at).toBe(1000 - 600_000 + 1000);
   });
 
   it('is refused when another program owns the key', () => {
