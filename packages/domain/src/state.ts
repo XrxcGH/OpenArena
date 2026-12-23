@@ -46,7 +46,7 @@ export interface MatchRecord {
   startedAt: string | null;
   /** When the desk posted the result, so the console knows how long the screens hold it. */
   postedAt?: string;
-  /** The log's number for that post. It orders posts, since the event computer's clock may be turned back. */
+  /** A count that goes up with each post in the log. It orders posts, since the event computer's clock may be turned back. */
   postedSeq?: number;
 }
 

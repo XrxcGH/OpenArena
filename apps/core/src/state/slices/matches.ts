@@ -30,6 +30,9 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false): Ma
   };
 }
 
+/** The number of the newest post. An event's own seq starts again at 1 in the file that follows a damaged log, so posts are counted instead. */
+const lastPost = (slice: MatchesSlice): number => Math.max(0, ...Object.values(slice.byKey).map((r) => r.postedSeq ?? 0));
+
 function move(slice: MatchesSlice, matchKey: string, action: MatchAction, patch: Partial<MatchRecord> = {}): MatchesSlice {
   const record = slice.byKey[matchKey];
   if (!record) return slice;
@@ -91,7 +94,7 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice
       if (!action) return slice;
       const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
       if (typeof matchKey !== 'string') return slice;
-      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at, postedSeq: ev.seq } : action === 'end' || action === 'abort' ? { period: null } : {};
+      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at, postedSeq: lastPost(slice) + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
       return move(slice, matchKey, action, patch);
     }
   }
