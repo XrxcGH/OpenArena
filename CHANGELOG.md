@@ -10,6 +10,10 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Schedule advice you can type**: the shorter time between starts that would fit one more match is now in minutes like the box, such as 5.11, and works as typed.
 - **Schedule page words**: the errors use the name of the box they are about, and an empty time box says so. The page says that team rest runs from the end of one match to the start of the next.
 
+**Playoffs**
+
+- **Rest between playoff matches**: Alliances and playoffs now says where the planned rest starts: at the commit, not at the post. The times are planned as before. After a late post, start the next match later.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.

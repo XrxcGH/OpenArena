@@ -564,6 +564,7 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
       ) : null}
       <Section title={`Playoff bracket: ${view.label}`}>
         <BracketBoard view={view} teams={lineups} />
+        {view.champion === null ? <p className="aio-muted">{PLAYOFF_SAYS.rest}</p> : null}
       </Section>
       {view.places.length > 0 ? (
         <Section title="Places">
