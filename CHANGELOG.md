@@ -2,6 +2,11 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Pits page**: type the rows and columns, and press one button to place every team at random. Put a team in a pit by hand, lock it, swap two teams, or take one out, with a mouse, a finger, or the keyboard. The map prints on one page. A smaller layout asks before any team loses its pit.
+- **Pits on Teams**: once there is a pit layout, the Teams page shows each team's pit from it, and asks before a team with a pit leaves the list. Pits typed in before stay in the event's team list.
+
 ## 0.1.0-beta.8
 
 Released 2026-12-23.
