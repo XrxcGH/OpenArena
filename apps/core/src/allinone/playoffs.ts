@@ -18,8 +18,10 @@ import {
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
+  newPlayoffStart,
   notBackupSays,
   notSeededSays,
+  playoffStarts,
   playoffTeamCount,
   playoffWinner,
   playoffWrites,
@@ -32,11 +34,14 @@ import {
   shapeFromProfile,
   takingPartProblem,
   unpostedMatches,
+  type MatchRecord,
   type OpenArenaState,
+  type PlayoffPace,
   type PlayoffWrite,
   type PlayoffsSlice,
   type Role,
 } from '@openarena/domain';
+import { matchLengthSec } from '@openarena/schemas';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface PlayoffsDeps {
@@ -228,6 +233,7 @@ export class Playoffs {
     if (slice.bracket.published) {
       // Publishing again brings a bracket that fell behind up to date (the writes are idempotent).
       const caught = this.afterResult(actor);
+      caught.events.push(...this.retime(actor));
       return caught.events.length > 0 ? { ok: true, events: caught.events, says: caught.says || PLAYOFF_SAYS.bracketCaughtUp } : refuse(PLAYOFF_SAYS.locked);
     }
     if (slice.selection.status !== 'final') return refuse(PLAYOFF_SAYS.notFinished);
@@ -288,15 +294,7 @@ export class Playoffs {
       const record = this.d.state().matches.byKey[k];
       if (!record || (record.state !== 'scheduled' && record.state !== 'replayPending')) continue;
       const s = slice.bracket.matchSeries[k]!;
-      const m = record.match;
-      events.push(
-        this.#write(
-          actor,
-          'match.scheduled',
-          { matchKey: k, level: m.level, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: this.#sides(s.red, s.blue), seriesId: s.seriesId, alliances: { red: s.red, blue: s.blue } },
-          k,
-        ),
-      );
+      events.push(this.#reschedule(actor, record, { sides: this.#sides(s.red, s.blue) }));
     }
     return { ok: true, events, says: PLAYOFF_SAYS.backupDone(backup, replaced, alliance) };
   }
@@ -329,6 +327,43 @@ export class Playoffs {
     return { events, says: lines.join(' ') };
   }
 
+  /**
+   * Moves the waiting bracket matches that can no longer start when planned:
+   * an earlier match started late, or a result put more matches on the field.
+   * Waits while a result is not posted, so a new time never gives it away.
+   */
+  retime(actor: Actor): AnyEnvelope[] {
+    const state = this.d.state();
+    const { published, matchSeries } = this.#slice.bracket;
+    if (!published || state.mode.fieldMode !== 'allInOne' || !this.e.pack() || !this.e.settings()) return [];
+    if ([...unpostedMatches(state)].some((k) => matchSeries[k])) return [];
+    return Object.entries(playoffStarts(state, this.#pace(), this.d.now().getTime()))
+      .map(([k, at]) => ({ record: state.matches.byKey[k]!, at }))
+      .filter(({ record, at }) => Date.parse(record.match.scheduledStart) !== at)
+      .map(({ record, at }) => this.#reschedule(actor, record, { scheduledStart: formatAt(new Date(at)) }));
+  }
+
+  /** Writes a waiting bracket match again, under the same key, with new sides or a new time. */
+  #reschedule(actor: Actor, record: MatchRecord, change: Partial<Pick<MatchRecord['match'], 'sides' | 'scheduledStart'>>): AnyEnvelope {
+    const m = record.match;
+    const s = this.#slice.bracket.matchSeries[m.matchKey]!;
+    return this.#write(
+      actor,
+      'match.scheduled',
+      { matchKey: m.matchKey, level: m.level, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: m.sides, ...change, seriesId: s.seriesId, alliances: { red: s.red, blue: s.blue } },
+      m.matchKey,
+    );
+  }
+
+  /** The field's cycle from the qualification schedule, and the season's match length, reset, and rest. */
+  #pace(): PlayoffPace {
+    const pack = this.e.pack()!;
+    const { drafts, latestDraftId } = this.d.state().schedule;
+    const matchSec = matchLengthSec(pack);
+    const cycleSec = (latestDraftId ? drafts[latestDraftId]?.request.cycleTimeSec : undefined) ?? Math.max(matchSec + pack.fieldResetSec, 300);
+    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000 };
+  }
+
   /** A correction must not change who won a playoff match the bracket already followed. */
   correctionProblem(matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }): string | null {
     const slice = this.#slice;
@@ -354,18 +389,8 @@ export class Playoffs {
   }
 
   #schedule(actor: Actor, w: Extract<PlayoffWrite, { kind: 'schedule' }>): AnyEnvelope {
-    const state = this.d.state();
-    const slice = this.#slice;
-    const pack = this.e.pack()!;
-    const settings = this.e.settings()!;
-    const fieldId = slice.bracket.fieldId ?? settings.fields[0]?.fieldId ?? '1';
-    const turnMs = (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000;
-    let at = this.d.now().getTime() + pack.fieldResetSec * 1000;
-    for (const [k, s] of Object.entries(slice.bracket.matchSeries)) {
-      if (s.red !== w.red && s.red !== w.blue && s.blue !== w.red && s.blue !== w.blue) continue;
-      const done = state.scoring.results[k]?.committedAt;
-      if (done) at = Math.max(at, Date.parse(done) + turnMs);
-    }
+    const fieldId = this.#slice.bracket.fieldId ?? this.e.settings()!.fields[0]?.fieldId ?? '1';
+    const at = newPlayoffStart(this.d.state(), this.#pace(), this.d.now().getTime(), w, fieldId);
     const data = {
       matchKey: w.matchKey,
       level: w.level,

@@ -1,6 +1,7 @@
 /**
  * What the desk meets around the playoffs, through the real API: a team
- * withdrawn by mistake and put back, and plain reasons for a team that is out.
+ * withdrawn by mistake and put back, plain reasons for a team that is out, and
+ * bracket matches planned one after another on their field.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
 
 const CODE = 'pd-admin-k7q';
+const MIN = 60_000;
 
 let root: string;
 beforeAll(() => {
@@ -201,5 +203,81 @@ describe('a team that is out of the playoffs', () => {
     expect(await call(out)).toBe(`Team ${out} is marked not taking part in the playoffs, so it cannot be a backup. Choose another team.`);
     expect(await call(withdrawn)).toBe(`Team ${withdrawn} is withdrawn on Schedule, so it cannot be a backup. Choose another team.`);
     expect(await call('1')).toBe('Team 1 is not in the qualification rankings.');
+  }, 60_000);
+});
+
+describe('the times of playoff matches', () => {
+  const at = (k: string) => Date.parse(d.core.state().matches.byKey[k]!.match.scheduledStart);
+  const waiting = () => d.core.state().matches.order.filter((k) => d.core.state().playoffs.bracket.matchSeries[k] && d.core.state().matches.byKey[k]!.state === 'scheduled');
+  /** Every waiting match starts at least a cycle after the one before it on its field. */
+  const spaced = () => {
+    const byField = new Map<string, number>();
+    for (const k of waiting()) {
+      const { fieldId } = d.core.state().matches.byKey[k]!.match;
+      expect(at(k) - (byField.get(fieldId) ?? -Infinity), k).toBeGreaterThanOrEqual(5 * MIN);
+      byField.set(fieldId, at(k));
+    }
+  };
+  const toBracket = async () => {
+    for (const k of quals(d.core.state())) await play(d, k);
+    await ok(d.desk, '/api/playoffs/selection/start', {});
+    for (let i = 0; i < 4; i += 1) {
+      const view = selectionView(d.core.state().playoffs)!;
+      await ok(d.desk, '/api/playoffs/selection/answer', { alliance: view.onClock!.alliance, team: view.available.at(-1), response: 'accepted' });
+    }
+    await ok(d.desk, '/api/playoffs/selection/finish');
+    d.clock.ms += 60 * MIN;
+    await ok(d.desk, '/api/playoffs/bracket/publish');
+  };
+
+  it('come one after another, and move when a match starts late or a result schedules more', async () => {
+    d = await open('times', { teams: 12, matchesPerTeam: 3 });
+    await toBracket();
+    expect(waiting()).toEqual(['sf1m1', 'sf2m1']);
+    spaced();
+    // Match 1 starts ten minutes late, so match 2 moves at once.
+    d.clock.ms = at('sf1m1') + 10 * MIN;
+    const planned = at('sf2m1');
+    await start(d, 'sf1m1');
+    expect(at('sf2m1')).toBeGreaterThanOrEqual(d.clock.ms + 5 * MIN);
+    expect(at('sf2m1')).toBeGreaterThan(planned);
+    // Teams never have to come earlier than they were told.
+    const told = at('sf2m1');
+    d.clock.ms += MIN;
+    await finish(d, 'sf1m1', 'red', 'teleopGears');
+    await ok(d.desk, '/api/match/post', { matchKey: 'sf1m1' });
+    expect(at('sf2m1')).toBe(told);
+
+    d.clock.ms = told;
+    await play(d, 'sf2m1', 'red');
+    expect(waiting()).toEqual(['sf3m1', 'sf4m1']);
+    spaced();
+    // A tie is replayed after the next match, not on top of it.
+    d.clock.ms = at('sf3m1');
+    await start(d, 'sf3m1');
+    d.clock.ms += 3 * MIN;
+    await finish(d, 'sf3m1', 'tie', 'teleopGears');
+    await ok(d.desk, '/api/match/post', { matchKey: 'sf3m1' });
+    expect(waiting()).toEqual(['sf4m1', 'sf3m2']);
+    spaced();
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  }, 60_000);
+
+  it('follow each match on the field it is played on', async () => {
+    d = await open('two', { teams: 12, matchesPerTeam: 3, fields: 2 });
+    await toBracket();
+    d.clock.ms = at('sf1m1');
+    const second = at('sf2m1');
+    await start(d, 'sf1m1', { fieldId: '2' });
+    // Field 1 is free, so match 2 keeps its time.
+    expect(at('sf2m1')).toBe(second);
+    d.clock.ms = second + 7 * MIN;
+    await start(d, 'sf2m1');
+    await finish(d, 'sf1m1', 'red', 'teleopGears');
+    await ok(d.desk, '/api/match/post', { matchKey: 'sf1m1' });
+    await finish(d, 'sf2m1', 'red', 'teleopGears');
+    await ok(d.desk, '/api/match/post', { matchKey: 'sf2m1' });
+    expect(waiting()).toEqual(['sf3m1', 'sf4m1']);
+    spaced();
   }, 60_000);
 });
