@@ -8,8 +8,11 @@
  * the Events home asks for that start itself once the disk works.
  */
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { initialState, says, type OpenArenaState } from '@openarena/domain';
+import { BACKUP_FILES } from './allinone/backup.js';
 import type { CoreConfig } from './config.js';
 import { CoreStartError, fillEvent, startCore, type RunningCore, type StartOptions } from './core.js';
 import { eventInLog } from './desk/eventStore.js';
@@ -48,6 +51,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
       if (!free) throw new Error('Another OpenArena has this event open.');
       try {
         library.checkSave();
+        for (const name of BACKUP_FILES) if (existsSync(join(dataDir, name))) readFileSync(join(dataDir, name));
         checkLogWrites(new EventFolder(dataDir), stream, true);
       } finally {
         await free.release();

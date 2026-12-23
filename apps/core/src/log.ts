@@ -149,9 +149,12 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
   }
 }
 
+/** More than the first entries of a start need: a disk with only a few bytes left takes one byte, and then not the start. */
+const CHECK_BYTES = 16 * 1024;
+
 /**
  * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
- * log. `really`: also writes a line end to the log and takes it out again, because a lock another program holds on the
+ * log. `really`: also writes line ends to the log and takes them out again, because a lock another program holds on the
  * file shows only then. Only for a log no core has open.
  */
 export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
@@ -167,17 +170,20 @@ export function checkLogWrites(folder: EventFolder, base: string, really = false
     try {
       if (really) {
         const size = fstatSync(fd).size;
-        writeAll(fd, Buffer.from('\n'));
-        fsyncSync(fd);
-        // One that stays is an empty line, which every reader skips.
-        truncateSync(last, size);
+        try {
+          writeAll(fd, Buffer.alloc(CHECK_BYTES, '\n'));
+          fsyncSync(fd);
+        } finally {
+          // A disk that is almost full takes some of them. Those that stay are empty lines, which every reader skips.
+          truncateSync(last, size);
+        }
       }
     } finally {
       closeSync(fd);
     }
   }
   const probe = folder.path('logs', 'write-check');
-  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n');
+  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n'.padEnd(CHECK_BYTES));
   rmSync(probe, { force: true });
 }
 

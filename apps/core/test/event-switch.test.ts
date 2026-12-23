@@ -355,6 +355,22 @@ describe('what staff do on the Events home while it stands in', () => {
     await restart();
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'medical' });
   });
+
+  it.each(['a few bytes free', 'event.json held by another program'])('does not restart for an event that still could not open (%s)', async (why) => {
+    await boot();
+    await core!.close();
+    let asked = 0;
+    if (why === 'a few bytes free') Object.assign(full, { under: join(root, 'shop-a'), over: 60 });
+    else full.held = join(root, 'shop-a', 'event.json');
+    const before = readFileSync(logFile('shop-a'), 'utf8');
+    await boot({ requestRestart: () => (asked += 1), reopenMs: 40 });
+    expect((await desk()).library!.home).toBe(true);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(asked).toBe(0);
+    expect(readFileSync(logFile('shop-a'), 'utf8')).toBe(before);
+    Object.assign(full, { under: null, over: 0, held: null });
+    await vi.waitFor(() => expect(asked).toBe(1), 3000);
+  });
 });
 
 describe('between choosing another event and the restart', () => {
