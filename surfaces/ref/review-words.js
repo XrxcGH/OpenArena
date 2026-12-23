@@ -364,9 +364,9 @@ export function settleReason(what, said, chosen) {
   return fit(`Settled a difference on ${what}: ${said.map((s) => `${s.who} said ${s.value}`).join(', ')}. Set to ${chosen}.`);
 }
 
-/** The reason logged when the head referee sets a foul count. @param {string} label @param {number} n */
-export function foulReason(label, n) {
-  return fit(`${label}: set to ${n} on the head referee panel.`);
+/** The reason logged when the head referee changes a foul count. @param {string} label @param {number} by */
+export function foulReason(label, by) {
+  return fit(`${label}: ${Math.abs(by)} ${by > 0 ? 'added' : 'taken off'} on the head referee panel.`);
 }
 
 /**

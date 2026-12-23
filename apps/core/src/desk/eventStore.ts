@@ -4,6 +4,7 @@
  * event: it is kept under another name, and the event log's copy takes its place.
  */
 
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { blankEvent, initialState, says, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
@@ -55,6 +56,9 @@ export function eventInLog(folder: EventFolder): { eventKey: string; since: stri
 }
 
 const stateInLog = (folder: EventFolder, eventKey: string): OpenArenaState => replay(readStreams(folder, `openarena:${eventKey}`), initialState());
+
+const sorted = (teams: Team[]): Team[] => [...teams].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
+const versionOf = (teams: Team[]): string => createHash('sha256').update(JSON.stringify(teams)).digest('hex').slice(0, 16);
 
 export class EventStore {
   #event: StoredEvent | null;
@@ -115,6 +119,16 @@ export class EventStore {
     return this.#teams;
   }
 
+  /** Names what the team list holds, so a save from a page with an older list can be told apart. */
+  get teamsVersion(): string {
+    return versionOf(this.#teams);
+  }
+
+  /** True when saving these teams would change nothing. */
+  sameTeams(teams: Team[]): boolean {
+    return versionOf(sorted(teams)) === this.teamsVersion;
+  }
+
   get setupComplete(): boolean {
     return Boolean(this.#event?.wizardCompletedAt);
   }
@@ -135,7 +149,7 @@ export class EventStore {
   }
 
   saveTeams(teams: Team[]): Team[] {
-    const next = [...teams].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
+    const next = sorted(teams);
     this.#write('teams.json', next);
     this.#teams = next;
     return next;

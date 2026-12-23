@@ -187,6 +187,6 @@ describe('a Stop All or banner the log does not have yet', () => {
     expect(wait({})).toBeNull();
     expect(wait({ unsaved: 0, unsavedKept: true })).toBeNull();
     expect(wait({ unsaved: 1, unsavedKept: true })).toContain('might not start again');
-    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a stopped match shows as running again');
+    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a match that stopped or ended shows as running again');
   });
 });

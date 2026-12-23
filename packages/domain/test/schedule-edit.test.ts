@@ -10,6 +10,7 @@ import {
   replaceTeam,
   scheduleChangesCsv,
   scheduleCsv,
+  sidesPlayed,
   scheduleEditTargets,
   sideProblems,
   teamsWithRemaining,
@@ -269,6 +270,15 @@ describe('checks and lists', () => {
     expect(scheduleEditTargets(ctx.records, 'clearNoShow').map((r) => r.match.matchKey)).toEqual(['qm2']);
     expect(scheduleEditTargets(ctx.records, 'withdraw')).toEqual([]);
     expect(teamsWithRemaining(ctx.records)).toEqual([t(1), t(3), t(5), t(7)]);
+  });
+
+  it('drops a no-show whose zero a correction took back, and keeps the rest', () => {
+    const sides = [{ id: 'red', teams: [t(1), t(2)], surrogates: [t(2)], noShows: [{ team: t(1), counts: 'zero' as const }, { team: t(2), counts: 'notCounted' as const }] }, { id: 'blue', teams: [t(3), t(4)] }];
+    const result = (dq: string[]) => ({ sides: [{ id: 'red', disqualified: dq }, { id: 'blue', disqualified: [] }] });
+    expect(sidesPlayed(sides)).toEqual(sides);
+    expect(sidesPlayed(sides, result([t(1)]))).toEqual(sides);
+    expect(sidesPlayed(sides, result([]))).toEqual([{ ...sides[0], noShows: [{ team: t(2), counts: 'notCounted' }] }, sides[1]]);
+    expect(sidesPlayed([{ id: 'red', teams: [t(1)], noShows: [{ team: t(1), counts: 'zero' }] }], result([]))).toEqual([{ id: 'red', teams: [t(1)] }]);
   });
 
   it('writes no-shows and changed matches in schedule.csv, and every change in schedule-changes.csv', () => {

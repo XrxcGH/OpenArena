@@ -14,6 +14,11 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
 - **A switch that fails changes nothing**: no one is signed out, no match stops, and no empty event is left behind.
 - **Refused changes**: a team, event, or mode change the disk refuses no longer shows on the desk or the screens, and the message says to check the disk. The same goes for the network, browser trust, and robot control settings.
+- **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
+- **No-show labels**: a team whose no-show was corrected away is no longer labeled as a no-show on Results, Matches, and Schedule, or in schedule.csv.
+- **Fouls from two head referee panels**: when two people add the same foul at the same moment, both count. A tap sent again after a lost answer counts once.
+- **Two desks editing the team list**: a save no longer drops what another desk saved in the meantime. Teams shows what changed there and adds it to your list, with what you typed kept. The Event page saves only the fields you changed. What you type on Teams while a save is on its way stays as an unsaved change.
+- **Pits in team lists**: Export CSV on Teams and teams.csv on Reports write each team's pit from the pit layout when there is one. An import that replaces the list asks before any team loses its pit.
 
 ## 0.1.0-beta.8
 

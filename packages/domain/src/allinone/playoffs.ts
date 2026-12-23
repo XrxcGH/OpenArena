@@ -21,6 +21,7 @@ import { message, type MessageId } from '../messages.js';
 import type { MatchResult } from '../results.js';
 import type { OpenArenaState, PlayoffAnswer, PlayoffsSlice } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
+import { sidesPlayed } from './schedule-edit.js';
 
 // ---------------------------------------------------------------------------
 // Copy
@@ -207,10 +208,8 @@ export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankin
   const came = new Set<string>();
   for (const { match, state: at } of Object.values(state.matches.byKey)) {
     if (match.level !== 'qualification' || !DONE.includes(at)) continue;
-    const dq = state.scoring.results[match.matchKey]?.sides.flatMap((s) => s.disqualified);
-    for (const s of match.sides) {
-      // A correction that takes the zero back says the team was there after all.
-      const absent = (s.noShows ?? []).filter((n) => n.counts === 'notCounted' || !dq || dq.includes(n.team)).map((n) => n.team);
+    for (const s of sidesPlayed(match.sides, state.scoring.results[match.matchKey])) {
+      const absent = (s.noShows ?? []).map((n) => n.team);
       for (const t of s.teams) if (!absent.includes(t)) came.add(t);
     }
   }

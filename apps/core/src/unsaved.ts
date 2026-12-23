@@ -1,8 +1,8 @@
 /**
- * The Stop All and emergency banner changes the event log could not take, kept
+ * The Stop All, match end, and emergency banner changes the event log could not take, kept
  * in a file beside the machine settings (often another disk). A restart, a
  * crash, or a watchdog kill then loses none of them: the next start puts them
- * in the log before it reads the state, so a stopped match stays stopped and
+ * in the log before it reads the state, so a stopped or ended match stays so and
  * the banner stays up. One file per event folder.
  */
 
@@ -13,7 +13,7 @@ import { validateEnvelope, type AnyEnvelope } from '@openarena/event-log';
 import { atomicWrite } from './folder.js';
 
 /** The only events that act before the log has them. */
-export const SAFETY_TYPES: readonly string[] = ['desk.robot.stopAll', 'match.aborted', 'emergency.raised', 'emergency.cleared'];
+export const SAFETY_TYPES: readonly string[] = ['desk.robot.stopAll', 'match.aborted', 'match.ended', 'emergency.raised', 'emergency.cleared'];
 
 export class UnsavedFile {
   readonly file: string;

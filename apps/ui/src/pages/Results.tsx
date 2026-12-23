@@ -12,6 +12,7 @@ import {
   rankingColumns,
   rankingValue,
   resultWords,
+  sidesPlayed,
   teamLabel,
   winningSide,
   type DisputeRow,
@@ -171,7 +172,7 @@ function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: 
                 <td className="num">{shortOf(state, k)}</td>
                 <td>
                   {r.sides.map((s) => (
-                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (state.matches.byKey[r.matchKey]?.match.sides.find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
+                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (sidesPlayed(state.matches.byKey[r.matchKey]?.match.sides ?? [], r).find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
                   ))}
                 </td>
                 <td className="num">

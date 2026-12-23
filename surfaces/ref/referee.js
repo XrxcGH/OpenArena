@@ -198,14 +198,15 @@ async function act(what, p) {
 /**
  * Sends one value on a tap, with the reason the tap means (a settled
  * difference, a foul count). The value shows at once and stays until the
- * core answers.
- * @param {string} matchKey @param {string} path @param {unknown} value @param {string} why
+ * core answers. A foul count goes as its change (`by`), so a foul added on
+ * another panel at the same moment counts too.
+ * @param {string} matchKey @param {string} path @param {unknown} value @param {string} why @param {number} [by]
  */
-async function send(matchKey, path, value, why) {
+async function send(matchKey, path, value, why, by) {
   inflight = { ...inflight, [path]: value };
   lastShape = '';
   render();
-  const r = await post('/api/review/adjust', { matchKey, values: { [path]: value }, reason: why });
+  const r = by === undefined ? await post('/api/review/adjust', { matchKey, values: { [path]: value }, reason: why }) : await sendTap({ matchKey, add: { [path]: by }, reason: why });
   if (inflight[path] === value) {
     const { [path]: _sent, ...rest } = inflight;
     inflight = rest;
@@ -217,6 +218,17 @@ async function send(matchKey, path, value, why) {
   lastShape = '';
   await refresh();
   render();
+}
+
+/** Posts a foul change. With no answer it goes again with the same id, so the core counts it once. @param {Record<string, unknown>} body */
+async function sendTap(body) {
+  const tap = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+  for (let left = 2; ; left -= 1) {
+    const r = await post('/api/review/adjust', { ...body, tap });
+    if (r.status !== 0) return r;
+    if (left === 0) return { ...r, says: `${PANEL_SAYS['review.tapLost'].what} ${PANEL_SAYS['review.tapLost'].todo}` };
+    await new Promise((done) => setTimeout(done, 1000));
+  }
 }
 
 /** Posts a fact the core keeps (a disqualification mark, Fouls checked) and draws its answer. Staged values stay. @param {string} path @param {Record<string, unknown>} body */
@@ -246,7 +258,7 @@ async function mark(matchKey, team, marked) {
  * @param {string} path
  * @param {{ label: string, kind: string, min?: number | null, max?: number | null, choices?: string[] | null }} info
  * @param {unknown} value
- * @param {(value: unknown) => void} onSet
+ * @param {(value: unknown, step?: number) => void} onSet the new value, and the change when a minus or plus made it
  */
 function control(path, info, value, onSet) {
   if (info.kind === 'boolean') {
@@ -264,8 +276,8 @@ function control(path, info, value, onSet) {
   const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
   minus.disabled = n <= (info.min ?? 0);
   plus.disabled = info.max !== null && info.max !== undefined && n >= info.max;
-  minus.addEventListener('click', () => onSet(n - 1));
-  plus.addEventListener('click', () => onSet(n + 1));
+  minus.addEventListener('click', () => onSet(n - 1, -1));
+  plus.addEventListener('click', () => onSet(n + 1, 1));
   // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
   const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min ?? null, max: info.max ?? null, disabled: false, onCommit: (v) => onSet(v) }) : h('output', {}, [String(n)]);
   return h('span', { class: 'fs-count' }, [minus, shown, plus]);
@@ -515,7 +527,13 @@ function draw() {
     const grid = cells.map((c) => {
       const value = c.path in inflight ? inflight[c.path] : v.flat[c.path] ?? (c.kind === 'count' ? 0 : null);
       const info = { ...(v.paths[c.path] ?? {}), label: c.label };
-      const ctl = open || running ? control(c.path, info, value, (nv) => void send(r.matchKey, c.path, nv, foulReason(c.label, Number(nv)))) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
+      const ctl = open || running ? control(c.path, info, value, (nv, step) => {
+              if (c.kind !== 'count') return void send(r.matchKey, c.path, nv, `${c.label}: set to ${valueWord(nv, c.kind, labels)} on the head referee panel.`);
+              // Counted from the newest tap, which may not be drawn yet.
+              const from = Number(c.path in inflight ? inflight[c.path] : value);
+              const by = step ?? Number(nv) - from;
+              if (by !== 0) void send(r.matchKey, c.path, from + by, foulReason(c.label, by), by);
+            }) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
       return h('div', { class: 'frow', ...(c.side ? { 'data-side': c.side } : {}) }, [h('span', { class: 'fl' }, [c.label, ...(c.hint ? [h('small', {}, [c.hint])] : [])]), ctl]);
     });
     /** @type {Node[]} */

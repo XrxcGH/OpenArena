@@ -53,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string }, /** The answer after a right code. */ signedIn: null as unknown };
+  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string }, /** The answer after a right code. */ signedIn: null as unknown };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   let focused: El | null = null;
   vi.stubGlobal('document', {
@@ -78,6 +78,10 @@ async function panel(first: unknown) {
     if (url === '/api/review/commit') core.commits.push(JSON.parse(init?.body ?? '{}'));
     if (url === '/api/review/return') core.returns.push(JSON.parse(init?.body ?? '{}'));
     if (init?.method === 'POST') core.posts.push([url, JSON.parse(init.body ?? '{}')]);
+    if (init?.method === 'POST' && core.lost > 0) {
+      core.lost -= 1;
+      throw new Error('no answer');
+    }
     // As the core does: it keeps the marks by match, until a commit saves the score.
     if (url === '/api/review/disqualify' && !core.refuse) {
       const { matchKey, team, marked } = JSON.parse(init!.body!) as { matchKey: string; team: string; marked: boolean };
@@ -391,7 +395,29 @@ describe('a running match on the head referee panel', () => {
     const plus = p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!;
     plus.click();
     await p.poll();
-    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { matchKey: 'demo:qm4', values: { 's.red.minorFouls': 1 } }]);
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { matchKey: 'demo:qm4', add: { 's.red.minorFouls': 1 } }]);
+  });
+
+  it('sends each foul tap as its own change, and sends a tap with no answer again as the same one', async () => {
+    const p = await panel(running());
+    const plus = () => p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!;
+    plus().click();
+    plus().click();
+    await vi.advanceTimersByTimeAsync(10);
+    const taps = () => p.core.posts.filter(([url]) => url === '/api/review/adjust').map(([, body]) => body as { add: Record<string, number>; tap: string });
+    expect(taps().map((t) => t.add)).toEqual([{ 's.red.minorFouls': 1 }, { 's.red.minorFouls': 1 }]);
+    expect(taps()[0]!.tap).not.toBe(taps()[1]!.tap);
+    // The core took it, and the answer was lost.
+    p.core.lost = 1;
+    plus().click();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(taps()).toHaveLength(4);
+    expect(taps()[3]).toEqual(taps()[2]);
+    p.core.lost = 99;
+    plus().click();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(new Set(taps().slice(4).map((t) => t.tap)).size).toBe(1);
+    expect(p.text()).toContain('The last foul tap got no answer.');
   });
 });
 

@@ -75,6 +75,7 @@ export const MESSAGES = {
   'review.diffOne': m('review.diffOne', 'One value differs between {stations}.', 'Settle it, then commit.'),
   'review.diffOneStations': m('review.diffOneStations', 'One value differs between stations.', 'Settle it, then commit.'),
   'review.elseAgrees': m('review.elseAgrees', 'Everything else agrees.', ''),
+  'review.tapLost': m('review.tapLost', 'The last foul tap got no answer.', 'Check that the count is right, then tap again if it is not.'),
   'review.foulsAsk': m('review.foulsAsk', 'Fouls are not checked yet.', 'Press Fouls checked once the counts and any disqualification are right. The desk sees it.'),
   'review.foulsDone': m('review.foulsDone', 'Fouls checked at {time}.', 'Changing a foul or a disqualification clears this.'),
   'review.lost': m('review.lost', '{station} was marked lost: {count} of its {values} not set.', 'Set them below, or score them as zero with a reason.'),
@@ -135,8 +136,8 @@ export const MESSAGES = {
   // The event log and the disk.
   'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
   'log.savedNotLogged': m('log.savedNotLogged', 'The change is saved, but OpenArena could not add it to the event log.', 'Free disk space or check the drive, then save it again.'),
-  'log.safetyNotSaved': m('log.safetyNotSaved', 'The last Stop All or emergency banner change took effect, but it is not saved to the event log yet.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
-  'log.restartLoses': m('log.restartLoses', 'The last Stop All or emergency banner change is not saved. If OpenArena stops or restarts now, a stopped match shows as running again and the banner change is lost.', 'Free disk space or check the drive first. OpenArena then saves it by itself.'),
+  'log.safetyNotSaved': m('log.safetyNotSaved', 'The last Stop All, match end, or emergency banner change took effect, but it is not saved to the event log yet.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
+  'log.restartLoses': m('log.restartLoses', 'The last Stop All, match end, or emergency banner change is not saved. If OpenArena stops or restarts now, a match that stopped or ended shows as running again and the banner change is lost.', 'Free disk space or check the drive first. OpenArena then saves it by itself.'),
   'log.restartWaits': m('log.restartWaits', 'OpenArena cannot write to the event log, so it might not start again after a restart. Stop All keeps working while it stays open.', 'Free disk space or check the drive, then restart.'),
   'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
   'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
@@ -176,6 +177,7 @@ export const MESSAGES = {
   'setup.eventRepaired': m('setup.eventRepaired', 'The event settings file, event.json, was damaged, so OpenArena used the copy in the event log.', 'Check the Event page. The damaged file is kept in the event folder as {kept}.'),
   'setup.teamsRepaired': m('setup.teamsRepaired', 'The team list file, teams.json, was damaged, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again. The damaged file is kept in the event folder as {kept}.'),
   'setup.teamsLost': m('setup.teamsLost', 'The team list file, teams.json, was damaged, and the event log has no copy of it.', 'Enter the team list again on the Teams page. The damaged file is kept in the event folder as {kept}.'),
+  'teams.changed': m('teams.changed', 'Someone else changed the team list while you were editing it, so your changes are not saved yet.', 'Add their changes to your list, check it, then press Save teams.'),
   'setup.saved': m('setup.saved', 'Saved.', ''),
 
   // Access: roles, the admin code, and sessions.

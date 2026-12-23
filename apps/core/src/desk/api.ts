@@ -310,6 +310,7 @@ export function createDeskApi(deps: DeskDeps) {
       dataDir: deps.dataDir,
       event,
       teams: deps.events.teams,
+      teamsVersion: deps.events.teamsVersion,
       programs,
       packs: packChoices(),
       app: { port: ms.port, bindings: ms.bindings, experimental: ms.experimental },
@@ -584,6 +585,8 @@ export function createDeskApi(deps: DeskDeps) {
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
     const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
+    // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
+    if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
     const dup = duplicateNumbers(teams);
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
@@ -594,7 +597,7 @@ export function createDeskApi(deps: DeskDeps) {
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, ...pits });
+    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
   });
 
   // -------------------------------------------------------------------------

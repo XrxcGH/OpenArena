@@ -28,6 +28,7 @@ import {
   mergeEntries,
   nextMatchState,
   noShowCommit,
+  sidesPlayed,
   outcomeWords,
   planScheduleEdit,
   planScheduleFit,
@@ -118,6 +119,9 @@ export const CLAIM_LIVE_MS = 30_000;
 
 /** Kill switch for station claims: false lets any scorer tablet send for any station, as before. */
 export const STATION_CLAIMS = true;
+
+/** How many foul taps a match remembers, so one sent again because its answer was lost counts once. */
+const TAPS_KEPT = 20;
 
 function has(actor: Actor, ...roles: Role[]): boolean {
   return roles.some((r) => actor.roles.includes(r));
@@ -457,7 +461,7 @@ export class Engine {
     const reason = (typeof input.reason === 'string' ? input.reason.trim() : '').slice(0, 200);
     const dryRun = input.dryRun === true;
     if (!dryRun && reason.length < 3) return refuse('Give a reason. It goes in the log with the change.', 422);
-    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification');
+    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification').map((r) => ({ ...r, match: { ...r.match, sides: sidesPlayed(r.match.sides, state.scoring.results[r.match.matchKey]) } }));
     const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
     const counted = new Map<string, number>();
     for (const r of records) {
@@ -643,6 +647,8 @@ export class Engine {
           by: actor === 'timer' ? 'timer' : 'desk',
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
+          // The clock ran out whether or not the disk takes it: in force now, and logged with this time once it can be.
+          ...(actor === 'timer' ? { safety: true } : {}),
         }),
         ...this.#reviewWhenReady(record.match.matchKey),
       ],
@@ -934,10 +940,11 @@ export class Engine {
     const practice = this.#practice(record);
     const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
-    const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
+    const played = sidesPlayed(record.match.sides, this.state.scoring.results[matchKey]);
+    const noShows = played.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
     // Where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. Null elsewhere.
     const bracket = this.state.playoffs?.bracket;
-    const noShowDq = noShowCommit(record.match.sides).dq;
+    const noShowDq = noShowCommit(played).dq;
     const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
     // How a tied playoff match would be decided if it were committed as it stands with no disqualification.
     const outcome = this.#outcomeOf(matchKey, commit);
@@ -1079,36 +1086,45 @@ export class Engine {
   /**
    * The head referee sets values on the panel, with a reason. A null value clears an earlier adjustment.
    * While the match runs, only the head referee's own values (fouls) are open.
+   * `add` changes a foul count by a number, so the same foul added on two panels at once counts twice. Each has the
+   * tap's own id in `tap`: one sent again, because its answer was lost, counts once.
    */
-  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; reason?: unknown }): CommandResult {
+  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
+    const tap = typeof input.tap === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(input.tap) ? input.tap : null;
+    if (tap && prev?.taps?.includes(tap)) return { ok: true, events: [] };
     const closed = this.#reviewClosed(record, 'Values other than fouls can change');
     if (closed && record.state !== 'running') return refuse(closed);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the change (3 to 200 characters).', 422);
-    const values = input.values;
+    const paths = allPaths(this.pack()!, record.match.sides);
+    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
+    // Zero and not set are the same foul count.
+    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
+    let values = input.values;
+    if (input.add !== undefined) {
+      const add = Object.entries((input.add ?? {}) as Record<string, unknown>);
+      if (!tap || add.length === 0 || !add.every(([k, by]) => Number.isInteger(by) && own(k) && paths.get(k)!.field.kind === 'count')) return refuse('That foul change is not readable. Reload the head referee page.', 422);
+      values = Object.fromEntries(add.map(([k, by]) => [k, Math.max(paths.get(k)!.field.min ?? 0, Number(prev?.flat?.[k] ?? zero[k] ?? 0) + (by as number))]));
+    }
     if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The change has no values.', 422);
     const set: Record<string, unknown> = {};
     const cleared: string[] = [];
     for (const [k, v] of Object.entries(values)) (v === null ? cleared.push(k) : (set[k] = v));
     const problems = entryProblems(this.pack()!, { stationId: HEAD_REFEREE_STATION, side: FIELD_STATION_SIDE, fields: [] }, record.match.sides, set);
     if (problems.length > 0) return refuse('The change was not saved.', 422, problems);
-    const paths = allPaths(this.pack()!, record.match.sides);
-    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
     if (closed && !Object.keys(values).every(own)) return refuse(closed);
-    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];
     const rev = (prev?.rev ?? 0) + 1;
-    // Zero and not set are the same foul count.
-    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
-    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}) };
+    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: FIELD_STATION_SIDE, scorerRole: HEAD_REFEREE_STATION, rev, pack }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
     return { ok: true, events: [ev] };
   }

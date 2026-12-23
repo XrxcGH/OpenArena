@@ -125,6 +125,24 @@ describe('a trustworthy committed result', () => {
     expect(core.state().scoring.entries.qm1!.headReferee!.flat).toEqual({ 's.blue.minorFouls': 2 });
   });
 
+  it('counts the same foul added on two panels at once twice, and a tap sent again once', async () => {
+    const flat = () => core.state().scoring.entries.qm1!.headReferee!.flat!;
+    const tap = (who: Device, id: string, by = 1, path = 's.red.minorFouls') => who.post('/api/review/adjust', { matchKey: 'qm1', add: { [path]: by }, tap: id, reason: 'Minor fouls.' });
+    await Promise.all([good(tap(d.ref, 'panel-a-0001')), good(tap(d.desk, 'panel-b-0001'))]);
+    expect(flat()['s.red.minorFouls']).toBe(2);
+    const seq = core.log.lastSeq;
+    await good(tap(d.ref, 'panel-a-0001'));
+    expect(core.log.lastSeq).toBe(seq);
+    // The log holds the taps, so one sent again after a restart counts once too.
+    expect(replay(core.log.events).scoring.entries.qm1!.headReferee!.taps).toEqual(expect.arrayContaining(['panel-a-0001', 'panel-b-0001']));
+    await good(tap(d.ref, 'panel-a-0002', -5));
+    expect(flat()).toEqual({ 's.blue.minorFouls': 2, 's.red.minorFouls': 0 });
+    for (const body of [{ add: { 's.red.minorFouls': 1 } }, { add: { 's.red.minorFouls': 0.5 }, tap: 'panel-a-0003' }, { add: { 's.red.autoGears': 1 }, tap: 'panel-a-0003' }, { add: { 's.green.minorFouls': 1 }, tap: 'panel-a-0003' }, { add: {}, tap: 'panel-a-0003' }]) {
+      expect((await d.ref.post('/api/review/adjust', { matchKey: 'qm1', reason: 'Minor fouls.', ...body })).status, JSON.stringify(body)).toBe(422);
+    }
+    expect(flat()['s.red.minorFouls']).toBe(0);
+  });
+
   it('keeps a disqualification mark as a private fact until the commit', async () => {
     await finish('qm1');
     const team = redTeam('qm1');

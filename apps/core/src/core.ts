@@ -2,7 +2,7 @@
  * Composes the core: event folder, log, state, bus, snapshots, and server.
  * Every write goes through `append`, which logs first and only then updates
  * state and tells listeners, so state is always what the log says. The one
- * exception is `appendSafety`: Stop All and the emergency banner act first.
+ * exception is `appendSafety`: Stop All, a match clock that ran out, and the emergency banner act first.
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -303,7 +303,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     return ev;
   };
   /**
-   * Stop All and the emergency banner: in force and on every screen first, then the log. When the disk refuses, the
+   * Stop All, a match clock that ran out, and the emergency banner: in force and on every screen first, then the log. When the disk refuses, the
    * event is held and written, unchanged, before anything else once a write works. Until then every other append fails,
    * and a file beside the machine settings has the event, so a restart does not lose it.
    */
@@ -333,7 +333,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // The log went on in a new file or was restored, so these get a new place in it. A match that is not running needs no stop.
   for (const { schemaVersion: _v, stream: _s, seq: _q, id: _i, ...input } of log.displaced) {
     const matchKey = (input.data as { matchKey?: string }).matchKey;
-    if (input.type === 'match.aborted' && state.matches.byKey[matchKey ?? '']?.state !== 'running') continue;
+    if ((input.type === 'match.aborted' || input.type === 'match.ended') && state.matches.byKey[matchKey ?? '']?.state !== 'running') continue;
     appendSafety(input as EnvelopeInput);
   }
   unsavedFile.keep(log.held);

@@ -86,6 +86,8 @@ export interface StationEntry {
   final?: true;
   /** The tablet that sent it. Absent in an older or imported log, and in states reduced before beta 6. */
   device?: string;
+  /** On the head referee's entry: the newest foul taps counted in it. */
+  taps?: string[];
 }
 
 export interface BreakdownProblem {

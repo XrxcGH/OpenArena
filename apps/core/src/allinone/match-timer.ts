@@ -52,7 +52,7 @@ export class MatchTimer {
           if (b.period === null) this.engine.endMatch('timer', { matchKey });
           else this.engine.timerPeriod(matchKey, b.period, formatAt(new Date(atMs), offset), b.atSec);
         } catch {
-          // A refused write leaves the match as the log has it; the desk can end it by hand.
+          // Only a period line lands here, and the next period puts it right. The end never waits on the disk (engine.endMatch).
         }
       };
       handles.push(setTimeout(fire, Math.max(0, due)));

@@ -13,6 +13,8 @@ export interface StationPack {
   final?: true;
   /** On a head referee entry: a foul count changed, so Fouls checked no longer holds. */
   foulsChanged?: true;
+  /** On a head referee entry: the newest foul taps counted in it, so one sent again counts once. Absent before beta 9. */
+  taps?: string[];
 }
 
 export const seqKey = (stationId: string, device: string) => `${stationId}|${device}`;
@@ -63,7 +65,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const data = ev.data as unknown as ScoreScorerCommitted;
       const p = data.pack as unknown as StationPack;
       if (p.foulsChanged === true) slice = clearReferee(slice, data.matchKey, false);
-      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}) };
+      const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}), ...(Array.isArray(p.taps) ? { taps: p.taps } : {}) };
       const entries = { ...slice.entries, [data.matchKey]: { ...(slice.entries[data.matchKey] ?? {}), [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
       if (typeof p.device !== 'string' || typeof p.seq !== 'number' || !Number.isFinite(p.seq)) return { ...slice, entries };

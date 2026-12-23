@@ -185,6 +185,7 @@ export const PANEL_SAYS = {
   'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
   'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
   'review.elseAgrees': { what: 'Everything else agrees.', todo: '' },
+  'review.tapLost': { what: 'The last foul tap got no answer.', todo: 'Check that the count is right, then tap again if it is not.' },
   'review.foulsAsk': { what: 'Fouls are not checked yet.', todo: 'Press Fouls checked once the counts and any disqualification are right. The desk sees it.' },
   'review.foulsDone': { what: 'Fouls checked at {time}.', todo: 'Changing a foul or a disqualification clears this.' },
   'review.lost': { what: '{station} was marked lost: {count} of its {values} not set.', todo: 'Set them below, or score them as zero with a reason.' },

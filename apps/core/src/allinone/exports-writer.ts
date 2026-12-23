@@ -23,6 +23,7 @@ import {
   resultsCsv,
   scheduleChangesCsv,
   scheduleCsv,
+  sidesPlayed,
   selectionView,
   shapeFromProfile,
   teamLabel,
@@ -56,9 +57,9 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const asOf = state.rankings.standings?.asOfMatch ?? null;
   switch (name) {
     case 'teams.csv':
-      return csv(teamsCsv(teams));
+      return csv(teamsCsv(teams, state.pits));
     case 'schedule.csv':
-      return csv(scheduleCsv(matches, shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
+      return csv(scheduleCsv(matches.map((m) => ({ ...m, sides: sidesPlayed(m.sides, state.scoring.results[m.matchKey]) })), shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
     case 'schedule-changes.csv':
       return csv(scheduleChangesCsv(state.schedule.edits ?? [], names));
     case 'results.csv':
