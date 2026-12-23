@@ -43,6 +43,8 @@ export const PLAYOFF_SAYS = {
   linkedTodo: 'OpenArena shows what the field system sends.',
   noRankings: 'Alliance selection opens after a qualification match is committed.',
   notStarted: 'Start alliance selection first.',
+  unposted: (name: string) => `${name} is committed and not posted yet. Post it first, then start alliance selection, so the screens never show rankings from a result nobody has seen.`,
+  loadAfterPost: (next: string, waiting: string) => `${next} comes from the result of ${waiting}, which is not posted yet. Post ${waiting} first.`,
   openMatches: (n: number) => `${n} qualification ${plural(n, 'match has', 'matches have')} no committed result yet.`,
   openMatchesTodo: (asOfName: string) => `Commit them first, or start anyway. Captains come from the rankings after ${asOfName}.`,
   tooFew: (teams: number, count: number) => `${teams} teams is too few for ${count} alliances.`,

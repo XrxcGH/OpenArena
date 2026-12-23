@@ -162,12 +162,61 @@ describe.each(SHELLS)('the emergency plate on a %s page', (shell) => {
     live(ev(11, 'score.review.started', { matchKey: 'other' }));
     await p.ask();
     live(ev(12, 'match.aborted', { matchKey: 'demo:qm1' }));
-    if (shell === 'surface') expect(state()).toBe('aborted');
+    expect(state()).toBe('aborted');
     await p.land(11);
     expect(state()).toBe('aborted');
     await p.ask();
     await p.land(13, null, [record(1, 'replayPending', ['99901'], ['99903'])]);
     expect(state()).toBe('replayPending');
+  });
+
+  it('missed events that come in lots are drawn only where the last lot ends', async () => {
+    const p = await ready();
+    FakeSocket.last.drop();
+    await vi.advanceTimersByTimeAsync(600);
+    FakeSocket.last.receive(hello(150));
+    const lot = (events: object[], more = false) => FakeSocket.last.receive({ t: 'events', stream: STREAM, ...(more ? { more } : {}), events });
+    lot([raised(11)], true);
+    expect(p.shown()).toBeNull();
+    // The link drops again between two lots: what came is still waiting for the end.
+    FakeSocket.last.drop();
+    await vi.advanceTimersByTimeAsync(1100);
+    FakeSocket.last.receive(hello(150));
+    lot([cleared(111), raised(112, SHELTER)], true);
+    expect(p.shown()).toBeNull();
+    // The last lot may hold nothing a screen may see.
+    lot([]);
+    expect(p.shown()).toContain('Go to the shelter.');
+  });
+
+  it('a match stopped and started again while the link was down is never drawn as stopped', async () => {
+    const p = await ready();
+    const before = p.drawn.length;
+    FakeSocket.last.drop();
+    await vi.advanceTimersByTimeAsync(600);
+    FakeSocket.last.receive(hello(14));
+    const k = { matchKey: 'demo:qm1' };
+    FakeSocket.last.receive({ t: 'events', stream: STREAM, events: [ev(11, 'match.aborted', k), ev(12, 'score.review.decided', { ...k, decision: 'replay' }), ev(13, 'match.loaded', k), ev(14, 'match.started', k)] });
+    await p.ask();
+    await p.land(14);
+    expect(p.drawn.slice(before).map((s) => s.matches.byKey['demo:qm1'].state)).not.toContain('aborted');
+    // Stopped once more, it is.
+    live(ev(15, 'match.aborted', k));
+    expect(p.drawn.at(-1).matches.byKey['demo:qm1'].state).toBe('aborted');
+  });
+
+  it('a fetch from before a stopped match moved on does not show it running again', async () => {
+    const p = await ready();
+    const k = { matchKey: 'demo:qm1' };
+    live(ev(11, 'score.review.started', { matchKey: 'other' }));
+    await p.ask();
+    live(ev(12, 'match.aborted', k));
+    live(ev(13, 'match.unloaded', k));
+    await p.land(11);
+    expect(p.drawn.at(-1).matches.byKey['demo:qm1'].state).toBe('aborted');
+    await p.ask();
+    await p.land(13, null, [record(1, 'scheduled', ['99901'], ['99903'])]);
+    expect(p.drawn.at(-1).matches.byKey['demo:qm1'].state).toBe('scheduled');
   });
 });
 

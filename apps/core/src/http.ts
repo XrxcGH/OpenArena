@@ -693,8 +693,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
           if (!last) resend(stream, r.events.at(-1)!.seq, false);
         };
         const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map(viewerText);
-        if (texts.length === 0 && !first) return next();
-        sendText(`{"t":"events","stream":${JSON.stringify(stream)},"events":[${texts.join(',')}]}`, next);
+        // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
+        if (texts.length === 0 && !first && !last) return next();
+        sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
       });
     /** Answers the resume asked for: the first at once, repeats at most once a beat. */
     const answer = () => {
@@ -708,9 +709,10 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event) => {
-      if (live && event.visibility === 'public') {
-        if (!heldFromViewers(event, deps.getState())) sendText(`{"t":"event","event":${viewerText(event)}}`);
-      }
+      if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
+        // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
+        if (preview) send({ t: 'reload', reason: 'unposted' });
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if ((live || resending) && event.type === 'desk.event.set') send({ t: 'reload', reason: 'setup' });
     });

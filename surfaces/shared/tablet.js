@@ -224,26 +224,29 @@ export function startTablet(options) {
   /** @type {any} */
   let last = null;
   const emergency = document.getElementById('emergency');
+  /** @param {any} state */
+  const show = (state) => {
+    last = state;
+    tabletPub = state;
+    // The safety band first, before anything below can throw.
+    if (emergency) showEmergency(emergency, state.alerts.emergency);
+    options.onState(state, status);
+    for (const fn of tabletListeners) {
+      try {
+        fn(state);
+      } catch {
+        // One page's listener never stops the shell.
+      }
+    }
+  };
   connect({
     onState: (state) => {
-      last = state;
-      tabletPub = state;
       if (state.live && typeof state.live === 'object') tabletLiveScores = { ...state.live };
-      // The safety band first, before anything below can throw.
-      if (emergency) showEmergency(emergency, state.alerts.emergency);
-      options.onState(state, status);
-      for (const fn of tabletListeners) {
-        try {
-          fn(state);
-        } catch {
-          // One page's listener never stops the shell.
-        }
-      }
+      show(state);
     },
     onUrgent: (change) => {
-      const next = change(last ?? {});
-      if (last) last = tabletPub = next;
-      if (emergency) showEmergency(emergency, next.alerts?.emergency ?? null);
+      if (last) show(change(last));
+      else if (emergency) showEmergency(emergency, change({}).alerts?.emergency ?? null);
     },
     onEvent: (ev) => {
       const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;

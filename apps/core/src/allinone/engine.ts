@@ -37,6 +37,8 @@ import {
   shapeFromProfile,
   SCHEDULE_EDIT_KINDS,
   teamNumberProblem,
+  unpostedMatches,
+  unpostedPlayoffMatches,
   HEAD_REFEREE_STATION,
   allPaths,
   FIELD_STATION_SIDE,
@@ -438,6 +440,9 @@ export class Engine {
     if (!this.settings()!.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${fieldId}" is not in the event settings.`, 422);
     const busy = this.#fieldBusy(fieldId, record.match.matchKey);
     if (busy) return refuse(busy);
+    // Loading shows both lineups, and with them who won the match this one follows.
+    const waiting = [...unpostedMatches(this.state)].find((k) => unpostedPlayoffMatches(this.state, new Set([k])).has(record.match.matchKey));
+    if (waiting) return refuse(PLAYOFF_SAYS.loadAfterPost(matchName(record.match), matchName(this.state.matches.byKey[waiting]!.match)));
     // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
     const isReplay = record.state === 'replayPending' || record.startedAt !== null;
     const ev = this.#write(

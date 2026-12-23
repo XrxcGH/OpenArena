@@ -191,4 +191,78 @@ describe('a committed result that is not posted yet', () => {
     expect(practice.results.qm3).toBeDefined();
     expect(publicState(initialState()).rankings).toEqual({ standings: null });
   });
+
+  it('asks the desk preview to load again when a waiting result is corrected, and tells no other screen', async () => {
+    const link = async (query: string) => {
+      const got: any[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?surface=display${query}`);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(String(raw));
+        if (msg.t === 'hello') ws.send(JSON.stringify({ t: 'resume', stream: msg.stream, afterSeq: msg.lastSeq }));
+        else if (msg.t !== 'beat') got.push(msg);
+      });
+      await expect.poll(() => got.length).toBe(1);
+      got.length = 0;
+      return { ws, got };
+    };
+    const preview = await link('&preview=1&as=posted');
+    const screen = await link('');
+    await good(ref.post('/api/correction', { matchKey: 'qm3', values: { 's.red.teleopGears': 6 }, reason: 'Recounted the gears.', confirm: true }));
+    await expect.poll(() => preview.got.length).toBeGreaterThan(0);
+    expect(preview.got.every((m) => m.t === 'reload' && !('event' in m))).toBe(true);
+    expect(screen.got).toEqual([]);
+    preview.ws.close();
+    screen.ws.close();
+  });
+
+  it('says when more missed events follow, and always sends the last lot', async () => {
+    // Enough events for several lots, the last of them with nothing a viewer may see.
+    const add = (type: string, visibility: string, data: object) => core.append({ program: 'ftc', eventKey: 'shop-unposted', source: 'openarena', confidence: 'authoritative', visibility, type, data } as never);
+    for (let i = 0; i < 100; i += 1) add('score.realtime', 'public', { matchKey: 'qm3', sides: [{ id: 'red', score: i }, { id: 'blue', score: 0 }] });
+    for (let i = 0; i < 250; i += 1) add('desk.mode.changed', 'private', { byRole: 'admin', afterMatch: null });
+    const lots: any[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?surface=pit`);
+    ws.on('message', (raw) => {
+      const msg = JSON.parse(String(raw));
+      if (msg.t === 'hello') ws.send(JSON.stringify({ t: 'resume', stream: msg.stream, afterSeq: 0 }));
+      if (msg.t === 'events') lots.push(msg);
+    });
+    await expect.poll(() => lots.length > 0 && !lots.at(-1).more).toBe(true);
+    expect(lots.length).toBeGreaterThan(1);
+    expect(lots.slice(0, -1).every((l) => l.more === true)).toBe(true);
+    expect(lots.at(-1).events).toEqual([]);
+    ws.close();
+  });
+
+  it('starts alliance selection only once the last qualification result is posted', async () => {
+    const start = () => desk.post('/api/playoffs/selection/start', { allianceCount: 4, confirmOpenMatches: true });
+    const refused = await start();
+    expect(refused.status).toBe(409);
+    expect(refused.body.says).toContain('Qualification 3 is committed and not posted yet.');
+    expect((await pub()).playoffs).toBeNull();
+    await post('qm3');
+    for (const k of ['qm4', 'qm5']) {
+      await score(k, 5);
+      await post(k);
+    }
+    await good(start());
+  }, 60_000);
+
+  it('loads the next bracket match only once the result it comes from is posted', async () => {
+    const seeds = core.state().playoffs.selection.seedOrder;
+    for (const [i, alliance] of [1, 2, 3, 4].entries()) await good(desk.post('/api/playoffs/selection/answer', { alliance, team: seeds[4 + i], response: 'accepted' }));
+    await good(desk.post('/api/playoffs/selection/finish'));
+    await good(desk.post('/api/playoffs/bracket/publish'));
+    await score('sf1m1', 5);
+    await post('sf1m1');
+    await score('sf2m1', 5);
+    expect(core.state().matches.byKey.sf3m1).toBeDefined();
+    expect((await pub()).matches.byKey.sf3m1).toBeUndefined();
+    const early = await desk.post('/api/match/load', { matchKey: 'sf3m1', fieldId: '2' });
+    expect(early.status).toBe(409);
+    expect(early.body.says).toBe('Playoff match 3 comes from the result of Playoff match 2, which is not posted yet. Post Playoff match 2 first.');
+    await post('sf2m1');
+    await good(desk.post('/api/match/load', { matchKey: 'sf3m1', fieldId: '2' }));
+    expect((await pub()).matches.byKey.sf3m1.state).toBe('loaded');
+  }, 60_000);
 });
