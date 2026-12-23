@@ -96,7 +96,7 @@ beforeAll(async () => {
 afterAll(async () => {
   relay?.close();
   await core?.close();
-  vi.unstubAllGlobals();
+  // The page keeps trying to connect until this worker ends, so its stand-in globals stay.
   rmSync(root, { recursive: true, force: true });
 }, 60_000);
 
