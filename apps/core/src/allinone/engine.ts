@@ -1241,6 +1241,14 @@ export class Engine {
     return this.state.mode.fieldMode === 'allInOne' && this.#rankingsBehind() ? [this.#writeRankings()] : [];
   }
 
+  /** Writes the rankings again when the team list has a team they leave out, or lost one they name. Before the first result there are none. */
+  catchUpRankedTeams(): void {
+    const stored = this.state.rankings.standings;
+    if (this.state.mode.fieldMode !== 'allInOne' || !stored || !this.pack()) return;
+    const teams = (rows: Standings['rows']) => rows.map((r) => r.team).sort().join();
+    if (teams(this.standings().rows) !== teams(stored.rows)) this.#writeRankings();
+  }
+
   /**
    * Approves and commits: the result becomes the event's record. Safe to
    * repeat: when a write failed partway, committing again writes only what is

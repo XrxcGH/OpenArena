@@ -221,6 +221,19 @@ describe('changing a published schedule', () => {
     expect(core.state().schedule.edits!.map((e) => e.kind)).toEqual(['swap', 'noShow', 'withdraw', 'lateTeam']);
   });
 
+  it('ranks a team added after a result at once, and writes nothing when the teams are the same', async () => {
+    const ranked = () => core.state().rankings.standings!.rows.map((r) => r.team);
+    const before = ranked();
+    expect(before).toContain('99910');
+    expect((await d.admin.post('/api/teams/import', { csv: 'number,displayName\n99911,Shop Late Team 3' })).status).toBe(200);
+    expect(ranked().sort()).toEqual([...before, '99911'].sort());
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm1');
+    const writes = () => core.log.events.filter((e) => e.type === 'rankings.updated').length;
+    const n = writes();
+    expect((await d.admin.post('/api/teams/import', { csv: 'number,displayName\n99911,Shop Late Team Three' })).status).toBe(200);
+    expect(writes()).toBe(n);
+  });
+
   it('exports every change with its reason, and marks changed matches in schedule.csv', async () => {
     const changes = await d.admin.get('/api/export/schedule-changes.csv');
     expect(changes.status).toBe(200);

@@ -415,6 +415,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (canonicalize(teams) !== canonicalize(inLog)) {
       append({ ...base, visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
     }
+    engine.catchUpRankedTeams();
   };
   syncSetup();
   robot.turnOffAtStart();
