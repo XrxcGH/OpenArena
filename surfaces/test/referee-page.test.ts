@@ -171,6 +171,37 @@ describe('a send back on the head referee panel', () => {
   });
 });
 
+describe('what the head referee panel keeps from the last match', () => {
+  it('clears a send-back reason typed for another match', async () => {
+    const p = await panel(review(4));
+    p.sendBack.click();
+    const box = () => p.app.all().find((el) => el.getAttribute('id') === 'return-reason')!;
+    box().value = 'Recount Blue gears.';
+    for (const fn of box().listeners.get('input') ?? []) fn({});
+    await p.press('Go back');
+    p.core.answer = review(5);
+    await p.poll();
+    p.sendBack.click();
+    expect(box().value).toBe('');
+  });
+
+  it('drops the committed line once the next match is loaded', async () => {
+    const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
+    const fields = { 1: 'demo:qm4' as string | null };
+    vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => ({ event: { fields: [] }, matches: { byKey: {}, onField: { ...fields } } }) }));
+    const p = await panel(review(4));
+    await p.commit();
+    p.core.answer = nothingWaiting;
+    fields[1] = null;
+    await p.poll();
+    expect(p.text()).toContain('Committed.');
+    fields[1] = 'demo:qm5';
+    await p.poll();
+    expect(p.text()).not.toContain('Committed.');
+    vi.doUnmock('../shared/tablet.js');
+  });
+});
+
 describe('the head referee panel after a restore', () => {
   it('names the next match, never its key', async () => {
     const p = await panel({ ...nothingWaiting, restoredAwaitingConfirm: true, nextUnplayed: 'sf2m1', nextUnplayedTitle: 'Playoff match 2' });

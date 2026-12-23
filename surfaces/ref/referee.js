@@ -71,6 +71,8 @@ let lostBand = null;
 let dqStep = null;
 let line = '';
 let lineBad = false;
+/** @type {Set<string> | null} The matches on a field at the last answer, so the last line goes once another match is loaded. */
+let onField = null;
 let signingIn = false;
 /** @type {any} */
 let last = null;
@@ -124,6 +126,13 @@ async function refresh() {
     return;
   }
   lostBand?.remove();
+  const loaded = new Set(Object.values(tabletState()?.matches?.onField ?? {}).filter(Boolean));
+  // With no match in review the last line stays, but only until the next match is on the field.
+  if (onField && !r.view && line && [...loaded].some((k) => !onField?.has(k))) {
+    line = '';
+    lastShape = '';
+  }
+  onField = loaded;
   // Redraw only when something changed, so a half-typed reason is not lost.
   const shape = JSON.stringify([
     r.matchKey,
@@ -275,6 +284,7 @@ function draw() {
     editing = false;
     confirming = null;
     returning = null;
+    backReason = '';
     // With no match to show, the last line stays: it says how the last one ended.
     if (drawn) line = '';
   }
