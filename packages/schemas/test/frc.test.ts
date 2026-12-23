@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   matchLengthSec,
@@ -10,9 +9,8 @@ import {
   type ProgramProfile,
   type SeasonPack,
 } from '../src/index.js';
+import { load, text } from './data.js';
 
-const text = (path: string) => readFileSync(new URL(`../data/${path}`, import.meta.url), 'utf8');
-const load = (path: string) => JSON.parse(text(path));
 const frc = () => load('profiles/frc.json') as ProgramProfile;
 const FRC_PACKS = ['frc-2026-rebuilt.json', 'frc-2026-alliance-score.json'];
 const rebuilt = () => load('packs/frc-2026-rebuilt.json') as SeasonPack;

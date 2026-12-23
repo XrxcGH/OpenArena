@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@openarena/schemas';
 import {
   breakdownFromFlat,
   buildCommit,
@@ -21,8 +19,9 @@ import {
   type ScheduleEditPlan,
   type Side,
 } from '../src/index.js';
+import { loadPack } from './data.js';
 
-const pack = JSON.parse(readFileSync(new URL('../../schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
+const pack = loadPack('demo-fictional-ftc');
 
 const t = (n: number): string => String(99900 + n);
 const record = (number: number, red: number[], blue: number[], state: MatchState = 'scheduled', extra: { red?: Partial<Side>; blue?: Partial<Side> } = {}): MatchRecord => ({

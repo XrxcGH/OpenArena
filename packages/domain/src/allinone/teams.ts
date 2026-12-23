@@ -5,7 +5,7 @@
  */
 
 import type { ProgramProfile } from '@openarena/schemas';
-import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from '../team.js';
+import { TEAM_CSV_COLUMNS, type Team } from '../team.js';
 import { parseCsv } from './csv.js';
 
 /** Team fields written to the event log. */
@@ -40,16 +40,6 @@ export function teamNumberProblem(number: string, profile: Pick<ProgramProfile, 
     return `Team ${number} is above the highest number this program allows (${profile.teamNumber.max}).`;
   }
   return null;
-}
-
-export function toTeamRecord(team: Team): TeamRecord {
-  const out = {} as TeamRecord;
-  for (const k of LOGGED_TEAM_FIELDS) out[k] = team[k];
-  return out;
-}
-
-export function fromTeamRecord(record: TeamRecord, programId: string): Team {
-  return { ...emptyTeam(record.number, programId), ...record };
 }
 
 /** Sorts team numbers numerically, then as text (so 100B follows 100). */

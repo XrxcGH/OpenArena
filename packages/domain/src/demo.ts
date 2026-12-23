@@ -1,9 +1,4 @@
-/**
- * Demo mode from a program profile and a season pack: fictional teams from
- * the profile's fixture range, the pack's periods, and seeded breakdowns
- * scored by the one evaluator. Nothing here knows a game; every value comes
- * from the profile and the pack.
- */
+/** Demo mode from a program profile and a season pack. Nothing here knows a game. */
 
 import type { DemoCommitted, DemoCorrection, DemoMatch, DemoMatchScore, DemoOptions, DemoScenario, MatchResultFlag, RankingsUpdated } from '@openarena/event-log';
 import { matchLengthSec, type ProgramProfile, type ScoringField, type SeasonPack } from '@openarena/schemas';
@@ -28,7 +23,6 @@ export interface DemoScenarioOptions {
   matchSeconds?: number;
 }
 
-/** A demo scenario for a program, from its profile and (when it has one) its season pack. */
 export function demoScenarioFor(profile: ProgramProfile, pack: SeasonPack | null, options: DemoScenarioOptions): DemoScenario {
   if (pack && pack.programId !== profile.programId) throw new Error(`The pack is for "${pack.programId}", not "${profile.programId}".`);
   const range = profile.fixtureTeamRange;

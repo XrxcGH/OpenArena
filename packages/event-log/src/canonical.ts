@@ -1,11 +1,8 @@
 /**
  * Canonical JSON in the shape of RFC 8785 (JCS): object keys sorted by UTF-16
- * code units, no whitespace, and numbers in ECMAScript's shortest form, which
- * JSON.stringify already produces. Used for signatures and for byte-identical
- * state on replay.
- *
- * `undefined` object members are dropped, as JSON.stringify drops them.
- * Non-finite numbers are refused, because JSON cannot carry them.
+ * code units (as JavaScript compares strings), no whitespace, and numbers in
+ * ECMAScript's shortest form. Used for signatures and for byte-identical state
+ * on replay. `undefined` members are dropped, as JSON.stringify drops them.
  */
 export function canonicalize(value: unknown): string {
   return write(value);
@@ -37,6 +34,5 @@ function write(value: unknown): string {
 }
 
 function compareUtf16(a: string, b: string): number {
-  // JavaScript string comparison is by UTF-16 code units, which is what JCS asks for.
   return a < b ? -1 : a > b ? 1 : 0;
 }

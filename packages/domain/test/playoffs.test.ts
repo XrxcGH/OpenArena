@@ -1,10 +1,3 @@
-/**
- * Alliance selection and the playoff bracket, as pure folds: serpentine
- * order, captain promotion, refusals in plain sentences, and every path
- * through every shipped bracket ending with one champion.
- */
-
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PACK_FILES, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
 import {
@@ -39,12 +32,12 @@ import {
   type PlayoffWrite,
   type SelectionRules,
 } from '../src/index.js';
+import { loadPack } from './data.js';
 
-const loadPack = (file: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${file}`, import.meta.url), 'utf8')) as SeasonPack;
-const demoFtc = loadPack('demo-fictional-ftc.json');
-const fictional = loadPack('fictional-demo.json');
-const biobuzz = loadPack('ftc-2026-27-biobuzz.json');
-const frc = loadPack('frc-2026-alliance-score.json');
+const demoFtc = loadPack('demo-fictional-ftc');
+const fictional = loadPack('fictional-demo');
+const biobuzz = loadPack('ftc-2026-27-biobuzz');
+const frc = loadPack('frc-2026-alliance-score');
 
 const FTC: SelectionRules = { allianceCount: 4, picksPerAlliance: 1, captainPromotion: true, declinedCannotBePicked: true };
 const FRC: SelectionRules = { allianceCount: 4, picksPerAlliance: 2, captainPromotion: true, declinedCannotBePicked: true };
@@ -196,9 +189,7 @@ describe('alliance selection (FRC rules)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Brackets
-// ---------------------------------------------------------------------------
 
 const DOUBLE4 = demoFtc.playoffFormats.find((f) => f.id === 'double-4')!;
 const FINAL2 = demoFtc.playoffFormats.find((f) => f.id === 'final-2')!;
@@ -323,7 +314,7 @@ function walk(format: PlayoffFormat): WalkPath[] {
   return paths;
 }
 
-const allFormats = BUILTIN_PACK_FILES.flatMap((file) => loadPack(file).playoffFormats.map((f) => [`${file} ${f.id}`, f] as const));
+const allFormats = BUILTIN_PACK_FILES.flatMap((file) => loadPack(file.replace('.json', '')).playoffFormats.map((f) => [`${file} ${f.id}`, f] as const));
 
 describe('playoff brackets', () => {
   it.each(allFormats)('%s: every path ends with one champion, as the walker says', (_name, format) => {

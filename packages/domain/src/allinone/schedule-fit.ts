@@ -18,7 +18,7 @@
  */
 
 import { formatAt } from '@openarena/event-log';
-import { isValidTimeZone } from '../desk.js';
+import { isValidTimeZone } from '../wizard.js';
 import type { FitOneMore, FitStop, ScheduleBreakDefinition, ScheduleDay, ScheduleDraft, ScheduleFitDay, ScheduleFitFacts, ScheduleFitInput, ScheduleRequest } from '../schedule.js';
 import { runSteps, scheduleRequestProblems, scheduleSteps, type GenerateOptions, type ScheduleShape, type ScheduleTiming } from './schedule-gen.js';
 

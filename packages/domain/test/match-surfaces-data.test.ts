@@ -3,15 +3,13 @@
  * (period, then penalty), and which scorer stations sent final.
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@openarena/schemas';
 import { HEAD_REFEREE_STATION, PENALTY_PART, computeSideScores, emptyBreakdown, mergeEntries, packParts, type StationEntry } from '../src/index.js';
+import { loadPack } from './data.js';
 
-const loadPack = (file: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${file}`, import.meta.url), 'utf8')) as SeasonPack;
-const demo = loadPack('demo-fictional-ftc.json');
-const allianceScore = loadPack('frc-2026-alliance-score.json');
-const rebuilt = loadPack('frc-2026-rebuilt.json');
+const demo = loadPack('demo-fictional-ftc');
+const allianceScore = loadPack('frc-2026-alliance-score');
+const rebuilt = loadPack('frc-2026-rebuilt');
 const SIDES = [
   { id: 'red', teams: ['99901', '99902'] },
   { id: 'blue', teams: ['99903', '99904'] },

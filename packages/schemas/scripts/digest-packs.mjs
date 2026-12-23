@@ -1,9 +1,6 @@
 #!/usr/bin/env node
-// Recomputes the `digest` member of every built-in season pack after an edit.
-// Reads the compiled package (run the build first; `npm run packs:digest` does).
-// Only the digest line changes, so the hand-kept layout of each file stays.
-//
-// Usage: node scripts/digest-packs.mjs [--check]
+// Recomputes every built-in pack's digest from the compiled package, changing only the digest line.
+// Usage: npm run packs:digest, or node scripts/digest-packs.mjs [--check] after a build.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BUILTIN_PACK_FILES, packDigest } from '../dist/index.js';

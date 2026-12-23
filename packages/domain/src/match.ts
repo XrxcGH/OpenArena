@@ -1,9 +1,8 @@
 /**
  * Matches, sides, and the match state machine.
  *
- * The machine is the one source of truth for what may happen next to a
- * match. The timer, the scorer pages, the head referee panel, the console,
- * and robot control all ask it, so they cannot disagree.
+ * The machine alone says what may happen next to a match, so the timer, the
+ * scorer pages, the head referee panel, and robot control cannot disagree.
  *
  *   scheduled --load--> loaded --start--> running --end--> scoring
  *   scoring --beginReview--> underReview --approve--> committed --post--> posted
@@ -14,7 +13,6 @@
  *   aborted --replay--> replayPending        (Official decides)
  *   aborted --resume--> scoring             (Official decides a result from what was played)
  *   aborted --unload--> scheduled           (Official decides to drop it for now)
- *   committed --post--> posted
  *
  * Corrections to a committed or posted match do not move the machine; they
  * are audited `score.corrected` events (see results.ts).
@@ -124,7 +122,6 @@ export function nextMatchState(state: MatchState, action: MatchAction): Transiti
   };
 }
 
-/** Actions allowed from a state. */
 export function allowedActions(state: MatchState): MatchAction[] {
   return (Object.keys(MATCH_TRANSITIONS) as MatchAction[]).filter((a) => MATCH_TRANSITIONS[a].from.includes(state));
 }
@@ -241,15 +238,3 @@ export const ACTION_WORDS: Record<MatchAction, string> = {
   resume: 'scored from what was played',
   post: 'posted',
 };
-
-/** Live clock state for the match on a field. */
-export interface MatchClockState {
-  matchKey: string;
-  fieldId: string;
-  /** Wall time the match started, ms since epoch; null before start. */
-  startedAtMs: number | null;
-  /** Current period id from the pack, or null outside play. */
-  period: string | null;
-  /** Whether the clock is running. Stop All and abort stop it. */
-  running: boolean;
-}

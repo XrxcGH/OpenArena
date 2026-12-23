@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,17 +10,10 @@ import {
   sha256Hex,
   validatePack,
   validateProfile,
-  type ProgramProfile,
   type SeasonPack,
 } from '../src/index.js';
+import { load, profiles } from './data.js';
 
-const load = (path: string) => JSON.parse(readFileSync(new URL(`../data/${path}`, import.meta.url), 'utf8'));
-const profiles = Object.fromEntries(
-  BUILTIN_PROFILE_FILES.map((f) => {
-    const p = load(`profiles/${f}`) as ProgramProfile;
-    return [p.programId, p];
-  }),
-) as Record<string, ProgramProfile>;
 
 describe('sha256', () => {
   it('matches node:crypto', () => {

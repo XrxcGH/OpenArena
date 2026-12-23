@@ -1,6 +1,4 @@
 /**
- * Committed results, corrections, disputes, cards, and rankings.
- *
  * In all-in-one mode a result becomes the event's record only when the head
  * referee panel commits it (`score.final`, `official: true`, source
  * `openarena`). A committed score changes only through an audited correction.
@@ -46,7 +44,6 @@ export interface MatchResult {
   supersedes?: string;
 }
 
-/** A correction to a committed score. Official role, a written reason, before and after. */
 /** One value a correction changed: a flat breakdown path, or `<side>.disqualified`. */
 export interface CorrectionChange {
   path: string;
@@ -54,6 +51,7 @@ export interface CorrectionChange {
   after: string | number | boolean | null;
 }
 
+/** A correction to a committed score: Official role, a written reason, before and after. */
 export interface Correction {
   matchKey: string;
   eventId: string;

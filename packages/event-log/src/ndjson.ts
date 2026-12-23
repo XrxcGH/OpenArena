@@ -9,8 +9,7 @@ export function toNdjsonLine(event: AnyEnvelope): string {
 export function parseNdjson(text: string): { events: unknown[]; badLines: number[] } {
   const events: unknown[] = [];
   const badLines: number[] = [];
-  const lines = text.split('\n');
-  lines.forEach((line, index) => {
+  text.split('\n').forEach((line, index) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     try {

@@ -1,25 +1,16 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_PACK_FILES,
-  BUILTIN_PROFILE_FILES,
   matchLengthSec,
   packDigest,
   periodAt,
   robotPhaseTimes,
   validatePack,
   validatePackForProfile,
-  type ProgramProfile,
   type SeasonPack,
 } from '../src/index.js';
+import { load, profiles } from './data.js';
 
-const load = (path: string) => JSON.parse(readFileSync(new URL(`../data/${path}`, import.meta.url), 'utf8'));
-const profiles = Object.fromEntries(
-  BUILTIN_PROFILE_FILES.map((f) => {
-    const p = load(`profiles/${f}`) as ProgramProfile;
-    return [p.programId, p];
-  }),
-) as Record<string, ProgramProfile>;
 const packs = Object.fromEntries(
   BUILTIN_PACK_FILES.map((f) => {
     const p = load(`packs/${f}`) as SeasonPack;
@@ -211,7 +202,7 @@ describe('the fictional demo pack', () => {
   });
 });
 
-describe('pack validation, new checks', () => {
+describe('pack validation', () => {
   it('refuses a clock that does not add up', () => {
     const pack = biobuzz();
     pack.clockAxis.playSeconds = 158;

@@ -1,10 +1,3 @@
-/**
- * The golden all-in-one logs (one per program) and the demo-mode writer.
- * Each golden log must validate against this package, keep one stream with
- * contiguous seq, carry every committed result as the event's record, and
- * use only fictional fixture team numbers.
- */
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {

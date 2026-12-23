@@ -1,19 +1,10 @@
 /**
- * Season packs: versioned game rules as data. Every value comes from published
- * game materials, in Groundwork's own words with rule numbers; nothing is
- * guessed before a game is published.
- *
- * The scoring schema is declarative so one evaluator (in @openarena/domain)
- * scores every game: fields say what scorers enter, how many points each unit
- * is worth, and which side the points go to; aggregates name the sums that
- * ranking points and tiebreakers read.
+ * Season packs: versioned game rules as data, so one evaluator (in
+ * @openarena/domain) scores every game. Every value comes from published game
+ * materials, in Groundwork's own words with rule numbers.
  */
 
 import type { MatchLevel } from './profile.js';
-
-// ---------------------------------------------------------------------------
-// Timing
-// ---------------------------------------------------------------------------
 
 export interface Period {
   /** Unique within the pack; written as `match.period`. */
@@ -22,7 +13,7 @@ export interface Period {
   /** Elapsed seconds from match start. */
   startSec: number;
   endSec: number;
-  /** Which robot phase this period belongs to, for robot control and cues. Null when robots must be still. */
+  /** Null when robots must be still. */
   robotPhase: 'auto' | 'teleop' | null;
   /** False when robots may not move under power in this period (a transition). */
   poweredMovement?: boolean;
@@ -42,20 +33,15 @@ export interface SoundCue {
   id: string;
   /** Elapsed seconds from match start; negative for a pre-start countdown; null for event-driven cues (abort). */
   atSec: number | null;
-  /** What the cue is, in words, such as "Match start". */
   label: string;
   /** Bundled sound asset id, or null when no sound file ships yet. */
   assetRef: string | null;
   optional?: boolean;
-  /** The sound the program's own field software plays here, described in words, for matching a bundled asset. */
+  /** The sound the program's own field software plays here, in words. */
   cue?: string;
 }
 
-// ---------------------------------------------------------------------------
-// Scoring
-// ---------------------------------------------------------------------------
-
-/** Where a scoring field is entered: once per robot station, once per side, or once per shared field element. */
+/** Entered once per robot station, once per side, or once per shared field element. */
 export type FieldScope = 'robot' | 'side' | 'field';
 
 export type FieldKind = 'boolean' | 'count' | 'choice';
@@ -91,12 +77,11 @@ export interface ScoringField {
   period: string;
   /** Free tags aggregates select by, such as `foul`. */
   tags?: string[];
-  /** When scorers enter it. */
   entry: 'endOfAuto' | 'endOfMatch' | 'live' | 'headReferee';
   ruleRef?: string;
 }
 
-/** Selects scoring fields for an aggregate. All present conditions must hold. */
+/** All present conditions must hold. */
 export interface FieldSelector {
   field?: string;
   tag?: string;
@@ -118,10 +103,6 @@ export interface ScoringSchema {
   /** Must include `total`. Common ids: `totalNoFouls`, `autoPoints`. */
   aggregates: Aggregate[];
 }
-
-// ---------------------------------------------------------------------------
-// Ranking
-// ---------------------------------------------------------------------------
 
 export type RankingPointRule =
   | { id: string; label: string; rp: number; when: 'win' | 'tie' | 'loss'; phrase: string; ruleRef?: string }
@@ -156,17 +137,13 @@ export interface RankingRules {
   /** `averageRp`: ranking score is average RP per counted match; `totalRp`: the sum. */
   method: 'averageRp' | 'totalRp';
   rankingPointRules: RankingPointRule[];
-  /** Ordered sort keys after the ranking score. The first is normally `rankingScore`. */
+  /** Sort keys in order. The first is `rankingScore`. */
   tiebreakers: Tiebreaker[];
   /** Surrogate appearances do not count toward the team's ranking. */
   excludeSurrogate: boolean;
   /** A disqualified team counts 0 for every key in that match. */
   dqCountsZero: boolean;
 }
-
-// ---------------------------------------------------------------------------
-// Cards, schedule, alliances, playoffs
-// ---------------------------------------------------------------------------
 
 export interface CardRules {
   cards: Array<{ id: string; label: string }>;
@@ -256,10 +233,6 @@ export interface PlayoffFormat {
   ruleRef?: string;
 }
 
-// ---------------------------------------------------------------------------
-// The pack
-// ---------------------------------------------------------------------------
-
 export interface SeasonPack {
   packId: string;
   programId: string;
@@ -291,16 +264,12 @@ export interface SeasonPack {
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;
   sourceMappings?: Record<string, unknown>;
-  /**
-   * Readings of the rules that no official ruling has confirmed yet, in plain
-   * sentences. Shown on the approval sheet so an admin sees them before an event.
-   */
+  /** Readings of the rules that no official ruling has confirmed yet, shown to an admin before an event. */
   openItems?: string[];
   /** SHA-256 of the pack's canonical JSON without this member (see packDigest). */
   digest?: string;
 }
 
-/** Match length in seconds, from the last period's end. */
 export function matchLengthSec(pack: Pick<SeasonPack, 'periods'>): number {
   return pack.periods.reduce((max, p) => Math.max(max, p.endSec), 0);
 }
@@ -318,11 +287,7 @@ export interface RobotPhaseTimes {
   matchEndSec: number;
 }
 
-/**
- * Where robot phases change, read from the periods' `robotPhase`, so robot
- * control and cues never carry a game's timing of their own. With an 8 s
- * transition after a 30 s AUTO this gives 30 and 38.
- */
+/** Where robot phases change, so robot control and cues never carry a game's timing of their own. */
 export function robotPhaseTimes(pack: Pick<SeasonPack, 'periods'>): RobotPhaseTimes {
   const auto = pack.periods.filter((p) => p.robotPhase === 'auto');
   const teleop = pack.periods.find((p) => p.robotPhase === 'teleop');

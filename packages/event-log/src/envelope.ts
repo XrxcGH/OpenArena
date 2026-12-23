@@ -1,16 +1,8 @@
-/**
- * The shared event envelope (draft).
- *
- * One JSON object per line (NDJSON). Every draft of this package writes
- * `schemaVersion: 0`; only the frozen contract writes 1. A reader that sees 0
- * runs the package's 0-to-1 migration once it exists, and refuses a major
- * version it does not know.
- */
+/** The shared event envelope (draft): one JSON object per line (NDJSON). */
 
-/** The schemaVersion every draft writes. Only the frozen contract writes 1. */
+/** Every draft writes 0; only the frozen contract writes 1. A reader refuses a version it does not know. */
 export const SCHEMA_VERSION = 0 as const;
 
-/** Schema versions this reader understands. */
 export const KNOWN_SCHEMA_VERSIONS: readonly number[] = [0];
 
 /**
@@ -33,10 +25,7 @@ export const CONFIDENCES: readonly Confidence[] = ['authoritative', 'derived', '
 export type Visibility = 'public' | 'team' | 'private';
 export const VISIBILITIES: readonly Visibility[] = ['public', 'team', 'private'];
 
-/**
- * Known `source` values. The field is an open string; readers treat an
- * unknown value as an unnamed source.
- */
+/** Readers treat any other value as an unnamed source. */
 export const KNOWN_SOURCES = [
   'cheesy',
   'cheesylite',
@@ -69,7 +58,7 @@ export interface Signature {
 }
 
 /**
- * The envelope. `data` is typed per event type through {@link EventOf}.
+ * `data` is typed per event type through {@link EventOf}.
  *
  * `by` is always opaque: an operator role (`scorer:red`, `headReferee`), a
  * paired device (`device:<id>`), or a person reference (`person:<localId>`).
@@ -100,7 +89,6 @@ export interface Envelope<TType extends string = string, TData = Record<string, 
   sig?: Signature;
 }
 
-/** An envelope whose `data` is not yet narrowed. */
 export type AnyEnvelope = Envelope<string, Record<string, unknown>>;
 
 /** The fields a writer supplies; the log fills in schemaVersion, stream, seq, id, and at. */
@@ -109,7 +97,7 @@ export type EnvelopeInput<TType extends string = string, TData = Record<string, 
   'schemaVersion' | 'stream' | 'seq' | 'id' | 'at'
 > & { at?: string };
 
-/** Required envelope keys, in the order the JSON Schema lists them. */
+/** In the order the JSON Schema lists them. */
 export const REQUIRED_ENVELOPE_KEYS = [
   'schemaVersion',
   'stream',
@@ -125,19 +113,15 @@ export const REQUIRED_ENVELOPE_KEYS = [
   'data',
 ] as const;
 
-/** Optional envelope keys. Anything else is an unknown field (kept, never dropped). */
+/** Anything else is an unknown field: kept, never dropped. */
 export const OPTIONAL_ENVELOPE_KEYS = ['matchClock', 'matchKey', 'by', 'sig'] as const;
 
-/**
- * ISO 8601 with an explicit offset (or Z) and exactly three fractional digits.
- * Example: 2026-12-20T09:30:00.000-08:00
- */
+/** Such as 2026-12-20T09:30:00.000-08:00: an explicit offset (or Z) and exactly three fractional digits. */
 export const AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:\d{2})$/;
 
 /** Dotted lowercase type names, such as `match.loaded` or `desk.robot.stopAll`. */
 export const TYPE_PATTERN = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/;
 
-/** Formats a Date as ISO 8601 with the local offset and milliseconds. */
 export function formatAt(date: Date, offsetMinutes = -date.getTimezoneOffset()): string {
   const shifted = new Date(date.getTime() + offsetMinutes * 60_000);
   const base = shifted.toISOString().slice(0, 23);
