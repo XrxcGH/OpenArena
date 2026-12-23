@@ -19,6 +19,7 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
+import { timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
@@ -119,13 +120,6 @@ interface ReviewReply {
 }
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
-
-/** The scheduled time of a match, as the event's clock reads it. */
-function timeOf(iso: string, timeZone: string | undefined): string {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return '';
-  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(new Date(at));
-}
 
 /** The next match waiting for a field, or for any field when none is given: scheduled or set for a replay, practice left out. */
 function nextOnField(state: OpenArenaState, fieldId: string | null, skip: string | null): MatchRecord | null {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
+import { timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout } from '../shell/pageKit.js';
@@ -133,12 +134,6 @@ export function fitRequest(form: FitForm): Record<string, unknown> {
 }
 
 const minutesOf = (sec: number): string => String(Math.round((sec / 60) * 100) / 100);
-
-/** A match's time by the event's clock, with the weekday when asked. Empty when there is none. */
-export function timeOf(iso: string, timeZone: string | undefined, withDay = false): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-US', { ...(withDay ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(t);
-}
 
 /** Whether these matches run over more than one day by the event's clock, so their times need the weekday. */
 export function onSeveralDays(matches: readonly ScheduledMatch[], timeZone: string | undefined): boolean {
