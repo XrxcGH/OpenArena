@@ -8,10 +8,13 @@
  * - Windows: a named pipe. The system drops it when the process ends, however
  *   it ends.
  * - Linux and macOS: a socket in /tmp. A crash leaves its file, but nothing
- *   answers on it, so the next start takes it over.
+ *   answers on it, so the next start takes it over. Every system user finds
+ *   the same one, so a core started with sudo counts too.
  *
  * It covers one computer. Two computers on one shared folder are not covered,
- * and a core from beta 7 or older takes no lock.
+ * and a core from beta 7 or older takes no lock. On Linux and macOS, a file
+ * that a crashed core of another system user left cannot be taken over: that
+ * start opens with no lock, and the console says so, until the file is removed.
  */
 
 import { createHash } from 'node:crypto';
@@ -41,7 +44,7 @@ function folderId(dir: string): string {
 /** Where the lock for a folder listens. */
 export function lockAddress(dir: string, platform: NodeJS.Platform = process.platform): string {
   const name = createHash('sha256').update(folderId(dir)).digest('hex').slice(0, 32);
-  return platform === 'win32' ? `\\\\.\\pipe\\openarena-${name}` : `/tmp/openarena-${process.getuid?.() ?? 0}-${name}.sock`;
+  return platform === 'win32' ? `\\\\.\\pipe\\openarena-${name}` : `/tmp/openarena-${name}.sock`;
 }
 
 const fileNumber = (path: string): bigint | null => {
@@ -58,7 +61,9 @@ function listen(address: string): Promise<Server | 'held'> {
     // Nothing is said on it: listening is the lock.
     const server = createServer((socket) => socket.destroy());
     server.once('error', (err: NodeJS.ErrnoException) => (err.code === 'EADDRINUSE' ? resolve('held') : reject(err)));
-    server.listen(address, () => {
+    // Off Windows, another system user may connect, to learn that this core answers.
+    const open = process.platform !== 'win32';
+    server.listen({ path: address, readableAll: open, writableAll: open }, () => {
       server.on('error', () => undefined);
       server.unref();
       resolve(server);
@@ -66,7 +71,7 @@ function listen(address: string): Promise<Server | 'held'> {
   });
 }
 
-/** True when no process answers at a socket file, so a crash left it. */
+/** True when no process answers at a socket file, so a crash left it. One this user may not ask counts as held. */
 function nobodyAnswers(address: string): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect(address);

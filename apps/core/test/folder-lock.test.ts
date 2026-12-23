@@ -1,7 +1,7 @@
 // F10: one core writes to an event folder at a time, and a core that crashed never blocks the next one.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -78,6 +78,26 @@ describe('the event folder lock', () => {
     expect(next).not.toBeNull();
     await next!.release();
   }, 20_000);
+
+  it('is one lock for every system user, so a core started with sudo finds it too', () => {
+    const uid = process.getuid;
+    try {
+      const as = (n: number) => {
+        process.getuid = () => n;
+        return lockAddress(dir, 'linux');
+      };
+      expect(as(0)).toBe(as(1000));
+    } finally {
+      if (uid) process.getuid = uid;
+      else delete process.getuid;
+    }
+  });
+
+  it.runIf(process.platform !== 'win32')('another system user can ask whether a core answers', async () => {
+    const hold = (await holdFolder(dir))!;
+    expect(statSync(lockAddress(dir)).mode & 0o222).toBe(0o222);
+    await hold.release();
+  });
 
   it('follows the folder when a restore puts a new one in its place', async () => {
     const event = join(dir, 'event');
