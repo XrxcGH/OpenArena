@@ -13,7 +13,7 @@ import { message, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
 import { setupFilesMissing } from '../desk/eventStore.js';
 import { EventFolder } from '../folder.js';
-import { compareBackup } from '../log-compare.js';
+import { compareBackup, isOtherEvent } from '../log-compare.js';
 import type { ApiRoute } from './api.js';
 import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
 
@@ -117,7 +117,8 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (refused) return refused;
       const info = backupInfo(path);
       const current = r.currentEventKey();
-      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root), missing: setupFilesMissing(new EventFolder(path)) });
+      const otherEvent = info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : info.eventKey && isOtherEvent(d.folder.root, path) ? BACKUP_SAYS.sameKey : null;
+      return ok({ ok: true, label: basename(path), ...info, otherEvent, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root), missing: setupFilesMissing(new EventFolder(path)) });
     },
   },
   {

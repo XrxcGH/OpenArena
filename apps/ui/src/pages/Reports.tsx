@@ -3,6 +3,7 @@ import { message, says, type BackupCompare } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { CompareLines } from '../events/EventDialogs.js';
 import { compareSays } from '../lib/backupCompare.js';
+import { stampOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
@@ -69,14 +70,12 @@ export function missingSays(missing: NonNullable<RestoreCheck['missing']>): stri
 
 export type BackupNote = { kind: 'info' | 'warn' | 'err'; text: string };
 
-const when = (at: string) => new Date(at).toLocaleString();
-
 /** The warnings and failures the Backup section shows, most urgent last. */
-export function backupNotes(b: Pick<BackupReply, 'says' | 'lastBackup'> & Partial<Pick<BackupReply, 'warnings' | 'restoreFailure'>>): BackupNote[] {
+export function backupNotes(b: Pick<BackupReply, 'says' | 'lastBackup'> & Partial<Pick<BackupReply, 'warnings' | 'restoreFailure'>>, timeZone?: string): BackupNote[] {
   const notes: BackupNote[] = [];
   for (const w of b.warnings ?? []) notes.push({ kind: 'warn', text: w });
   if (b.says) notes.push({ kind: 'warn', text: b.says });
-  if (b.lastBackup && !b.lastBackup.ok) notes.push({ kind: 'err', text: `The last backup failed at ${when(b.lastBackup.at)}: ${b.lastBackup.reason ?? 'no reason was given.'} ${message('backup.failed').todo}`.trim() });
+  if (b.lastBackup && !b.lastBackup.ok) notes.push({ kind: 'err', text: `The last backup failed at ${stampOf(b.lastBackup.at, timeZone, true)}: ${b.lastBackup.reason ?? 'no reason was given.'} ${message('backup.failed').todo}`.trim() });
   if (b.restoreFailure) {
     const { from, problems, keptIn } = b.restoreFailure;
     const where = keptIn ? `OpenArena could not put the event back in its folder. Everything in it is kept beside that, in the folder ${keptIn}.` : 'The event folder is as it was before.';
@@ -86,11 +85,11 @@ export function backupNotes(b: Pick<BackupReply, 'says' | 'lastBackup'> & Partia
 }
 
 /** The rows the restore dialog shows about a backup. */
-export function restoreRows(check: RestoreCheck): Array<[string, string]> {
+export function restoreRows(check: RestoreCheck, timeZone?: string): Array<[string, string]> {
   const unknown = 'Not recorded';
   return [
     ['Event key', check.eventKey ?? unknown],
-    ['Written', check.writtenAt ? when(check.writtenAt) : unknown],
+    ['Written', check.writtenAt ? stampOf(check.writtenAt, timeZone, true) : unknown],
     ['Through log entry', check.throughSeq === null ? unknown : String(check.throughSeq)],
     ['Files', check.files === null ? unknown : String(check.files)],
   ];
@@ -99,13 +98,13 @@ export function restoreRows(check: RestoreCheck): Array<[string, string]> {
 const MISSING_LEAD = 'Missing after the restore';
 
 /** What the restore question says about the open event: how the backup compares with it, that it is kept, and where. */
-export function RestoreSummary({ info }: { info: RestoreCheck }) {
-  const compare = info.compare ? compareSays(info.compare, 'The open event', MISSING_LEAD) : null;
+export function RestoreSummary({ info, timeZone }: { info: RestoreCheck; timeZone?: string | undefined }) {
+  const compare = info.compare ? compareSays(info.compare, 'The open event', MISSING_LEAD, timeZone) : null;
   const where = info.keptIn ? `in a folder with "before-restore" in its name, in ${info.keptIn}` : `on the Events page and under File, Open event, marked "${says('events.movedAside')}"`;
   return (
     <>
-      {compare ? <CompareLines says={compare} /> : null}
       {info.otherEvent ? <Callout kind="warn">{info.otherEvent}</Callout> : null}
+      {compare ? <CompareLines says={compare} /> : null}
       {missingSays(info.missing ?? []).map((t) => (
         <Callout key={t} kind="warn">
           {t}
@@ -137,6 +136,7 @@ export function ReportsPage(_props: PageProps) {
   const restore = useAction();
   const cancel = useAction();
   const { desk, restartCore } = useDesk();
+  const timeZone = desk.event?.timeZone;
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   const [path, setPath] = useState('');
   const [label, setLabel] = useState('');
@@ -216,7 +216,7 @@ export function ReportsPage(_props: PageProps) {
                 ? `Last good backup ${Math.round((backup.ageMs ?? 0) / 60000)} minutes ago, through log entry ${backup.lastGoodBackup.throughSeq}.`
                 : 'No backup has been written yet.'}
             </p>
-            {backupNotes(backup).map((n, i) => (
+            {backupNotes(backup, timeZone).map((n, i) => (
               <Callout key={i} kind={n.kind} role={n.kind === 'err' ? 'alert' : undefined}>
                 {n.text}
               </Callout>
@@ -261,7 +261,7 @@ export function ReportsPage(_props: PageProps) {
         {staged ? (
           <Callout kind="warn" role="status">
             <p>{stagedSays(staged, Boolean(backup?.restoreFailure))}</p>
-            {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD).lines.map((l) => <p key={l}>{l}</p>) : null}
+            {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD, timeZone).lines.map((l) => <p key={l}>{l}</p>) : null}
             <div className="actions">
               {staged.armed ? (
                 <button type="button" className="btn warn" onClick={() => void restartCore()}>
@@ -323,9 +323,9 @@ export function ReportsPage(_props: PageProps) {
             }
           >
             <dl className="kv">
-              {restoreRows(checked.info).flatMap(([k, v]) => [<dt key={`${k}-k`}>{k}</dt>, <dd key={`${k}-v`}>{v}</dd>])}
+              {restoreRows(checked.info, timeZone).flatMap(([k, v]) => [<dt key={`${k}-k`}>{k}</dt>, <dd key={`${k}-v`}>{v}</dd>])}
             </dl>
-            <RestoreSummary info={checked.info} />
+            <RestoreSummary info={checked.info} timeZone={timeZone} />
             <Labeled label="Admin code">
               <input className="input" type="password" autoComplete="off" aria-label="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
             </Labeled>

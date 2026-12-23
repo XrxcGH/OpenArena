@@ -1,4 +1,11 @@
-import type { DeskInfo } from '@openarena/domain';
+import { matchShort, type DeskInfo } from '@openarena/domain';
+import { parseMatchKey } from '@openarena/event-log';
+
+/** The short name of a match that may not be in this event's schedule, such as one in a backup: "Q5" for qm5. */
+export function shortFromKey(key: string): string {
+  const parts = parseMatchKey(key);
+  return parts ? matchShort(parts) : key;
+}
 
 /** The label for a field system source, from the program's list; the source itself when unknown. */
 export function fieldSystemLabel(desk: DeskInfo | null, source: string | null | undefined): string | null {

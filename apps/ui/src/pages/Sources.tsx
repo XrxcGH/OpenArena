@@ -1,6 +1,7 @@
 import { says, type SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
+import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { certificateNote, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
@@ -42,6 +43,7 @@ const STATE_WORD: Record<SourceState, string> = {
 export function SourcesPage({ state }: PageProps) {
   const { desk } = useDesk();
   const h = desk.health;
+  const tz = desk.event?.timeZone;
   const low = diskLow(desk);
   const certNote = certificateNote(desk);
   const backupReply = usePoll('/api/backup', 5000) as unknown as BackupGlance | null;
@@ -89,7 +91,7 @@ export function SourcesPage({ state }: PageProps) {
           <div className="card-body">
             <dl className="kv">
               <dt>Running since</dt>
-              <dd className="mono">{new Date(h.startedAt).toLocaleString()}</dd>
+              <dd className="mono">{stampOf(h.startedAt, tz, true)}</dd>
               <dt>Event log</dt>
               <dd>
                 {h.logOk ? <span className="badge ok">Writing</span> : <span className="badge err">Not writing</span>} at {h.lastSeq}
@@ -169,10 +171,10 @@ export function SourcesPage({ state }: PageProps) {
               <dt>Last backup</dt>
               {lastBackupFailed ? (
                 <dd>
-                  <span className="badge err">Failed</span> {new Date(lastBackupFailed.at).toLocaleString()}: {lastBackupFailed.reason}
+                  <span className="badge err">Failed</span> {stampOf(lastBackupFailed.at, tz, true)}: {lastBackupFailed.reason}
                 </dd>
               ) : (
-                <dd className={h.lastBackupAt ? 'mono' : undefined}>{h.lastBackupAt ? new Date(h.lastBackupAt).toLocaleString() : 'None yet'}</dd>
+                <dd className={h.lastBackupAt ? 'mono' : undefined}>{h.lastBackupAt ? stampOf(h.lastBackupAt, tz, true) : 'None yet'}</dd>
               )}
               <dt>Event folder</dt>
               <dd>

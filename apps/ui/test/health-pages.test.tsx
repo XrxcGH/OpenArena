@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type ScreenSeen } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
+import { EmergencyDialog, EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
@@ -38,6 +38,13 @@ describe('Sources and health', () => {
     expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('! Slow');
   });
 
+  it('shows its times by the event clock, as the top bar does', () => {
+    for (const [timeZone, hour] of [['Asia/Tokyo', 9], ['Asia/Kolkata', 5]] as const) {
+      const html = sources(stubDesk({ lastBackupAt: '2026-01-01T00:00:00Z' }, { event: { timeZone } as DeskInfo['event'] }));
+      expect(html.match(new RegExp(`1/1/2026, ${hour}:\\d\\d:00`, 'g'))).toHaveLength(2);
+    }
+  });
+
   it('says when the event log is not writing', () => {
     const html = sources(stubDesk({ logOk: false }));
     expect(html).toContain('Not writing');
@@ -53,6 +60,12 @@ describe('Sources and health', () => {
     expect(html).toContain('Ready, no data yet');
     expect(html).not.toContain('>Live<');
   });
+});
+
+it('the emergency question names the pages that do not show the banner', () => {
+  const html = render(<EmergencyDialog mode="raise" state={initialState()} onClose={() => {}} />, stubDesk());
+  expect(html).toContain('The front page and the test card do not show it.');
+  expect(html).not.toContain('every connected screen');
 });
 
 describe('disk and certificate notices', () => {
@@ -203,6 +216,23 @@ describe('the restore question', () => {
     expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
     expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
     expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('names matches the way every other page does, not by their keys', () => {
+    expect(ask({ missingMatches: ['qm2', 'qm3', 'sf3m1', 'f1m1'] })).toContain('the scores of Q2, Q3, M3, and F1, and everything else');
+  });
+
+  it('says since when by the event clock', () => {
+    const html = (timeZone: string) => renderToString(<RestoreSummary info={{ ...info, compare }} timeZone={timeZone} />);
+    expect(html('Asia/Tokyo')).toMatch(/since Jan 17, 2027, 9:00/);
+    expect(html('Asia/Kolkata')).toMatch(/since Jan 17, 2027, 5:30/);
+    expect(restoreRows({ eventKey: 'shop', writtenAt: '2027-01-17T12:00:00.000Z', throughSeq: 1, files: 3 }, 'Asia/Tokyo')[1]![1]).toMatch(/9:00:00/);
+  });
+
+  it('says first that the backup is from a different event', () => {
+    const html = renderToString(<RestoreSummary info={{ ...info, compare, otherEvent: 'A different event.' }} />);
+    expect(html.indexOf('A different event.')).toBeGreaterThan(-1);
+    expect(html.indexOf('A different event.')).toBeLessThan(html.indexOf('This backup has'));
   });
 
   it('names each setup file the backup lacks, and what happens then', () => {

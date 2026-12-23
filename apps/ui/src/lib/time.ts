@@ -47,3 +47,11 @@ export function eventTimeToIso(local: string, timeZone: string | undefined): str
   // The second look settles a time close to a clock change.
   return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
 }
+
+/** A time to the second by the event's clock, for records. With the date when asked. Empty when there is no time. */
+export function stampOf(at: string | number | Date, timeZone: string | undefined, withDate = false, locale?: string): string {
+  const t = new Date(at);
+  if (Number.isNaN(t.getTime())) return '';
+  const zone = timeZone ? { timeZone } : {};
+  return withDate ? t.toLocaleString(locale, zone) : t.toLocaleTimeString(locale, zone);
+}

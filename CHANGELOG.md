@@ -39,6 +39,14 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **A match on a later day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
 - **Pit screen**: the pit list now comes after each page of rankings, not after all of them. When the rankings have more pages than the pit list, a team waits less for its pit, and each page of rankings comes back later. A long Hebrew or Arabic team name there is cut at its end.
 
+**Desk**
+
+- **Restore a backup**: the question names matches as Q2 and not by an internal key. When the backup is from a different event that uses the same event key, the question says so first.
+- **Join codes on paper**: headings, text, and addresses print black in the dark mode too. Before, they came out pale gray. The cards print white too when the browser prints background colors.
+- **Times by the event clock**: Results, Roles and access, Sources and health, and Reports and backup show times in the time zone of the event, like the clock at the top. Before, they used the time zone of the computer.
+- **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when the code of the desktop window (`app.asar`) was changed. This does not check the core, the operator UI, or the screens, which are separate files.
+- **Emergency banner**: the question before you raise it says where it shows. The front page and the test card do not show it.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.
@@ -47,6 +55,7 @@ Released 2026-12-23.
 
 - **Update from beta 9 before your next event.** In beta 9, Stop All can come late or fail while OpenArena makes a schedule, and the Stop All key can stop working after the computer's clock was set back.
 - **Try the Stop All key once at your own field** after you update, with a practice match.
+
 **Run matches**
 
 - **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.

@@ -245,7 +245,7 @@ export const MESSAGES = {
   'net.certRefused': m('net.certRefused', 'These devices do not trust the certificate yet: {devices}.', 'Set up each one with the steps here.'),
 
   // Emergency banner and status cards.
-  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every connected screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
+  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on the audience displays, field timers, pit displays, and tablets until it is cleared. The front page and the test card do not show it.', 'Press Raise banner to confirm.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
   'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is up on the connected screens, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, cleanCode, codeProblems, says, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { stampOf, timeOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Modal, Problems } from '../shell/Modal.js';
@@ -98,8 +99,8 @@ function RolesBody() {
                     <td>{ROLE_LABELS[s.role]}</td>
                     <td className="mono">{s.device}</td>
                     <td className="mono">{s.address}</td>
-                    <td>{new Date(s.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td>
-                    <td>{new Date(s.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td>
+                    <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
+                    <td>{timeOf(s.expiresAt, desk.event?.timeZone)}</td>
                     <td className="actions">
                       <button type="button" className="btn small" onClick={async () => {
                         await post('/api/codes/sign-out', { ref: s.ref });
@@ -147,7 +148,7 @@ function RolesBody() {
                   <tr key={l.device}>
                     {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
                     <td>{l.misses}</td>
-                    <td>{new Date(l.until).toLocaleTimeString()}</td>
+                    <td>{stampOf(l.until, desk.event?.timeZone)}</td>
                   </tr>
                 ))}
               </tbody>

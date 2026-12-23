@@ -9,6 +9,26 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 - Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Everyone can look up 2027, so type your own if others can join the network. Tell it only to the crew, because anyone who has it can sign in as any role.
 - To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
+## Set up a new event
+
+Do this before the event day. It is for an event that OpenArena scores (all-in-one).
+
+1. On the **Events** list, press **New event**, then **Start setup**. If an event is open, use **File**, then **New event**.
+2. Go through the steps: the admin code, whose event it is, the program and mode, the name and dates, the network, and the teams. Read the ready check, then press **Finish setup**.
+3. Open **Teams** to add or change teams later. Finish the list before you make the schedule.
+4. Open **Schedule**. Under **Make the schedule**, check the day's times. OpenArena works out how many matches fit and gives every team the same number. To choose the number yourself, open **Set the matches per team yourself**.
+5. Read the draft and its quality lines, then press **Publish this schedule**. If a line is marked Check, tick the box that says you read it first.
+
+You cannot make the schedule again after you publish it. For a no-show, a withdrawal, a late team, or a swap, use **Change the schedule** on the same page.
+
+## Place the teams in the pits
+
+1. Open **Pits**. Under **Layout**, type the rows and columns and press **Save layout**. Add an area for a second room.
+2. Press a pit to mark it as not for a team, such as a pit kept for inspection.
+3. Press **Place every team at random**, or press a pit to put a team in it by hand. A team moved by hand is locked, so a new random draw leaves it there.
+4. Press **Save a PDF to print** for a paper map. In a browser, press **Open a tab to print**.
+5. To show each team's pit on the pit display, turn on **Show the pit list on the pit display**. Any device on the event network can then read the list.
+
 ## Start of an event day
 
 1. Plug in the laptop and the event network, then open **OpenArena**.
@@ -23,7 +43,28 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
-- **Emergency:** press **Emergency** on the top bar. The banner stays on every screen until someone clears it.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. The front page and the test card do not show it, so do not leave a public screen on those.
+
+## Scores and results
+
+- **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post to screens** on **Matches**. Screens show the final score only after that.
+- **A recount:** the head referee sends the match back with **Send back to scorers**. If a scorer then sends another value than the one the head referee set, the head referee panel lists it under **Differences**. Tap the value that counts. The match cannot be committed before that.
+- **Drop:** the panel lists each value the head referee set. Press **Drop** next to one to let the scorer's value count again. If no scorer sent one, it counts as zero.
+- **Correct a committed score:** open **Results and rankings** and find **Correct a committed score**. Pick the match, change the values, type a reason, and press **Correct the score**. It asks for the admin code. The old result stays in the log, and the rankings follow the new one.
+- **Disqualify a team, or take it back, after the commit:** use the same form. Press **Disqualify** or **Take back** next to the team. Read what it changes before you press **Correct the score**.
+
+## Alliances and playoffs
+
+1. Commit and post every qualification match, then open **Alliances and playoffs**.
+2. Under **Teams not taking part**, mark each team that leaves or is not eligible.
+3. Press **Start alliance selection**. Press a team to invite it, then record its answer. **Undo the last answer** takes one back.
+4. Press **Finish alliance selection**, then **Publish the bracket**. The winner of each match moves on by itself.
+
+If a correction changes who won a playoff match, OpenArena says so and asks you to confirm. The bracket then follows the corrected result.
+
+- If a later match is already loaded because of the old result, unload it first, then correct the score again.
+- If a later match has already started because of the old result, OpenArena does not apply the correction. Write down the correct score, record a request for review on **Results and rankings**, and tell the event lead.
+- If the page says that the bracket has not followed a result, press **Update the bracket** before you load the next match.
 
 ## Back up to a USB drive
 
@@ -73,11 +114,21 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the admin code and the network, which stay with this laptop. Use the same admin code as before. Pick the event network. You can skip the teams.
 4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
 5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**.
-6. Read the date in the dialog. A note that the backup is for another event is expected: it names your real event. Type the admin code and press **Prepare the restore**.
+6. Read the date in the dialog. On a new laptop, a note that the backup is for another event is expected: it names your real event. If the dialog says **Missing after the restore**, the open event has scores or changes that the backup does not. Go on only if you want the older state (see the next section). Type the admin code and press **Prepare the restore**.
 7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you prepare it again.
 8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.
 9. Set the USB backup folder again (see above).
 10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**.
+
+## After a restore: two rows for one event
+
+A restore keeps the event as it was before, in a folder of its own. In the **Events** list and in **File**, then **Open event**, that row is marked **Kept from before the restore**. It is often the same event with newer results than the backup.
+
+- Each of the two rows says how many matches have scores. The marked row also has the time of the restore.
+- To go on from the backup, open the row without the mark. This is the event the restore opened.
+- If the marked row has scores you need, open that one instead. The window then says **KEPT COPY**, so you know which one is open.
+- Use only one of them from then on. What you enter in one is not in the other.
+- Do not delete the marked row until you are sure that the other one has every result.
 
 ## When the core will not start
 
@@ -90,6 +141,6 @@ The core is the part of OpenArena that runs the event. The window says what is w
 - **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
 - **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.
 
-Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. The box says what goes and when the last backup was made, and asks for the admin code. Backups are kept. A folder marked **Moved aside by a restore** is what was there before a restore put another event in its place. Open it or delete it on its own.
+Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. The box says what goes and when the last backup was made, and asks for the admin code. Backups are kept. A row marked **Kept from before the restore** can hold results that the restored event does not have, so read the section above before you delete it.
 
 To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the admin code (scrambled) and the certificate keys.

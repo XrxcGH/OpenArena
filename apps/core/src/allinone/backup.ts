@@ -59,6 +59,7 @@ export const BACKUP_SAYS = {
   cutOff: 'OpenArena or the computer stopped in the middle of it.',
   keyClash: (key: string) => `This backup is for the event ${key}, and another event on this computer uses that key. Open that event and restore it there.`,
   otherEvent: (key: string, current: string) => `This backup is for the event ${key}, not the open event ${current}.`,
+  sameKey: 'This backup is from a different event that uses the same event key.',
   keptOther: (kept: string, used: string) => says('backup.keptOther').replace('{kept}', kept).replace('{used}', used),
   committedButFailed: (reason: string) => `Committed, but the backup failed: ${reason}`,
 };

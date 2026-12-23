@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
+import { blankEvent, initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
 import { ConfirmCorrection, RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
@@ -84,6 +84,15 @@ describe('results read in words', () => {
     expect(html).not.toContain('rankingScore');
     expect(html).not.toContain('48 to 39');
     expect(html).not.toContain('Leading');
+  });
+
+  it('shows when a result was corrected and a review asked for by the event clock', () => {
+    const s = eventState();
+    s.event.settings = { ...blankEvent(), timeZone: 'Asia/Kolkata' };
+    s.scoring.corrections = [{ eventId: 'c1', matchKey: 'qm1', at: '2027-02-06T17:20:00.000Z', beforeScores: { red: 48 }, afterScores: { red: 50 }, changes: [], reason: 'Counted again', byRole: 'headReferee' }] as unknown as OpenArenaState['scoring']['corrections'];
+    const html = render('results', s);
+    expect(html).toMatch(/>10:50:00\sPM</);
+    expect(html).toMatch(/>10:42\sPM</);
   });
 
   it('splits qualification and playoff results, and names the qualification rankings once playoffs exist', () => {
