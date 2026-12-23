@@ -333,11 +333,11 @@ export interface FieldNow {
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
 const RESULT_HOLD_MS = 30_000;
 
-/** The newest posted match this field's audience display still holds, or null. */
-export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string, nowMs: number): T | null {
+/** The newest posted match this field's audience display still holds, or null. No field: the newest on any field. */
+export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string | null, nowMs: number): T | null {
   let best: T | null = null;
   for (const r of Object.values(byKey)) {
-    if (r.state !== 'posted' || !r.postedAt || r.match.fieldId !== fieldId || !results[r.match.matchKey]) continue;
+    if (r.state !== 'posted' || !r.postedAt || (fieldId !== null && r.match.fieldId !== fieldId) || !results[r.match.matchKey]) continue;
     if (nowMs - Date.parse(r.postedAt) < RESULT_HOLD_MS && (!best || Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
   }
   return best;
@@ -387,9 +387,9 @@ function soundWords(sound: boolean[]): string {
 
 /**
  * Each connected screen, once per kind, field, and station, with what it
- * shows now. `card` is the status card that is up. Tablets are left out: the stations table names them.
+ * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up. Tablets are left out: the stations table names them.
  */
-export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null): Array<{ key: string; label: string; shows: string }> {
+export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null, any: FieldNow | null = fields[0] ?? null): Array<{ key: string; label: string; shows: string }> {
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
@@ -405,7 +405,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
   return [...groups.entries()]
     .sort(([, a], [, b]) => order.indexOf(a.s.kind) - order.indexOf(b.s.kind))
     .map(([key, { s, n, sound }]) => {
-      const f = fields.find((x) => x.fieldId === s.field) ?? fields[0] ?? null;
+      const f = fields.find((x) => x.fieldId === s.field) ?? any;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';

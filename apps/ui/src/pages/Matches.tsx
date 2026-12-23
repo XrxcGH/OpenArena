@@ -126,11 +126,11 @@ function timeOf(iso: string, timeZone: string | undefined): string {
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(new Date(at));
 }
 
-/** The next match waiting for a field: scheduled or set for a replay, practice left out. */
-function nextOnField(state: OpenArenaState, fieldId: string, skip: string | null): MatchRecord | null {
+/** The next match waiting for a field, or for any field when none is given: scheduled or set for a replay, practice left out. */
+function nextOnField(state: OpenArenaState, fieldId: string | null, skip: string | null): MatchRecord | null {
   for (const k of state.matches.order) {
     const m = state.matches.byKey[k]!;
-    if (k === skip || m.match.fieldId !== fieldId || isPracticeMatch(m.match)) continue;
+    if (k === skip || (fieldId !== null && m.match.fieldId !== fieldId) || isPracticeMatch(m.match)) continue;
     if (m.state === 'scheduled' || m.state === 'replayPending') return m;
   }
   return null;
@@ -158,19 +158,21 @@ export function MatchesPage({ state }: PageProps) {
   const scheduled = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const anyOnField = Object.values(state.matches.onField).some(Boolean);
   const fieldIds = fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f);
-  const fieldsNow: FieldNow[] = fieldIds.map((fieldId) => {
-    const key = state.matches.onField[fieldId] ?? null;
+  // No field: what a screen opened without one follows, the first match on a field (surfaces/shared/model.js matchOnField).
+  const fieldNow = (fieldId: string | null): FieldNow => {
+    const key = (fieldId === null ? Object.values(state.matches.onField).find(Boolean) : state.matches.onField[fieldId]) ?? null;
     const record = key ? (state.matches.byKey[key] ?? null) : null;
     const clock = consoleClock(pack, record, now);
     return {
-      fieldId,
-      fieldLabel: fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`,
+      fieldId: fieldId ?? '',
+      fieldLabel: fieldId === null ? '' : (fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`),
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
       next: nextOnField(state, fieldId, key),
       held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
     };
-  });
+  };
+  const fieldsNow = fieldIds.map(fieldNow);
   const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
 
   return (
@@ -202,7 +204,7 @@ export function MatchesPage({ state }: PageProps) {
               <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
               <div className="mc-stack">
                 <ProjectorCard field={f} />
-                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} card={state.alerts.statusCard?.kind ?? null} /> : null}
+                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={state.alerts.statusCard?.kind ?? null} /> : null}
                 <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
               </div>
             </div>
@@ -842,8 +844,8 @@ function ProjectorCard({ field }: { field: FieldNow }) {
 }
 
 /** What each connected screen shows now, from the live feed sockets. */
-function ScreensCard({ screens, fields, card }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; card: StatusCardKind | null }) {
-  const rows = screenRows(screens, fields, card);
+function ScreensCard({ screens, fields, any, card }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; any: FieldNow; card: StatusCardKind | null }) {
+  const rows = screenRows(screens, fields, card, any);
   return (
     <Section title="Screens">
       {rows.length === 0 ? (
