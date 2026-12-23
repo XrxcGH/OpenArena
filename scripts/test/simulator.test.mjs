@@ -1,0 +1,191 @@
+// The event simulator: its clock, its scores, that it stays away from real
+// events, the doors to the core, and one small event from start to end.
+
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { allPaths, bracketView, defaultStations, entryProblems } from '@openarena/domain';
+import { startCore } from '../../apps/core/src/core.ts';
+import { ROUTES } from '../../apps/core/src/routes.ts';
+import { MARK, makeFolder, openEventProblem } from '../simulator/guard.mjs';
+import { INCIDENTS } from '../simulator/incidents.mjs';
+import { Pace } from '../simulator/pace.mjs';
+import { has, routesIn } from '../simulator/routes.mjs';
+import { planMatch, stationValues, strengths } from '../simulator/scores.mjs';
+import { createControl } from '../simulator/server.mjs';
+import { Simulation, eventKeyOf } from '../simulator/sim.mjs';
+import { STEPS } from '../simulator/steps.mjs';
+
+const data = (path) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/${path}.json`, import.meta.url), 'utf8'));
+const cleanup = [];
+afterEach(async () => {
+  for (const undo of cleanup.splice(0).reverse()) await undo();
+});
+const folder = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openarena-sim-test-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const listen = async (server) => {
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  cleanup.push(() => new Promise((done) => (server.closeAllConnections(), server.close(done))));
+  return server.address().port;
+};
+/** A request with any Host and Origin, which fetch does not allow. */
+const ask = (port, path, { headers = {}, method = 'GET', body } = {}) =>
+  new Promise((done, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      let text = '';
+      res.on('data', (d) => (text += d));
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', fail);
+    req.end(body);
+  });
+
+describe('the pace', () => {
+  it('waits a quarter of the time at 4x, and lets a match run in real time', () => {
+    let t = 0;
+    const pace = new Pace({ speed: 4, now: () => t });
+    t = 1000;
+    expect(pace.now()).toBe(4000);
+    pace.setMatch(true);
+    t = 2000;
+    expect(pace.now()).toBe(5000);
+  });
+
+  it('holds while paused, and Next step ends only the wait of this moment', async () => {
+    const pace = new Pace({ speed: 0 });
+    pace.setPaused(true);
+    let ended = 0;
+    const waits = (async () => {
+      await pace.wait({ seconds: 60, label: 'a' });
+      ended = 1;
+      await pace.wait({ seconds: 60, label: 'b' });
+      ended = 2;
+    })();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ended).toBe(0);
+    pace.next();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ended).toBe(1);
+    pace.setPaused(false);
+    await waits;
+    expect(ended).toBe(2);
+  });
+});
+
+describe('the scores', () => {
+  it.each(['frc-2026-rebuilt', 'ftc-2026-27-biobuzz', 'demo-fictional-ftc'])('%s: every entry is one the core takes, counts only go up, and a seed repeats itself', (packId) => {
+    const pack = data(`packs/${packId}`);
+    const sides = ['red', 'blue'].map((id, s) => ({ id, teams: Array.from({ length: pack.alliances.size }, (_, i) => String(100 + s * 10 + i)) }));
+    const strength = strengths(sides.flatMap((s) => s.teams), 'x');
+    for (let n = 0; n < 25; n += 1) {
+      const plan = planMatch(pack, sides, strength, `x:${n}`);
+      expect(planMatch(pack, sides, strength, `x:${n}`)).toEqual(plan);
+      for (const st of defaultStations(pack, ['red', 'blue'])) {
+        let before = {};
+        for (const sec of [0, 21, 60, 120, plan.length]) {
+          const values = stationValues(pack, st, sides, plan, sec);
+          expect(entryProblems(pack, st, sides, values)).toEqual([]);
+          for (const [k, v] of Object.entries(values)) if (typeof v === 'number') expect(v).toBeGreaterThanOrEqual(before[k] ?? 0);
+          before = values;
+        }
+      }
+      const paths = allPaths(pack, sides);
+      for (const f of plan.fouls) expect(paths.get(f.path).field.entry).toBe('headReferee');
+    }
+  });
+});
+
+describe('staying away from real events', () => {
+  it('refuses a folder with anything in it', () => {
+    const dir = folder();
+    expect(makeFolder(dir)).toBe(dir);
+    writeFileSync(join(dir, 'event.json'), '{}');
+    expect(() => makeFolder(dir)).toThrow(/not empty/);
+  });
+
+  it('refuses while another event is open here, and not for a simulation, an empty OpenArena, or another program', async () => {
+    let event = { name: 'A real event' };
+    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event }))));
+    const other = await listen(createServer((_req, res) => res.end('hello')));
+    expect(await openEventProblem([openarena])).toMatch(/A real event/);
+    event = { name: `${MARK} FRC test event` };
+    expect(await openEventProblem([openarena])).toBeNull();
+    event = null;
+    expect(await openEventProblem([openarena, other])).toBeNull();
+  });
+});
+
+describe('the control page and the doors to the core', () => {
+  it('answers only its own names, takes buttons only from its own page, and gives each device its own sign-in', async () => {
+    const seen = [];
+    const core = await listen(
+      createServer((req, res) => {
+        seen.push(req.headers);
+        res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'none'");
+        res.setHeader('set-cookie', 'fs_session=other');
+        res.end('page');
+      }),
+    );
+    const did = [];
+    const port = await listen(createControl({ corePort: core, brandDir: folder(), devices: () => ({ ref: { cookie: () => 'fs_session=ref' } }), view: () => ({}), act: async (a) => (did.push(a), null) }));
+    const json = { 'content-type': 'application/json' };
+    const press = (headers) => ask(port, '/sim/do', { method: 'POST', body: '{"action":"stop"}', headers });
+    expect((await ask(port, '/sim/state', { headers: { host: `evil.example:${port}` } })).status).toBe(403);
+    expect((await ask(port, '/', { headers: { host: `nobody.localhost:${port}` } })).status).toBe(403);
+    expect((await press({ ...json, host: `127.0.0.1:${port}`, origin: 'http://evil.example' })).status).toBe(403);
+    expect((await press({ host: `127.0.0.1:${port}`, 'content-type': 'text/plain' })).status).toBe(415);
+    expect(did).toEqual([]);
+    expect((await press({ ...json, host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}` })).status).toBe(200);
+    expect(did).toEqual(['stop']);
+
+    const page = await ask(port, '/s/ref/', { headers: { host: `ref.localhost:${port}`, origin: `http://ref.localhost:${port}` } });
+    expect(page.headers['content-security-policy']).toContain(`frame-ancestors http://127.0.0.1:${port}`);
+    expect(page.headers['set-cookie']).toBeUndefined();
+    expect(seen[0]).toMatchObject({ cookie: 'fs_session=ref', host: `127.0.0.1:${core}`, origin: `http://127.0.0.1:${core}` });
+    await ask(port, '/s/ref/', { headers: { host: `ref.localhost:${port}`, origin: 'http://evil.example' } });
+    expect(seen[1].origin).toBe('http://evil.example');
+  });
+});
+
+describe('the table of steps', () => {
+  it('names only routes this core has, or patterns for parts that are still to come', () => {
+    const routes = ROUTES.map((r) => r.path.replace(/\/\*$/, ''));
+    for (const x of [...STEPS, ...INCIDENTS]) if (typeof x.needs === 'string') expect(has(routes, x.needs), x.id).toBe(true);
+    for (const x of STEPS) if (!x.run) expect(x.needs, x.id).toBeInstanceOf(RegExp);
+    expect(routesIn('a("/api/match/load") route2("layout", x)')).toEqual(['/api/match/load', '/api/pits/layout']);
+  });
+});
+
+describe('one small event', () => {
+  it('plays from the empty folder to the champion through the routes, with no error', async () => {
+    const dir = folder();
+    const profile = data('profiles/ftc');
+    const core = await startCore(
+      { dataDir: join(dir, 'event'), settingsDir: join(dir, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: eventKeyOf('ftc'), program: 'ftc', version: 'test' },
+      {},
+    );
+    cleanup.push(() => core.close());
+    const sim = new Simulation({ base: `http://127.0.0.1:${core.port}`, code: 'sim-test-k7q4', profile, routes: ROUTES.map((r) => r.path.replace(/\/\*$/, '')), seed: 'test', teamCount: 8, matchesPerTeam: 4, speed: 0, onFail: true });
+    // The last part, so nothing on the way waits.
+    sim.pace.jump('awards');
+    await sim.play();
+    expect(sim.errors).toEqual([]);
+    expect(sim.finished).toBe(true);
+    const s = core.state();
+    expect(s.event.settings.name).toContain(MARK);
+    for (const t of s.teams.order) expect(Number(t)).toBeGreaterThanOrEqual(profile.fixtureTeamRange.min);
+    const quals = s.matches.order.filter((k) => s.matches.byKey[k].match.level === 'qualification');
+    expect(quals).toHaveLength(8);
+    for (const k of quals) expect(s.matches.byKey[k].state).toBe('posted');
+    expect(sim.incidents.sort()).toEqual(INCIDENTS.map((x) => x.id).sort());
+    expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
+    expect(bracketView(s).champion).toBe(sim.champion.alliance);
+    expect(s.alerts.emergency).toBeNull();
+    expect(readdirSync(join(dir, 'event', 'exports')).length).toBeGreaterThan(0);
+  }, 120_000);
+});
