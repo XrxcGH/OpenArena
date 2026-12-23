@@ -8,6 +8,7 @@ import { matchName, type ScheduledMatch } from '../match.js';
 import { DISPUTE_WORDS, DRAW_NOTE, outcomeWords, rankingColumns, rankingValue } from '../labels.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
+import { isValidTimeZone } from '../desk.js';
 import { toCsv, type CsvCell } from './csv.js';
 import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
@@ -46,12 +47,23 @@ export function pitsCsv(pits: PitsSlice, teams: readonly string[], teamNames: Re
   ]);
 }
 
-export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number, changed: ReadonlySet<string> = new Set()): string {
+/** A start by the event's clock (this computer's when no zone is set): the date, the time, and the zone. Empty cells when there is none. */
+function localStart(iso: string, timeZone: string | undefined): CsvCell[] {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return ['', '', ''];
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(ms);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return [`${p.year}-${p.month}-${p.day}`, `${p.hour}:${p.minute}`, zone];
+}
+
+/** `scheduledStart` is the exact instant, for programs. The last three columns say the same by the event's clock, for people. */
+export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number, changed: ReadonlySet<string> = new Set(), timeZone?: string): string {
   const cols: string[] = [];
   for (const s of sideIds) for (let i = 1; i <= teamsPerSide; i += 1) cols.push(`${s}${i}`);
   return toCsv([
     ...head('Schedule'),
-    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates', 'noShows', 'changed'],
+    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates', 'noShows', 'changed', 'localDate', 'localTime', 'timeZone'],
     ...matches.map((m) => {
       const cells: CsvCell[] = [m.matchKey, matchName(m), m.level, m.number, m.fieldId, m.scheduledStart];
       for (const s of sideIds) {
@@ -61,6 +73,7 @@ export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsP
       cells.push(m.sides.flatMap((s) => s.surrogates ?? []).join(' '));
       cells.push(m.sides.flatMap((s) => (s.noShows ?? []).map((n) => n.team)).join(' '));
       cells.push(changed.has(m.matchKey) ? 'yes' : '');
+      cells.push(...localStart(m.scheduledStart, timeZone));
       return cells;
     }),
   ]);

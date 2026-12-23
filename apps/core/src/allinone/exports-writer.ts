@@ -59,7 +59,7 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
     case 'teams.csv':
       return csv(teamsCsv(teams, state.pits));
     case 'schedule.csv':
-      return csv(scheduleCsv(matches.map((m) => ({ ...m, sides: sidesPlayed(m.sides, state.scoring.results[m.matchKey]) })), shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys))));
+      return csv(scheduleCsv(matches.map((m) => ({ ...m, sides: sidesPlayed(m.sides, state.scoring.results[m.matchKey]) })), shape.sideIds, shape.teamsPerSide, new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys)), state.event.settings?.timeZone));
     case 'schedule-changes.csv':
       return csv(scheduleChangesCsv(state.schedule.edits ?? [], names));
     case 'results.csv':
