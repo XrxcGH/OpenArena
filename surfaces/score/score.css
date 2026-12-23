@@ -80,16 +80,18 @@
 .scorer .fs-work .seg button { min-height: 50px; min-width: 78px; padding: 0 var(--space-4); font: 600 16px/1 var(--font-ui); color: var(--text-2); border-radius: var(--radius-xs); }
 .scorer .fs-work .seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
 
-/* The band's place: the hidden copies hold it at the height of its tallest line, so a new line moves no row. */
-.scorer .sc-slot { display: grid; }
+/* The band's place: the hidden copies hold it at the height of its tallest line, so a new line moves no row. A line longer still scrolls inside it. */
+.scorer .sc-slot { display: grid; position: relative; }
 .scorer .sc-slot > * { grid-area: 1 / 1; min-width: 0; }
 .scorer .sc-size { visibility: hidden; }
+.scorer .sc-size .band { border: 1px solid transparent; }
 .scorer .sc-size [data-text]::before { content: attr(data-text); }
 .scorer .sc-now { display: flex; flex-direction: column; gap: var(--space-2); }
+.scorer .sc-slot > .sc-now { position: absolute; inset: 0; overflow-y: auto; }
 .scorer .sc-now > .band { flex: 1; align-items: center; }
 
 /* Bands: entry open, check, sent, sent back, offline, closed. */
-.scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; }
+.scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; overflow-wrap: anywhere; }
 .scorer .band b { display: block; font-size: 17px; }
 .scorer .band .g { display: inline-flex; padding-top: 3px; }
 .scorer .band .g .ic { width: 20px; height: 20px; }
@@ -145,6 +147,7 @@
   .scorer .mstrip .when { justify-items: start; }
   .scorer .mstrip .who .tlabel { font-size: 13px; }
   .scorer .band, .scorer .band b { font-size: 15px; }
+  .scorer .sc-size.long { display: none; }
   .scorer .frow { flex-wrap: wrap; padding: var(--space-2) 0; row-gap: var(--space-2); }
   .scorer .frow .side-tag { flex: 1 1 40%; }
   .scorer .frow .fl { flex: 1 1 50%; }

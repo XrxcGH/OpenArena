@@ -411,7 +411,19 @@ const hint = /** @type {HTMLElement} */ (document.getElementById('hint'));
 const send = /** @type {HTMLButtonElement} */ (document.getElementById('send'));
 /** @type {{ mode: 'none' | 'final' | 'now', key: string }} What the footer button does, for the match it speaks for. */
 let footer = { mode: 'none', key: '' };
-send.addEventListener('click', () => {
+/** What the footer button did when a finger last went down on it, until the tap lands. @type {typeof footer | null} */
+let pressedFooter = null;
+send.addEventListener('click', (e) => {
+  // A key press (detail 0) has no finger under it.
+  const pressed = e.detail === 0 ? null : pressedFooter;
+  pressedFooter = null;
+  // The tap has landed: draw what it does at once.
+  pressedAt = 0;
+  // Held until the button changed: the tap was not meant for the new words.
+  if (pressed && (pressed.mode !== footer.mode || pressed.key !== footer.key)) {
+    render();
+    return;
+  }
   if (footer.mode === 'final') {
     // Values nobody entered are listed first; one tap there confirms them all.
     if ((views.get(footer.key)?.missing.length ?? 0) > 0) {
@@ -756,17 +768,22 @@ function buildView(m, struct) {
 /** The band with no link: keep going, and what happens to the entries. @param {boolean} check the match is over */
 const offlineBand = (check) => ({ what: check ? CHECK_BAND.what : KEEP_SCORING, todo: check ? `${OFFLINE} ${KEEP_OPEN}` : OFFLINE });
 
+/** As long as a reason can be, in words that wrap like a real one. */
+const LONG_REASON = 'Red 1 did not park. '.repeat(10);
+
 /**
  * Hidden copies of every line the band can show, each with its words in an
  * attribute. They hold the band's place at the height of the tallest, so a new
- * line never moves the rows under it.
+ * line never moves the rows under it. On a phone the longest reason scrolls in
+ * that place instead.
  */
 function slotSizes() {
   const words = (/** @type {'b' | 'span'} */ tag, /** @type {string} */ text) => h(tag, { 'data-text': text }, []);
   const size = (/** @type {{ what: string, todo: string }} */ line) => h('div', { class: 'band' }, [h('span', { class: 'g' }, [icon('clock')]), h('div', {}, [words('b', line.what), ...(line.todo ? [words('span', line.todo)] : [])])]);
   const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true)];
   const sent = h('div', { class: 'sc-now' }, [h('div', { class: 'progress' }, sentSteps('sent').map((s) => h('span', {}, [h('b', {}, []), words('span', s.label)]))), size({ what: sentBand(sentTime('2026-01-01T12:00:00'), 0).what, todo: '' })]);
-  return [...lines.map(size), sent].map((el) => h('div', { class: 'sc-size', 'aria-hidden': 'true' }, [el]));
+  const hold = (/** @type {HTMLElement} */ el, cls = 'sc-size') => h('div', { class: cls, 'aria-hidden': 'true' }, [el]);
+  return [...lines.map((line) => hold(size(line))), hold(sent), hold(size(sentBackBand(LONG_REASON)), 'sc-size long')];
 }
 
 /** The wall time with seconds, for when a final was sent. @param {string} iso */
@@ -841,7 +858,12 @@ function updateView(v, m) {
     steps.map((s, i) => h('span', s.state === 'done' ? { 'data-done': '' } : s.state === 'now' ? { 'data-now': '' } : {}, [h('b', {}, s.state === 'done' ? [icon('check')] : [String(i + 1)]), s.label])),
   );
 
-  const st = entryStatus({ matchKey: m.matchKey, stationId: station ?? '', open, queue, held, pending: pendingKey === m.matchKey, offline, why: waitWhy, myEntry: m.myEntry ?? null, values, clockText: wallClock });
+  const entry = entryStatus({ matchKey: m.matchKey, stationId: station ?? '', open, queue, held, pending: pendingKey === m.matchKey, offline, why: waitWhy, myEntry: m.myEntry ?? null, values, clockText: wallClock });
+  // The head referee's reason keeps the band, so the bottom bar says what else is wrong, unless the entry's own status does.
+  const reasonShown = phase === 'check' && backBand;
+  const also = !reasonShown || entry.tone === 'wait' || entry.tone === 'bad' ? '' : offline ? OFFLINE : stationSays ? TAKEN_BAND.what : '';
+  /** @type {View['st']} */
+  const st = also ? { tone: 'note', glyph: '!', text: also } : entry;
   v.st = st;
   if (v.status.dataset.tone !== st.tone) v.status.dataset.tone = st.tone;
   setText(v.glyph, st.glyph);
@@ -853,13 +875,13 @@ function updateView(v, m) {
   let band = null;
   if (phase === 'closed' && m.state === 'loaded') band = { tone: 'info', icon: 'clock', line: CLOSED_BAND };
   else if (phase === 'live') band = { tone: 'info', icon: 'check', line: LIVE_BAND };
-  else if (phase === 'check') band = backBand ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: v.missing.length > 0 ? checkMissingBand(v.missing.length) : CHECK_BAND };
+  else if (phase === 'check') band = reasonShown ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: v.missing.length > 0 ? checkMissingBand(v.missing.length) : CHECK_BAND };
   else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand('') } : { tone: 'go', icon: 'check', line: { what: sent.what, todo: '' } };
   else if (phase === 'review') band = { tone: 'info', icon: 'clock', line: REVIEW_BAND };
-  // What the scorer must know now takes the band's place; the same words never push the rows down.
-  if (phase !== 'sent' && phase !== 'committed') {
+  // What the scorer must know now takes the band's place, never the head referee's reason; the same words never push the rows down.
+  if (phase !== 'sent' && phase !== 'committed' && !reasonShown) {
     if (offline) band = { tone: 'warn', icon: 'bang', line: offlineBand(phase === 'check'), alert: true };
-    else if (held.length > 0) band = { tone: 'warn', icon: 'bang', line: HELD_BAND, alert: true };
+    else if (held.some((x) => canRetry(x, pub?.meta?.eventKey ?? '') && (phase === 'closed' || phase === 'live' || mine(x.item)))) band = { tone: 'warn', icon: 'bang', line: HELD_BAND, alert: true };
     else if (stationSays) band = { tone: 'warn', icon: 'bang', line: TAKEN_BAND, alert: true };
   }
   v.band.className = band ? `band ${band.tone}` : 'band fs-hidden';
@@ -1032,6 +1054,10 @@ window.addEventListener('online', () => void flush());
 // A draw waits for a tap in progress, so the tap lands on what was under the finger.
 app.addEventListener('pointerdown', () => {
   pressedAt = Date.now();
+});
+actions.addEventListener('pointerdown', () => {
+  pressedAt = Date.now();
+  pressedFooter = footer;
 });
 for (const type of ['pointerup', 'pointercancel']) {
   window.addEventListener(type, () => {
