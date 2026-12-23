@@ -37,6 +37,8 @@ let theme: Theme = 'dark';
 let colors: Colors = 'iris';
 /** Screens opened from the operator UI, by path@display, so a second Open brings the same window forward. */
 const surfaceWins = new Map<string, BrowserWindow>();
+/** Loads each of those windows again when its page ends. */
+const surfaceGuards = new WeakMap<BrowserWindow, PageGuard>();
 
 /** The theme (mode) and the color theme are mirrored to a small file, so the window opens in them before the UI loads. */
 const uiSettingsPath = () => join(app.getPath('userData'), 'ui.json');
@@ -173,7 +175,7 @@ function onSupervisor(event: SupervisorEvent): void {
     coreOrigin = `http://127.0.0.1:${event.port}`;
     const page = devUiUrl ?? `${coreOrigin}/app/`;
     loadPage = () => void win?.loadURL(page);
-    loadPage();
+    pageGuard.again();
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
   } else if (event.t === 'gaveUp') {
@@ -310,7 +312,7 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
   if (open && !open.isDestroyed()) {
     if (open.isMinimized()) open.restore();
     open.focus();
-    if (open.webContents.isCrashed()) void open.loadURL(`${coreOrigin}${path}`);
+    if (open.webContents.isCrashed()) surfaceGuards.get(open)?.again();
     return { ok: true };
   }
   const display = displayId === null ? null : (screen.getAllDisplays().find((d) => d.id === displayId) ?? null);
@@ -334,6 +336,7 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
     },
     () => void pageStopped(surfaceTitle(path), guard),
   );
+  surfaceGuards.set(surface, guard);
   surface.webContents.on('render-process-gone', () => {
     if (!quitting) guard.gone();
   });

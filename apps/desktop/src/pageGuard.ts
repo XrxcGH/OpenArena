@@ -43,7 +43,7 @@ export class PageGuard {
     this.giveUp();
   }
 
-  /** A person asked for the page: it loads now, and by itself again after that. */
+  /** A person asked for the page, or the core started again: it loads now, and by itself again after that. */
   again(): void {
     if (this.#next !== null) this.timers.clearTimeout(this.#next);
     this.#next = null;
