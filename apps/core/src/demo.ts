@@ -1,14 +1,8 @@
 /**
- * Demo mode: a fictional FTC scrimmage for training and for trying OpenArena
- * end to end. It sets the event up through the same API the operator UI and
- * the tablets use (admin code, event, teams, schedule), then plays the first few
- * matches the way a crew would: the desk loads and starts each match, the
- * scorer tablets enter, the head referee commits, and the desk posts.
- *
- * Everything here is fictional: the season pack is the fictional demo game,
- * the team numbers come from the program's fixture range, and the team names
- * are "Demo Team 1" and so on. Demo mode runs in its own folder and never
- * touches a real event or this computer's real admin code.
+ * Demo mode: a fictional FTC scrimmage. It sets the event up through the same
+ * API the operator UI and the tablets use, then plays the first few matches.
+ * The game, team numbers, and team names are all fictional. It runs in its own
+ * folder and never touches a real event or this computer's real admin code.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -98,7 +92,6 @@ function nextHour(now: Date, timeZone: string): { date: string; startAt: string 
   return { date, startAt: `${date}T${parts.hour}:${parts.minute}:00.000${offset}` };
 }
 
-/** What the first-run wizard would save for the demo scrimmage. */
 export function demoEventSettings(date: string, timeZone: string): EventSettings {
   return {
     eventKey: DEMO_EVENT_KEY,
@@ -133,14 +126,12 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
   const date = startAt.slice(0, 10);
   const seed = options.seed ?? 'demo';
 
-  // The admin code, through the wizard. Every demo device signs in with it.
   const admin = new DemoDevice(base);
   await admin.must('/api/wizard/admin-code', { code: adminCode, confirm: adminCode });
 
-  // The event, then the teams, then the schedule.
   await admin.must('/api/event/settings', { settings: demoEventSettings(date, timeZone) });
   await admin.must('/api/wizard/finish');
-  // Fictional team numbers from the program's fixture range, never real teams.
+  // The program's fixture range holds no real teams.
   const profile = core.engine.profile();
   if (!profile) throw new Error('The demo program has no profile installed.');
   const first = profile.fixtureTeamRange.min;
@@ -152,7 +143,6 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
   const draftId = (gen.result as { draftId: string }).draftId;
   await admin.must('/api/schedule/publish', { draftId, acceptFailedChecks: true });
 
-  // The crew: the desk, the head referee, and one tablet per scorer station.
   const desk = new DemoDevice(base);
   await desk.must('/api/session/sign-in', { role: 'desk', code: adminCode });
   const ref = new DemoDevice(base);
@@ -179,7 +169,6 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
     // A demo match ends at once rather than running its full length; the live matches after this run on the timer.
     await desk.must('/api/match/end', { matchKey });
     const score = scoreBreakdown(pack, match.sides, randomBreakdown(pack, match.sides, random));
-    // Each tablet numbers its own entries; one entry per match here.
     const seq = played.length + 1;
     for (const st of stations) {
       const entry = score.entries.find((e) => e.side === st.side);

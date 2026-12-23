@@ -1,7 +1,7 @@
 /**
- * Watchdog stub. The core measures its own event-loop lag and sends a
- * heartbeat to the desktop app, which restarts the core if heartbeats stop
- * (see apps/desktop/src/supervisor.ts). Later lanes add per-source health.
+ * The core measures its own event-loop lag and sends a heartbeat to the
+ * desktop app, which restarts the core if heartbeats stop
+ * (apps/desktop/src/supervisor.ts).
  */
 
 export interface Heartbeat {
@@ -27,10 +27,7 @@ export class LoopLagMonitor {
   /** The worst lag since the core started. */
   lifetimeMaxLagMs = 0;
 
-  /**
-   * maxLagMs is the worst lag in the last 10 minutes, so one spike at start
-   * or after sleep stops warning.
-   */
+  /** The worst lag in the window, so one spike at start or after sleep stops warning. */
   get maxLagMs(): number {
     const from = this.now() - LAG_WINDOW_MS;
     let max = this.lagMs;

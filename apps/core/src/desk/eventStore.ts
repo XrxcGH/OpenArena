@@ -1,7 +1,4 @@
-/**
- * event.json and teams.json in the event folder. Writes are atomic. Settings
- * never hold a secret or a person's name.
- */
+/** event.json and teams.json in the event folder. They never hold a secret or a person's name. */
 
 import { blankEvent, type StoredEvent, type Team } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';

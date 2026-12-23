@@ -1,8 +1,4 @@
-/**
- * The basic source health panel: one row per source this beta has (the
- * match timer and manual entry, plus the field system in linked mode), each
- * with a state, a color word, and one line that says why.
- */
+/** Setup dashboard health: one row per source, disk space, and the last backup. */
 
 import { statfsSync } from 'node:fs';
 import type { AnyEnvelope } from '@openarena/event-log';
@@ -25,13 +21,12 @@ function perMinute(events: readonly AnyEnvelope[], pred: (e: AnyEnvelope) => boo
   return n;
 }
 
-const isTimer = (e: AnyEnvelope) => e.source === 'timer' || ((e.source === 'openarena' && (e.type === 'match.period' || e.type === 'match.started' || e.type === 'match.ended')));
+const isTimer = (e: AnyEnvelope) => e.source === 'timer' || (e.source === 'openarena' && (e.type === 'match.period' || e.type === 'match.started' || e.type === 'match.ended'));
 const isManual = (e: AnyEnvelope) => e.source === 'manual';
 
 export function sourceRows(state: OpenArenaState, event: StoredEvent | null, recent: readonly AnyEnvelope[], fieldSystemLabel: string | null, now: number): SourceHealthRow[] {
   const mode = event?.fieldSystemMode ?? state.mode.fieldMode;
   const rows: SourceHealthRow[] = [];
-  const timerLast = lastAt(recent, isTimer);
   rows.push({
     id: 'timer',
     name: 'Match timer',
@@ -43,7 +38,7 @@ export function sourceRows(state: OpenArenaState, event: StoredEvent | null, rec
         : mode === 'linked'
           ? `${fieldSystemLabel ?? 'The field system'} runs the clock in linked mode, so OpenArena's timer is off.`
           : 'The timer starts once the event has a field system mode.',
-    lastGoodAt: timerLast,
+    lastGoodAt: lastAt(recent, isTimer),
     eventsPerMinute: perMinute(recent, isTimer, now),
     errors10m: 0,
     domains: ['match state'],

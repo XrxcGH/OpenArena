@@ -9,7 +9,7 @@ export const OPENARENA_VERSION = typeof __OPENARENA_VERSION__ === 'string' ? __O
 export interface CoreConfig {
   /** The event folder root (event.json, logs/, snapshots/, audit/, exports/). */
   dataDir: string;
-  /** Built web surfaces (front page, display, and the rest). Null serves none. */
+  /** Built web surfaces. Null serves none. */
   surfacesDir: string | null;
   /** Built operator UI. Null serves none. */
   uiDir: string | null;
@@ -39,7 +39,6 @@ export interface CoreConfig {
   pinned?: boolean;
 }
 
-/** Reads the core's settings from the environment the desktop app passes. */
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig {
   const port = env.OPENARENA_PORT ? Number.parseInt(env.OPENARENA_PORT, 10) : DEFAULT_PORT;
   return {

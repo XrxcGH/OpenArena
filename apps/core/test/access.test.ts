@@ -2,8 +2,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ACCESS_SAYS, ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, SESSION_HOLD_MS, SLOW_GAP_MS, THIS_COMPUTER, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
+import { ACCESS_SAYS, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, SESSION_HOLD_MS, SLOW_GAP_MS, THIS_COMPUTER } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
+import { nextLocalMidnight, sessionExpiry } from '../src/desk/sessionEnd.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-access-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -69,7 +70,7 @@ describe('limits across devices', () => {
     waits.length = 0;
     expect((await door.check('fourth-device-xxxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.98', loopback: false })).ok).toBe(true);
     expect(waits).toEqual([]);
-    expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: ALL_DEVICES }));
+    expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: NETWORK_DEVICES }));
     expect(door.clearLockouts()).toBeGreaterThan(0);
     waits.length = 0;
     expect((await door.check('third-device-xxxxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false })).ok).toBe(true);

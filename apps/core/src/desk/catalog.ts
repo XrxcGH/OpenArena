@@ -1,8 +1,4 @@
-/**
- * The programs and season packs the wizard offers. Profiles and packs are
- * data; this file only lists the built-in ones the core bundles. A lane that
- * adds a season pack adds one import line here.
- */
+/** The built-in programs and season packs the wizard offers. */
 
 import type { PackChoice, ProgramChoice } from '@openarena/domain';
 import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
@@ -18,11 +14,12 @@ import frc2026AllianceScore from '@openarena/schemas/data/packs/frc-2026-allianc
 export const PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile] as unknown as ProgramProfile[];
 export const PACKS = [ftc202627Pack, demoFictionalFtc, frc2026Rebuilt, frc2026AllianceScore] as unknown as SeasonPack[];
 
-/**
- * What the UI reads to gate robot pages. `offered` mirrors the core's own
- * robot gate (allowed and an ftcDs link); `notOffered` is the profile's text
- * for a program that never offers robot control, or null.
- */
+/** Whether this program's own rules let OpenArena offer FTC robot control. The core's robot gate and the UI both read it. */
+export function offersFtcRobotControl(p: ProgramProfile): boolean {
+  return p.robotControl.allowed && (p.robotControl.links as string[]).includes('ftcDs');
+}
+
+/** `notOffered` is the profile's text for a program that never offers robot control, or null. */
 export interface ProgramChoiceOut extends ProgramChoice {
   robotControl: { offered: boolean; notOffered: { title: string; body: string[] } | null };
 }
@@ -40,7 +37,7 @@ export function programChoices(): ProgramChoiceOut[] {
     teamNumberRule: p.teamNumber.rule,
     teamNumberPattern: p.teamNumber.pattern,
     robotControl: {
-      offered: Boolean(p.robotControl.allowed && (p.robotControl.links as string[]).includes('ftcDs')),
+      offered: offersFtcRobotControl(p),
       notOffered: p.robotControl.notOffered ?? null,
     },
   }));
