@@ -80,8 +80,8 @@ describe('a status card at 1920 by 1080', () => {
     expect(36 * 1.3 + 4 * 88 * 1.05 + px + 2 * 24).toBeLessThanOrEqual(1080 - 2 * 48 - 96 - 56);
   });
 
-  it('shortens the message, never the return time, in the line under a match', () => {
-    expect(display).toMatch(/\.sayswhy\[data-card\] b \{[^}]*min-width: 0;[^}]*text-overflow: ellipsis/);
+  it('takes two lines for a long message in the line under a match, and never shortens the return time', () => {
+    expect(display).toMatch(/\.sayswhy\[data-card\]\[data-long\] b \{[^}]*white-space: normal;[^}]*-webkit-line-clamp: 2/);
     expect(display).toMatch(/\.sayswhy\[data-card\] span \{ flex: none; \}/);
   });
 });
@@ -111,7 +111,7 @@ describe('the station timer at 1920 by 1080 with the Reconnecting band up', () =
     // Measured in a browser: the station chip's row, the two-line sentence, and the rail, with three 28 px gaps.
     const middle = 1080 - margin - (margin + extra) - 164 - 125 - 68 - 3 * 28;
     const clock = Number(/font-size:\s*calc\((\d+) \* var\(--px\)\)/.exec(under('.timer-clock'))?.[1] ?? size('--t-clock'));
-    const hero = size(/font-size:\s*var\((--d-[a-z]+)\)/.exec(word)?.[1] ?? '--d-hero');
+    const hero = size(/font-size:\s*(?:min\()?var\((--d-[a-z]+)\)/.exec(word)?.[1] ?? '--d-hero');
     // The clock's line is 0.9 of its size, the label's about 42 px, with two 8 px gaps.
     expect(hero + 8 + 0.9 * clock + 8 + 42).toBeLessThanOrEqual(middle);
   });

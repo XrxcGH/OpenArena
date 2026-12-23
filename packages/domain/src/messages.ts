@@ -27,6 +27,7 @@ export const MESSAGES = {
   'surface.restarted': m('surface.restarted', 'This screen hit an error and restarted.', 'Nothing to do. If it keeps happening, tell the desk.'),
   'surface.noMatch': m('surface.noMatch', 'No match is loaded yet.', 'The desk loads the next match from the console.'),
   'surface.firstMatch': m('surface.firstMatch', 'No match is loaded yet.', 'The first match starts at {time}.'),
+  'surface.firstMatchLate': m('surface.firstMatchLate', 'No match is loaded yet.', 'The first match is running late.'),
   'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
   'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes it on the Schedule page.'),
   'surface.noRankings': m('surface.noRankings', 'Rankings appear after the first match is committed.', ''),

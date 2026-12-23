@@ -23,7 +23,7 @@ import {
   upcomingWithTimes,
 } from '../shared/model.js';
 import { clockView } from '../shared/clock.js';
-import { ESTIMATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, unofficialLabel } from '../shared/says.js';
+import { ESTIMATE, LATE, LINKED_STANDBY, RECORD_LINE, SAYS, SCHEDULED, unofficialLabel } from '../shared/says.js';
 import { Rotator } from '../shared/views.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -167,6 +167,12 @@ describe('pace of play', () => {
     const fresh = upcomingWithTimes(stateWith(next), now);
     expect(fresh.map((t) => t.label)).toEqual([SCHEDULED, SCHEDULED, SCHEDULED]);
     expect(fresh[0]?.atMs).toBe(Date.parse(next[0]!.match.scheduledStart));
+  });
+
+  it('says a published time that has passed is running late', () => {
+    const next = stateWith([record(1, 'scheduled', ['99903'], ['99904'])]);
+    expect(upcomingWithTimes(next, T0 + 59_000).map((t) => t.label)).toEqual([SCHEDULED]);
+    expect(upcomingWithTimes(next, T0 + 60_000).map((t) => [t.label, t.atMs])).toEqual([[LATE, T0]]);
   });
 
   it('puts a loaded match first', () => {

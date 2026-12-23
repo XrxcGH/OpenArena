@@ -15,6 +15,7 @@ export const SAYS = {
   restarted: { what: 'This screen hit an error and restarted.', todo: 'Nothing to do. If it keeps happening, tell the desk.' },
   noMatch: { what: 'No match is loaded yet.', todo: 'The desk loads the next match from the console.' },
   firstMatch: { what: 'No match is loaded yet.', todo: 'The first match starts at {time}.' },
+  firstMatchLate: { what: 'No match is loaded yet.', todo: 'The first match is running late.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
@@ -81,6 +82,9 @@ export const ESTIMATE = 'Estimate';
 
 /** Label on a start time taken straight from the published schedule. */
 export const SCHEDULED = 'Scheduled';
+
+/** Label on a published start time that has passed. */
+export const LATE = 'Running late';
 
 /** What a match on a field is doing, in the pit deck's Starts column. @type {Record<string, string>} */
 export const FIELD_NOW = {
@@ -163,6 +167,7 @@ export const ARENA_WORDS = {
   onDeck: 'On deck',
   then: 'Then',
   startsAt: 'Starts at',
+  scheduledFor: 'Scheduled for',
   firstMatch: 'First match',
   nextOnStation: 'Next on this station',
   reportToQueuing: 'Report to queuing',
@@ -234,7 +239,7 @@ export function fill(text, values) {
  * current step (`now`) and once it is behind (`done`).
  */
 export const REVIEW_STEPS = [
-  { now: 'Scorers are entering', done: 'Scorers sent their entries' },
+  { now: 'Scorers are entering', done: 'Scoring is closed' },
   { now: 'Head referee is reviewing', done: 'Score committed' },
   { now: 'Final score', done: 'Final score' },
 ];
@@ -251,8 +256,8 @@ export const nextPeriodIn = (label, time) => `${label} in ${time}`;
 /** The center line when a transition comes first: "TELEOP next". @param {string} label */
 export const nextPeriodNext = (label) => `${label} next`;
 
-/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". @param {string} kind ESTIMATE or SCHEDULED @param {number} minutes */
-export const startsIn = (kind, minutes) => (minutes < 1 ? `${kind} \u00b7 in under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
+export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
 
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
