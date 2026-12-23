@@ -76,7 +76,21 @@ describe('LiveScoreFeed', () => {
     expect(r.writes).toHaveLength(1);
   });
 
-  it.each(['match.committed', 'match.aborted', 'match.loaded', 'match.unloaded', 'desk.practice.closed'])('%s cancels a pending update and drops the live score', async (type) => {
+  it('match.committed cancels a pending update and keeps the last live score for the post', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    r.feed.onEvent(entry());
+    await vi.advanceTimersByTimeAsync(0);
+    const shown = r.feed.snapshot();
+    r.set([{ id: 'red', score: 20 }, { id: 'blue', score: 0 }]);
+    r.feed.onEvent(entry());
+    r.feed.onEvent(ev('match.committed', { matchKey: 'pm1' }));
+    await vi.advanceTimersByTimeAsync(LIVE_SCORE_GAP_MS * 2);
+    expect(r.writes).toHaveLength(1);
+    expect(r.feed.snapshot()).toEqual(shown);
+  });
+
+  it.each(['match.posted', 'match.aborted', 'match.loaded', 'match.unloaded', 'desk.practice.closed'])('%s cancels a pending update and drops the live score', async (type) => {
     vi.useFakeTimers();
     const r = rig();
     r.feed.onEvent(entry());

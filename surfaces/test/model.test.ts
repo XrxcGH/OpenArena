@@ -79,6 +79,8 @@ describe('the match on the field', () => {
       expect(line.what.length).toBeGreaterThan(0);
     }
     expect(matchStatusLine(null)).toEqual(SAYS.noMatch);
+    // Committed and waiting for its post: nothing final is on the screen yet.
+    expect(matchStatusLine(record(1, 'committed', [], []))).toEqual(SAYS.committedHeld);
     expect(matchStatusLine(record(1, 'scoring', [], []))).toEqual(SAYS.scoring);
   });
 });

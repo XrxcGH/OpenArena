@@ -315,7 +315,7 @@ export function matchStatusLine(record) {
     case 'underReview':
       return SAYS.underReview;
     case 'committed':
-      return SAYS.committed;
+      return SAYS.committedHeld;
     case 'posted':
       return SAYS.posted;
     case 'aborted':
@@ -567,8 +567,9 @@ export function resultHoldMs(state, params) {
 }
 
 /**
- * The most recently posted result still inside its hold, for this field.
- * Posting takes a match off the field; this keeps its final score up.
+ * The most recently posted result for this field, while it is inside its hold.
+ * Posting takes a match off the field; this keeps its final score up. The log's
+ * order says which is the latest, never the clock, which may be turned back.
  * @param {PublicState} state
  * @param {Record<string, number>} posted match key to the core time it was posted, in ms
  * @param {number} nowMs
