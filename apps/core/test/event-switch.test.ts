@@ -28,8 +28,8 @@ vi.mock('node:fs', async (importOriginal) => {
   const refuseStuck = (from: unknown) => {
     if (stuck.folder && String(from) === stuck.folder) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
   };
-  return {
-    ...fs,
+  const { laterToo } = await import('./disk.js');
+  return laterToo(fs, {
     renameSync: (...args: Parameters<typeof fs.renameSync>) => {
       refuseStuck(args[0]);
       fs.renameSync(...args);
@@ -56,7 +56,7 @@ vi.mock('node:fs', async (importOriginal) => {
       }
       return real.write(fd, bytes, offset ?? 0, length ?? bytes.length - (offset ?? 0));
     },
-  };
+  });
 });
 
 const ADMIN = 'Kestrel-Harbor-42';

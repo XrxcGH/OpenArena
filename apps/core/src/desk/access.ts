@@ -746,6 +746,6 @@ export class AccessStore {
 
   #save(): void {
     if (this.#closed) return;
-    this.machine.writeJson('sessions.json', Object.fromEntries(this.#sessions));
+    void this.machine.writeLater('sessions.json', Object.fromEntries(this.#sessions), { claimed: true });
   }
 }

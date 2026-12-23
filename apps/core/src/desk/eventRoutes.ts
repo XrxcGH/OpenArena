@@ -99,6 +99,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     try {
       write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
       write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+      await deps.saved();
     } catch (err) {
       try {
         deps.events.saveEvent(event);

@@ -23,11 +23,13 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { says, type EventDeleteDetails } from '@openarena/domain';
-import { atomicWrite } from '../folder.js';
-import { firstEntryId, streamFileName } from '../log.js';
+import { atomicWrite, atomicWriteLater, Line } from '../folder.js';
+import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
@@ -140,6 +142,34 @@ function copyTree(src: string, dest: string): number {
   return files;
 }
 
+/** copyFile for a running core, which goes on meanwhile. `saved`: the log it is writing (BackupStore.write). */
+async function copyLater(from: string, to: string, saved?: SavedLog): Promise<number> {
+  if (!existsSync(from)) return 0;
+  const tmp = `${to}.${process.pid}.tmp`;
+  if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), createWriteStream(tmp));
+  else if (saved && basename(from) === saved.name.replace(/\.ndjson$/, '.json')) {
+    // A snapshot of more than the copied log would read as a log that lost entries. snapshots.ts writes the seq near the start.
+    const snapshot = await fs.readFile(from);
+    if (Number(/"throughSeq":(\d+)/.exec(snapshot.toString('utf8', 0, 1024))?.[1] ?? 0) > saved.seq) return 0;
+    await fs.writeFile(tmp, snapshot);
+  } else await fs.copyFile(from, tmp);
+  await fs.rename(tmp, to);
+  return 1;
+}
+
+async function copyTreeLater(src: string, dest: string, saved?: SavedLog): Promise<number> {
+  let files = 0;
+  if (!existsSync(src)) return 0;
+  await fs.mkdir(dest, { recursive: true });
+  for (const name of await fs.readdir(src)) {
+    const from = join(src, name);
+    const to = join(dest, name);
+    if ((await fs.stat(from)).isDirectory()) files += await copyTreeLater(from, to, saved);
+    else if (!name.endsWith('.tmp')) files += await copyLater(from, to, saved);
+  }
+  return files;
+}
+
 const logNames = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.ndjson'));
 
 function fileStamp(file: string): string {
@@ -147,18 +177,24 @@ function fileStamp(file: string): string {
   return `${s.size}:${s.mtimeMs}`;
 }
 
+/** See EventLog.saved. */
+export type SavedLog = EventLog['saved'];
+export type BackupWritten = { ok: boolean; reason: string | null; label: string; files: number };
+
 export class BackupStore {
   readonly #defaultPath: string | null;
+  readonly #line: Line;
   #kept: { backup: KeptBackup; used: string } | null = null;
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
-  /** With a default path, backups go there until the admin chooses a folder. */
+  /** With a default path, backups go there until the admin chooses a folder. `line`: the slow writes to wait behind. */
   constructor(
     private readonly machineDir: string,
-    opts: { defaultPath?: string | null } = {},
+    opts: { defaultPath?: string | null; line?: Line } = {},
   ) {
     this.#defaultPath = opts.defaultPath ?? null;
+    this.#line = opts.line ?? new Line();
   }
 
   #file(): string {
@@ -205,17 +241,17 @@ export class BackupStore {
   }
 
   /** True when every complete entry in the backup log `to` is also in the event's log `from`, at the same place. */
-  #contains(from: string, to: string): boolean {
+  async #contains(from: string, to: string): Promise<boolean> {
     const key = `${from}|${to}`;
     if (this.#checked.get(key) === fileStamp(to)) return true;
-    const kept = readFileSync(to);
+    const kept = await fs.readFile(to);
     const end = kept.lastIndexOf(0x0a) + 1;
     if (end === 0) return true;
-    return existsSync(from) && readFileSync(from).subarray(0, end).equals(kept.subarray(0, end));
+    return existsSync(from) && (await fs.readFile(from)).subarray(0, end).equals(kept.subarray(0, end));
   }
 
   /** True when a backup of `eventDir` into `dest` loses nothing that is there. A log that cannot be read counts as a loss. */
-  #mayReplace(eventDir: string, dest: string): boolean {
+  async #mayReplace(eventDir: string, dest: string): Promise<boolean> {
     let names: string[];
     try {
       names = logNames(join(dest, 'logs'));
@@ -223,38 +259,47 @@ export class BackupStore {
       return (err as NodeJS.ErrnoException).code === 'ENOENT';
     }
     try {
-      return names.every((name) => this.#contains(join(eventDir, 'logs', name), join(dest, 'logs', name)));
+      for (const name of names) if (!(await this.#contains(join(eventDir, 'logs', name), join(dest, 'logs', name)))) return false;
+      return true;
     } catch {
       return false;
     }
   }
 
   /** The first folder for this event key that this event may write to, and the fullest one it had to leave alone. */
-  #destination(root: string, eventDir: string, eventKey: string): { dest: string; kept: KeptBackup | null } {
+  async #destination(root: string, eventDir: string, eventKey: string): Promise<{ dest: string; kept: KeptBackup | null }> {
     let kept: KeptBackup | null = null;
     for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
       const name = n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`;
       const dest = join(root, name);
-      if (this.#mayReplace(eventDir, dest)) return { dest, kept };
+      if (await this.#mayReplace(eventDir, dest)) return { dest, kept };
       const { files: _files, ...info } = backupInfo(dest);
       if (!kept || (info.throughSeq ?? 0) > (kept.throughSeq ?? 0)) kept = { path: dest, name, ...info };
     }
     throw new Error('Every backup folder for this event key holds another log.');
   }
 
-  /** Copies the event folder's log, snapshots, and setup files to the target. */
-  write(eventDir: string, eventKey: string, throughSeq?: number): { ok: boolean; reason: string | null; label: string; files: number } {
+  /**
+   * Copies the event folder's log, snapshots, and setup files to the target, one backup after another. The core goes
+   * on meanwhile, however slow the drive is. `saved`: the log it is writing, as far as it is on the disk (log.ts): only
+   * that much is copied, and no snapshot of more.
+   */
+  write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
+    return this.#line.add(() => this.#write(eventDir, eventKey, saved));
+  }
+
+  async #write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
     const target = this.target();
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
-      if (target.isDefault) mkdirSync(target.path, { recursive: true });
-      const { dest, kept } = this.#destination(target.path, eventDir, eventKey);
+      if (target.isDefault) await fs.mkdir(target.path, { recursive: true });
+      const { dest, kept } = await this.#destination(target.path, eventDir, eventKey);
       this.#kept = kept ? { backup: kept, used: basename(dest) } : null;
       let files = 0;
-      for (const part of BACKUP_PARTS) files += copyTree(join(eventDir, part), join(dest, part));
-      mkdirSync(dest, { recursive: true });
-      for (const name of BACKUP_FILES) files += copyFile(join(eventDir, name), join(dest, name));
-      atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(throughSeq !== undefined ? { throughSeq } : {}) }, null, 2)}\n`);
+      for (const part of BACKUP_PARTS) files += await copyTreeLater(join(eventDir, part), join(dest, part), saved);
+      await fs.mkdir(dest, { recursive: true });
+      for (const name of BACKUP_FILES) files += await copyLater(join(eventDir, name), join(dest, name));
+      await atomicWriteLater(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(saved ? { throughSeq: saved.seq } : {}) }, null, 2)}\n`);
       if (existsSync(join(dest, 'logs'))) {
         for (const name of logNames(join(dest, 'logs'))) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, fileStamp(join(dest, 'logs', name)));
       }

@@ -25,6 +25,8 @@ export class MatchTimer {
   onEvent = (ev: AnyEnvelope): void => {
     if (ev.type === 'match.started') {
       const d = ev.data as unknown as MatchStarted;
+      // Stopped again while the disk was still taking the start.
+      if (this.engine.state?.matches.byKey[d.matchKey]?.state === 'aborted') return;
       this.schedule(d.matchKey, Date.parse(ev.at));
     } else if (ev.type === 'match.ended' || ev.type === 'match.aborted' || ev.type === 'match.unloaded') {
       this.cancel(String((ev.data as { matchKey?: unknown }).matchKey));

@@ -2,6 +2,7 @@
 
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
 import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { asking } from '../answers.js';
 import { codeDevice, type AccessStore } from './access.js';
 import type { EventStore } from './eventStore.js';
 import type { LanState } from './lan.js';
@@ -23,6 +24,10 @@ export interface DeskDeps {
   state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];
   append: (input: EnvelopeInput) => AnyEnvelope;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. An answer waits for this by itself (answers.ts). */
+  saved: () => Promise<void>;
+  /** Gives a Stop All or banner change a moment to be saved before the answer says whether it is. */
+  safetySaved: () => Promise<unknown>;
   /** For the emergency banner: on every screen first, then the log, now or once the disk works. */
   appendSafety: (input: EnvelopeInput) => AnyEnvelope;
   lan: () => LanState;
@@ -82,6 +87,8 @@ export function createDeskKit(deps: DeskDeps) {
     append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
   /** Runs a log write that follows a saved change. If the disk refuses it, the change itself stands, and the answer says so. */
   const afterSave = <T>(log: () => T): T => {
+    const request = asking.getStore();
+    if (request) request.fileFirst = true;
     try {
       return log();
     } catch (err) {

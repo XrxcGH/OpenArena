@@ -632,13 +632,13 @@ describe('send final, review counts, and points by part', () => {
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
     // The disk fills just as the rankings are written.
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const cut = await d.ref.post('/api/review/commit', { matchKey: 'qm2' });
-    core.log.append = real;
+    core.log.queue = real;
     expect(cut.status).toBe(500);
     expect(core.state().scoring.results.qm2).toBeDefined();
     expect(core.state().rankings.standings!.asOfMatch).toBe('qm1');
@@ -656,30 +656,30 @@ describe('send final, review counts, and points by part', () => {
 
   it('brings the rankings up to date before it posts a match whose commit stopped there', async () => {
     expect((await d.desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
-    const real = core.log.append.bind(core.log);
+    const real = core.log.queue.bind(core.log);
     await presence(d.tablets);
     for (const step of ['load', 'start', 'end']) expect((await d.desk.post(`/api/match/${step}`, { matchKey: 'qm3' })).status).toBe(200);
     for (const st of ['red', 'blue', 'field'] as const) {
       expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm3', stationId: st, device: `tablet-${st}`, seq: 30, values: st === 'red' ? { 's.red.autoGears': 2 } : {}, final: true })).status).toBe(200);
     }
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     expect((await d.ref.post('/api/review/commit', { matchKey: 'qm3' })).status).toBe(500);
-    core.log.append = real;
+    core.log.queue = real;
     expect((await d.desk.post('/api/match/post', { matchKey: 'qm3' })).status).toBe(200);
     expect(core.state().rankings.standings!.asOfMatch).toBe('qm3');
     expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
   });
 
   it('never says nothing changed once part of an action is saved, and a start stands without its period line', async () => {
-    const real = core.log.append.bind(core.log);
+    const real = core.log.queue.bind(core.log);
     const failOn = (type: string) => {
-      core.log.append = ((input: Parameters<typeof real>[0]) => {
+      core.log.queue = ((input: Parameters<typeof real>[0]) => {
         if (input.type === type) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
         return real(input);
-      }) as typeof core.log.append;
+      }) as typeof core.log.queue;
     };
     failOn('match.loaded');
     const half = await d.desk.post('/api/practice/open', {});
@@ -687,12 +687,12 @@ describe('send final, review counts, and points by part', () => {
     expect(half.body.says).toBe('OpenArena saved only part of this. Check that the disk is not full, then check the match before you try again.');
     failOn('match.scheduled');
     expect((await d.desk.post('/api/practice/open', {})).body.says).toBe('OpenArena could not do that. Nothing was changed. Try again.');
-    core.log.append = real;
+    core.log.queue = real;
     await presence(d.tablets);
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm4' })).status).toBe(200);
     failOn('match.period');
     const start = await d.desk.post('/api/match/start', { matchKey: 'qm4' });
-    core.log.append = real;
+    core.log.queue = real;
     expect(start.status, JSON.stringify(start.body)).toBe(200);
     expect(core.state().matches.byKey.qm4!.state).toBe('running');
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm4' })).status).toBe(200);
@@ -702,13 +702,13 @@ describe('send final, review counts, and points by part', () => {
     for (const st of ['red', 'blue', 'field'] as const) {
       expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm4', stationId: st, device: `tablet-${st}`, seq: 40, values: {}, final: true })).status).toBe(200);
     }
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     expect((await d.ref.post('/api/review/commit', { matchKey: 'qm4' })).status).toBe(500);
-    core.log.append = real;
+    core.log.queue = real;
     const r = await d.ref.post('/api/correction', { matchKey: 'qm4', values: {}, reason: 'Checked the sheet.' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.says).toBe('The score already has these values. The rankings are up to date now.');

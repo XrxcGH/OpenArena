@@ -29,7 +29,7 @@ import {
   teamLabel,
   teamsCsv,
 } from '@openarena/domain';
-import { atomicWrite, type EventFolder } from '../folder.js';
+import { atomicWriteLater, Line, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
 export interface ExportFile {
@@ -123,14 +123,18 @@ function withoutPitLocks(log: AnyEnvelope[]): AnyEnvelope[] {
   });
 }
 
+const line = new Line();
+
 /** Writes every export to exports/; returns the names written. */
-export function writeExports(engine: Engine, folder: EventFolder, events: () => AnyEnvelope[]): string[] {
-  const written: string[] = [];
-  for (const name of EXPORT_NAMES) {
-    const f = buildExport(engine, name, events);
-    if (!f) continue;
-    atomicWrite(folder.path('exports', name), f.body);
-    written.push(name);
-  }
-  return written;
+export function writeExports(engine: Engine, folder: EventFolder, events: () => AnyEnvelope[]): Promise<string[]> {
+  return line.add(async () => {
+    const written: string[] = [];
+    for (const name of EXPORT_NAMES) {
+      const f = buildExport(engine, name, events);
+      if (!f) continue;
+      await atomicWriteLater(folder.path('exports', name), f.body);
+      written.push(name);
+    }
+    return written;
+  });
 }

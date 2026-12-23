@@ -6,7 +6,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@openarena/domain';
-import { atomicWrite } from '../folder.js';
+import { atomicWrite, atomicWriteLater, Line } from '../folder.js';
+import { asking } from '../answers.js';
 import { SetupWriteError } from './eventStore.js';
 
 export interface MachineSettings extends AppSettings {
@@ -22,6 +23,11 @@ type JsonRead<T> = { state: 'missing' } | { state: 'ok'; value: T } | { state: '
 
 export class MachineStore {
   #settings: MachineSettings;
+  /** Files on their way to the disk, by name: the newest text of each. */
+  readonly #going = new Map<string, string>();
+  #later = false;
+  /** Every write that must not hold up the core's thread, one after another. */
+  readonly line = new Line();
 
   constructor(readonly dir: string) {
     mkdirSync(dir, { recursive: true });
@@ -35,9 +41,10 @@ export class MachineStore {
   /** A file that is missing is told apart from one that cannot be read or parsed. */
   readJsonResult<T>(name: string): JsonRead<T> {
     const file = this.path(name);
-    if (!existsSync(file)) return { state: 'missing' };
+    const going = this.#going.get(name);
+    if (going === undefined && !existsSync(file)) return { state: 'missing' };
     try {
-      const value = JSON.parse(readFileSync(file, 'utf8')) as T;
+      const value = JSON.parse(going ?? readFileSync(file, 'utf8')) as T;
       return value !== null && typeof value === 'object' ? { state: 'ok', value } : { state: 'unreadable' };
     } catch {
       return { state: 'unreadable' };
@@ -54,6 +61,37 @@ export class MachineStore {
     const text = `${JSON.stringify(value, null, 2)}\n`;
     atomicWrite(this.path(name), text);
     if (opts.mirror) atomicWrite(this.path(`${name}.bak`), text);
+  }
+
+  /** From here on writeLater does not hold up this thread. */
+  runLater(): void {
+    this.#later = true;
+  }
+
+  /**
+   * writeJson for the files that change while matches run. `claimed`: the page that asked is told it is done, so its
+   * answer waits for it. Reads get the new value at once. A write that fails is not tried again by itself.
+   */
+  writeLater(name: string, value: unknown, opts: { claimed?: boolean } = {}): Promise<void> {
+    if (!this.#later) {
+      this.writeJson(name, value);
+      return Promise.resolve();
+    }
+    const text = `${JSON.stringify(value, null, 2)}\n`;
+    this.#going.set(name, text);
+    const done = this.line.add(async () => {
+      // A newer one is on its way and says all this one does.
+      const newest = this.#going.get(name);
+      if (newest === undefined) return;
+      try {
+        await atomicWriteLater(this.path(name), newest);
+      } finally {
+        if (this.#going.get(name) === newest) this.#going.delete(name);
+      }
+    });
+    if (opts.claimed) asking.getStore()?.saves.push(done);
+    done.catch(() => undefined);
+    return done;
   }
 
   #read(): MachineSettings {

@@ -695,8 +695,8 @@ export class Engine {
           by: actor === 'timer' ? 'timer' : 'desk',
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
-          // The clock ran out whether or not the disk takes it: in force now, and logged with this time once it can be.
-          ...(actor === 'timer' ? { safety: true } : {}),
+          // The match is over whether or not the disk takes it: in force now, and logged with this time once it can be.
+          safety: true,
         }),
         ...this.#reviewWhenReady(record.match.matchKey),
       ],
@@ -757,7 +757,7 @@ export class Engine {
     if (why) return refuse(why);
     return {
       ok: true,
-      events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey })],
+      events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey, safety: true })],
       says: `${matchName(record.match)} is stopped. Next: set it for a replay, ${record.startedAt === null ? '' : 'score what was played, '}or unload it.`,
     };
   }

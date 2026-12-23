@@ -352,6 +352,11 @@ export class RobotService {
     }
   };
 
+  /** The disk refused robot log entries that were already asked for. */
+  notLogged(count: number): void {
+    this.logFailures += count;
+  }
+
   view(): RobotPanelView {
     const setting = this.setting();
     const stations = this.engine ? [this.engine.controller.view()] : [];

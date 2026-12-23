@@ -1,4 +1,4 @@
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,9 @@ function eventFolder(name: string, log = '{"seq":1}\n'): string {
   return ev;
 }
 
+/** Backs up a folder whose log ends at `seq`. */
+const write = (store: BackupStore, ev: string, seq: number) => store.write(ev, 'shop', { name: 'openarena-shop.ndjson', bytes: existsSync(join(ev, 'logs', 'openarena-shop.ndjson')) ? statSync(join(ev, 'logs', 'openarena-shop.ndjson')).size : 0, seq });
+
 describe('backup folders', () => {
   it('tells drives and folders apart, without case on Windows', () => {
     expect(sameDrive('C:\\a', 'c:\\b', 'win32')).toBe(true);
@@ -58,13 +61,13 @@ describe('backup folders', () => {
     expect(store.targetWarnings(ev)).toEqual([BACKUP_SAYS.sameDrive]);
   });
 
-  it('backs up to this computer until a folder is chosen, and records the log entry it reached', () => {
+  it('backs up to this computer until a folder is chosen, and records the log entry it reached', async () => {
     const ev = eventFolder('e2');
     mkdirSync(join(dir, 'm2'), { recursive: true });
     const store = new BackupStore(join(dir, 'm2'), { defaultPath: join(dir, 'default-backups') });
     expect(store.target()).toMatchObject({ label: 'This computer', isDefault: true });
     expect(store.targetWarnings(ev)).toContain(BACKUP_SAYS.onThisComputer);
-    expect(store.write(ev, 'shop', 42).ok).toBe(true);
+    expect((await write(store, ev, 42)).ok).toBe(true);
     const out = join(dir, 'default-backups', backupFolderName('shop'));
     expect(backupInfo(out)).toMatchObject({ eventKey: 'shop', throughSeq: 42 });
     expect(store.setTarget(join(dir, 'usb2'), 'USB', ev)).toEqual([]);
@@ -183,12 +186,12 @@ describe('a backup that already holds a log', () => {
     return { base: join(usb, backupFolderName('shop')), store, grow, event: (who: string, log: string) => eventFolder(`kept-${n}-${who}`, log) };
   };
 
-  it('never replaces another event with the same key, writes beside it, and says so', () => {
+  it('never replaces another event with the same key, writes beside it, and says so', async () => {
     const { base, store, event, grow } = setup();
-    store('old').write(event('old', lines('old', 500)), 'shop', 500);
+    await write(store('old'), event('old', lines('old', 500)), 500);
     const spare = event('spare', lines('new', 3));
     const s = store('spare');
-    expect(s.write(spare, 'shop', 3)).toMatchObject({ ok: true });
+    expect(await write(s, spare, 3)).toMatchObject({ ok: true });
     expect(logOf(base)).toBe(lines('old', 500));
     expect(backupInfo(base).throughSeq).toBe(500);
     expect(logOf(`${base}-2`)).toBe(lines('new', 3));
@@ -196,74 +199,74 @@ describe('a backup that already holds a log', () => {
     expect(s.targetWarnings(spare).join(' ')).toContain(backupFolderName('shop'));
     // A new event that grows past the old one still never replaces it, and keeps its own folder, also after a restart.
     grow(spare, lines('new', 900));
-    expect(store('spare').write(spare, 'shop', 900).ok).toBe(true);
+    expect((await write(store('spare'), spare, 900)).ok).toBe(true);
     expect(logOf(base)).toBe(lines('old', 500));
     expect(logOf(`${base}-2`)).toBe(lines('new', 900));
     expect(existsSync(`${base}-3`)).toBe(false);
   });
 
-  it('never replaces a longer log of the same event, or one that went another way', () => {
+  it('never replaces a longer log of the same event, or one that went another way', async () => {
     const { base, store, event, grow } = setup();
-    store('a').write(event('a', lines('a', 100)), 'shop', 100);
+    await write(store('a'), event('a', lines('a', 100)), 100);
     const behind = event('behind', lines('a', 40));
     const s = store('behind');
-    s.write(behind, 'shop', 40);
+    await write(s, behind, 40);
     expect(logOf(base)).toBe(lines('a', 100));
     // The same first 40 entries, then its own: longer now, but the backup holds 60 entries it does not.
     grow(behind, lines('a', 40) + lines('b', 200, 41));
-    s.write(behind, 'shop', 240);
+    await write(s, behind, 240);
     expect(logOf(base)).toBe(lines('a', 100));
     expect(logOf(`${base}-2`)).toBe(lines('a', 40) + lines('b', 200, 41));
   });
 
-  it('keeps one folder for an event that goes on, and for one restored from that folder', () => {
+  it('keeps one folder for an event that goes on, and for one restored from that folder', async () => {
     const { base, store, event, grow } = setup();
     const ev = event('a', lines('a', 10));
     const s = store('a');
     for (const len of [10, 11, 11, 60]) {
       grow(ev, lines('a', len));
-      expect(s.write(ev, 'shop', len).ok).toBe(true);
+      expect((await write(s, ev, len)).ok).toBe(true);
       expect(logOf(base)).toBe(lines('a', len));
     }
     const spare = join(dir, `kept-${n}-restored`);
     expect(restoreFromBackup(base, spare).ok).toBe(true);
     grow(spare, lines('a', 60) + lines('r', 5, 61));
     const r = store('spare');
-    expect(r.write(spare, 'shop', 65).ok).toBe(true);
+    expect((await write(r, spare, 65)).ok).toBe(true);
     expect(logOf(base)).toBe(lines('a', 60) + lines('r', 5, 61));
     expect(r.kept()).toBeNull();
     expect(existsSync(`${base}-2`)).toBe(false);
     // The old computer comes back: its shorter record does not replace the event that went on.
-    s.write(ev, 'shop', 60);
+    await write(s, ev, 60);
     expect(logOf(base)).toBe(lines('a', 60) + lines('r', 5, 61));
   });
 
-  it('goes on in the numbered folder an event was restored from', () => {
+  it('goes on in the numbered folder an event was restored from', async () => {
     const { base, store, event, grow } = setup();
-    store('old').write(event('old', lines('old', 9)), 'shop', 9);
-    store('b').write(event('b', lines('b', 5)), 'shop', 5);
+    await write(store('old'), event('old', lines('old', 9)), 9);
+    await write(store('b'), event('b', lines('b', 5)), 5);
     const spare = join(dir, `kept-${n}-restored`);
     restoreFromBackup(`${base}-2`, spare);
     grow(spare, lines('b', 6));
-    store('c').write(spare, 'shop', 6);
+    await write(store('c'), spare, 6);
     expect(logOf(`${base}-2`)).toBe(lines('b', 6));
     expect(existsSync(`${base}-3`)).toBe(false);
   });
 
-  it('replaces its own backup that ends in a partial entry', () => {
+  it('replaces its own backup that ends in a partial entry', async () => {
     const { base, store, event, grow } = setup();
     const ev = event('a', `${lines('a', 4)}{"seq":5,"id"`);
-    store('a').write(ev, 'shop', 4);
+    await write(store('a'), ev, 4);
     grow(ev, lines('a', 5));
-    store('a').write(ev, 'shop', 5);
+    await write(store('a'), ev, 5);
     expect(logOf(base)).toBe(lines('a', 5));
   });
 
-  it('does not write over a log it cannot check, and leaves it as it was', () => {
+  it('does not write over a log it cannot check, and leaves it as it was', async () => {
     const { base, store, event } = setup();
     // A folder where the log file goes cannot be read as a log.
     mkdirSync(join(base, 'logs', 'openarena-shop.ndjson'), { recursive: true });
-    expect(store('a').write(event('a', lines('a', 2)), 'shop', 2).ok).toBe(true);
+    expect((await write(store('a'), event('a', lines('a', 2)), 2)).ok).toBe(true);
     expect(logOf(`${base}-2`)).toBe(lines('a', 2));
   });
 });
@@ -272,18 +275,18 @@ describe('a staged restore', () => {
   const machine = join(dir, 'machine');
   mkdirSync(machine, { recursive: true });
 
-  function backupOf(name: string): string {
+  async function backupOf(name: string): Promise<string> {
     const src = eventFolder(`${name}-src`, '{"seq":1,"restored":true}\n');
     const m = join(dir, `${name}-m`);
     mkdirSync(m, { recursive: true });
     const store = new BackupStore(m, { defaultPath: join(dir, `${name}-bk`) });
-    store.write(src, 'shop', 1);
+    await write(store, src, 1);
     return join(dir, `${name}-bk`, backupFolderName('shop'));
   }
 
-  it('runs only after a clean stop the operator chose', () => {
+  it('runs only after a clean stop the operator chose', async () => {
     const ev = eventFolder('live');
-    const from = backupOf('a');
+    const from = await backupOf('a');
     const stager = new RestoreStager(machine, ev);
     expect(stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 }).armed).toBe(true);
     // A new stager is a new run: a crash restart is never armed.
@@ -301,9 +304,9 @@ describe('a staged restore', () => {
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('restored');
   });
 
-  it('restores a backup with read only files, and the restored files can be written', () => {
+  it('restores a backup with read only files, and the restored files can be written', async () => {
     const ev = eventFolder('protected');
-    const from = backupOf('protected');
+    const from = await backupOf('protected');
     const files = ['event.json', join('logs', 'openarena-shop.ndjson')];
     for (const f of files) chmodSync(join(from, f), 0o444);
     const stager = new RestoreStager(machine, ev);
@@ -315,9 +318,9 @@ describe('a staged restore', () => {
     for (const f of files) chmodSync(join(from, f), 0o666);
   });
 
-  it('never applies an older file with no id', () => {
+  it('never applies an older file with no id', async () => {
     const ev = eventFolder('legacy');
-    writeFileSync(join(machine, RESTORE_PENDING), JSON.stringify({ path: backupOf('b'), dataDir: ev }));
+    writeFileSync(join(machine, RESTORE_PENDING), JSON.stringify({ path: await backupOf('b'), dataDir: ev }));
     writeFileSync(join(machine, RESTORE_GO), JSON.stringify({ id: 'anything' }));
     expect(applyStagedRestore(machine, ev)).toBeNull();
     expect(existsSync(join(machine, RESTORE_PENDING))).toBe(true);

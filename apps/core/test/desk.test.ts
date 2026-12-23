@@ -1,10 +1,11 @@
 import { X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DeskInfo } from '@openarena/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { says, type DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
@@ -194,14 +195,14 @@ describe('field system mode switch', () => {
   });
 
   it('says only part was saved when the disk fails halfway through a switch, and finishes when it is sent again', async () => {
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'desk.mode.changed') throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const body = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN };
     const half = await call('/api/event/mode', body);
-    core.log.append = real;
+    core.log.queue = real;
     expect(half.status).toBe(500);
     expect(half.json.says).toBe('OpenArena saved only part of this. Free disk space or check the drive, then try again.');
     expect((await call('/api/event/mode', body)).status).toBe(200);
@@ -366,13 +367,26 @@ describe('event log health', () => {
 
   it('says the log is not writing after a disk error, and writing again after the next good append', async () => {
     expect((await desk()).health.logOk).toBe(true);
-    const spy = vi.spyOn(core.log, 'append').mockImplementationOnce(() => {
-      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
-    });
-    expect(() => core.append(input)).toThrow(/no space/);
+    const { fsync } = fs;
+    let failed = false;
+    fs.fsync = ((fd: number, done: (err: Error | null) => void) => {
+      if (failed) return fsync(fd, done);
+      failed = true;
+      setImmediate(done, Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    }) as unknown as typeof fsync;
+    syncBuiltinESMExports();
+    try {
+      const { lastSeq } = core.state().meta;
+      core.append(input);
+      await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
+      expect(core.state().meta.lastSeq).toBe(lastSeq);
+    } finally {
+      fs.fsync = fsync;
+      syncBuiltinESMExports();
+    }
     expect((await desk()).health.logOk).toBe(false);
-    spy.mockRestore();
     core.append(input);
+    await core.saved();
     expect((await desk()).health.logOk).toBe(true);
   });
 

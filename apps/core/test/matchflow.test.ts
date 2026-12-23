@@ -153,6 +153,7 @@ describe('a stopped match on the core computer', () => {
     expect((await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 1, values: {} })).status).toBe(200);
     expect(core.state().scoring.entries.qm1).toBeDefined();
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: ['qm1'], overrides: ['qm1'], failed: 0 });
     expect(core.state().matches.byKey.qm1!.state).toBe('aborted');
     const ev = lastOf(core, 'match.aborted', 'qm1')!;
@@ -330,6 +331,7 @@ describe('a team-hosted practice', () => {
     expect(override.data).toMatchObject({ byRole: 'desk', missing: ['red', 'blue', 'field'] });
     expect(override.by).toBe('desk');
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: ['qm1'], overrides: [], failed: 0 });
     expect(lastOf(core, 'match.aborted', 'qm1')!.data).toMatchObject({ cause: 'stopAll', officialOverride: false });
     const unload = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
@@ -354,6 +356,7 @@ describe('a practice match stopped by Stop All', () => {
     const key = open.body.result.matchKey as string;
     expect((await d.desk.post('/api/match/start', { matchKey: key })).status).toBe(200);
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: [key], overrides: [], failed: 0 });
     expect(lastOf(core, 'match.aborted', key)!.data).toMatchObject({ cause: 'stopAll', officialOverride: false });
     expect((await d.desk.post('/api/match/resume', { matchKey: key })).status).toBe(200);

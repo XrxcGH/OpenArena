@@ -39,8 +39,8 @@ export interface ApiDeps {
   backups: BackupStore;
   folder: EventFolder;
   events: () => AnyEnvelope[];
-  /** Writes a backup now and logs it; returns what happened. */
-  backupNow: (why: 'commit' | 'manual' | 'interval') => { ok: boolean; reason: string | null } | null;
+  /** Writes a backup now, once all that is logged is on the disk, and logs it; resolves to what happened. */
+  backupNow: (why: 'commit' | 'manual' | 'interval') => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Stages a restore for the next start. */
   stageRestore: (path: string) => string[];
   /** Logs that a setting section changed (never values). */
@@ -183,7 +183,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     roles: ['desk', 'admin'],
     loopbackOnly: false,
     says: 'Writes every export to the event folder.',
-    handle: (d) => ok({ ok: true, written: writeExports(d.engine, d.folder, d.events) }),
+    handle: async (d) => ok({ ok: true, written: await writeExports(d.engine, d.folder, d.events) }),
   },
 
   ...PLAYOFF_API_ROUTES,
@@ -336,13 +336,13 @@ function followed(d: ApiDeps, c: Ctx, r: CommandResult, saved = r.ok ? r.says : 
 }
 
 /** A commit or correction answers with the backup it wrote, so the page can say when that failed. */
-function withBackup(d: ApiDeps, r: CommandResult): Reply {
-  const backup = r.ok ? d.backupNow('commit') : null;
+async function withBackup(d: ApiDeps, r: CommandResult): Promise<Reply> {
+  const backup = r.ok ? await d.backupNow('commit') : null;
   const reply = fromCommand(r);
   return r.ok ? { ...reply, body: { ...(reply.body as Record<string, unknown>), backup } } : reply;
 }
 
-function commit(d: ApiDeps, c: Ctx): Reply {
+async function commit(d: ApiDeps, c: Ctx): Promise<Reply> {
   const before = d.engine.state.meta.lastSeq;
   let r: CommandResult;
   try {
@@ -355,7 +355,7 @@ function commit(d: ApiDeps, c: Ctx): Reply {
   return withBackup(d, followed(d, c, r));
 }
 
-function correction(d: ApiDeps, c: Ctx): Reply {
+async function correction(d: ApiDeps, c: Ctx): Promise<Reply> {
   const before = d.engine.state.meta.lastSeq;
   let r: CommandResult;
   try {

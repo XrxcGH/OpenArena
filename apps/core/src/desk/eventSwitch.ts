@@ -66,7 +66,9 @@ export interface EventSwitchDeps {
   access: AccessStore;
   engine: Engine;
   backups: BackupStore;
-  backupNow: () => unknown;
+  backupNow: () => Promise<unknown>;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved: () => Promise<void>;
   /** Restarts the core by itself when the page that chose the event does not. */
   restartSoon: () => void;
   cancelRestart: () => void;
@@ -199,7 +201,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       }
       const { robotStop, matchesAborted } = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
       try {
-        deps.backupNow();
+        await deps.backupNow();
       } catch {
         // A failed backup is logged by backupNow when it can be; the close goes on.
       }
@@ -209,6 +211,8 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       const id = next.kind === 'open' ? next.id : made;
       const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop, matchesAborted, sessionsEnded }, byRole);
+      await deps.saved();
+      if (deps.state().alerts.emergency) return stay(LIBRARY_SAYS.emergency);
       library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
       chosen = { made };
       calledOff = false;
@@ -256,6 +260,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     let logged = true;
     try {
       engine.writeDesk('desk.event.deleted', { eventKey: r.eventKey, copies: r.copies, byRole }, byRole);
+      await deps.saved();
     } catch {
       logged = false;
     }

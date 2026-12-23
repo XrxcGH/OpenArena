@@ -154,14 +154,14 @@ describe('the root and the working authority', () => {
     expect(new X509Certificate(moved.certPem).checkIP('10.0.0.7')).toBe('10.0.0.7');
   });
 
-  it('writes no root key anywhere: after setup, a backup, a restart, and a renewal', () => {
+  it('writes no root key anywhere: after setup, a backup, a restart, and a renewal', async () => {
     const eventDir = join(dir, 'events', 'shop');
     mkdirSync(join(eventDir, 'logs'), { recursive: true });
     writeFileSync(join(eventDir, 'logs', 'a.ndjson'), '{}\n');
     const roots: X509Certificate[] = [];
     for (const n of [0, 1, 371]) {
       roots.push(new X509Certificate(at(n).caDer));
-      expect(new BackupStore(dir, { defaultPath: join(dir, 'backups') }).write(eventDir, 'shop').ok).toBe(true);
+      expect((await new BackupStore(dir, { defaultPath: join(dir, 'backups') }).write(eventDir, 'shop')).ok).toBe(true);
     }
     const keys = keysUnder(dir);
     expect(keys.map((k) => k.name).sort()).toEqual(['chain-copy.pem', 'chain-previous.pem', 'chain.pem', 'server-key.pem']);

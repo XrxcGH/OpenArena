@@ -79,6 +79,7 @@ describe('core server', () => {
 
   it('feeds public events only, and resumes over WebSocket', async () => {
     core.append({ program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: 'hold', message: 'Matches are on hold.', raisedBy: 'desk' } });
+    await core.saved();
     const feed = (await (await get('/api/feed?afterSeq=0')).json()) as { ok: boolean; events: Array<{ type: string }> };
     expect(feed.ok).toBe(true);
     expect(feed.events.map((e) => e.type)).toEqual(['emergency.raised']);

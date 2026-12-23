@@ -83,8 +83,8 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     roles: ['desk', 'admin'],
     loopbackOnly: false,
     says: 'Writes a backup now.',
-    handle: (d) => {
-      const r = d.backupNow('manual');
+    handle: async (d) => {
+      const r = await d.backupNow('manual');
       if (!r) return fail(409, says('backup.noLocation'));
       return r.ok ? ok() : fail(500, `${r.reason ?? ''} ${message('backup.failed').todo}`.trim());
     },
@@ -95,11 +95,11 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     roles: ADMIN,
     loopbackOnly: true,
     says: 'Sets the backup folder (on this computer).',
-    handle: (d, c) => {
+    handle: async (d, c) => {
       const problems = d.backups.setTarget(c.body.path, c.body.label, d.folder.root, restoreOf(d)?.eventsRoot ?? null);
       if (problems.length > 0) return fail(422, 'The backup folder was not set.', problems);
       d.configChanged('backup', 'admin');
-      const r = d.backupNow('manual');
+      const r = await d.backupNow('manual');
       return ok({ ok: true, firstBackup: r, warnings: d.backups.targetWarnings(d.folder.root) });
     },
   },

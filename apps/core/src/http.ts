@@ -726,7 +726,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       resend(stream, afterSeq, true);
     };
     send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
-    const unsubscribe = deps.bus.subscribe((event) => {
+    const unsubscribe = deps.bus.subscribe((event, late) => {
+      // A link counts by seq, so it would leave this one out: it loads the state again.
+      if (late) return void ((live || resending) && (event.visibility === 'public' || changesPublicState(event, deps.getState())) && send({ t: 'reload', reason: 'late' }));
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
@@ -781,6 +783,11 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       unsubscribe();
     });
   }
+
+  // Links connect again and start from the core's seq.
+  deps.bus.onRenumber(() => {
+    for (const client of wss.clients) client.terminate();
+  });
 
   // A server waits for its open links before it closes, so they end first; else one screen would hold up a restart.
   const close = server.close.bind(server);

@@ -6,8 +6,13 @@
  *   last good line and writes `log.opened`.
  * - Every append is validated first (catalog types only) and flushed to disk
  *   before it is acknowledged.
+ * - A running core never waits for that on its own thread: queue() gives an
+ *   event its place, the disk takes everything that waits in one save, and
+ *   settled() says when it did. Whoever asked for the event is answered after.
  * - A Stop All or an emergency banner change cannot wait for the disk: it is
- *   held, with its seq, and written before anything else once a write works.
+ *   held, with its seq, and written in its place. One the disk refuses stays,
+ *   and is written before anything else once a write works. What else waited
+ *   with it is taken back, so the log never has a gap.
  * - An append that fails part way is cut back off, so the file ends after the
  *   last good event. While it cannot be cut, the log refuses every append.
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
@@ -31,7 +36,7 @@ import {
   type ProgramRegistry,
 } from '@openarena/event-log';
 import { says, type LogDamage } from '@openarena/domain';
-import { atomicWrite, writeAll, type EventFolder } from './folder.js';
+import { atomicWrite, fsyncLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -79,6 +84,24 @@ export interface LogReadResult {
   damaged: boolean;
   /** True when the final line was torn by a crash. */
   tornTail: boolean;
+}
+
+/** An event that has its place in the log and is not in the file yet. */
+interface Waiting {
+  event: AnyEnvelope;
+  /** In force already, so it stays until the disk takes it. */
+  safety: boolean;
+  since: number;
+}
+
+/** What a running core does when the disk took, or refused, what waited. */
+export interface LogHooks {
+  /** These are on the disk now, in this order. `safety`: it was held, so it was in force before. */
+  saved(entries: ReadonlyArray<{ event: AnyEnvelope; safety: boolean }>): void;
+  /** Of the safety events a refused save left, the ones that still apply without the events that were lost. */
+  stillApply(held: readonly AnyEnvelope[]): readonly AnyEnvelope[];
+  /** `lost` never happened. What is still held goes on from the last saved event; `moved`: some of it has a new seq. */
+  refused(err: LogWriteError, lost: readonly AnyEnvelope[], moved: boolean): void;
 }
 
 /** File name for a stream; `:` is not allowed in Windows file names. */
@@ -222,8 +245,15 @@ export class EventLog {
   #closed = false;
   /** Where the file must be cut after an append that failed and could not be taken back out; null when it ends clean. */
   #cutTo: number | null = null;
-  /** Events already in force that the file does not have yet, oldest first. */
-  #held: AnyEnvelope[] = [];
+  /** Events the file does not have yet, oldest first. Until hooks are set, only safety events. */
+  #queue: Waiting[] = [];
+  #hooks: LogHooks | null = null;
+  #saving = false;
+  #soon = false;
+  /** Who waits for the queue up to and with `last`. */
+  #waiters: Array<{ last: Waiting; done: (saved: LogWriteError | null) => void }> = [];
+  /** The size of the file up to the last saved event. */
+  #bytes = 0;
 
   private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
     this.#opts = opts;
@@ -320,25 +350,132 @@ export class EventLog {
 
   /** Validates one event and gives it the next seq without writing it. Every append writes it first; so does writeHeld. */
   hold(input: EnvelopeInput): AnyEnvelope {
-    if (this.#closed) throw new LogAppendError('The event log is closed.', []);
-    const event = this.#make(input);
-    this.#held.push(event);
-    return event;
+    return this.#wait(input, true);
   }
 
   /** Writes the held events, in order. Throws LogWriteError at the first the disk refuses, and keeps that one and the rest. */
   writeHeld(): void {
-    while (!this.#closed && this.#held.length > 0) {
-      const event = this.#held[0]!;
+    while (!this.#closed && this.#queue.length > 0) {
+      const { event } = this.#queue[0]!;
       this.#write(toNdjsonLine(event));
       this.events.push(event);
-      this.#held.shift();
+      this.#queue.shift();
     }
   }
 
   /** Events in force that are not in the file, oldest first. */
   get held(): readonly AnyEnvelope[] {
-    return this.#held;
+    return this.#queue.filter((w) => w.safety).map((w) => w.event);
+  }
+
+  /** From here on no save holds up this thread: use queue, hold and settled, and not append. */
+  runLater(hooks: LogHooks): void {
+    this.#hooks = hooks;
+  }
+
+  /** Validates one event and gives it the next seq. It is on the disk once settled() resolves. */
+  queue(input: EnvelopeInput): AnyEnvelope {
+    return this.#wait(input, false);
+  }
+
+  /** How long the oldest event has waited for the disk, in ms; 0 when none does. */
+  get waitedMs(): number {
+    return this.#queue.length === 0 ? 0 : performance.now() - this.#queue[0]!.since;
+  }
+
+  /** Resolves once everything asked for so far is on the disk. Rejects with LogWriteError when the disk refused it. A held event waits for the next save that works, so this never rejects for one. */
+  settled(): Promise<void> {
+    const last = this.#queue.filter((w) => !w.safety).at(-1);
+    if (!last) return Promise.resolve();
+    return new Promise((resolve, reject) => this.#waiters.push({ last, done: (err) => (err ? reject(err) : resolve()) }));
+  }
+
+  /** Resolves true once everything held now is on the disk, and false as soon as the disk refuses it. */
+  heldSettled(): Promise<boolean> {
+    const last = this.#queue.filter((w) => w.safety).at(-1);
+    if (!last) return Promise.resolve(true);
+    return new Promise((resolve) => this.#waiters.push({ last, done: (err) => resolve(err === null) }));
+  }
+
+  /** Tries again to save what is held. */
+  saveSoon(): void {
+    if (this.#soon || this.#saving || !this.#hooks) return;
+    this.#soon = true;
+    // After the code that is running now, so all it logs goes in one save.
+    queueMicrotask(() => {
+      this.#soon = false;
+      if (!this.#saving) void this.#save();
+    });
+  }
+
+  /** The file, its size and its last seq, as far as everything in it is saved. A copy of just that much is a whole log. */
+  get saved(): { name: string; bytes: number; seq: number } {
+    return { name: streamFileName(this.stream), bytes: this.#bytes, seq: this.events.length };
+  }
+
+  #wait(input: EnvelopeInput, safety: boolean): AnyEnvelope {
+    if (this.#closed) throw new LogAppendError('The event log is closed.', []);
+    const event = this.#make(input);
+    this.#queue.push({ event, safety, since: performance.now() });
+    this.saveSoon();
+    return event;
+  }
+
+  /** Saves everything that waits, all that came meanwhile in one next save, until nothing waits or the disk refuses. */
+  async #save(): Promise<void> {
+    this.#saving = true;
+    while (this.#queue.length > 0 && !this.#closed) {
+      const batch = [...this.#queue];
+      try {
+        await this.#writeLater(batch.map((w) => toNdjsonLine(w.event)).join(''));
+      } catch (err) {
+        // What is held was refused beside other events, or came after them. It gets one try without them.
+        if (this.#refuse(err as LogWriteError)) continue;
+        break;
+      }
+      this.#queue.splice(0, batch.length);
+      for (const w of batch) this.events.push(w.event);
+      this.#tell((h) => h.saved(batch));
+      this.#answer((w) => batch.includes(w), null);
+    }
+    this.#saving = false;
+    // Asked for while the refusal was told.
+    if (this.#queue.some((w) => !w.safety)) this.saveSoon();
+  }
+
+  /** A fault in what the core does with a save never stops the saves after it. */
+  #tell(tell: (hooks: LogHooks) => void): void {
+    try {
+      if (this.#hooks) tell(this.#hooks);
+    } catch (err) {
+      console.error(`OpenArena hit an error after a save: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Takes back everything that is not in force. True when that leaves something to save without it. */
+  #refuse(err: LogWriteError): boolean {
+    const waiting = this.#queue;
+    const lost = waiting.filter((w) => !w.safety);
+    const held = waiting.filter((w) => w.safety);
+    const still = lost.length === 0 ? null : new Set(this.#hooks?.stillApply(held.map((w) => w.event)));
+    let moved = false;
+    this.#queue = held.filter((w) => !still || still.has(w.event));
+    this.#queue.forEach((w, i) => {
+      const seq = this.events.length + 1 + i;
+      if (w.event.seq === seq) return;
+      moved = true;
+      w.event = { ...w.event, seq } as AnyEnvelope;
+    });
+    this.#tell((h) => h.refused(err, lost.map((w) => w.event), moved || this.#queue.length < held.length));
+    const again = lost.length > 0 && this.#queue.length > 0;
+    this.#answer((w) => !again || !this.#queue.includes(w), err);
+    return again;
+  }
+
+  #answer(about: (w: Waiting) => boolean, err: LogWriteError | null): void {
+    const now = this.#waiters.filter((x) => about(x.last));
+    this.#waiters = this.#waiters.filter((x) => !now.includes(x));
+    for (const x of now) x.done(err);
   }
 
   /** Writes what an earlier run held, unchanged, where it still follows the last entry. An entry the log has is left out. */
@@ -362,7 +499,7 @@ export class EventLog {
     const event = {
       schemaVersion: SCHEMA_VERSION,
       stream: this.stream,
-      seq: this.events.length + this.#held.length + 1,
+      seq: this.events.length + this.#queue.length + 1,
       id: this.#ulid(this.#idMs),
       at: input.at ?? formatAt(now),
     } as AnyEnvelope;
@@ -384,8 +521,10 @@ export class EventLog {
       throw new LogWriteError('log.writeFailed', err);
     }
     try {
-      writeAll(this.#fd, Buffer.from(text, 'utf8'));
+      const bytes = Buffer.from(text, 'utf8');
+      writeAll(this.#fd, bytes);
       fsyncSync(this.#fd);
+      this.#bytes = size + bytes.length;
     } catch (err) {
       this.#cutTo = size;
       this.#cutBack();
@@ -399,6 +538,38 @@ export class EventLog {
     try {
       truncateSync(this.file, this.#cutTo);
       fsyncSync(this.#fd);
+    } catch (err) {
+      throw new LogWriteError('log.notRepaired', err);
+    }
+    this.#cutTo = null;
+  }
+
+  /** #write, without holding up this thread. */
+  async #writeLater(text: string): Promise<void> {
+    await this.#cutBackLater();
+    let size: number;
+    try {
+      size = await sizeLater(this.#fd);
+    } catch (err) {
+      throw new LogWriteError('log.writeFailed', err);
+    }
+    try {
+      const bytes = Buffer.from(text, 'utf8');
+      await writeAllLater(this.#fd, bytes);
+      await fsyncLater(this.#fd);
+      this.#bytes = size + bytes.length;
+    } catch (err) {
+      this.#cutTo = size;
+      await this.#cutBackLater();
+      throw new LogWriteError('log.writeFailed', err);
+    }
+  }
+
+  async #cutBackLater(): Promise<void> {
+    if (this.#cutTo === null) return;
+    try {
+      await truncateLater(this.file, this.#cutTo);
+      await fsyncLater(this.#fd);
     } catch (err) {
       throw new LogWriteError('log.notRepaired', err);
     }

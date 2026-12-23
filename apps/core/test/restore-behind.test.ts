@@ -49,11 +49,12 @@ async function restart(): Promise<void> {
 }
 
 const base = { program: 'ftc', eventKey: KEY, source: 'openarena', confidence: 'authoritative', visibility: 'public' } as const;
-function score(...numbers: number[]): void {
+async function score(...numbers: number[]): Promise<void> {
   for (const n of numbers) {
     core.append({ ...base, type: 'match.scheduled', data: { matchKey: `Q${n}`, level: 'qualification', number: n, fieldId: 'f1', scheduledStart: '2027-01-16T09:00:00.000-06:00', sides: [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }] } } as EnvelopeInput);
     core.append({ ...base, type: 'match.committed', data: { matchKey: `Q${n}` } } as EnvelopeInput);
   }
+  await core.saved();
 }
 
 const list = async (): Promise<EventSummary[]> => (await admin.get('/api/events')).body.events;
@@ -106,15 +107,15 @@ describe('a backup that lacks its setup files', () => {
 
 describe('a restore from a backup that is behind the open event', () => {
   it('says what will be missing, keeps the newer results on their own row, and never deletes them with the event', async () => {
-    score(1);
+    await score(1);
     expect((await admin.post('/api/backup/now', {})).status).toBe(200);
     // Equal, but for what OpenArena logs about the backup itself: no alarm.
     expect(await check()).toMatchObject({ keptIn: null, compare: { behind: false, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: null } });
-    score(2, 3, 4);
+    await score(2, 3, 4);
     expect((await check()).compare).toEqual({ behind: true, backupScored: 1, eventScored: 4, missingMatches: ['Q2', 'Q3', 'Q4'], missingSince: expect.any(String) });
     // Staged, and then another match is scored before the restart.
     expect((await admin.post('/api/backup/restore', { path: backupDir(), confirm: true, adminCode: ADMIN })).status).toBe(200);
-    score(5);
+    await score(5);
     expect((await admin.get('/api/backup')).body.staged.compare).toMatchObject({ behind: true, eventScored: 5, missingMatches: ['Q2', 'Q3', 'Q4', 'Q5'] });
     await restart();
 
@@ -133,7 +134,7 @@ describe('a restore from a backup that is behind the open event', () => {
     const before = eventLog();
     await boot();
     expect(core.log.events.filter((e) => e.type === 'match.committed')).toHaveLength(5);
-    score(6);
+    await score(6);
     // Its backup goes beside the one of the restored event, and never over it.
     expect((await admin.post('/api/backup/now', {})).status).toBe(200);
     expect(eventLog()).toBe(before);
@@ -152,7 +153,7 @@ describe('a restore from a backup that is behind the open event', () => {
   }, 60_000);
 
   it('says that a backup with the same event key is from a different event', async () => {
-    score(1);
+    await score(1);
     expect((await admin.post('/api/backup/now', {})).status).toBe(200);
     const other = join(dir, 'backups', 'other');
     cpSync(backupDir(), other, { recursive: true });
@@ -166,15 +167,15 @@ describe('a restore from a backup that is behind the open event', () => {
   });
 
   it('several restores in a row keep every folder that has results of its own', async () => {
-    score(1);
+    await score(1);
     await admin.post('/api/backup/now', {});
     // A copy no later backup writes over.
     const usb = join(dir, 'usb');
     mkdirSync(join(usb, 'logs'), { recursive: true });
     for (const f of ['event.json', 'backup.json', join('logs', `openarena%3A${KEY}.ndjson`)]) writeFileSync(join(usb, f), readFileSync(join(backupDir(), f)));
-    score(2, 3);
+    await score(2, 3);
     await restore(usb);
-    score(4);
+    await score(4);
     await restore(usb);
     // Nothing was entered after this one, so it adds no row.
     await restore(usb);
@@ -185,12 +186,12 @@ describe('a restore from a backup that is behind the open event', () => {
 
   it('marks a kept copy only while the event it is a copy of is there, and nothing was restored into it', async () => {
     const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
-    score(1);
+    await score(1);
     await admin.post('/api/backup/now', {});
     const usb = join(dir, 'usb');
     mkdirSync(join(usb, 'logs'), { recursive: true });
     for (const f of ['event.json', 'backup.json', join('logs', `openarena%3A${KEY}.ndjson`)]) writeFileSync(join(usb, f), readFileSync(join(backupDir(), f)));
-    score(2);
+    await score(2);
     await restore(usb);
     const aside = (await list()).find((e) => e.movedAside)!;
     expect(await keptCopy()).toBeNull();
@@ -204,9 +205,9 @@ describe('a restore from a backup that is behind the open event', () => {
 
   it('does not mark a kept copy once the other folder is gone', async () => {
     const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
-    score(1);
+    await score(1);
     await admin.post('/api/backup/now', {});
-    score(2);
+    await score(2);
     await restore();
     const aside = (await list()).find((e) => e.movedAside)!;
     expect((await admin.post('/api/events/open', { id: aside.id })).status).toBe(200);
@@ -219,9 +220,9 @@ describe('a restore from a backup that is behind the open event', () => {
   }, 60_000);
 
   it('is refused while another OpenArena has the other folder of the same event open', async () => {
-    score(1);
+    await score(1);
     await admin.post('/api/backup/now', {});
-    score(2);
+    await score(2);
     await restore();
     const aside = (await list()).find((e) => e.movedAside)!;
     expect((await admin.post('/api/events/close', {})).status).toBe(200);
