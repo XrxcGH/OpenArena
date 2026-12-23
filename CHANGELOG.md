@@ -60,6 +60,7 @@ Released 2026-12-23.
 - **OpenArena does not check its core, operator UI, or screens at start.** Only the code of the desktop window is checked. Install only the file from this page, and compare its SHA-256.
 - **A pit closed in another window less than about 3 seconds before you save a typed layout** can be opened again without a question.
 - **A scorer who was still counting** when the head referee set a value, with nothing sent back, can send the old number as final, and OpenArena does not ask. The value of the head referee counts.
+- **A slow disk can delay everything, Stop All too.** OpenArena waits until each change is saved to disk. That usually takes a few milliseconds, but a busy disk can take a second or more, and a Stop All pressed in that time waits for it. Do not copy large files or install updates on the event computer during matches, and keep a person ready to stop the robots by hand.
 - The known limits of beta 10 still apply.
 
 ## 0.1.0-beta.10
