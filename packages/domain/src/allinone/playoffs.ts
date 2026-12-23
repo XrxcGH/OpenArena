@@ -1,311 +1,18 @@
 /**
- * Alliance selection and the playoff bracket: pure folds of the playoffs
- * slice, so the core, the desk, and the screens agree.
- *
- * Selection: the top seeds are captains; alliances pick in serpentine order.
- * An accepted invitation to a lower captain moves the alliances below it up
- * one and seats the highest seed left as the last captain.
- *
- * Bracket: the pack's playoff format, in its order. The trailing entries that
- * share the last entry's two slots are the finals (F1, F2, ...); every other
- * entry is a playoff match numbered in list order (M1, M2, ...). Attempt 2 and
- * later of an entry is a tie replay. The bracket moves only on a committed or
- * posted result.
+ * The playoff bracket: the pack's playoff format, in its order. The trailing
+ * entries that share the last entry's two slots are the finals (F1, F2, ...);
+ * every other entry is a playoff match numbered in list order (M1, M2, ...).
+ * Attempt 2 and later of an entry is a tie replay. The bracket moves only on a
+ * committed or posted result.
  */
 
 import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
-import type { AllianceRules, BracketMatch, PlayoffFormat, SeasonPack, SlotRef } from '@openarena/schemas';
-import type { EventSettings } from '../event.js';
+import type { BracketMatch, PlayoffFormat, SlotRef } from '@openarena/schemas';
 import type { MatchLevel, MatchState } from '../match.js';
 import type { MatchResult } from '../results.js';
-import type { OpenArenaState, PlayoffAnswer, PlayoffsSlice } from '../state.js';
-import { emptyPlayoffs } from '../state.js';
-
-// ---------------------------------------------------------------------------
-// Copy
-// ---------------------------------------------------------------------------
-
-const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-
-/** Every sentence the desk shows for alliance selection and playoffs. */
-export const PLAYOFF_SAYS = {
-  title: 'Alliances and playoffs',
-  sub: 'Alliance selection from the qualification rankings, then the playoff bracket.',
-  noAlliances: 'This program has no alliances, so there is no alliance selection.',
-  linked: 'The field system runs alliance selection and playoffs in linked mode.',
-  linkedTodo: 'OpenArena shows what the field system sends.',
-  noRankings: 'Alliance selection opens after a qualification match is committed.',
-  notStarted: 'Start alliance selection first.',
-  openMatches: (n: number) => `${n} qualification ${plural(n, 'match has', 'matches have')} no committed result yet.`,
-  openMatchesTodo: (asOfName: string) => `Commit them first, or start anyway. Captains come from the rankings after ${asOfName}.`,
-  tooFew: (teams: number, count: number) => `${teams} teams is too few for ${count} alliances.`,
-  tooFewTodo: 'Choose fewer alliances.',
-  tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
-  tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
-  noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
-  started: (count: number) => `Alliance selection started with ${count} alliances.`,
-  restarted: (count: number) => `Alliance selection started over with ${count} alliances.`,
-  alreadyStarted: 'Alliance selection is already under way. Restart it to start over.',
-  rankingsAfter: (asOfName: string) => `Rankings after ${asOfName}`,
-  clock: (c: SelectionClock) => `Alliance ${c.alliance} is choosing. Round ${c.round}, pick ${c.pick} of ${c.of}.`,
-  promotion: (team: string, captainOf: number, next: string, last: number) =>
-    `Team ${team} is the captain of alliance ${captainOf}. If it accepts, the alliances below move up one, and team ${next} becomes the captain of alliance ${last}.`,
-  accepted: (team: string, alliance: number) => `Team ${team} joined alliance ${alliance}.`,
-  declined: (team: string, alliance: number) => `Team ${team} declined. Alliance ${alliance} chooses again.`,
-  declinedNote: (team: string) => `Team ${team} cannot be picked now, but it can still become a captain.`,
-  complete: 'Every alliance is full.',
-  notChoosing: (alliance: number, clock: number) => `Alliance ${alliance} is not choosing now. Alliance ${clock} is.`,
-  notInRankings: (team: string) => `Team ${team} is not in the qualification rankings.`,
-  onAlliance: (team: string, alliance: number) => `Team ${team} is already on alliance ${alliance}.`,
-  declinedBefore: (team: string) => `Team ${team} declined an invitation, so it cannot be picked.`,
-  higherCaptain: (team: string, captainOf: number, clock: number) => `Team ${team} is the captain of alliance ${captainOf}, which chooses before alliance ${clock}.`,
-  captainRound: 'Captains can be invited only in the first round.',
-  noPromotion: 'This season does not let an alliance invite another captain.',
-  undone: (a: Pick<PlayoffAnswer, 'team' | 'alliance' | 'response'>) => `Undone: team ${a.team} ${a.response} alliance ${a.alliance}.`,
-  undoneFinal: 'Undone: the alliances are open again.',
-  nothingToUndo: 'There is no answer to undo.',
-  stuck: (alliance: number) => `No team is left for alliance ${alliance} to pick.`,
-  stuckTodo: 'Restart alliance selection with fewer alliances.',
-  incomplete: (alliance: number) => `Alliance ${alliance} still needs a pick.`,
-  finished: 'Alliances are set. Publish the bracket next.',
-  alreadyFinished: 'The alliances are already set. Publish the bracket next.',
-  notFinished: 'Finish alliance selection first.',
-  locked: 'The bracket is published, so the alliances are set.',
-  published: (first: string | null) => (first ? `The bracket is published. ${first} is next.` : 'The bracket is published.'),
-  advanced: (alliance: number, title: string) => `Alliance ${alliance} wins ${title}.`,
-  scheduledNext: (titles: string[]) => (titles.length === 1 ? `${titles[0]} is scheduled.` : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]} are scheduled.`),
-  tieReplay: (title: string) => `${title} is replayed.`,
-  champion: (alliance: number) => `Alliance ${alliance} wins the playoffs.`,
-  correctionRefused: (title: string) =>
-    `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.`,
-  seedsChanged: 'The rankings or the team list changed after alliance selection started.',
-  seedsChangedTodo: 'Restart alliance selection to seed from the new rankings, or go on with the captains shown here.',
-  correctionRestart: 'Restart alliance selection after it, so the captains match the new rankings.',
-  correctionStays: 'The bracket is published, so the alliances stay as they are.',
-  bracketBehind: 'The result is committed. The bracket did not update; open Alliances and playoffs.',
-  bracketCaughtUp: 'The bracket is up to date.',
-  behind: 'The bracket has not followed the last result yet.',
-  noBackups: 'This season has no backup teams.',
-  backupDone: (backup: string, replaced: string, alliance: number) => `Team ${backup} replaces team ${replaced} on alliance ${alliance} for the rest of the playoffs.`,
-  backupTwice: (alliance: number) => `Alliance ${alliance} has already called in a backup.`,
-  backupNotFree: (team: string) => `Team ${team} is already on an alliance.`,
-  replacedNotOn: (team: string, alliance: number) => `Team ${team} is not on alliance ${alliance}.`,
-  backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,
-  backupPool: (teams: string[]) => (teams.length > 0 ? `Backup teams, in rank order: ${teams.join(', ')}` : 'There are no backup teams left.'),
-  status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
-  replayed: 'Replayed after a tie',
-  byDisqualification: 'Decided by disqualification',
-  won: 'Won',
-  columns: { upper: 'Upper bracket', lower: 'Lower bracket', finals: 'Finals' } as Record<BracketColumn, string>,
-  fromSeed: (alliance: number) => `Alliance ${alliance}`,
-  fromWinner: (title: string) => `Winner of ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
-  fromLoser: (title: string) => `Loser of ${title.charAt(0).toLowerCase()}${title.slice(1)}`,
-} as const;
-
-// ---------------------------------------------------------------------------
-// Selection
-// ---------------------------------------------------------------------------
-
-export interface SelectionRules {
-  allianceCount: number;
-  picksPerAlliance: number;
-  captainPromotion: boolean;
-  declinedCannotBePicked: boolean;
-}
-
-export interface AllianceView {
-  alliance: number;
-  captain: string;
-  picks: string[];
-  backup: string | null;
-  replaced: string | null;
-  /** The teams that play: captain and picks, with a backup in the replaced team's place. */
-  lineup: string[];
-}
-
-export interface SelectionClock {
-  alliance: number;
-  round: number;
-  pick: number;
-  of: number;
-}
-
-export interface SelectionView {
-  alliances: AllianceView[];
-  /** Ranked teams on no alliance, in seed order (declined teams included). */
-  available: string[];
-  declined: string[];
-  onClock: SelectionClock | null;
-  complete: boolean;
-  /** The alliance on the clock has no team it may pick. */
-  stuck: boolean;
-  last: PlayoffAnswer | null;
-}
-
-/** Serpentine pick order: (4, 2) gives 1, 2, 3, 4, 4, 3, 2, 1. */
-export function selectionOrder(count: number, picks: number): number[] {
-  const out: number[] = [];
-  for (let round = 0; round < picks; round += 1) {
-    const ids = Array.from({ length: count }, (_, i) => i + 1);
-    out.push(...(round % 2 === 0 ? ids : ids.reverse()));
-  }
-  return out;
-}
-
-/**
- * The teams alliance selection seeds from, in rank order: ranked with at
- * least one counted match, and not withdrawn on Schedule (a later late-team
- * change brings a withdrawn team back).
- */
-export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
-  const withdrawn = new Set<string>();
-  for (const e of state.schedule.edits ?? []) {
-    if (e.kind === 'withdraw') withdrawn.add(e.team);
-    else if (e.kind === 'lateTeam') withdrawn.delete(e.team);
-  }
-  const rows = state.rankings.standings?.rows ?? [];
-  return rows
-    .filter((r) => r.matchesCounted > 0 && !withdrawn.has(r.team))
-    .sort((a, b) => a.rank - b.rank)
-    .map((r) => r.team);
-}
-
-/** The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. */
-export function fewestPlayoffTeams(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>): number | null {
-  const size = pack.alliances?.size ?? 0;
-  const counts = pack.playoffFormats.map((f) => f.alliances).filter((c) => c >= 2);
-  return size >= 1 && counts.length > 0 ? Math.min(...counts) * size : null;
-}
-
-/** The pack's alliance count for this many teams, or null when no row covers it. */
-export function defaultAllianceCount(rules: AllianceRules, teamCount: number): number | null {
-  const row = rules.allianceCountByTeams.find(([min, max]) => teamCount >= min && teamCount <= max);
-  return row ? row[2] : null;
-}
-
-export interface AllianceCountChoice {
-  count: number;
-  formats: Array<{ id: string; label: string }>;
-}
-
-/** Every alliance count with a playoff format and enough teams for full alliances, ascending. */
-export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>, teamCount: number): AllianceCountChoice[] {
-  const size = pack.alliances?.size ?? 0;
-  if (!pack.alliances || size < 1) return [];
-  const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount).sort((a, b) => a - b);
-  return counts.map((count) => ({ count, formats: pack.playoffFormats.filter((f) => f.alliances === count).map((f) => ({ id: f.id, label: f.label })) }));
-}
-
-/** The count and format the desk starts with: the event settings when they fit, else the pack's row, else the largest allowed. */
-export function defaultChoice(
-  pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>,
-  teamCount: number,
-  settings?: Pick<EventSettings, 'allianceCount' | 'playoffFormat'> | null,
-): { count: number; formatId: string } | null {
-  const choices = allianceCountChoices(pack, teamCount);
-  if (choices.length === 0) return null;
-  const has = (n: number | null | undefined) => (typeof n === 'number' ? choices.find((c) => c.count === n) : undefined);
-  const row = pack.alliances ? defaultAllianceCount(pack.alliances, teamCount) : null;
-  const choice = has(settings?.allianceCount) ?? has(row) ?? choices[choices.length - 1]!;
-  const fmt = choice.formats.find((f) => f.id === settings?.playoffFormat) ?? choice.formats[0]!;
-  return { count: choice.count, formatId: fmt.id };
-}
-
-/** Selection from the seeds and the answers so far. */
-export function foldSelection(seedOrder: readonly string[], rules: SelectionRules, answers: readonly PlayoffAnswer[]): SelectionView {
-  const count = rules.allianceCount;
-  const alliances: AllianceView[] = Array.from({ length: count }, (_, i) => ({ alliance: i + 1, captain: seedOrder[i] ?? '', picks: [], backup: null, replaced: null, lineup: [] }));
-  const order = selectionOrder(count, rules.picksPerAlliance);
-  const declined: string[] = [];
-  const onAny = (t: string) => alliances.some((a) => a.captain === t || a.picks.includes(t));
-  let turn = 0;
-  for (const a of answers) {
-    if (turn >= order.length) break;
-    const clock = order[turn]!;
-    if (a.response === 'declined') {
-      if (!declined.includes(a.team)) declined.push(a.team);
-      continue;
-    }
-    const captainOf = alliances.find((x) => x.captain === a.team && x.alliance > clock);
-    alliances[clock - 1]!.picks.push(a.team);
-    if (captainOf) {
-      // The alliances below move up one; the highest seed left becomes the last captain.
-      for (let k = captainOf.alliance; k < count; k += 1) alliances[k - 1]!.captain = alliances[k]!.captain;
-      alliances[count - 1]!.captain = '';
-      alliances[count - 1]!.captain = seedOrder.find((t) => !onAny(t)) ?? '';
-    }
-    turn += 1;
-  }
-  for (const a of alliances) a.lineup = [a.captain, ...a.picks].filter((t) => t !== '');
-  const available = seedOrder.filter((t) => !onAny(t));
-  const complete = turn >= order.length;
-  let onClock: SelectionClock | null = null;
-  let stuck = false;
-  if (!complete) {
-    const alliance = order[turn]!;
-    onClock = { alliance, round: Math.floor(turn / count) + 1, pick: (turn % count) + 1, of: count };
-    const free = available.some((t) => !(rules.declinedCannotBePicked && declined.includes(t)));
-    // Inviting a lower captain needs a team left to take that captain's place.
-    const captain = onClock.round === 1 && rules.captainPromotion && available.length > 0 && alliances.some((x) => x.alliance > alliance && x.captain !== '');
-    stuck = !free && !captain;
-  }
-  return { alliances, available, declined, onClock, complete, stuck, last: answers[answers.length - 1] ?? null };
-}
-
-/** The first reason an answer is refused, or null. */
-export function answerProblem(view: SelectionView, rules: SelectionRules, a: { alliance: number; team: string; response: 'accepted' | 'declined' }): string | null {
-  if (view.complete || !view.onClock) return PLAYOFF_SAYS.complete;
-  const clock = view.onClock;
-  if (a.alliance !== clock.alliance) return PLAYOFF_SAYS.notChoosing(a.alliance, clock.alliance);
-  const on = view.alliances.find((x) => x.captain === a.team || x.picks.includes(a.team));
-  if (!on && !view.available.includes(a.team)) return PLAYOFF_SAYS.notInRankings(a.team);
-  if (on && on.captain === a.team && on.alliance !== clock.alliance) {
-    if (clock.round > 1) return PLAYOFF_SAYS.captainRound;
-    if (!rules.captainPromotion) return PLAYOFF_SAYS.noPromotion;
-    if (on.alliance < clock.alliance) return PLAYOFF_SAYS.higherCaptain(a.team, on.alliance, clock.alliance);
-    return rules.declinedCannotBePicked && view.declined.includes(a.team) ? PLAYOFF_SAYS.declinedBefore(a.team) : null;
-  }
-  if (on) return PLAYOFF_SAYS.onAlliance(a.team, on.alliance);
-  if (rules.declinedCannotBePicked && view.declined.includes(a.team)) return PLAYOFF_SAYS.declinedBefore(a.team);
-  return null;
-}
-
-/** What an accepted invitation to a lower captain does, in one sentence, or null. */
-export function promotionPreview(view: SelectionView, seedOrder: readonly string[], team: string): string | null {
-  const clock = view.onClock;
-  if (!clock || clock.round !== 1) return null;
-  const captainOf = view.alliances.find((x) => x.captain === team && x.alliance > clock.alliance);
-  if (!captainOf) return null;
-  const next = seedOrder.find((t) => view.available.includes(t));
-  if (!next) return null;
-  return PLAYOFF_SAYS.promotion(team, captainOf.alliance, next, view.alliances.length);
-}
-
-export function selectionRules(slice: PlayoffsSlice): SelectionRules {
-  const s = slice.selection;
-  return { allianceCount: s.allianceCount, picksPerAlliance: s.picksPerAlliance, captainPromotion: s.captainPromotion, declinedCannotBePicked: s.declinedCannotBePicked };
-}
-
-/** Selection as it stands, with any backup in its replaced team's place; null before it starts. */
-export function selectionView(slice: PlayoffsSlice | undefined): SelectionView | null {
-  const p = slice ?? emptyPlayoffs();
-  if (p.selection.status === 'none') return null;
-  const view = foldSelection(p.selection.seedOrder, selectionRules(p), p.selection.answers);
-  for (const b of p.backups) {
-    const a = view.alliances.find((x) => x.alliance === b.alliance);
-    if (!a || a.backup) continue;
-    a.backup = b.backup;
-    a.replaced = b.replaced;
-    a.lineup = a.lineup.map((t) => (t === b.replaced ? b.backup : t));
-  }
-  const used = new Set(p.backups.map((b) => b.backup));
-  view.available = view.available.filter((t) => !used.has(t));
-  return view;
-}
-
-// ---------------------------------------------------------------------------
-// Bracket shape
-// ---------------------------------------------------------------------------
+import { emptyPlayoffs, type OpenArenaState, type PlayoffsSlice } from '../state.js';
+import { selectionView, type AllianceView, type SelectionClock } from './alliance-selection.js';
+import { PLAYOFF_SAYS } from './playoff-says.js';
 
 export type BracketColumn = 'upper' | 'lower' | 'finals';
 export type SeriesStatus = 'waiting' | 'scheduled' | 'onField' | 'decided' | 'notNeeded';
@@ -353,10 +60,6 @@ export function bracketColumn(format: Pick<PlayoffFormat, 'matches'>, id: string
   };
   return lower(id) ? 'lower' : 'upper';
 }
-
-// ---------------------------------------------------------------------------
-// Results and writes
-// ---------------------------------------------------------------------------
 
 /** Who won a playoff match: with dqLoses, a side with a disqualified team loses (both sides: a tie). */
 export function playoffMatchOutcome(result: Pick<MatchResult, 'sides' | 'result'>, dqLosesForAlliance: boolean): 'red' | 'blue' | 'tie' | null {
@@ -460,11 +163,11 @@ interface EntryPlan {
 function planEntries(format: PlayoffFormat, decided: Map<string, { winner: number; loser: number }>): EntryPlan[] {
   const finals = finalGroup(format);
   const out: EntryPlan[] = [];
-  format.matches.forEach((entry, i) => {
+  format.matches.forEach((entry) => {
     const red = resolveRef(entry.red, decided);
     const blue = resolveRef(entry.blue, decided);
     if (decided.has(entry.id)) return out.push({ entry, red, blue, status: 'decided' });
-    const earlierSettled = out.slice(0, i).every((p) => p.status === 'decided' || p.status === 'notNeeded');
+    const earlierSettled = out.every((p) => p.status === 'decided' || p.status === 'notNeeded');
     if (finals.includes(entry.id) && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
     if (entry.ifNeeded && earlierSettled && !stillNeeded(format, decided, entry.id)) return out.push({ entry, red, blue, status: 'notNeeded' });
     if (entry.ifNeeded && !earlierSettled) return out.push({ entry, red, blue, status: 'blocked' });
@@ -511,10 +214,6 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   }
   return writes;
 }
-
-// ---------------------------------------------------------------------------
-// Views
-// ---------------------------------------------------------------------------
 
 export interface SeriesView {
   seriesId: string;
@@ -594,8 +293,9 @@ export function bracketView(state: OpenArenaState): BracketView | null {
   });
   const settled = plans.every((p) => p.status === 'decided' || p.status === 'notNeeded');
   const lastDecided = [...plans].reverse().find((p) => p.status === 'decided');
-  const champion = settled && lastDecided ? decided.get(lastDecided.entry.id)!.winner : null;
-  const finalist = settled && lastDecided ? decided.get(lastDecided.entry.id)!.loser : null;
+  const last = settled && lastDecided ? decided.get(lastDecided.entry.id)! : null;
+  const champion = last?.winner ?? null;
+  const finalist = last?.loser ?? null;
   const places: Array<{ place: number; alliance: number }> = [];
   if (champion !== null && finalist !== null) {
     places.push({ place: 1, alliance: champion }, { place: 2, alliance: finalist });

@@ -13,7 +13,9 @@ import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
 import type { ScheduleEdit } from '../schedule.js';
 import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
-import { PLAYOFF_SAYS, type BracketView, type SelectionView } from './playoffs.js';
+import type { SelectionView } from './alliance-selection.js';
+import { PLAYOFF_SAYS } from './playoff-says.js';
+import type { BracketView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
@@ -152,11 +154,7 @@ export function heldEntriesCsv(held: StationEntry[]): string {
   ]);
 }
 
-/**
- * The alliances, one row each: captain, picks, any backup, and the lineup that
- * plays. Before selection starts it is the header alone. `picks` sets the
- * pick columns; it defaults to the most picks any alliance has.
- */
+/** Before selection starts it is the header alone. `picks` sets the pick columns; it defaults to the most picks any alliance has. */
 export function alliancesCsv(view: SelectionView | null, teamNames: Record<string, string> = {}, picks?: number): string {
   const alliances = view?.alliances ?? [];
   const count = Math.max(picks ?? 0, ...alliances.map((a) => a.picks.length), 1);
@@ -177,12 +175,7 @@ export function alliancesCsv(view: SelectionView | null, teamNames: Record<strin
 
 type PlayoffResult = Pick<MatchResult, 'sides' | 'outcome'>;
 
-/**
- * The playoff bracket, one row per series in the format's order: the
- * alliances (or where a waiting slot comes from), each match with its score
- * (and the disqualification, when that decided it), the winner, and the status. Before the bracket is published it is the
- * header alone.
- */
+/** The playoff bracket, one row per series in the format's order. Before the bracket is published it is the header alone. */
 export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {
   const score = (k: string): string => {
     const r = results[k];
