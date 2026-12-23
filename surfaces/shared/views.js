@@ -168,7 +168,7 @@ export function renderHalf(el, side, opts = {}) {
   if (same(el, [side, opts])) return;
   const pill = opts.pill ? h('span', { class: 'tag inv' }, icon(opts.pill.icon), opts.pill.word) : opts.tag ? h('span', { class: 'tag out' }, opts.tag) : null;
   const top = h('div', { class: 'half-top' }, h('span', { class: 'side-word' }, side.label.split(',')[0] ?? side.label), pill);
-  const score = opts.score && side.score !== null ? h('div', { class: 'score' }, String(side.score)) : null;
+  const score = opts.score && side.score !== null ? h('div', { class: 'score', 'data-wide': String(side.score).length > 3 }, String(side.score)) : null;
   const sideWord = side.label.split(',')[0] ?? side.label;
   const teams = h(
     'div',
@@ -247,6 +247,9 @@ export function renderSteps(el, steps) {
   );
 }
 
+/** A part name longer than this steps down a size and may take two lines, so it never pushes the points out. */
+const LONG_PART = 11;
+
 /**
  * Fills the center breakdown (`.bkc`): the left side's value, the part,
  * the right side's value, a row each. `order` is the sides left to right
@@ -263,10 +266,14 @@ export function renderBreakdown(el, view, order) {
     el.replaceChildren();
     return;
   }
+  const long = view.rows.filter((r) => r.label.length > LONG_PART).length;
+  el.setAttribute('style', `--short: ${Math.max(1, view.rows.length - long)}; --long: ${long}`);
+  // Past seven rows the points step down a size with the rows.
+  el.toggleAttribute('data-dense', view.rows.length > 7);
   el.replaceChildren(
     ...view.rows.flatMap((r) => [
       h('span', { class: `v l${r.total ? ' tot' : ''}` }, r.values[order[0]] ?? ''),
-      h('span', { class: 'k' }, r.label),
+      h('span', { class: 'k', 'data-long': r.label.length > LONG_PART }, h('span', {}, r.label)),
       h('span', { class: `v r${r.total ? ' tot' : ''}` }, r.values[order[1]] ?? ''),
     ]),
   );

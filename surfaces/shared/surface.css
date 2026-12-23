@@ -31,6 +31,8 @@
      and the center column. */
   --a-score: calc(280 * var(--px));        /* live alliance score; mono 700, tabular */
   --a-score-final: calc(240 * var(--px));  /* final and review score, beside the breakdown */
+  --a-score-wide: calc(210 * var(--px));        /* the same two with four digits */
+  --a-score-final-wide: calc(180 * var(--px));
   --t-clock: calc(440 * var(--px));        /* the field timer clock */
   --a-bar: calc(24 * var(--px));
   --a-head: calc(96 * var(--px));
@@ -332,6 +334,8 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
   flex: 1; display: grid; place-items: center;
   font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--a-score); line-height: 0.86; letter-spacing: -0.02em;
 }
+/* Four digits step down, so the last one never runs under the alliance bar. */
+.arena .score[data-wide] { font-size: var(--a-score-wide); }
 .arena .half[data-quiet] .score { color: var(--theme-ink-muted); }
 
 /* Team rows: a position chip, the number, the name. Three a side: the name ends in an ellipsis, the number never does. */
@@ -383,17 +387,30 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
 
 /* Final: the score steps down to sit beside the center breakdown. */
 .arena .stage.final .score { font-size: var(--a-score-final); }
+.arena .stage.final .score[data-wide] { font-size: var(--a-score-final-wide); }
 .arena .stage.final .teams { display: flex; justify-content: center; gap: calc(28 * var(--px)); }
 .arena .stage.final .tn { font-size: var(--d-secondary); }
 .arena .stage.final .nm, .arena .stage.final .st { display: none; }
-/* The center breakdown: red value, part, blue value. Cells stretch so every rule lines up. */
-.arena .bkc { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; margin-top: calc(18 * var(--px)); border-top: var(--d-rule) solid var(--theme-rule); }
-.arena .bkc > * { display: flex; align-items: center; padding: calc(9 * var(--px)) 0; border-bottom: var(--d-rule) solid var(--theme-rule); }
+/* The center breakdown: red value, part, blue value. Cells stretch so every rule lines up.
+   The points always keep their width; a long part name steps down to the fine size and takes
+   two lines in the room between them. The renderer gives --short and --long, the rows of each
+   kind; the short ones share the height the long ones leave, so nine FRC parts fit between
+   the headline and the says-why row. */
+.arena .bkc {
+  --bk-long: calc(58 * var(--px));
+  --bk-row: min(calc(66 * var(--px)), calc(495 * var(--px) / (var(--short, 1) + var(--long, 0))), calc((495 * var(--px) - var(--long, 0) * var(--bk-long)) / var(--short, 1)));
+  width: 100%; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); grid-auto-rows: minmax(var(--bk-row), auto); align-items: stretch; margin-top: calc(18 * var(--px)); border-top: var(--d-rule) solid var(--theme-rule);
+}
+.arena .bkc > * { display: flex; align-items: center; padding: 0; border-bottom: var(--d-rule) solid var(--theme-rule); }
 .arena .bkc > :nth-last-child(-n + 3) { border-bottom: 0; }
 .arena .bkc .v { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-secondary); line-height: 1; }
+.arena .bkc[data-dense] .v { font-size: calc(40 * var(--px)); }
 .arena .bkc .v.l { justify-content: flex-end; padding-right: calc(8 * var(--px)); }
 .arena .bkc .v.r { padding-left: calc(8 * var(--px)); }
-.arena .bkc .k { justify-content: center; font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); padding-left: calc(16 * var(--px)); padding-right: calc(16 * var(--px)); white-space: nowrap; }
+.arena .bkc .k { justify-content: center; min-width: 0; font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label); line-height: 1; letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); padding-left: calc(16 * var(--px)); padding-right: calc(16 * var(--px)); white-space: nowrap; }
+.arena .bkc .k[data-long] { font-size: var(--d-fine); letter-spacing: 0; white-space: normal; padding-left: calc(8 * var(--px)); padding-right: calc(8 * var(--px)); }
+/* Two lines at most; only a name past about 40 letters ends in an ellipsis. */
+.arena .bkc .k[data-long] span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 .arena .bkc .tot { color: var(--theme-ink); font-weight: 700; }
 
 /* The period rail: the whole match as one bar, each segment as wide as its period

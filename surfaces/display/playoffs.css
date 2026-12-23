@@ -7,24 +7,33 @@
 #alliance-table .team-nm { font-size: var(--d-fine); color: var(--theme-ink-muted); margin-left: calc(16 * var(--px)); }
 #alliance-says { min-height: 1.2em; }
 
-.bracket-grid { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--d-gap); align-items: start; }
-.bracket-col { display: grid; gap: calc(16 * var(--px)); align-content: start; min-width: 0; }
-.bracket-col > .label { margin: 0; }
+/* Every match at once, with no scrolling: the fullest column (--cards, from the renderer) sets the
+   card height. The panel is 816 px high at 1080: a 43 px column title, then the cards with 8 px
+   between them, so seven cards (8 alliances) get 101 px for three lines at the fine size. Across,
+   a card holds the alliance, three five-digit teams, a four-digit score, and Won. */
+.bracket-grid {
+  --card-h: min(calc(150 * var(--px)), calc((764 * var(--px) - 8 * var(--px) * var(--cards, 1)) / var(--cards, 1)));
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(16 * var(--px)); align-items: start;
+}
+.bracket-col { display: grid; gap: calc(8 * var(--px)); align-content: start; grid-template-rows: calc(43 * var(--px)); grid-auto-rows: var(--card-h); min-width: 0; }
+.bracket-col > .label { margin: 0; line-height: 1.1; }
 .bracket-card {
   background: var(--theme-surface-alt); border-radius: var(--d-corner-sm);
-  padding: calc(12 * var(--px)) calc(20 * var(--px)); display: grid; gap: calc(6 * var(--px));
+  padding: 0 calc(10 * var(--px)); display: grid; align-content: center; gap: calc(1 * var(--px)); min-width: 0;
 }
-.bracket-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--d-gap); }
-.bracket-title { font-size: var(--d-label); font-weight: 700; }
-.bracket-word { font-family: var(--theme-font-mono); font-size: var(--d-fine); color: var(--theme-ink-muted); text-transform: uppercase; letter-spacing: 0.1em; }
+.bracket-head { display: flex; justify-content: space-between; align-items: baseline; gap: calc(12 * var(--px)); }
+.bracket-title { font-size: var(--d-fine); line-height: 1.1; font-weight: 700; white-space: nowrap; }
+.bracket-word { font-family: var(--theme-font-mono); font-size: var(--d-fine); line-height: 1.1; color: var(--theme-ink-muted); text-transform: uppercase; white-space: nowrap; }
 .bracket-row {
-  display: grid; grid-template-columns: auto 1fr auto auto; gap: calc(16 * var(--px)); align-items: baseline;
-  font-size: var(--d-label); padding-left: calc(12 * var(--px)); border-left: var(--d-bar) solid var(--theme-rule);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: calc(8 * var(--px)); align-items: baseline;
+  font-size: var(--d-fine); line-height: 1.15; padding-left: calc(8 * var(--px)); border-left: calc(10 * var(--px)) solid var(--theme-rule);
 }
 .bracket-row[data-side='red'] { border-left-color: var(--alliance-red); }
 .bracket-row[data-side='blue'] { border-left-color: var(--alliance-blue); }
 .bracket-label { white-space: nowrap; }
-.bracket-teams { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--theme-ink-muted); font-size: var(--d-fine); min-width: 0; }
+.bracket-teams { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--theme-ink-muted); letter-spacing: -0.02em; min-width: 0; }
 .bracket-score { font-family: var(--theme-font-mono); font-weight: 700; }
 .bracket-won { font-family: var(--theme-font-mono); font-weight: 700; color: var(--theme-accent); min-width: 3ch; }
 .bracket-row[data-won] .bracket-label { font-weight: 800; }
+/* One or two columns leave room for larger rows. */
+.bracket-grid[data-roomy] .bracket-row { font-size: var(--d-label); gap: calc(16 * var(--px)); }
