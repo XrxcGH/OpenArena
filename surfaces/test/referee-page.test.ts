@@ -171,6 +171,14 @@ describe('a send back on the head referee panel', () => {
   });
 });
 
+describe('the head referee panel after a restore', () => {
+  it('names the next match, never its key', async () => {
+    const p = await panel({ ...nothingWaiting, restoredAwaitingConfirm: true, nextUnplayed: 'sf2m1', nextUnplayedTitle: 'Playoff match 2' });
+    expect(p.text()).toContain('Confirm the next match is Playoff match 2');
+    expect(p.text()).not.toContain('sf2m1');
+  });
+});
+
 describe('the head referee panel bar', () => {
   it("names the field by the event's label, never by its id", async () => {
     const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');

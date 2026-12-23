@@ -105,6 +105,8 @@ interface ReviewReply {
   stations: Array<{ stationId: string; label?: string; side: string; lastSeenMsAgo: number | null }>;
   restoredAwaitingConfirm: boolean;
   nextUnplayed: string | null;
+  /** The name of that match, such as Qualification 6. */
+  nextUnplayedTitle?: string | null;
 }
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
@@ -251,7 +253,7 @@ function RestoreConfirm() {
       </p>
       <div className="aio-actions">
         <button type="button" className="btn primary" disabled={confirm.busy} onClick={() => void confirm.run('/api/review/confirm-restore', { nextMatch: review?.nextUnplayed ?? null })}>
-          Confirm the next match is {review?.nextUnplayed ?? 'the first unplayed match'}
+          Confirm the next match is {review?.nextUnplayedTitle ?? 'the first unplayed match'}
         </button>
       </div>
       <ReplyLine reply={confirm.reply} />

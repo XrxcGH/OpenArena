@@ -215,6 +215,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? waiting[0])?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
+  const next = e.nextUnplayed();
   return ok({
     mode: state.mode,
     // Each candidate carries its name, so the picker never falls back to the key.
@@ -234,7 +235,8 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
       : null,
     stations: e.stations().map((s) => ({ ...s, lastSeenMsAgo: e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null, ...e.claimView(s.stationId) })),
     restoredAwaitingConfirm: state.ops.restoredAwaitingConfirm,
-    nextUnplayed: e.nextUnplayed(),
+    nextUnplayed: next,
+    nextUnplayedTitle: next ? matchName(state.matches.byKey[next]!.match) : null,
     reviewWaiting: says('aio.reviewWaiting'),
   });
 }

@@ -288,7 +288,7 @@ function draw() {
 
   // Rebuilt from a backup: nothing starts until the next match is confirmed here.
   if (r.restoredAwaitingConfirm) {
-    const b = h('button', { type: 'button', class: 'primary' }, [`Confirm the next match is ${r.nextUnplayed ?? 'the first unplayed match'}`]);
+    const b = h('button', { type: 'button', class: 'primary' }, [`Confirm the next match is ${r.nextUnplayedTitle ?? 'the first unplayed match'}`]);
     b.addEventListener('click', () => void act('Next match confirmed.', post('/api/review/confirm-restore', { nextMatch: r.nextUnplayed })));
     app.append(band({ tone: 'warn', icon: 'bang', what: 'This event was rebuilt from a backup.', todo: 'Confirm the next match before anything starts.' }, [h('div', { class: 'band-act' }, [b])]));
   }

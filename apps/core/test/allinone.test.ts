@@ -397,6 +397,7 @@ describe('backup and restore drill', () => {
     expect((await desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
     const refused = await desk.post('/api/match/load', { matchKey: 'qm3' });
     expect(refused.body.says).toMatch(/rebuilt from a backup/);
+    expect((await desk.get('/api/review')).body).toMatchObject({ nextUnplayed: 'qm3', nextUnplayedTitle: 'Qualification 3' });
     expect((await desk.post('/api/review/confirm-restore', { nextMatch: 'qm3' })).status).toBe(200);
     expect((await desk.post('/api/match/load', { matchKey: 'qm3' })).status).toBe(200);
     await second.close();
