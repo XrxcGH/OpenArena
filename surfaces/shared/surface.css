@@ -129,11 +129,20 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
 }
 .fs-emergency p { margin: 0; }
 .fs-emergency-kind {
-  grid-row: 2; min-width: 0; overflow-wrap: anywhere;
+  grid-row: 2; min-width: 0; overflow-wrap: anywhere; text-wrap: balance;
   font-family: var(--theme-font-display); font-weight: 800; font-size: var(--a-plate-long);
   line-height: 1; text-transform: uppercase;
 }
 .fs-emergency[data-kind='hold'] .fs-emergency-kind { font-size: var(--a-plate); }
+/* The letters have uneven room at their sides, so each line moves until its drawn letters are centered. */
+.fs-emergency-kind span { display: block; transform: translate(var(--ink-x, 0), var(--ink-y, 0)); }
+.fs-emergency[data-kind='hold'] span { --ink-x: -0.0152em; --ink-y: 0.009em; }
+.fs-emergency[data-kind='evacuate'] span { --ink-x: -0.0143em; --ink-y: 0.0125em; }
+.fs-emergency[data-kind='medical'] span { --ink-x: -0.0286em; --ink-y: 0.0125em; }
+.fs-emergency[data-kind='shelter'] span { --ink-x: 0.0161em; }
+.fs-emergency[data-kind='shelter'] span + span { --ink-x: -0.0143em; }
+/* These two tell people where to go, so their message is larger. */
+.fs-emergency:is([data-kind='evacuate'], [data-kind='shelter']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }
 .fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; }
 .fs-emergency-message { grid-row: 3; align-self: end; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 
