@@ -33,6 +33,9 @@
   --a-score-final: calc(240 * var(--px));  /* final and review score, beside the breakdown */
   --a-score-wide: calc(210 * var(--px));        /* the same two with four digits */
   --a-score-final-wide: calc(180 * var(--px));
+  --a-plate: calc(560 * var(--px));        /* the emergency plate's word: Hold */
+  --a-plate-long: calc(280 * var(--px));   /* longer words: Evacuate, Medical, Shelter in place */
+  --a-plate-text: calc(150 * var(--px));   /* a custom message, up to 80 letters */
   --t-clock: calc(440 * var(--px));        /* the field timer clock */
   --a-bar: calc(24 * var(--px));
   --a-head: calc(96 * var(--px));
@@ -114,24 +117,25 @@ body[data-glow] { background-image: var(--paper-grain); background-attachment: f
 /* The crash overlay: above the venue, always below the emergency plate. */
 .fs-crash { z-index: 90; }
 
-/* The emergency plate: full screen, steady, on top of everything. */
+/* The emergency plate: full screen, steady, on top of everything. The word
+   sits in the center of the screen and the message at the foot; a long message
+   pushes the word up. A custom message has no word, so it takes the center. */
 .fs-emergency {
   position: fixed; inset: 0; z-index: 100;
-  display: grid; align-content: center; gap: var(--d-gap);
+  display: grid; grid-template-rows: minmax(0, 1fr) auto minmax(min-content, 1fr); gap: var(--d-gap);
   padding: var(--d-margin) calc(2 * var(--d-margin));
   background: var(--emergency-fill); color: var(--emergency-ink);
   text-align: center;
 }
 .fs-emergency p { margin: 0; }
-.fs-emergency-from {
-  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--d-label);
-  letter-spacing: 0.15em; text-transform: uppercase;
-}
 .fs-emergency-kind {
-  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero);
+  grid-row: 2; min-width: 0; overflow-wrap: anywhere;
+  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--a-plate-long);
   line-height: 1; text-transform: uppercase;
 }
-.fs-emergency-message { font-size: var(--d-primary); font-weight: 700; line-height: 1.2; }
+.fs-emergency[data-kind='hold'] .fs-emergency-kind { font-size: var(--a-plate); }
+.fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; }
+.fs-emergency-message { grid-row: 3; align-self: end; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 
 /* Shown while the socket is down; the last picture stays up behind it. */
 .fs-reconnect {

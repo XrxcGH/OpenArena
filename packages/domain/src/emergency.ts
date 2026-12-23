@@ -27,12 +27,16 @@ export const EMERGENCY_LABELS: Record<EmergencyKind, string> = {
 /** Default plate text per kind. A host edits these as templates. */
 export const EMERGENCY_DEFAULT_TEXT: Record<Exclude<EmergencyKind, 'custom'>, string> = {
   evacuate: 'Leave the building now by the nearest exit. Follow staff directions.',
-  shelter: 'Stay where you are. Follow staff directions.',
+  shelter: 'Stay inside. Follow staff directions.',
   medical: 'Medical response in progress. Keep the area clear.',
   hold: 'Matches are on hold. Please stay where you are.',
 };
 
-export const CUSTOM_EMERGENCY_MAX = 80;
+/** What the custom message box starts with. The desk can change it. */
+export const CUSTOM_EMERGENCY_START = 'Please stay in your seats. The event crew is fixing the field and will be done soon.';
+
+/** The longest message of any kind, so it stays readable from the seats. */
+export const CUSTOM_EMERGENCY_MAX = 100;
 
 export function emergencyMessageProblem(kind: EmergencyKind, message: string): string | null {
   if (kind === 'custom') {

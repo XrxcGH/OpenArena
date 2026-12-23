@@ -17,6 +17,7 @@ import {
   DEFAULT_ADMIN_CODE,
   cleanCode,
   isEasyCode,
+  CUSTOM_EMERGENCY_MAX,
   EMERGENCY_DEFAULT_TEXT,
   NO_QR_SIGN_IN,
   ROLES,
@@ -759,7 +760,7 @@ export function createDeskApi(deps: DeskDeps) {
     if (!message && kind !== 'custom') message = EMERGENCY_DEFAULT_TEXT[kind];
     const problem = emergencyMessageProblem(kind, message);
     if (problem) return refuse(ctx, 400, problem);
-    if (message.length > 200 || /[\r\n]/.test(message)) return refuse(ctx, 400, 'The banner is one line of at most 200 characters.');
+    if (message.length > CUSTOM_EMERGENCY_MAX || /[\r\n]/.test(message)) return refuse(ctx, 400, `The banner is one line of at most ${CUSTOM_EMERGENCY_MAX} characters.`);
     const role = ctx.session?.role ?? 'desk';
     const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
     json(ctx, 200, { ok: true, id: ev.id, ...notSaved('emergency.raisedNotSaved') });
