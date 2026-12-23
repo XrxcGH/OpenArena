@@ -36,5 +36,10 @@ describe.skipIf(!browser)('the printed join codes', () => {
       .map((el) => el.textContent)`);
     expect(pale).toEqual([]);
     expect(await page.run(`getComputedStyle(document.querySelector('.join')).backgroundColor`)).toBe('rgb(255, 255, 255)');
+    // Some prints keep the background colors, so no box may stay dark either.
+    const tinted = await page.run<string[]>(`[...document.querySelectorAll('.join *')]
+      .filter((el) => el.checkVisibility() && !el.closest('svg') && !['rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'].includes(getComputedStyle(el).backgroundColor))
+      .map((el) => el.className)`);
+    expect(tinted).toEqual([]);
   });
 });

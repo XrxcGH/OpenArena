@@ -93,7 +93,7 @@
   }
   /* Paper is white in every theme. */
   .join,
-  .join :is(h1, h2, .join-purpose, .join-url) {
+  .join :is(h1, h2, .join-card, .join-purpose, .join-url) {
     color: #000;
     background: #fff;
   }
