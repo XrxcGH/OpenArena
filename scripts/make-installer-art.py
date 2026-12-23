@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """Writes the Windows installer art into apps/desktop/build:
 
-  installerSidebar.bmp   164 x 314, the welcome and finish pages, laid out as
-                         Kinetic's: a plain Graphite field, "OpenArena" in
-                         Archivo 800 Paper at the top, and at the foot the
-                         Groundwork mark in Paper at 24 px over "A GROUNDWORK" and
-                         "ROBOTICS PROJECT" (two lines) in Spline Sans Mono 500
-                         caps at 0.15em, #b3ada4.
+  installerSidebar.bmp   164 x 314, the welcome and finish pages: the wordmark
+                         at the top, the Groundwork mark and endorsement at the foot.
   uninstallerSidebar.bmp the same picture for the uninstaller.
   installerHeader.bmp    150 x 57, the inner pages: the beta icon's "O" on Paper.
 
@@ -84,14 +80,12 @@ def sidebar():
     img = Image.new('RGB', (w, h), GRAPHITE)
     d = ImageDraw.Draw(img)
     x = 16
-    # The wordmark at the top, at Kinetic's 30 px or the largest size that fits
-    # inside the 16 px margins, tracked at -0.02em.
+    # The wordmark at 30 px, or the largest size that fits inside the 16 px margins.
     size = 30
     while size > 12 and font('archivo-800-latin.woff2', size, 800).getlength('OpenArena') * 0.98 > w - 2 * x:
         size -= 1
     tracked(img, x, 28, 'OpenArena', 'archivo-800-latin.woff2', size, PAPER, em=-0.02, weight=800)
-    # The endorsement at the foot, 16 px up: the mark, an 8 px gap, then the
-    # line on two 14 px lines in mono caps.
+    # The endorsement, 16 px up: the mark, an 8 px gap, then two 14 px lines.
     tracked(img, x, h - 16 - 14 + 2, 'ROBOTICS PROJECT', 'spline-sans-mono-400-latin.woff2', 10, MUTED, weight=500)
     tracked(img, x, h - 16 - 28 + 2, 'A GROUNDWORK', 'spline-sans-mono-400-latin.woff2', 10, MUTED, weight=500)
     mark(d, x, h - 16 - 28 - 8 - 24, 24, PAPER)
