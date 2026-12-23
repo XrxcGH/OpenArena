@@ -27,7 +27,7 @@ import { createDeskApi } from './desk/api.js';
 import { createDeskTrust } from './desk/trust.js';
 import { EventStore } from './desk/eventStore.js';
 import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
-import { startLan, stopLan, type LanState } from './desk/lan.js';
+import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
@@ -619,7 +619,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),
   };
-  const server = createOpenArenaServer(serverDeps);
+  const server = trackConnections(createOpenArenaServer(serverDeps));
   // An explicit port (the environment, or 0 in tests) wins over machine settings.
   const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
@@ -663,7 +663,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       machineDir: machine.dir,
       port,
       bindings: machine.settings.bindings,
-      createServer: (tls) => createOpenArenaServer({ ...serverDeps, tls }),
+      createServer: (tls) => trackConnections(createOpenArenaServer({ ...serverDeps, tls })),
       ...(options.lanHooks ?? {}),
       ...(options.now ? { now: options.now } : {}),
     });
@@ -712,10 +712,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       if (!options.monitor) monitor.stop();
       access.close();
       await stopLan(lanState);
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      });
+      await endServer(server);
       try {
         append({
           program,

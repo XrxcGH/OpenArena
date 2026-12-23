@@ -79,3 +79,11 @@ export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLag
   timer.unref?.();
   return () => clearInterval(timer);
 }
+
+/** True when `work` ends within `ms`; false when it is still going then. */
+export function endsWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(false), ms);
+    work.then(() => resolve(true), reject).finally(() => clearTimeout(timer));
+  });
+}

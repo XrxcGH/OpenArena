@@ -8,6 +8,7 @@
 
 import { execFileSync } from 'node:child_process';
 import type { Server } from 'node:http';
+import type { Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { isLoopbackAddress, looksLikeFieldNetwork, says, type InterfaceInfo, type LanEndpoint, type NetworkBinding } from '@openarena/domain';
 import { ensureTls, type TlsMaterial } from './tls.js';
@@ -131,15 +132,31 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
   return state;
 }
 
+const connections = new WeakMap<Server, Set<Socket>>();
+
+/** Keeps a server's connections, so endServer() can end them all. */
+export function trackConnections(server: Server): Server {
+  const open = new Set<Socket>();
+  connections.set(server, open);
+  return server.on('connection', (socket: Socket) => {
+    open.add(socket);
+    socket.once('close', () => open.delete(socket));
+  });
+}
+
+/**
+ * Closes a server and every connection to it. A server waits for each one, and closeAllConnections() leaves out
+ * the live feeds that every screen holds open and any that has not sent a request yet.
+ */
+export function endServer(server: Server): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+    for (const socket of connections.get(server) ?? []) socket.destroy();
+  });
+}
+
 export async function stopLan(state: LanState): Promise<void> {
-  await Promise.all(
-    state.servers.map(
-      (s) =>
-        new Promise<void>((resolve) => {
-          s.close(() => resolve());
-          (s as Server & { closeAllConnections?: () => void }).closeAllConnections?.();
-        }),
-    ),
-  );
+  await Promise.all(state.servers.map(endServer));
   state.servers = [];
 }

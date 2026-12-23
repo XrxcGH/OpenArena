@@ -17,7 +17,7 @@ import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
 import { CoreStartError, startCore, type RunningCore } from './core.js';
 import { resolveEventFolder, type ResolvedEvent } from './desk/library.js';
-import { LoopLagMonitor, startHeartbeat } from './watchdog.js';
+import { LoopLagMonitor, endsWithin, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
   postMessage(message: unknown): void;
@@ -38,6 +38,8 @@ function onParent(listener: (message: unknown) => void): void {
 
 /** How long a parent has to answer {t:'restart'} with {t:'stop'}. */
 const PARENT_RESTART_MS = 3000;
+/** How long a core has to close. After that the process ends, which lets go of the port and the event folder. */
+const CLOSE_MS = 15_000;
 
 async function main(): Promise<void> {
   const config = configFromEnv();
@@ -108,12 +110,20 @@ async function main(): Promise<void> {
     await restarting;
     stopBeat();
     monitor.stop();
-    await core.close(reason, { operator });
+    await closeCore(reason, operator);
     process.exit(0);
   };
 
+  const closeCore = async (reason?: string, operator = false) => {
+    if (await endsWithin(core.close(reason, { operator }), CLOSE_MS)) return;
+    const says = sayLine('core.closeStuck');
+    toParent({ t: 'fatal', says });
+    console.error(says);
+    process.exit(1);
+  };
+
   const restartHere = async () => {
-    await core.close(undefined, { operator: true });
+    await closeCore(undefined, true);
     // The demo keeps its own folder; any other run reads its settings again, as a new process would.
     if (!demo) Object.assign(config, configFromEnv());
     try {
