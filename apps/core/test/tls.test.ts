@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { X509Certificate, createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,14 +31,17 @@ describe('the local certificate over time', () => {
     expect(t.authorityRenewsAt.slice(0, 10)).toBe(day(370).toISOString().slice(0, 10));
   });
 
-  it('says it replaced the authority, still after a restart, for two weeks', () => {
+  it('says it replaced the authority, still after a restart, until the desk is done', () => {
     const first = at(0);
     const second = at(371);
     expect(second.caFingerprint).not.toBe(first.caFingerprint);
     expect(second.authorityReplacedAt).toBe(day(371).toISOString());
     const restarted = at(380);
     expect(restarted).toMatchObject({ newAuthority: false, caFingerprint: second.caFingerprint, authorityReplacedAt: day(371).toISOString() });
-    expect(at(390).authorityReplacedAt).toBeNull();
+    // The laptop may have been off for the month of warnings before, so the notice never ends by itself.
+    expect(at(395).authorityReplacedAt).toBe(day(371).toISOString());
+    noteDevicesSetUp(dir, second.caFingerprint);
+    expect(at(396)).toMatchObject({ caFingerprint: second.caFingerprint, authorityReplacedAt: null });
   });
 
   it('remakes certificates made while the clock was ahead, and says so', () => {
@@ -77,7 +81,7 @@ describe('the local certificate over time', () => {
     const real = at(0);
     at(5);
     at(60);
-    expect(at(201)).toMatchObject({ caFingerprint: real.caFingerprint, authorityReplacedAt: null });
+    expect(at(201)).toMatchObject({ caFingerprint: real.caFingerprint, authorityReplacedAt: day(0).toISOString() });
   });
 
   it.each([
@@ -194,6 +198,15 @@ describe('files that are missing or damaged', () => {
     expect(at(61)).toMatchObject({ caFingerprint: next.caFingerprint, authorityWhy: null, authorityReplacedAt: null });
   });
 
+  it('says so when both are lost and the authority set aside comes back', () => {
+    const first = at(0);
+    const behind = at(-20);
+    expect(at(1).caFingerprint).toBe(first.caFingerprint);
+    for (const name of ['chain.pem', 'chain-copy.pem']) writeFileSync(tls(name), '');
+    expect(at(2)).toMatchObject({ caFingerprint: behind.caFingerprint, newAuthority: false, authorityWhy: 'lost', authorityReplacedAt: day(2).toISOString() });
+    expect(at(20).authorityWhy).toBe('lost');
+  });
+
   it('never makes a new root for files that are there but cannot be read, and the desk says why nothing is served', async () => {
     const first = at(0);
     for (const name of ['chain.pem', 'chain-copy.pem']) {
@@ -225,6 +238,15 @@ describe('a root near its end', () => {
     const first = at(0);
     expect(during(399, event(399, 403)).caFingerprint).toBe(first.caFingerprint);
     expect(during(397, event(399, 403)).caFingerprint).not.toBe(first.caFingerprint);
+  });
+
+  it('is kept while an event is on, though another one it would not outlast starts within a week', () => {
+    const first = at(0);
+    const one = event(397, 399);
+    const two = event(402, 404);
+    expect(during(396, one)).toMatchObject({ caFingerprint: first.caFingerprint, authorityHeld: true });
+    for (const both of [[...one, ...two], [...two, ...one]]) expect(during(398, both)).toMatchObject({ caFingerprint: first.caFingerprint, authorityHeld: true });
+    expect(during(400.5, [...one, ...two]).caFingerprint).not.toBe(first.caFingerprint);
   });
 
   it('is renewed once it ended, whatever is on', () => {
@@ -260,10 +282,61 @@ describe('coming from beta 7 or older', () => {
     expect(Date.parse(t.oldAuthorityUntil!)).toBeLessThan(day(4).getTime());
     // A restart on the next day changes nothing; the first start after the end does, even with another event near.
     expect(ensureTls(dir, ['192.168.1.20'], day(1), on).caFingerprint).toBe(old.cert.fingerprint256);
-    const after = ensureTls(dir, ['192.168.1.20'], day(4), event(5, 6));
+    const after = ensureTls(dir, ['192.168.1.20'], day(4), event(4, 6));
     expect(after.caFingerprint).not.toBe(old.cert.fingerprint256);
     expect(after).toMatchObject({ authorityWhy: 'upgraded', oldAuthorityUntil: null });
-    expect(files().some((f) => f === 'ca.der' || f === 'old-chain.json')).toBe(false);
+    expect(existsSync(tls('ca.der'))).toBe(false);
+  });
+
+  it('moves to the new root at once for an event still ahead, so a new address at the venue changes nothing', () => {
+    const old = beta7();
+    const t = ensureTls(dir, ['192.168.1.20'], day(0), event(5, 6));
+    expect(t.caFingerprint).not.toBe(old.cert.fingerprint256);
+    expect(t).toMatchObject({ authorityWhy: 'upgraded', oldAuthorityUntil: null });
+    expect(ensureTls(dir, ['10.0.0.9'], day(5), event(5, 6)).caFingerprint).toBe(t.caFingerprint);
+  });
+
+  it.each([30, 3000])('goes back to the old certificate after one start with the clock %s days ahead, and still says why it ends', (ahead) => {
+    const old = beta7();
+    const on = event(-1, 1);
+    const held = ensureTls(dir, ['192.168.1.20'], day(0), on);
+    expect(ensureTls(dir, ['192.168.1.20'], day(ahead), on).authorityWhy).toBe('upgraded');
+    for (const { key } of keysUnder(dir)) expect(old.cert.checkPrivateKey(key)).toBe(false);
+    expect(ensureTls(dir, ['192.168.1.20'], day(1), on)).toMatchObject({ caFingerprint: old.cert.fingerprint256, serverFingerprint: held.serverFingerprint, oldAuthorityUntil: held.oldAuthorityUntil });
+    const after = ensureTls(dir, ['192.168.1.20'], day(4), on);
+    expect(after).toMatchObject({ authorityWhy: 'upgraded', oldAuthorityUntil: null });
+    // Set aside for two weeks at most.
+    expect(ensureTls(dir, ['192.168.1.20'], day(19), on).caFingerprint).toBe(after.caFingerprint);
+    expect(files().filter((f) => f.startsWith('old-chain'))).toEqual([]);
+  });
+
+  it('stays on the new root after the clock goes back, when a device took it', () => {
+    beta7();
+    const on = event(-1, 1);
+    ensureTls(dir, ['192.168.1.20'], day(1), on);
+    const next = ensureTls(dir, ['192.168.1.20'], day(3), on);
+    noteAuthorityTaken(dir, next.caFingerprint);
+    expect(ensureTls(dir, ['192.168.1.20'], day(2.1), on).caFingerprint).toBe(next.caFingerprint);
+  });
+
+  it('keeps the old certificate for the event when its key could not be removed at once', () => {
+    const old = beta7();
+    const key = readFileSync(tls('ca-key.pem'));
+    const on = event(-1, 1);
+    ensureTls(dir, ['192.168.1.20'], day(0), on);
+    writeFileSync(tls('ca-key.pem'), key);
+    expect(ensureTls(dir, ['192.168.1.20'], day(1), on).caFingerprint).toBe(old.cert.fingerprint256);
+    expect(files().filter((f) => OLD_KEY_FILES.test(f))).toEqual([]);
+  });
+
+  it('still says to set devices up after a wrong clock came and went', () => {
+    beta7();
+    const t = at(0);
+    expect(at(3000).authorityWhy).toBe('upgraded');
+    expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded' });
+    noteDevicesSetUp(dir, t.caFingerprint);
+    at(-20);
+    expect(at(2)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: null, authorityReplacedAt: null });
   });
 
   it('ends the old certificate within three weeks for an event of many weeks', () => {
@@ -277,7 +350,7 @@ describe('coming from beta 7 or older', () => {
     const moved = ensureTls(dir, ['10.0.0.9'], day(1), event(-1, 1));
     expect(moved.caFingerprint).not.toBe(old.cert.fingerprint256);
     expect(moved.authorityWhy).toBe('upgraded');
-    expect(existsSync(tls('ca.der'))).toBe(false);
+    expect(files().some((f) => f === 'ca.der' || f === 'old-chain.pem')).toBe(false);
   });
 
   it.each([
@@ -295,11 +368,37 @@ describe('coming from beta 7 or older', () => {
     beta7();
     expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded' });
     expect(files().filter((f) => OLD_KEY_FILES.test(f))).toEqual([]);
+    // Again after the desk was done with the first change.
+    noteDevicesSetUp(dir, t.caFingerprint);
+    expect(at(2).authorityWhy).toBeNull();
+    beta7();
+    expect(at(3)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded', authorityReplacedAt: day(3).toISOString() });
+  });
+
+  it('does not say it again for a key that only could not be removed', () => {
+    beta7();
+    const key = readFileSync(tls('ca-key.pem'));
+    const t = at(0);
+    noteDevicesSetUp(dir, t.caFingerprint);
+    writeFileSync(tls('ca-key.pem'), key);
+    expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: null });
   });
 
   it('does nothing in a folder that never served', () => {
     retireOldAuthority(dir, [], day(0));
     expect(existsSync(join(dir, 'tls'))).toBe(false);
+  });
+});
+
+describe.runIf(process.platform === 'win32')('the certificate folder on Windows', () => {
+  it('is open to this user, the system, and administrators only, whatever its parent grants', () => {
+    const icacls = (...args: string[]) => execFileSync('icacls.exe', args, { encoding: 'utf8' });
+    icacls(dir, '/grant', '*S-1-1-0:(OI)(CI)M', '*S-1-5-4:(OI)(CI)M', '*S-1-5-32-545:(OI)(CI)M', '*S-1-5-32-546:(OI)(CI)R');
+    at(0);
+    for (const path of [join(dir, 'tls'), tls('chain.pem'), tls('server-key.pem')]) {
+      expect(icacls(path).match(/:\(/g), path).toHaveLength(3);
+    }
+    expect(at(1).newAuthority).toBe(false);
   });
 });
 

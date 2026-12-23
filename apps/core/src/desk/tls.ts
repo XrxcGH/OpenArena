@@ -8,8 +8,8 @@
  *
  * A new root means setting up every device again, so it is made only when:
  * - there is none yet;
- * - it ends within 30 days, except that a root still good is kept for an event
- *   that is on or starts within a week;
+ * - it ends within 30 days, except that a root still good is kept while an
+ *   event is on, and for the events that start within a week if it outlasts them;
  * - it and its copy are both missing or damaged. One of the two is enough, and
  *   a file that is there but cannot be read now is an error, never a new root;
  * - the clock says it is not valid.
@@ -22,8 +22,10 @@
  *
  * Up to beta 7, devices installed an authority whose own key was on disk
  * (ca-key.pem). That key goes at the first start of a newer version. For an
- * event that is on or starts within a week, it first signs one last server
- * certificate, so the crew's tablets work until the event is over.
+ * event that is on, it first signs one last server certificate, so the crew's
+ * tablets work until the event is over. Nothing can sign for a new address
+ * after that, so for an event still ahead the new root takes over at once,
+ * while there is time to set the tablets up.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -55,7 +57,7 @@ export interface TlsMaterial {
   authorityRenewsAt: string;
   /** True when the authority is due for renewal but kept for an event. */
   authorityHeld: boolean;
-  /** When this authority took the place of another one, while that is news; null otherwise. */
+  /** When this authority took the place of another one, until the desk says every device is set up; null otherwise. */
   authorityReplacedAt: string | null;
   /** Why it did, when nobody was told before. */
   authorityWhy: CertificateWhy | null;
@@ -73,19 +75,22 @@ export interface EventDays {
 
 const DAY = 86_400_000;
 const RENEW_BEFORE_MS = 30 * DAY;
-/** How long the desk says the authority is new, across restarts, when it had notice of it. */
-const REPLACED_NOTICE_MS = 14 * DAY;
-/** An event this close keeps the certificate its devices are set up with. */
+/** An authority in use this long was not made by a passing fault of the clock. */
+const SETTLED_MS = 14 * DAY;
+/** An event this close keeps the certificate its devices are set up with, if that outlasts it. */
 const NEAR_EVENT_MS = 7 * DAY;
 /** The longest the certificate from beta 7 or older may go on, for an event of many weeks. */
 const OLD_CHAIN_MAX_MS = 21 * DAY;
+/** How long it stays aside after its end, in case the clock was wrong. */
+const OLD_CHAIN_ASIDE_MS = 14 * DAY;
 
 /** The root, the working authority, and the working authority's key, in one file so they never part. */
 const CHAIN = 'chain.pem';
 const CHAIN_COPY = 'chain-copy.pem';
 const CHAIN_PREVIOUS = 'chain-previous.pem';
 const REPLACED_FILE = 'ca-replaced.json';
-const OLD_CHAIN = 'old-chain.json';
+/** The old authority's certificate, and the last server certificate it signed with that one's key. */
+const OLD_CHAIN = 'old-chain.pem';
 /** The authority key of beta 7 and older, its previous copy, and what an interrupted write of either left. */
 const OLD_KEY = /^ca(-previous)?-key\.pem/;
 
@@ -99,6 +104,8 @@ interface Replaced {
   why?: CertificateWhy;
   /** The desk said every device is set up again. */
   done?: boolean;
+  /** The note of the authority it replaced, for when that one comes back. */
+  before?: Replaced;
 }
 
 const rootPrint = (a: Authority) => fingerprint256(a.rootDer);
@@ -130,7 +137,7 @@ export function noteDevicesSetUp(machineDir: string, caFingerprint: string): voi
 
 /**
  * True when the authority was made by a clock that was behind: before the start of the one it replaced, which the
- * clock has now passed, used for less than the notice, and taken by no device. Until then each start is noted. A clock
+ * clock has now passed, used for less than two weeks, and taken by no device. Until then each start is noted. A clock
  * that was ahead and then put right looks the same, so a device that took the certificate settles it.
  */
 function madeBehind(dir: string, authority: Authority, now: Date): boolean {
@@ -141,15 +148,15 @@ function madeBehind(dir: string, authority: Authority, now: Date): boolean {
   const previousFrom = new Date(new X509Certificate(previous.rootDer).validFrom).getTime();
   if (Date.parse(r.at) >= previousFrom) return false;
   const used = Date.parse(r.usedAt ?? r.at);
-  if (now.getTime() >= previousFrom) return used - Date.parse(r.at) < REPLACED_NOTICE_MS;
+  if (now.getTime() >= previousFrom) return used - Date.parse(r.at) < SETTLED_MS;
   if (now.getTime() > used) writeReplaced(dir, { ...r, usedAt: now.toISOString() });
   return false;
 }
 
-/** The change of authority, while that is news: two weeks for a planned one, until the desk is done for any other. */
-function news(dir: string, authority: Authority, now: Date): Replaced | null {
+/** The change of authority, until the desk is done with it. The warnings before a planned one may have gone unseen. */
+function news(dir: string, authority: Authority): Replaced | null {
   const r = readReplaced(dir, rootPrint(authority));
-  return r && !r.done && (r.why || now.getTime() - Date.parse(r.at) < REPLACED_NOTICE_MS) ? r : null;
+  return r && !r.done ? r : null;
 }
 
 interface ChainRead {
@@ -207,18 +214,19 @@ function loadChain(dir: string): ChainRead {
 const validAt = (a: Authority, now: Date) => a.notAfter.getTime() > now.getTime() && new Date(new X509Certificate(a.certDer).validFrom).getTime() <= now.getTime();
 const ending = (a: Authority, now: Date) => a.notAfter.getTime() - now.getTime() <= RENEW_BEFORE_MS;
 
-/** The start and end of the event that is on or starts within a week; the one that ends last when there are several. */
-function nearEvent(events: EventDays[], now: Date): { start: number; end: number } | null {
-  const near = events
-    .map((e) => ({ start: Date.parse(`${e.startDate}T00:00:00`), end: Date.parse(`${e.endDate}T23:59:59`) }))
-    .filter((e) => now.getTime() >= e.start - NEAR_EVENT_MS && now.getTime() <= e.end);
-  return near.sort((a, b) => b.end - a.end)[0] ?? null;
+const span = (e: EventDays) => ({ start: Date.parse(`${e.startDate}T00:00:00`), end: Date.parse(`${e.endDate}T23:59:59`) });
+
+/** The end of the event that is on; the last one when there are several. */
+function eventOnUntil(events: EventDays[], now: Date): number | null {
+  const ends = events.map(span).filter((e) => now.getTime() >= e.start && now.getTime() <= e.end).map((e) => e.end);
+  return ends.length > 0 ? Math.max(...ends) : null;
 }
 
-/** True when an authority near its end stays for an event: one that is on, or one it will outlast. */
+/** True when an authority near its end stays: while an event is on, or for the events within a week when it outlasts them all. */
 function keptForEvent(a: Authority, events: EventDays[], now: Date): boolean {
-  const e = nearEvent(events, now);
-  return e !== null && (now.getTime() >= e.start || a.notAfter.getTime() > e.end);
+  if (eventOnUntil(events, now) !== null) return true;
+  const near = events.map(span).filter((e) => now.getTime() >= e.start - NEAR_EVENT_MS && now.getTime() <= e.end);
+  return near.length > 0 && near.every((e) => a.notAfter.getTime() > e.end);
 }
 
 /**
@@ -231,10 +239,9 @@ function protect(dir: string): void {
     const run = (exe: string, args: string[]) => execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', exe), args, { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const sid = /S-1-[\d-]+/.exec(run('whoami.exe', ['/user', '/fo', 'csv', '/nh']))?.[0];
     if (!sid) return;
-    // This user first, so taking the wide groups out (Everyone, Authenticated Users, Users) never locks OpenArena out.
-    run('icacls.exe', [dir, '/grant', `*${sid}:(OI)(CI)F`]);
-    run('icacls.exe', [dir, '/inheritance:d']);
-    run('icacls.exe', [dir, '/remove:g', '*S-1-1-0', '*S-1-5-11', '*S-1-5-32-545']);
+    // These three first (this user, the system, administrators), so dropping what the parent grants never locks OpenArena out.
+    run('icacls.exe', [dir, '/grant', `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F']);
+    run('icacls.exe', [dir, '/inheritance:r']);
     const probe = join(dir, 'probe.tmp');
     try {
       writeFileSync(probe, '');
@@ -242,8 +249,9 @@ function protect(dir: string): void {
     } catch {
       run('icacls.exe', [dir, '/reset']);
     }
-  } catch {
+  } catch (err) {
     // The folder keeps the protection it had.
+    console.warn(`OpenArena could not limit who can open ${dir}: ${(err as Error).message}`);
   }
 }
 
@@ -254,14 +262,20 @@ function currentAuthority(dir: string, now: Date, events: EventDays[]): { author
   const previousRead = readChain(dir, CHAIN_PREVIOUS).authority;
   const previous = previousRead && validAt(previousRead, now) && !ending(previousRead, now) ? previousRead : null;
   if (current && validAt(current, now) && (!ending(current, now) || keptForEvent(current, events, now)) && !(madeBehind(dir, current, now) && previous)) return { authority: current, made: false };
-  const upgraded = readdirSync(dir).some((n) => n === 'ca.der' || OLD_KEY.test(n));
-  const lost = !current && (stored.state === 'damaged' || existsSync(join(dir, 'server.der')) || existsSync(join(dir, REPLACED_FILE)));
+  const upgraded = readdirSync(dir).some((n) => n === 'ca.der' || n === OLD_CHAIN || OLD_KEY.test(n));
+  const lost = !current && (stored.state === 'damaged' || previousRead !== null || existsSync(join(dir, 'server.der')) || existsSync(join(dir, REPLACED_FILE)));
   protect(dir);
   if (current) atomicWrite(join(dir, CHAIN_PREVIOUS), chainText(current));
   const authority = previous ?? makeAuthority(now, now.toISOString().slice(0, 10));
   // The note goes first: a crash in between must not leave a new root that nobody hears about.
-  if (!previous && (current || upgraded || lost)) {
-    writeReplaced(dir, { at: now.toISOString(), caFingerprint: rootPrint(authority), ...(upgraded ? { why: 'upgraded' } : lost ? { why: 'lost' } : {}) });
+  const note = current ? readReplaced(dir, rootPrint(current)) : null;
+  // The other one's note stays with it, so a wrong clock never hides a change.
+  const before = note ? { ...note, before: undefined } : undefined;
+  if (!current ? previous || upgraded || lost : !previous) {
+    const why = upgraded ? 'upgraded' : lost ? 'lost' : note?.done ? undefined : note?.why;
+    writeReplaced(dir, { at: now.toISOString(), caFingerprint: rootPrint(authority), ...(why ? { why } : {}), ...(before ? { before } : {}) });
+  } else if (note?.before?.caFingerprint === rootPrint(authority)) {
+    writeReplaced(dir, { ...note.before, ...(before ? { before } : {}) });
   }
   atomicWrite(join(dir, CHAIN), chainText(authority));
   atomicWrite(join(dir, CHAIN_COPY), chainText(authority));
@@ -273,73 +287,98 @@ function currentAuthority(dir: string, now: Date, events: EventDays[]): { author
 // ---------------------------------------------------------------------------
 
 interface OldChain {
-  until: string;
-  caFingerprint: string;
+  root: X509Certificate;
+  server: ServerFiles;
+  until: Date;
+  /** The first start after its end, which a clock that was ahead can bring early. */
+  endedAt: number | null;
 }
 
+/** The old certificate and what it last signed. One that is there but cannot be read is an error, never a reason for a new root. */
 function readOldChain(dir: string): OldChain | null {
+  let text: string;
   try {
-    const o = JSON.parse(readFileSync(join(dir, OLD_CHAIN), 'utf8')) as OldChain;
-    return o.caFingerprint === fingerprint256(readFileSync(join(dir, 'ca.der'))) ? o : null;
+    text = readFileSync(join(dir, OLD_CHAIN), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  try {
+    const [root, cert] = (text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? []).map((pem) => new X509Certificate(pem));
+    const keyPem = /-----BEGIN PRIVATE KEY-----[\s\S]+?-----END PRIVATE KEY-----\n?/.exec(text)?.[0];
+    if (!root || !cert || !keyPem || !cert.verify(root.publicKey) || !cert.checkPrivateKey(createPrivateKey(keyPem))) return null;
+    const ended = /^ended (\S+)/.exec(text)?.[1];
+    return { root, server: { cert, keyPem }, until: new Date(cert.validTo), endedAt: ended ? Date.parse(ended) : null };
   } catch {
     return null;
   }
 }
 
-/** Signs the last server certificate with the old key, for an event that is near. False when it cannot, or none is. */
+const oldChainText = (root: Buffer, server: { certDer: Buffer; keyPem: string }) => `${toPem(root)}${toPem(server.certDer)}${server.keyPem}`;
+
+/** The old chain while it serves: before its end, unless the clock ended it early and a device took the new root since. */
+function oldInUse(dir: string, now: Date): OldChain | null {
+  const old = readOldChain(dir);
+  if (!old || old.until.getTime() <= now.getTime()) return null;
+  const next = readChain(dir, CHAIN).authority;
+  return next && validAt(next, now) && readReplaced(dir, rootPrint(next))?.taken ? null : old;
+}
+
+/** Keeps an old chain that ended aside for two weeks. A clock that was ahead can then be put right with no tablet setup. */
+function setOldAside(dir: string, now: Date): void {
+  const old = readOldChain(dir);
+  const n = now.getTime();
+  if (!old || old.until.getTime() > n || (old.endedAt !== null && n - old.endedAt > OLD_CHAIN_ASIDE_MS)) return remove(dir, OLD_CHAIN);
+  if (old.endedAt === null || old.endedAt > n) atomicWrite(join(dir, OLD_CHAIN), `ended ${now.toISOString()}\n${oldChainText(old.root.raw, { certDer: old.server.cert.raw, keyPem: old.server.keyPem })}`);
+}
+
+/** Signs the last server certificate with the old key, for an event that is on. False when it cannot, or none is. */
 function keepOldForEvent(dir: string, ips: string[], now: Date, events: EventDays[]): boolean {
-  const event = nearEvent(events, now);
+  const eventEnds = eventOnUntil(events, now);
   // A newer version ran here before, so devices were set up on its root.
-  if (!event || existsSync(join(dir, CHAIN)) || existsSync(join(dir, CHAIN_COPY))) return false;
+  if (eventEnds === null || existsSync(join(dir, CHAIN)) || existsSync(join(dir, CHAIN_COPY))) return false;
   try {
     const ca = new X509Certificate(readFileSync(join(dir, 'ca.der')));
     const privateKey = createPrivateKey(readFileSync(join(dir, 'ca-key.pem'), 'utf8'));
     const caEnds = new Date(ca.validTo).getTime();
     if (!ca.checkPrivateKey(privateKey) || caEnds <= now.getTime() || new Date(ca.validFrom).getTime() > now.getTime()) return false;
-    const until = new Date(Math.min(event.end + DAY, now.getTime() + OLD_CHAIN_MAX_MS, caEnds));
+    const until = new Date(Math.min(eventEnds + DAY, now.getTime() + OLD_CHAIN_MAX_MS, caEnds));
     const served = [...((readServer(dir)?.cert.subjectAltName ?? '').matchAll(/IP Address:([\d.]+)/g))].map((m) => m[1]!);
-    writeServer(dir, makeServerCert({ commonName: commonName(ca), publicKey: ca.publicKey, privateKey, notAfter: until }, addresses([...served, ...ips]), now));
-    atomicWrite(join(dir, OLD_CHAIN), `${JSON.stringify({ until: until.toISOString(), caFingerprint: ca.fingerprint256 } satisfies OldChain)}\n`);
+    protect(dir);
+    const last = makeServerCert({ commonName: commonName(ca), publicKey: ca.publicKey, privateKey, notAfter: until }, addresses([...served, ...ips]), now);
+    atomicWrite(join(dir, OLD_CHAIN), oldChainText(ca.raw, last));
     return true;
   } catch {
     return false;
   }
 }
 
-/** Removes the old authority's keys, and its certificate once nothing uses it. */
-function removeOld(dir: string, keepCertificate: boolean): void {
-  const gone = (n: string) => OLD_KEY.test(n) || n.endsWith('.tmp') || n === 'ca-previous.der' || (!keepCertificate && (n === 'ca.der' || n === OLD_CHAIN));
-  for (const name of readdirSync(dir).filter(gone)) {
-    try {
-      rmSync(join(dir, name), { force: true });
-    } catch (err) {
-      console.warn(`OpenArena could not remove ${name}, and tries again at the next start: ${(err as Error).message}`);
-    }
+function remove(dir: string, name: string): void {
+  try {
+    rmSync(join(dir, name), { force: true });
+  } catch (err) {
+    console.warn(`OpenArena could not remove ${name}, and tries again at the next start: ${(err as Error).message}`);
   }
 }
 
 /**
  * Takes the authority key of beta 7 and older off this computer, whether or not OpenArena serves the network now. The
- * new chain is saved first, or the last server certificate for an event that is near.
+ * new chain is saved first, or the last server certificate for an event that is on.
  */
 export function retireOldAuthority(machineDir: string, ips: string[], now: Date = new Date(), events: EventDays[] = []): void {
   const dir = join(machineDir, 'tls');
   if (!existsSync(dir)) return;
   const names = readdirSync(dir);
-  if (names.some((n) => OLD_KEY.test(n))) {
-    const kept = keepOldForEvent(dir, ips, now, events);
-    if (!kept) {
-      const { authority } = currentAuthority(dir, now, events);
-      // An older version ran again after this one, so some devices may have its certificate.
-      if (!readReplaced(dir, rootPrint(authority))) writeReplaced(dir, { at: now.toISOString(), caFingerprint: rootPrint(authority), why: 'upgraded' });
-    }
-    removeOld(dir, kept);
-  } else {
-    const o = readOldChain(dir);
-    const kept = o !== null && Date.parse(o.until) > now.getTime();
-    if (!kept && names.includes('ca.der')) currentAuthority(dir, now, events);
-    removeOld(dir, kept);
+  const keys = names.some((n) => OLD_KEY.test(n));
+  const kept = (keys && keepOldForEvent(dir, ips, now, events)) || oldInUse(dir, now) !== null;
+  if (!kept && (keys || names.includes('ca.der') || names.includes(OLD_CHAIN))) {
+    const { authority } = currentAuthority(dir, now, events);
+    const note = readReplaced(dir, rootPrint(authority));
+    // An older version ran again after this one, so some devices may have its certificate. A key alone is one that could not be removed.
+    if (!note || (keys && names.includes('ca.der'))) writeReplaced(dir, { ...note, at: now.toISOString(), caFingerprint: rootPrint(authority), why: 'upgraded', done: undefined, usedAt: undefined });
+    if (names.includes(OLD_CHAIN)) setOldAside(dir, now);
   }
+  for (const name of names.filter((n) => OLD_KEY.test(n) || n.endsWith('.tmp') || n === 'ca.der' || n === 'ca-previous.der')) remove(dir, name);
 }
 
 // ---------------------------------------------------------------------------
@@ -348,8 +387,13 @@ export function retireOldAuthority(machineDir: string, ips: string[], now: Date 
 
 const addresses = (ips: string[]) => [...new Set(['127.0.0.1', ...ips])].sort();
 
+interface ServerFiles {
+  cert: X509Certificate;
+  keyPem: string;
+}
+
 /** The stored server certificate, when its key fits it. */
-function readServer(dir: string): { cert: X509Certificate; keyPem: string } | null {
+function readServer(dir: string): ServerFiles | null {
   try {
     const cert = new X509Certificate(readFileSync(join(dir, 'server.der')));
     const keyPem = readFileSync(join(dir, 'server-key.pem'), 'utf8');
@@ -373,36 +417,33 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
   retireOldAuthority(machineDir, ips, now, events);
   const want = addresses(ips);
   const oldKeyLeft = readdirSync(dir).some((n) => OLD_KEY.test(n));
-  let server = readServer(dir);
-
-  const old = readOldChain(dir);
-  if (old) {
-    const ca = new X509Certificate(readFileSync(join(dir, 'ca.der')));
-    if (server?.cert.verify(ca.publicKey) && covers(server.cert, want)) {
-      return {
-        ...common(server, ca, oldKeyLeft),
-        certPem: toPem(server.cert.raw),
-        newAuthority: false,
-        authorityExpiresAt: old.until,
-        authorityRenewsAt: old.until,
-        authorityHeld: false,
-        authorityReplacedAt: null,
-        authorityWhy: null,
-        oldAuthorityUntil: old.until,
-      };
-    }
+  const old = oldInUse(dir, now);
+  if (old && covers(old.server.cert, want)) {
+    const until = old.until.toISOString();
+    return {
+      ...common(old.server, old.root, oldKeyLeft),
+      certPem: toPem(old.server.cert.raw),
+      newAuthority: false,
+      authorityExpiresAt: until,
+      authorityRenewsAt: until,
+      authorityHeld: false,
+      authorityReplacedAt: null,
+      authorityWhy: null,
+      oldAuthorityUntil: until,
+    };
   }
 
   const { authority, made } = currentAuthority(dir, now, events);
   // An address the old certificate does not cover: nothing can sign for it any more, so the new root takes over early.
-  if (old) removeOld(dir, false);
+  if (old) remove(dir, OLD_CHAIN);
+  let server = readServer(dir);
   const fresh = server && new Date(server.cert.validTo).getTime() - now.getTime() > RENEW_BEFORE_MS && new Date(server.cert.validFrom).getTime() <= now.getTime();
   if (!server || !fresh || !covers(server.cert, want) || !server.cert.verify(authority.publicKey)) {
     const next = makeServerCert(authority, want, now);
     writeServer(dir, next);
     server = { cert: new X509Certificate(next.certDer), keyPem: next.keyPem };
   }
-  const replaced = news(dir, authority, now);
+  const replaced = news(dir, authority);
   return {
     ...common(server, new X509Certificate(authority.rootDer), oldKeyLeft),
     certPem: `${toPem(server.cert.raw)}${toPem(authority.certDer)}`,
@@ -417,7 +458,7 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
 }
 
 /** What both kinds of chain say about the server certificate and the root devices install. */
-function common(server: { cert: X509Certificate; keyPem: string }, root: X509Certificate, oldKeyLeft: boolean) {
+function common(server: ServerFiles, root: X509Certificate, oldKeyLeft: boolean) {
   return {
     keyPem: server.keyPem,
     caDer: root.raw,

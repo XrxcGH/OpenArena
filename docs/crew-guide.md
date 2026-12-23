@@ -39,7 +39,7 @@ A backup holds the event log, the event settings, and the team list. It does not
 
 ## Set up tablets again after a certificate change
 
-OpenArena makes a new security certificate about once a season. It warns a month before, and does not change it during an event while the old one still works. Coming from beta 7 or older also needs a new one. Until a tablet is set up again, it refuses to connect or shows a warning.
+OpenArena makes a new security certificate about once a season. It warns a month before, if you open OpenArena in that month, and does not change it during an event while the old one still works. Coming from beta 7 or older also needs a new one. Until a tablet is set up again, it refuses to connect or shows a warning.
 
 1. Open **Displays** and find **Set up each device once**. If OpenArena made a new certificate, a note there says so.
 2. On each tablet, follow the steps for its kind. Check that the certificate name and fingerprint match the screen.
@@ -48,11 +48,13 @@ OpenArena makes a new security certificate about once a season. It warns a month
    - **iPad:** Settings, General, VPN and Device Management. Pick the old OpenArena profile, then **Remove Profile**.
    - **Fire:** in Settings, search for "credentials", open Trusted credentials, **User**, and remove the old OpenArena certificate.
 4. Open the scoring page on the tablet to check it. **Displays** lists the address of each device that tried and refused the certificate. It cannot list a tablet that has not tried yet, so check every one.
-5. Press **Every device is set up**.
+5. Press **Every device is set up**. The note stays until you do.
 
 The menu names differ between devices. The iPad and Fire steps have not been checked on a real device.
 
-**Updating from beta 7 or older during an event:** tablets keep working until the event is over. The note on **Displays** gives the date. After that, start OpenArena again and set up each tablet.
+**Updating from beta 7 or older before an event:** tablets set up before stop working at once, even if the event is only days away. Set up each one again before the event.
+
+**Updating from beta 7 or older on an event day:** tablets keep working until the event is over. The note on **Displays** gives the date. Keep the laptop on the same network: a new or changed network address ends the old certificate early, and every tablet then needs setup. After the event, start OpenArena again and set up each tablet.
 
 ## Move to another laptop
 

@@ -103,7 +103,7 @@ export interface LanInfo {
     authorityExpiresAt?: string | null;
     /** The first start after this makes a new authority, and every device needs setting up again. Absent from an older core. */
     authorityRenewsAt?: string | null;
-    /** When a new authority took the place of one devices may have installed, for two weeks after. Absent from an older core. */
+    /** When a new authority took the place of one devices may have installed, until the desk says every device is set up. Absent from an older core. */
     authorityReplacedAt?: string | null;
     /** The name of the certificate devices install, as they list it. Absent from an older core. */
     authorityName?: string | null;

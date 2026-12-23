@@ -83,7 +83,7 @@ describe('disk and certificate notices', () => {
   it.each([
     [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', '! New certificate'],
     [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', '! New certificate'],
-    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'keep working with the old security certificate until', '! Old certificate'],
+    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', '! Old certificate'],
     [{ authorityHeld: true, authorityExpiresAt: '2027-01-20T12:00:00Z', authorityRenewsAt: '2026-12-21T12:00:00Z' }, 'keeps its security certificate for this event', null],
   ])('says what changed or ends: %o', (over, words, inBar) => {
     const desk = tls(over);
