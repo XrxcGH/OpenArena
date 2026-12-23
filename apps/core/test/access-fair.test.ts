@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, NETWORK_DEVICES, SLOW_GAP_MS } from '../src/desk/access.js';
+import { AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, FIRST_TRY_LIMIT, NETWORK_DEVICES, SLOW_GAP_MS } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-access-fair-'));
@@ -78,15 +78,16 @@ describe('wrong codes from a few addresses', () => {
 });
 
 describe('guessing from many addresses', () => {
-  it('gets at most 30 quick checks and then one each 30 seconds, whatever addresses and cookies it uses', async () => {
+  it('gets at most 30 quick checks, 50 first ones, and then one each 45 seconds, whatever addresses and cookies it uses', async () => {
     const { store, clock } = await door('many');
     const end = clock.t + HOUR;
     let checked = 0;
     let n = 0;
     const worker = async () => {
       while (clock.t < end) {
-        if (await guess(store, `198.51.100.${(n += 1) % 250}`)) checked += 1;
-        else {
+        if (await guess(store, `198.51.100.${(n += 1) % 250}`)) {
+          if (clock.t <= end) checked += 1;
+        } else {
           // Refused at once: a script tries again straight away.
           clock.t += 5;
           await new Promise((r) => setImmediate(r));
@@ -95,7 +96,8 @@ describe('guessing from many addresses', () => {
     };
     await Promise.all(Array.from({ length: 12 }, worker));
     expect(checked).toBeGreaterThanOrEqual(DOOR_MISS_LIMIT);
-    expect(checked).toBeLessThanOrEqual(DOOR_MISS_LIMIT + HOUR / SLOW_GAP_MS + 12);
+    expect(checked).toBeLessThanOrEqual(DOOR_MISS_LIMIT + FIRST_TRY_LIMIT + HOUR / SLOW_GAP_MS + 2);
+    expect(DOOR_MISS_LIMIT + FIRST_TRY_LIMIT + HOUR / SLOW_GAP_MS + 2).toBeLessThanOrEqual(162);
   }, 60_000);
 
   it('one address cannot hold every check slot', async () => {
@@ -136,6 +138,8 @@ describe('one code, however it is typed', () => {
   }, 30_000);
 
   /** codes.json as beta 7 wrote it: the code as it was typed, spaces and all. */
+  const spaced = (code: string) => [`${code}  `, `  ${code}`, `${code}   `, `   ${code}`, `${code}\u00a0`, `\u00a0${code}`, `${code}\t`, `\t${code}`];
+
   const beta7 = (name: string, code: string) => {
     const machine = new MachineStore(join(dir, name));
     const salt = Buffer.alloc(16, 7);
@@ -163,6 +167,19 @@ describe('one code, however it is typed', () => {
       expect((await store.check('device-old-xxxxxxxxxxx', 'Shop-Code-8')).ok).toBe(false);
     }
   }, 30_000);
+
+  it('a code beta 7 saved with more spaces, a tab, or a space that does not break signs in without them', async () => {
+    for (const [i, saved] of spaced('2027').entries()) {
+      const store = new AccessStore(beta7(`old-spaced-default-${i}`, saved), undefined, async () => {});
+      expect(store.usesDefaultCode(), JSON.stringify(saved)).toBe(true);
+      expect(await store.check('device-old-xxxxxxxxxxx', '2027'), JSON.stringify(saved)).toEqual({ ok: true });
+    }
+    for (const [i, saved] of spaced('Shop-9').entries()) {
+      const store = new AccessStore(beta7(`old-spaced-own-${i}`, saved), undefined, async () => {});
+      expect(store.usesDefaultCode()).toBe(false);
+      expect(await store.check('device-old-xxxxxxxxxxx', 'Shop-9'), JSON.stringify(saved)).toEqual({ ok: true });
+    }
+  }, 60_000);
 
   it('knows whether the code is too easy for robot control, and says so until it has seen the code', async () => {
     const { store } = await door('easy', '2026');

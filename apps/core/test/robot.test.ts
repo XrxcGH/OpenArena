@@ -353,22 +353,23 @@ describe('robot control and the one admin code', () => {
     expect((await admin.get('/api/desk')).body.adminCode.isDefault).toBe(false);
     expect(c.state().robot.setting.value).toBe('test');
     // Another code is fine while it is on.
-    expect((await change('8642', CODE)).status).toBe(200);
+    expect((await change('gear-garden-41', CODE)).status).toBe(200);
     // Off for this event only: another event on this computer may still have it on.
     expect((await admin.post('/api/robot/setting', { value: 'off' })).status).toBe(200);
-    expect(await change('2027', '8642')).toMatchObject({ status: 409, body: { says } });
+    expect(await change('2027', 'gear-garden-41')).toMatchObject({ status: 409, body: { says } });
     expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
-    expect((await change('2027', '8642')).status).toBe(200);
+    expect((await change('2027', 'gear-garden-41')).status).toBe(200);
   });
 
   it('refuses a code that is easy to guess for robot control, and keeps it for an ordinary event', async () => {
     const change = (code: string, adminCode: string) => admin.post('/api/codes/change', { code, confirm: `${code} `, adminCode });
     expect(await change(' 2027', CODE)).toMatchObject({ status: 409, body: { says: expect.stringMatching(/cannot be 2027 while robot control is on/) } });
-    expect(await change('robot1', CODE)).toMatchObject({ status: 409, body: { says: 'That code is too easy to guess while robot control is on. Choose another code, or turn robot control off on the Settings page first.' } });
+    expect(await change('robot1', CODE)).toMatchObject({ status: 409, body: { says: 'That code is too easy to guess while robot control is on. Use at least 8 characters, and more than a common word with numbers, or turn robot control off on the Settings page first.' } });
+    expect(await change('123123', CODE)).toMatchObject({ status: 409 });
     expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
     expect((await change('robot1', CODE)).status).toBe(200);
     const flip = await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: 'robot1' });
-    expect(flip).toMatchObject({ status: 409, body: { says: 'Robot control needs an admin code that is hard to guess. Change the admin code on the Roles and access page first.' } });
+    expect(flip).toMatchObject({ status: 409, body: { says: 'Robot control needs an admin code that is hard to guess. Use at least 8 characters, and more than a common word with numbers. Change it on the Roles and access page first.' } });
     // An older setup that has the switch on.
     c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     expect(await admin.post('/api/robot/setting', { ...BODY, adminCode: 'robot1' })).toMatchObject({ status: 409, body: { says: expect.stringMatching(/hard to guess/) } });

@@ -90,6 +90,7 @@ export const MESSAGES = {
   'core.restartNotHere': m('core.restartNotHere', 'This run cannot restart itself.', 'Close OpenArena and start it again.'),
   'core.restarting': m('core.restarting', 'Restarting the OpenArena core.', 'This page comes back on its own.'),
   'core.restartLost': m('core.restartLost', 'The OpenArena core has not come back to this page.', 'Look at the OpenArena window on this computer. If OpenArena is not running, start it again.'),
+  'core.closeStuck': m('core.closeStuck', 'OpenArena could not close this event in time, so it stopped.', 'Start OpenArena again. The event log is saved.'),
   'boot.folderInUse': m('boot.folderInUse', 'Another OpenArena on this computer already has this event open.', 'Close the other OpenArena, then start this one again.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
@@ -113,8 +114,8 @@ export const MESSAGES = {
   'robot.unverified': m('robot.unverified', 'FTC robot control is experimental and unverified. It has not passed bench tests B0 to B16.', 'Do not rely on it to keep anyone safe. Keep a hand on Stop All and a person at each robot\'s power switch.'),
   'robot.defaultCode': m('robot.defaultCode', `Robot control cannot be turned on while the admin code is the default, ${DEFAULT_ADMIN_CODE}.`, 'Change the admin code on the Roles and access page first.'),
   'robot.noDefaultCode': m('robot.noDefaultCode', `The admin code cannot be ${DEFAULT_ADMIN_CODE} while robot control is on.`, 'Choose another code, or turn robot control off on the Settings page first.'),
-  'robot.easyCode': m('robot.easyCode', 'Robot control needs an admin code that is hard to guess.', 'Change the admin code on the Roles and access page first.'),
-  'robot.noEasyCode': m('robot.noEasyCode', 'That code is too easy to guess while robot control is on.', 'Choose another code, or turn robot control off on the Settings page first.'),
+  'robot.easyCode': m('robot.easyCode', 'Robot control needs an admin code that is hard to guess.', 'Use at least 8 characters, and more than a common word with numbers. Change it on the Roles and access page first.'),
+  'robot.noEasyCode': m('robot.noEasyCode', 'That code is too easy to guess while robot control is on.', 'Use at least 8 characters, and more than a common word with numbers, or turn robot control off on the Settings page first.'),
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
   // The restart notice: what changed, and that a restart between matches puts it into effect.
@@ -204,6 +205,7 @@ export const MESSAGES = {
   'events.deleteBackup': m('events.deleteBackup', 'Last backup: {when}, in {folder}. It is kept.', ''),
   'events.deleteNoBackup': m('events.deleteNoBackup', 'OpenArena found no backup of this event.', 'Back it up first if you may need it.'),
   'events.deleteNoBackupIn': m('events.deleteNoBackupIn', 'OpenArena found no backup of this event in {folder}.', 'Back it up first if you may need it.'),
+  'events.deleteBackupUnproven': m('events.deleteBackupUnproven', "OpenArena found a backup with this event's key ({when}) in {folder}, but could not check that it is this event's.", 'Look at it first if you may need it.'),
   'events.deleteCode': m('events.deleteCode', 'Type the admin code to delete it.', ''),
   'events.deleteConfirm': m('events.deleteConfirm', 'This deletes {event} from this computer: its settings, teams, schedule, scores, event log, and exports folder.', 'This cannot be undone.'),
   'events.deleteCopies': m('events.deleteCopies', '{count} older copies of this event, kept when a backup was restored, are deleted too.', ''),

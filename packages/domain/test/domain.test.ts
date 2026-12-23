@@ -229,8 +229,12 @@ describe('roles, badges, settings, and state', () => {
 
   it('knows a code that is too easy for robot control, and leaves it alone for an ordinary event', () => {
     for (const easy of ['2027', ' 2027', '2026', '1999', '1212', '1122', '1221', 'pass', 'Admin', 'team', 'robot1', 'abab', '1 2 3 4', '0000']) expect(isEasyCode(easy), easy).toBe(true);
-    for (const own of ['8642', '7319', 'gear-garden-41', 'Kestrel-Harbor-42']) expect(isEasyCode(own), own).toBe(false);
-    for (const allowed of ['2026', '1212', 'pass', 'team']) expect(codeProblems(allowed)).toEqual([]);
+    const common = ['123123', '20272027', '2027!', '7202', '12341234', '1234a', 'abc123', 'abc1234', '1357', '2468', '2580', 'qwer', 'qwer1234', '1q2w3e', '1q2w3e4r', 'passw0rd', 'P@ssw0rd2026', 'iloveyou', 'monkey', 'guest', 'root', 'user', 'demo', 'judge', 'volunteer', 'admin!', 'admin12345', 'Admin2026!', '112233', '11223344', '121314', '123321', '123123123', '12312312', '1234567890', 'adminadmin', '2027-robotics', 'robot 2027 !!'];
+    for (const easy of common) expect(isEasyCode(easy), easy).toBe(true);
+    // Robot control asks for 8 characters.
+    for (const short of ['8642', '7319', 'k7qz-41']) expect(isEasyCode(short), short).toBe(true);
+    for (const own of ['gear-garden-41', 'Kestrel-Harbor-42', '83517926', 'usergarden', 'bench-only-test-code-7319']) expect(isEasyCode(own), own).toBe(false);
+    for (const allowed of ['2026', '1212', 'pass', 'team', '8642', 'abc123', 'guest']) expect(codeProblems(allowed)).toEqual([]);
   });
 
   it('words the badges exactly', () => {

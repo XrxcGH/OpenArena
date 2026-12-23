@@ -801,6 +801,8 @@ export function createDeskApi(deps: DeskDeps) {
       const s = deps.access.session(token);
       // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
       const loopback = isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted;
+      const gone = new AbortController();
+      res.once('close', () => gone.abort());
       const ctx: Ctx = {
         req,
         res,
@@ -813,7 +815,7 @@ export function createDeskApi(deps: DeskDeps) {
         token,
         deskTrusted: trust.isDesk(req),
         deskWindow: trust.window(req),
-        source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback },
+        source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal },
       };
       if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
       // Codes never travel in an address or a header.

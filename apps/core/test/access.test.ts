@@ -63,8 +63,12 @@ describe('limits across devices', () => {
     // Ten addresses, three misses each, so no address lock either.
     for (let i = 0; i < DOOR_MISS_LIMIT; i += 1) expect((await door.check(`fresh-device-${Math.floor(i / 4)}-xxxxxxxx`, `guess-${i}`, { address: `192.0.2.${20 + Math.floor(i / 3)}`, loopback: false })).ok).toBe(false);
     waits.length = 0;
-    expect((await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false })).ok).toBe(true);
+    expect((await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.20', loopback: false })).ok).toBe(true);
     expect(waits).toEqual([SLOW_GAP_MS]);
+    // An address with no wrong code does not wait for its first one, and waits after it.
+    waits.length = 0;
+    expect((await door.check('fourth-device-xxxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.98', loopback: false })).ok).toBe(true);
+    expect(waits).toEqual([]);
     expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: ALL_DEVICES }));
     expect(door.clearLockouts()).toBeGreaterThan(0);
     waits.length = 0;
