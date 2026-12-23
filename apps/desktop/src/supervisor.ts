@@ -43,7 +43,7 @@ export interface CoreProcess {
 }
 
 export type SupervisorEvent =
-  | { t: 'ready'; port: number; url: string; restarts: number }
+  | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
   | { t: 'restarting'; reason: string; restarts: number }
   | { t: 'gaveUp'; reason: string }
   | { t: 'fatal'; says: string; suggestedPort?: number }
@@ -68,6 +68,7 @@ export class CoreSupervisor {
   #budget: RestartBudget;
   #restarts = 0;
   #planned = false;
+  #restartLoses = false;
 
   constructor(
     private readonly launch: () => CoreProcess,
@@ -87,13 +88,15 @@ export class CoreSupervisor {
   #spawn(): void {
     const proc = this.launch();
     this.#proc = proc;
+    this.#restartLoses = false;
     let exited = false;
     let fatal = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; says?: string; suggestedPort?: number };
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; restartLoses?: boolean };
+      if (msg?.t === 'heartbeat') this.#restartLoses = msg.restartLoses === true;
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
-      if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts });
+      if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
         fatal = true;
@@ -188,6 +191,11 @@ export class CoreSupervisor {
       });
       proc.send({ t: 'stop' });
     });
+  }
+
+  /** True when stopping the core now would lose a Stop All or banner change that is on no disk. */
+  get restartLoses(): boolean {
+    return this.#proc !== null && this.#restartLoses;
   }
 
   get gaveUp(): boolean {

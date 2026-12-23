@@ -90,6 +90,12 @@ export function diskLow(desk: DeskInfo | null): boolean {
   return f != null && f < DISK_LOW_BYTES;
 }
 
+/** Why a restart must wait, or null. With a log that takes no Stop All or banner change, the core may not start again, and Stop All goes with it. */
+export function restartWaits(health: DeskInfo['health'] | null): string | null {
+  if (!health?.unsaved) return null;
+  return says(health.unsavedKept === false ? 'log.restartLoses' : 'log.restartWaits');
+}
+
 /** What each damaged log file means for the results, one sentence pair per file. */
 export function logDamageNotes(desk: DeskInfo | null): string[] {
   return (desk?.health?.logDamage ?? []).map((d) => says('log.damaged').replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq)));

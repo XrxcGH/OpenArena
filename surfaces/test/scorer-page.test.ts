@@ -14,7 +14,7 @@ const TELEOP = 's.red.teleopGears';
 const css = readFileSync(new URL('../score/score.css', import.meta.url), 'utf8');
 
 /** Runs scorer.js for the Red station against a desk that refuses stale entries, as the core does. */
-async function tablet(first: Record<string, number>, saved: Record<string, unknown> = {}) {
+async function tablet(first: Record<string, number>, saved: Record<string, unknown> = {}, signedOut = false) {
   vi.useFakeTimers();
   vi.resetModules();
   const page = new El('body');
@@ -30,6 +30,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
   const desk = {
     entry: { rev: 1, device: 'other', flat: first } as { rev: number; device: string; flat: Record<string, number> },
     taken: false,
+    signedOut,
     claim: 'free',
     down: false,
     state: 'running',
@@ -38,6 +39,11 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     sent: [] as Array<{ device: string; seq: number; seenRev: number; values: Record<string, number> }>,
   };
   const answer = (url: string, body: string | undefined): { status: number; body: unknown } => {
+    if (url === '/api/session/sign-in') {
+      desk.signedOut = false;
+      return { status: 200, body: { ok: true } };
+    }
+    if (desk.signedOut) return { status: 401, body: { ok: false, says: 'Sign in first.' } };
     if (url.startsWith('/api/score/context')) {
       const m = { ...match, state: desk.state, paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1, ...(desk.final ? { final: true } : {}) }, sentBack: desk.sentBack, revs: { red: desk.entry.rev }, returns: 0 };
       return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: [m], says: null, stationClaim: desk.claim, stationSays: desk.claim === 'other' ? 'Another tablet has it.' : null } };
@@ -59,8 +65,17 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
   vi.stubGlobal('HTMLInputElement', class {});
   const win = new Map<string, () => void>();
   vi.stubGlobal('window', { addEventListener: (type: string, fn: () => void) => void win.set(type, fn) });
+  let focused: El | null = null;
   vi.stubGlobal('document', {
-    activeElement: null,
+    get active() {
+      return focused;
+    },
+    set active(el: El | null) {
+      focused = el;
+    },
+    get activeElement() {
+      return focused && page.contains(focused) ? focused : null;
+    },
     body: page,
     addEventListener: () => undefined,
     createElement: (tag: string) => new El(tag.toUpperCase()),
@@ -118,6 +133,18 @@ afterEach(() => {
   vi.doUnmock('../shared/tablet.js');
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('signing in on a scorer tablet with Enter or the keyboard Go key', () => {
+  it('opens entry while the code box still has the focus', async () => {
+    const t = await tablet({ [AUTO]: 1 }, {}, true);
+    const all = () => (document as unknown as { body: El }).body.all();
+    all().find((el) => el.tagName === 'INPUT')!.focus();
+    for (const fn of all().find((el) => el.tagName === 'FORM')!.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.text()).not.toContain('Sign in');
+    expect(t.shown()).toEqual(['1', '0']);
+  });
 });
 
 describe('a spare scorer tablet', () => {

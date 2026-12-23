@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
+import { scheduleFormProblems } from '../src/pages/Schedule.js';
 
 const team = (number: string, displayName: string): Team =>
   ({ number, displayName, shortName: '', pronunciation: '', city: '', region: '', pitLocation: '' }) as unknown as Team;
@@ -86,5 +87,28 @@ describe('changing the published schedule', () => {
     expect(html).toContain('99902 (no-show)');
     expect(html).not.toContain('99902 (DQ)');
     expect(html).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe('generating a schedule with boxes left empty', () => {
+  it('asks for the first match, and says so by the box', () => {
+    const blank = { startAt: '', lunchFrom: '', lunchTo: '' };
+    expect(scheduleFormProblems(blank)).toEqual({ startAt: 'Set the date and time of the first match.' });
+    expect(scheduleFormProblems({ ...blank, startAt: '2026-12-26T09:00' })).toEqual({});
+  });
+
+  it('never drops a lunch break with only one time set', () => {
+    const form = { startAt: '2026-12-26T09:00', lunchFrom: '2026-12-26T12:00', lunchTo: '' };
+    expect(scheduleFormProblems(form)).toEqual({ lunch: 'Set both lunch times, or leave both empty.' });
+    expect(scheduleFormProblems({ ...form, lunchTo: '2026-12-26T12:45' })).toEqual({});
+  });
+
+  it('says what an empty box means', () => {
+    const s = eventState();
+    s.schedule.publishedLevels = [];
+    const html = render('schedule', s, true);
+    expect(html).toContain('First match (required)');
+    expect(html).toContain('First match is required.');
+    expect(html).not.toContain('Leave a box empty to use');
   });
 });

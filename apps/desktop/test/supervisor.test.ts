@@ -85,8 +85,8 @@ describe('core supervisor', () => {
   it('reports ready and restarts a crashed core', () => {
     const { timers, procs, events, sup } = setup();
     sup.start();
-    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/' });
-    expect(events[0]).toMatchObject({ t: 'ready', port: 8720 });
+    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/', dataDir: 'events/shop' });
+    expect(events[0]).toMatchObject({ t: 'ready', port: 8720, dataDir: 'events/shop' });
     procs[0]!.exit(1);
     expect(events[1]).toMatchObject({ t: 'restarting', restarts: 1 });
     timers.advance(1000);
@@ -103,6 +103,21 @@ describe('core supervisor', () => {
     expect(procs[0]!.killed).toBe(false);
     timers.advance(1_001);
     expect(procs[0]!.killed).toBe(true);
+  });
+
+  it('knows when a stop would lose a Stop All or banner change, until the core says it is kept or is gone', () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    expect(sup.restartLoses).toBe(false);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: true });
+    expect(sup.restartLoses).toBe(true);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: false });
+    expect(sup.restartLoses).toBe(false);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: true });
+    procs[0]!.exit(1);
+    expect(sup.restartLoses).toBe(false);
+    timers.advance(1000);
+    expect(sup.restartLoses).toBe(false);
   });
 
   it('gives up after 3 restarts in 10 minutes', () => {

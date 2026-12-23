@@ -53,10 +53,20 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string } };
+  const core = { answer: first as unknown, down: false, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string }, /** The answer after a right code. */ signedIn: null as unknown };
   vi.stubGlobal('window', { addEventListener: () => undefined });
+  let focused: El | null = null;
   vi.stubGlobal('document', {
-    activeElement: null,
+    // A box that left the page has no focus.
+    get active() {
+      return focused;
+    },
+    set active(el: El | null) {
+      focused = el;
+    },
+    get activeElement() {
+      return focused && page.contains(focused) ? focused : null;
+    },
     body: page,
     addEventListener: () => undefined,
     createElement: (tag: string) => new El(tag.toUpperCase()),
@@ -78,6 +88,11 @@ async function panel(first: unknown) {
     const answer = typeof core.answer === 'function' ? (core.answer as (url: string) => unknown)(url) : core.answer;
     const shown = answer as { matchKey?: string | null; view?: Record<string, unknown> | null };
     if (shown.view && !shown.view.fixed) shown.view.dqMarks = core.marks[shown.matchKey!] ?? [];
+    if (url === '/api/session/sign-in') {
+      const right = JSON.parse(init!.body!).code !== 'wrong';
+      if (right) core.answer = core.signedIn ?? core.answer;
+      return { ok: right, status: right ? 200 : 403, json: async () => (right ? { ok: true } : { ok: false, says: 'That code is not right.' }) };
+    }
     const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : answer) : { pack: null, profile: null };
     const status = (body as { http?: number }).http ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(body) };
@@ -438,5 +453,36 @@ describe('values nobody entered on the head referee panel', () => {
   it('puts Disqualify above the stations and the breakdown, so it does not start under the action bar', async () => {
     const p = await panel(review(4));
     expect(p.text().indexOf('Disqualify')).toBeLessThan(p.text().indexOf('Stations'));
+  });
+});
+
+describe('signing in with Enter or the keyboard Go key', () => {
+  /** Types a code and submits with the box still focused, as Enter and Go do. */
+  const enter = async (p: Awaited<ReturnType<typeof panel>>, code: string) => {
+    const box = p.app.all().find((el) => el.tagName === 'INPUT')!;
+    box.focus();
+    box.value = code;
+    await p.signIn();
+  };
+
+  it('opens the panel on a right code', async () => {
+    const p = await panel({ http: 401 });
+    p.core.signedIn = review(4);
+    await enter(p, 'right');
+    expect(p.text()).not.toContain('Sign in');
+    expect(p.text()).toContain('87');
+  });
+
+  it('drops the wrong code line when the next code is sent, and opens the panel', async () => {
+    const p = await panel({ http: 401 });
+    p.core.signedIn = review(4);
+    await enter(p, 'wrong');
+    expect(p.text()).toContain('That code is not right.');
+    const form = p.app.all().find((el) => el.tagName === 'FORM')!;
+    p.app.all().find((el) => el.tagName === 'INPUT')!.value = 'right';
+    for (const fn of form.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
+    expect(p.text()).not.toContain('That code is not right.');
+    await vi.advanceTimersByTimeAsync(10);
+    expect(p.text()).toContain('87');
   });
 });

@@ -18,6 +18,9 @@
 .aio-field :is(.input, .select) {
   width: 100%;
 }
+.aio-field .hint.err {
+  color: var(--stop);
+}
 .field-grid > .aio-field {
   margin-bottom: var(--space-4);
 }

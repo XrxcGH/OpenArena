@@ -10,6 +10,8 @@ export interface Heartbeat {
   lagMs: number;
   maxLagMs: number;
   lastSeq: number;
+  /** True when a stop or restart now would lose a Stop All or banner change. */
+  restartLoses: boolean;
 }
 
 /** How far back the worst lag reaches. */
@@ -72,9 +74,9 @@ export class LoopLagMonitor {
   }
 }
 
-export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, everyMs = 1000): () => void {
+export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, everyMs = 1000): () => void {
   const timer = setInterval(() => {
-    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq() });
+    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses() });
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);

@@ -19,6 +19,12 @@ export interface Toast {
   leaving?: boolean;
   kind: ToastKind;
   text: string;
+  action?: ToastAction | undefined;
+}
+
+export interface ToastAction {
+  label: string;
+  onSelect: () => void;
 }
 
 const toastStore = createStore<Toast[]>([]);
@@ -65,13 +71,13 @@ function maxToasts(): number {
   return typeof window !== 'undefined' && window.innerHeight / cssZoomFactor() < 720 ? 2 : 4;
 }
 
-export function notify(text: string, kind: ToastKind = 'info', timeoutMs?: number): number {
+export function notify(text: string, kind: ToastKind = 'info', timeoutMs?: number, action?: ToastAction): number {
   const id = nextId++;
   toastStore.set((list) => {
     const kept = list.filter((t) => !t.leaving);
     while (kept.length >= maxToasts()) kept.shift();
     for (const t of list) if (!kept.includes(t)) dropTimer(t.id);
-    return [...kept, { id, kind, text }];
+    return [...kept, { id, kind, text, action }];
   });
   const timeout = timeoutMs ?? (kind === 'err' ? ERROR_MS : DEFAULT_MS);
   if (timeout > 0) {
@@ -176,6 +182,11 @@ export function ToastHost() {
                 <span className="sr-only">{TOAST_WORD[t.kind]}: </span>
                 {t.text}
               </div>
+              {t.action ? (
+                <button type="button" className="btn small" onClick={t.action.onSelect}>
+                  {t.action.label}
+                </button>
+              ) : null}
               <button type="button" className="toast-close" onClick={(e) => close(t.id, e.currentTarget.closest('.toast'))} title="Close (Esc)" aria-label="Close this message">
                 <span aria-hidden="true">×</span>
               </button>

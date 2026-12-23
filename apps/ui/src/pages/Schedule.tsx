@@ -15,6 +15,14 @@ function localToIso(local: string): string | undefined {
   return Number.isNaN(t) ? undefined : new Date(t).toISOString();
 }
 
+/** What to fix by each box before a draft is made. A half-typed date and time reads as empty. */
+export function scheduleFormProblems(form: { startAt: string; lunchFrom: string; lunchTo: string }): { startAt?: string; lunch?: string } {
+  return {
+    ...(localToIso(form.startAt) ? {} : { startAt: 'Set the date and time of the first match.' }),
+    ...(Boolean(localToIso(form.lunchFrom)) === Boolean(localToIso(form.lunchTo)) ? {} : { lunch: 'Set both lunch times, or leave both empty.' }),
+  };
+}
+
 function clockTime(iso: string): string {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -24,6 +32,8 @@ function clockTime(iso: string): string {
 export function SchedulePage({ state }: PageProps) {
   const { go } = useDesk();
   const [form, setForm] = useState({ matchesPerTeam: '', cycleMin: '', startAt: '', lunchFrom: '', lunchTo: '', seed: '' });
+  const [checked, setChecked] = useState(false);
+  const problems = checked ? scheduleFormProblems(form) : {};
   const [accept, setAccept] = useState(false);
   const generate = useAction();
   const publish = useAction();
@@ -43,6 +53,12 @@ export function SchedulePage({ state }: PageProps) {
       ...(form.seed ? { seed: form.seed } : {}),
       breaks: lunchFrom && lunchTo ? [{ kind: 'lunch', startsAt: lunchFrom, endsAt: lunchTo, label: 'Lunch' }] : [],
     };
+  };
+
+  const submit = () => {
+    setChecked(true);
+    if (Object.keys(scheduleFormProblems(form)).length > 0) return;
+    void generate.run('/api/schedule/generate', request());
   };
 
   return (
@@ -65,7 +81,7 @@ export function SchedulePage({ state }: PageProps) {
       ) : (
         <Section title="Generate">
           <p className="aio-muted">
-            Leave a box empty to use the season pack&apos;s value. The same seed always gives the same schedule.
+            First match is required. The season pack fills in an empty Matches per team or Minutes between starts. Empty lunch boxes mean no lunch break, and an empty Seed is picked for you. The same seed always gives the same schedule.
           </p>
           <div className="field-grid">
             <Labeled label="Matches per team">
@@ -74,8 +90,13 @@ export function SchedulePage({ state }: PageProps) {
             <Labeled label="Minutes between starts on one field">
               <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
             </Labeled>
-            <Labeled label="First match">
-              <input className="input" type="datetime-local" value={form.startAt} onChange={set('startAt')} />
+            <Labeled label="First match (required)">
+              <input className="input" type="datetime-local" required aria-invalid={problems.startAt ? true : undefined} aria-describedby={problems.startAt ? 'schedule-start-problem' : undefined} value={form.startAt} onChange={set('startAt')} />
+              {problems.startAt ? (
+                <span id="schedule-start-problem" className="hint err" role="alert">
+                  {problems.startAt}
+                </span>
+              ) : null}
             </Labeled>
             <Labeled label="Seed">
               <input className="input" value={form.seed} onChange={set('seed')} />
@@ -84,11 +105,16 @@ export function SchedulePage({ state }: PageProps) {
               <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
             </Labeled>
             <Labeled label="Lunch to">
-              <input className="input" type="datetime-local" value={form.lunchTo} onChange={set('lunchTo')} />
+              <input className="input" type="datetime-local" aria-invalid={problems.lunch ? true : undefined} aria-describedby={problems.lunch ? 'schedule-lunch-problem' : undefined} value={form.lunchTo} onChange={set('lunchTo')} />
+              {problems.lunch ? (
+                <span id="schedule-lunch-problem" className="hint err" role="alert">
+                  {problems.lunch}
+                </span>
+              ) : null}
             </Labeled>
           </div>
           <div className="actions end">
-            <button type="button" className="btn primary" disabled={generate.busy} onClick={() => void generate.run('/api/schedule/generate', request())}>
+            <button type="button" className="btn primary" disabled={generate.busy} onClick={submit}>
               {generate.busy ? 'Generating' : 'Generate a draft'}
             </button>
           </div>

@@ -3,6 +3,7 @@ import { FIELD_STATION_SIDE, says } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { JOIN_GROUPS, joinTargets, stationSides, type JoinTarget } from '../lib/joinTargets.js';
 import { loadScreenChoices, openSurface, type ScreenChoice } from '../lib/openSurface.js';
+import { printRequest, printTabUrl } from '../lib/printTab.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
@@ -15,11 +16,12 @@ import './Join.css';
 
 /** One QR code per screen, station, and tablet role on the event network. Codes never go in an address. */
 export function JoinPage({ state }: PageProps) {
-  const { desk, go } = useDesk();
+  const { desk, go, matchRunning } = useDesk();
   const listening = desk.lan.endpoints.filter((e) => e.listening);
-  const [address, setAddress] = useState<string | null>(null);
+  const [printing] = useState(() => printRequest());
+  const [address, setAddress] = useState<string | null>(printing?.address ?? null);
   const fields = state.event.settings?.fields ?? [];
-  const [fieldId, setFieldId] = useState<string>('');
+  const [fieldId, setFieldId] = useState<string>(printing?.fieldId ?? '');
   const [stations, setStations] = useState<string[]>([]);
   const [fieldScorer, setFieldScorer] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
@@ -35,6 +37,7 @@ export function JoinPage({ state }: PageProps) {
       cancelled = true;
     };
   }, []);
+  const savePdf = typeof window === 'undefined' ? undefined : window.openarena?.desktop?.savePdf;
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
     let cancelled = false;
@@ -129,9 +132,20 @@ export function JoinPage({ state }: PageProps) {
             ) : null}
             {screenPicker}
             <span className="spacer" />
-            <button type="button" className="btn" onClick={() => window.print()}>
-              Print
-            </button>
+            {/* A print window blocks the page, and Stop All with it, so the desktop app saves a PDF and a browser prints from another tab. */}
+            {savePdf ? (
+              <button type="button" className="btn" onClick={() => void savePdf('join-codes.pdf')}>
+                Save a PDF to print
+              </button>
+            ) : !printing ? (
+              <button type="button" className="btn" title="Opens these codes in another tab to print, so Stop All keeps working here." onClick={() => window.open(printTabUrl(endpoint.address, field), '_blank', 'noopener')}>
+                Open a tab to print
+              </button>
+            ) : (
+              <button type="button" className="btn" disabled={matchRunning} title={matchRunning ? 'Print after this match ends.' : undefined} onClick={() => window.print()}>
+                Print
+              </button>
+            )}
             <button type="button" className="btn primary" disabled={targets.length === 0} onClick={() => setShown(0)}>
               Show one at a time
             </button>

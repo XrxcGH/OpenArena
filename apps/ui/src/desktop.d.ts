@@ -13,6 +13,14 @@ interface OpenArenaDesktopBridge {
   openSurface?(path: string, displayId?: number | null): Promise<{ ok: boolean; says?: string }>;
   /** Displays a screen can open full screen on. The one holding the main window is left out. */
   screens?(): Promise<Array<{ id: number; label: string; primary: boolean; width: number; height: number }>>;
+  /** Saves this page as a PDF in the event's exports folder, in place of the print window. */
+  savePdf?(name: string): Promise<void>;
+  /** Opens the folder of a file saved in this run, or the exports folder. */
+  showSaved?(path?: string): Promise<void>;
+  /** Every file the app saved, or could not. Returns the unsubscribe. */
+  onSaved?(cb: (file: { ok: boolean; path: string; name: string; folder: string }) => void): () => void;
+  /** Opens a CSV through a window that leaves the main one working. */
+  openCsv?(): Promise<{ ok: true; text: string } | { ok: false; says?: string }>;
 }
 
 interface OpenArenaStopKeySnapshot {

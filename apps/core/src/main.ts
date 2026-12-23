@@ -2,7 +2,7 @@
  * Core entry point. Run by the desktop app as an Electron utility process,
  * or directly with `npm run core` for development.
  *
- * Messages to the parent: {t:'ready', port, url}, {t:'heartbeat', ...},
+ * Messages to the parent: {t:'ready', port, url, dataDir}, {t:'heartbeat', ...},
  * {t:'fatal', says}. From the parent: {t:'stop'}.
  */
 
@@ -79,7 +79,7 @@ async function main(): Promise<void> {
     console.error(`OpenArena core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
-  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
+  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, core.restartLoses);
 
   let stopping = false;
   // operator: a stop the operator chose (quit, or restart from here), so a staged restore runs at the next start.
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     }
   }
 
-  toParent({ t: 'ready', port: core.port, url: core.url });
+  toParent({ t: 'ready', port: core.port, url: core.url, dataDir: config.dataDir });
   console.log(`OpenArena core ${config.version} is serving ${core.url} (stream ${core.log.stream}, seq ${core.log.lastSeq}).`);
 }
 
