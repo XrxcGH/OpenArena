@@ -164,6 +164,41 @@ describe('a restore from a backup that is behind the open event', () => {
     expect(rows.find((e) => e.current)).toMatchObject({ id: 'default', matchesScored: 1, restoreCopies: 1 });
   }, 60_000);
 
+  it('marks a kept copy only while the event it is a copy of is there, and nothing was restored into it', async () => {
+    const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
+    score(1);
+    await admin.post('/api/backup/now', {});
+    const usb = join(dir, 'usb');
+    mkdirSync(join(usb, 'logs'), { recursive: true });
+    for (const f of ['event.json', 'backup.json', join('logs', `openarena%3A${KEY}.ndjson`)]) writeFileSync(join(usb, f), readFileSync(join(backupDir(), f)));
+    score(2);
+    await restore(usb);
+    const aside = (await list()).find((e) => e.movedAside)!;
+    expect(await keptCopy()).toBeNull();
+    expect((await admin.post('/api/events/open', { id: aside.id })).status).toBe(200);
+    await restart();
+    expect(await keptCopy()).toEqual({ at: aside.keptAt });
+    // A restore makes it the event staff work on.
+    await restore(usb);
+    expect(await keptCopy()).toBeNull();
+  }, 60_000);
+
+  it('does not mark a kept copy once the other folder is gone', async () => {
+    const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
+    score(1);
+    await admin.post('/api/backup/now', {});
+    score(2);
+    await restore();
+    const aside = (await list()).find((e) => e.movedAside)!;
+    expect((await admin.post('/api/events/open', { id: aside.id })).status).toBe(200);
+    await restart();
+    expect(await keptCopy()).toEqual({ at: aside.keptAt });
+    expect((await admin.post('/api/events/delete', { id: 'default', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: true });
+    expect(await keptCopy()).toBeNull();
+    await restart();
+    expect(await keptCopy()).toBeNull();
+  }, 60_000);
+
   it('is refused while another OpenArena has the other folder of the same event open', async () => {
     score(1);
     await admin.post('/api/backup/now', {});

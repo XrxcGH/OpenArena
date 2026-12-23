@@ -606,6 +606,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     machineDir: machine.dir,
     folder,
     bus,
+    restoredAt: log.all().filter((e) => e.type === 'desk.backup.restored').at(-1)?.at ?? null,
     openFailed: () => (comingBack() ? comeBack?.says : options.openFailed?.says) ?? null,
     state: () => state,
     robot,

@@ -606,10 +606,15 @@ export class EventLibrary {
     return this.list().some((e) => e.id !== exceptId && !e.movedAside && e.eventKey === eventKey);
   }
 
-  /** When a restore moved this folder aside, or null for any other folder. */
-  keptCopy(id: string | null): { at?: string } | null {
+  /**
+   * When a restore moved this folder aside, or null for any other folder. It is a copy only while the event it came
+   * from is there too, and only until something was restored into it (`restoredAt`). Else it is the event itself.
+   */
+  keptCopy(id: string | null, restoredAt: string | null): { at?: string } | null {
     const at = RESTORE_COPY.exec(id ?? '')?.[1];
-    if (!at) return null;
+    if (!id || !at || Date.parse(restoredAt ?? '') > Number(at)) return null;
+    const event = this.dirOf(id.replace(RESTORE_COPY, ''));
+    if (!event || !sameEvent(event, join(this.root, id))) return null;
     const { keptAt: kept } = keptAt(Number(at));
     return kept ? { at: kept } : {};
   }
