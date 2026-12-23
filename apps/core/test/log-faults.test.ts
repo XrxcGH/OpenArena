@@ -10,10 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgramRegistry, type EnvelopeInput } from '@openarena/event-log';
-import { says } from '@openarena/domain';
+import { says, type OpenArenaState } from '@openarena/domain';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
+import { Snapshotter } from '../src/snapshots.js';
 import { Device } from './device.js';
 
 type Write = (fd: number, data: Uint8Array, offset: number, length: number) => number;
@@ -265,6 +266,21 @@ describe('the core on a failing disk', () => {
     expect((await health(core.port)).snapshotOk).toBe(true);
     expect(statSync(blocked).isFile()).toBe(true);
     await core.close();
+  });
+
+  it('writes the snapshot again soon after a failure, though the clock was set back', () => {
+    let at = Date.parse('2027-01-16T10:00:00Z');
+    const folder = new EventFolder(dir);
+    folder.ensure();
+    const snap = new Snapshotter(folder, 'test', () => at);
+    const state = (lastSeq: number) => ({ meta: { stream: 'openarena:demo-event', lastSeq } }) as unknown as OpenArenaState;
+    fault.write = full;
+    expect(snap.maybeWrite(state(1))).toBe(false);
+    expect(snap.ok).toBe(false);
+    fault.write = null;
+    at -= 3_600_000;
+    expect(snap.maybeWrite(state(2))).toBe(true);
+    expect(snap.ok).toBe(true);
   });
 
   it('still answers a backup that worked when its log line cannot be written', async () => {

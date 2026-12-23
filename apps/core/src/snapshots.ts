@@ -57,7 +57,9 @@ export class Snapshotter {
   maybeWrite(state: OpenArenaState, force = false): boolean {
     const stream = state.meta.stream;
     if (!stream) return false;
-    const due = force || (this.#ok && state.meta.lastSeq - this.#lastSeq >= SNAPSHOT_EVERY_EVENTS) || this.now() - this.#lastAt >= SNAPSHOT_EVERY_MS;
+    const elapsed = this.now() - this.#lastAt;
+    // A clock set back leaves the last write in the future: due now, not once the clock catches up.
+    const due = force || (this.#ok && state.meta.lastSeq - this.#lastSeq >= SNAPSHOT_EVERY_EVENTS) || elapsed < 0 || elapsed >= SNAPSHOT_EVERY_MS;
     if (!due || state.meta.lastSeq === this.#lastSeq) return false;
     const snap: Snapshot = { stream, throughSeq: state.meta.lastSeq, version: this.version, writtenAt: new Date(this.now()).toISOString(), state };
     this.#lastAt = this.now();
