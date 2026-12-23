@@ -101,7 +101,7 @@ describe('the match frame', () => {
     expect(f.tag?.word).toBe(ARENA_WORDS.committed);
     // The head referee is done: steps 1 and 2 are done, the final score is next, and the line says the desk posts it.
     expect(f.center.steps?.map((s) => s.state)).toEqual(['done', 'done', 'next']);
-    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scorers sent their entries', 'Head referee committed', 'Final score']);
+    expect(f.center.steps?.map((s) => s.label)).toEqual(['Scorers sent their entries', 'Score committed', 'Final score']);
     expect(f.says).toEqual({ ...SAYS.committedHeld, icon: 'clock' });
     expect(f.halves.map((h) => h.side.word)).toEqual(['', '']);
     expect(f.halves.map((h) => h.side.score)).toEqual([80, 64]);

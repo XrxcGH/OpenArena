@@ -8,13 +8,19 @@ import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import {
   breakdownRows,
+  commitWords,
+  committedLine,
+  foulsLine,
   heldOnField,
+  lostWords,
+  openDialogs,
   consoleClock,
   endEarlyWords,
   miniRail,
   projectorThen,
   reviewHeading,
   screenRows,
+  sideTeams,
   startWhy,
   stationTeams,
   stationValues,
@@ -25,6 +31,7 @@ import {
 } from '../src/pages/allinone/console.js';
 // @ts-expect-error The screens' model is plain JavaScript; the test holds the desk's Up next time equal to it.
 import { upcomingWithTimes } from '../../../surfaces/shared/model.js';
+import { CommitDialog, LostDialog } from '../src/pages/allinone/CommitSheet.js';
 import { EndEarlyDialog } from '../src/pages/allinone/EndEarly.js';
 import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
 import { sideLabel } from '../src/pages/allinone/parts.js';
@@ -125,18 +132,109 @@ describe('the Official sign-in box', () => {
 });
 
 describe('a station row', () => {
-  it('counts the values a station set away from empty, of the values it scores', () => {
+  it('counts the values a station sent, a zero included, of the values it scores', () => {
     const red = { stationId: 'red', side: 'red', fields: [] };
     const none = stationValues(pack, red, sides, null);
     expect(none.entered).toBe(0);
     expect(none.total).toBeGreaterThan(0);
     const flat = { 's.red.autoGears': 3, 's.red.teleopGears': 0 };
-    expect(stationValues(pack, red, sides, { flat }).entered).toBe(1);
+    expect(stationValues(pack, red, sides, { flat }).entered).toBe(2);
   });
 
   it('names the teams a station scores, or Field', () => {
     expect(stationTeams({ side: 'red' }, sides)).toBe('99901 99902');
     expect(stationTeams({ side: 'field' }, sides)).toBe('Field');
+  });
+
+  it('says No-show beside a team that did not come', () => {
+    const red = { id: 'red', teams: ['99901', '99902'], noShows: [{ team: '99902', counts: 'zero' as const }] };
+    expect(sideTeams(red)).toEqual(['99901', '99902 (no-show)']);
+    expect(stationTeams({ side: 'red' }, [red])).toBe('99901 99902 (no-show)');
+  });
+});
+
+describe('marking a station lost at the desk', () => {
+  it('names the station, and warns when it is connected or has values', () => {
+    expect(lostWords('Red scorer', { here: true, sent: { entered: 1, total: 6, untouched: ['a', 'b', 'c', 'd', 'e'], refereeSet: 0, refereeChanged: 0 } })).toEqual({
+      title: 'Mark Red scorer lost?',
+      warn: ['Red scorer is connected now. Ask the scorer to send final first.', 'What it sent, 1 of 6 values, stays in the score. The rest count as zero.'],
+      yes: 'Mark Red scorer lost',
+    });
+    expect(lostWords('Field scorer', { here: false, sent: null }).warn).toEqual(['It sent nothing. The head referee then sets its values, or scores them as zero.']);
+  });
+
+  it('never marks more than one station with one press', () => {
+    const src = readFileSync(new URL('../src/pages/Matches.tsx', import.meta.url), 'utf8');
+    expect(src.match(/\/api\/review\/lost/g)).toHaveLength(1);
+    expect(src).not.toMatch(/for \(const stationId of/);
+    const html = renderToString(<LostDialog words={lostWords('Red scorer', { here: true, sent: null })} busy={false} reply={null} onClose={() => {}} onLost={() => {}} />);
+    expect(html).toContain('Red scorer is connected now.');
+  });
+});
+
+describe('a desk dialog that closes by itself', () => {
+  it('stays closed when the station is waited for again after a send back', () => {
+    const open = openDialogs({ losing: 'red', committing: false }, { inReview: true, missing: ['red'] });
+    expect(open).toEqual({ losing: 'red', committing: false });
+    const sentFinal = openDialogs(open, { inReview: true, missing: [] });
+    expect(sentFinal).toEqual({ losing: null, committing: false });
+    expect(openDialogs(sentFinal, { inReview: true, missing: ['red'] })).toEqual({ losing: null, committing: false });
+  });
+
+  it('closes both when the match leaves the review', () => {
+    expect(openDialogs({ losing: 'red', committing: true }, { inReview: false, missing: ['red'] })).toEqual({ losing: null, committing: false });
+    expect(openDialogs({ losing: null, committing: true }, { inReview: true, missing: [] })).toEqual({ losing: null, committing: true });
+  });
+});
+
+describe('the desk commit sheet', () => {
+  const name = (id: string) => ({ red: 'Red scorer', field: 'Field scorer' })[id] ?? id;
+  const view = { totals: { red: 24, blue: 8 }, dqMarks: [] as string[], noShows: [] as Array<{ team: string; counts: string }>, foulsChecked: { byRole: 'official', at: '2027-02-06T18:41:07Z' } as { byRole: string; at: string } | null, dqLoses: null as { sides: string[] } | null, lost: {} as Record<string, string>, sentFinal: ['red'], entered: [{ stationId: 'red', entered: 1, total: 6, untouched: ['a', 'b', 'c', 'd', 'e'], refereeSet: 0, refereeChanged: 0 }] };
+
+  it('shows the score, the marks, the no-shows, and the lost stations', () => {
+    const w = commitWords('Qualification 14', view, sides, name, sideLabel);
+    expect(w).toEqual({ title: 'Commit Qualification 14?', scores: 'Red 24, Blue 8. Red leads by 16.', lines: ['No team disqualified.'], ask: null, yes: 'Commit result' });
+    const more = commitWords('Qualification 14', { ...view, dqMarks: ['99901'], noShows: [{ team: '99903', counts: 'zero' }, { team: '99904', counts: 'notCounted' }], lost: { red: 'x', field: 'y' }, sentFinal: [] }, sides, name, sideLabel);
+    expect(more.lines).toEqual([
+      'Disqualified: 99901. That team gets 0 points and 0 ranking points for this match.',
+      'No-show: 99903. Saved as disqualified: 0 points and 0 ranking points for this match.',
+      'No-show: 99904. This match does not count for that team.',
+      'Red scorer was marked lost. What it sent, 1 of 6 values, stays in the score. The rest count as zero.',
+      'Field scorer was marked lost.',
+    ]);
+    expect(commitWords('Q', { ...view, noShows: [{ team: '99903', counts: 'zero' }] }, sides, name, sideLabel).lines[0]).toBe('No other team disqualified.');
+  });
+
+  it('says nothing about zeros once the head referee set what a lost station did not send', () => {
+    const w = commitWords('Qualification 14', { ...view, lost: { red: 'x' }, sentFinal: [], entered: [{ stationId: 'red', entered: 1, total: 6, untouched: [], refereeSet: 5, refereeChanged: 1 }] }, sides, name, sideLabel);
+    expect(w.lines).toContain('Red scorer was marked lost. It sent 1 of 6 values, and the head referee changed 1 of them. The head referee set the rest.');
+    expect(w.lines.join(' ')).not.toContain('zero');
+  });
+
+  it('asks when the fouls are not checked, and still offers the commit', () => {
+    const w = commitWords('Qualification 14', { ...view, foulsChecked: null }, sides, name, sideLabel);
+    expect(w.ask).toBe('The fouls for this match are not marked as checked. Ask the head referee to press Fouls checked, or commit anyway.');
+    expect(w.yes).toBe('Commit anyway');
+    const html = renderToString(<CommitDialog words={w} busy={false} blocked={false} reply={null} onClose={() => {}} onCommit={() => {}} />);
+    expect(html).toContain('Commit anyway');
+    expect(html).not.toContain('disabled=""');
+    expect(foulsLine(null)).toBe('The head referee has not checked the fouls yet.');
+    expect(foulsLine(view.foulsChecked)).toMatch(/^Fouls checked at .+\.$/);
+  });
+
+  it('says which side a disqualification costs a playoff match', () => {
+    expect(commitWords('Final 1', { ...view, dqMarks: ['99901'], dqLoses: { sides: [] } }, sides, name, sideLabel).lines).toContain('Red has a disqualified team, so it loses this playoff match.');
+    expect(commitWords('Final 1', { ...view, dqLoses: { sides: ['red', 'blue'] } }, sides, name, sideLabel).lines).toContain('Both sides have a disqualified team, so this playoff match is a tie.');
+  });
+});
+
+describe('who committed the score', () => {
+  it('names the desk or the head referee, and nobody when the log does not say', () => {
+    expect(committedLine('desk', false, '10:41')).toBe('Committed by the desk at 10:41');
+    expect(committedLine('official', false, '10:41')).toBe('Committed by the head referee at 10:41');
+    expect(committedLine('headReferee', false, '10:41')).toBe('Committed by the head referee at 10:41');
+    expect(committedLine(undefined, false, '10:41')).toBe('Committed at 10:41');
+    expect(committedLine('desk', true, '10:50')).toBe('Corrected by an Official at 10:50');
   });
 });
 

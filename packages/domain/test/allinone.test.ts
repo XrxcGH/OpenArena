@@ -15,6 +15,7 @@ import {
   formatClock,
   generateSchedule,
   importTeamsCsv,
+  lostPartWords,
   mergeEntries,
   parseCsv,
   pathsForStation,
@@ -248,6 +249,19 @@ describe('scorer stations and head referee review', () => {
     { id: 'blue', teams: ['99903', '99904'] },
   ];
   const stations = defaultStations(pack, ['red', 'blue']);
+
+  it('says what stays from a lost station, and never that a value counts as zero once someone set it', () => {
+    const n = (entered: number, untouched: number, refereeSet = 0, refereeChanged = 0) => lostPartWords({ entered, total: 6, untouched: Array.from({ length: untouched }, (_, i) => `v${i}`), refereeSet, refereeChanged });
+    expect(n(0, 6)).toBe('It sent no values, so all 6 count as zero.');
+    expect(n(6, 0)).toBe('What it sent, all 6 values, stays in the score.');
+    expect(n(1, 5)).toBe('What it sent, 1 of 6 values, stays in the score. The rest count as zero.');
+    expect(n(1, 0, 5)).toBe('What it sent, 1 of 6 values, stays in the score. The head referee set the rest.');
+    expect(n(2, 0, 4, 1)).toBe('It sent 2 of 6 values, and the head referee changed 1 of them. The head referee set the rest.');
+    expect(n(2, 1, 3)).toBe('What it sent, 2 of 6 values, stays in the score. Of the rest, 1 counts as zero.');
+    expect(n(2, 0, 3)).toBe('What it sent, 2 of 6 values, stays in the score. The head referee or another station set the rest.');
+    expect(n(0, 0, 6)).toBe('It sent no values. The head referee set them all.');
+  });
+
   // Each entry here was sent final, unless a test says otherwise.
   const entry = (stationId: string, flat: Record<string, number | boolean | string>, rev = 1, final = true): StationEntry => ({ matchKey: 'qm1', stationId, side: stationId, rev, seq: rev, values: {}, flat, enteredAt: '', ...(final ? { final: true as const } : {}) });
 

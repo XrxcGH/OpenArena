@@ -546,7 +546,7 @@ describe('the review starts on its own', () => {
     expect((await send('red', 'qm1', { values: { 's.red.autoGears': 1 }, final: false, returns: 1 })).status).toBe(200);
     expect((await d.desk.post('/api/review/commit', { matchKey: 'qm1' })).body.problems).toEqual([expect.stringContaining('Waiting for Red scorer to send final.')]);
     expect((await send('red', 'qm1', { values: { 's.red.autoGears': 2 }, returns: 1 })).status).toBe(200);
-    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm1', confirm: true })).status).toBe(200);
     expect(core.state().scoring.results.qm1!.sides[0]!.score).toBeGreaterThan(0);
     expect((await send('red', 'qm1', { returns: 1 })).body.code).toBe('entriesClosed');
     expect((await d.desk.post('/api/match/post', { matchKey: 'qm1' })).status).toBe(200);
@@ -561,7 +561,7 @@ describe('the review starts on its own', () => {
     expect((await d.desk.post('/api/review/lost', { matchKey: 'qm2', stationId: 'field', reason: 'Tablet broke' })).status).toBe(200);
     expect(stateOf('qm2')).toBe('underReview');
     expect((await send('field', 'qm2')).status).toBe(200);
-    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm2' })).status).toBe(200);
+    expect((await d.desk.post('/api/review/commit', { matchKey: 'qm2', confirm: true })).status).toBe(200);
     expect((await d.desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
   });
 

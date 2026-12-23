@@ -150,6 +150,8 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/review/start', roles: REVIEW, loopbackOnly: false, says: 'Starts head referee review.', handle: (d, c) => fromCommand(d.engine.startReview(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/adjust', roles: REVIEW, loopbackOnly: false, says: 'Sets values on the head referee panel, with a reason.', handle: (d, c) => fromCommand(d.engine.adjust(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/lost', roles: REVIEW, loopbackOnly: false, says: 'Marks a scorer station lost for one match.', handle: (d, c) => fromCommand(d.engine.markStationLost(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/disqualify', roles: REVIEW, loopbackOnly: false, says: 'Marks a team for disqualification, or takes the mark back.', handle: (d, c) => fromCommand(d.engine.markDisqualified(c.actor, c.body)) },
+  { method: 'POST', path: '/api/review/fouls-checked', roles: REVIEW, loopbackOnly: false, says: 'Records that the head referee checked the fouls.', handle: (d, c) => fromCommand(d.engine.checkFouls(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/return', roles: REVIEW, loopbackOnly: false, says: 'Sends a match back to its scorers.', handle: (d, c) => fromCommand(d.engine.returnToScorers(c.actor, c.body)) },
   { method: 'POST', path: '/api/review/commit', roles: REVIEW, loopbackOnly: false, says: 'Commits a result as the event\'s record.', handle: commit },
   { method: 'POST', path: '/api/review/confirm-restore', roles: REVIEW, loopbackOnly: false, says: 'Confirms the next match after a restore.', handle: (d, c) => fromCommand(d.engine.confirmRestore(c.actor, c.body)) },
@@ -212,7 +214,8 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
     .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitAgain(m.match.matchKey));
   // A commit that stopped partway waits here too, so the head referee can commit it again. A posted match comes last: it never hides one in review.
   const waiting = candidates.filter((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey));
-  const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? waiting[0])?.match.matchKey ?? null;
+  // The running match comes next, so the head referee enters fouls without picking it.
+  const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? candidates.find((m) => m.state === 'running') ?? waiting[0])?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
   const next = e.nextUnplayed();
@@ -224,7 +227,7 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
     view: view
       ? {
           ...view,
-          paths: pack ? Object.fromEntries([...allPaths(pack, view.record.match.sides)].map(([p, info]) => [p, { label: info.label, kind: info.field.kind, min: info.field.min ?? null, max: info.field.max ?? null, choices: info.field.choices ?? null, side: info.side, entry: info.field.entry }])) : {},
+          paths: pack ? Object.fromEntries([...allPaths(pack, view.record.match.sides)].map(([p, info]) => [p, { label: info.label, kind: info.field.kind, min: info.field.min ?? null, max: info.field.max ?? null, choices: info.field.choices ?? null, side: info.side, entry: info.field.entry, team: info.team }])) : {},
           entries: state.scoring.entries[key!] ?? {},
           lost: state.scoring.lost[key!] ?? {},
           result: state.scoring.results[key!] ?? null,
