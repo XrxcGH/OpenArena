@@ -103,3 +103,28 @@
 #sched-table[data-teams='3'] .sd[data-alliance]::before { content: attr(data-alliance-n); padding: 0 calc(2 * var(--px)); }
 #sched-table[data-teams='3'] .sd[data-alliance] { gap: calc(5 * var(--px)); }
 #sched-table[data-teams='3'] td:has(.sd[data-alliance]) { padding: 0 calc(3 * var(--px)); }
+
+/* The pit list takes turns with the rankings: numbers and pits at 48 px, to read from 5 m. */
+.pit .pit-cols:has(> #sched-col.fs-hidden) { grid-template-columns: minmax(0, 1fr); }
+/* The heading names the area when there are several. */
+.pit[data-list] #rank-title + .lbl { flex: none; }
+#rank-title[data-long] { font-size: var(--pit-head); line-height: calc(44 * var(--px)); }
+#pit-table col { font-size: var(--pit-list); }
+#pit-table col.c-team { width: 3.9em; }
+#pit-table col.c-pit { width: 5.1em; }
+#pit-table td { height: var(--pit-listrow); }
+#pit-table td.m { font-size: var(--pit-list); }
+#pit-table .pit-no:not(:last-child) { border-right: var(--d-rule) solid var(--theme-rule); }
+#pit-table .pit-no + * { padding-left: calc(28 * var(--px)); }
+.pit .pit-missing { margin: calc(8 * var(--px)) 0 0; font-size: var(--pit-head); line-height: 1.1; color: var(--theme-ink-muted); }
+
+/* A screen on its side with the pit list on: the schedule goes below, and both parts grow into the width. */
+@media (max-aspect-ratio: 3/4) {
+  .pit[data-list] .pit-col {
+    --pit-text: calc(64 * var(--px)); --pit-row: calc(74 * var(--px)); --pit-dim: calc(58 * var(--px)); --pit-head: calc(45 * var(--px));
+    --pit-list: calc(77 * var(--px)); --pit-listrow: calc(85 * var(--px));
+  }
+  .pit[data-list] .tbl td .rkc { min-width: calc(96 * var(--px)); height: calc(64 * var(--px)); }
+  .pit[data-list] #sched-table[data-teams='3'] .sd { gap: calc(20 * var(--px)); }
+  .pit[data-list] .pit-cols { grid-template-columns: minmax(0, 1fr); align-content: start; }
+}

@@ -84,7 +84,7 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
@@ -105,7 +105,7 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
   // Loading the pages is slow while the computer is busy.
 }, 60_000);
 afterAll(() => vi.unstubAllGlobals());
@@ -481,6 +481,21 @@ describe('changes that take a pit away', () => {
       ['/api/pits/swap', { teams: ['99901', '99902'] }],
       ['/api/pits/shuffle', {}],
     ]);
+  });
+});
+
+describe('the schedule form', () => {
+  it("shows the season's minutes also when no schedule fits at first", async () => {
+    const state = initialState();
+    state.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+    state.teams = { byNumber: { '99901': emptyTeam('99901', 'ftc') }, order: ['99901'] };
+    state.event = { settings: { ...blankEvent(), startDate: '2027-03-13', endDate: '2027-03-13', timeZone: 'America/New_York' } };
+    core = () => Response.json({ ok: false, says: 'No schedule fits this request.', problems: ['The days are too short.'], result: { used: { cycleTimeSec: 450, matchSec: 158, turnaroundMin: 8 } } }, { status: 422 });
+    await draw(desk(), () => <ui.SchedulePage state={state} />);
+    await act(async () => void (await new Promise((done) => setTimeout(done, 500))));
+    const shown = body.all().filter((e) => e.nodeName === 'INPUT').map((e) => props(e)).filter((p) => (p.inputMode as unknown) === 'decimal').map((p) => p.value).slice(0, 2);
+    expect(body.textContent).toContain('The days are too short.');
+    expect(shown).toEqual(['7.5', '8']);
   });
 });
 

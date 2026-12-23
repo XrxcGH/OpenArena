@@ -22,6 +22,8 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Withdrawn teams**: a team withdrawn by mistake is in alliance selection again once it is back on the schedule, by a cleared no-show, a swap, or as a late team. Change the schedule has a new choice, **Put a withdrawn team back**, which also gives back its matches that have not started, and leaves a no-show you marked after that. It works until the bracket is published; if alliance selection has started, restart it after.
 - **Backup teams and picks**: when a team is withdrawn or marked not taking part, the refusal now says that, and no longer says the team is not in the rankings.
 - **Playoff times**: playoff matches on one field no longer share a start time. Each gets its own, in bracket order, with the field's cycle and each alliance's rest between them. The later ones move when a match starts late or a posted result puts more matches on the schedule, and a match never moves earlier than its teams were told. A tie is replayed after the next match on the field.
+- **Pit list on the pit display**: with the pit list on, the pit display takes turns between the rankings and each team's pit, in type to read from 5 m. Long lists turn pages by themselves, each area has its own pages, and before there is a schedule the list fills the screen. The switch is on the Pits page and starts off.
+- **Schedule form**: the boxes for minutes between starts and team rest show the season's values also when no schedule fits yet.
 
 ## 0.1.0-beta.8
 

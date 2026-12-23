@@ -86,7 +86,7 @@ const fail = (status: number, text: string, problems?: string[], extra?: Record<
 
 /** A refusal names the role to sign in as (signIn) when only that role may go on; a success says what happened. */
 function fromCommand(r: CommandResult, extra?: (body: unknown) => Record<string, unknown>): Reply {
-  if (!r.ok) return fail(r.status, r.says, r.problems, r.signIn || r.code ? { ...(r.signIn ? { signIn: r.signIn } : {}), ...(r.code ? { code: r.code } : {}) } : undefined);
+  if (!r.ok) return fail(r.status, r.says, r.problems, { ...(r.signIn ? { signIn: r.signIn } : {}), ...(r.code ? { code: r.code } : {}), ...(r.body !== undefined ? { result: r.body } : {}) });
   return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
 }
 

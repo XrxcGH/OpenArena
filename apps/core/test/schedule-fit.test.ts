@@ -88,6 +88,14 @@ describe('fitting a schedule to the event days', () => {
     expect((await admin.post('/api/schedule/fit', { days: DAYS, fieldIds: ['9'] })).body.says).toBe('Field "9" is not in the event settings.');
   });
 
+  it('names the season values it worked with also when nothing fits, so the boxes are never empty', async () => {
+    const short = { firstMatchAt: '2027-03-13T10:00', endBy: '2027-03-13T10:05' };
+    const r = await admin.post('/api/schedule/fit', { days: [short], dryRun: true });
+    expect(r.status).toBe(422);
+    expect(r.body.problems.length).toBeGreaterThan(0);
+    expect(r.body.result).toEqual({ used: { cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 } });
+  });
+
   it('keeps answering while it works, takes one request at a time, and drops a draft whose teams changed', async () => {
     const work = admin.post('/api/schedule/fit', { days: DAYS, seed: 'busy' });
     await new Promise((r) => setTimeout(r, 100));
