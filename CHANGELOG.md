@@ -117,7 +117,7 @@ Released 2026-12-23.
 
 **Known limits**
 
-- **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for some seconds, and Stop All waits that long.
+- **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for up to 10 seconds. Stop All can answer late or fail in that time, and the Stop All key gives up after 2 seconds. If the match still runs, press again until it ends, and stop the robots by hand at once. Fixed in the next beta.
 - **Playoff times do not leave room for lunch or the end of the day.** They use the same time between matches as qualification.
 - **A team that is withdrawn and put back has lost its pit**, also a locked one, and OpenArena does not say so. Place it again on the Pits page.
 - **A damaged event.json is repaired only for the event that opens at the start.** Another event with a damaged file does not open from the Events page.
