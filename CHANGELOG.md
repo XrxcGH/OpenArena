@@ -7,7 +7,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 **Run matches**
 
 - **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.
-- **Matches that never started**: OpenArena no longer offers to score a match that was stopped before it started. Load it again to play it.
+- **Matches that never started**: OpenArena no longer offers to score a match that was stopped before it started. Set it for a replay, or unload it.
 - **Screens card**: a screen opened without a field now shows the name of the match it follows.
 - **Ready check**: once a match has started, Overview no longer says "before the first match".
 
