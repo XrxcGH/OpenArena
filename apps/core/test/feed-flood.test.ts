@@ -7,16 +7,18 @@
  * small, and real screens get every event.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get as httpGet } from 'node:http';
-import { connect as dial } from 'node:net';
+import { connect as dial, type AddressInfo, type Socket } from 'node:net';
+import { connect as tlsDial } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import WebSocket from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ensureTls } from '../src/desk/tls.js';
 import { startCore, type RunningCore } from '../src/core.js';
-import { ADDRESS_LINKS, FLOOD_MESSAGES } from '../src/http.js';
+import { ADDRESS_CONNECTIONS, ADDRESS_LINKS, createOpenArenaServer, FLOOD_MESSAGES, keptFiles } from '../src/http.js';
 import { Device } from './device.js';
 
 const CODE = 'gw-admin-71x';
@@ -69,14 +71,20 @@ const read = () => {
   req.on('error', () => setTimeout(read, 20));
   sent += 1;
 };
-// Thousands of requests on one connection, with no answer read.
+// Thousands of requests on one connection, with no answer read; the same with no Host; and one request in thousands of tiny parts.
+const host = 'Host: 127.0.0.1:' + port + '\\r\\n';
+const PILES = {
+  pile: ('GET /api/public-state HTTP/1.1\\r\\n' + host + '\\r\\n').repeat(2000),
+  bare: 'GET / HTTP/1.1\\r\\n\\r\\n'.repeat(6000),
+  parts: 'POST /api/session/sign-in HTTP/1.1\\r\\n' + host + 'Content-Type: application/json\\r\\nTransfer-Encoding: chunked\\r\\n\\r\\n' + '1\\r\\n \\r\\n'.repeat(14000),
+};
 const pile = () => {
   const s = net.connect({ port, host: '127.0.0.1', localAddress: from });
   s.on('error', () => undefined);
   s.on('close', () => setTimeout(pile, 20));
-  s.on('connect', () => { s.pause(); s.write(('GET /api/public-state HTTP/1.1\\r\\nHost: 127.0.0.1:' + port + '\\r\\n\\r\\n').repeat(2000)); sent += 1; });
+  s.on('connect', () => { s.pause(); s.write(PILES[mode]); sent += 1; });
 };
-for (let i = 0; i < links; i += 1) mode === 'http' ? read() : mode === 'pile' ? pile() : open();
+for (let i = 0; i < links; i += 1) mode === 'http' ? read() : PILES[mode] ? pile() : open();
 setInterval(() => parentPort.postMessage(sent), 200);
 `;
 
@@ -160,7 +168,11 @@ beforeAll(async () => {
   expect(on.status, JSON.stringify(on.body)).toBe(200);
   desk = new Device(base);
   expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
-  for (let i = 1; i <= EVENTS; i += 1) liveScore(i);
+  for (let i = 1; i <= EVENTS; i += 1) {
+    liveScore(i);
+    // The loop turns now and then. If it stood still for seconds, the next request could go out on a connection the core is just closing.
+    if (i % 100 === 0) await wait(0);
+  }
 }, 120_000);
 
 afterEach(async () => {
@@ -175,7 +187,7 @@ afterAll(async () => {
 }, 60_000);
 
 /** A match runs, the robot stays linked, Stop All answers, and a real screen catches up, all under one flood. */
-async function holds(mode: string, links: number, stallMs = 250): Promise<void> {
+async function holds(mode: string, links: number, floodMs = 1500): Promise<void> {
   const before = core.state().matches.order.at(-1);
   if (before) expect((await desk.post('/api/practice/discard', { matchKey: before })).status).toBe(200);
   const opened = await desk.post('/api/practice/open', { sides: [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }] });
@@ -184,7 +196,7 @@ async function holds(mode: string, links: number, stallMs = 250): Promise<void> 
   expect((await desk.post('/api/match/start', { matchKey: key })).status).toBe(200);
   const r = await worst(async () => {
     await flood(mode, links);
-    await wait(1500);
+    await wait(floodMs);
     const s = screen(core.log.lastSeq - 300);
     const caughtUp = await s.ready;
     const link = core.robot.view().stations[0]?.link;
@@ -200,8 +212,8 @@ async function holds(mode: string, links: number, stallMs = 250): Promise<void> 
   expect(r.value.stop).toBe(200);
   expect(core.state().matches.byKey[key]!.state).toBe('aborted');
   expect(r.value.link).toBe('paired');
-  expect(r.stall, `${mode}: the core's longest stall in ms`).toBeLessThan(stallMs);
-  expect(r.value.stopMs, `${mode}: Stop All in ms`).toBeLessThan(stallMs + 250);
+  expect(r.stall, `${mode}: the core's longest stall in ms`).toBeLessThan(250);
+  expect(r.value.stopMs, `${mode}: Stop All in ms`).toBeLessThan(500);
   expect(r.value.caughtUp, `${mode}: a screen catching up in ms`).toBeLessThan(3000);
   expect(r.grewMb, `${mode}: memory in MB`).toBeLessThan(150);
   // Every event once, in order.
@@ -214,8 +226,8 @@ describe('a flood from the event network', () => {
   it('of resumes just under the limit, from many links', { timeout: 60_000 }, () => holds('steady', 100));
   it('of pings', { timeout: 60_000 }, () => holds('ping', 20));
   it('of page reads', { timeout: 60_000 }, () => holds('http', 40));
-  // Node works through what has already arrived on each connection, so this one costs a moment, once.
-  it('of thousands of requests piled on each connection', { timeout: 60_000 }, () => holds('pile', 20, 1500));
+  // Long enough for the address to be let back in, and to do it again. This computer's own address may send a request in parts.
+  it.each(ATTACKER === '127.0.0.1' ? ['pile', 'bare'] : ['pile', 'bare', 'parts'])('of thousands of requests, or parts of one, piled on each connection (%s)', { timeout: 60_000 }, (mode) => holds(mode, 200, 12_000));
 
   it('ends a link that floods, and merges resumes sent together into one answer', async () => {
     const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`);
@@ -251,6 +263,70 @@ describe('a flood from the event network', () => {
     raw.resume();
     await done;
     expect((await fetch(`${base()}/api/health`)).status).toBe(200);
+  });
+
+  it('caps the open connections from one address, and still answers this computer', { timeout: 30_000 }, async () => {
+    if (ATTACKER === '127.0.0.1') return;
+    // The piles above came from the attacker's address, so this one is new.
+    const all: Socket[] = [];
+    let closed = 0;
+    for (let i = 0; i < ADDRESS_CONNECTIONS + 20; i += 1) {
+      if (i % 100 === 0) await wait(50);
+      const s = dial({ port: core.port, host: '127.0.0.1', localAddress: '127.0.0.3' });
+      all.push(s);
+      s.on('error', () => undefined);
+      s.on('close', () => (closed += 1));
+      s.resume();
+    }
+    await wait(1500);
+    expect(closed).toBe(20);
+    expect((await desk.get('/api/health')).status).toBe(200);
+    for (const s of all) s.destroy();
+  });
+
+  it('reads a long request that arrives in pieces', async () => {
+    const res = await desk.post('/api/session/sign-in', { role: 'desk', code: CODE, more: 'x'.repeat(10_000) });
+    expect(res.status).toBe(200);
+  });
+
+  it('answers a slow reader in full, and opens a live link, over HTTPS as on the event network', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'openarena-https-'));
+    writeFileSync(join(dir, 'big.js'), 'x'.repeat(2_000_000));
+    const tls = ensureTls(dir, ['127.0.0.1'], new Date());
+    const server = createOpenArenaServer({ version: 'test', surfacesDir: dir, uiDir: null, bus: core.bus, getState: () => core.state(), getStream: () => 'test', tls: { cert: tls.certPem, key: tls.keyPem } });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const { port } = server.address() as AddressInfo;
+    const s = tlsDial({ socket: dial({ port, host: '127.0.0.1', localAddress: ATTACKER }), rejectUnauthorized: false });
+    await new Promise((r) => s.once('secureConnect', r));
+    s.pause();
+    const read = `GET /s/big.js HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nCookie: a=${'c'.repeat(900)}\r\n`;
+    s.write(`${read}\r\n${read}Connection: close\r\n\r\n`);
+    await wait(300);
+    let got = 0;
+    s.on('data', (d) => (got += d.length));
+    s.resume();
+    await new Promise((r) => s.once('close', r));
+    expect(got).toBeGreaterThan(4_000_000);
+    const ws = new WebSocket(`wss://127.0.0.1:${port}/ws`, { rejectUnauthorized: false, localAddress: ATTACKER, headers: { cookie: `a=${'c'.repeat(900)}` } });
+    expect(JSON.parse(String(await new Promise((done, fail) => { ws.once('message', done); ws.once('error', fail); }))).t).toBe('hello');
+    ws.terminate();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps one copy of a page file, however its name is spelled', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'openarena-files-'));
+    writeFileSync(join(dir, 'model.js'), 'export {};');
+    const server = createOpenArenaServer({ version: 'test', surfacesDir: dir, uiDir: null, bus: core.bus, getState: () => core.state(), getStream: () => 'test' });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const before = keptFiles.size;
+    const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}/s/`;
+    expect(await (await fetch(`${at}model.js`)).text()).toBe('export {};');
+    // A disk that tells the spellings apart has no such files.
+    for (let i = 1; i < 128; i += 1) await (await fetch(at + [...'modeljs'].map((c, b) => ((i >> b) & 1 ? c.toUpperCase() : c)).join('').replace(/js$/i, '.$&'))).text();
+    expect(keptFiles.size - before).toBe(1);
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('caps the links from one address, and takes new ones when old ones close', async () => {

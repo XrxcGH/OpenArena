@@ -6,7 +6,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -64,17 +64,24 @@ const ALL_LINKS = 600;
 /** New links one address may open at once, and per second after that. */
 const NEW_LINKS = 300;
 const NEW_LINKS_PER_S = 30;
+/** Open connections of any kind: from one address (a page load uses about 6 on each screen), and in all. This computer is not counted. */
+export const ADDRESS_CONNECTIONS = 900;
+const ALL_CONNECTIONS = 2000;
 /** Page and data reads one address on the network may make at once, and per second after that. A page takes about 30. */
 const READS = 6000;
 const READS_PER_S = 500;
 /**
  * Reads one connection may have waiting. A browser sends the next only after the last is answered, so a network
- * address that piles up more is turned away for a while, before its requests are even read.
+ * address that piles up more is turned away for a while: twice as long each time, until it has behaved for a while.
  */
-const WAITING_READS = 8;
+const WAITING_READS = 3;
 const TURNED_AWAY_MS = 10_000;
-/** Closing a connection with thousands of requests waiting takes a few ms, so they close one at a time, this far apart. */
-const DROP_EVERY_MS = 20;
+const LONGEST_AWAY_MS = 120_000;
+const FORGIVEN_MS = 600_000;
+/** What arrives on a connection is read this much at a time, so a pile of requests is dropped before most of it is read. */
+const SIP_BYTES = 512;
+/** A browser sends about 20. */
+const MAX_HEADERS = 100;
 /** An answer a device on the network has stopped taking for this long is dropped. */
 const UNREAD_MS = 30_000;
 /** Whole-feed reads (/api/feed) per second and unfinished, for everyone together. No screen uses it. */
@@ -173,16 +180,20 @@ function sendText(res: ServerResponse, status: number, text: string): void {
   res.end(`${text}\n`);
 }
 
-/** Page files as last read, shared by every answer until the file changes. */
-const files = new Map<string, { mtimeMs: number; size: number; body: Buffer }>();
+/** Page files as last read, shared by every answer until the file changes. Kept by true path, since a disk may take many spellings of one name. */
+export const keptFiles = new Map<string, { mtimeMs: number; size: number; body: Buffer }>();
+/** Far more than OpenArena serves. */
+const MAX_KEPT_FILES = 1000;
 
 function sendFile(res: ServerResponse, file: string): void {
   res.writeHead(200, { 'Content-Type': contentType(file), 'Cache-Control': 'no-cache' });
   const { mtimeMs, size } = statSync(file);
-  let kept = files.get(file);
+  const path = realpathSync.native(file);
+  let kept = keptFiles.get(path);
   if (kept?.mtimeMs !== mtimeMs || kept.size !== size) {
     kept = { mtimeMs, size, body: readStatic(file) };
-    files.set(file, kept);
+    if (keptFiles.size >= MAX_KEPT_FILES) keptFiles.clear();
+    keptFiles.set(path, kept);
   }
   res.end(kept.body);
 }
@@ -351,7 +362,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, autoPong: false });
   const feedReads = new Allowance(FEED_READS_PER_S, FEED_READS_PER_S);
-  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number }>();
+  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number }>();
   const waiting = new WeakMap<object, number>();
   let feedsOpen = 0;
   let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
@@ -364,7 +375,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       else res.end();
     }
   };
-  const server: Server = deps.tls ? (createTlsServer({ cert: deps.tls.cert, key: deps.tls.key }, listener) as unknown as Server) : createServer(listener);
+  // Every request comes to the listener, so none gets past the limits: it refuses a missing Host itself.
+  const server: Server = deps.tls
+    ? (createTlsServer({ cert: deps.tls.cert, key: deps.tls.key, requireHostHeader: false }, listener) as unknown as Server)
+    : createServer({ requireHostHeader: false }, listener);
+  server.on('checkExpectation', listener);
+  server.maxHeadersCount = MAX_HEADERS;
 
   /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
   function publicStateBody(): Buffer {
@@ -381,14 +397,15 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const ahead = waiting.get(socket) ?? 0;
     if (dropped.has(socket)) return;
     if (ahead >= WAITING_READS) {
-      addressOf(socket.remoteAddress ?? '').awayUntil = performance.now() + TURNED_AWAY_MS;
+      turnAway(addressOf(socket.remoteAddress ?? ''));
       return drop(socket);
     }
-    if (turnedAway(socket.remoteAddress)) return drop(socket);
     waiting.set(socket, ahead + 1);
     res.once('close', () => waiting.set(socket, (waiting.get(socket) ?? 1) - 1));
     // This computer is the desk and the operator UI, so it has no allowance to run out of.
     if (!isLoopback(socket.remoteAddress)) {
+      // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
+      if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
       res.setTimeout(UNREAD_MS, () => socket.destroy());
       if (!addressOf(socket.remoteAddress ?? '').reads.take()) {
         res.setHeader('Connection', 'close');
@@ -501,34 +518,60 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   }
 
   const turnedAway = (address = '') => !isLoopback(address) && (addresses.get(address)?.awayUntil ?? 0) > performance.now();
-  server.on('connection', (socket) => {
-    if (turnedAway(socket.remoteAddress)) socket.destroy();
+  function turnAway(from: ReturnType<typeof addressOf>): void {
+    const at = performance.now();
+    if (from.awayUntil > at) return;
+    if (at - from.awayUntil > FORGIVEN_MS) from.timesAway = 0;
+    from.awayUntil = at + Math.min(TURNED_AWAY_MS * 2 ** from.timesAway, LONGEST_AWAY_MS);
+    from.timesAway += 1;
+  }
+
+  let connections = 0;
+  server.on('connection', (socket: Socket) => {
+    const address = socket.remoteAddress ?? '';
+    if (isLoopback(address)) return;
+    const from = addressOf(address);
+    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || connections >= ALL_CONNECTIONS) return void socket.destroy();
+    from.connections += 1;
+    connections += 1;
+    socket.once('close', () => {
+      from.connections -= 1;
+      connections -= 1;
+    });
   });
+  server.on(deps.tls ? 'secureConnection' : 'connection', sip);
+
+  /** Hands what arrives to the HTTP reader a little at a time. In one go, it would read every request of a pile before any limit could stop it. */
+  function sip(socket: Socket): void {
+    const [read] = socket.listeners('data') as Array<(chunk: Buffer) => void>;
+    if (!read || socket.destroyed) return;
+    const take = (chunk: Buffer) => {
+      if (turnedAway(socket.remoteAddress)) return drop(socket);
+      for (let at = 0; at < chunk.length && !socket.destroyed; at += SIP_BYTES) {
+        // The reader has enough for now: the rest waits until it goes on.
+        if (socket.isPaused()) return void socket.unshift(chunk.subarray(at));
+        // It became a live link, and no screen sends on one before it is answered.
+        if (!socket.listeners('data').includes(take)) return void socket.destroy();
+        read.call(socket, chunk.subarray(at, at + SIP_BYTES));
+      }
+    };
+    socket.removeListener('data', read);
+    socket.on('data', take);
+  }
 
   const dropped = new WeakSet<Socket>();
-  const drops: Socket[] = [];
-  /** Reads nothing more from a connection, and closes it in its turn. */
+  /** Closes a connection. Requests already read from it get no answer. */
   function drop(socket: Socket): void {
     dropped.add(socket);
-    socket.pause();
-    // Node makes an error, with its stack, for each waiting request when the connection closes. The stacks are most of
-    // that work and nobody reads them, so they are off for just that moment.
-    const { stackTraceLimit } = Error;
-    socket.prependListener('close', () => (Error.stackTraceLimit = 0));
-    socket.on('close', () => (Error.stackTraceLimit = stackTraceLimit));
-    if (drops.push(socket) > 1) return;
-    const next = setInterval(() => {
-      drops.shift()?.destroy();
-      if (drops.length === 0) clearInterval(next);
-    }, DROP_EVERY_MS);
+    socket.destroy();
   }
 
   function addressOf(address: string) {
     let from = addresses.get(address);
     if (!from) {
       // Forget addresses with nothing open and full allowances, so the list stays small.
-      if (addresses.size > ALL_LINKS) for (const [k, a] of addresses) if (a.open === 0 && a.opens.full() && a.reads.full() && a.awayUntil < performance.now()) addresses.delete(k);
-      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0 }));
+      if (addresses.size > ALL_LINKS) for (const [k, a] of addresses) if (a.open === 0 && a.connections === 0 && a.opens.full() && a.reads.full() && (a.awayUntil === 0 || a.awayUntil + FORGIVEN_MS < performance.now())) addresses.delete(k);
+      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0 }));
     }
     return from;
   }
@@ -549,6 +592,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     // A link that drops while it is being answered is not an error here.
     socket.on('error', () => undefined);
+    // Requests end here, so what arrives next is for the link (see sip).
+    socket.removeAllListeners('data');
     const refuse = (status: string) => {
       socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`, () => socket.destroy());
     };
