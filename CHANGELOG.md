@@ -48,7 +48,7 @@ Released 2026-12-23.
 - **Results from before a restore**: when a restore goes back to a backup with fewer results, the event as it was stays on the Events page, marked **Kept from before the restore**, with its number of scored matches. It opens like any event, and deleting the event never deletes it. Beta 8 hid that folder and deleted it with the event.
 - **Backups that are behind**: before a restore, OpenArena says how many scored matches the backup and the open event have, and which scores will be missing. The delete box names the backup that holds the most of the event.
 - **An event that cannot open**: if an event cannot open at a start, the Events page opens instead and names the event and its folder. Before, OpenArena could not start again.
-- **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
+- **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. At a start, OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
 - **Switching events**: a switch that fails changes nothing, and no one is signed out. An emergency banner that goes up during a switch keeps this event open, with the banner on every screen.
 - **Refused changes**: a change the disk refuses no longer shows on the desk or the screens, and the message says to check the disk.
 - **Two desks editing the team list**: a save no longer drops what another desk saved in the meantime. Teams shows what changed there and adds it to your list, with what you typed kept. The Event page saves only the fields you changed.
@@ -61,6 +61,8 @@ Released 2026-12-23.
 
 - **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for some seconds, and Stop All waits that long.
 - **Playoff times do not leave room for lunch or the end of the day.** They use the same time between matches as qualification.
+- **A team that is withdrawn and put back has lost its pit**, also a locked one, and OpenArena does not say so. Place it again on the Pits page.
+- **A damaged event.json is repaired only for the event that opens at the start.** Another event with a damaged file does not open from the Events page.
 - **Brackets for 3, 5, 6, and 7 alliances are not in this version**, nor are alliances of four teams.
 - **A playoff match that was already played with the wrong alliances cannot be undone.** Correct a wrong winner before the next match starts.
 - **Do not turn off the computer during a restore.** No results are lost, but the event can open as the older backup. The Events page still has the event as it was.
