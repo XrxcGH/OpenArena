@@ -91,6 +91,12 @@
     max-height: none !important;
     overflow: visible !important;
   }
+  /* Paper is white in every theme. */
+  .join,
+  .join :is(h1, h2, .join-card, .join-purpose, .join-url) {
+    color: #000;
+    background: #fff;
+  }
   .join-grid {
     grid-template-columns: repeat(3, 1fr);
   }

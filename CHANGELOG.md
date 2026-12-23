@@ -2,6 +2,66 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.11
+
+Released 2026-12-23.
+
+**Before you update**
+
+- **Exports made with an older version still hold pit locks.** The "Everything" export (bundle.json) could say which teams were locked to a pit, and the reason. If you shared such a file, make a new one with this version and replace it.
+- **Coming from beta 9 or older?** Read the notes of beta 10 too, and try the Stop All key once at your own field with a practice match.
+
+**Results and scoring**
+
+- **Corrected playoff results**: when a playoff result is corrected before the post, the public feed no longer shows before the post that it was first committed another way.
+- **Recount after a send back**: OpenArena asks the head referee also when the head referee set a value after the send back and the scorer then sends the old number again.
+- **Correct a disqualification**: a team that a correction said was there no longer shows as a no-show when it is disqualified later. The form no longer offers to disqualify a no-show whose match does not count, and the results table shows both marks when a team has both.
+- **Emergency message on a phone**: a long word or web address in the message wraps on the scorer and head referee pages, and is no longer cut off.
+- **Final 2 after a correction**: when Final 1 is corrected to a tie while Final 2 is loaded, Final 2 leaves the schedule as soon as it is unloaded. Alliances and playoffs says which match waits, and no longer that an alliance is out.
+- **Correct a playoff score**: the question before a correction that changes the winner names the alliance that wins now and the one that won before. It scrolls into view and has a **Keep the old result** button. A correction that keeps the winner says that the winner and the bracket stay the same.
+- **Withdraw a team**: a match that waits for its replay changes too. A loaded or stopped match that keeps the team, or a replacement after Put a withdrawn team back, is named with what to do. Putting a team back also restores a no-show marked before it withdrew.
+- **Lost scorer on the head referee panel**: values scored as zero for a lost station are one row with one Drop button, so the fouls and Disqualify stay near. The panel and the desk's commit sheet speak of unused scorer values only when a scorer sent another value. A row no longer names its period twice.
+
+**Plan the event**
+
+- **Pit locks stay at the desk**: the "Everything" export (bundle.json) no longer holds which teams are locked to a pit, or why. It says where each team is now, but not where teams were before a random draw, because that would show who is locked. Files you saved with an older version still do.
+- **Schedule advice you can type**: the shorter time between starts that would fit one more match is now in minutes like the box, such as 5.11, and works as typed.
+- **Schedule page words**: the errors use the name of the box they are about, also under **Set the matches per team yourself**, and an empty time box says so. The page says that team rest runs from the end of one match to the start of the next.
+- **Pits**: a layout you typed but did not save stays when you look at another page. It keeps each pit closed that another window closed in the meantime. A smaller layout names each pit it drops that was kept for something else, such as Inspection, and asks first. A long Hebrew or Arabic team name on the pit map, on paper, and in the alliance table is cut at its end, not at its start.
+- **Team list**: when one scheduled team is missing from the list, the sentence is about one team.
+
+**Playoffs**
+
+- **Rest between playoff matches**: Alliances and playoffs now says where the planned rest starts: at the commit, not at the post. The times are planned as before. After a late post, start the next match later.
+
+**Reports and events**
+
+- **Restore words**: the button is now **Prepare the restore**. The restore still runs only when you restart OpenArena from there.
+- **Events**: the folder a restore kept shows when it was last open. Before, it said "Never".
+
+**Screens**
+
+- **Status card**: **Back at** is a time on the event's clock, at the desk and on every screen, also when the desk computer is set to another time zone.
+- **Times on every screen follow the event's time zone**, also on a tablet or TV set to another zone.
+- **A match on a later day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
+- **Pit screen**: the pit list now comes after each page of rankings, not after all of them. When the rankings have more pages than the pit list, a team waits less for its pit, and each page of rankings comes back later. A long Hebrew or Arabic team name there is cut at its end.
+
+**Desk**
+
+- **Restore a backup**: the question names matches as Q2 and not by an internal key. When the backup is from a different event that uses the same event key, the question says so first.
+- **Join codes on paper**: headings, text, and addresses print black in the dark mode too. Before, they came out pale gray. The cards print white too when the browser prints background colors.
+- **Times by the event clock**: Matches, Results, Roles and access, Sources and health, and Reports and backup show times in the time zone of the event, like the clock at the top. Before, they used the time zone of the computer.
+- **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when the code of the desktop window (`app.asar`) was changed. This does not check the core, the operator UI, or the screens, which are separate files.
+- **Emergency banner**: the question before you raise it says where it shows. The front page and the test card do not show it.
+- **Edit, Paste** in the desktop app works. In a browser it is off and names the keys, Ctrl+V.
+
+**Known limits**
+
+- **OpenArena does not check its core, operator UI, or screens at start.** Only the code of the desktop window is checked. Install only the file from this page, and compare its SHA-256.
+- **A pit closed in another window less than about 3 seconds before you save a typed layout** can be opened again without a question.
+- **A scorer who was still counting** when the head referee set a value, with nothing sent back, can send the old number as final, and OpenArena does not ask. The value of the head referee counts.
+- The known limits of beta 10 still apply.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.
@@ -10,6 +70,7 @@ Released 2026-12-23.
 
 - **Update from beta 9 before your next event.** In beta 9, Stop All can come late or fail while OpenArena makes a schedule, and the Stop All key can stop working after the computer's clock was set back.
 - **Try the Stop All key once at your own field** after you update, with a practice match.
+
 **Run matches**
 
 - **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.

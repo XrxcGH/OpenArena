@@ -1,5 +1,5 @@
 // A restore from a backup that is behind the open event, with real cores: the question, the Events list, opening, and deleting.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -150,6 +150,20 @@ describe('a restore from a backup that is behind the open event', () => {
     await restart();
     expect(await details(aside.id)).toMatchObject({ matchesScored: 6, backup: { path: `${backupDir()}-2`, compare: { behind: false, backupScored: 6 } } });
   }, 60_000);
+
+  it('says that a backup with the same event key is from a different event', async () => {
+    score(1);
+    expect((await admin.post('/api/backup/now', {})).status).toBe(200);
+    const other = join(dir, 'backups', 'other');
+    cpSync(backupDir(), other, { recursive: true });
+    const ask = async () => (await admin.post('/api/backup/restore/check', { path: other })).body.otherEvent;
+    expect(await ask()).toBeNull();
+    for (const f of readdirSync(join(other, 'logs'))) {
+      const line = { id: 'X1', type: 'match.committed', at: '2027-01-16T11:00:00.000Z', data: { matchKey: 'qm1' } };
+      writeFileSync(join(other, 'logs', f), `${JSON.stringify(line)}\n`);
+    }
+    expect(await ask()).toBe('This backup is from a different event that uses the same event key.');
+  });
 
   it('several restores in a row keep every folder that has results of its own', async () => {
     score(1);

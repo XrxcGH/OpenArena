@@ -374,6 +374,13 @@ describe('EventLibrary', () => {
   });
 
   describe('a folder a restore moved aside', () => {
+    it('was last opened when the restore moved it, until someone opens it again', () => {
+      writeEvent('meet', readyEvent('regional'), 'R');
+      writeEvent('meet-before-restore-1766000000000', readyEvent('league-meet'), 'L');
+      const kept = () => lib().list().find((e) => e.movedAside)!;
+      expect(kept().lastOpenedAt).toBe(new Date(1766000000000).toISOString());
+    });
+
     it('is listed as its own event, and never deleted with the event that took its folder, unless its log proves it is the same one', async () => {
       // A backup of the regional was restored into the league meet's folder, by an earlier version.
       writeEvent('meet', readyEvent('regional'), 'R');

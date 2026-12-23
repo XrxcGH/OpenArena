@@ -4,6 +4,7 @@ import {
   buildCommit,
   computeStandings,
   noShowCommit,
+  noShowsBefore,
   planScheduleEdit,
   replaceTeam,
   scheduleChangesCsv,
@@ -200,6 +201,17 @@ describe('withdrawing a team', () => {
     expect(p.says).toBe(`Team ${t(1)} is withdrawn from 1 match: Qualification 5. It is a no-show there, and those matches do not count toward its ranking.`);
   });
 
+  it('takes the team out of a match that waits for its replay, and names one on the field', () => {
+    const records = [record(1, [1, 2], [3, 4], 'replayPending'), record(2, [5, 6], [7, 8]), record(3, [1, 3], [5, 7], 'loaded'), record(4, [1, 4], [6, 8], 'aborted'), record(5, [1, 5], [2, 6], 'running'), record(6, [3, 7], [1, 8])];
+    const p = ok(planScheduleEdit(ftc(records), { kind: 'withdraw', team: t(1), replacement: t(9) }));
+    expect(p.changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm6']);
+    expect(p.notes).toContain(`Qualification 3 is loaded and still has team ${t(1)}. Mark a no-show there, or unload it and withdraw the team again.`);
+    expect(p.notes).toContain(`Qualification 4 is stopped and still has team ${t(1)}. Mark a no-show there, or unload it and withdraw the team again.`);
+    expect(p.notes.join(' ')).not.toContain('Qualification 5 is');
+    expect(teamsWithRemaining([records[0]!])).toEqual([t(1), t(2), t(3), t(4)]);
+    expect(refused(planScheduleEdit(ftc([records[2]!]), { kind: 'withdraw', team: t(1) })).says).toBe(`Qualification 3 is loaded and still has team ${t(1)}. Mark a no-show there, or unload it and withdraw the team again.`);
+  });
+
   it('swaps in a replacement, and keeps a no-show where the replacement already plays', () => {
     const p = ok(planScheduleEdit(ftc(), { kind: 'withdraw', team: t(2), replacement: t(9) }));
     expect(p.changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm4', 'qm5']);
@@ -222,12 +234,14 @@ describe('withdrawing a team', () => {
 describe('putting a withdrawn team back', () => {
   /** The schedule after some changes, with the log of them. */
   function after(...inputs: Array<Parameters<typeof planScheduleEdit>[1]>): ScheduleEditContext {
-    let ctx: ScheduleEditContext = { ...ftc([record(1, [1, 2], [3, 4], 'scheduled', { red: { surrogates: [t(2)] } }), ...ftc().records.slice(1)]), edits: [] };
+    return more({ ...ftc([record(1, [1, 2], [3, 4], 'scheduled', { red: { surrogates: [t(2)] } }), ...ftc().records.slice(1)]), edits: [] }, ...inputs);
+  }
+  function more(ctx: ScheduleEditContext, ...inputs: Array<Parameters<typeof planScheduleEdit>[1]>): ScheduleEditContext {
     for (const input of inputs) {
       const p = ok(planScheduleEdit(ctx, input));
       const sides = new Map(p.changes.map((c) => [c.matchKey, c.after]));
       const surrogateIn = p.changes.filter((c) => c.before.some((s) => s.surrogates?.includes(input.team))).map((c) => c.matchKey);
-      const edit: ScheduleEdit = { seq: ctx.edits!.length + 1, at: '', kind: input.kind, team: input.team, replacement: input.replacement ?? null, counts: null, surrogate: false, matchKeys: [...sides.keys()], surrogateIn, reason: 'Shop test', byRole: 'admin' };
+      const edit: ScheduleEdit = { seq: ctx.edits!.length + 1, at: '', kind: input.kind, team: input.team, replacement: input.replacement ?? null, counts: null, surrogate: false, matchKeys: [...sides.keys()], surrogateIn, noShowIn: noShowsBefore(input.team, p.changes), reason: 'Shop test', byRole: 'admin' };
       ctx = { ...ctx, edits: [...ctx.edits!, edit], records: ctx.records.map((r) => ({ ...r, match: { ...r.match, sides: sides.get(r.match.matchKey) ?? r.match.sides } })) };
     }
     return ctx;
@@ -268,6 +282,45 @@ describe('putting a withdrawn team back', () => {
     const ctx = after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) });
     expect(withdrawnTeams(ctx.edits)).toEqual([t(2)]);
     expect(withdrawnTeams(after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) }, { kind: 'putBack', team: t(2) }).edits)).toEqual([t(7)]);
+  });
+
+  it('gives back a match that waits for its replay, and says what to do with one on the field', () => {
+    const at = (ctx: ScheduleEditContext, state: MatchState): ScheduleEditContext => ({ ...ctx, records: ctx.records.map((r) => (r.match.number === 4 ? { ...r, state } : r)) });
+    const ctx = after({ kind: 'withdraw', team: t(2), replacement: t(9) });
+    expect(ok(planScheduleEdit(at(ctx, 'replayPending'), { kind: 'putBack', team: t(2) })).changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm4', 'qm5']);
+    for (const [state, word] of [['loaded', 'loaded'], ['aborted', 'stopped']] as const) {
+      const p = ok(planScheduleEdit(at(ctx, state), { kind: 'putBack', team: t(2) }));
+      expect(p.changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm5']);
+      expect(p.notes).toEqual([`Qualification 4 is ${word} with ${t(9)} in place of ${t(2)}. Unload it, then put the team back again.`]);
+      // Unloaded, that match can still be given back.
+      const later = at(more(at(ctx, state), { kind: 'putBack', team: t(2) }), 'scheduled');
+      expect(teamsToPutBack(later.records, later.teams, later.edits)).toEqual([t(2)]);
+      expect(sides(more(later, { kind: 'putBack', team: t(2) }))).toEqual(sides(after()));
+    }
+    expect(ok(planScheduleEdit(at(ctx, 'running'), { kind: 'putBack', team: t(2) })).notes).toEqual([`Qualification 4 has started with ${t(9)} in place of ${t(2)}, so it stays as it is.`]);
+  });
+
+  it('restores a no-show marked before the team withdrew, also after two withdrawals', () => {
+    const marked = after({ kind: 'noShow', matchKey: 'qm4', team: t(2), counts: 'zero' });
+    for (const replacement of [null, t(9)]) {
+      const out = more(marked, { kind: 'withdraw', team: t(2) }, { kind: 'withdraw', team: t(2), replacement });
+      const p = ok(planScheduleEdit(out, { kind: 'putBack', team: t(2) }));
+      expect(p.says).toMatch(new RegExp(`^Team ${t(2)} is back and plays 2 matches: Qualification 1.*, Qualification 5`));
+      expect(p.notes).toEqual([`Team ${t(2)} is a no-show in Qualification 4 again, as before it withdrew. If it plays there, clear that no-show.`]);
+      expect(sides(more(out, { kind: 'putBack', team: t(2) }))).toEqual(sides(marked));
+    }
+    // One the desk cleared in between stays cleared.
+    const cleared = more(marked, { kind: 'withdraw', team: t(2) }, { kind: 'clearNoShow', matchKey: 'qm4', team: t(2) }, { kind: 'withdraw', team: t(2) }, { kind: 'putBack', team: t(2) });
+    expect(sides(cleared)).toEqual(sides(after()));
+  });
+
+  it('forgets a no-show from before the team withdrew once a change has it play that match again', () => {
+    const out = after({ kind: 'noShow', matchKey: 'qm4', team: t(2), counts: 'zero' }, { kind: 'withdraw', team: t(2), replacement: t(9) });
+    for (const again of [{ kind: 'swap', matchKey: 'qm4', team: t(9), replacement: t(2) }, { kind: 'withdraw', team: t(9), replacement: t(2) }] as const) {
+      const p = ok(planScheduleEdit(more(out, again, { kind: 'withdraw', team: t(2) }), { kind: 'putBack', team: t(2) }));
+      expect(p.changes.find((c) => c.matchKey === 'qm4')!.after.flatMap((s) => s.noShows ?? [])).toEqual([]);
+      expect(p.notes.join(' ')).not.toContain('as before it withdrew');
+    }
   });
 
   it('works with no match left, and names a match under way', () => {

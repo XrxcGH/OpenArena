@@ -96,8 +96,8 @@ describe('fitting a schedule to the event days', () => {
     const r = await admin.post('/api/schedule/fit', { days: [{ firstMatchAt: 'soon' }], cycleTimeSec: '7', turnaroundMin: 'long' });
     expect(r.status).toBe(422);
     expect(r.body.problems).toEqual([
-      'The cycle time must be more than 0 seconds.',
-      'The turnaround in minutes must be a number from 0 to 600.',
+      'Minutes between starts on one field must be a number more than 0.',
+      'Shortest team rest in minutes must be a number from 0 to 600.',
       'Day 1: the first match time is not a date and time.',
       'Day 1 needs a stop time: when the last match must start, or when it must end.',
     ]);

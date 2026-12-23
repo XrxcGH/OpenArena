@@ -25,6 +25,9 @@ describe('the pit map', () => {
     for (const label of ['Pit A1, free', 'Pit A2, not usable, Pillar', 'Pit B1, team 99901, locked', 'Pit B3, kept for Inspection']) expect(map).toContain(`aria-label="${label}"`);
     expect(map.match(/tabindex="0"/gi)).toHaveLength(1);
     expect(map).toContain('Fixture One');
+    // A long name in Hebrew or Arabic is cut at its end, not at its start.
+    expect(map).toContain('<span class="pit-name" dir="auto">Fixture One</span>');
+    expect(map).toContain('<span class="pit-note" dir="auto">Inspection</span>');
   });
 
   it('has no buttons for someone who may only look', () => {
@@ -69,7 +72,9 @@ describe('the layout form', () => {
     expect(ok(planPitLayout(layout, areasOf(drafts)))).toEqual(layout);
     const smaller = areasOf([{ ...drafts[0]!, rows: '1' }]);
     expect(smaller[0]!.cells).toEqual([gym.cells[0]]);
-    expect(planPitLayout(layout, smaller).ok).toBe(true);
+    // B3 is kept for Inspection, so the core asks first.
+    expect(planPitLayout(layout, smaller)).toMatchObject({ ok: false, problems: ['B3, kept for Inspection, would be gone.'] });
+    expect(planPitLayout(layout, smaller, { allowLosing: true }).ok).toBe(true);
   });
 
   it('gives a new area labels no other area has', () => {

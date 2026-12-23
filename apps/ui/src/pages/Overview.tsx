@@ -2,7 +2,7 @@ import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch } from 
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { openSurface } from '../lib/openSurface.js';
-import { timeOf } from '../lib/time.js';
+import { dateOf, startOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { ReadinessCard } from '../shell/Readiness.js';
 import { Callout, EmptyState, UrlText } from '../shell/pageKit.js';
@@ -30,6 +30,7 @@ export function OverviewPage({ state }: PageProps) {
   const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
   const played = qual.filter((k) => state.scoring.results[k]).length;
   const next = nextMatch(state);
+  const onLaterDay = next !== null && Date.parse(next.match.scheduledStart) > now && dateOf(next.match.scheduledStart, tz) !== dateOf(now, tz);
   const open = (path: string) =>
     void openSurface(path).then((says) => {
       if (says) notify(says, 'err');
@@ -74,7 +75,7 @@ export function OverviewPage({ state }: PageProps) {
                 {qual.length === 0
                   ? 'No schedule published yet.'
                   : next
-                    ? `${[`${matchShort(next.match)} at ${timeOf(next.match.scheduledStart, tz)}`, matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
+                    ? `${[`${matchShort(next.match)} at ${startOf(next.match.scheduledStart, tz, now)}`, onLaterDay ? null : matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
                     : 'Every scheduled match is played.'}
               </dd>
               <dt>Teams</dt>

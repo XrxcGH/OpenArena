@@ -170,6 +170,14 @@ describe('a committed result that is not posted yet', () => {
     expect((await pub()).results.qm2.sides).toHaveLength(2);
   }, 60_000);
 
+  it('does not name a team whose disqualification was taken back', async () => {
+    const team = core.state().matches.byKey.qm2!.match.sides[0]!.teams[0]!;
+    for (const dq of [[team], []]) await good(ref.post('/api/correction', { matchKey: 'qm2', values: {}, dq, reason: 'Wrong team.', confirm: true }));
+    expect(core.state().scoring.results.qm2!.wasThere).toEqual([team]);
+    expect((await pub()).results.qm2).not.toHaveProperty('wasThere');
+    expect(publicState(core.state()).results.qm2).not.toHaveProperty('wasThere');
+  });
+
   it('gives the desk preview the unposted result, and nobody else', async () => {
     await score('qm3', 4);
     const path = '/api/public-state?unposted=1';

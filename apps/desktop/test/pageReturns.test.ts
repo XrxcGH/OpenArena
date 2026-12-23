@@ -1,4 +1,4 @@
-/** The windows of the desktop app, with Electron replaced: only what main.ts does when page processes end. */
+/** The windows of the desktop app, with Electron replaced: what main.ts does when page processes end, and what pages may use. */
 
 import { EventEmitter } from 'node:events';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,8 @@ const fake = vi.hoisted(() => ({
   windows: [] as Array<{ loads: string[]; crash(): void }>,
   messages: 0,
   handlers: new Map<string, (e: unknown, ...args: unknown[]) => unknown>(),
+  mayUse: null as null | ((page: unknown, permission: string) => boolean),
+  asked: null as null | ((page: unknown, permission: string, answer: (ok: boolean) => void) => void),
   core: null as null | { emit(event: string, ...args: unknown[]): boolean },
 }));
 
@@ -19,6 +21,8 @@ vi.mock('electron', async () => {
     crashed = false;
     setWindowOpenHandler = nothing;
     send = nothing;
+    pasted = 0;
+    paste = () => void this.pasted++;
     isCrashed = () => this.crashed;
   }
   class BrowserWindow extends Emitter {
@@ -63,7 +67,7 @@ vi.mock('electron', async () => {
     powerMonitor: { on: nothing },
     powerSaveBlocker: { start: nothing },
     screen: { on: nothing, getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display },
-    session: { defaultSession: { on: nothing } },
+    session: { defaultSession: { on: nothing, setPermissionCheckHandler: (fn: typeof fake.mayUse) => void (fake.mayUse = fn), setPermissionRequestHandler: (fn: typeof fake.asked) => void (fake.asked = fn) } },
     shell: {},
     utilityProcess: { fork: () => (fake.core = Object.assign(new Emitter(), { postMessage: nothing, kill: nothing })) },
   };
@@ -94,6 +98,24 @@ async function giveUp(w: { crash(): void }): Promise<void> {
   }
   expect(fake.messages).toBe(1);
 }
+
+it('lets a page copy text, and use no camera, microphone, location, or other browser permission', () => {
+  const answers = (permission: string) => {
+    let granted: boolean | null = null;
+    fake.asked!(null, permission, (ok) => void (granted = ok));
+    return [fake.mayUse!(null, permission), granted];
+  };
+  expect(answers('clipboard-sanitized-write')).toEqual([true, true]);
+  for (const p of ['media', 'geolocation', 'notifications', 'midi', 'clipboard-read', 'deprecated-sync-clipboard-read', 'display-capture', 'idle-detection', 'local-fonts', 'window-management', 'openExternal', 'usb', 'serial', 'hid', 'unknown']) expect(answers(p)).toEqual([false, false]);
+});
+
+it('pastes for the main window only', () => {
+  const main = (fake.windows[0] as unknown as { webContents: { pasted: number } }).webContents;
+  fake.handlers.get('openarena:paste')!({ sender: {} });
+  expect(main.pasted).toBe(0);
+  fake.handlers.get('openarena:paste')!({ sender: main });
+  expect(main.pasted).toBe(1);
+});
 
 describe('a page that OpenArena gave up on and that came back another way', () => {
   it('is loaded again by itself after the core started again', async () => {

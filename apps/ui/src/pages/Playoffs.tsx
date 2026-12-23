@@ -106,7 +106,7 @@ function TeamCell({ state, team, none = 'Not yet' }: { state: OpenArenaState; te
   if (!team) return <span className="aio-muted">{none}</span>;
   return (
     <span className="po-team">
-      <span className="num">{team}</span> <span className="aio-muted po-name">{nameOf(state, team)}</span>
+      <span className="num">{team}</span> <span className="aio-muted po-name" dir="auto">{nameOf(state, team)}</span>
     </span>
   );
 }
@@ -545,13 +545,16 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
   const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
   const writes = playoffWrites(state);
   const behind = writes.length > 0;
-  // Only an earlier version schedules a final the bracket does not need. With anything else to write, a result was not followed.
-  const extra = writes.filter((w) => w.kind === 'drop' && writes.every((x) => x.kind === 'drop')).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
+  // Only an earlier version schedules a final the bracket does not need, and only a match off the field after a correction waits for an earlier one.
+  // With anything else to write, a result was not followed.
+  const drops = writes.flatMap((w) => (w.kind === 'drop' && writes.every((x) => x.kind === 'drop') ? [w] : []));
+  const waits = drops.filter((w) => w.undecided);
+  const titles = (waits.length > 0 ? waits : drops).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
   return (
     <>
       {behind ? (
         <Callout kind="warn">
-          <p>{extra.length > 0 ? PLAYOFF_SAYS.extraFinal(extra) : PLAYOFF_SAYS.behind}</p>
+          <p>{titles.length === 0 ? PLAYOFF_SAYS.behind : waits.length > 0 ? PLAYOFF_SAYS.waitsForEarlier(titles) : PLAYOFF_SAYS.extraFinal(titles)}</p>
           <div className="aio-actions">
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish')}>
               Update the bracket
@@ -564,6 +567,7 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
       ) : null}
       <Section title={`Playoff bracket: ${view.label}`}>
         <BracketBoard view={view} teams={lineups} />
+        {view.champion === null ? <p className="aio-muted">{PLAYOFF_SAYS.rest}</p> : null}
       </Section>
       {view.places.length > 0 ? (
         <Section title="Places">

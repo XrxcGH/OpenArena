@@ -221,6 +221,8 @@ describe('the desk commit sheet', () => {
     expect(html).toContain('Commit anyway');
     expect(html).not.toContain('disabled=""');
     expect(foulsLine(null)).toBe('The head referee has not checked the fouls yet.');
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'America/New_York')).toMatch(/at 12:01:00\sPM\./);
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'Asia/Tokyo')).toMatch(/at 2:01:00\sAM\./);
     expect(foulsLine(view.foulsChecked)).toMatch(/^Fouls checked at .+\.$/);
   });
 
@@ -229,14 +231,24 @@ describe('the desk commit sheet', () => {
     expect(set.map((x) => x.who)).toEqual(['Head referee 4, Red scorer 6', 'Head referee Blue, no scorer sent one', 'Head referee Yes, Red scorer No']);
     expect(set[0]!.reason).toBe("Dropped the head referee's value on Red: Gears, which was 4.");
     // What the row shows goes with Drop, so the core refuses it when a value changed since.
-    expect(set.map((x) => x.saw)).toEqual([{ headReferee: 4, red: 6 }, { headReferee: 'blue' }, { headReferee: true, red: false }]);
+    expect(set.map((x) => x.saw)).toEqual([{ 's.red.gears': { headReferee: 4, red: 6 } }, { 'f.owner.0': { headReferee: 'blue' } }, { 'r.red.red1.park': { headReferee: true, red: false } }]);
     const words = commitWords('Qualification 14', view, sides, name, sideLabel);
     const html = renderToString(<CommitDialog words={words} busy={false} blockers={['Stations differ.']} set={set} reply={null} onClose={() => {}} onDrop={() => {}} onCommit={() => {}} />);
     expect(html).toContain('Head referee 4, Red scorer 6');
     expect(html.match(/>Drop</g)).toHaveLength(3);
-    expect(html).toContain('The head referee set 3 values. The score does not use what a scorer sent there.');
+    expect(html).toContain('The head referee set 3 values. Where a scorer sent another value, the score does not use it.');
     expect(html).toContain('Stations differ.');
     expect(html).toContain('disabled=""');
+  });
+
+  it('shows a lost station scored as zero as one row', () => {
+    const zeros = { 'f.owner.0': 'none', 'f.gears.0': 0 };
+    const set = refereeRows(Object.entries(zeros).map(([path, value]) => ({ path, label: path, value, said: [] })), name, sideLabel, [{ stationId: 'field', values: zeros }]);
+    expect(set).toHaveLength(1);
+    expect(set[0]).toMatchObject({ label: 'Field scorer: 2 values scored as zero', saw: { 'f.owner.0': { headReferee: 'none' }, 'f.gears.0': { headReferee: 0 } }, reason: 'Dropped the zeros for Field scorer, which was marked lost.' });
+    const html = renderToString(<CommitDialog words={commitWords('Qualification 14', view, sides, name, sideLabel)} busy={false} blockers={[]} set={set} reply={null} onClose={() => {}} onDrop={() => {}} onCommit={() => {}} />);
+    expect(html).toContain('The head referee set 2 values. Press Drop');
+    expect(html.match(/>Drop</g)).toHaveLength(1);
   });
 
   it('says which side a disqualification costs a playoff match', () => {

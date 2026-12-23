@@ -42,6 +42,8 @@ export interface MatchResult {
   committedAt: string;
   /** Present on a corrected result: the event id it replaced. */
   supersedes?: string;
+  /** Teams a correction took a disqualification back from: a no-show among them was there after all. Absent when none. */
+  wasThere?: TeamNumber[];
 }
 
 /** One value a correction changed: a flat breakdown path, or `<side>.disqualified`. */

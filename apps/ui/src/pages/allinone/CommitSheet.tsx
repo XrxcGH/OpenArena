@@ -9,7 +9,7 @@ import { message } from '@openarena/domain';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
 import type { Reply } from './client.js';
-import type { commitWords, lostWords, refereeRows } from './console.js';
+import type { RefereeRow, commitWords, lostWords } from './console.js';
 import { Labeled, ReplyLine } from './parts.js';
 
 export function LostDialog({ words, busy, reply, onClose, onLost }: { words: ReturnType<typeof lostWords>; busy: boolean; reply: Reply | null; onClose: () => void; onLost: (reason: string) => void }) {
@@ -43,7 +43,8 @@ export function LostDialog({ words, busy, reply, onClose, onLost }: { words: Ret
   );
 }
 
-export function CommitDialog({ words, busy, blockers, set, reply, onClose, onDrop, onCommit }: { words: ReturnType<typeof commitWords>; busy: boolean; blockers: string[]; set: ReturnType<typeof refereeRows>; reply: Reply | null; onClose: () => void; onDrop: (row: ReturnType<typeof refereeRows>[number]) => void; onCommit: () => void }) {
+export function CommitDialog({ words, busy, blockers, set, reply, onClose, onDrop, onCommit }: { words: ReturnType<typeof commitWords>; busy: boolean; blockers: string[]; set: RefereeRow[]; reply: Reply | null; onClose: () => void; onDrop: (row: RefereeRow) => void; onCommit: () => void }) {
+  const values = set.reduce((n, x) => n + Object.keys(x.saw).length, 0);
   return (
     <Modal
       title={words.title}
@@ -74,10 +75,10 @@ export function CommitDialog({ words, busy, blockers, set, reply, onClose, onDro
       {words.ask ? <Callout kind="warn">{words.ask}</Callout> : null}
       {set.length > 0 ? (
         <>
-          <p>{`${message('review.refValues').what.replace('{values}', set.length === 1 ? '1 value' : `${set.length} values`)} ${message('review.refValues').todo}`}</p>
+          <p>{[message('review.refValues').what.replace('{values}', values === 1 ? '1 value' : `${values} values`), set.some((x) => x.over) ? message('review.refOver').what : '', message('review.refValues').todo].filter(Boolean).join(' ')}</p>
           <ul className="mc-set">
             {set.map((x) => (
-              <li key={x.path}>
+              <li key={Object.keys(x.saw)[0]}>
                 <span>
                   {x.label}
                   <small>{x.who}</small>

@@ -481,7 +481,7 @@ describe('a value the head referee set', () => {
 
   it('lists it on the panel and on the commit sheet, each with a way to drop it', async () => {
     const p = await panel(recount(false));
-    expect(p.text()).toContain('The head referee set 1 value. The score does not use what a scorer sent there.');
+    expect(p.text()).toContain('The head referee set 1 value. Where a scorer sent another value, the score does not use it.');
     expect(p.text()).toContain('Head referee 4, Red scorer 6');
     const drop = ['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: null }, saw: { [GEARS]: { headReferee: 4, red: 6 } }, reason: "Dropped the head referee's value on Red: Gears, which was 4." }];
     await p.press('Drop');
@@ -493,6 +493,34 @@ describe('a value the head referee set', () => {
     sheet.all().find((el) => el.textContent === 'Drop' && el.tagName.toUpperCase() === 'BUTTON')!.click();
     await vi.advanceTimersByTimeAsync(10);
     expect(p.core.posts.at(-1)).toEqual(drop);
+  });
+
+  it('says nothing of an unused value when the head referee chose the scorer\'s own', async () => {
+    const a = recount(false);
+    a.view.refereeValues[0]!.said[0]!.value = 4;
+    const p = await panel(a);
+    expect(p.text()).toContain('The head referee set 1 value. Press Drop');
+    expect(p.text()).not.toContain('the score does not use it');
+  });
+
+  it('shows a lost station scored as zero as one row, on the panel and on the commit sheet, and drops it whole', async () => {
+    const a = recount(false);
+    const zeros = { 's.blue.autoGears': 0, 's.blue.teleopGears': 0 };
+    const p = await panel({
+      ...a,
+      stations: [...a.stations, { stationId: 'blue', side: 'blue', label: 'Blue scorer', lastSeenMsAgo: null }],
+      view: { ...a.view, lost: { blue: 'Battery died.' }, zeroed: [{ stationId: 'blue', values: zeros }], refereeValues: [...a.view.refereeValues, ...Object.keys(zeros).map((path) => ({ path, label: path, value: 0, said: [] }))] },
+    });
+    const drops = () => p.app.all().filter((el) => el.textContent === 'Drop' && el.tagName.toUpperCase() === 'BUTTON');
+    expect(p.text()).toContain('The head referee set 3 values.');
+    expect(p.text()).toContain('Blue scorer: 2 values scored as zero');
+    expect(drops()).toHaveLength(2);
+    drops()[1]!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/adjust', { matchKey: 'demo:qm4', values: { 's.blue.autoGears': null, 's.blue.teleopGears': null }, saw: { 's.blue.autoGears': { headReferee: 0 }, 's.blue.teleopGears': { headReferee: 0 } }, reason: 'Dropped the zeros for Blue scorer, which was marked lost.' }]);
+    await p.press('Commit score');
+    const sheet = p.app.all().find((el) => el.getAttribute('aria-labelledby') === 'commit-title')!;
+    expect(sheet.textContent).toContain('Blue scorer: 2 values scored as zero');
   });
 
   it('closes the commit sheet when a recount comes in under it', async () => {

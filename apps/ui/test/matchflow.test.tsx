@@ -200,6 +200,8 @@ describe('start reasons and stop lines', () => {
   it('says how a match was stopped', () => {
     expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T09:01:00.000-08:00', officialOverride: true })).toMatch(/^Stopped by Stop All at .+\. Stop All never waits for a code, so it is logged as an Official override\.$/);
     expect(stoppedLine({ cause: 'abort', by: 'official', at: '2027-02-06T09:01:00.000-08:00', officialOverride: false })).toMatch(/^Stopped by an abort at /);
+    expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T17:01:00.000Z', officialOverride: false }, 'Stop All', 'America/New_York')).toMatch(/at 12:01:00\sPM\./);
+    expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T17:01:00.000Z', officialOverride: false }, 'Stop All', 'Asia/Tokyo')).toMatch(/at 2:01:00\sAM\./);
     expect(stoppedLine(null)).toBe('This match was stopped.');
     // The button's own name at an event with no robot control.
     expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T09:01:00.000-08:00', officialOverride: true }, 'Stop match')).toMatch(/^Stopped by Stop match at .+\. Stop match never waits for a code, so it is logged as an Official override\.$/);

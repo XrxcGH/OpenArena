@@ -62,7 +62,7 @@ export const MESSAGES = {
   'playoffs.backupWithdrawn': m('playoffs.backupWithdrawn', 'Team {team} is withdrawn on Schedule, so it cannot be a backup.', 'Choose another team.'),
   'playoffs.cannotReturn': m('playoffs.cannotReturn', 'Alliances have already chosen without team {team}, so it cannot come back now.', 'Undo those answers first, or restart alliance selection.'),
   'playoffs.captainChose': m('playoffs.captainChose', 'Alliance {alliance} has already chosen, so its captain stays.', 'Undo the answers back to its pick first, or restart alliance selection.'),
-  'playoffs.correctionMoves': m('playoffs.correctionMoves', 'This correction changes who won {match}. The bracket and the matches after it follow the corrected result.', 'Confirm to apply the correction.'),
+  'playoffs.correctionMoves': m('playoffs.correctionMoves', 'This correction changes who won {match}: {now} instead of {before}. The bracket and the matches after it follow the corrected result.', 'Confirm to apply the correction.'),
   'playoffs.correctionStarted': m('playoffs.correctionStarted', 'This correction changes who won {match}, and {later} already started because of the old result. OpenArena cannot apply it, and the committed score stays.', 'Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.'),
   'playoffs.correctionUnload': m('playoffs.correctionUnload', 'This correction changes who won {match}, and {later} loaded because of the old result.', 'Unload first, then correct the score again.'),
   'playoffs.extraFinal': m('playoffs.extraFinal', 'An alliance is out at its second loss, so {matches} is not needed.', 'Update the bracket to take it off the schedule.'),
@@ -77,6 +77,7 @@ export const MESSAGES = {
   'playoffs.reopenFirst': m('playoffs.reopenFirst', 'The alliances are set.', 'Reopen alliance selection first.'),
   'playoffs.shortAlliance': m('playoffs.shortAlliance', 'No team is left for alliance {alliance} to pick.', 'Finish alliance selection, and each alliance plays with the teams it has.'),
   'playoffs.updateFirst': m('playoffs.updateFirst', 'The bracket has not followed the last result yet, so {match} may have the wrong alliances.', 'Open Alliances and playoffs, press Update the bracket, then load the match.'),
+  'playoffs.waitsForEarlier': m('playoffs.waitsForEarlier', 'The matches before {matches} are not all decided.', 'Update the bracket to take {matches} off the schedule until they are.'),
   'playoffs.withdrawn': m('playoffs.withdrawn', 'Team {team} is withdrawn on Schedule, so it is not in alliance selection.', 'If the team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
   'playoffs.withdrawnList': m('playoffs.withdrawnList', 'Withdrawn on Schedule, so not in alliance selection: {teams}.', 'If a team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
 
@@ -103,7 +104,8 @@ export const MESSAGES = {
   'review.oneSent': m('review.oneSent', 'The station sent final.', ''),
   'review.otherWaiting': m('review.otherWaiting', '{match} is waiting for review.', ''),
   'review.ready': m('review.ready', 'Nothing blocks the commit.', ''),
-  'review.refValues': m('review.refValues', 'The head referee set {values}. The score does not use what a scorer sent there.', 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.'),
+  'review.refOver': m('review.refOver', 'Where a scorer sent another value, the score does not use it.', ''),
+  'review.refValues': m('review.refValues', 'The head referee set {values}.', 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.'),
   'review.running': m('review.running', 'The match is running. Fouls are open now.', 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.'),
   'review.sentCount': m('review.sentCount', '{sent} of {stations} stations sent final.', '{names} {have} not sent final. The newest entry from each is in the totals.'),
   'review.settledAll': m('review.settledAll', 'All {count} differences are settled.', ''),
@@ -243,7 +245,7 @@ export const MESSAGES = {
   'net.certRefused': m('net.certRefused', 'These devices do not trust the certificate yet: {devices}.', 'Set up each one with the steps here.'),
 
   // Emergency banner and status cards.
-  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every connected screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
+  'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on the audience displays, field timers, pit displays, and tablets until it is cleared. The front page and the test card do not show it.', 'Press Raise banner to confirm.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
   'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is up on the connected screens, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),

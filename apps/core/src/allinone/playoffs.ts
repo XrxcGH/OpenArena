@@ -25,6 +25,7 @@ import {
   notSeededSays,
   playoffStarts,
   playoffTeamCount,
+  playoffWinner,
   playoffWrites,
   says,
   selectionCanFinish,
@@ -391,7 +392,11 @@ export class Playoffs {
     const nameOf = (k: string) => matchName(state.matches.byKey[k]!.match);
     if (way.started.length > 0) return { refuse: PLAYOFF_SAYS.correctionStarted(nameOf(matchKey), way.started.map(nameOf)) };
     if (way.loaded.length > 0) return { refuse: PLAYOFF_SAYS.correctionUnload(nameOf(matchKey), way.loaded.map(nameOf)) };
-    return { confirm: PLAYOFF_SAYS.correctionMoves(nameOf(matchKey)) };
+    const alliance = (r: MatchResult) => {
+      const w = playoffWinner(r, slice.bracket.dqLosesForAlliance);
+      return w === 'red' || w === 'blue' ? slice.bracket.matchSeries[matchKey]![w] : null;
+    };
+    return { confirm: PLAYOFF_SAYS.correctionMoves(nameOf(matchKey), alliance(before), alliance(after)) };
   }
 
   /** The sides of a playoff match: each alliance's lineup, as many as a side holds. */

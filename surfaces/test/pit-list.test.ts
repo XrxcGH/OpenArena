@@ -141,6 +141,18 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
     expect(second.teams).not.toEqual(first.teams);
   });
 
+  it('cuts a long right to left name at its end, in line with the other names', { timeout: 60_000 }, async () => {
+    const shown = world({ teams: 10 });
+    const names = Object.fromEntries(Object.entries((shown.state as PublicState).teams!).map(([t, n], i) => [t, i % 2 ? n : '\u05d4\u05e8\u05d5\u05d1\u05d5\u05d8\u05d9\u05dd '.repeat(12).trim()]));
+    await page.open({ ...shown, state: { ...(shown.state as PublicState), teams: names } }, HD, '', 'pit');
+    const cells = () => page.run<string[]>("[...document.querySelectorAll('td.dim')].filter((e) => e.checkVisibility() && e.textContent).slice(0, 2).map((e) => getComputedStyle(e).direction + ' ' + getComputedStyle(e).textAlign)");
+    expect(await cells()).toEqual(['rtl left', 'ltr left']);
+    if (process.env.LAYOUT_SHOTS) writeFileSync(join(process.env.LAYOUT_SHOTS, 'rtl.png'), await page.screenshot());
+    await turn();
+    expect((await look()).title).toContain('Pits');
+    expect(await cells()).toEqual(['rtl left', 'ltr left']);
+  });
+
   it('never turns to the list while it is off', { timeout: 60_000 }, async () => {
     await page.open(world({ teams: 24, off: true }), HD, '', 'pit');
     const notes: string[] = [];

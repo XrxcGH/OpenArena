@@ -137,7 +137,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.unloadMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(unload(d, c)) },
   { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Aborts a match (Official).', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
@@ -305,6 +305,22 @@ function retimed(d: ApiDeps, c: Ctx, r: CommandResult): CommandResult {
   return r;
 }
 
+/** Unloads a match. A correction made while it was on the field may have left it without a place in the bracket, so the bracket follows again. */
+function unload(d: ApiDeps, c: Ctx): CommandResult {
+  const r = d.engine.unloadMatch(c.actor, c.body);
+  if (!r.ok || !d.playoffs) return r;
+  const key = c.body.matchKey as string;
+  const name = matchName(d.engine.state.matches.byKey[key]!.match);
+  try {
+    const p = d.playoffs.afterResult(c.actor);
+    r.events.push(...p.events);
+    if (p.says) r.says = [d.engine.state.matches.byKey[key] ? r.says : `${name} is unloaded.`, p.says].filter(Boolean).join(' ');
+  } catch {
+    // The match is off the field. Alliances and playoffs says what the bracket still needs.
+  }
+  return retimed(d, c, r);
+}
+
 /** Moves the bracket after a commit or a correction, and adds what moved to the answer. */
 function followed(d: ApiDeps, c: Ctx, r: CommandResult, saved = r.ok ? r.says : ''): CommandResult {
   if (!r.ok || !d.playoffs) return r;
@@ -350,7 +366,8 @@ function correction(d: ApiDeps, c: Ctx): Reply {
     return fail(500, says('aio.correctionUnfinished'));
   }
   const written = r.ok ? r.events.length : 0;
-  const done = followed(d, c, r, (r.ok && r.says) || 'Score corrected.');
+  // Where the bracket moves after all, as after a write that failed before, what moved is the answer.
+  const done = followed(d, c, r, (r.ok && r.says !== PLAYOFF_SAYS.correctionKeeps && r.says !== PLAYOFF_SAYS.correctionKeepsTie && r.says) || 'Score corrected.');
   // Other alliances may need more rest before their next match.
   return withBackup(d, done.ok && done.events.length > written ? retimed(d, c, done) : done);
 }

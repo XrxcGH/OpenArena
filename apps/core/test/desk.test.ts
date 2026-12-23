@@ -242,6 +242,8 @@ describe('teams', () => {
     const short = await call('/api/teams/import', { csv: 'number,displayName\n99901,Gear Heads' });
     expect(short.status).toBe(409);
     expect(short.json.says).toMatch(/Teams 99902, 99903, 99904 are in the published schedule/);
+    const one = await call('/api/teams/import', { csv: 'number,displayName\n99901,Gear Heads\n99902,Sprocket\n99903,Third Team' });
+    expect(one.json.says).toMatch(/Team 99904 is in the published schedule but not in this list\. Keep it in the list\. To take it out of its remaining matches, use Withdraw a team on Schedule\./);
     const r = await call('/api/teams/import', { csv: 'number,displayName,shortName,city\n99902,"Sprocket, Inc.",Sprocket,Springfield\n99901,Gear Heads,Gears,Shelbyville\n99903,Third Team,Third,\n99904,Fourth Team,Fourth,' });
     expect(r.status).toBe(200);
     expect(r.json.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902', '99903', '99904']);

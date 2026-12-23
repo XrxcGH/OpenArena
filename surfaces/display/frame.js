@@ -8,6 +8,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
+import { laterDay, timeText } from '../shared/event-time.js';
 import {
   isPlayoff,
   isPractice,
@@ -32,7 +33,7 @@ import {
   upcomingWithTimes,
 } from '../shared/model.js';
 import { championLine } from '../shared/playoffs.js';
-import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn } from '../shared/says.js';
+import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn, withDay } from '../shared/says.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
@@ -64,7 +65,12 @@ import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMat
 
 /** A start or wall time for the big clocks: "10:42", with no day period, so it fits the 600 px column. @param {number} ms */
 export function clockTime(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/[^\d:]/g, '');
+  return timeText(ms).replace(/[^\d:]/g, '');
+}
+
+/** `clockTime`, with the weekday when that is a later day: "Mon 9:00". @param {number} ms @param {number} nowMs */
+export function dayTime(ms, nowMs) {
+  return [laterDay(ms, nowMs).split(',')[0], clockTime(ms)].filter(Boolean).join(' ');
 }
 
 /** "Field 1", from the event's field label when it has one. @param {PublicState} state @param {string | null | undefined} fieldId */
@@ -230,6 +236,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
   const up = upcomingWithTimes(state, nowMs, fieldId)[0];
   if (!up) return null;
   const timed = up.atMs !== null;
+  const day = laterDay(up.atMs, nowMs);
   const playing = nowPlaying(state, fieldId)[0];
   const last = lastResult(state, fieldId, opts.labels ?? []).line;
   return {
@@ -239,8 +246,9 @@ export function upNextFrame(state, nowMs, opts = {}) {
     halves: plainSides(state, up.record, opts.labels ?? []).map((side) => ({ side, opts: { teamsOnly: true } })),
     startsLabel: !timed ? ARENA_WORDS.upNext : up.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt,
     time: up.atMs !== null ? clockTime(up.atMs) : '',
-    sub: up.atMs !== null ? startsIn(up.label, minutesUntil(up.atMs, nowMs)) : '',
-    rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }),
+    sub: up.atMs === null ? '' : day ? withDay(up.label, day) : startsIn(up.label, minutesUntil(up.atMs, nowMs)),
+    // On another day the weekday stands where "On deck" would.
+    rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }).map((r) => ({ ...r, word: laterDay(r.atMs, nowMs).split(',')[0] || r.word })),
     says: timed ? { ...(up.label === ESTIMATE ? SAYS.upNextEstimated : SAYS.upNextScheduled), icon: 'clock' } : null,
     rec: last || (playing ? nowPlayingLine(state, playing) : ''),
   };
@@ -258,7 +266,7 @@ export function beforeFirstMatch(state) {
 /**
  * @typedef {{
  *   event: string, game: string, field: string,
- *   first: { title: string, sides: Array<{ id: string, label: string, teams: string[] }>, time: string, label: string } | null,
+ *   first: { title: string, sides: Array<{ id: string, label: string, teams: string[] }>, time: string, label: string, day: string } | null,
  *   says: Says,
  * }} StandbyFrame
  */
@@ -280,6 +288,7 @@ export function standbyFrame(state, nowMs, opts) {
         sides: plainSides(state, up.record, opts.labels ?? []).map((s) => ({ id: s.id, label: s.label, teams: s.teams.map((t) => t.number) })),
         time: up.atMs !== null ? clockTime(up.atMs) : '',
         label: up.atMs !== null ? up.label : '',
+        day: laterDay(up.atMs, nowMs),
       }
     : null;
   return {
@@ -288,6 +297,6 @@ export function standbyFrame(state, nowMs, opts) {
     game: opts.standby === SAYS.noEvent ? '' : (opts.game ?? ''),
     field: fieldWord(state, fieldId ?? up?.record.match.fieldId ?? null),
     first,
-    says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.time) : opts.standby), icon: 'clock' },
+    says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.day ? `${first.time} on ${first.day}` : first.time) : opts.standby), icon: 'clock' },
   };
 }

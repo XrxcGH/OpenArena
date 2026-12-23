@@ -10,6 +10,7 @@
 
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { post, useDesk } from '../../desk.js';
+import { timeOf } from '../../lib/time.js';
 import './allinone.css';
 
 /** Whether this computer holds the Official role now. */
@@ -157,12 +158,12 @@ export function OfficialButton({
 }
 
 /** Shown while this computer holds the Official role, with the way to drop it. */
-export function OfficialStatus() {
+export function OfficialStatus({ timeZone }: { timeZone: string | undefined }) {
   const { refresh, toast } = useDesk();
   const official = useOfficial();
   const [busy, setBusy] = useState(false);
   if (!official.has) return null;
-  const until = official.expiresAt ? new Date(official.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const until = official.expiresAt ? timeOf(official.expiresAt, timeZone) : null;
   const signOut = async () => {
     setBusy(true);
     const r = await post('/api/session/end', { role: 'official' });

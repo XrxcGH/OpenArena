@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('openarena', {
       ipcRenderer.on('openarena:saved', listener);
       return () => void ipcRenderer.removeListener('openarena:saved', listener);
     },
+    // A page may not read the clipboard by itself, so Edit, Paste asks the app.
+    paste: () => ipcRenderer.invoke('openarena:paste') as Promise<void>,
     openCsv: () => ipcRenderer.invoke('openarena:open-csv') as Promise<unknown>,
     // The desktop Stop All key (F13 to F24): learn, test, arm, and turn off. Presses come back through onPressed.
     stopKey: {

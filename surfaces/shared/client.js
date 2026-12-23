@@ -7,6 +7,7 @@
 
 import { READ_MS, fetchWithin } from './act.js';
 import { groundworkCredit } from './dom.js';
+import { setEventZone } from './event-time.js';
 import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
 
 export { SAYS };
@@ -239,6 +240,7 @@ export function connect(options) {
       stopRetry();
     }
     try {
+      setEventZone(state.event?.timeZone);
       options.onState(caughtUpState(state));
     } catch {
       // Keep the last picture; the next state draws again.

@@ -19,6 +19,8 @@ interface OpenArenaDesktopBridge {
   showSaved?(path?: string): Promise<void>;
   /** Every file the app saved, or could not. Returns the unsubscribe. */
   onSaved?(cb: (file: { ok: boolean; path: string; name: string; folder: string }) => void): () => void;
+  /** Pastes into the field that has the focus. */
+  paste?(): Promise<void>;
   /** Opens a CSV through a window that leaves the main one working. */
   openCsv?(): Promise<{ ok: true; text: string } | { ok: false; says?: string }>;
 }

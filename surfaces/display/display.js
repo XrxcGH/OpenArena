@@ -20,10 +20,10 @@ import { creditOn, h, setFitText, setMono, setText, STARTUP_CREDIT, syncCredit, 
 import { icon } from '../shared/icons.js';
 import { RANK_PAGE, displayRecord, idlePlan, pages, queueRows, rankingsView, resultHoldMs, returnLine, showReconnecting } from '../shared/model.js';
 import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, renderAllianceTable, renderBracket, selectionHead } from '../shared/playoffs.js';
-import { ARENA_WORDS, LATE, STATUS_CARD_LABELS } from '../shared/says.js';
+import { ARENA_WORDS, LATE, STATUS_CARD_LABELS, withDay } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderBreakdown, renderHalf, renderQueueRow, renderRail, renderSaysWhy, renderSteps, renderTag, renderTicker, showPanel } from '../shared/views.js';
-import { asPostedPreview, beforeFirstMatch, clockTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
+import { asPostedPreview, beforeFirstMatch, clockTime, dayTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
 
 /** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
@@ -200,7 +200,7 @@ function render(live) {
   setHead({ title: 'Rankings', of: ranks?.asOf ?? '', page: { at: page, of: rankPages.length }, note: rankPages.length > 1 ? `Page ${page + 1} of ${rankPages.length}` : '' });
   renderRankBoard(byId('rank-board'), rankPages[page] ?? []);
   const next = queueRows(state, ctx.now(), { fieldId, count: 3 });
-  if (next.length) renderTicker(byId('ticker'), next, clockTime);
+  if (next.length) renderTicker(byId('ticker'), next, (ms) => dayTime(ms, ctx.now()));
   setFitText(byId('record-line'), ranks?.label ?? '', LONG_LINE);
   setRows({ ticker: next.length > 0 });
 }
@@ -311,7 +311,7 @@ function renderStandby(ctx, labels, standby) {
     setText(byId('first-title'), f.first.title);
     setText(byId('first-starts'), !f.first.time ? '' : f.first.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt);
     setText(byId('first-time'), f.first.time);
-    setText(byId('first-label'), f.first.label);
+    setText(byId('first-label'), withDay(f.first.label, f.first.day));
     const sides = byId('first-sides');
     const key = JSON.stringify(f.first.sides);
     if (sides.dataset.key !== key) {

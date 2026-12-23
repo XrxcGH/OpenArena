@@ -25,8 +25,8 @@ let ref: Device;
 const tablets = new Map<string, Device>();
 let seq = 0;
 
-const start = (): Promise<RunningCore> =>
-  startCore({ dataDir: join(root, 'event'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' }, { loopbackIsDesk: false });
+const start = (name = 'four'): Promise<RunningCore> =>
+  startCore({ dataDir: join(root, name, 'event'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' }, { loopbackIsDesk: false });
 
 /** Signs every device in: the same ones after a restart, since a scorer station belongs to its tablet. */
 async function signIn(): Promise<void> {
@@ -47,6 +47,12 @@ const alliances = (key: string) => {
 const teams = (key: string) => state().matches.byKey[key]!.match.sides.map((s) => s.teams);
 const lineups = (key: string) => alliances(key).map((n) => selectionView(state().playoffs)!.alliances.find((a) => a.alliance === n)!.lineup);
 const pub = async () => (await new Device(() => `http://127.0.0.1:${core.port}`).get('/api/public-state')).body;
+/** The kinds of events since `mark` that a viewer with no sign-in reads from the feed. */
+const heard = async (mark: number): Promise<string[]> => {
+  const r = await new Device(() => `http://127.0.0.1:${core.port}`).get(`/api/feed?stream=${encodeURIComponent(state().meta.stream!)}&afterSeq=${mark}`);
+  expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
+  return r.body.events.map((e: AnyEnvelope) => e.type);
+};
 const text = async (name: string): Promise<string> => (await desk.get(`/api/export/${name}`)).text;
 const ok = (r: { status: number; body: any }) => expect(r.status, JSON.stringify(r.body)).toBe(200);
 const gears = (red: number, blue: number) => ({ 's.red.teleopGears': red, 's.blue.teleopGears': blue });
@@ -81,18 +87,23 @@ function sound(): void {
   expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
 }
 
-beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'openarena-playoff-corrections-'));
-  core = await start();
+/** The demo event with every qualification played and a bracket of this many alliances. */
+async function open(allianceCount: number, name?: string): Promise<void> {
+  core = await start(name);
   await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
   await signIn();
-  ok(await desk.post('/api/playoffs/selection/start', { allianceCount: 4 }));
-  for (let i = 0; i < 4; i += 1) {
+  ok(await desk.post('/api/playoffs/selection/start', { allianceCount }));
+  for (let i = 0; i < allianceCount; i += 1) {
     const view = selectionView(state().playoffs)!;
     ok(await desk.post('/api/playoffs/selection/answer', { alliance: view.onClock!.alliance, team: view.available[0], response: 'accepted' }));
   }
   ok(await desk.post('/api/playoffs/selection/finish'));
   ok(await desk.post('/api/playoffs/bracket/publish'));
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-playoff-corrections-'));
+  await open(4);
 }, 120_000);
 
 afterAll(async () => {
@@ -102,6 +113,7 @@ afterAll(async () => {
 
 describe('a correction that changes who won a playoff match', () => {
   it('takes back the replay of a tie in a match played before its turn, and the public never hears of it', async () => {
+    const mark = core.log.lastSeq;
     await commit('sf2m1', 4, 4);
     const before = await pub();
     expect(before.matches.byKey.sf2m2).toBeUndefined();
@@ -110,6 +122,9 @@ describe('a correction that changes who won a playoff match', () => {
     ok(await correct('sf2m1', gears(6, 2)));
     expect(state().matches.byKey.sf2m2).toBeUndefined();
     expect((await pub()).playoffs).toEqual(before.playoffs);
+    // The replay's own event would say that the match was first committed as a tie.
+    expect(since(mark).map((e) => e.type)).toContain('match.scheduled');
+    expect(await heard(mark)).not.toContain('match.scheduled');
     sound();
   });
 
@@ -119,7 +134,7 @@ describe('a correction that changes who won a playoff match', () => {
     const asked = await correct('sf2m1', gears(2, 6), {});
     expect(asked.status).toBe(409);
     expect(asked.body.code).toBe('confirm');
-    expect(asked.body.says).toBe('This correction changes who won Playoff match 2. The bracket and the matches after it follow the corrected result. Confirm to apply the correction.');
+    expect(asked.body.says).toBe('This correction changes who won Playoff match 2: Alliance 3 instead of Alliance 2. The bracket and the matches after it follow the corrected result. Confirm to apply the correction.');
     const mark = core.log.lastSeq;
     const r = await correct('sf2m1', gears(2, 6));
     ok(r);
@@ -163,6 +178,7 @@ describe('a correction that changes who won a playoff match', () => {
   });
 
   it('replays a win that becomes a tie, and takes the replay off when it is a win after all', async () => {
+    expect((await correct('sf1m1', gears(6, 6), {})).body.says).toContain('who won Playoff match 1: a tie instead of Alliance 1.');
     const tie = await correct('sf1m1', gears(6, 6));
     ok(tie);
     expect(tie.body.says).toBe('Score corrected. Playoff match 3 is off the schedule until the matches before it are decided. Playoff match 4 is off the schedule until the matches before it are decided. Playoff match 1 is replayed.');
@@ -171,6 +187,8 @@ describe('a correction that changes who won a playoff match', () => {
     expect(alliances('sf1m2')).toEqual([1, 4]);
     expect(bracketView(state())!.series.find((s) => s.seriesId === 'M1')).toMatchObject({ status: 'scheduled', winner: null });
     sound();
+    expect((await correct('sf1m1', gears(7, 7))).body.says).toBe('Score corrected. The match is still a tie, and the bracket stays the same.');
+    expect((await correct('sf1m1', gears(2, 6), {})).body.says).toContain('who won Playoff match 1: Alliance 4 instead of a tie.');
     const win = await correct('sf1m1', gears(2, 6));
     ok(win);
     expect(win.body.says).toBe('Score corrected. Alliance 4 wins Playoff match 1. Playoff match 1 (tie replay) is not needed, so it is off the schedule. Playoff match 3 and Playoff match 4 are scheduled.');
@@ -236,8 +254,10 @@ describe('a correction that changes who won a playoff match', () => {
     expect(r.body.code).toBeUndefined();
     expect(r.body.says).toBe('This correction changes who won Playoff match 1, and Playoff match 3 is loaded because of the old result. Unload first, then correct the score again.');
     expect(since(mark)).toEqual([]);
-    // One that keeps the winner does not wait.
-    ok(await correct('sf1m1', gears(1, 6)));
+    // One that keeps the winner does not wait, and says so. The qualification rankings are not part of it.
+    const same = await correct('sf1m1', gears(1, 6));
+    ok(same);
+    expect(same.body.says).toBe('Score corrected. The winner and the bracket stay the same.');
     // Stopped before it started, it still only has to come off the field.
     ok(await ref.post('/api/match/abort', { matchKey: 'sf3m1' }));
     expect((await correct('sf1m1', gears(6, 2))).body.says).toBe(r.body.says);
@@ -309,4 +329,35 @@ describe('a correction that changes who won a playoff match', () => {
     expect(row()).toEqual(before);
     expect(JSON.stringify(state().playoffs)).toBe(bracket);
   });
+});
+
+describe('a best of three finals', () => {
+  beforeAll(async () => {
+    await core.close();
+    // The devices of the first event are no longer signed in.
+    tablets.clear();
+    [desk, ref] = [undefined, undefined] as unknown as [Device, Device];
+    await open(2, 'two');
+  }, 120_000);
+
+  it('takes Final 2 off the schedule when it is unloaded after Final 1 became a tie', async () => {
+    await commit('f1m1', 6, 2);
+    await post('f1m1');
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    const tie = await correct('f1m1', gears(6, 6));
+    ok(tie);
+    expect(tie.body.says).toBe('Score corrected. Final 1 is replayed.');
+    const r = await desk.post('/api/match/unload', { matchKey: 'f2m1' });
+    ok(r);
+    expect(r.body.says).toBe('Final 2 is unloaded. Final 2 is off the schedule until the matches before it are decided.');
+    expect(state().matches.byKey.f2m1).toBeUndefined();
+    sound();
+    await commit('f1m2', 6, 2);
+    await post('f1m2');
+    expect(state().matches.byKey.f2m1).toBeDefined();
+    // One that stays on the schedule reads as before.
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    expect((await desk.post('/api/match/unload', { matchKey: 'f2m1' })).body.says).toBe('Final 2 is unloaded and back in the schedule.');
+    sound();
+  }, 60_000);
 });

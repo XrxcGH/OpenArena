@@ -213,6 +213,11 @@ export function scoredMatches(dir: string): ReadonlySet<string> | null {
   }
 }
 
+/** True when both folders have results and their logs share no entry: two events, even with the same key. */
+export function isOtherEvent(eventDir: string, backupDir: string): boolean {
+  return Boolean(scoredMatches(eventDir)?.size && scoredMatches(backupDir)?.size) && !logGap(eventDir, backupDir).shared;
+}
+
 /** How a backup compares with the event it would replace, or is all that is left of. */
 export function compareBackup(eventDir: string, backupDir: string): BackupCompare {
   const gap = logGap(eventDir, backupDir);

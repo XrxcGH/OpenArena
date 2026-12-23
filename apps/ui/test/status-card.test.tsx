@@ -1,7 +1,7 @@
 // The desk's status card control, and the wizard words for what linked mode cannot do yet.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { blankEvent, initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyStrip, StatusCardDialog, statusCardRequest } from '../src/shell/alerts.js';
 import { buildMenus } from '../src/shell/menus.js';
@@ -53,9 +53,24 @@ describe('status cards from the desk', () => {
 
   it('turns the typed return time into a time later today', () => {
     const now = new Date(2027, 0, 16, 11, 50);
-    expect(statusCardRequest('lunch', ' Pizza ', '12:30', now)).toEqual({ body: { kind: 'lunch', message: 'Pizza', returnAt: new Date(2027, 0, 16, 12, 30).toISOString() } });
-    expect(statusCardRequest('break', '', '', now)).toEqual({ body: { kind: 'break', message: '', returnAt: null } });
-    expect(statusCardRequest('lunch', '', '11:00', now)).toEqual({ problem: expect.stringMatching(/later than now/) });
+    expect(statusCardRequest('lunch', ' Pizza ', '12:30', now, undefined)).toEqual({ body: { kind: 'lunch', message: 'Pizza', returnAt: new Date(2027, 0, 16, 12, 30).toISOString() } });
+    expect(statusCardRequest('break', '', '', now, undefined)).toEqual({ body: { kind: 'break', message: '', returnAt: null } });
+    expect(statusCardRequest('lunch', '', '11:00', now, undefined)).toEqual({ problem: expect.stringMatching(/later than now/) });
+  });
+
+  it('reads and shows the return time by the event clock, on a computer in any zone', () => {
+    const now = new Date('2027-02-06T20:00:00.000Z');
+    for (const [timeZone, returnAt] of [['America/Los_Angeles', '2027-02-06T21:30:00.000Z'], ['America/New_York', null], ['Asia/Tokyo', '2027-02-07T04:30:00.000Z']] as const) {
+      const q = statusCardRequest('lunch', '', '13:30', now, timeZone);
+      if (returnAt === null) expect(q).toHaveProperty('problem');
+      else {
+        expect(q).toEqual({ body: { kind: 'lunch', message: '', returnAt } });
+        const s = withCard();
+        s.alerts.statusCard!.returnAt = returnAt;
+        const desk = { event: { ...blankEvent(), timeZone } } as unknown as DeskInfo;
+        expect(renderToString(<DeskContext.Provider value={{ ...ctx, desk }}><EmergencyStrip state={s} onClear={() => {}} /></DeskContext.Provider>)).toMatch(/Back at (1:30|13:30)/);
+      }
+    }
   });
 });
 

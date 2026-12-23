@@ -7,8 +7,8 @@
  * says whether it is an estimate from the pace of play or the published time.
  * Team numbers and team names only, plus pits while the host has the pit list on.
  *
- * More teams than fit turn the rankings by page. The pit list takes its turn
- * after them, in larger type; nothing else rotates.
+ * More teams than fit turn the rankings by page. After each page of them comes
+ * a page of the pit list, in larger type; nothing else rotates.
  *
  * The software credit shows in the footer and on the standby plate unless
  * the host turned it off on the Displays page.
@@ -23,7 +23,7 @@ import { PIT_LIST_ROWS, idlePlan } from '../shared/model.js';
 import { PIT_WORDS, SAYS, allianceTag } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { LONG_SHORT, Rotator } from '../shared/views.js';
-import { deckCard, nowCard, pitListPages, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
+import { deckCard, nowCard, pitListPages, pitTurns, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
 
 /** Seconds each page of rankings or pits stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
@@ -75,19 +75,18 @@ function render(ctx) {
   byId('now-strip').toggleAttribute('data-single', !deck);
   if (deck) renderDeckCard(deckEl, deck);
 
-  // Rankings, then the pit list: one page at a time when there are more teams than rows.
-  const list = [...(ranks ? ranks.pages.map((_, i) => String(i)) : []), ...pits.pages.map((_, i) => `pits ${i}`)];
-  const turn = rotator.current(list, now) ?? '0';
+  // The pit list comes after each page of rankings, so nobody waits through every page of the other.
+  const turn = rotator.current(pitTurns(ranks?.pages.length ?? 0, pits.pages.length), now) ?? '0 0';
   const onPits = turn.startsWith('pits ');
   byId('venue').toggleAttribute('data-list', listed);
   byId('sched-col').classList.toggle('fs-hidden', listed && alone);
   byId('pit-table').classList.toggle('fs-hidden', !onPits);
   byId('pit-missing').classList.toggle('fs-hidden', !onPits || !pits.missing);
-  const page = onPits ? 0 : Number(turn);
+  const page = onPits ? 0 : Number(turn.split(' ')[0]);
   const rankTable = /** @type {HTMLTableElement} */ (byId('rank-table'));
   rankTable.classList.toggle('fs-hidden', !ranks || onPits);
   byId('rank-empty').classList.toggle('fs-hidden', Boolean(ranks) || onPits);
-  const at = onPits ? Number(turn.slice(5)) : -1;
+  const at = onPits ? Number(turn.split(' ')[1]) : -1;
   const pitPage = pits.pages[at];
   setFitText(byId('rank-title'), pitPage ? [PIT_WORDS.pits, pitPage.area].filter(Boolean).join(' \u00b7 ') : 'Rankings', LONG_AREA);
   if (pitPage) {
@@ -182,7 +181,7 @@ function renderRanks(table, rows) {
         {},
         h('td', { class: 'm' }, h('span', { class: 'rkc', 'data-top': r.top }, String(r.rank))),
         h('td', { class: 'm' }, r.team),
-        h('td', { class: 'dim' }, r.name),
+        h('td', { class: 'dim', dir: 'auto' }, r.name),
         h('td', { class: 'm r' }, r.score),
         h('td', { class: 'r mono' }, r.record),
       ),
@@ -213,7 +212,7 @@ function renderPits(table, teams, { names, across }) {
         {},
         ...stacks.flatMap((stack) => {
           const t = stack[row];
-          return [h('td', { class: 'm' }, t?.team ?? ''), names ? h('td', { class: 'dim' }, t?.name ?? '') : null, h('td', { class: 'm pit-no' }, t?.pit ?? '')];
+          return [h('td', { class: 'm' }, t?.team ?? ''), names ? h('td', { class: 'dim', dir: 'auto' }, t?.name ?? '') : null, h('td', { class: 'm pit-no' }, t?.pit ?? '')];
         }),
       ),
     ),

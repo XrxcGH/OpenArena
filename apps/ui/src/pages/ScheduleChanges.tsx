@@ -35,8 +35,8 @@ const KIND_HINTS: Record<ScheduleEditKind, string> = {
   swap: 'The match must not be loaded or started. The new team counts toward rankings unless it plays as a surrogate.',
   noShow: 'For a team that did not come to the field. Mark it before the result is committed.',
   clearNoShow: 'Undoes a no-show before the result is committed.',
-  withdraw: 'Every match of this team that has not started changes. With a replacement, that team plays in its place. With none, the team is a no-show there that does not count.',
-  putBack: 'For a team withdrawn by mistake. It gets back its matches that have not started, also from a replacement, and it can be in alliance selection again.',
+  withdraw: 'Every match of this team that has not started, or waits for its replay, changes. With a replacement, that team plays in its place. With none, the team is a no-show there that does not count.',
+  putBack: 'For a team withdrawn by mistake. It gets back its matches that have not started or wait for their replay, also from a replacement, and it can be in alliance selection again.',
   lateTeam: 'Add the team on Teams first. It takes the place of a withdrawn team or a surrogate in matches that have not started, with time between its matches.',
 };
 

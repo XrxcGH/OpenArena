@@ -211,7 +211,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  * What each value of a new head referee entry was set over. `set` names the values this entry set; one it
  * only carries along keeps what it had. An entry from before beta 9 names none, so there a changed value counts as set.
  */
-export function setOver(flat: FlatValues, set: readonly string[] | undefined, entries: Record<string, StationEntry>, returns: number): Record<string, SetOver> {
+export function setOver(flat: FlatValues, set: readonly string[] | undefined, entries: Record<string, StationEntry>): Record<string, SetOver> {
   const prev = entries[HEAD_REFEREE_STATION];
   const out: Record<string, SetOver> = {};
   for (const [path, value] of Object.entries(flat)) {
@@ -220,16 +220,22 @@ export function setOver(flat: FlatValues, set: readonly string[] | undefined, en
       out[path] = kept;
       continue;
     }
-    const said: SetOver['said'] = {};
-    for (const [id, e] of Object.entries(entries)) if (id !== HEAD_REFEREE_STATION && e.flat && path in e.flat) said[id] = e.flat[path]!;
-    out[path] = { returns, said };
+    const over: SetOver = { said: {}, returns: {} };
+    for (const [id, e] of Object.entries(entries)) {
+      if (id === HEAD_REFEREE_STATION || !e.flat || !(path in e.flat)) continue;
+      over.said[id] = e.flat[path]!;
+      if (!e.returns) continue;
+      over.returns[id] = e.returns;
+      if (e.finalReturns !== e.returns) over.counting = [...(over.counting ?? []), id];
+    }
+    out[path] = over;
   }
   return out;
 }
 
-/** True when a station sent this value after the head referee set another one: after a send back, or changed since. */
-function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, returns = 0): boolean {
-  return over !== undefined && (returns > over.returns || !same(over.said[stationId], value));
+/** True when a station sent this value after the head referee set another one: counted again after a send back, sent as final since, or changed since. */
+function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, { returns = 0, finalReturns }: StationEntry): boolean {
+  return over !== undefined && (returns > (over.returns[stationId] ?? 0) || (over.counting?.includes(stationId) === true && finalReturns === returns) || !same(over.said[stationId], value));
 }
 
 /** The head referee's values among `paths` that changed after the screen showed them, here or from a scorer (`saw` also has the head referee's own). One already dropped is left out. */
@@ -242,6 +248,12 @@ export function newerThanSeen(values: Record<string, unknown>, saw: Record<strin
   return Object.keys(values).filter((path) =>
     Object.entries(entries).some(([id, e]) => id !== HEAD_REFEREE_STATION && e.flat !== undefined && path in e.flat && !same(e.flat[path], values[path]) && !same(e.flat[path], saw[path]?.[id])),
   );
+}
+
+/** The values of one lost station that the head referee scored as zero. */
+export interface StationZeros {
+  stationId: string;
+  values: FlatValues;
 }
 
 export interface MergedEntries {
@@ -260,6 +272,8 @@ export interface MergedEntries {
    * "score as zero" values). Commit waits until each is set.
    */
   lostUnset: Array<{ stationId: string; paths: string[]; zeros: FlatValues }>;
+  /** For each station marked lost that sent nothing: its values the head referee scored as zero, when there are several. They are in `refereeValues` too. */
+  zeroed: StationZeros[];
   /** Station ids whose newest entry was sent as final, in station order. */
   sentFinal: string[];
   /** Scorer station ids with an entry whose newest one is not final, and not marked lost: they are still working. */
@@ -351,7 +365,7 @@ export function mergeEntries(
   const differences: EntryDifference[] = [];
   for (const [path, list] of byPath) {
     flat[path] = list[0]!.value;
-    if (!closed && path in hr && list.some((x) => !same(x.value, hr[path]) && sentSince(over[path], x.stationId, x.value, entries[x.stationId]!.returns))) {
+    if (!closed && path in hr && list.some((x) => !same(x.value, hr[path]) && sentSince(over[path], x.stationId, x.value, entries[x.stationId]!))) {
       differences.push({ path, label: labels.get(path)!.label, values: [{ stationId: HEAD_REFEREE_STATION, value: hr[path]! }, ...list], settled: false });
     } else if (new Set(list.map((x) => JSON.stringify(x.value))).size > 1) {
       differences.push({ path, label: labels.get(path)!.label, values: list, settled: path in hr });
@@ -370,9 +384,13 @@ export function mergeEntries(
   // A lost station's values stay at the empty defaults unless someone sets them: never commit those silently.
   const empty = flattenBreakdown(emptyBreakdown(pack, sides.map((s) => ({ id: s.id, teams: s.teams }))));
   const lostUnset: MergedEntries['lostUnset'] = [];
+  const zeroed: StationZeros[] = [];
   for (const st of stations) {
     if (!(st.stationId in lost) || entries[st.stationId] || st.side === undefined) continue;
-    const paths = [...pathsForStation(pack, { stationId: st.stationId, side: st.side, fields: st.fields ?? [] }, sides).keys()].filter((p) => !byPath.has(p) && !(p in hr));
+    const unsent = [...pathsForStation(pack, { stationId: st.stationId, side: st.side, fields: st.fields ?? [] }, sides).keys()].filter((p) => !byPath.has(p));
+    const zeros = unsent.filter((p) => p in hr && same(hr[p], empty[p] ?? 0) && !zeroed.some((z) => p in z.values));
+    if (zeros.length > 1) zeroed.push({ stationId: st.stationId, values: Object.fromEntries(zeros.map((p) => [p, hr[p]!])) });
+    const paths = unsent.filter((p) => !(p in hr));
     if (paths.length === 0) continue;
     lostUnset.push({ stationId: st.stationId, paths, zeros: Object.fromEntries(paths.map((p) => [p, empty[p] ?? 0])) });
   }
@@ -390,7 +408,7 @@ export function mergeEntries(
   const scorers = stations.filter((s) => s.stationId !== HEAD_REFEREE_STATION);
   const sentFinal = scorers.map((s) => s.stationId).filter((id) => entries[id]?.final === true);
   const notFinal = scorers.map((s) => s.stationId).filter((id) => entries[id] && entries[id]!.final !== true && !(id in lost));
-  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, refereeValues, lostUnset, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length }, entered };
+  return { flat, breakdown: breakdownFromFlat(pack, sides, flat), differences, missing, adjusted, refereeValues, lostUnset, zeroed, sentFinal, notFinal, counts: { sentFinal: sentFinal.length, stations: scorers.length }, entered };
 }
 
 /** Plain sentences for why a match cannot be committed yet; empty when it can. `label` names a station, such as "Red scorer". */

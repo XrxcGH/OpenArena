@@ -201,7 +201,8 @@ export const PANEL_SAYS = {
   'review.oneSent': { what: 'The station sent final.', todo: '' },
   'review.otherWaiting': { what: '{match} is waiting for review.', todo: '' },
   'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
-  'review.refValues': { what: 'The head referee set {values}. The score does not use what a scorer sent there.', todo: 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.' },
+  'review.refOver': { what: 'Where a scorer sent another value, the score does not use it.', todo: '' },
+  'review.refValues': { what: 'The head referee set {values}.', todo: 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.' },
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
@@ -265,6 +266,9 @@ const COUNTDOWN_MAX_MIN = 12 * 60;
 
 /** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed, or is another day, has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
 export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes > COUNTDOWN_MAX_MIN ? kind : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+
+/** A start time's line with its day, when that is a later one: "Scheduled \u00b7 Mon, Dec 28". @param {string} line @param {string} day laterDay() */
+export const withDay = (line, day) => (day ? `${line} \u00b7 ${day}` : line);
 
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
