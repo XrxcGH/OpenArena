@@ -18,7 +18,7 @@ import type { CoreConfig } from '../config.js';
 import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
 import { HOUSEKEEPING_TYPES, addsNothing, scoredMatches } from '../log-compare.js';
-import { isSettings } from './eventStore.js';
+import { eventInLog, isSettings } from './eventStore.js';
 
 /** The lobby's event key: its stream (openarena:home) never matches a real or an unconfigured event. */
 export const LOBBY_KEY = 'home';
@@ -137,6 +137,31 @@ function eventKeyOf(dir: string): string | null {
   try {
     const key = (JSON.parse(readFileSync(join(dir, 'event.json'), 'utf8')) as { eventKey?: unknown }).eventKey;
     return typeof key === 'string' && key ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A folder's event.json. `damaged`: it is not settings. `unreadable`: it could not be read at all, such as while another program holds it. */
+function readSettings(dir: string): Partial<StoredEvent> | 'damaged' | 'unreadable' {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, 'event.json'), 'utf8');
+  } catch {
+    return 'unreadable';
+  }
+  try {
+    const read: unknown = JSON.parse(text);
+    return isSettings(read) ? read : 'damaged';
+  } catch {
+    return 'damaged';
+  }
+}
+
+/** What a folder's log says about its event, or null. Reads whole logs, so only for a folder whose event.json does not tell. */
+function loggedEvent(dir: string): ReturnType<typeof eventInLog> {
+  try {
+    return eventInLog(new EventFolder(dir));
   } catch {
     return null;
   }
@@ -343,15 +368,18 @@ export class EventLibrary {
     const current = named && id !== this.notOpen;
     let stored: StoredEvent | null = null;
     let status: EventSummary['status'] = 'setup';
-    const eventFile = join(dir, 'event.json');
-    if (existsSync(eventFile)) {
-      try {
-        const read: unknown = JSON.parse(readFileSync(eventFile, 'utf8'));
-        if (!isSettings(read)) throw new Error('damaged');
+    let repairable = false;
+    if (existsSync(join(dir, 'event.json'))) {
+      const read = readSettings(dir);
+      if (typeof read === 'string') {
+        status = 'damaged';
+        const logged = loggedEvent(dir);
+        if (logged) stored = { ...blankEvent(), ...logged.settings };
+        // The next start of this event puts the log's copy in place of the damaged file (EventStore).
+        repairable = logged !== null && read === 'damaged';
+      } else {
         stored = { ...blankEvent(), ...read };
         status = stored.wizardCompletedAt ? 'ready' : 'setup';
-      } catch {
-        status = 'damaged';
       }
     } else if (!always && !named && !made.has(id) && !hasLogActivity(dir)) {
       return null;
@@ -368,6 +396,7 @@ export class EventLibrary {
       fieldSystemMode: e.fieldSystemMode,
       official: e.official,
       status,
+      ...(repairable ? { repairable } : {}),
       keyClash: false,
       lastOpenedAt: file.openedAt[id] ?? null,
       lastChangedAt: lastLogChange(dir),
@@ -384,11 +413,14 @@ export class EventLibrary {
   }
 
   /** What the delete dialog says about a listed event's folders. */
-  static contents(folders: string[]): { eventKey: string; matchesScored: number | null; lastChangedAt: string | null } {
+  static contents(folders: string[]): { eventKey: string; keyUnknown: boolean; matchesScored: number | null; lastChangedAt: string | null } {
     const scored = folders.map(scoredMatches);
     const matchesScored = scored.includes(null) ? null : new Set(scored.flatMap((keys) => [...keys!])).size;
     const changed = folders.map(lastLogChange).filter((t): t is string => t !== null).sort();
-    return { eventKey: eventKeyOf(folders[0]!) ?? '', matchesScored, lastChangedAt: changed.at(-1) ?? null };
+    const dir = folders[0]!;
+    const lost = existsSync(join(dir, 'event.json')) && typeof readSettings(dir) === 'string';
+    const eventKey = (lost ? loggedEvent(dir)?.eventKey : eventKeyOf(dir)) ?? '';
+    return { eventKey, keyUnknown: lost && !eventKey, matchesScored, lastChangedAt: changed.at(-1) ?? null };
   }
 
   /**

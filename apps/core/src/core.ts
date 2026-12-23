@@ -571,7 +571,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (next.kind === 'open') {
       if (next.id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.current };
       if (!target) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
-      if (target.status === 'damaged') return { ok: false, status: 409, says: LIBRARY_SAYS.damaged };
+      if (target.status === 'damaged' && !target.repairable) return { ok: false, status: 409, says: LIBRARY_SAYS.damaged };
       if (target.keyClash) return { ok: false, status: 409, says: LIBRARY_SAYS.duplicateKey(target.eventKey) };
     }
     let made: string | null = null;
@@ -608,7 +608,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
           await other.release();
         }
         try {
-          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' ? target.eventKey : 'unconfigured'}`);
+          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' || target?.repairable ? target.eventKey : 'unconfigured'}`);
         } catch {
           return stay(409, fillEvent(says('events.cannotWrite'), { name: target?.name || `the event ${next.id}`, folder: dir }));
         } finally {
@@ -710,9 +710,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     deleteDetails: (id) => {
       const folders = library?.foldersOf(id);
       if (!folders) return null;
-      const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
+      const { eventKey: key, keyUnknown, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null };
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null, ...(keyUnknown ? { backupUnknown: true } : {}) };
     },
     deleteEvent,
   };

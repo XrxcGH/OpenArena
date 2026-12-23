@@ -67,6 +67,12 @@ const signIn = async () => {
   expect((await admin.post('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).status).toBe(200);
   return admin;
 };
+/** Signs in when the admin code was set before a restart. */
+const again = async () => {
+  const admin = device();
+  expect((await admin.post('/api/session', { role: 'admin', code: ADMIN })).status).toBe(200);
+  return admin;
+};
 const teams = [
   { number: '99901', displayName: 'Gear Grinders', notes: 'Late load-in' },
   { number: '99902', displayName: 'Torque Turtles' },
@@ -248,6 +254,7 @@ describe('a damaged settings file', () => {
     await boot();
     const admin = await signIn();
     expect((await admin.post('/api/teams/save', { teams })).status).toBe(200);
+    expect((await admin.post('/api/backup/now')).status).toBe(200);
     await core!.close();
     core = null;
   };
@@ -275,6 +282,44 @@ describe('a damaged settings file', () => {
     await restart();
     expect((await desk()).health.setupRepairs).toEqual([]);
     expect(keptOf('event')).toHaveLength(1);
+  });
+
+  it('an event that is not open is listed by the name in its log, and opening it repairs its settings file', async () => {
+    await withTeams();
+    const bad = readFileSync(eventFile(), 'utf8').slice(0, 40);
+    writeFileSync(eventFile(), bad);
+    library().setCurrent('shop-b', null);
+    await boot({ requestRestart: () => undefined });
+    const admin = await again();
+    const rows = (await admin.get('/api/events')).body.events as Array<{ id: string }>;
+    expect(rows.find((e) => e.id === 'shop-a')).toMatchObject({ status: 'damaged', repairable: true, name: 'Practice shop-a', eventKey: 'shop-a', keyClash: false });
+    // The delete box finds the backup by the key in the log.
+    const { details } = (await admin.get('/api/events/details?id=shop-a')).body;
+    expect(details.backup).toMatchObject({ path: expect.stringContaining('openarena-backup-shop-a') });
+    expect(details.backupUnknown).toBeUndefined();
+    const r = await admin.post('/api/events/open', { id: 'shop-a' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    const info = await desk();
+    expect(info.event).toMatchObject({ name: 'Practice shop-a', eventKey: 'shop-a' });
+    expect(info.health.setupRepairs).toEqual([{ file: 'event.json', keptAs: keptOf('event')[0], fromLog: true }]);
+    expect(readFileSync(join(root, 'shop-a', keptOf('event')[0]!), 'utf8')).toBe(bad);
+  });
+
+  it('is still refused when the log has no copy, or another event has its key', async () => {
+    await withTeams();
+    writeFileSync(eventFile(), '{');
+    writeFileSync(join(root, 'shop-b', 'event.json'), JSON.stringify(readyEvent('shop-a')));
+    mkdirSync(join(root, 'shop-c'));
+    writeFileSync(join(root, 'shop-c', 'event.json'), '{');
+    library().setCurrent(null, null);
+    await boot();
+    const admin = await again();
+    const twin = await admin.post('/api/events/open', { id: 'shop-a' });
+    expect(twin).toMatchObject({ status: 409, body: { says: LIBRARY_SAYS.duplicateKey('shop-a') } });
+    expect(await admin.post('/api/events/open', { id: 'shop-c' })).toMatchObject({ status: 409, body: { says: LIBRARY_SAYS.damaged } });
+    expect((await admin.get('/api/events/details?id=shop-c')).body.details).toMatchObject({ backup: null, backupUnknown: true });
   });
 
   it('event.json with nothing in the log never opens as a new event: the Events home names it, and the file is untouched', async () => {

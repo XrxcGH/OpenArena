@@ -287,6 +287,7 @@ export const MESSAGES = {
   'events.deleteBackup': m('events.deleteBackup', 'The backup that holds the most of this event is from {when}, in {folder}. It is kept.', ''),
   'events.deleteNoBackup': m('events.deleteNoBackup', 'OpenArena found no backup of this event.', 'Back it up first if you may need it.'),
   'events.deleteNoBackupIn': m('events.deleteNoBackupIn', 'OpenArena found no backup of this event in {folder}.', 'Back it up first if you may need it.'),
+  'events.deleteBackupUnknown': m('events.deleteBackupUnknown', 'OpenArena could not check for a backup of this event, because it cannot read its settings.', 'Look in the backup folder first if you may need one.'),
   'events.deleteBackupUnproven': m('events.deleteBackupUnproven', "OpenArena found a backup with this event's key ({when}) in {folder}, but could not check that it is this event's.", 'Look at it first if you may need it.'),
   'events.deleteCode': m('events.deleteCode', 'Type the admin code to delete it.', ''),
   'events.deleteConfirm': m('events.deleteConfirm', 'This deletes {event} from this computer: its settings, teams, schedule, scores, event log, and exports folder.', 'This cannot be undone.'),

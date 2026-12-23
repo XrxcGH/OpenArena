@@ -257,6 +257,8 @@ export interface EventSummary {
   official: boolean;
   /** ready: setup finished. setup: the wizard is not finished. damaged: event.json cannot be read. */
   status: 'ready' | 'setup' | 'damaged';
+  /** Damaged, but the event log has a good copy of the settings, which opening the event puts back. */
+  repairable?: boolean;
   /** Another listed event has the same event key. */
   keyClash: boolean;
   lastOpenedAt: string | null;
@@ -299,6 +301,8 @@ export interface EventDeleteDetails {
   backupFolder: string | null;
   /** The backup there that holds the most of this event, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. compare is absent from an older core. */
   backup: { path: string; writtenAt: string | null; unproven?: boolean; compare?: BackupCompare } | null;
+  /** The event's key could not be read, so OpenArena could not look for its backup. */
+  backupUnknown?: boolean;
 }
 
 /** What the desk knows about the event library without scanning folders. */

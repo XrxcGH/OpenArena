@@ -156,6 +156,7 @@ export function backupNote(d: EventDeleteDetails): { found: boolean; text: strin
     const { path, writtenAt, unproven } = d.backup;
     return { found: !unproven, text: says(unproven ? 'events.deleteBackupUnproven' : 'events.deleteBackup').replace('{when}', writtenAt ? when(writtenAt) : 'time not known').replace('{folder}', () => path) };
   }
+  if (d.backupUnknown) return { found: false, text: says('events.deleteBackupUnknown') };
   const folder = d.backupFolder;
   return { found: false, text: folder ? says('events.deleteNoBackupIn').replace('{folder}', () => folder) : says('events.deleteNoBackup') };
 }
