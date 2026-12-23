@@ -178,12 +178,12 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
         <div>
           <dt>Shortest rest</dt>
           <dd className="num-big">{worst('minTurnaround') ?? Math.floor((fit.restSec - matchSec) / 6 + 0.001) / 10} min</dd>
-          <dd className="hint">At least, between a team&apos;s matches</dd>
+          <dd className="hint">At least, from the end of a match to the start of the next</dd>
         </div>
         <div>
           <dt>Red and blue</dt>
-          <dd className="num-big">{balance === undefined ? 'On the draft' : balance === 0 ? 'Even' : `${balance} apart`}</dd>
-          <dd className="hint">{balance === undefined ? 'Evened out when teams are dealt' : balance === 0 ? 'Every team plays both sides equally' : 'The most, for any one team'}</dd>
+          <dd className="num-big">{balance === undefined ? 'Not yet' : balance === 0 ? 'Even' : `${balance} apart`}</dd>
+          <dd className="hint">{balance === undefined ? 'Evened out when you make the schedule' : balance === 0 ? 'Every team plays both sides equally' : 'The most, for any one team'}</dd>
         </div>
         <div>
           <dt>Limited by</dt>
@@ -199,7 +199,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
               <th>Matches</th>
               <th>First match</th>
               <th>Last match</th>
-              <th>Off the field by</th>
+              <th>Field clear at</th>
             </tr>
           </thead>
           <tbody>
@@ -383,6 +383,7 @@ function FitCard({ state, make, onMake }: FitProps) {
           <input className="input" inputMode="numeric" value={form.most ?? (used ? String(used.matchesPerTeam) : '')} onChange={(e) => change({ most: e.target.value })} />
         </Labeled>
       </div>
+      <p className="aio-muted">Team rest runs from the end of one match to the start of the next. If your rules count it from the posted result, add the minutes you need to score and post.</p>
       {(settings?.fields.length ?? 0) > 1 ? (
         <label className="checkbox">
           <input type="checkbox" checked={form.takeTurns} onChange={(e) => change({ takeTurns: e.target.checked })} />

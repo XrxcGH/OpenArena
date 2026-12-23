@@ -22,7 +22,7 @@ const pairKey = (a: string, b: string) => (compareTeamNumbers(a, b) < 0 ? `${a}|
 const bump = (counts: Map<string, number>, key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
 const perMatchOf = (shape: ScheduleShape) => shape.sideIds.length * shape.teamsPerSide;
 // In a fitted draft the turnaround usually keeps the same teams together, and another seed seldom changes that.
-const tryNext = (req: Request) => (req.fit ? 'A shorter turnaround helps most. A different limit on matches per team or a new seed may help too.' : 'Generate again with a new seed.');
+const tryNext = (req: Request) => (req.fit ? 'A shorter team rest helps most. A different limit on matches per team or a new seed may help too.' : 'Generate again with a new seed.');
 
 function list(items: string[], max = 4): string {
   const shown = items.slice(0, max);
