@@ -95,7 +95,7 @@ function formOfDraft(draft: ScheduleDraft | undefined, dates: string[], isOver: 
         breaks: d.breaks.filter((b) => b !== lunch).map((b) => ({ label: b.label, from: time(b.startsAt), to: time(b.endsAt) })),
       };
     }),
-    cycleMin: minutesOf(draft.request.cycleTimeSec),
+    cycleMin: fit.cycleOffered ? null : minutesOf(draft.request.cycleTimeSec),
     restMin: fit.turnaroundMin === undefined ? null : String(fit.turnaroundMin),
     most: fit.maxMatchesPerTeam === undefined ? '' : String(fit.maxMatchesPerTeam),
     takeTurns: fit.takeTurns === true,

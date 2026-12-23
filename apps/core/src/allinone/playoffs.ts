@@ -363,12 +363,13 @@ export class Playoffs {
     );
   }
 
-  /** The field's cycle from the qualification schedule, and the season's match length, reset, rest, and breaks. */
+  /** The field's cycle from the qualification schedule when a person set it, and the season's match length, reset, rest, and breaks. */
   #pace(): PlayoffPace {
     const pack = this.e.pack()!;
     const { drafts, latestDraftId } = this.d.state().schedule;
     const matchSec = matchLengthSec(pack);
-    const cycleSec = (latestDraftId ? drafts[latestDraftId]?.request.cycleTimeSec : undefined) ?? Math.max(matchSec + pack.fieldResetSec, 300);
+    const request = latestDraftId ? drafts[latestDraftId]?.request : undefined;
+    const cycleSec = (request?.fit?.cycleOffered ? undefined : request?.cycleTimeSec) ?? Math.max(matchSec + pack.fieldResetSec, 300);
     return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: playoffBreaks(pack.playoffFormats, this.#slice.bracket.format?.id) };
   }
 

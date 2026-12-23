@@ -36,7 +36,7 @@ interface Desk {
 }
 
 /** An event with a published qualification schedule, on a clock the test moves. */
-async function open(name: string, o: { teams: number; matchesPerTeam: number; pack?: string; program?: string; fields?: number }): Promise<Desk> {
+async function open(name: string, o: { teams: number; matchesPerTeam: number; pack?: string; program?: string; fields?: number; fit?: { endDate: string; days: object[]; cycleTimeSec?: number } }): Promise<Desk> {
   const clock = { ms: Date.parse('2027-02-06T17:00:00.000Z') };
   const core = await startCore(
     { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: `desk-${name}`, program: 'ftc', version: 'test' },
@@ -50,7 +50,7 @@ async function open(name: string, o: { teams: number; matchesPerTeam: number; pa
     name: 'Shop scrimmage',
     shortName: 'Shop scrim',
     startDate: '2027-02-06',
-    endDate: '2027-02-06',
+    endDate: o.fit?.endDate ?? '2027-02-06',
     timeZone: 'America/Los_Angeles',
     programId: o.program ?? 'ftc',
     seasonPackId: o.pack ?? 'demo-fictional-ftc',
@@ -66,7 +66,7 @@ async function open(name: string, o: { teams: number; matchesPerTeam: number; pa
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
   const csv = ['number,displayName', ...Array.from({ length: o.teams }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
   expect((await admin.post('/api/teams/import', { csv })).status).toBe(200);
-  const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: o.matchesPerTeam, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+  const gen = o.fit ? await admin.post('/api/schedule/fit', { ...o.fit, maxMatchesPerTeam: o.matchesPerTeam, seed: 'fixture', iterations: 2000 }) : await admin.post('/api/schedule/generate', { matchesPerTeam: o.matchesPerTeam, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
   const pub = await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });
   expect(pub.status, JSON.stringify(pub.body)).toBe(200);
   const signIn = async (role: string) => {
@@ -261,6 +261,16 @@ describe('the times of playoff matches', () => {
     expect(waiting()).toEqual(['sf4m1', 'sf3m2']);
     spaced();
     expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  }, 60_000);
+
+  it.each([
+    ['the season, when the form offered the time between qualification starts', undefined, 5],
+    ['the time between starts a person typed', 480, 8],
+  ])('are as far apart as %s', async (_name, cycleTimeSec, minutes) => {
+    const days = [{ firstMatchAt: '2027-02-06T09:00', endBy: '2027-02-06T17:00' }, { firstMatchAt: '2027-02-07T09:00', endBy: '2027-02-07T12:00' }];
+    d = await open(`pace-${minutes}`, { teams: 12, matchesPerTeam: 5, fit: { endDate: '2027-02-07', days, ...(cycleTimeSec ? { cycleTimeSec } : {}) } });
+    await toBracket();
+    expect(at('sf2m1') - at('sf1m1')).toBe(minutes * MIN);
   }, 60_000);
 
   it('follow each match on the field it is played on', async () => {

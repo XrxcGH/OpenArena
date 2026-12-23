@@ -386,7 +386,10 @@ export class Engine {
       seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
     } as ScheduleFitInput;
     const shape = shapeFromProfile(this.profile()!, s.tables.map((t) => t.tableId));
-    if (!given(input.cycleTimeSec)) req.cycleTimeSec = offeredCycleSec(req, shape);
+    if (!given(input.cycleTimeSec)) {
+      req.cycleTimeSec = offeredCycleSec(req, shape);
+      req.cycleOffered = true;
+    }
     const r = planScheduleFit(req, shape);
     const used: ScheduleFitUsed = { cycleTimeSec: req.cycleTimeSec, matchSec: req.matchSec, turnaroundMin: req.turnaroundMin ?? null, matchesPerTeam: pack.schedule.matchesPerTeamDefault };
     // The form shows the season's values in its empty boxes, also when nothing fits.

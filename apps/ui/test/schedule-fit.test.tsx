@@ -60,6 +60,14 @@ describe('the schedule form filled in from the event', () => {
     expect(fitFormFor(eventState(), new Date('2027-03-20T12:00:00Z')).days).toHaveLength(2);
   });
 
+  it('does not take an offered time between starts for a typed one', () => {
+    const s = eventState();
+    const p = plan({ cycleTimeSec: 1260, cycleOffered: true });
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    expect(fitFormFor(s, NOW).cycleMin).toBeNull();
+  });
+
   it('starts from the last draft made for these days', () => {
     const s = eventState();
     const p = plan({ cycleTimeSec: 450, turnaroundMin: 8, maxMatchesPerTeam: 6, takeTurns: true });

@@ -470,6 +470,7 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     ...(input.turnaroundMin !== undefined ? { turnaroundMin: input.turnaroundMin } : {}),
     ...(input.maxMatchesPerTeam !== undefined ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
     ...(input.takeTurns !== undefined ? { takeTurns: input.takeTurns } : {}),
+    ...(input.cycleOffered ? { cycleOffered: input.cycleOffered } : {}),
   };
   const request: ScheduleRequest = {
     ...draft,
