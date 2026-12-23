@@ -17,6 +17,7 @@ export { SAYS };
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
+ *   onUrgent?: (change: (state: any) => any) => void,
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
  * }} ConnectOptions
@@ -55,6 +56,22 @@ export async function measureClockOffset() {
   return body.now - (sent + back) / 2;
 }
 
+/** The events a screen draws at once, without waiting for the state that has them. */
+const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
+
+/** `state` with one urgent event in it, as the core's own reducers put it there. @param {any} state @param {FeedEvent} ev */
+function withUrgent(state, ev) {
+  const data = /** @type {any} */ (ev.data);
+  if (ev.type === 'match.aborted') {
+    const record = state.matches?.byKey?.[data.matchKey];
+    if (record?.state !== 'running' && record?.state !== 'loaded') return state;
+    return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [data.matchKey]: { ...record, state: 'aborted', period: null } } } };
+  }
+  const up = state.alerts?.emergency ?? null;
+  if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
+  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
+}
+
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
 const jittered = (ms) => ms / 2 + Math.random() * (ms / 2);
 
@@ -81,6 +98,10 @@ const HELLO_MS = 8000;
  * `beatMs` is an older one, and is never given up on. A page that has a
  * picture is `live` again only once the state it missed has landed.
  *
+ * An emergency raised or cleared, and a stopped match, never wait for a fetch:
+ * `onUrgent` gets the change to make to the state on screen, at once. A state
+ * fetched before such an event has it added, so an older answer undoes nothing.
+ *
  * `onClock` gets the core's clock minus this device's from each hello, a
  * first reading until measureClockOffset answers. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
@@ -105,6 +126,8 @@ export function connect(options) {
   let loadedSeq = -1;
   /** True once a state has landed: the page has a picture, which may be old. */
   let drawn = false;
+  /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
+  let ahead = [];
   /** How many fetches have gone out. */
   let asked = 0;
   /** True from the moment a load is wanted until the newest fetch for it answers. */
@@ -126,6 +149,19 @@ export function connect(options) {
     if (behind === null || mine <= behind) return;
     behind = null;
     options.onStatus?.('live');
+  };
+
+  /** @param {any} state */
+  const caughtUpState = (state) => ahead.reduce(withUrgent, state);
+
+  /** Draws the urgent events among these now. Missed events come together, so only where they end is drawn. @param {FeedEvent[]} events */
+  const drawUrgent = (events) => {
+    if (!events.some((ev) => ahead.includes(ev))) return;
+    try {
+      options.onUrgent?.(caughtUpState);
+    } catch {
+      // Keep the last picture; the next state draws again.
+    }
   };
 
   const load = async () => {
@@ -150,6 +186,7 @@ export function connect(options) {
     if (from !== log) return;
     if (state.meta.lastSeq < loadedSeq) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    ahead = ahead.filter((ev) => ev.seq > loadedSeq);
     drawn = true;
     lastSeq = Math.max(lastSeq, loadedSeq);
     if (mine === asked && !refresh) {
@@ -158,7 +195,7 @@ export function connect(options) {
       stopRetry();
     }
     try {
-      options.onState(state);
+      options.onState(caughtUpState(state));
     } catch {
       // Keep the last picture; the next state draws again.
     }
@@ -246,6 +283,7 @@ export function connect(options) {
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;
+          ahead = [];
           reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: msg.lastSeq }));
         } else {
@@ -259,8 +297,10 @@ export function connect(options) {
         else options.onStatus?.('live');
       } else if (msg.t === 'events') {
         for (const ev of msg.events) handle(ev);
+        drawUrgent(msg.events);
       } else if (msg.t === 'event') {
         handle(msg.event);
+        drawUrgent([msg.event]);
       } else if (msg.t === 'reload') {
         reloadState();
       }
@@ -272,6 +312,7 @@ export function connect(options) {
   const handle = (ev) => {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
+    if (URGENT.has(ev.type)) ahead.push(ev);
     options.onEvent?.(ev);
     // A live score changes no state: screens take it from the event, so it never refetches.
     if (ev.type !== 'score.realtime') reloadState();

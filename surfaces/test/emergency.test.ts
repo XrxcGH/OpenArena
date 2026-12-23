@@ -1,0 +1,186 @@
+/** The emergency plate and a stopped match come straight from the live event: a slow state fetch never holds them back. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { El } from './el.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
+
+class FakeSocket {
+  static last: FakeSocket;
+  sent: unknown[] = [];
+  listeners = new Map<string, Array<(e: { data?: string }) => void>>();
+  constructor(readonly url: string) {
+    FakeSocket.last = this;
+  }
+  addEventListener(type: string, fn: (e: { data?: string }) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  receive(msg: unknown) {
+    for (const fn of this.listeners.get('message') ?? []) fn({ data: JSON.stringify(msg) });
+  }
+  drop() {
+    for (const fn of this.listeners.get('close') ?? []) fn({});
+  }
+}
+
+const STREAM = 'openarena:demo';
+const EVACUATE = { kind: 'evacuate', message: 'Leave the building now.', raisedBy: 'desk' };
+const SHELTER = { kind: 'shelter', message: 'Go to the shelter.', raisedBy: 'desk' };
+const hello = (lastSeq: number, stream = STREAM) => ({ t: 'hello', stream, lastSeq, version: 'test' });
+const ev = (seq: number, type: string, data: object, stream = STREAM) => ({ stream, seq, type, data, at: iso(T0 + 30_000) });
+const live = (event: object) => FakeSocket.last.receive({ t: 'event', event });
+const raised = (seq: number, data: object = EVACUATE) => ev(seq, 'emergency.raised', data);
+const cleared = (seq: number, kind = 'evacuate') => ev(seq, 'emergency.cleared', { kind, clearedBy: 'desk' });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** Every page that shows the plate runs in one of these two shells. */
+const SHELLS = ['surface', 'tablet'] as const;
+
+/** Opens a page. Each state fetch waits until the test answers it with `land`. */
+async function open(shell: (typeof SHELLS)[number]) {
+  vi.useFakeTimers();
+  vi.resetModules();
+  vi.setSystemTime(T0);
+  const plate = new El('div');
+  plate.classList.add('fs-hidden');
+  const waiting: Array<(state: unknown) => void> = [];
+  vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('window', { addEventListener: () => undefined });
+  vi.stubGlobal('document', { documentElement: new El('html'), createElement: (t: string) => new El(t), getElementById: (id: string) => (id === 'emergency' ? plate : null), body: new El('body') });
+  vi.stubGlobal('fetch', (url: string) => new Promise((done) => url === '/api/public-state' && waiting.push((s) => done({ ok: true, json: async () => structuredClone(s) }))));
+  const drawn: any[] = [];
+  const scores: any[] = [];
+  if (shell === 'surface') {
+    const { startSurface } = await import('../shared/surface.js');
+    startSurface({
+      render: (c: any) => {
+        drawn.push(c.state);
+        scores.push(structuredClone(c.live));
+      },
+      emergency: plate as never,
+    });
+  } else {
+    const { startTablet } = await import('../shared/tablet.js');
+    startTablet({ onState: (s: any) => drawn.push(s) });
+  }
+  return {
+    drawn,
+    scores,
+    waiting,
+    shown: () => (plate.classList.contains('fs-hidden') ? null : plate.textContent),
+    /** Answers the oldest fetch still waiting. */
+    land: async (lastSeq: number, emergency: object | null = null, records = [record(1, 'running', ['99901'], ['99903'], { startedAt: iso(T0) })]) => {
+      waiting.shift()!(stateWith(records, { meta: { stream: STREAM, lastSeq, eventKey: 'demo', program: 'ftc' }, alerts: { emergency, statusCard: null } } as object));
+      await vi.advanceTimersByTimeAsync(0);
+    },
+    /** Lets the short wait before a fetch pass. */
+    ask: () => vi.advanceTimersByTimeAsync(60),
+  };
+}
+
+describe.each(SHELLS)('the emergency plate on a %s page', (shell) => {
+  const ready = async () => {
+    const p = await open(shell);
+    FakeSocket.last.receive(hello(10));
+    await p.ask();
+    await p.land(10);
+    return p;
+  };
+
+  it('shows and clears from the event, before any fetch answers', async () => {
+    const p = await ready();
+    live(raised(11));
+    expect(p.shown()).toContain('Leave the building now.');
+    live(raised(12, SHELTER));
+    expect(p.shown()).toContain('Go to the shelter.');
+    live(cleared(13, 'shelter'));
+    expect(p.shown()).toBeNull();
+  });
+
+  it('shows before the first state has landed', async () => {
+    const p = await open(shell);
+    FakeSocket.last.receive(hello(10));
+    live(raised(11));
+    expect(p.shown()).toContain('Leave the building now.');
+  });
+
+  it('an older fetch that lands later neither removes a new emergency nor brings back a cleared one', async () => {
+    const p = await ready();
+    live(ev(11, 'match.loaded', { matchKey: 'x' }));
+    await p.ask();
+    live(raised(12));
+    await p.land(11);
+    expect(p.shown()).toContain('Leave the building now.');
+    await p.ask();
+    live(cleared(13));
+    await p.land(12, EVACUATE);
+    expect(p.shown()).toBeNull();
+    // The state that has the clear takes over, and a later one is believed.
+    await p.ask();
+    await p.land(13);
+    expect(p.shown()).toBeNull();
+    live(ev(14, 'match.loaded', { matchKey: 'x' }));
+    await p.ask();
+    await p.land(15, SHELTER);
+    expect(p.shown()).toContain('Go to the shelter.');
+  });
+
+  it('missed events sent again after a reconnect end in the right state', async () => {
+    const p = await ready();
+    live(raised(11));
+    FakeSocket.last.drop();
+    await vi.advanceTimersByTimeAsync(600);
+    FakeSocket.last.receive(hello(14));
+    FakeSocket.last.receive({ t: 'events', stream: STREAM, events: [raised(11), cleared(12), raised(13, SHELTER), cleared(14, 'shelter')] });
+    expect(p.shown()).toBeNull();
+    FakeSocket.last.receive({ t: 'events', stream: STREAM, events: [raised(15), cleared(16), raised(17, SHELTER)] });
+    expect(p.shown()).toContain('Go to the shelter.');
+  });
+
+  it('a new event folder starts clean', async () => {
+    const p = await ready();
+    live(raised(500));
+    FakeSocket.last.receive(hello(3, STREAM));
+    await p.ask();
+    // The first fetch belongs to the old log.
+    while (p.waiting.length > 1) await p.land(499, EVACUATE);
+    await p.land(3);
+    expect(p.shown()).toBeNull();
+    live(raised(4, SHELTER));
+    expect(p.shown()).toContain('Go to the shelter.');
+  });
+
+  it('a stopped match is drawn from its event, and an older fetch does not start it again', async () => {
+    const p = await ready();
+    const state = () => p.drawn.at(-1).matches.byKey['demo:qm1'].state;
+    live(ev(11, 'score.review.started', { matchKey: 'other' }));
+    await p.ask();
+    live(ev(12, 'match.aborted', { matchKey: 'demo:qm1' }));
+    if (shell === 'surface') expect(state()).toBe('aborted');
+    await p.land(11);
+    expect(state()).toBe('aborted');
+    await p.ask();
+    await p.land(13, null, [record(1, 'replayPending', ['99901'], ['99903'])]);
+    expect(state()).toBe('replayPending');
+  });
+});
+
+describe('the emergency plate and the rest of the page', () => {
+  it('hands the page the emergency, and keeps the live score', async () => {
+    const p = await open('surface');
+    FakeSocket.last.receive(hello(10));
+    await p.ask();
+    await p.land(10);
+    const score = [{ id: 'red', score: 12 }, { id: 'blue', score: 3 }];
+    live(ev(11, 'score.realtime', { matchKey: 'demo:qm1', sides: score }));
+    live(raised(12));
+    expect(p.drawn.at(-1).alerts.emergency).toEqual({ kind: 'evacuate', message: 'Leave the building now.' });
+    expect(p.scores.at(-1)).toEqual({ 'demo:qm1': score });
+  });
+});

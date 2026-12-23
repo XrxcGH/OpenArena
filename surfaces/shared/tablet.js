@@ -240,6 +240,11 @@ export function startTablet(options) {
         }
       }
     },
+    onUrgent: (change) => {
+      const next = change(last ?? {});
+      if (last) last = tabletPub = next;
+      if (emergency) showEmergency(emergency, next.alerts?.emergency ?? null);
+    },
     onEvent: (ev) => {
       const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;
       if (!k) return;

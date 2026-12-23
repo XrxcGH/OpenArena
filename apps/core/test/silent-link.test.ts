@@ -174,12 +174,12 @@ describe('a link that goes silent and never closes', () => {
     expect(clock).toMatch(/^\d:\d\d$/);
     await took(() => view!.clock !== clock, 3000);
 
-    // The network is back: old sockets stay dead, and so does the first state request. The next brings the stop.
+    // The network is back: old sockets stay dead, and so does the first state request. The event brings the stop at once, and the next request the rest.
     relay.swallow = 'GET /api/public-state';
     seen.length = 0;
     relay.mend();
     await took(() => view!.state === 'stop', 25_000);
-    expect(relay.swallow).toBeNull();
+    await took(() => relay.swallow === null && band.classList.contains('fs-hidden'), 15_000);
     // It never said the match was running in between.
     expect(new Set(seen)).toEqual(new Set(['lost', 'stop']));
     expect(band.classList.contains('fs-hidden')).toBe(true);
