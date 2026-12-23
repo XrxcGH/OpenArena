@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DISPUTE_WORDS,
   DRAW_NOTE,
@@ -347,6 +347,27 @@ export function correctionBody(matchKey: string, values: Record<string, unknown>
   return { matchKey, values, ...(dq.changed.length > 0 ? { dq: dq.teams } : {}), reason, confirm };
 }
 
+/** The question before a correction that needs one, scrolled into view: it opens under a long form. */
+export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: string; busy: boolean; onYes: () => void; onNo: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), [question]);
+  return (
+    <div ref={box}>
+      <Callout kind="warn" role="alert">
+        <p>{question}</p>
+        <div className="aio-row">
+          <button type="button" className="btn" disabled={busy} onClick={onNo}>
+            Keep the old result
+          </button>
+          <button type="button" className="btn danger" disabled={busy} onClick={onYes}>
+            Yes, correct it anyway
+          </button>
+        </div>
+      </Callout>
+    </div>
+  );
+}
+
 function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: string[] }) {
   const [matchKey, setMatchKey] = useState(keys[keys.length - 1]!);
   const [paths, setPaths] = useState<Record<string, PathInfo>>({});
@@ -396,6 +417,13 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       setMarks({});
       setReason('');
     }
+  };
+
+  const keepOld = () => {
+    setEdits({});
+    setMarks({});
+    setNeedsConfirm(null);
+    act.clear();
   };
 
   const teams = result?.sides.flatMap((s) => s.teams) ?? [];
@@ -489,12 +517,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
         </button>
       </div>
       {needsConfirm ? (
-        <Callout kind="warn" role="alert">
-          <p>{needsConfirm}</p>
-          <button type="button" className="btn danger" disabled={act.busy} onClick={() => void submit(true)}>
-            Yes, correct it anyway
-          </button>
-        </Callout>
+        <ConfirmCorrection question={needsConfirm} busy={act.busy} onYes={() => void submit(true)} onNo={keepOld} />
       ) : (
         <ReplyLine reply={act.reply} done="Score corrected. Rankings recomputed." onRetry={() => submit(false)} />
       )}

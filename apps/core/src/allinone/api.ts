@@ -366,7 +366,8 @@ function correction(d: ApiDeps, c: Ctx): Reply {
     return fail(500, says('aio.correctionUnfinished'));
   }
   const written = r.ok ? r.events.length : 0;
-  const done = followed(d, c, r, (r.ok && r.says) || 'Score corrected.');
+  // Where the bracket moves after all, as after a write that failed before, what moved is the answer.
+  const done = followed(d, c, r, (r.ok && r.says !== PLAYOFF_SAYS.correctionKeeps && r.says) || 'Score corrected.');
   // Other alliances may need more rest before their next match.
   return withBackup(d, done.ok && done.events.length > written ? retimed(d, c, done) : done);
 }

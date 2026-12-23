@@ -1596,7 +1596,9 @@ export class Engine {
     ];
     // As in commit(): only a qualification changes the rankings.
     if (record.match.level === 'qualification') events.push(this.#writeRankings());
-    return { ok: true, events, body: { rankChanges } };
+    // The guard has nothing to say about a bracket match whose winner stays.
+    const keeps = guard == null && playoffs?.bracket.matchSeries[matchKey] !== undefined;
+    return { ok: true, events, body: { rankChanges }, ...(keeps ? { says: PLAYOFF_SAYS.correctionKeeps } : {}) };
   }
 
   /** Teams whose rank a correction would change, in words. */

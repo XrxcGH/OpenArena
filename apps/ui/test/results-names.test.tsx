@@ -5,7 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
-import { RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
+import { ConfirmCorrection, RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 
@@ -140,6 +140,13 @@ describe('results read in words', () => {
     expect(askToConfirm({ status: 409, ok: false, says: 'Confirm to apply the correction.', code: 'confirm' })).toBe('Confirm to apply the correction.');
     expect(askToConfirm({ status: 409, ok: false, says: 'OpenArena cannot apply it.' })).toBeNull();
     expect(askToConfirm({ status: 200, ok: true })).toBeNull();
+  });
+
+  it('offers to keep the old result beside the button that corrects it', () => {
+    const text = renderToString(<ConfirmCorrection question="Alliance 2 instead of Alliance 1." busy={false} onYes={() => {}} onNo={() => {}} />);
+    expect(text).toContain('Alliance 2 instead of Alliance 1.');
+    expect(text).toContain('>Keep the old result</button>');
+    expect(text).toContain('>Yes, correct it anyway</button>');
   });
 
   it('shows each team in the correction form with its disqualified state, and a button to change it', () => {

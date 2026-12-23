@@ -134,7 +134,7 @@ describe('a correction that changes who won a playoff match', () => {
     const asked = await correct('sf2m1', gears(2, 6), {});
     expect(asked.status).toBe(409);
     expect(asked.body.code).toBe('confirm');
-    expect(asked.body.says).toBe('This correction changes who won Playoff match 2. The bracket and the matches after it follow the corrected result. Confirm to apply the correction.');
+    expect(asked.body.says).toBe('This correction changes who won Playoff match 2: Alliance 3 instead of Alliance 2. The bracket and the matches after it follow the corrected result. Confirm to apply the correction.');
     const mark = core.log.lastSeq;
     const r = await correct('sf2m1', gears(2, 6));
     ok(r);
@@ -178,6 +178,7 @@ describe('a correction that changes who won a playoff match', () => {
   });
 
   it('replays a win that becomes a tie, and takes the replay off when it is a win after all', async () => {
+    expect((await correct('sf1m1', gears(6, 6), {})).body.says).toContain('who won Playoff match 1: a tie instead of Alliance 1.');
     const tie = await correct('sf1m1', gears(6, 6));
     ok(tie);
     expect(tie.body.says).toBe('Score corrected. Playoff match 3 is off the schedule until the matches before it are decided. Playoff match 4 is off the schedule until the matches before it are decided. Playoff match 1 is replayed.');
@@ -186,6 +187,7 @@ describe('a correction that changes who won a playoff match', () => {
     expect(alliances('sf1m2')).toEqual([1, 4]);
     expect(bracketView(state())!.series.find((s) => s.seriesId === 'M1')).toMatchObject({ status: 'scheduled', winner: null });
     sound();
+    expect((await correct('sf1m1', gears(2, 6), {})).body.says).toContain('who won Playoff match 1: Alliance 4 instead of a tie.');
     const win = await correct('sf1m1', gears(2, 6));
     ok(win);
     expect(win.body.says).toBe('Score corrected. Alliance 4 wins Playoff match 1. Playoff match 1 (tie replay) is not needed, so it is off the schedule. Playoff match 3 and Playoff match 4 are scheduled.');
@@ -251,8 +253,10 @@ describe('a correction that changes who won a playoff match', () => {
     expect(r.body.code).toBeUndefined();
     expect(r.body.says).toBe('This correction changes who won Playoff match 1, and Playoff match 3 is loaded because of the old result. Unload first, then correct the score again.');
     expect(since(mark)).toEqual([]);
-    // One that keeps the winner does not wait.
-    ok(await correct('sf1m1', gears(1, 6)));
+    // One that keeps the winner does not wait, and says so. The qualification rankings are not part of it.
+    const same = await correct('sf1m1', gears(1, 6));
+    ok(same);
+    expect(same.body.says).toBe('Score corrected. The winner and the bracket stay the same.');
     // Stopped before it started, it still only has to come off the field.
     ok(await ref.post('/api/match/abort', { matchKey: 'sf3m1' }));
     expect((await correct('sf1m1', gears(6, 2))).body.says).toBe(r.body.says);
