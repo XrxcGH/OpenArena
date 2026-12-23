@@ -67,6 +67,12 @@ describe('exports carry names a person reads', () => {
     expect(body('results.csv')).toContain('Qualification 1');
   });
 
+  it('marks every CSV file as UTF-8 for Excel, and no other file', () => {
+    for (const name of EXPORT_NAMES) expect(body(name).startsWith('\ufeff'), name).toBe(name.endsWith('.csv'));
+    // The team list comes back in with the mark.
+    expect(parseCsv(body('teams.csv'))[0]![0]).toBe('number');
+  });
+
   it('writes rankings with the match name, team names, and named tiebreakers', () => {
     const csv = body('rankings.csv');
     expect(csv).toContain('Rankings after Qualification 1');

@@ -45,7 +45,8 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const state = engine.state;
   const pack = engine.pack();
   const profile = engine.profile();
-  const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body });
+  // The mark at the front tells Excel on Windows that the text is UTF-8, so accented names read right. The team import drops it.
+  const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body: `\ufeff${body}` });
   // Practice matches are never the event's record, so no export carries them.
   const order = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const matches = order.map((k) => state.matches.byKey[k]!.match);

@@ -31,7 +31,8 @@ export function TeamsPage(_props: PageProps) {
     if (!r.ok) return toast(`${r.says ?? 'OpenArena could not read the pits.'} The team list was not exported.`, 'warn');
     const pits = r.pits as PitsView;
     const pitOf = pits.areas.length > 0 ? pitByTeam(pits) : null;
-    const blob = new Blob([teamsToCsv(pitOf ? desk.teams.map((t) => ({ ...t, pitLocation: pitOf.get(t.number)?.label ?? '' })) : desk.teams)], { type: 'text/csv' });
+    // The mark at the front tells Excel on Windows that the text is UTF-8, so accented names read right.
+    const blob = new Blob(['\ufeff', teamsToCsv(pitOf ? desk.teams.map((t) => ({ ...t, pitLocation: pitOf.get(t.number)?.label ?? '' })) : desk.teams)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
