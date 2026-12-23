@@ -90,10 +90,10 @@ export interface StationEntry {
   over?: Record<string, SetOver>;
 }
 
-/** What was known when the head referee set a value: the send backs so far, and the value of each station that had sent one. */
+/** What was known when the head referee set a value: the value of each station that had sent one, and how many send backs were before it (absent when none). */
 export interface SetOver {
-  returns: number;
   said: Record<string, EntryValue>;
+  returns: Record<string, number>;
 }
 
 export interface BreakdownProblem {

@@ -211,7 +211,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  * What each value of a new head referee entry was set over. `set` names the values this entry set; one it
  * only carries along keeps what it had. An entry from before beta 9 names none, so there a changed value counts as set.
  */
-export function setOver(flat: FlatValues, set: readonly string[] | undefined, entries: Record<string, StationEntry>, returns: number): Record<string, SetOver> {
+export function setOver(flat: FlatValues, set: readonly string[] | undefined, entries: Record<string, StationEntry>): Record<string, SetOver> {
   const prev = entries[HEAD_REFEREE_STATION];
   const out: Record<string, SetOver> = {};
   for (const [path, value] of Object.entries(flat)) {
@@ -220,16 +220,20 @@ export function setOver(flat: FlatValues, set: readonly string[] | undefined, en
       out[path] = kept;
       continue;
     }
-    const said: SetOver['said'] = {};
-    for (const [id, e] of Object.entries(entries)) if (id !== HEAD_REFEREE_STATION && e.flat && path in e.flat) said[id] = e.flat[path]!;
-    out[path] = { returns, said };
+    const over: SetOver = { said: {}, returns: {} };
+    for (const [id, e] of Object.entries(entries)) {
+      if (id === HEAD_REFEREE_STATION || !e.flat || !(path in e.flat)) continue;
+      over.said[id] = e.flat[path]!;
+      if (e.returns) over.returns[id] = e.returns;
+    }
+    out[path] = over;
   }
   return out;
 }
 
-/** True when a station sent this value after the head referee set another one: after a send back, or changed since. */
+/** True when a station sent this value after the head referee set another one: counted again after a send back, or changed since. */
 function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, returns = 0): boolean {
-  return over !== undefined && (returns > over.returns || !same(over.said[stationId], value));
+  return over !== undefined && (returns > (over.returns[stationId] ?? 0) || !same(over.said[stationId], value));
 }
 
 /** The head referee's values among `paths` that changed after the screen showed them, here or from a scorer (`saw` also has the head referee's own). One already dropped is left out. */

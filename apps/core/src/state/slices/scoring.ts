@@ -70,7 +70,7 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const byStation = slice.entries[data.matchKey] ?? {};
       const returns = slice.returns?.[data.matchKey] ?? 0;
       // The order of the log says whether a scorer's value is newer than the head referee's.
-      const order = p.stationId === HEAD_REFEREE_STATION ? { over: setOver(p.flat ?? {}, Array.isArray(p.set) ? p.set : undefined, byStation, returns) } : returns > 0 ? { returns } : {};
+      const order = p.stationId === HEAD_REFEREE_STATION ? { over: setOver(p.flat ?? {}, Array.isArray(p.set) ? p.set : undefined, byStation) } : returns > 0 ? { returns } : {};
       const entry: StationEntry = { matchKey: data.matchKey, stationId: p.stationId, side: data.side, rev: data.rev, seq: p.seq, values: {}, flat: { ...p.flat }, enteredAt: p.enteredAt, ...(p.final === true ? { final: true as const } : {}), ...(typeof p.device === 'string' ? { device: p.device } : {}), ...(Array.isArray(p.taps) ? { taps: p.taps } : {}), ...order };
       const entries = { ...slice.entries, [data.matchKey]: { ...byStation, [p.stationId]: entry } };
       // An entry written without tablet delivery fields (an older or imported log) keeps no sequence.
