@@ -11,7 +11,8 @@ import { buildExport } from '../src/allinone/exports-writer.js';
 import { PackRegistry, BUILTIN_PACKS } from '../src/allinone/packs.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 
 const EVENT_SETTINGS = {
@@ -50,18 +51,15 @@ function boot(name: string, packs?: PackRegistry): Promise<RunningCore> {
 async function setUp(core: RunningCore) {
   const base = () => `http://127.0.0.1:${core.port}`;
   const admin = new Device(base);
-  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
-  }
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   expect((await admin.post('/api/event/settings', { settings: EVENT_SETTINGS })).status).toBe(200);
   const fin = await admin.post('/api/wizard/finish');
   expect(fin.status, JSON.stringify(fin.body)).toBe(200);
   expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   const red = new Device(base);
-  expect((await red.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+  expect((await red.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
   return { admin, desk, red, base };
 }
 
@@ -175,7 +173,7 @@ describe('practice matches', () => {
     expect((await d.desk.post('/api/match/unload', { matchKey: 'pm2' })).body.says).toBe('A practice match is not unloaded. Discard it instead.');
     expect((await d.desk.post('/api/match/replay', { matchKey: 'pm2' })).body.says).toBe('A practice match is not replayed. Use Run again.');
     const official = new Device(d.base);
-    expect((await official.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await official.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     const fix = await official.post('/api/correction', { matchKey: 'pm2', values: {}, reason: 'test reason' });
     expect(fix.body.says).toBe('Practice results are not corrected. Run the match again instead.');
   });
@@ -300,12 +298,12 @@ describe('practice beside qualification corrections', () => {
       const tablets: Record<string, Device> = { red: d.red };
       for (const st of ['blue', 'field']) {
         const t = new Device(d.base);
-        expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+        expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
         tablets[st] = t;
       }
       for (const [st, t] of Object.entries(tablets)) expect((await t.post('/api/score/presence', { stationId: st })).status).toBe(200);
       const official = new Device(d.base);
-      expect((await official.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+      expect((await official.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
 
       // qm1: played, committed, and posted.
       expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);

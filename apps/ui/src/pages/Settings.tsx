@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FTC_BENCH_TESTS, UNVERIFIED_LABEL } from '@openarena/domain';
+import { FTC_BENCH_TESTS, UNVERIFIED_LABEL, says } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
@@ -72,6 +72,7 @@ function RobotSwitch() {
       <Callout kind="warn">{UNVERIFIED_LABEL}</Callout>
       <p>Bench tests not yet passed: {FTC_BENCH_TESTS.join(', ')}.</p>
       <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its own gates on the event.</p>
+      {!on && desk.adminCode.isDefault ? <Callout kind="info">{says('robot.defaultCode')}</Callout> : null}
       <Problems items={problems} />
       {on ? (
         <Switch checked label="Robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />

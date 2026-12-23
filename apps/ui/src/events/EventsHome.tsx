@@ -115,7 +115,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
     setDeleted(line);
     reload();
   };
-  const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
+  const adminSet = desk.adminCode.set;
   const events = list?.events ?? [];
   const root = list?.library?.root ?? desk.library?.root ?? null;
 

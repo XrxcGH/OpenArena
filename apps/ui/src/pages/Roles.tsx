@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, ROLE_LABELS, codeProblems, minimumCodeLength, type Role, type RoleStatus } from '@openarena/domain';
+import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, codeProblems, says, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
@@ -13,8 +13,8 @@ const LOCKOUT_DEVICE_WORDS: Record<string, string> = { network: 'Every device on
 export function RolesPage(_props: PageProps) {
   return (
     <>
-      <PageHeader title="Roles and access" sub="Each role has its own code. OpenArena ships with none: a role without a code cannot sign in. This computer always has the desk view." />
-      <AdminGate what="set role codes and sign out devices" standalone>
+      <PageHeader title="Roles and access" sub="Every device signs in with the one admin code. The role it signs in as decides what it may do." />
+      <AdminGate what="change the admin code and sign out devices" standalone>
         <RolesBody />
       </AdminGate>
     </>
@@ -23,7 +23,7 @@ export function RolesPage(_props: PageProps) {
 
 function RolesBody() {
   const { desk, refresh, toast } = useDesk();
-  const [setting, setSetting] = useState<RoleStatus | null>(null);
+  const [changing, setChanging] = useState(false);
   const signOutRole = async (role: Role) => {
     const r = await post<{ ended: number }>('/api/codes/sign-out', { role });
     if (!r.ok) return toast(r.says, 'err');
@@ -32,13 +32,22 @@ function RolesBody() {
   };
   return (
     <>
+      <Card
+        title="Admin code"
+        actions={
+          <button type="button" className="btn small" onClick={() => setChanging(true)}>
+            Change code
+          </button>
+        }
+      >
+        <p className="muted">{desk.adminCode.isDefault ? says('access.defaultCodeHere') : 'Set. It belongs to this computer and every event on it.'}</p>
+      </Card>
       <Card title="Roles">
         <TableBox>
           <table className="table">
             <thead>
               <tr>
                 <th>Role</th>
-                <th>Code</th>
                 <th>Signed in</th>
                 <th>Notes</th>
                 <th className="actions" aria-label="Actions" />
@@ -48,10 +57,9 @@ function RolesBody() {
               {desk.roles.map((r) => (
                 <tr key={r.role}>
                   <td>{r.label}</td>
-                  <td>{r.codeSet ? <span className="badge ok">Set</span> : <span className="badge off">Not set</span>}</td>
                   <td>{r.sessions}</td>
                   <td className="muted">
-                    {[ADULT_ONLY_ROLES.includes(r.role) ? 'Adults only' : null, NO_QR_SIGN_IN.includes(r.role) ? 'No QR sign-in' : null, `At least ${minimumCodeLength(r.role)} characters`].filter(Boolean).join('. ')}.
+                    {[ADULT_ONLY_ROLES.includes(r.role) ? 'Adults only.' : null, NO_QR_SIGN_IN.includes(r.role) ? 'No QR sign-in.' : null].filter(Boolean).join(' ')}
                   </td>
                   <td className="actions">
                     <div className="row">
@@ -60,9 +68,6 @@ function RolesBody() {
                           Sign out all
                         </button>
                       ) : null}
-                      <button type="button" className="btn small" onClick={() => setSetting(r)}>
-                        {r.codeSet ? 'Change code' : 'Set code'}
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -126,23 +131,21 @@ function RolesBody() {
         }
       >
         {desk.lockouts.length === 0 ? (
-          <p className="muted">No device is locked out. Five wrong codes lock one device at one door for a minute, longer each time. Fifteen from one address lock that address, and thirty from the network close the door to the network for 10 minutes. This computer is never locked out by the network.</p>
+          <p className="muted">No device is locked out. Five wrong codes lock one device for a minute, longer each time. Fifteen from one address lock that address, and thirty from the network stop sign-in from the network, for up to 10 minutes. This computer is never locked out by the network.</p>
         ) : (
           <TableBox>
             <table className="table">
               <thead>
                 <tr>
                   <th>Device</th>
-                  <th>Door</th>
                   <th>Wrong codes</th>
                   <th>Locked until</th>
                 </tr>
               </thead>
               <tbody>
                 {desk.lockouts.map((l) => (
-                  <tr key={`${l.device}-${l.door}`}>
+                  <tr key={l.device}>
                     {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
-                    <td>{ROLE_LABELS[l.door]}</td>
                     <td>{l.misses}</td>
                     <td>{new Date(l.until).toLocaleTimeString()}</td>
                   </tr>
@@ -152,12 +155,13 @@ function RolesBody() {
           </TableBox>
         )}
       </Card>
-      {setting ? <SetCodeDialog role={setting} onClose={() => setSetting(null)} /> : null}
+      {changing ? <ChangeCodeDialog onClose={() => setChanging(false)} /> : null}
     </>
   );
 }
 
-function SetCodeDialog({ role, onClose }: { role: RoleStatus; onClose: () => void }) {
+/** Changes the admin code with the current one. The wizard's first step uses it too. */
+export function ChangeCodeDialog({ onClose }: { onClose: () => void }) {
   const { refresh, toast } = useDesk();
   const [code, setCode] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -165,11 +169,11 @@ function SetCodeDialog({ role, onClose }: { role: RoleStatus; onClose: () => voi
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
-    const p = codeProblems(role.role, code);
+    const p = codeProblems(code);
     if (code !== confirm) p.push('The two codes do not match. Type the same code twice.');
     if (p.length > 0) return setProblems(p);
     setBusy(true);
-    const r = await post<{ says: string }>('/api/codes/set', { role: role.role, code, confirm, adminCode });
+    const r = await post<{ says: string }>('/api/codes/change', { code, confirm, adminCode });
     setBusy(false);
     setAdminCode('');
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
@@ -179,7 +183,7 @@ function SetCodeDialog({ role, onClose }: { role: RoleStatus; onClose: () => voi
   };
   return (
     <Modal
-      title={`${role.codeSet ? 'Change' : 'Set'} the ${role.label} code`}
+      title="Change the admin code"
       onClose={onClose}
       busy={busy}
       actions={
@@ -194,9 +198,9 @@ function SetCodeDialog({ role, onClose }: { role: RoleStatus; onClose: () => voi
       }
     >
       <Problems items={problems} />
-      {role.codeSet ? <p>Every device signed in with the old code is signed out.</p> : null}
+      <p>Every other device is signed out, tablets included, and signs in again with the new code.</p>
       <div className="field-row">
-        <label htmlFor="rc-code">New code (at least {minimumCodeLength(role.role)} characters)</label>
+        <label htmlFor="rc-code">New code (at least {MIN_CODE_LENGTH} characters)</label>
         <input id="rc-code" className="input" type="password" autoComplete="new-password" value={code} onChange={(e) => setCode(e.target.value)} />
       </div>
       <div className="field-row">
@@ -204,7 +208,7 @@ function SetCodeDialog({ role, onClose }: { role: RoleStatus; onClose: () => voi
         <input id="rc-confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       </div>
       <div className="field-row">
-        <label htmlFor="rc-admin">{role.role === 'admin' ? 'Current admin code' : 'Admin code'}</label>
+        <label htmlFor="rc-admin">Current admin code</label>
         <input id="rc-admin" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
       </div>
     </Modal>

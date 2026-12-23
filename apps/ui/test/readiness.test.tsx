@@ -1,4 +1,4 @@
-// The ready check, the field word in all-in-one mode, the wizard's crew codes and ready check steps, and the
+// The ready check, the field word in all-in-one mode, the wizard's admin code and ready check steps, and the
 // Open here buttons, rendered without a browser.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -7,8 +7,9 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { joinTargets } from '../src/lib/joinTargets.js';
 import { JoinPage } from '../src/pages/Join.js';
 import { OverviewPage } from '../src/pages/Overview.js';
+import { RolesPage } from '../src/pages/Roles.js';
 import { fieldStatus } from '../src/shell/status.js';
-import { CrewCodesStep, ReadyStep } from '../src/wizard/Wizard.js';
+import { AdminCodeStep, ReadyStep } from '../src/wizard/Wizard.js';
 
 (globalThis as { window?: unknown }).window ??= {};
 
@@ -22,10 +23,11 @@ function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
     programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$' }],
     packs: [],
     app: { port: 8720, bindings: [], experimental: { ftcRobotControlUnverified: false } },
+    adminCode: { set: true, isDefault: false },
     roles: [
-      { role: 'admin', label: 'Admin', codeSet: true, sessions: 1 },
-      { role: 'scorer', label: 'Scorer', codeSet: true, sessions: 0 },
-      { role: 'official', label: 'Official', codeSet: true, sessions: 0 },
+      { role: 'admin', label: 'Admin', sessions: 1 },
+      { role: 'scorer', label: 'Scorer', sessions: 0 },
+      { role: 'official', label: 'Official', sessions: 0 },
     ],
     session: { role: 'admin', expiresAt: '2026-01-02T00:00:00Z' },
     sessions: [],
@@ -145,16 +147,24 @@ describe('Overview', () => {
 });
 
 describe('wizard steps', () => {
-  it('crew codes ask for both codes and show which are set', () => {
-    const t = text(render(<CrewCodesStep onDone={() => {}} onBack={() => {}} />, stubDesk()));
-    expect(t).toContain('Scorer code');
-    expect(t).toContain('Official code (head referee)');
-    expect(t).toContain('Skip for now');
-    expect(t).toContain('✓ Set');
-    expect(t).toContain('Continue');
-    const unset = text(render(<CrewCodesStep onDone={() => {}} onBack={() => {}} />, stubDesk({ roles: [{ role: 'admin', label: 'Admin', codeSet: true, sessions: 1 }] })));
-    expect(unset).toContain('Not set');
-    expect(unset).toContain('Set the codes and continue');
+  it('the admin code step starts at 2027 in plain sight, and keeps a code that is set', () => {
+    const fresh = render(<AdminCodeStep onDone={() => {}} />, stubDesk({ adminCode: { set: false, isDefault: false } }));
+    expect(fresh).toMatch(/<input id="admin-code"[^>]*type="text"[^>]*value="2027"/);
+    expect(text(fresh)).toContain('Set the admin code');
+    const set = render(<AdminCodeStep onDone={() => {}} />, stubDesk());
+    expect(text(set)).toContain('The admin code is already set on this computer.');
+    expect(text(set)).toContain('Keep it and continue');
+    expect(text(set)).toContain('Change the code');
+    expect(set).not.toContain('id="admin-code"');
+    // The default code note points to the button beside it, not to a page.
+    const isDefault = text(render(<AdminCodeStep onDone={() => {}} />, stubDesk({ adminCode: { set: true, isDefault: true } })));
+    expect(isDefault).toContain('The admin code is still the default, 2027. Change it here');
+    expect(isDefault).not.toContain('Roles and access page');
+    const roles = text(render(<RolesPage {...({} as Parameters<typeof RolesPage>[0])} />, stubDesk({ adminCode: { set: true, isDefault: true } })));
+    expect(roles).toContain('The admin code is still the default, 2027. Change it here');
+    expect(roles).not.toContain('Roles and access page');
+    // Signed out: the step asks for the code before setup goes on.
+    expect(text(render(<AdminCodeStep onDone={() => {}} />, stubDesk({ session: null }))).replace(/\s+/g, ' ')).toContain('Sign in with the admin code to set up this event');
   });
 
   it('the ready check step finishes setup with no Go to buttons', () => {

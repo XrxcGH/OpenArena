@@ -42,7 +42,6 @@ export interface PackChoice {
 export interface RoleStatus {
   role: Exclude<Role, 'viewer'>;
   label: string;
-  codeSet: boolean;
   sessions: number;
 }
 
@@ -61,7 +60,6 @@ export interface SessionInfo {
 
 export interface LockoutInfo {
   device: string;
-  door: Role;
   until: string;
   misses: number;
 }
@@ -178,6 +176,8 @@ export interface DeskInfo {
     bindings: NetworkBinding[];
     experimental: { ftcRobotControlUnverified: boolean };
   };
+  /** The one admin code: whether it is set, and whether it is still the default. */
+  adminCode: { set: boolean; isDefault: boolean };
   roles: RoleStatus[];
   /** The role this browser is signed in as, if any. */
   session: { role: Role; expiresAt: string } | null;
@@ -189,7 +189,7 @@ export interface DeskInfo {
   wizard: { needed: boolean; missing: string[] };
   /** The events on this computer (the Events home, the File menu). Absent from an older core. */
   library?: EventLibraryInfo;
-  /** A sentence when the codes file cannot be read (no code signs in) or was read from its copy. Absent from an older core. */
+  /** A sentence when the codes file cannot be read (no one can sign in) or was read from its copy. Absent from an older core. */
   accessFault?: string | null;
   /** Whether this browser is the desk without a session, and why. Absent from an older core. */
   deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
@@ -261,8 +261,8 @@ export interface EventLibraryInfo {
 // Wizard
 // ---------------------------------------------------------------------------
 
-/** The wizard's steps, in order (first-run wizard, steps 1 to 8). */
-export const WIZARD_STEPS = ['adminCode', 'host', 'program', 'event', 'network', 'teams', 'codes', 'ready'] as const;
+/** The wizard's steps, in order (first-run wizard, steps 1 to 7). */
+export const WIZARD_STEPS = ['adminCode', 'host', 'program', 'event', 'network', 'teams', 'ready'] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 
 export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
@@ -272,7 +272,6 @@ export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
   event: 'Name and dates',
   network: 'Network',
   teams: 'Teams',
-  codes: 'Crew codes',
   ready: 'Ready check',
 };
 

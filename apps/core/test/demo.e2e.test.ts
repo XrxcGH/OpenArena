@@ -15,13 +15,14 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
-import { DEMO_EVENT_KEY, DEMO_PACK_ID, runDemo, type DemoCodes, type DemoSetup } from '../src/demo.js';
+import { DEMO_EVENT_KEY, DEMO_PACK_ID, runDemo, type DemoSetup } from '../src/demo.js';
 import { BUILTIN_PACKS, PackRegistry } from '../src/allinone/packs.js';
 import { replay } from '../src/state/reduce.js';
 import { Device } from './device.js';
 
 const SURFACES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'surfaces');
-const CODES: DemoCodes = { admin: 'demo-admin-k7q', desk: 'demo-desk-m4r', official: 'demo-ref-p2w', scorer: 'demo-scr-t9v' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'demo-admin-k7q';
 
 // The fictional demo game with short periods, so a live match runs on the timer in about a second.
 const demoPack = BUILTIN_PACKS.find((p) => p.packId === DEMO_PACK_ID)!;
@@ -45,7 +46,7 @@ beforeAll(async () => {
     { dataDir: join(dir, 'event'), settingsDir: join(dir, 'machine'), lan: false, surfacesDir: SURFACES, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' },
     { packs: new PackRegistry([quickPack]), loopbackIsDesk: false },
   );
-  demo = await runDemo(core, { codes: CODES, teamCount: 8, matchesPerTeam: 3, playMatches: 2, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'e2e' });
+  demo = await runDemo(core, { adminCode: CODE, teamCount: 8, matchesPerTeam: 3, playMatches: 2, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'e2e' });
 }, 60_000);
 
 afterAll(async () => {
@@ -82,13 +83,13 @@ describe('demo mode: a fictional FTC scrimmage, end to end', () => {
   it('runs a live match: load, start, timer, scorer entry, referee commit, post, and rankings', async () => {
     const key = demo.matchKeys[2]!;
     const desk = new Device(base);
-    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
     const ref = new Device(base);
-    expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     const tablets = new Map<string, Device>();
     for (const st of core.engine.stations()) {
       const t = new Device(base);
-      expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+      expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
       tablets.set(st.stationId, t);
     }
     expect([...tablets.keys()].sort()).toEqual(['blue', 'field', 'red']);
@@ -140,7 +141,7 @@ describe('demo mode: a fictional FTC scrimmage, end to end', () => {
     // No scorer entries and no codes on a public screen.
     const text = JSON.stringify(pub.body);
     expect(text).not.toContain('live-tablet-');
-    for (const code of Object.values(CODES)) expect(text).not.toContain(code);
+    expect(text).not.toContain(CODE);
 
     const season = await viewer.get('/api/public-season');
     expect(season.body.pack.packId).toBe(DEMO_PACK_ID);
@@ -156,11 +157,11 @@ describe('demo mode: a fictional FTC scrimmage, end to end', () => {
   it('keeps the codes out of the log, and the state replays from the log byte for byte', () => {
     const all = [...core.log.previous, ...core.log.events];
     const text = JSON.stringify(all);
-    for (const code of Object.values(CODES)) expect(text).not.toContain(code);
+    expect(text).not.toContain(CODE);
     expect(canonicalize(replay(all, initialState()))).toBe(canonicalize(core.state()));
   });
 
   it('refuses to run the demo over an event that already exists', async () => {
-    await expect(runDemo(core, { codes: CODES })).rejects.toThrow(/empty event folder/);
+    await expect(runDemo(core, { adminCode: CODE })).rejects.toThrow(/empty event folder/);
   });
 });

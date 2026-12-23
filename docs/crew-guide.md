@@ -6,7 +6,8 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 
 - Install OpenArena from the latest release. Releases are not signed yet, so Windows warns on first run. The [README](../README.md#install) says how to check the file.
 - Copy the same installer to a USB drive, so a second laptop can be set up with no internet.
-- Keep the admin code somewhere only the event lead can get to. Changing the admin code takes the current one.
+- Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Tell it only to the crew, because anyone who has it can sign in as any role.
+- To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
 ## Start of an event day
 
@@ -15,7 +16,7 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 3. Check the mode badge. It says whether OpenArena scores the event (all-in-one) or a field system does (linked). This beta cannot read a field system, so in linked mode screens show no matches, schedule, or scores.
 4. Open **Overview** and read the **Ready check** card. Fix each row marked to check.
 5. Open **Reports and backup** and set the USB backup (next section).
-6. Open **Join codes**. Open the audience display, field timer, and pit display, and scan the codes with the tablets. Scorers sign in with the scorer code, and the head referee with the Official code.
+6. Open **Join codes**. Open the audience display, field timer, and pit display, and scan the codes with the tablets. Each tablet asks for the admin code. The page it opened decides whether it signs in as a scorer or as the head referee.
 7. If OpenArena shows a **Restart** notice, press **Restart the core now** between matches.
 8. In all-in-one mode, run a practice match: **Event** menu, then **Start a practice match**. It does not count toward rankings.
 
@@ -34,7 +35,7 @@ OpenArena backs up after every committed score and every 5 minutes. Until you pi
 4. Press **Set backup folder**. A first backup is written right away, into a folder named `openarena-backup-` followed by the event key.
 5. Check the page now and then for **Last good backup**. Before you unplug the drive, press **Back up now** and wait for **Backup written**.
 
-A backup holds the event log, the event settings, and the team list. It does not hold codes, network choices, the security certificate, or the exports.
+A backup holds the event log, the event settings, and the team list. It does not hold the admin code, network choices, the security certificate, or the exports.
 
 ## Move to another laptop
 
@@ -44,7 +45,7 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 
 1. If the old laptop still works, press **Back up now** on it, wait for **Backup written**, then close OpenArena there. Only one laptop should run the event.
 2. Install OpenArena on the new laptop and open it.
-3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the codes and the network, which stay with this laptop. Use the same codes as before. Pick the event network. You can skip the teams.
+3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the admin code and the network, which stay with this laptop. Use the same admin code as before. Pick the event network. You can skip the teams.
 4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
 5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**.
 6. Read the date in the dialog. A note that the backup is for another event is expected: it names your real event. Type the admin code and press **Stage the restore**.
@@ -65,4 +66,4 @@ The core is the part of OpenArena that runs the event. The window says what is w
 
 Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. Its backups are kept.
 
-To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the codes and the certificate keys.
+To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the admin code (scrambled) and the certificate keys.

@@ -152,7 +152,7 @@ function AbortDialog({ ask, state, onClose }: { ask: AbortAsk; state: OpenArenaS
     const r = await post('/api/match/abort', { matchKey: ask.matchKey });
     setBusy(false);
     if (r.ok) notify(`${ask.name} aborted.`, 'ok');
-    else if (r.signIn === 'official') notify('Abort needs the Official code. Use Abort on Matches to sign in as Official.', 'err');
+    else if (r.signIn === 'official') notify('Abort needs an Official. Use Abort on Matches to sign in as Official.', 'err');
     else notify(r.says ?? 'OpenArena refused the abort.', 'err');
     onClose();
   };

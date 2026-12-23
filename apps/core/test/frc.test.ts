@@ -7,7 +7,8 @@ import { publicSeason } from '../src/season.js';
 import type { PackChoiceOut, ProgramChoiceOut } from '../src/desk/catalog.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 
 /** Fixture teams from the FRC profile's fixture range, never real team numbers. */
 const teamsCsv = (count: number) => ['number,displayName', ...Array.from({ length: count }, (_, i) => `${25500 + i},Fixture Team ${i + 1}`)].join('\n');
@@ -50,12 +51,8 @@ async function boot(name: string): Promise<RunningCore> {
 async function setUp(core: RunningCore, packId: string, teams: number, matchesPerTeam: number) {
   const base = () => `http://127.0.0.1:${core.port}`;
   const admin = new Device(base);
-  const first = await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin });
+  const first = await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE });
   expect(first.status, JSON.stringify(first.body)).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    const r = await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-  }
   const settings = await admin.post('/api/event/settings', { settings: eventSettings(packId) });
   expect(settings.status, JSON.stringify(settings.body)).toBe(200);
   const finish = await admin.post('/api/wizard/finish');
@@ -68,11 +65,11 @@ async function setUp(core: RunningCore, packId: string, teams: number, matchesPe
   expect(pub.status, JSON.stringify(pub.body)).toBe(200);
 
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   const ref = new Device(base);
-  expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+  expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
   const tablets = { red: new Device(base), blue: new Device(base) };
-  for (const t of Object.values(tablets)) expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+  for (const t of Object.values(tablets)) expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
   return { admin, desk, ref, tablets };
 }
 
@@ -134,7 +131,7 @@ describe('an FRC event on the REBUILT pack', () => {
   });
 
   it('refuses FRC robot control at the core, and Stop All still answers without a gate', async () => {
-    const r = await core.robot.act('setting', { value: 'test', reason: 'Shop test.', acknowledgeUnverified: true, adminCode: CODES.admin });
+    const r = await core.robot.act('setting', { value: 'test', reason: 'Shop test.', acknowledgeUnverified: true, adminCode: CODE });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.says).toMatch(/^Robot control is not available for this program\./);
     const stop = await core.robot.act('stop-all', {});

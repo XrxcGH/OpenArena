@@ -111,16 +111,16 @@ describe('End early asks first', () => {
   });
 });
 
-describe('the Official code box', () => {
+describe('the Official sign-in box', () => {
   it('says what the code is for, as its label and its accessible name', () => {
-    const value: DeskContextValue = { desk: { roles: [{ role: 'official', label: 'Official', codeSet: true, sessions: 0 }] } as unknown as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+    const value: DeskContextValue = { desk: { roles: [{ role: 'official', label: 'Official', sessions: 0 }] } as unknown as DeskInfo, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
     const html = renderToString(
       <DeskContext.Provider value={value}>
         <OfficialSignIn verb="abort" onSignedIn={() => {}} />
       </DeskContext.Provider>,
     );
-    expect(html).toContain('<span>Official code (needed to abort a match or correct a score)</span>');
-    expect(html).toContain('aria-label="Official code (needed to abort a match or correct a score)"');
+    expect(html).toContain('<span>Admin code (needed to abort a match or correct a score)</span>');
+    expect(html).toContain('aria-label="Admin code (needed to abort a match or correct a score)"');
   });
 });
 

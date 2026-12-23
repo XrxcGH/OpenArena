@@ -12,22 +12,20 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'rea
 import { post, useDesk } from '../../desk.js';
 import './allinone.css';
 
-/** Whether this computer holds the Official role now, and whether an Official code exists to sign in with. */
-export function useOfficial(): { has: boolean; codeSet: boolean; expiresAt: string | null } {
+/** Whether this computer holds the Official role now. */
+export function useOfficial(): { has: boolean; expiresAt: string | null } {
   const { desk } = useDesk();
   // /api/desk sends the session's roles beside its first role; tests pass an empty DeskInfo.
   const session = desk?.session as { roles?: readonly string[]; expiresAt?: string } | null | undefined;
   return {
     has: session?.roles?.includes('official') ?? false,
-    codeSet: desk?.roles?.find((r) => r.role === 'official')?.codeSet ?? true,
     expiresAt: session?.expiresAt ?? null,
   };
 }
 
-/** The inline Official sign-in: the code, then the action it was asked for. */
+/** The inline Official sign-in: the admin code, then the action it was asked for. */
 export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; onSignedIn: () => unknown; onCancel?: () => void }) {
-  const { refresh, go } = useDesk();
-  const official = useOfficial();
+  const { refresh } = useDesk();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,18 +36,6 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
       Cancel
     </button>
   ) : null;
-
-  if (!official.codeSet) {
-    return (
-      <div className="aio-official" role="group" aria-label="Official sign-in">
-        <p className="aio-muted">No Official code is set yet. An admin sets it on Roles and access, on this computer.</p>
-        <button type="button" className="btn" onClick={() => go('roles')}>
-          Go to Roles and access
-        </button>
-        {cancel}
-      </div>
-    );
-  }
 
   const submit = async () => {
     if (!code || busy) return;
@@ -80,14 +66,14 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
     <div className="aio-official" role="group" aria-label="Official sign-in">
       <span className="aio-official-role">Role: Official</span>
       <label className="aio-field" htmlFor={inputId}>
-        <span>Official code (needed to abort a match or correct a score)</span>
+        <span>Admin code (needed to abort a match or correct a score)</span>
         <input
           id={inputId}
           className="input"
           type="password"
           autoComplete="off"
           autoFocus
-          aria-label="Official code (needed to abort a match or correct a score)"
+          aria-label="Admin code (needed to abort a match or correct a score)"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={onKey}
@@ -109,7 +95,7 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
 
 /**
  * A button for an Official-only action. When this computer needs the Official
- * code first, it says "(Official)" and opens the sign-in under the row; after
+ * sign-in first, it says "(Official)" and opens the sign-in under the row; after
  * the sign-in the action runs at once.
  */
 export function OfficialButton({

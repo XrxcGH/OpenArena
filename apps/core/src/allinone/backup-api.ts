@@ -10,6 +10,7 @@
 
 import { basename } from 'node:path';
 import { message, says, type Role } from '@openarena/domain';
+import { codeDevice } from '../desk/access.js';
 import type { ApiRoute } from './api.js';
 import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
 
@@ -125,7 +126,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (c.body.confirm !== true) return fail(400, BACKUP_SAYS.confirmFirst);
       const code = c.body.adminCode;
       if (typeof code !== 'string' || code.length === 0) return fail(403, says('access.adminCodeNeeded'));
-      const check = await d.access.check(c.device, 'admin', code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
+      const check = await d.access.check(codeDevice(c.req), code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
       if (!check.ok) return fail(403, check.says);
       const path = pathOf(c);
       const refused = checkBackup(d, r, path);

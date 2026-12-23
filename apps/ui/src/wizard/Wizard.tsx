@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
+  DEFAULT_ADMIN_CODE,
   HOST_KIND_LABELS,
+  MIN_CODE_LENGTH,
   MODE_CHOICES,
   PRODUCT_NAME,
   WIZARD_STEPS,
@@ -17,9 +19,11 @@ import {
 } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { BackToEvents } from '../events/BackToEvents.js';
+import { AdminGate } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
 import { ReadinessList, wizardReadinessInput } from '../shell/Readiness.js';
 import { NetworkPicker } from '../pages/Displays.js';
+import { ChangeCodeDialog } from '../pages/Roles.js';
 import { Callout } from '../shell/pageKit.js';
 import { TeamImport } from '../pages/Teams.js';
 
@@ -34,14 +38,15 @@ export function offeredPrograms<P extends { programId: string }>(programs: P[], 
 }
 
 /**
- * The first-run wizard: eight steps, saved as it goes. Nothing has a default
- * where the person must choose (whose event, the program, the field system
- * mode, and the codes). Every other page opens after Finish.
+ * The first-run wizard: seven steps, saved as it goes. Nothing has a default
+ * where the person must choose (whose event, the program, and the field
+ * system mode); the admin code starts at 2027 and is set only by finishing its
+ * step. Every other page opens after Finish.
  */
 export function Wizard() {
   const { desk, refresh, restartCore } = useDesk();
-  const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
-  const [step, setStep] = useState<WizardStep>(adminSet ? 'host' : 'adminCode');
+  const adminSet = desk.adminCode.set;
+  const [step, setStep] = useState<WizardStep>(adminSet && desk.event && desk.session?.role === 'admin' ? 'host' : 'adminCode');
   const [draft, setDraft] = useState<StoredEvent>(() => desk.event ?? blankEvent());
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -68,7 +73,7 @@ export function Wizard() {
   const next = () => setStep(WIZARD_STEPS[Math.min(index + 1, WIZARD_STEPS.length - 1)]!);
   const back = () => {
     setProblems([]);
-    setStep(WIZARD_STEPS[Math.max(index - 1, adminSet ? 1 : 0)]!);
+    setStep(WIZARD_STEPS[Math.max(index - 1, 0)]!);
   };
 
   const finish = async () => {
@@ -86,10 +91,7 @@ export function Wizard() {
   let content;
   switch (step) {
     case 'adminCode':
-      content = <AdminCodeStep onDone={async () => {
-        await refresh();
-        setStep('host');
-      }} />;
+      content = <AdminCodeStep onDone={next} />;
       break;
     case 'host':
       content = (
@@ -114,7 +116,7 @@ export function Wizard() {
             <input type="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
             <span>This is an official event (FIRST official status). Official events run linked only.</span>
           </label>
-          <Nav busy={busy} onBack={null} onNext={async () => {
+          <Nav busy={busy} onBack={back} onNext={async () => {
             if (!hostChosen) return setProblems(['Choose whose event this is.']);
             if (await save(['hostKind', 'hostName', 'official'])) next();
           }} />
@@ -245,9 +247,6 @@ export function Wizard() {
         </>
       );
       break;
-    case 'codes':
-      content = <CrewCodesStep onDone={next} onBack={back} />;
-      break;
     case 'ready':
       content = <ReadyStep onBack={back} onFinish={() => void finish()} busy={busy} />;
       break;
@@ -297,100 +296,7 @@ function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: (() => void) | n
   );
 }
 
-type CrewRole = 'scorer' | 'official';
-
-/** Wizard step 7: the scorer and Official codes, each typed twice, with the admin code once. Skippable. */
-export function CrewCodesStep({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
-  const { desk, refresh } = useDesk();
-  const [codes, setCodes] = useState<Record<CrewRole, { code: string; confirm: string }>>({ scorer: { code: '', confirm: '' }, official: { code: '', confirm: '' } });
-  const [adminCode, setAdminCode] = useState('');
-  const [problems, setProblems] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const isSet = (role: CrewRole) => desk.roles.some((r) => r.role === role && r.codeSet);
-  const typed = (['scorer', 'official'] as const).filter((r) => codes[r].code !== '' || codes[r].confirm !== '');
-  const bothSet = isSet('scorer') && isSet('official');
-  const setCode = (role: CrewRole, patch: Partial<{ code: string; confirm: string }>) => setCodes((c) => ({ ...c, [role]: { ...c[role], ...patch } }));
-
-  const submit = async () => {
-    if (typed.length === 0) {
-      if (bothSet) return onDone();
-      return setProblems(['Type a scorer code or an Official code, or press Skip for now.']);
-    }
-    const p: string[] = [];
-    for (const role of typed) {
-      p.push(...codeProblems(role, codes[role].code));
-      if (codes[role].code !== codes[role].confirm) p.push('The two codes do not match. Type the same code twice.');
-    }
-    if (!adminCode) p.push('Type the admin code.');
-    if (p.length > 0) return setProblems(p);
-    setBusy(true);
-    for (const role of typed) {
-      const r = await post('/api/codes/set', { role, code: codes[role].code, confirm: codes[role].confirm, adminCode });
-      if (!r.ok) {
-        setBusy(false);
-        setProblems(r.problems ?? [r.says]);
-        await refresh();
-        return;
-      }
-      setCode(role, { code: '', confirm: '' });
-    }
-    setBusy(false);
-    setAdminCode('');
-    setProblems([]);
-    await refresh();
-    onDone();
-  };
-
-  const row = (role: CrewRole, label: string) => (
-    <div className="field-grid" key={role}>
-      <div className="field-row">
-        <label htmlFor={`${role}-code`}>
-          {label} <span className={`badge ${isSet(role) ? 'ok' : 'off'}`}>{isSet(role) ? '✓ Set' : 'Not set'}</span>
-        </label>
-        <input id={`${role}-code`} className="input" type="password" autoComplete="new-password" value={codes[role].code} onChange={(e) => setCode(role, { code: e.target.value })} />
-      </div>
-      <div className="field-row">
-        <label htmlFor={`${role}-confirm`}>Type it again</label>
-        <input id={`${role}-confirm`} className="input" type="password" autoComplete="new-password" value={codes[role].confirm} onChange={(e) => setCode(role, { confirm: e.target.value })} />
-      </div>
-    </div>
-  );
-
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-    >
-      <p>Scorer tablets sign in with the scorer code. The head referee signs in with the Official code, which also unloads a stopped match, sets a replay, and corrects a score. Codes belong to this computer and every event on it.</p>
-      <Problems items={problems} />
-      {row('scorer', 'Scorer code')}
-      {row('official', 'Official code (head referee)')}
-      <div className="field-grid">
-        <div className="field-row">
-          <label htmlFor="crew-admin">Admin code</label>
-          <input id="crew-admin" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
-        </div>
-      </div>
-      <p className="hint">You can set them later on Roles and access.</p>
-      <div className="actions" style={{ marginTop: 16 }}>
-        <button type="button" className="btn" onClick={onBack} disabled={busy}>
-          Back
-        </button>
-        <span className="spacer" />
-        <button type="button" className="btn" onClick={onDone} disabled={busy}>
-          Skip for now
-        </button>
-        <button type="submit" className="btn primary" disabled={busy}>
-          {bothSet && typed.length === 0 ? 'Continue' : 'Set the codes and continue'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** Wizard step 8: the ready check before Finish. Its rows have no Go to buttons: the pages open after Finish. */
+/** Wizard step 7: the ready check before Finish. Its rows have no Go to buttons: the pages open after Finish. */
 export function ReadyStep({ onBack, onFinish, busy }: { onBack: () => void; onFinish: () => void; busy: boolean }) {
   const { desk } = useDesk();
   return (
@@ -410,22 +316,46 @@ export function ReadyStep({ onBack, onFinish, busy }: { onBack: () => void; onFi
   );
 }
 
-function AdminCodeStep({ onDone }: { onDone: () => Promise<void> }) {
-  const [code, setCode] = useState('');
-  const [confirm, setConfirm] = useState('');
+/**
+ * Wizard step 1. The field starts at the default code, in plain sight, and
+ * nothing is set until the person presses the button. A computer that already
+ * has a code keeps it, or changes it with the current one.
+ */
+export function AdminCodeStep({ onDone }: { onDone: () => unknown }) {
+  const { desk, refresh } = useDesk();
+  const [code, setCode] = useState<string>(DEFAULT_ADMIN_CODE);
+  const [changing, setChanging] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  if (desk.adminCode.set) {
+    return (
+      <AdminGate what="set up this event">
+        <p>The admin code is already set on this computer. Every device signs in with it. Keep it, or change it with the current one.</p>
+        {desk.adminCode.isDefault ? <p className="hint">{says('access.defaultCodeHere')}</p> : null}
+        <div className="actions" style={{ marginTop: 16 }}>
+          <button type="button" className="btn" onClick={() => setChanging(true)}>
+            Change the code
+          </button>
+          <span className="spacer" />
+          <button type="button" className="btn primary" onClick={() => onDone()}>
+            Keep it and continue
+          </button>
+        </div>
+        {changing ? <ChangeCodeDialog onClose={() => setChanging(false)} /> : null}
+      </AdminGate>
+    );
+  }
   const submit = async () => {
-    const p = codeProblems('admin', code);
-    if (code !== confirm) p.push('The two codes do not match. Type the same code twice.');
+    const p = codeProblems(code);
     if (p.length > 0) return setProblems(p);
     setBusy(true);
-    const r = await post('/api/wizard/admin-code', { code, confirm });
-    setBusy(false);
-    if (!r.ok) return setProblems(r.problems ?? [r.says]);
-    setCode('');
-    setConfirm('');
-    await onDone();
+    const r = await post('/api/wizard/admin-code', { code, confirm: code });
+    if (!r.ok) {
+      setBusy(false);
+      return setProblems(r.problems ?? [r.says]);
+    }
+    await refresh();
+    onDone();
   };
   return (
     <form
@@ -434,19 +364,13 @@ function AdminCodeStep({ onDone }: { onDone: () => Promise<void> }) {
         void submit();
       }}
     >
-      <p>OpenArena ships with no codes. Choose the admin code now. It unlocks setup, role codes, and the mode switch. Keep it off paper that leaves the desk.</p>
+      <p>Every device signs in with this one code: the desk, the scorer tablets, and the head referee. Keep {DEFAULT_ADMIN_CODE}, or type your own.</p>
       <Problems items={problems} />
-      <div className="field-grid">
-        <div className="field-row">
-          <label htmlFor="admin-code">Admin code</label>
-          <input id="admin-code" className="input" type="password" autoComplete="new-password" value={code} onChange={(e) => setCode(e.target.value)} />
-        </div>
-        <div className="field-row">
-          <label htmlFor="admin-confirm">Type it again</label>
-          <input id="admin-confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-        </div>
+      <div className="field-row">
+        <label htmlFor="admin-code">Admin code</label>
+        <input id="admin-code" className="input" type="text" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
       </div>
-      <p className="hint">At least 8 characters, not a straight run like 12345678. Codes are stored only as hashes.</p>
+      <p className="hint">At least {MIN_CODE_LENGTH} characters, not one character repeated or a straight run like 1234. You can change it later on Roles and access.</p>
       <div className="actions">
         <span className="spacer" />
         <button type="submit" className="btn primary" disabled={busy}>

@@ -1,14 +1,15 @@
 /**
- * Roles and codes. OpenArena ships with no codes: every code is set at
- * first run. Codes travel only in POST bodies and are stored as salted slow
- * hashes; no code value is ever logged.
+ * Roles and the admin code. One admin code opens every door, and the role a
+ * device signs in as decides what it may do. A person sets the code at first
+ * run. It travels only in POST bodies and is stored as a salted slow hash; its
+ * value is never logged.
  */
 
 export type Role = 'viewer' | 'desk' | 'talent' | 'scorer' | 'official' | 'fieldLead' | 'judgeAdvisor' | 'admin';
 
 export const ROLES: readonly Role[] = ['viewer', 'desk', 'talent', 'scorer', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
 
-/** Roles that need a code. Viewer needs none. */
+/** Roles that sign in with the admin code. Viewer needs none. */
 export const CODED_ROLES: readonly Exclude<Role, 'viewer'>[] = ['desk', 'talent', 'scorer', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -28,18 +29,18 @@ export const ADULT_ONLY_ROLES: readonly Role[] = ['official', 'fieldLead'];
 /** QR sign-in is never offered for these. */
 export const NO_QR_SIGN_IN: readonly Role[] = ['admin', 'fieldLead'];
 
-export function minimumCodeLength(role: Role): number {
-  return role === 'admin' ? 8 : 6;
-}
+/** What the wizard fills in for the admin code. It is public, so robot control stays off while it is in use. */
+export const DEFAULT_ADMIN_CODE = '2027';
+
+export const MIN_CODE_LENGTH = 4;
 
 /** Trivial codes refused at setup. The donor's published defaults are refused by the trivial-sequence rule too. */
 const BLOCKED_CODES = new Set(['password', 'openarena', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
 
-/** Plain sentences for every reason a code is refused; empty when the code is acceptable. */
-export function codeProblems(role: Role, code: string): string[] {
+/** Plain sentences for every reason an admin code is refused; empty when the code is acceptable. */
+export function codeProblems(code: string): string[] {
   const problems: string[] = [];
-  const min = minimumCodeLength(role);
-  if (code.length < min) problems.push(`The ${ROLE_LABELS[role]} code needs at least ${min} characters.`);
+  if (code.length < MIN_CODE_LENGTH) problems.push(`The admin code needs at least ${MIN_CODE_LENGTH} characters.`);
   const lower = code.toLowerCase();
   if (BLOCKED_CODES.has(lower)) problems.push('That code is on the list of codes that are too easy to guess.');
   if (/^(.)\1+$/.test(code)) problems.push('A code cannot be one character repeated.');

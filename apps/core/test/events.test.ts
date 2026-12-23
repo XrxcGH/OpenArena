@@ -11,7 +11,6 @@ import { matchRoute } from '../src/routes.js';
 import { Device } from './device.js';
 
 const ADMIN = 'Kestrel-Harbor-42';
-const SCORER = 'scorer-shop-code-8841';
 
 let dir: string;
 let root: string;
@@ -202,8 +201,7 @@ describe('deleting an event while another is open', () => {
 describe('opening another event', () => {
   it('Stop All first, then robot control off, a backup, sessions ended, and desk.event.closed', async () => {
     // A scorer tablet signed in, a backup folder set, and the simulator robot on.
-    expect((await admin.post('/api/codes/set', { role: 'scorer', code: SCORER, confirm: SCORER, adminCode: ADMIN })).status).toBe(200);
-    expect((await scorer.post('/api/session', { role: 'scorer', code: SCORER })).status).toBe(200);
+    expect((await scorer.post('/api/session', { role: 'scorer', code: ADMIN })).status).toBe(200);
     core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
     expect(new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
     const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
