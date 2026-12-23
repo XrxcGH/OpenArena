@@ -87,6 +87,7 @@ class Clock {
 
   /** The instant, or why there is none. A time without an offset is local to the event. */
   read(value: unknown, what: string): { ms: number } | { problem: string } {
+    if (value === '') return { problem: `${what} is empty. Type it.` };
     const m = typeof value === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}(?:\.\d{1,3})?))?(Z|[+-]\d{2}:\d{2})?$/.exec(value.trim()) : null;
     const wall = m ? Date.parse(`${m[1]}T${m[2]}:${m[3] ?? '00'}Z`) : NaN;
     // A day such as February 30 rolls over, so check that it comes back the same.
@@ -112,12 +113,12 @@ const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 function numberProblems(input: ScheduleFitInput): string[] {
   const problems: string[] = [];
-  if (!isNumber(input.cycleTimeSec) || input.cycleTimeSec <= 0) problems.push('The cycle time must be more than 0 seconds.');
-  else if (input.cycleTimeSec < input.matchSec) problems.push(`The cycle time is shorter than a match. A match runs ${minutes(input.matchSec)}, so the next one cannot start on that field sooner.`);
+  if (!isNumber(input.cycleTimeSec) || input.cycleTimeSec <= 0) problems.push('Minutes between starts on one field must be a number more than 0.');
+  else if (input.cycleTimeSec < input.matchSec) problems.push(`Minutes between starts on one field must be at least ${Math.ceil(input.matchSec / 0.6 - 1e-9) / 100}, as long as a match runs.`);
   const gap = input.minGapMatches;
   if (gap !== undefined && (!Number.isInteger(gap) || gap < 0 || gap > 100)) problems.push('The turnaround in matches must be a whole number from 0 to 100.');
   const rest = input.turnaroundMin;
-  if (rest !== undefined && (!isNumber(rest) || rest < 0 || rest > 600)) problems.push('The turnaround in minutes must be a number from 0 to 600.');
+  if (rest !== undefined && (!isNumber(rest) || rest < 0 || rest > 600)) problems.push('Shortest team rest in minutes must be a number from 0 to 600.');
   const most = input.maxMatchesPerTeam;
   if (most !== undefined && (!Number.isInteger(most) || most < 1 || most > MOST_MATCHES_PER_TEAM)) problems.push(`The most matches per team must be a whole number from 1 to ${MOST_MATCHES_PER_TEAM}.`);
   if (input.takeTurns !== undefined && typeof input.takeTurns !== 'boolean') problems.push('Taking turns must be true or false.');
@@ -337,11 +338,12 @@ function oneMoreWords(more: FitOneMore, stop: FitStop, resetSec: number): string
   const ways = [`${hours(more.extraMinutes)} more on the last day`];
   if (more.cycleTimeSec !== null) {
     const short = more.resetSec! < resetSec ? `, which leaves ${minutes(more.resetSec!)} to reset the field instead of ${minutes(resetSec)}` : '';
-    ways.push(`a cycle of ${minutes(more.cycleTimeSec)}${short}`);
+    // In the unit of the box on the page, rounded down so that it works as typed.
+    ways.push(`${Math.floor(more.cycleTimeSec / 0.6) / 100} minutes between starts on one field${short}`);
   }
   if (more.fieldsTogether) ways.push('fields that start their matches at the same time');
-  if (stop === 'turnaround') ways.push('a shorter turnaround');
-  const why = stop === 'turnaround' ? 'The turnaround stops it' : 'Time stops it';
+  if (stop === 'turnaround') ways.push('a shorter team rest');
+  const why = stop === 'turnaround' ? 'The team rest stops it' : 'Time stops it';
   return `${why} there. ${count(more.matchesPerTeam, 'match', 'matches')} per team needs ${count(more.startsShort, 'more start time', 'more start times')}: ${ways.join(', or ')}.`;
 }
 
@@ -496,7 +498,7 @@ function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, l
   else out.push(f.stoppedBy === 'limit' ? `The limit of ${count(limit, 'match', 'matches')} per team stops it there.` : `OpenArena schedules at most ${MOST_MATCHES_PER_TEAM} matches per team.`);
   if (f.spareStarts > 0) out.push(`${count(f.spareStarts, 'start time is', 'start times are')} left over.`);
   if (f.mixingPauses > 0) out.push(`${count(f.mixingPauses, 'short wait is', 'short waits are')} added from the spare time, so the same teams do not always play together.`);
-  else if (tight) out.push('The turnaround leaves little room to mix teams, so partners may repeat. A shorter turnaround or fewer matches per team helps.');
+  else if (tight) out.push('The team rest leaves little room to mix teams, so partners may repeat. A shorter team rest or fewer matches per team helps.');
   return out;
 }
 

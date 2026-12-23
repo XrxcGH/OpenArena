@@ -64,7 +64,7 @@
 /* A replay's name ("M13 R") steps down to stay on its line. */
 .pit .tbl td.m[data-long] { font-size: var(--d-fine); }
 .pit .tbl td.r, .pit .tbl th.r { text-align: right; }
-.pit .tbl td.dim { color: var(--theme-ink-muted); font-size: var(--pit-dim); }
+.pit .tbl td.dim { text-align: left; color: var(--theme-ink-muted); font-size: var(--pit-dim); }
 .pit .tbl .mono { font-family: var(--theme-font-mono); }
 .pit .tbl td .rkc { display: inline-grid; place-items: center; min-width: calc(60 * var(--px)); height: calc(40 * var(--px)); border-radius: var(--d-corner-xs); }
 .pit .tbl td .rkc[data-top] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }

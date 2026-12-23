@@ -11,6 +11,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
+import { laterDay } from '../shared/event-time.js';
 import {
   PIT_LIST_ROWS,
   PIT_RANK_ROWS,
@@ -139,7 +140,8 @@ export function nowCard(state, nowMs, opts) {
 
 /**
  * The on-deck card: the first upcoming match not on a field yet, with its
- * start time and whether that time is an estimate. Null when none is left.
+ * start time and whether that time is an estimate. The day of a match on
+ * a later day stands in place of the call to queuing. Null when none is left.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {PitOptions} opts
@@ -149,7 +151,7 @@ export function deckCard(state, nowMs, opts) {
   const row = deckRows(state, nowMs, null).find((r) => r.onDeck);
   if (!row) return null;
   return {
-    label: nowCardLine([ARENA_WORDS.onDeck, ARENA_WORDS.reportToQueuing]),
+    label: nowCardLine([ARENA_WORDS.onDeck, laterDay(row.atMs, nowMs) || ARENA_WORDS.reportToQueuing]),
     short: matchShort(row.record.match),
     time: row.atMs === null ? '' : opts.clockText(row.atMs),
     timeLabel: row.atMs === null ? '' : row.label,
@@ -186,7 +188,7 @@ export function scheduleView(state, nowMs, opts) {
   const note = allPlayed(state) ? SAYS.allPlayed.what : field && full.length > NOTE_LINE ? field : full;
   const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
   const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
-  return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
+  return { rows, note, timesNote: deckTimesNote(shown, nowMs), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };
 }
 
 /** An alliance number from the playoffs' by-match map, or null. @param {unknown} v @returns {number | null} */
@@ -251,4 +253,32 @@ export function pitListPages(state, wide) {
     across,
     missing: Object.keys(state.teams ?? {}).some((t) => !byTeam[t]),
   };
+}
+
+/**
+ * The turns of the left part: after each page of rankings comes the pit list,
+ * each going through its own pages in order. With more pages of rankings the
+ * pit list starts over early. With more pit pages they are shared out over
+ * the rankings, so no page comes back later than after one turn of all pages.
+ * The number at the end keeps each turn apart, so the Rotator can find its
+ * place again.
+ * @param {number} rankPages
+ * @param {number} pitPages
+ * @returns {string[]} "0 0" for the first rankings page, "pits 0 0" for the first pit page
+ */
+export function pitTurns(rankPages, pitPages) {
+  const turns = [];
+  if (rankPages && pitPages > rankPages) {
+    for (let i = 0, pit = 0; i < rankPages; i += 1) {
+      turns.push(`${i} 0`);
+      for (; pit < Math.floor(((i + 1) * pitPages) / rankPages); pit += 1) turns.push(`pits ${pit} 0`);
+    }
+    return turns;
+  }
+  // Until both are at their first page again.
+  for (let i = 0; i === 0 || (rankPages && i % rankPages) || (pitPages && i % pitPages); i += 1) {
+    if (rankPages) turns.push(`${i % rankPages} ${Math.floor(i / rankPages)}`);
+    if (pitPages) turns.push(`pits ${i % pitPages} ${Math.floor(i / pitPages)}`);
+  }
+  return turns;
 }

@@ -40,6 +40,16 @@ const where = (p: PitsSlice): Record<string, string> => Object.fromEntries(addPi
 const labels = (area: object) => pitsView(layout([{ areaId: 'a', name: 'Hall', rows: 2, columns: 3, cells: [], ...area }]), []).areas[0]!.cells.map((c) => c.label);
 
 describe('a pit layout', () => {
+  it('names a pit kept for something else that a smaller layout drops, before and after', () => {
+    const small = [{ ...GYM, columns: 3, cells: [] }];
+    const r = refusal(planPitLayout(layout(), small));
+    expect(r).toMatchObject({ code: 'confirm', says: 'This change takes away 1 pit kept for something else. Confirm the change to go on.', problems: ['B4, kept for Pit desk, would be gone.'] });
+    expect(planPitLayout(layout(), small, { allowLosing: true })).toMatchObject({ ok: true, says: expect.stringContaining('These kept pits are gone: B4 (Pit desk).') });
+    // A whole area goes the same way. A pit opened for a team on purpose does not ask.
+    expect(refusal(planPitLayout(layout(), [])).problems).toEqual(['B4, kept for Pit desk, would be gone.']);
+    expect(planPitLayout(layout(), [{ ...GYM, cells: [] }]).ok).toBe(true);
+  });
+
   it('labels pits by row letter and number, or with plain numbers, from a chosen start', () => {
     expect(labels({})).toEqual(['A1', 'A2', 'A3', 'B1', 'B2', 'B3']);
     expect(labels({ labels: { style: 'letters', startRow: 'Z', startNumber: 10 } })).toEqual(['Z10', 'Z11', 'Z12', 'AA10', 'AA11', 'AA12']);
@@ -81,7 +91,7 @@ describe('a pit layout', () => {
     expect(where(grown)).toEqual({ '99901': 'A1', '99902': 'B2' });
     const smaller = [{ ...GYM, rows: 1, cells: [] }];
     const r = refusal(planPitLayout(p, smaller));
-    expect(r).toMatchObject({ status: 409, code: 'confirm', problems: ['Team 99902 would lose pit B2.'] });
+    expect(r).toMatchObject({ status: 409, code: 'confirm', says: 'This change takes away the pit of 1 team and takes away 1 pit kept for something else. Move them first, or confirm the change.', problems: ['Team 99902 would lose pit B2.', 'B4, kept for Pit desk, would be gone.'] });
     const forced = planPitLayout(p, smaller, { allowLosing: true });
     expect(where(done(forced))).toEqual({ '99901': 'A1' });
     expect(forced).toMatchObject({ says: expect.stringContaining('99902') });

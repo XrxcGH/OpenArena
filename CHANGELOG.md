@@ -4,6 +4,8 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## Unreleased
 
+**Results and scoring**
+
 - **Corrected playoff results**: when a playoff result is corrected before the post, the public feed no longer shows before the post that it was first committed another way.
 - **Recount after a send back**: OpenArena asks the head referee also when the head referee set a value after the send back and the scorer then sends the old number again.
 - **Correct a disqualification**: a team that a correction said was there no longer shows as a no-show when it is disqualified later. The form no longer offers to disqualify a no-show whose match does not count, and the results table shows both marks when a team has both.
@@ -12,6 +14,30 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Correct a playoff score**: the question before a correction that changes the winner names the alliance that wins now and the one that won before. It scrolls into view and has a **Keep the old result** button. A correction that keeps the winner says that the winner and the bracket stay the same.
 - **Withdraw a team**: a match that waits for its replay changes too. A loaded or stopped match that keeps the team, or a replacement after Put a withdrawn team back, is named with what to do. Putting a team back also restores a no-show marked before it withdrew.
 - **Lost scorer on the head referee panel**: values scored as zero for a lost station are one row with one Drop button, so the fouls and Disqualify stay near. The panel and the desk's commit sheet speak of unused scorer values only when a scorer sent another value. A row no longer names its period twice.
+
+**Plan the event**
+
+- **Pit locks stay at the desk**: the "Everything" export (bundle.json) no longer holds which teams are locked to a pit, or why. It says where each team is now, but not where teams were before a random draw, because that would show who is locked. Files you saved with an older version still do.
+- **Schedule advice you can type**: the shorter time between starts that would fit one more match is now in minutes like the box, such as 5.11, and works as typed.
+- **Schedule page words**: the errors use the name of the box they are about, also under **Set the matches per team yourself**, and an empty time box says so. The page says that team rest runs from the end of one match to the start of the next.
+- **Pits**: a layout you typed but did not save stays when you look at another page. It keeps each pit closed that another window closed in the meantime. A smaller layout names each pit it drops that was kept for something else, such as Inspection, and asks first. A long Hebrew or Arabic team name on the pit map, on paper, and in the alliance table is cut at its end, not at its start.
+- **Team list**: when one scheduled team is missing from the list, the sentence is about one team.
+
+**Playoffs**
+
+- **Rest between playoff matches**: Alliances and playoffs now says where the planned rest starts: at the commit, not at the post. The times are planned as before. After a late post, start the next match later.
+
+**Reports and events**
+
+- **Restore words**: the button is now **Prepare the restore**. The restore still runs only when you restart OpenArena from there.
+- **Events**: the folder a restore kept shows when it was last open. Before, it said "Never".
+
+**Screens**
+
+- **Status card**: **Back at** is a time on the event's clock, at the desk and on every screen, also when the desk computer is set to another time zone.
+- **Times on every screen follow the event's time zone**, also on a tablet or TV set to another zone.
+- **A match on a later day has its day beside the time** on the audience display, the pit screen, the field timer, Overview, and Matches. The pit screen no longer tells teams to report to queuing for it, and Overview no longer calls it on time.
+- **Pit screen**: the pit list now comes after each page of rankings, not after all of them. When the rankings have more pages than the pit list, a team waits less for its pit, and each page of rankings comes back later. A long Hebrew or Arabic team name there is cut at its end.
 
 ## 0.1.0-beta.10
 

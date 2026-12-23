@@ -47,9 +47,10 @@ export function scheduleRequestProblems(req: ScheduleRequest, shape: ScheduleSha
     problems.push('Matches per team must be a whole number from 1 to 20.');
   }
   if (req.fieldIds.length === 0) problems.push('Choose at least one field.');
-  if (!(req.cycleTimeSec > 0)) problems.push('The cycle time must be more than 0 seconds.');
   if (Number.isNaN(Date.parse(req.startAt))) problems.push('The start time is not a date and time.');
-  if (!Number.isInteger(req.minGapMatches) || req.minGapMatches < 0) problems.push('The minimum gap must be a whole number of matches, 0 or more.');
+  if (!(req.cycleTimeSec > 0)) problems.push('Minutes between starts on one field must be a number more than 0.');
+  // The core works the gap out from the time between starts, so a wrong time is named alone.
+  else if (!Number.isInteger(req.minGapMatches) || req.minGapMatches < 0) problems.push('The minimum gap must be a whole number of matches, 0 or more.');
   for (const b of req.breaks) {
     if (Number.isNaN(Date.parse(b.startsAt)) || Number.isNaN(Date.parse(b.endsAt)) || Date.parse(b.endsAt) <= Date.parse(b.startsAt)) {
       problems.push(`The break "${b.label}" needs a start before its end.`);

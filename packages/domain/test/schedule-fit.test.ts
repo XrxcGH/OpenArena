@@ -201,7 +201,7 @@ describe('fitting as many matches as the days hold', () => {
     const draft = fitted(ask(12, { days: TWO_DAYS }), FRC, 500);
     const repeats = draft.quality.filter((q) => !q.passed && /Repeats$/.test(q.rule));
     expect(repeats.length).toBeGreaterThan(0);
-    for (const q of repeats) expect(q.says).toMatch(/should be enough\. A shorter turnaround helps most\. A different limit on matches per team or a new seed may help too\.$/);
+    for (const q of repeats) expect(q.says).toMatch(/should be enough\. A shorter team rest helps most\. A different limit on matches per team or a new seed may help too\.$/);
   });
 
   it('fits table play, where each table is a side of one team', () => {
@@ -253,11 +253,11 @@ describe('fitting as many matches as the days hold', () => {
       '2 teams play one extra match as a surrogate, because the teams do not divide evenly.',
       '48 matches, the last at 3:34 PM, off the field by 3:39 PM.',
       'A match holds its field for 5 minutes 40 seconds (the match and the reset), and is off it before a break or the end of the day.',
-'Time stops it there. 6 matches per team needs 7 more start times: 43 minutes more on the last day, or a cycle of 6 minutes 13 seconds.',
+'Time stops it there. 6 matches per team needs 7 more start times: 43 minutes more on the last day, or 6.21 minutes between starts on one field.',
       '2 start times are left over.',
     ]);
     // A cycle shorter than the match and the reset is still offered, with what it leaves for the reset.
-    expect(facts(ask(40, { cycleTimeSec: 340 }), FTC).says.join(' ')).toMatch(/or a cycle of 5 minutes \d+ seconds, which leaves 2 minutes \d+ seconds to reset the field instead of 3 minutes\./);
+    expect(facts(ask(40, { cycleTimeSec: 340 }), FTC).says.join(' ')).toMatch(/or 5\.\d+ minutes between starts on one field, which leaves 2 minutes \d+ seconds to reset the field instead of 3 minutes\./);
   });
 
   it('counts a break and a night as rest', () => {
@@ -311,6 +311,18 @@ describe('days, clocks, and nonsense', () => {
     expect(f.days[0]!.firstStart).toBe('2027-02-06T09:00:00.000-08:00');
   });
 
+  it('advises a time between starts that works as typed in the box', () => {
+    for (const n of [6, 7, 20]) {
+      for (const fieldIds of [['1'], ['1', '2']]) {
+        const input = ask(n, { days: [day(SAT, '09:00', '10:30', [])], fieldIds, cycleTimeSec: 460, matchSec: 160, resetSec: 300 });
+        const f = facts(input, FRC);
+        const typed = Number(/([\d.]+) minutes between starts/.exec(f.says.join(' '))?.[1]);
+        expect(typed, `${n} teams`).toBeGreaterThan(0);
+        expect(facts({ ...input, cycleTimeSec: Math.round(typed * 60_000) / 1000 }, FRC).matchesPerTeam, `${n} teams, ${typed}`).toBeGreaterThanOrEqual(f.oneMore!.matchesPerTeam);
+      }
+    }
+  });
+
   it('starts after a break that covers the first match, and merges breaks that overlap', () => {
     const f = facts(ask(12, { days: [day(SAT, '09:00', '16:00', [lunch(SAT, '12:30', '13:30'), lunch(SAT, '08:30', '09:20'), lunch(SAT, '12:00', '13:00')])] }), FTC);
     expect(f.days[0]!.firstStart).toBe('2027-02-06T09:20:00.000-08:00');
@@ -322,14 +334,16 @@ describe('days, clocks, and nonsense', () => {
     expect(problems({ days: [null as never] })).toEqual(['Day 1 needs a first match time and a stop time.']);
     expect(one({ endBy: undefined })).toEqual(['Day 1 needs a stop time: when the last match must start, or when it must end.']);
     expect(one({ firstMatchAt: '2027-02-30T09:00' })).toEqual(['Day 1: the first match time is not a date and time.']);
+    expect(one({ firstMatchAt: '' })).toEqual(['Day 1: the first match time is empty. Type it.']);
+    expect(one({ breaks: [{ ...lunch(SAT), endsAt: '' }] })).toEqual(['Day 1: the end of the break "Lunch" is empty. Type it.']);
     expect(one({ endBy: at(SAT, '08:00') })).toEqual(['Day 1 stops before its first match. Check the times.']);
     expect(one({ endBy: at('2027-02-16', '16:00') })).toEqual(['Day 1 is longer than 24 hours. Check the dates.']);
     expect(one({ breaks: [lunch(SAT, '13:00', '12:00')] })).toEqual(['Day 1: the break "Lunch" needs a start before its end.']);
     expect(one({ breaks: [lunch(SUN)] })).toEqual(['Day 1: the break "Lunch" is outside the day\'s matches. Check its times, or leave it out.']);
     expect(problems({ days: [day(SUN, '09:00', '16:00'), day(SAT, '09:00', '16:00')] })).toEqual(['Day 2 starts before day 1 stops. Put the days in order.']);
-    expect(problems({ cycleTimeSec: 60 })[0]).toMatch(/^The cycle time is shorter than a match\./);
-    expect(problems({ cycleTimeSec: '7' as never })).toEqual(['The cycle time must be more than 0 seconds.']);
-    expect(problems({ turnaroundMin: -1 })).toEqual(['The turnaround in minutes must be a number from 0 to 600.']);
+    expect(problems({ cycleTimeSec: 60 })[0]).toMatch(/^Minutes between starts on one field must be at least 2\.67, as long as a match runs\.$/);
+    expect(problems({ cycleTimeSec: '7' as never })).toEqual(['Minutes between starts on one field must be a number more than 0.']);
+    expect(problems({ turnaroundMin: -1 })).toEqual(['Shortest team rest in minutes must be a number from 0 to 600.']);
     expect(problems({ minGapMatches: 1.5 })).toEqual(['The turnaround in matches must be a whole number from 0 to 100.']);
     expect(problems({ maxMatchesPerTeam: 21 })).toEqual(['The most matches per team must be a whole number from 1 to 20.']);
     expect(problems({ fieldIds: ['1', '1'] })).toEqual(['A field is listed twice.']);

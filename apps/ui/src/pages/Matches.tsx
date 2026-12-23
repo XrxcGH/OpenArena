@@ -21,7 +21,7 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
-import { timeOf } from '../lib/time.js';
+import { startOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { useStopLabel } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
@@ -877,7 +877,7 @@ function UpNextCard({ field, timeZone, matches, now }: { field: FieldNow; timeZo
   // The same start time the projector, pit, and timer show: an estimate from the pace of play once there is one.
   const start = next ? upcomingStart(matches, now, field.fieldId, next.match.matchKey) : null;
   const startAt = start ? (start.atMs ?? NaN) : next ? Date.parse(next.match.scheduledStart) : NaN;
-  const startWords = next && Number.isFinite(startAt) ? `${timeOf(new Date(startAt).toISOString(), timeZone)} ${start?.kind ?? 'scheduled'}` : '';
+  const startWords = next && Number.isFinite(startAt) ? `${startOf(startAt, timeZone, now)} ${start?.kind ?? 'scheduled'}` : '';
   const holding = field.record && field.record.state === 'committed' && !isPracticeMatch(field.record.match) ? field.record : null;
   return (
     <Section title="Up next">

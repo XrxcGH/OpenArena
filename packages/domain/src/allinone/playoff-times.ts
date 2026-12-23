@@ -17,7 +17,7 @@ export interface PlayoffPace {
   matchMs: number;
   /** A new match starts at least this long from now, so the field and the teams are ready. */
   resetMs: number;
-  /** An alliance's rest from the end of its match to its next start. */
+  /** An alliance's rest from the commit of its match (from the end of the match once the result is corrected) to its next start. FTC manual 13.7.2 counts from the end of the match and T406 from the post. */
   restMs: number;
   /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. */
   breaksMs: Readonly<Record<string, number>>;

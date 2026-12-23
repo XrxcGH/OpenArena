@@ -10,6 +10,7 @@
  */
 
 import { formatClock } from './clock.js';
+import { laterDay, timeText } from './event-time.js';
 import {
   ARENA_WORDS,
   DQ_OUTCOME,
@@ -52,7 +53,7 @@ import {
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
- *   event?: { name: string, shortName?: string, fields?: unknown } | null,
+ *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown } | null,
  *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
@@ -548,7 +549,7 @@ export function returnLine(card, nowMs, clockText = defaultClockText) {
 
 /** @param {number} ms */
 function defaultClockText(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return timeText(ms);
 }
 
 /** How long a running match may go without the feed before the timer says it lost its link. */
@@ -714,13 +715,20 @@ export function deckRows(state, nowMs, fieldId, live = {}) {
 }
 
 /**
- * The deck's head note: which kind of times its rows show.
- * @param {Array<{ atMs: number | null, label: string, now: string }>} rows
+ * The deck's head note: which kind of times its rows show. When they are not
+ * all for today, the later day instead: "Sun, Mar 14", or where the day changes:
+ * "From Q40: Sun". It stands beside the event name, so it stays short.
+ * @param {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>} rows
+ * @param {number} nowMs
  */
-export function deckTimesNote(rows) {
-  if (rows.some((r) => !r.now && r.atMs !== null && r.label === ESTIMATE)) return TIMES_ESTIMATED;
-  if (rows.some((r) => !r.now && r.atMs !== null)) return TIMES_SCHEDULED;
-  return '';
+export function deckTimesNote(rows, nowMs) {
+  const timed = rows.filter((r) => !r.now && r.atMs !== null);
+  if (timed.length === 0) return '';
+  const days = timed.map((r) => laterDay(r.atMs, nowMs));
+  const turn = days.findIndex((d) => d !== days[0]);
+  const next = timed[turn];
+  if (next) return `From ${matchShort(next.record.match)}: ${days[turn]?.split(',')[0] || 'today'}`;
+  return days[0] || (timed.some((r) => r.label === ESTIMATE) ? TIMES_ESTIMATED : TIMES_SCHEDULED);
 }
 
 // ---------------------------------------------------------------------------

@@ -106,7 +106,7 @@ function TeamCell({ state, team, none = 'Not yet' }: { state: OpenArenaState; te
   if (!team) return <span className="aio-muted">{none}</span>;
   return (
     <span className="po-team">
-      <span className="num">{team}</span> <span className="aio-muted po-name">{nameOf(state, team)}</span>
+      <span className="num">{team}</span> <span className="aio-muted po-name" dir="auto">{nameOf(state, team)}</span>
     </span>
   );
 }
@@ -567,6 +567,7 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
       ) : null}
       <Section title={`Playoff bracket: ${view.label}`}>
         <BracketBoard view={view} teams={lineups} />
+        {view.champion === null ? <p className="aio-muted">{PLAYOFF_SAYS.rest}</p> : null}
       </Section>
       {view.places.length > 0 ? (
         <Section title="Places">

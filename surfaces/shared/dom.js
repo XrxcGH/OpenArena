@@ -4,6 +4,8 @@
  * text, never as markup, so a team name can never inject anything.
  */
 
+import { eventFormat, timeText } from './event-time.js';
+
 /**
  * Makes an element.
  * @param {string} tag
@@ -106,7 +108,7 @@ export function syncCredit(slot, on) {
 
 /** Wall time as "12:30 PM". @param {number} ms */
 export function wallClock(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return timeText(ms);
 }
 
 /**
@@ -115,7 +117,7 @@ export function wallClock(ms) {
  * @param {number} ms
  */
 export function shortClock(ms) {
-  const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(new Date(ms));
+  const parts = eventFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(ms);
   const from = parts.findIndex((p) => p.type === 'hour');
   const to = parts.findIndex((p) => p.type === 'minute');
   return from >= 0 && to >= from ? parts.slice(from, to + 1).map((p) => p.value).join('') : wallClock(ms);

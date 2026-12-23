@@ -9,7 +9,7 @@ import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import { PIT_LIST_ROWS, PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
 import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, allianceTag, stationNextLine } from '../shared/says.js';
-import { deckCard, nowCard, pitListPages, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
+import { deckCard, nowCard, pitListPages, pitTurns, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
 import { stationChip, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -43,6 +43,39 @@ function schedule(n: number, state: string, extra: Record<string, unknown> = {})
   });
   return stateWith(recs, { results: { 'demo:qm1': result('demo:qm1', 87, 64) }, event: { name: 'Demo Regional', fields: [{ fieldId: '1', label: 'Field 1' }] } });
 }
+
+describe('the turns of the left part of the pit screen', () => {
+  it('shows the pit list after every page of rankings, not after all of them', () => {
+    expect(pitTurns(5, 3).slice(0, 6)).toEqual(['0 0', 'pits 0 0', '1 0', 'pits 1 0', '2 0', 'pits 2 0']);
+    for (const [ranks, pits] of [[5, 3], [1, 4], [4, 2], [3, 3]] as const) {
+      const turns = pitTurns(ranks, pits);
+      expect(new Set(turns).size).toBe(turns.length);
+      // Each kind keeps its own order, also from the last turn to the first.
+      for (const [n, part] of [[ranks, turns.filter((t) => !t.startsWith('pits'))], [pits, turns.filter((t) => t.startsWith('pits')).map((t) => t.slice(5))]] as const) {
+        expect(part.length % n).toBe(0);
+        part.forEach((t, i) => expect(t.split(' ')[0]).toBe(String(i % n)));
+      }
+    }
+  });
+
+  it('never makes a pit page wait longer than one turn of all pages', () => {
+    expect(pitTurns(1, 2)).toEqual(['0 0', 'pits 0 0', 'pits 1 0']);
+    expect(pitTurns(2, 3)).toEqual(['0 0', 'pits 0 0', '1 0', 'pits 1 0', 'pits 2 0']);
+    for (let ranks = 1; ranks <= 6; ranks += 1) {
+      for (let pits = 1; pits <= 6; pits += 1) {
+        const pages = pitTurns(ranks, pits).map((t) => t.replace(/ \d+$/, ''));
+        const twice = [...pages, ...pages];
+        pages.forEach((p, i) => p.startsWith('pits') && expect(twice.indexOf(p, i + 1) - i, `${ranks} and ${pits}, ${p}`).toBeLessThanOrEqual(ranks + pits));
+      }
+    }
+  });
+
+  it('turns through one kind alone', () => {
+    expect(pitTurns(2, 0)).toEqual(['0 0', '1 0']);
+    expect(pitTurns(0, 2)).toEqual(['pits 0 0', 'pits 1 0']);
+    expect(pitTurns(0, 0)).toEqual([]);
+  });
+});
 
 describe('the pit now strip', () => {
   it('shows the running match with its period, live score, and clock', () => {

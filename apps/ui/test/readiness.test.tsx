@@ -144,6 +144,14 @@ describe('Overview', () => {
     expect(t).toMatch(/Q1 at .*, 10 min behind/);
     expect(t).toContain('0 of 1 played');
   });
+
+  it('gives the day of a next match on a later day, and does not call it on time', () => {
+    const later = new Date(Date.now() + 3 * 24 * 3600_000);
+    const day = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' }).format(later);
+    const t = text(render(<OverviewPage state={allInOne([record('qm1', 1, 'scheduled', '1', later.toISOString())])} />, stubDesk()));
+    expect(t).toContain(`Q1 at ${day}, `);
+    expect(t.toLowerCase()).not.toContain('on time');
+  });
 });
 
 describe('wizard steps', () => {

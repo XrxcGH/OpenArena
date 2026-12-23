@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { initialState, planScheduleFit, type DeskInfo, type OpenArenaState, type ScheduleDraft, type ScheduledMatch, type ScheduleFitInput, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { SchedulePage } from '../src/pages/Schedule.js';
-import { FitFacts, eventTimeToIso, fitFormFor, fitRequest, fitSentences, onSeveralDays } from '../src/pages/ScheduleFit.js';
+import { eventTimeToIso } from '../src/lib/time.js';
+import { FitFacts, fitFormFor, fitRequest, fitSentences, onSeveralDays } from '../src/pages/ScheduleFit.js';
 
 const NOW = new Date('2027-03-01T12:00:00Z');
 const teams = Array.from({ length: 26 }, (_, i) => String(99901 + i));
@@ -133,7 +134,7 @@ describe('how the fit reads', () => {
       [{}, 'most', /^OpenArena schedules at most 20/],
       [{ maxMatchesPerTeam: 7 }, 'limit', /^The limit of 7 matches/],
       [{ days: short, turnaroundMin: 0 }, 'time', /^Time stops it there\./],
-      [{ days: short, turnaroundMin: 30 }, 'turnaround', /^The turnaround stops it there\./],
+      [{ days: short, turnaroundMin: 30 }, 'turnaround', /^The team rest stops it there\./],
     ];
     for (const [over, stoppedBy, words] of cases) {
       const { facts } = plan(over);
@@ -150,7 +151,7 @@ describe('how the fit reads', () => {
   it('shows matches per team, rest, each day end by the event clock, and the balance once there is a draft', () => {
     const { facts } = plan({ cycleTimeSec: 480 });
     const html = render(<FitFacts fit={facts} matchSec={158} timeZone="America/New_York" />);
-    for (const text of [`>${facts.matchesPerTeam}<`, '5.3 min', 'On the draft', 'Sat, Mar 13', 'Sun, Mar 14', '9:00 AM']) expect(html).toContain(text);
+    for (const text of [`>${facts.matchesPerTeam}<`, '5.3 min', 'Not yet', 'At least, from the end of a match to the start of the next', 'Field clear at', 'Sat, Mar 13', 'Sun, Mar 14', '9:00 AM']) expect(html).toContain(text);
     const made = render(<FitFacts fit={facts} matchSec={158} timeZone={undefined} quality={[{ rule: 'sideBalance', passed: true, says: '', worst: 1 }, { rule: 'minTurnaround', passed: true, says: '', worst: 12.5 }]} />);
     expect(made).toContain('1 apart');
     expect(made).toContain('12.5 min');
@@ -160,7 +161,7 @@ describe('how the fit reads', () => {
 describe('the schedule page', () => {
   it('offers the fit first, with the choices, and keeps the other way under a fold', () => {
     const html = render(<SchedulePage state={eventState()} />);
-    for (const text of ['Make the schedule', 'Day 2: first match', 'Shortest team rest in minutes', 'Most matches per team (optional)', 'Fields take turns', 'Set the matches per team yourself']) expect(html).toContain(text);
+    for (const text of ['Make the schedule', 'Day 2: first match', 'Shortest team rest in minutes', 'Team rest runs from the end of one match to the start of the next.', 'Most matches per team (optional)', 'Fields take turns', 'Set the matches per team yourself']) expect(html).toContain(text);
     expect(html).not.toMatch(/[\u2013\u2014]/);
     expect(render(<SchedulePage state={eventState('2027-03-13', '2027-03-13', 1)} />)).not.toContain('Fields take turns');
     expect(render(<SchedulePage state={eventState()} />, false)).toContain('Sign in with the admin code to make the schedule');

@@ -13,6 +13,7 @@ import { onTabletState, setBar, tabletNow, tabletState, yesNoControl } from '../
 import { countBox, countHeld, typedCount } from '../shared/count.js';
 import { PRACTICE_LINE, SAYS, STRIP_WORDS } from '../shared/says.js';
 import { wallClock } from '../shared/dom.js';
+import { timeText } from '../shared/event-time.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
@@ -789,7 +790,7 @@ function slotSizes() {
 /** The wall time with seconds, for when a final was sent. @param {string} iso */
 function sentTime(iso) {
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
+  return Number.isFinite(ms) ? timeText(ms, true) : '';
 }
 
 /** Which cards' periods have not started, as a key, so the tick redraws only when one opens. @param {View} v */

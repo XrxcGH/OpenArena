@@ -14,6 +14,7 @@ import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
 import { fieldLabel, matchShort, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { timeText } from '../shared/event-time.js';
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
@@ -111,7 +112,7 @@ const sideWord = (id) => sideLabel(id, season.profile?.sides ?? []);
 /** A time of day with seconds, such as 10:41:07. @param {string} iso */
 const timeOf = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : timeText(d.getTime(), true);
 };
 
 /** Where a review stands, for the line that says what was done. @param {any} r */

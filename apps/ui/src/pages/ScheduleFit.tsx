@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
-import { timeOf } from '../lib/time.js';
+import { clock, dateOf, eventNow, timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout } from '../shell/pageKit.js';
@@ -39,8 +39,6 @@ function dayAfter(date: string): string {
   return DATE.test(date) ? new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '';
 }
 
-const clock = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-
 function usualDay(date: string, last: boolean): DayForm {
   return { date, start: '09:00', lunchFrom: '12:00', lunchTo: '13:00', stop: last ? '15:00' : '17:00', breaks: [] };
 }
@@ -52,28 +50,6 @@ function dayFrom(date: string, last: boolean, now: { date: string; min: number }
   if (date !== now.date || start <= 9 * 60 || start >= 23 * 60) return day;
   const stop = Math.min(24 * 60 - 1, Math.max(last ? 15 * 60 : 17 * 60, start + 3 * 60));
   return { ...day, start: clock(start), stop: clock(stop), ...(start >= 12 * 60 ? { lunchFrom: '', lunchTo: '' } : {}) };
-}
-
-/** The date and the minute of the day, by the event's clock. */
-function eventNow(timeZone: string | undefined, now: Date): { date: string; min: number } {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}) })
-      .formatToParts(now)
-      .map((x) => [x.type, x.value]),
-  );
-  return { date: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
-}
-
-/** The instant of a date and time typed on the event's clock ("2027-03-13T09:00"), or undefined when it is not one. */
-export function eventTimeToIso(local: string, timeZone: string | undefined): string | undefined {
-  const wall = Date.parse(`${local}Z`);
-  if (!local || Number.isNaN(wall)) return undefined;
-  const offsetAt = (ms: number): number => {
-    const there = eventNow(timeZone, new Date(ms));
-    return Date.parse(`${there.date}T${clock(there.min)}Z`) - ms;
-  };
-  // The second look settles a time close to a clock change.
-  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
 }
 
 /** The form of the last draft, so a second try starts from the first, without its days that are over. Null when it was not made to fit these days. */
@@ -145,11 +121,6 @@ export function onSeveralDays(matches: readonly ScheduledMatch[], timeZone: stri
   return new Set(matches.map((m) => dateOf(m.scheduledStart, timeZone))).size > 1;
 }
 
-function dateOf(iso: string, timeZone: string | undefined): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(t);
-}
-
 const STOP_WORDS: Record<FitStop, string> = { time: 'Time', turnaround: 'Team rest', limit: 'Most per team', most: 'Most allowed' };
 
 /** The core's sentences without the ones the tiles and the day table show: the sentence on what stops one more match, then the rest. Tested against the core's own sentences. */
@@ -178,12 +149,12 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
         <div>
           <dt>Shortest rest</dt>
           <dd className="num-big">{worst('minTurnaround') ?? Math.floor((fit.restSec - matchSec) / 6 + 0.001) / 10} min</dd>
-          <dd className="hint">At least, between a team&apos;s matches</dd>
+          <dd className="hint">At least, from the end of a match to the start of the next</dd>
         </div>
         <div>
           <dt>Red and blue</dt>
-          <dd className="num-big">{balance === undefined ? 'On the draft' : balance === 0 ? 'Even' : `${balance} apart`}</dd>
-          <dd className="hint">{balance === undefined ? 'Evened out when teams are dealt' : balance === 0 ? 'Every team plays both sides equally' : 'The most, for any one team'}</dd>
+          <dd className="num-big">{balance === undefined ? 'Not yet' : balance === 0 ? 'Even' : `${balance} apart`}</dd>
+          <dd className="hint">{balance === undefined ? 'Evened out when you make the schedule' : balance === 0 ? 'Every team plays both sides equally' : 'The most, for any one team'}</dd>
         </div>
         <div>
           <dt>Limited by</dt>
@@ -199,7 +170,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
               <th>Matches</th>
               <th>First match</th>
               <th>Last match</th>
-              <th>Off the field by</th>
+              <th>Field clear at</th>
             </tr>
           </thead>
           <tbody>
@@ -383,6 +354,7 @@ function FitCard({ state, make, onMake }: FitProps) {
           <input className="input" inputMode="numeric" value={form.most ?? (used ? String(used.matchesPerTeam) : '')} onChange={(e) => change({ most: e.target.value })} />
         </Labeled>
       </div>
+      <p className="aio-muted">Team rest runs from the end of one match to the start of the next. If your rules count it from the posted result, add the minutes you need to score and post.</p>
       {(settings?.fields.length ?? 0) > 1 ? (
         <label className="checkbox">
           <input type="checkbox" checked={form.takeTurns} onChange={(e) => change({ takeTurns: e.target.checked })} />

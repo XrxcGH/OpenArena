@@ -2,11 +2,11 @@
  * The Reports menu: schedule, results with breakdowns, rankings, the
  * corrections report, held entries, the alliances and the playoff bracket, pits,
  * and a JSON bundle with the log segment
- * that produced them. Written to the event folder's exports/ and served for
+ * that produced them, without pit locks and their reasons. Written to the event folder's exports/ and served for
  * download. Never carries codes or machine settings.
  */
 
-import type { AnyEnvelope } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPitsSet } from '@openarena/event-log';
 import {
   RECORD_LINE,
   alliancesCsv,
@@ -99,13 +99,28 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
             disputes: state.scoring.disputes,
             held: state.scoring.held,
             playoffs: publicPlayoffs(state) ?? null,
-            log: events(),
+            log: withoutPitLocks(events()),
           },
           null,
           2,
         )}\n`,
       };
   }
+}
+
+/**
+ * The log with pit locks and their reasons left at the desk. What was done,
+ * and to whom, would show a lock. So would the seed of a draw, or where teams
+ * were before it: only a locked team stays. Only the last change says where
+ * each team is.
+ */
+function withoutPitLocks(log: AnyEnvelope[]): AnyEnvelope[] {
+  const last = log.filter((e) => e.type === 'desk.pits.set').at(-1);
+  return log.map((e) => {
+    if (e.type !== 'desk.pits.set') return e;
+    const { areas, placements, byRole } = e.data as unknown as DeskPitsSet;
+    return { ...e, data: { areas, ...(e === last ? { placements: placements.map(({ team, areaId, row, column }) => ({ team, areaId, row, column })) } : {}), byRole } } as unknown as AnyEnvelope;
+  });
 }
 
 /** Writes every export to exports/; returns the names written. */

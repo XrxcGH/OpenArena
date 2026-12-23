@@ -162,7 +162,7 @@ export interface CardRules {
 export interface ScheduleRules {
   matchesPerTeamDefault: number;
   matchesPerTeamOptions: number[];
-  /** Minimum minutes from one result to the same team's next expected start. */
+  /** Minimum minutes between a team's matches. A schedule counts them from the end of one match to the start of the next. */
   minTurnaroundMin: number;
   /** The same minimum for playoff matches, when the rules give a different one. */
   playoffMinTurnaroundMin?: number;

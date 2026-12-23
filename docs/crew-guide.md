@@ -73,8 +73,8 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the admin code and the network, which stay with this laptop. Use the same admin code as before. Pick the event network. You can skip the teams.
 4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
 5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**.
-6. Read the date in the dialog. A note that the backup is for another event is expected: it names your real event. Type the admin code and press **Stage the restore**.
-7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you stage it again.
+6. Read the date in the dialog. A note that the backup is for another event is expected: it names your real event. Type the admin code and press **Prepare the restore**.
+7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you prepare it again.
 8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.
 9. Set the USB backup folder again (see above).
 10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**.

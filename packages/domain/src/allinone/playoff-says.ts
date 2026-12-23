@@ -110,6 +110,7 @@ export const PLAYOFF_SAYS = {
   backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,
   backupPool: (teams: string[]) => (teams.length > 0 ? `Backup teams, in rank order: ${teams.join(', ')}` : 'There are no backup teams left.'),
   status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', tied: 'Tied', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
+  rest: 'In the planned times, an alliance\'s rest starts at the commit of its last match, not at the post. After a correction it starts at the end of that match. If you post late, start its next match later.',
   replayed: 'Replayed after a tie',
   byDisqualification: 'Decided by disqualification',
   byTiebreak: (criterion: string) => `Decided on ${criterion}`,
