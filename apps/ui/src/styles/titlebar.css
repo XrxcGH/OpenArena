@@ -25,20 +25,18 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
-.titlebar :is(.tb-mark, .tb-center, .tb-left) {
+.titlebar :is(.tb-center, .tb-left) {
   -webkit-app-region: drag;
   app-region: drag;
 }
-/* A menu or popover is open, or the bar is revealed in full screen: the whole bar takes clicks (a click on empty bar
-   space closes the menu; a drag can never move or restore a full-screen window).  In the Windows frame the row is an
-   in-app menu row with no drag region. */
-.titlebar:is(.menu-open, .fs-reveal, .native-frame),
-.titlebar:is(.menu-open, .fs-reveal, .native-frame) * {
+/* A menu is open: the whole bar takes clicks, so a click on empty bar space closes the menu. */
+.titlebar.menu-open,
+.titlebar.menu-open * {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
 
-/* ---------------------------------------------------------------- left cluster: mark and menus */
+/* ---------------------------------------------------------------- left cluster: the menus */
 .tb-left {
   display: flex;
   align-items: center;
@@ -47,19 +45,6 @@
   height: 100%;
   /* 12 px from the window's left edge (Windows 11 rounds the corner). */
   padding-left: 12px;
-}
-/* macOS with the app's own bar: the traffic lights sit over the bar's left end, so the mark starts after them
-   (--titlebar-reserve-left, which TitleBar.tsx sets from the UI scale).  The measuring copy gets the same room, so the
-   narrow-width levels count it.  That strip stays a drag region; macOS handles clicks on the buttons itself. */
-.titlebar.mac-frame .tb-left {
-  padding-left: max(12px, var(--titlebar-reserve-left, 0px));
-}
-.tb-mark {
-  display: block;
-  flex: none;
-  width: 24px;
-  height: 17px;
-  color: var(--titlebar-mark);
 }
 /* One no-drag rectangle around the menubar; 4 px of inline padding keeps the first and last focus rings clear. */
 .tb-menus {
@@ -220,26 +205,6 @@
   display: inline-flex;
   flex: none;
 }
-.tb-action-add {
-  color: var(--titlebar-mark);
-}
-
-/* ---------------------------------------------------------------- browser placeholder for the caption buttons */
-.tb-caption-placeholder {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  width: var(--titlebar-reserve-right, 0px);
-  pointer-events: none;
-}
-.tb-caption-placeholder > span {
-  width: calc(46px / var(--css-zoom, 1));
-  height: 100%;
-  background: var(--titlebar-hover);
-  border-left: 1px solid var(--titlebar-bg);
-}
 
 /* ---------------------------------------------------------------- the off-screen measuring copy */
 /* A 0 x 0 clipping box, so the copy never adds to the bar's scroll width; the copy itself is laid out at its
@@ -270,45 +235,16 @@
 }
 
 /* ---------------------------------------------------------------- window states */
-/* Not focused: dimmed text (main dims the native button symbols at the same moment) and a 60 % mark. */
+/* Not focused: dimmed text (main dims the native button symbols at the same moment). */
 .titlebar.blurred :is(.tb-menu-btn, .tb-action, .tb-app, .tb-seg) {
   color: var(--titlebar-text-dim);
 }
-.titlebar.blurred .tb-mark {
-  opacity: 0.6;
-}
-.titlebar :is(.tb-app, .tb-seg, .tb-mark) {
+.titlebar :is(.tb-app, .tb-seg) {
   transition: color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 
-/* Full screen: hidden; Alt, F10, or the pointer resting at the top edge reveal it over the page (nothing moves). */
-.titlebar.fs-hidden {
-  display: none;
-}
-.titlebar.fs-reveal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 120;
-  height: var(--titlebar-h, 40px);
-  border-bottom: 1px solid var(--titlebar-divider);
-  box-shadow: var(--shadow-3);
-  animation: tb-reveal var(--dur) var(--ease) both;
-}
-@keyframes tb-reveal {
-  from {
-    transform: translateY(-100%);
-  }
-  to {
-    transform: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .titlebar.fs-reveal {
-    animation: none;
-  }
-  .titlebar :is(.tb-menu-btn, .tb-action, .tb-app, .tb-seg, .tb-mark) {
+  .titlebar :is(.tb-menu-btn, .tb-action, .tb-app, .tb-seg) {
     transition: none;
   }
 }
@@ -319,10 +255,6 @@
     background: Canvas;
     color: CanvasText;
     border-bottom: 1px solid CanvasText;
-  }
-  .tb-mark-a,
-  .tb-mark-b {
-    fill: CanvasText;
   }
   .tb-menu-btn,
   .tb-action {
@@ -344,9 +276,5 @@
   }
   .tb-menu-btn.open::after {
     background: Highlight;
-  }
-  .tb-caption-placeholder > span {
-    background: Canvas;
-    border-left-color: CanvasText;
   }
 }
