@@ -135,6 +135,19 @@ describe('core supervisor', () => {
 });
 
 describe('planned restart', () => {
+  it('a core that asks for a restart gets one, and an old core that asks late does not', () => {
+    const { procs, events, sup } = setup(1);
+    sup.start();
+    procs[0]!.say({ t: 'ready', port: 8720, url: 'http://127.0.0.1:8720/' });
+    procs[0]!.say({ t: 'restart' });
+    expect(procs[0]!.sent).toEqual([{ t: 'stop' }]);
+    expect(procs).toHaveLength(2);
+    expect(events.map((e) => e.t)).toEqual(['ready', 'planned']);
+    expect(sup.restartsInWindow).toBe(0);
+    procs[0]!.say({ t: 'restart' });
+    expect(procs).toHaveLength(2);
+  });
+
   it('stops the core cleanly and starts it again without spending the crash budget', () => {
     const { procs, events, sup } = setup(1);
     sup.start();

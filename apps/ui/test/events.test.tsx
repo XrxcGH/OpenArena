@@ -5,7 +5,7 @@ import { blankEvent, initialState, type DeskInfo, type EventDeleteDetails, type 
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
 import { DeleteButton, EventTable } from '../src/events/EventsHome.js';
-import { deleteEvent } from '../src/events/eventsApi.js';
+import { deleteEvent, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
 import { Wizard } from '../src/wizard/Wizard.js';
@@ -192,7 +192,10 @@ describe('the confirm dialog', () => {
 });
 
 describe('the delete dialog', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it('names the folder when another event looks the same', () => {
     const copy = summary({ id: 'shop-a-copy', keyClash: true });
@@ -215,6 +218,41 @@ describe('the delete dialog', () => {
     answer(404, { ok: false, says: 'OpenArena cannot find that event.' });
     expect((await deleteEvent('shop-a', 'code', reload)).ok).toBe(false);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('in a plain browser, restarts the core and loads the page again once the new one answers', async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const started = ['old', 'new'];
+    vi.stubGlobal('fetch', async (path: string) => {
+      calls.push(path);
+      if (path === '/api/desk' && calls.length === 2) throw new TypeError('the core is away');
+      const body = path === '/api/core/restart' ? { ok: true, startedAt: 'old' } : { health: { startedAt: started.shift() } };
+      return { ok: true, status: 200, json: async () => body };
+    });
+    const reload = vi.fn();
+    const done = restartFromBrowser(reload);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(reload).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await done).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(calls).toEqual(['/api/core/restart', '/api/desk', '/api/desk', '/api/desk']);
+  });
+
+  it('says so and stays when the core refuses to restart or never comes back', async () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    vi.stubGlobal('fetch', async () => ({ ok: false, status: 409, json: async () => ({ says: 'A match is running.' }) }));
+    expect(await restartFromBrowser(reload)).toBe(false);
+    vi.stubGlobal('fetch', async (path: string) => {
+      if (path === '/api/desk') throw new TypeError('gone');
+      return { ok: true, status: 200, json: async () => ({ ok: true, startedAt: 'old' }) };
+    });
+    const lost = restartFromBrowser(reload, 5000);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(await lost).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   const details = (over: Partial<EventDeleteDetails> = {}): EventDeleteDetails => ({ matchesScored: 42, lastChangedAt: '2027-01-17T12:00:00.000Z', backupFolder: 'E:/OpenArena $1 backups', backup: null, ...over });

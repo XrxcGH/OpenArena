@@ -28,6 +28,7 @@ import {
   modeSwitchRefusal,
   networkProblems,
   parseTeamsCsv,
+  robotsMayRun,
   says,
   teamProblems,
   duplicateNumbers,
@@ -95,6 +96,8 @@ export interface DeskDeps {
   deskTrust?: DeskTrust;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange?: () => void;
+  /** Restarts the core once this answer is out. Null: no one can start this run again. */
+  restart?: (() => void) | null;
   /** Called after the experimental robot control switch changes. */
   onExperimentalChange?: (on: boolean) => void;
   /** Problems a change to the team list would cause, such as dropping a scheduled team. */
@@ -591,6 +594,17 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/events/new', switchRoute('new'));
   on('POST', '/api/events/open', switchRoute('open'));
   on('POST', '/api/events/close', switchRoute('home'));
+
+  // For a browser on this computer. The OpenArena window restarts the core through its own bridge.
+  on('POST', '/api/core/restart', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    // A chosen event has already stopped the robots and ended any running match.
+    const { byKey } = deps.state().matches;
+    if (!deps.eventsLib?.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
+    json(ctx, 200, { ok: true, startedAt: deps.startedAt });
+    deps.restart();
+  });
 
   on('GET', '/api/events/details', (ctx) => {
     if (!needEventAdmin(ctx)) return;

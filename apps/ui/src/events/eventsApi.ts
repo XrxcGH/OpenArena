@@ -4,8 +4,8 @@
  * the desktop app then restarts the core to open the next one.
  */
 
-import type { EventDeleteDetails, EventLibraryInfo, EventSummary } from '@openarena/domain';
-import { post, type PostResult } from '../desk.js';
+import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary } from '@openarena/domain';
+import { fetchDesk, post, type PostResult } from '../desk.js';
 import { clearKept } from '../lib/kept.js';
 import { withSignIn } from '../lib/signInAsk.js';
 import { notify } from '../shell/toast.js';
@@ -77,6 +77,31 @@ export async function restartForSwitch(): Promise<boolean> {
     await bridge.restartCore();
     return true;
   }
-  notify('Stop the OpenArena core and start it again to open the event.', 'info');
+  return restartFromBrowser();
+}
+
+const RESTART_WAIT_MS = 60_000;
+const RESTART_POLL_MS = 1000;
+
+/**
+ * Restarts the core from a plain browser on this computer: asks the core, waits until the new one answers, then
+ * loads the page again. A refusal, or a core that does not come back, stays on screen until it is closed.
+ */
+export async function restartFromBrowser(reload: () => void = () => window.location.reload(), waitMs = RESTART_WAIT_MS): Promise<boolean> {
+  const r = await post<{ startedAt: string }>('/api/core/restart', {});
+  if (!r.ok) {
+    notify(r.says, 'err', 0);
+    return false;
+  }
+  notify(says('core.restarting'), 'info');
+  for (const until = Date.now() + waitMs; Date.now() < until; ) {
+    await new Promise((done) => setTimeout(done, RESTART_POLL_MS));
+    const next = await fetchDesk().catch(() => null);
+    if (next && next.health.startedAt !== r.startedAt) {
+      reload();
+      return true;
+    }
+  }
+  notify(says('core.restartLost'), 'err', 0);
   return false;
 }

@@ -85,6 +85,10 @@ export interface RunningCore {
   packs: PackRegistry;
 }
 
+/** Time for the answer to a restart to reach the page. */
+const RESTART_ANSWER_MS = 250;
+const SWITCH_RESTART_MS = 10_000;
+
 export interface StartOptions {
   now?: () => Date;
   /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
@@ -110,6 +114,10 @@ export interface StartOptions {
   home?: boolean;
   /** The open event's folder name in the library. */
   currentId?: string | null;
+  /** Closes this core and starts it again on the event library.json names. Absent: this run cannot be started again. */
+  requestRestart?: () => void;
+  /** How long a chosen event waits for the page that chose it to restart the core. After that the core restarts itself. */
+  switchRestartMs?: number;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -409,6 +417,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
   let switching: SwitchTarget['kind'] | null = null;
   let closed = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Restarts a moment from now, so the answer that says so gets out first. */
+  const restartSoon = (ms: number) => {
+    if (!options.requestRestart) return;
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (!closed) options.requestRestart?.();
+    }, ms);
+  };
   const switchEvent = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
@@ -451,6 +468,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       const sessionsEnded = access.endAllExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded }, byRole);
       library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      // A page that closed or lost its connection must not leave this half done. An unconfirmed STOP waits for a person to look at the robot.
+      if (stop.robotStop !== 'unconfirmed') restartSoon(options.switchRestartMs ?? SWITCH_RESTART_MS);
       return { ok: true, restartNeeded: true, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded, id };
     } catch (err) {
       switching = null;
@@ -552,6 +571,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     deskTrust,
     afterSetupChange: syncSetup,
     eventsLib: deskEvents,
+    restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
     // Turning the experimental switch off turns robot control off with it.
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
@@ -671,6 +691,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
+      if (restartTimer) clearTimeout(restartTimer);
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {
         await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });
