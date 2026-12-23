@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Signed-in calls for the working surfaces (scorer tablet, head referee
- * panel). The session lives in an HttpOnly cookie the core sets; a code is
+ * panel). The session lives in an HttpOnly cookie the core sets; the code is
  * sent once, in a POST body, and never stored on the device.
  */
 
@@ -62,7 +62,7 @@ export function signInForm(el, roles, done, title = 'Sign in') {
   const input = document.createElement('input');
   input.type = 'password';
   input.autocomplete = 'off';
-  input.placeholder = 'Code';
+  input.placeholder = 'Admin code';
   const button = document.createElement('button');
   button.type = 'submit';
   button.textContent = 'Sign in';

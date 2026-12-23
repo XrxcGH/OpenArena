@@ -14,13 +14,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { bracketView, initialState, matchName, selectionView } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
-import { DEMO_EVENT_KEY, runDemo, type DemoCodes } from '../src/demo.js';
+import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { playoffsSlice } from '../src/state/slices/playoffs.js';
 import { Device } from './device.js';
 
 const SURFACES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'surfaces');
-const CODES: DemoCodes = { admin: 'po-admin-k7q', desk: 'po-desk-m4r', official: 'po-ref-p2w', scorer: 'po-scr-t9v' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'po-admin-k7q';
 
 let root: string;
 beforeAll(() => {
@@ -40,16 +41,16 @@ interface Crew {
   seq: number;
 }
 
-async function crew(core: RunningCore, codes: { desk: string; official: string; scorer: string }): Promise<Crew> {
+async function crew(core: RunningCore, code: string): Promise<Crew> {
   const base = () => `http://127.0.0.1:${core.port}`;
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: codes.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code })).status).toBe(200);
   const ref = new Device(base);
-  expect((await ref.post('/api/session/sign-in', { role: 'official', code: codes.official })).status).toBe(200);
+  expect((await ref.post('/api/session/sign-in', { role: 'official', code })).status).toBe(200);
   const tablets = new Map<string, Device>();
   for (const st of core.engine.stations()) {
     const t = new Device(base);
-    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: codes.scorer })).status).toBe(200);
+    expect((await t.post('/api/session/sign-in', { role: 'scorer', code })).status).toBe(200);
     tablets.set(st.stationId, t);
   }
   return { desk, ref, tablets, seq: 0 };
@@ -90,8 +91,8 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
       { dataDir: join(root, 'ftc', 'event'), settingsDir: join(root, 'ftc', 'machine'), lan: false, surfacesDir: SURFACES, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' },
       { loopbackIsDesk: false },
     );
-    await runDemo(core, { codes: CODES, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
-    c = await crew(core, CODES);
+    await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
+    c = await crew(core, CODE);
     seeds = core.state().rankings.standings!.rows.map((r) => r.team);
   }, 120_000);
 
@@ -192,7 +193,7 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     expect(core.state().matches.byKey.sf4m1!.state).toBe('aborted');
     expect(since(core, stopMark).filter((e) => e.type.startsWith('playoff.') || e.type.startsWith('alliances.'))).toEqual([]);
     // What happens to a stopped match is the Official's call: the desk signs in as Official in place.
-    expect((await c.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await c.desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     expect((await c.desk.post('/api/match/unload', { matchKey: 'sf4m1' })).status).toBe(200);
     const reload = await c.desk.post('/api/match/load', { matchKey: 'sf4m1' });
     expect(reload.body.says).toContain('It is a replay, so scorer entries start fresh.');
@@ -291,8 +292,8 @@ describe('a disqualification, a late correction, and a commit that stops partway
       { dataDir: join(root, 'dq', 'event'), settingsDir: join(root, 'dq', 'machine'), lan: false, surfacesDir: SURFACES, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' },
       { loopbackIsDesk: false },
     );
-    await runDemo(core, { codes: CODES, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
-    c = await crew(core, CODES);
+    await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
+    c = await crew(core, CODE);
   }, 120_000);
 
   afterAll(async () => {
@@ -466,7 +467,7 @@ describe('a disqualification, a late correction, and a commit that stops partway
 });
 
 describe('FRC alliances of three, with a backup team', () => {
-  const FRC = { admin: 'po-frc-admin-71x', desk: 'po-frc-desk-k3', official: 'po-frc-ref-q8', scorer: 'po-frc-scr-5t' };
+  const FRC_CODE = 'po-frc-admin-71x';
   let core: RunningCore;
   let c: Crew;
 
@@ -476,8 +477,7 @@ describe('FRC alliances of three, with a backup team', () => {
       { loopbackIsDesk: false },
     );
     const admin = new Device(() => `http://127.0.0.1:${core.port}`);
-    expect((await admin.post('/api/wizard/admin-code', { code: FRC.admin, confirm: FRC.admin })).status).toBe(200);
-    for (const role of ['desk', 'official', 'scorer'] as const) await admin.post('/api/codes/set', { role, code: FRC[role], confirm: FRC[role], adminCode: FRC.admin });
+    expect((await admin.post('/api/wizard/admin-code', { code: FRC_CODE, confirm: FRC_CODE })).status).toBe(200);
     const settings = {
       eventKey: 'frc-playoff-scrim',
       name: 'FRC playoff scrimmage',
@@ -500,7 +500,7 @@ describe('FRC alliances of three, with a backup team', () => {
     expect((await admin.post('/api/teams/import', { csv })).status).toBe(200);
     const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 4, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
     expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
-    c = await crew(core, FRC);
+    c = await crew(core, FRC_CODE);
     // Selection seeds only teams with a counted match, so play until every team has one.
     for (const key of core.state().matches.order) {
       const rows = core.state().rankings.standings?.rows ?? [];

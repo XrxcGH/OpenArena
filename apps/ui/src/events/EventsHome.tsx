@@ -97,7 +97,7 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
 export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void }) {
   const { desk } = useDesk();
   const { list, problem } = useEventsList();
-  const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
+  const adminSet = desk.adminCode.set;
   const events = list?.events ?? [];
   const root = list?.library?.root ?? desk.library?.root ?? null;
 

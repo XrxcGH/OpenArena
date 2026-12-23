@@ -21,7 +21,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
-import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, type BenchGate, type OpenArenaState, type Role } from '@openarena/domain';
+import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   MODE_D_TEST2_NOTE,
   ModeDController,
@@ -47,7 +47,7 @@ const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin t
 /** After a restart no engine runs (a restart never re-enables a robot), though the log still says test. */
 export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when OpenArena restarted. Turn it off and on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';
-const NEEDS_FIELD_LEAD = 'This robot action needs the field lead. Sign in with the field lead code on this computer first.';
+const NEEDS_FIELD_LEAD = 'This robot action needs the field lead. Sign in as Field lead with the admin code on this computer first.';
 export type RobotTransportKind = 'sim' | 'udp';
 
 /** Who asked for a robot action, as the server resolved it: never from the request body. */
@@ -56,6 +56,8 @@ export interface RobotActor {
   roles: Role[];
   /** What the log records: the session's highest role, or `loopback` for this computer with no session. */
   label: string;
+  /** The signed-in device, so a wrong admin code here counts with its others. */
+  device?: string;
 }
 
 /** The highest role a session holds, for the log; `loopback` when there is none. */
@@ -101,9 +103,11 @@ export interface RobotServiceDeps {
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
   /** Checks the admin code. Absent: no admin code is set on this computer, so the switch stays off. */
-  verifyAdminCode?: ((code: string) => boolean | Promise<boolean>) | null;
+  verifyAdminCode?: ((code: string, device?: string) => boolean | Promise<boolean>) | null;
   /** Whether an admin code is set; when absent, having a verifier counts as set. */
   adminCodeSet?: () => boolean;
+  /** Whether the admin code is still the public default; while it is, robot control cannot be turned on. */
+  adminCodeIsDefault?: () => boolean;
   /**
    * The machine's experimental switch (Settings, behind the admin code and the
    * unverified acknowledgment). When given and off, robot control stays off.
@@ -315,6 +319,7 @@ export class RobotService {
     else if (purpose === 'bench') says.push('Bench tests on one hub: OpenArena sends nothing to a robot until a bench test runs.');
     else if (!this.engine) says.push(ROBOT_STOPPED_AT_RESTART);
     if (!this.adminCodeReady()) says.push('No admin code is set on this computer, so the experimental switch cannot be turned on.');
+    if (setting.value === 'off' && this.deps.adminCodeIsDefault?.()) says.push(line('robot.defaultCode'));
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) says.push(EXPERIMENTAL_OFF);
     if (this.engine?.transport === 'sim') says.push('Simulator: the robot on this panel is a fake Robot Controller inside OpenArena. No real robot is connected.');
     if (this.engine?.transport === 'udp') says.push(MODE_D_TEST2_NOTE);
@@ -618,12 +623,13 @@ export class RobotService {
     });
     if (refusals.length > 0) return this.no(refusals.join(' '));
     if (!this.deps.verifyAdminCode || !this.adminCodeReady()) return this.no('No admin code is set on this computer, so the experimental switch cannot be turned on.');
+    if (this.deps.adminCodeIsDefault?.()) return this.no(line('robot.defaultCode'));
     // The admin code typed here is what makes this the admin's action in the log.
     const byRole = 'admin';
     const code = typeof body.adminCode === 'string' ? body.adminCode : '';
     // A stop or turn-off that lands during an await below wins: this request is then refused.
     const gen = this.stopGen;
-    if (!(await this.deps.verifyAdminCode(code))) return this.no('That admin code is not right.', 403);
+    if (!(await this.deps.verifyAdminCode(code, actor.device))) return this.no('That admin code is not right.', 403);
     if (!reason) return this.no('Type the reason for turning on robot control. It goes in the log.', 400);
     if (body.acknowledgeUnverified !== true) return this.no(`Acknowledge first: ${UNVERIFIED_LABEL}`, 400);
     const transport: RobotTransportKind = body.transport === 'udp' ? 'udp' : 'sim';

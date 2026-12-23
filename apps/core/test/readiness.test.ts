@@ -12,7 +12,8 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { screenFrom } from '../src/http.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 const EVENT_SETTINGS = {
   eventKey: 'shop-scrimmage',
@@ -55,17 +56,14 @@ beforeAll(async () => {
     { loopbackIsDesk: false, defaultBackupDir: join(root, 'backups') },
   );
   const admin = new Device(base);
-  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
-  }
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   expect((await admin.post('/api/event/settings', { settings: EVENT_SETTINGS })).status).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
   expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
   desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   red = new Device(base);
-  expect((await red.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+  expect((await red.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
 });
 
 afterAll(async () => {

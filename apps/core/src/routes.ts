@@ -37,12 +37,12 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'GET', path: '/api/interfaces', role: 'admin', loopbackOnly: true, says: 'Network interfaces the wizard can bind.' },
 
   // Setup dashboard (apps/core/src/desk/api.ts). Admin routes also need an admin session; changes that
-  // matter most (codes, the mode switch, the experimental switch) need the admin code typed again.
+  // matter most (the admin code, the mode switch, the experimental switch) need the admin code typed again.
   { method: 'GET', path: '/api/desk', role: 'desk', loopbackOnly: true, says: 'Setup, roles, network, and health for the operator UI.' },
   { method: 'GET', path: '/api/session', role: 'viewer', loopbackOnly: false, says: 'Which role this device is signed in as.' },
-  { method: 'POST', path: '/api/session', role: 'viewer', loopbackOnly: false, says: 'Sign in with a role code (POST body only).' },
+  { method: 'POST', path: '/api/session', role: 'viewer', loopbackOnly: false, says: 'Sign in as a role with the admin code (POST body only).' },
   { method: 'POST', path: '/api/session/end', role: 'viewer', loopbackOnly: false, says: 'Sign out.' },
-  { method: 'POST', path: '/api/session/sign-in', role: 'viewer', loopbackOnly: false, says: 'Sign in with a role code; the scorer and referee tablets use this name.' },
+  { method: 'POST', path: '/api/session/sign-in', role: 'viewer', loopbackOnly: false, says: 'Sign in as a role with the admin code; the scorer and referee tablets use this name.' },
   { method: 'POST', path: '/api/session/sign-out', role: 'viewer', loopbackOnly: false, says: 'Sign out; the scorer and referee tablets use this name.' },
   { method: 'POST', path: '/api/wizard/admin-code', role: 'admin', loopbackOnly: true, says: 'Wizard step 1: set the admin code, only while none is set.' },
   { method: 'POST', path: '/api/wizard/finish', role: 'admin', loopbackOnly: true, says: 'Finish the first-run wizard.' },
@@ -54,7 +54,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/events/new', role: 'admin', loopbackOnly: true, says: 'Makes a new event folder and opens it; the core restarts.' },
   { method: 'POST', path: '/api/events/open', role: 'admin', loopbackOnly: true, says: 'Closes this event and opens another; the core restarts.' },
   { method: 'POST', path: '/api/events/close', role: 'admin', loopbackOnly: true, says: 'Closes this event and shows the Events home; the core restarts.' },
-  { method: 'POST', path: '/api/codes/set', role: 'admin', loopbackOnly: true, says: 'Set or change a role code.' },
+  { method: 'POST', path: '/api/codes/change', role: 'admin', loopbackOnly: true, says: 'Change the admin code, with the current one typed again.' },
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },
   { method: 'POST', path: '/api/settings/network', role: 'admin', loopbackOnly: true, says: 'Pick the networks and port to serve on.' },

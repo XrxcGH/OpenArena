@@ -49,8 +49,6 @@ async function post(action: string, body: unknown, headers: Record<string, strin
   const res = await fetch(url(`/api/robot/${action}`), { method: 'POST', headers: { 'content-type': 'application/json', cookie, ...headers }, body: JSON.stringify(body) });
   return { status: res.status, json: (await res.json()) as { ok: boolean; says?: string; signIn?: string; view?: RobotPanelView; stops?: Array<{ queued: boolean; says: string }> } };
 }
-const LEAD_CODE = 'field-lead-bench-4821';
-const DESK_CODE = 'desk-bench-code-5512';
 /** Runs the robot loop for `ms` of simulated time. */
 function run(ms: number) {
   for (let t = 0; t < ms; t += 20) {
@@ -80,15 +78,11 @@ describe('experimental FTC robot control in the core', () => {
   });
 
   it('the controls that start a robot need the field lead; a desk session gets 403 and stops stay ungated', async () => {
-    // Codes for this computer: the admin code through the wizard, then desk and field lead.
+    // The admin code for this computer, through the wizard; the desk and the field lead sign in with it.
     const admin = new Device(() => url(''));
     expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
-    for (const [role, code] of [['desk', DESK_CODE], ['fieldLead', LEAD_CODE]] as const) {
-      const r = await admin.post('/api/codes/set', { role, code, confirm: code, adminCode: CODE });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
-    }
     const desk = new Device(() => url(''));
-    expect((await desk.post('/api/session', { role: 'desk', code: DESK_CODE })).status).toBe(200);
+    expect((await desk.post('/api/session', { role: 'desk', code: CODE })).status).toBe(200);
     for (const action of ['go', 'new-match', 'init-auto', 'team-init', 'on-field']) {
       const r = await post(action, { matchKey: 'P1', name: 'Auto Near', byRole: 'fieldLead' }, {}, desk);
       expect(r.status, action).toBe(403);
@@ -97,7 +91,7 @@ describe('experimental FTC robot control in the core', () => {
     expect((await post('go', { byRole: 'fieldLead' }, {}, null)).status).toBe(403);
     expect((await post('stop-all', {}, {}, desk)).status).toBe(200);
     expect(core.log.events.filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'desk' });
-    expect((await lead.post('/api/session', { role: 'fieldLead', code: LEAD_CODE })).status).toBe(200);
+    expect((await lead.post('/api/session', { role: 'fieldLead', code: CODE })).status).toBe(200);
   });
 
   it('refuses a post from another site or without JSON', async () => {
@@ -274,6 +268,33 @@ describe('robot control gates', () => {
     const noCode = await c.robot.act('setting', body);
     expect(!noCode.ok && noCode.says).toMatch(/No admin code is set/);
     expect(c.robot.view().adminCodeReady).toBe(false);
+    await c.close();
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  it('refuses to turn robot control on while the admin code is still 2027, and Stop All still works', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-default-'));
+    const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'default-code', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    inHouseEvent(c);
+    const says = 'Robot control cannot be turned on while the admin code is the default, 2027. Change the admin code on the Roles and access page first.';
+    const admin = new Device(() => `http://127.0.0.1:${c.port}`);
+    expect((await admin.post('/api/wizard/admin-code', { code: '2027', confirm: '2027' })).status).toBe(200);
+    const flip = (adminCode: string) => admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode });
+    const refused = await flip('2027');
+    expect(refused.status).toBe(409);
+    expect(refused.body.says).toBe(says);
+    expect(c.machine.settings.experimental.ftcRobotControlUnverified).toBe(false);
+    // With the machine switch already on (an older setup), the event's own switch refuses too.
+    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    const body = { transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, fieldLeadConfirmed: true };
+    for (const value of ['test', 'on']) expect((await c.robot.act('setting', { ...body, value, adminCode: '2027' })).ok).toBe(false);
+    expect(await c.robot.act('setting', { ...body, value: 'test', adminCode: '2027' })).toMatchObject({ ok: false, says });
+    expect(c.robot.view().says).toContain(says);
+    expect((await c.robot.act('stop-all', {})).ok).toBe(true);
+    expect((await c.robot.act('setting', { value: 'off' })).ok).toBe(true);
+    expect((await admin.post('/api/codes/change', { code: CODE, confirm: CODE, adminCode: '2027' })).status).toBe(200);
+    expect((await flip(CODE)).status).toBe(200);
+    expect((await c.robot.act('setting', { ...body, value: 'test', adminCode: CODE })).ok).toBe(true);
     await c.close();
     rmSync(d, { recursive: true, force: true });
   });

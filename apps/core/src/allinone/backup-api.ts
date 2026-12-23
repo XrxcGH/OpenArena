@@ -125,7 +125,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (c.body.confirm !== true) return fail(400, BACKUP_SAYS.confirmFirst);
       const code = c.body.adminCode;
       if (typeof code !== 'string' || code.length === 0) return fail(403, says('access.adminCodeNeeded'));
-      const check = await d.access.check(c.device, 'admin', code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
+      const check = await d.access.check(c.device, code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
       if (!check.ok) return fail(403, check.says);
       const path = pathOf(c);
       const refused = checkBackup(d, r, path);

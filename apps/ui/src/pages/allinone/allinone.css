@@ -109,7 +109,7 @@
   align-self: center;
   font-weight: 600;
 }
-/* A refused Official code: the words carry the meaning, so color is not the only cue. */
+/* A refused sign-in: the words carry the meaning, so color is not the only cue. */
 .aio-sign-in-error {
   color: var(--stop);
   font-weight: 600;

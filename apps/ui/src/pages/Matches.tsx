@@ -362,7 +362,7 @@ function FieldConsole({
   const review = reviewReply as unknown as ReviewReply | null;
   const consoleReply = usePoll(std && key ? `/api/match/console?match=${encodeURIComponent(key)}` : null, 1000);
   const view = consoleReply?.ok ? (consoleReply as unknown as ConsoleReply) : null;
-  // EQ15: at a team-hosted practice the desk decides what happens to a stopped match, so no Official code is asked.
+  // EQ15: at a team-hosted practice the desk decides what happens to a stopped match, so no Official sign-in is asked.
   const deskDecides = view ? view.deskDecides : state.event.settings?.hostKind === 'teamHostedPractice';
   const needsOfficial = !official.has && !deskDecides;
   const next = state.matches.order.find((k) => {
@@ -588,7 +588,7 @@ function FieldConsole({
           <p className="mc-sub">
             {deskDecides
               ? 'The desk decides what happens next: set it for a replay, score what was played, or unload it.'
-              : 'An Official decides what happens next: set it for a replay, score what was played, or unload it. Each asks for the Official code on this computer.'}
+              : 'An Official decides what happens next: set it for a replay, score what was played, or unload it. Each asks for an Official sign-in on this computer, with the admin code.'}
           </p>
         ) : null}
 
@@ -652,7 +652,7 @@ function FieldConsole({
         ) : null}
         {std?.state === 'running' ? (
           <div className="mc-actions">
-            <p className="mc-note">{needsOfficial ? 'End early asks you to confirm, then scores what was played. Abort asks for the Official code.' : 'End early asks you to confirm, then scores what was played.'}</p>
+            <p className="mc-note">{needsOfficial ? 'End early asks you to confirm, then scores what was played. Abort asks for an Official sign-in, with the admin code.' : 'End early asks you to confirm, then scores what was played.'}</p>
             <EndEarlyButton name={name} busy={act.busy} onEnd={() => run('/api/match/end', { matchKey: key })} />
             <OfficialButton label="Abort" verb="abort" className="btn abort" icon={<Icon name="x" size={16} />} needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/abort', { matchKey: key })} />
           </div>
@@ -687,7 +687,7 @@ function FieldConsole({
         {std?.state === 'committed' && committed ? (
           <div className="mc-actions">
             <p className="mc-note">Screens say the head referee committed the score, and show it only when you post. Post shows the final score for 30 s, then Up next.</p>
-            <button type="button" className="btn" title="Corrections are on Results and rankings, with the Official code." onClick={() => go('results')}>
+            <button type="button" className="btn" title="Corrections are on Results and rankings, for a signed-in Official." onClick={() => go('results')}>
               Correct score…
             </button>
             <button type="button" className="btn primary" disabled={act.busy} onClick={() => void run('/api/match/post', { matchKey: key })}>

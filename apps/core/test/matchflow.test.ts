@@ -14,7 +14,8 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { RobotService } from '../src/robot.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 
 const EVENT_SETTINGS = {
@@ -65,10 +66,7 @@ async function boot(name: string): Promise<RunningCore> {
 async function setUp(core: RunningCore, opts: { hostKind?: string } = {}) {
   const base = () => `http://127.0.0.1:${core.port}`;
   const admin = new Device(base);
-  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
-  }
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   const settings = await admin.post('/api/event/settings', { settings: { ...EVENT_SETTINGS, ...(opts.hostKind ? { hostKind: opts.hostKind } : {}) } });
   expect(settings.status, JSON.stringify(settings.body)).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
@@ -78,11 +76,11 @@ async function setUp(core: RunningCore, opts: { hostKind?: string } = {}) {
   expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
 
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   const tablets = {} as Record<'red' | 'blue' | 'field', Device>;
   for (const st of ['red', 'blue', 'field'] as const) {
     const t = new Device(base);
-    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
     tablets[st] = t;
   }
   return { admin, desk, tablets, base };
@@ -175,7 +173,7 @@ describe('a stopped match on the core computer', () => {
     const refused = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
     expect(refused.status).toBe(403);
     expect(refused.body.signIn).toBe('official');
-    const signIn = await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official });
+    const signIn = await d.desk.post('/api/session/sign-in', { role: 'official', code: CODE });
     expect(signIn.status).toBe(200);
     expect(signIn.body.roles).toEqual(expect.arrayContaining(['desk', 'official']));
     const unload = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
@@ -205,7 +203,7 @@ describe('a stopped match on the core computer', () => {
   });
 
   it('Set for replay frees the field, and the replay loads on the same computer', async () => {
-    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     const replay = await d.desk.post('/api/match/replay', { matchKey: 'qm1' });
     expect(replay.status).toBe(200);
     expect(replay.body.says).toMatch(/is set for a replay\. Load it when the field is ready\./);
@@ -278,7 +276,7 @@ describe('a scorer entry from an earlier run of a match', () => {
     const first = core.state().matches.byKey.qm1!.startedAt!;
     expect((await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 1, values: {}, startedAt: first })).status).toBe(200);
     expect(core.engine.stopAllAborts('desk').aborted).toEqual(['qm1']);
-    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
     // The replay's start time differs from the first run's.

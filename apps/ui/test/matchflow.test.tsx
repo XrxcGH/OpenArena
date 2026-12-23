@@ -47,7 +47,7 @@ function eventState(onField: MatchRecord, hostKind = 'groundworkInHouse'): OpenA
   return s;
 }
 
-const DESK = { session: { role: 'desk', roles: ['desk'], expiresAt: '2027-02-06T23:59:00.000-08:00' }, roles: [{ role: 'official', label: 'Official', codeSet: true, sessions: 0 }] } as unknown as DeskInfo;
+const DESK = { session: { role: 'desk', roles: ['desk'], expiresAt: '2027-02-06T23:59:00.000-08:00' }, roles: [{ role: 'official', label: 'Official', sessions: 0 }] } as unknown as DeskInfo;
 
 function provide(node: React.ReactNode, desk: DeskInfo = DESK): string {
   const value: DeskContextValue = { desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
@@ -69,7 +69,7 @@ describe('the match console after a stop', () => {
     expect(html).toContain('This match was stopped.');
   });
 
-  it('at a team-hosted practice the desk decides, with no Official code', () => {
+  it('at a team-hosted practice the desk decides, with no Official sign-in', () => {
     const html = matches(eventState(record('aborted'), 'teamHostedPractice'));
     expect(html).toContain('>Unload<');
     expect(html).not.toContain('(Official)');
@@ -104,7 +104,7 @@ describe('the field card', () => {
     expect(html).toContain('End early…');
     expect(html).toContain('aria-haspopup="dialog"');
     expect(html).toContain('Abort (Official)');
-    expect(html).toContain('End early asks you to confirm, then scores what was played. Abort asks for the Official code.');
+    expect(html).toContain('End early asks you to confirm, then scores what was played. Abort asks for an Official sign-in, with the admin code.');
     expect(html).toContain('Field 1 · Qualification 1');
     expect(html).toContain('Running');
   });
@@ -168,24 +168,16 @@ describe('start reasons and stop lines', () => {
 });
 
 describe('the Official sign-in in place', () => {
-  it('asks for the Official code with a labelled password field', () => {
+  it('asks for the admin code with a labelled password field', () => {
     const html = provide(<OfficialSignIn verb="unload" onSignedIn={() => {}} />);
-    expect(html).toContain('Official code');
+    expect(html).toContain('Admin code');
     expect(html).toContain('type="password"');
     expect(html).toContain('Sign in and unload');
     expect(html).toContain('Role: Official');
   });
 
-  it('says how to set the code when none is set', () => {
-    const noCode = { ...DESK, roles: [{ role: 'official', label: 'Official', codeSet: false, sessions: 0 }] } as unknown as DeskInfo;
-    const html = provide(<OfficialSignIn verb="unload" onSignedIn={() => {}} />, noCode);
-    expect(html).toContain('No Official code is set yet');
-    expect(html).toContain('Go to Roles and access');
-    expect(html).not.toContain('type="password"');
-  });
-
   it('a refusal that needs the Official shows the sign-in, and no reply says Done.', () => {
-    const html = provide(<ReplyLine reply={{ ok: false, status: 403, says: 'An abort needs the Official code.', signIn: 'official' }} onRetry={() => {}} />);
+    const html = provide(<ReplyLine reply={{ ok: false, status: 403, says: 'An abort needs an Official.', signIn: 'official' }} onRetry={() => {}} />);
     expect(html).toContain('Sign in and try again');
     expect(html).not.toContain('Sign in on the Roles and access page');
     const unauth = provide(<ReplyLine reply={{ ok: false, status: 401, says: 'Sign in first.' }} />);

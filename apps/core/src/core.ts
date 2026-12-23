@@ -270,7 +270,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     ...(options.verifyAdminCode
       ? { verifyAdminCode: options.verifyAdminCode }
-      : { verifyAdminCode: async (code: string) => (await access.check('robot-control-panel', 'admin', code)).ok, adminCodeSet: () => access.hasCode('admin') }),
+      : { verifyAdminCode: async (code: string, device = 'robot-control-panel') => (await access.check(device, code)).ok, adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode() }),
     experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
     ...(options.robotManualLoop ? { manualLoop: true } : {}),
     // Bench records live in the machine folder, so they survive an event switch. The gate keys on this build.
@@ -493,13 +493,15 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   // Robot actions take their role from the session cookie, never from the request body.
   const actorOf = (req: IncomingMessage): RequestActor => {
     let roles: Role[] = [];
+    let device: string | undefined;
     try {
       const session = access.session(sessionToken(req.headers.cookie));
       roles = session ? rolesOf(session) : [];
+      device = session?.device;
     } catch {
       // Stop All never waits on the session store: a session that cannot be read acts as this computer.
     }
-    return { roles, label: actorLabel(roles) };
+    return { roles, label: actorLabel(roles), ...(device ? { device } : {}) };
   };
   const serverDeps = {
     robot,

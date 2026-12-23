@@ -6,6 +6,7 @@ import {
   MATCH_STATES,
   allowedActions,
   classifyTeamStop,
+  DEFAULT_ADMIN_CODE,
   codeProblems,
   computeSideScores,
   decideTeleopInitResend,
@@ -209,11 +210,13 @@ describe('robot control gates', () => {
 });
 
 describe('roles, badges, settings, and state', () => {
-  it('has no default codes and refuses weak ones', () => {
-    expect(codeProblems('admin', 'abc1234')).toContain('The Admin code needs at least 8 characters.');
-    expect(codeProblems('scorer', '123456')).toContain('A code cannot be a straight run such as 123456 or abcdef.');
-    expect(codeProblems('scorer', 'aaaaaa')).toContain('A code cannot be one character repeated.');
-    expect(codeProblems('desk', 'gear-garden-41')).toEqual([]);
+  it('takes the default code and refuses weak ones', () => {
+    expect(DEFAULT_ADMIN_CODE).toBe('2027');
+    expect(codeProblems(DEFAULT_ADMIN_CODE)).toEqual([]);
+    expect(codeProblems('gear-garden-41')).toEqual([]);
+    expect(codeProblems('202')).toContain('The admin code needs at least 4 characters.');
+    for (const run of ['1234', '4321', '123456']) expect(codeProblems(run)).toContain('A code cannot be a straight run such as 123456 or abcdef.');
+    for (const same of ['0000', 'aaaaaa']) expect(codeProblems(same)).toContain('A code cannot be one character repeated.');
   });
 
   it('words the badges exactly', () => {

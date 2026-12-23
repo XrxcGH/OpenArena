@@ -7,6 +7,8 @@
  * writing sentences inline.
  */
 
+import { DEFAULT_ADMIN_CODE } from './roles.js';
+
 export interface Message {
   id: string;
   /** What happened, in one plain sentence. */
@@ -103,6 +105,7 @@ export const MESSAGES = {
 
   // Robot control.
   'robot.unverified': m('robot.unverified', 'FTC robot control is experimental and unverified. It has not passed bench tests B0 to B16.', 'Do not rely on it to keep anyone safe. Keep a hand on Stop All and a person at each robot\'s power switch.'),
+  'robot.defaultCode': m('robot.defaultCode', `Robot control cannot be turned on while the admin code is the default, ${DEFAULT_ADMIN_CODE}.`, 'Change the admin code on the Roles and access page first.'),
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
   // The restart notice: what changed, and that a restart between matches puts it into effect.
@@ -120,16 +123,17 @@ export const MESSAGES = {
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
   'setup.saved': m('setup.saved', 'Saved.', ''),
 
-  // Access: roles, codes, and sessions.
+  // Access: roles, the admin code, and sessions.
   'access.adminCodeFirst': m('access.adminCodeFirst', 'Set the admin code first.', 'The admin code is step 1 of the first-run wizard.'),
   'access.adminCodeExists': m('access.adminCodeExists', 'The admin code is already set.', 'Change it on the Roles and access page, with the current admin code.'),
-  'access.signInNeeded': m('access.signInNeeded', 'This needs a signed-in role.', 'Sign in with the code for that role.'),
+  'access.signInNeeded': m('access.signInNeeded', 'This needs a signed-in role.', 'Sign in as that role with the admin code.'),
   'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
-  'access.lockedOut': m('access.lockedOut', 'This device is locked out of that door for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
+  'access.lockedOut': m('access.lockedOut', 'This device is locked out for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
+  'access.defaultCode': m('access.defaultCode', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it on the Roles and access page if you want one that only your crew knows.'),
   'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
   'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so OpenArena refused it.', 'Use OpenArena\'s own pages.'),
   'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
-  'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for the Admin or Field lead codes.', 'Type the code on the device.'),
+  'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for Admin or Field lead.', 'Type the admin code on the device.'),
 
   // Network and TLS.
   'net.loopbackOnly': m('net.loopbackOnly', 'OpenArena serves only this computer until a network is picked.', 'Pick the event network on the Displays page.'),
@@ -177,12 +181,11 @@ export const MESSAGES = {
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
   'aio.staleEntry': m('aio.staleEntry', 'Another tablet has been the {station} since this entry was made.', 'Check the values, then tap Send again, or discard the entry.'),
 
-  // Sign-in and codes.
-  'auth.firstRun': m('auth.firstRun', 'OpenArena has no codes yet.', 'Set the admin code on the OpenArena computer first. OpenArena never ships with a code.'),
+  // Sign-in.
+  'auth.firstRun': m('auth.firstRun', 'No admin code is set yet.', 'Set it in setup on the OpenArena computer first.'),
   'auth.locked': m('auth.locked', 'Too many wrong codes from this device.', 'Wait for the lock to end, or ask the admin to clear it on the Roles page.'),
-  'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in with the code for that role.'),
-  'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
-  'auth.wrongCode': m('auth.wrongCode', 'That code is not right for this role.', 'Check the code and try again.'),
+  'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in as that role with the admin code.'),
+  'auth.wrongCode': m('auth.wrongCode', 'That is not the admin code.', 'Check the code and try again.'),
 } as const satisfies Record<string, Message>;
 
 /** The status cards the desk can put up, by the names the screens show (surfaces/shared/says.js). */

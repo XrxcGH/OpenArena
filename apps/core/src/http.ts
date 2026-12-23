@@ -22,6 +22,7 @@ export interface RequestActor {
   roles: Role[];
   /** The log's role: the session's highest role, or `loopback`. */
   label: string;
+  device?: string;
 }
 
 /** The robot-control service as the server sees it (see robot.ts). */
