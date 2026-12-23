@@ -130,9 +130,13 @@ describe('a trustworthy committed result', () => {
     const tap = (who: Device, id: string, by = 1, path = 's.red.minorFouls') => who.post('/api/review/adjust', { matchKey: 'qm1', add: { [path]: by }, tap: id, reason: 'Minor fouls.' });
     await Promise.all([good(tap(d.ref, 'panel-a-0001')), good(tap(d.desk, 'panel-b-0001'))]);
     expect(flat()['s.red.minorFouls']).toBe(2);
-    const seq = core.log.lastSeq;
+    // The live score follows a foul on its own timer, so only the other entries tell whether the tap was written again.
+    const written = () => core.log.events.filter((e) => e.type !== 'score.realtime').length;
+    const before = written();
+    await new Promise((r) => setTimeout(r, 120));
     await good(tap(d.ref, 'panel-a-0001'));
-    expect(core.log.lastSeq).toBe(seq);
+    expect(written()).toBe(before);
+    expect(flat()['s.red.minorFouls']).toBe(2);
     // The log holds the taps, so one sent again after a restart counts once too.
     expect(replay(core.log.events).scoring.entries.qm1!.headReferee!.taps).toEqual(expect.arrayContaining(['panel-a-0001', 'panel-b-0001']));
     await good(tap(d.ref, 'panel-a-0002', -5));
