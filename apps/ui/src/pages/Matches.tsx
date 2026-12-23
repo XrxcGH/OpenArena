@@ -7,6 +7,7 @@ import {
   matchShort,
   message,
   resultWords,
+  sidesPlayed,
   winningSide,
   type MatchRecord,
   type MatchResult,
@@ -228,7 +229,7 @@ export function MatchesPage({ state }: PageProps) {
                           <td className="num">{matchShort(m.match)}</td>
                           <td>{fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}</td>
                           <td>
-                            {m.match.sides.map((s) => (
+                            {sidesPlayed(m.match.sides, r).map((s) => (
                               <SideTeams key={s.id} id={s.id} teams={sideTeams(s)} />
                             ))}
                           </td>
@@ -506,7 +507,7 @@ function FieldConsole({
               )}
             </div>
             <div />
-            {record.match.sides.map((s) => (
+            {sidesPlayed(record.match.sides, committed).map((s) => (
               <ScoreTile key={s.id} id={s.id} word={tileWord(s.id)} score={scores ? (scores[s.id] ?? 0) : null} teams={sideTeams(s)} />
             ))}
           </div>

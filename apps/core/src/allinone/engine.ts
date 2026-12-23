@@ -28,6 +28,7 @@ import {
   mergeEntries,
   nextMatchState,
   noShowCommit,
+  sidesPlayed,
   outcomeWords,
   planScheduleEdit,
   planScheduleFit,
@@ -455,7 +456,7 @@ export class Engine {
     const reason = (typeof input.reason === 'string' ? input.reason.trim() : '').slice(0, 200);
     const dryRun = input.dryRun === true;
     if (!dryRun && reason.length < 3) return refuse('Give a reason. It goes in the log with the change.', 422);
-    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification');
+    const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification').map((r) => ({ ...r, match: { ...r.match, sides: sidesPlayed(r.match.sides, state.scoring.results[r.match.matchKey]) } }));
     const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
     const counted = new Map<string, number>();
     for (const r of records) {
@@ -929,10 +930,11 @@ export class Engine {
     const practice = this.#practice(record);
     const blockers = commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
-    const noShows = record.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
+    const played = sidesPlayed(record.match.sides, this.state.scoring.results[matchKey]);
+    const noShows = played.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
     // Where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. Null elsewhere.
     const bracket = this.state.playoffs?.bracket;
-    const noShowDq = noShowCommit(record.match.sides).dq;
+    const noShowDq = noShowCommit(played).dq;
     const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
     // How a tied playoff match would be decided if it were committed as it stands with no disqualification.
     const outcome = this.#outcomeOf(matchKey, commit);

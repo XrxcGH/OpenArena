@@ -110,6 +110,17 @@ export function noShowCommit(sides: readonly Side[]): { sides: Side[]; dq: TeamN
   return { sides: out, dq };
 }
 
+/** A match's sides as it was played: a correction that takes a no-show's zero back says the team was there after all. */
+export function sidesPlayed(sides: readonly Side[], result?: { sides: ReadonlyArray<{ disqualified: readonly TeamNumber[] }> } | null): Side[] {
+  const dq = result?.sides.flatMap((s) => s.disqualified);
+  return sides.map((s) => {
+    if (!dq || !s.noShows?.some((n) => n.counts === 'zero' && !dq.includes(n.team))) return s;
+    const { noShows, ...side } = s;
+    const absent = noShows.filter((n) => n.counts === 'notCounted' || dq.includes(n.team));
+    return absent.length > 0 ? { ...side, noShows: absent } : side;
+  });
+}
+
 /**
  * Problems with a changed match's sides: a side that changed length, holds
  * more than `teamsPerSide`, or a team twice in the match.

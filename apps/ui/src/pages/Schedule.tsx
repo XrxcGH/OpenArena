@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, sidesPlayed, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
@@ -187,7 +187,8 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
   const timeZone = state.event.settings?.timeZone || undefined;
   const severalDays = onSeveralDays(matches, timeZone);
   const anySurrogate = matches.some((m) => m.sides.some((s) => (s.surrogates ?? []).length > 0));
-  const anyNoShow = matches.some((m) => m.sides.some((s) => (s.noShows ?? []).length > 0));
+  const played = (m: ScheduledMatch) => sidesPlayed(m.sides, state.scoring.results[m.matchKey]);
+  const anyNoShow = matches.some((m) => played(m).some((s) => (s.noShows ?? []).length > 0));
   const changed = new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys));
   return (
     <>
@@ -219,7 +220,7 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
                   {showField ? <td>{fieldLabel(m.fieldId)}</td> : null}
                   <td>{timeOf(m.scheduledStart, timeZone, severalDays)}</td>
                   <td>
-                    {m.sides.map((s) => (
+                    {played(m).map((s) => (
                       <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.surrogates?.includes(t) ? `${t}*` : t)} />
                     ))}
                   </td>

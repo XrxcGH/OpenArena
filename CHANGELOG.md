@@ -9,6 +9,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Pits page**: type the rows and columns, and press one button to place every team at random. Put a team in a pit by hand, lock it, swap two teams, or take one out, with a mouse, a finger, or the keyboard. The map prints on one page. A smaller layout asks before any team loses its pit.
 - **Pits on Teams**: once there is a pit layout, the Teams page shows each team's pit from it, and asks before a team with a pit leaves the list. Pits typed in before stay in the event's team list.
 - **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
+- **No-show labels**: a team whose no-show was corrected away is no longer labeled as a no-show on Results, Matches, and Schedule, or in schedule.csv.
 
 ## 0.1.0-beta.8
 

@@ -142,6 +142,15 @@ describe('results read in words', () => {
     expect(askToConfirm({ status: 200, ok: true })).toBeNull();
   });
 
+  it.each(['results', 'schedule', 'matches'])('drops the no-show label on %s once a correction took the zero back', (page) => {
+    const s = eventState();
+    s.matches.byKey.qm1!.match.sides[0]!.noShows = [{ team: '99901', counts: 'zero' }];
+    s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
+    expect(render(page, s)).toContain('99901 (no-show)');
+    s.scoring.results.qm1!.sides[0]!.disqualified = [];
+    expect(render(page, s)).not.toContain('(no-show)');
+  });
+
   it('shows the published schedule with short names and a state badge', () => {
     const html = render('schedule', eventState());
     expect(html).toContain('>Q1<');
