@@ -148,9 +148,9 @@ export interface SendResult {
 
 /** The sentence for the core's answer to a desk-key Stop All. Never says a robot stopped: the tiles show that. */
 export function stopAllOutcome(accelerator: string, status: number, body: unknown): SendResult {
-  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; waits?: { saved?: unknown; says?: unknown }; later?: unknown };
+  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; aborted?: unknown; waits?: { saved?: unknown; says?: unknown }; later?: unknown };
   if (status < 200 || status >= 300 || b.ok === false) return { ok: false, says: typeof b.says === 'string' && b.says ? `${b.says} ${CORE_UNREACHABLE}` : CORE_UNREACHABLE };
-  if (b.later === true) return { ok: false, says: `Stop All from the desk key (${accelerator}) arrived late. What runs now started after you pressed the key, so it was not stopped. To stop it, press the key again.` };
+  if (b.later === true) return { ok: false, says: `Stop All from the desk key (${accelerator}) arrived late.${Array.isArray(b.aborted) && b.aborted.length > 0 ? ' It stopped what ran when you pressed the key.' : ''} What runs now started after you pressed the key, so it was not stopped. To stop it, press the key again.` };
   const stops = Array.isArray(b.stops) ? b.stops : [];
   const refused = stops.filter((s) => s && s.queued === false).map((s) => String(s.says ?? ''));
   // The Events home, while an event with a running match waits to open.

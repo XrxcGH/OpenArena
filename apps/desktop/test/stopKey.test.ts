@@ -55,6 +55,10 @@ describe('the desktop Stop All key', () => {
     expect(stopAllOutcome('F13', 0, null).ok).toBe(false);
     // A copy that came after a restart, with only a later match to stop.
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: [], later: true })).toMatchObject({ ok: false, says: expect.stringContaining('press the key again') });
+    // It stopped the match of the press, and a later one runs on another field.
+    const both = stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['Q1'], later: true });
+    expect(both).toMatchObject({ ok: false, says: expect.stringContaining('It stopped what ran when you pressed the key.') });
+    expect(both.says).toContain('press the key again');
   });
 });
 

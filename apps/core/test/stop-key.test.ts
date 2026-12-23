@@ -134,4 +134,16 @@ describe('the desktop Stop All key', () => {
     expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
     expect(stateOf(1)).toBe('aborted');
   });
+
+  it('says that a later match still runs when a late copy stopped only the earlier one', async () => {
+    await boot();
+    start(1);
+    await core!.close();
+    const at = Date.now();
+    await wait(20);
+    await boot();
+    start(2, 'f2');
+    expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'], later: true });
+    expect([stateOf(1), stateOf(2)]).toEqual(['aborted', 'running']);
+  });
 });

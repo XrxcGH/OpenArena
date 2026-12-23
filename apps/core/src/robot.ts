@@ -652,7 +652,7 @@ export class RobotService {
         }
       }
     }
-    const later = before !== undefined && !aborts?.aborted.length && (Boolean(this.engine) || Boolean(this.bench?.running()) || Object.values(this.deps.getState().matches.byKey).some((r) => r.state === 'running'));
+    const later = before !== undefined && (Boolean(this.engine) || Boolean(this.bench?.running()) || Object.values(this.deps.getState().matches.byKey).some((r) => r.state === 'running'));
     return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}), ...(later ? { later } : {}) };
   }
 
