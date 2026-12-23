@@ -2,7 +2,9 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.10
+
+Released 2026-12-23.
 
 **Run matches**
 
