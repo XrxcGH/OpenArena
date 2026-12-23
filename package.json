@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "typecheck": "npm run typecheck -w packages/event-log -w packages/schemas -w packages/domain -w packages/robocol -w apps/core -w apps/ui -w apps/desktop -w surfaces",
-    "test": "vitest run --exclude apps/core/test/feed-flood.test.ts && vitest run apps/core/test/feed-flood.test.ts",
+    "test": "vitest run",
     "test:watch": "vitest",
     "build": "npm run build -w packages/event-log && npm run build -w packages/schemas && npm run build -w packages/domain && npm run build -w packages/robocol && npm run build -w apps/core && npm run build -w apps/ui && npm run build -w apps/desktop",
     "dev": "node scripts/dev.mjs",
