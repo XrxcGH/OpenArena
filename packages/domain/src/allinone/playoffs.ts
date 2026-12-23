@@ -53,6 +53,7 @@ export const PLAYOFF_SAYS = {
   tooFewTodo: 'Choose fewer alliances.',
   tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
   tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
+  tooFewMarkedTodo: 'Bring back a team that is marked not taking part, or run the event without playoffs.',
   manualCount: (teams: number, count: number) => `The game manual forms ${count} alliances from ${teams} teams. OpenArena has no bracket for ${count} alliances yet, so choose one of these counts.`,
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,
@@ -244,11 +245,16 @@ export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankin
   return (state.rankings.standings?.rows ?? []).filter((r) => came.has(r.team)).length;
 }
 
-/** The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. */
-export function fewestPlayoffTeams(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>): number | null {
+/**
+ * The fewest ranked teams any of the pack's playoff formats needs, or null without alliances or formats. One team an
+ * alliance is enough when the pack lets one play short and `teamCount`, every team that played, fills them all.
+ */
+export function fewestPlayoffTeams(pack: Pick<SeasonPack, 'alliances' | 'playoffFormats'>, teamCount = 0): number | null {
   const size = pack.alliances?.size ?? 0;
   const counts = pack.playoffFormats.map((f) => f.alliances).filter((c) => c >= 2);
-  return size >= 1 && counts.length > 0 ? Math.min(...counts) * size : null;
+  if (size < 1 || counts.length === 0) return null;
+  const fewest = Math.min(...counts);
+  return pack.alliances!.incompleteAlliances && fewest * size <= teamCount ? fewest : fewest * size;
 }
 
 /** The pack's alliance count for this many teams, or null when no row covers it. */

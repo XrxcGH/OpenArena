@@ -147,16 +147,16 @@ function useCountChoice(state: OpenArenaState, pack: Pack, start?: CountPick) {
   const pickCount = (n: number) => setPicked({ count: n, formatId: '' });
   const setFormatId = (formatId: string) => setPicked({ count: choice?.count ?? 0, formatId });
   const present = Math.min(teams, played);
-  return { teams: present, manualCount: missingManualCount(pack, present), choices, choice, format, pickCount, setFormatId };
+  return { teams: present, played, marked: out.length > 0, manualCount: missingManualCount(pack, present), choices, choice, format, pickCount, setFormatId };
 }
 
 /** Says what to do when no alliance count has enough teams. */
-function TooFew({ teams, pack }: { teams: number; pack: Pack }) {
-  const need = fewestPlayoffTeams(pack) ?? 0;
+function TooFew({ c, pack }: { c: ReturnType<typeof useCountChoice>; pack: Pack }) {
+  const need = fewestPlayoffTeams(pack, c.played) ?? 0;
   return (
     <Callout kind="warn">
-      <p>{PLAYOFF_SAYS.tooFewForAny(teams, need)}</p>
-      <p>{PLAYOFF_SAYS.tooFewForAnyTodo}</p>
+      <p>{PLAYOFF_SAYS.tooFewForAny(c.teams, need)}</p>
+      <p>{c.marked ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}</p>
     </Callout>
   );
 }
@@ -249,7 +249,7 @@ function StartPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; a
   if (!choice || !format) {
     return (
       <>
-        <TooFew teams={c.teams} pack={pack} />
+        <TooFew c={c} pack={pack} />
         <TakingPart state={state} act={act} />
       </>
     );
@@ -395,7 +395,7 @@ function Restart({ state, pack, act }: { state: OpenArenaState; pack: Pack; act:
           <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> Start over and clear every answer
         </label>
       </div>
-      {sure ? c.choice ? <CountPicker c={c} /> : <TooFew teams={c.teams} pack={pack} /> : null}
+      {sure ? c.choice ? <CountPicker c={c} /> : <TooFew c={c} pack={pack} /> : null}
       <div className="aio-actions">
         <button
           type="button"
