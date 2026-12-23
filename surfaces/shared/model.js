@@ -40,7 +40,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -580,17 +580,19 @@ export function heldResult(state, posted, nowMs, holdMs, fieldId) {
   /** @type {MatchRecord | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, at] of Object.entries(posted)) {
-    if (!(nowMs - at < holdMs) || at > nowMs + 5000) continue;
     const record = state.matches.byKey[key];
     if (!record || record.state !== 'posted' || !state.results[key]) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
-    if (at > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && at > bestAt)) {
       best = record;
       bestAt = at;
+      bestSeq = seq;
     }
   }
-  return best;
+  return nowMs - bestAt < holdMs && bestAt <= nowMs + 5000 ? best : null;
 }
 
 /**
@@ -1054,15 +1056,18 @@ export function lastResult(state, fieldId, labels = []) {
   /** @type {{ record: MatchRecord, result: MatchResult } | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, result] of Object.entries(state.results)) {
     const record = state.matches.byKey[key];
     if (!record || !result.official || isPractice(record.match)) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
     const at = Date.parse(record.postedAt ?? record.startedAt ?? result.committedAt ?? '');
     const order = Number.isFinite(at) ? at : state.matches.order.indexOf(key);
-    if (order > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && order > bestAt)) {
       best = { record, result };
       bestAt = order;
+      bestSeq = seq;
     }
   }
   if (!best) return { record: null, line: '' };

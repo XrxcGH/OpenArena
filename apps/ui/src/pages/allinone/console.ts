@@ -334,13 +334,14 @@ export interface FieldNow {
 const RESULT_HOLD_MS = 30_000;
 
 /** The newest posted match this field's audience display still holds, or null. No field: the newest on any field. */
-export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string | null, nowMs: number): T | null {
+export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt' | 'postedSeq'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string | null, nowMs: number): T | null {
   let best: T | null = null;
   for (const r of Object.values(byKey)) {
     if (r.state !== 'posted' || !r.postedAt || (fieldId !== null && r.match.fieldId !== fieldId) || !results[r.match.matchKey]) continue;
-    if (nowMs - Date.parse(r.postedAt) < RESULT_HOLD_MS && (!best || Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
+    const seq = (r.postedSeq ?? 0) - (best?.postedSeq ?? 0);
+    if (!best || seq > 0 || (seq === 0 && Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
   }
-  return best;
+  return best && nowMs - Date.parse(best.postedAt!) < RESULT_HOLD_MS ? best : null;
 }
 
 const KIND_LABEL: Partial<Record<ScreenSeen['kind'], string>> = { display: 'Audience display', pit: 'Pit display', timer: 'Timer', testcard: 'Test card' };

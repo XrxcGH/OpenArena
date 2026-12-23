@@ -400,6 +400,11 @@ describe('the screens card', () => {
     expect(heldOnField(byKey, results, '1', at + 30_000)).toBeNull();
     expect(heldOnField(byKey, results, '2', at + 1000)).toBeNull();
     expect(heldOnField(byKey, {}, '1', at + 1000)).toBeNull();
+    // No field: the newest post on any field.
+    expect(heldOnField(byKey, results, null, at + 1000)?.match.matchKey).toBe('qm14');
+    // The log's order says which post is the newest, not a clock that was turned back.
+    const turned = { qm13: { ...byKey.qm13, postedSeq: 9, postedAt: new Date(at + 3_600_000).toISOString() }, qm14: { ...posted, postedSeq: 12 } };
+    expect(heldOnField(turned, results, '1', at + 1000)?.match.matchKey).toBe('qm14');
   });
 
   it('says what the projector shows next', () => {
