@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
-import { dateOf, timeOf } from '../lib/time.js';
+import { clock, dateOf, eventNow, timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout } from '../shell/pageKit.js';
@@ -39,8 +39,6 @@ function dayAfter(date: string): string {
   return DATE.test(date) ? new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10) : '';
 }
 
-const clock = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-
 function usualDay(date: string, last: boolean): DayForm {
   return { date, start: '09:00', lunchFrom: '12:00', lunchTo: '13:00', stop: last ? '15:00' : '17:00', breaks: [] };
 }
@@ -52,28 +50,6 @@ function dayFrom(date: string, last: boolean, now: { date: string; min: number }
   if (date !== now.date || start <= 9 * 60 || start >= 23 * 60) return day;
   const stop = Math.min(24 * 60 - 1, Math.max(last ? 15 * 60 : 17 * 60, start + 3 * 60));
   return { ...day, start: clock(start), stop: clock(stop), ...(start >= 12 * 60 ? { lunchFrom: '', lunchTo: '' } : {}) };
-}
-
-/** The date and the minute of the day, by the event's clock. */
-function eventNow(timeZone: string | undefined, now: Date): { date: string; min: number } {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...(timeZone ? { timeZone } : {}) })
-      .formatToParts(now)
-      .map((x) => [x.type, x.value]),
-  );
-  return { date: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
-}
-
-/** The instant of a date and time typed on the event's clock ("2027-03-13T09:00"), or undefined when it is not one. */
-export function eventTimeToIso(local: string, timeZone: string | undefined): string | undefined {
-  const wall = Date.parse(`${local}Z`);
-  if (!local || Number.isNaN(wall)) return undefined;
-  const offsetAt = (ms: number): number => {
-    const there = eventNow(timeZone, new Date(ms));
-    return Date.parse(`${there.date}T${clock(there.min)}Z`) - ms;
-  };
-  // The second look settles a time close to a clock change.
-  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
 }
 
 /** The form of the last draft, so a second try starts from the first, without its days that are over. Null when it was not made to fit these days. */

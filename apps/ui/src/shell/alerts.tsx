@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { eventNow, eventTimeToIso, timeOf } from '../lib/time.js';
 import { Modal, Problems } from './Modal.js';
 
 const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
@@ -24,6 +25,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
   const { desk, toast } = useDesk();
+  const tz = desk.event?.timeZone || undefined;
   const clearCard = async () => {
     const r = await post('/api/status-card', { kind: 'cleared' });
     toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
@@ -34,7 +36,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
           <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}</span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -50,7 +52,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-status-card" role="status">
           <span className="badge info">Status card</span>
           <span>
-            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${new Date(card.returnAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
+            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${timeOf(card.returnAt, tz)}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
           </span>
           <button type="button" className="btn small" onClick={() => void clearCard()}>
             Clear card
@@ -148,29 +150,26 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
   );
 }
 
-/** What the status card dialog sends: the return time is a clock time later today on this computer. */
-export function statusCardRequest(kind: StatusCardKind, text: string, time: string, now: Date): { body: { kind: StatusCardKind; message: string; returnAt: string | null } } | { problem: string } {
+/** What the status card dialog sends: the return time is a time later today on the event's clock, as the screens show it. */
+export function statusCardRequest(kind: StatusCardKind, text: string, time: string, now: Date, timeZone: string | undefined): { body: { kind: StatusCardKind; message: string; returnAt: string | null } } | { problem: string } {
   let returnAt: string | null = null;
   if (time) {
-    const [h, m] = time.split(':').map(Number);
-    const at = new Date(now);
-    at.setHours(h!, m!, 0, 0);
-    if (at.getTime() <= now.getTime()) return { problem: says('card.returnPassed') };
-    returnAt = at.toISOString();
+    returnAt = eventTimeToIso(`${eventNow(timeZone, now).date}T${time}`, timeZone) ?? null;
+    if (returnAt && Date.parse(returnAt) <= now.getTime()) return { problem: says('card.returnPassed') };
   }
   return { body: { kind, message: text.trim(), returnAt } };
 }
 
 /** Lunch, a break, a delay, a field reset, or one line of the host's own, with an optional return time. */
 export function StatusCardDialog({ onClose }: { onClose: () => void }) {
-  const { toast } = useDesk();
+  const { desk, toast } = useDesk();
   const [kind, setKind] = useState<StatusCardKind>('lunch');
   const [text, setText] = useState('');
   const [time, setTime] = useState('');
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
-    const q = statusCardRequest(kind, text, time, new Date());
+    const q = statusCardRequest(kind, text, time, new Date(), desk.event?.timeZone || undefined);
     if ('problem' in q) return setProblems([q.problem]);
     setBusy(true);
     const r = await post('/api/status-card', q.body);

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { initialState, planScheduleFit, type DeskInfo, type OpenArenaState, type ScheduleDraft, type ScheduledMatch, type ScheduleFitInput, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { SchedulePage } from '../src/pages/Schedule.js';
-import { FitFacts, eventTimeToIso, fitFormFor, fitRequest, fitSentences, onSeveralDays } from '../src/pages/ScheduleFit.js';
+import { eventTimeToIso } from '../src/lib/time.js';
+import { FitFacts, fitFormFor, fitRequest, fitSentences, onSeveralDays } from '../src/pages/ScheduleFit.js';
 
 const NOW = new Date('2027-03-01T12:00:00Z');
 const teams = Array.from({ length: 26 }, (_, i) => String(99901 + i));

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, sidesPlayed, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
-import { timeOf } from '../lib/time.js';
+import { eventTimeToIso, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -9,7 +9,7 @@ import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 import { ScheduleChangeLog, ScheduleChanges } from './ScheduleChanges.js';
-import { FitFacts, ScheduleFit, eventTimeToIso, onSeveralDays } from './ScheduleFit.js';
+import { FitFacts, ScheduleFit, onSeveralDays } from './ScheduleFit.js';
 
 const isTime = (local: string): boolean => eventTimeToIso(local, undefined) !== undefined;
 
