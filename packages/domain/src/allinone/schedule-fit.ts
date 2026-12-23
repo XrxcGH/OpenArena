@@ -375,6 +375,23 @@ export interface ScheduleFitPlan {
 
 export type FitPlanResult = { ok: true; plan: ScheduleFitPlan } | { ok: false; problems: string[] };
 
+/** The longest time between starts that is offered for an event of several days. */
+const LONGEST_OFFERED_CYCLE_SEC = 30 * 60;
+
+/**
+ * The time between starts to offer when nobody gave one: the season's own, or
+ * over several days the longest whole minutes at which every team still gets
+ * as many matches. So a low limit does not end the event on the first morning.
+ */
+export function offeredCycleSec(input: ScheduleFitInput, shape: ScheduleShape): number {
+  const own = planScheduleFit(input, shape);
+  const read = readDays(new Clock(input.timeZone), input.days);
+  if (!own.ok || 'problems' in read || read.plans.length < 2) return input.cycleTimeSec;
+  const inTurn = Math.floor(input.teams.length / (shape.sideIds.length * shape.teamsPerSide));
+  const longest = cycleFor({ ...input, cycleTimeSec: LONGEST_OFFERED_CYCLE_SEC + 1 }, read.plans, inTurn, own.plan.facts.fieldsTogether, own.plan.facts.matches) ?? 0;
+  return Math.max(input.cycleTimeSec, Math.floor(longest / 60) * 60);
+}
+
 /** Works out the start times and the matches per team. Quick: it deals no teams. */
 export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): FitPlanResult {
   const clock = new Clock(input.timeZone);
@@ -453,6 +470,7 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     ...(input.turnaroundMin !== undefined ? { turnaroundMin: input.turnaroundMin } : {}),
     ...(input.maxMatchesPerTeam !== undefined ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
     ...(input.takeTurns !== undefined ? { takeTurns: input.takeTurns } : {}),
+    ...(input.cycleOffered ? { cycleOffered: input.cycleOffered } : {}),
   };
   const request: ScheduleRequest = {
     ...draft,

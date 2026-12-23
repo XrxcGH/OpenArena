@@ -5,6 +5,7 @@
  * start, Stop All, Emergency, Disable, or a team STOP.
  */
 
+import type { FieldMode } from '@openarena/event-log';
 import type { ScreenSeen } from './desk.js';
 import { isPracticeMatch } from './match.js';
 import { says } from './messages.js';
@@ -157,6 +158,12 @@ export function nextMatch(state: OpenArenaState): MatchRecord | null {
     if (r.state === 'scheduled' || r.state === 'replayPending') return r;
   }
   return null;
+}
+
+/** `paceWords` of a match. Null for a playoff match in all-in-one mode: OpenArena made its time, so it is not late for a plan of the event's. */
+export function matchPace(match: MatchRecord['match'], fieldMode: FieldMode | null, nowMs: number): string | null {
+  if (fieldMode === 'allInOne' && (match.level === 'playoff' || match.level === 'final')) return null;
+  return paceWords(match.scheduledStart, nowMs);
 }
 
 /** 'On time' within 2 minutes late (or early), otherwise '6 min behind' or '1 h 5 min behind'. */

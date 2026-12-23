@@ -54,6 +54,8 @@ export type SupervisorEvent =
   | { t: 'gaveUp'; reason: string }
   | { t: 'fatal'; says: string; suggestedPort?: number; retry?: boolean }
   | { t: 'planned' }
+  /** The core copies a backup, however long it takes; the next event says how it went on. */
+  | { t: 'restoring'; from: string }
   | { t: 'stopped' };
 
 export interface Timers {
@@ -85,6 +87,10 @@ export class CoreSupervisor {
   #next: unknown = null;
   #restartLoses = false;
   #running: string[] = [];
+  /** The core restores a backup: it cannot answer, and nothing here ends it. */
+  #restoring = false;
+  /** Starts the time a core has to stop, once its restore is over. */
+  #afterRestore: (() => void) | null = null;
 
   constructor(
     private readonly launch: () => CoreProcess,
@@ -107,12 +113,20 @@ export class CoreSupervisor {
     this.#proc = proc;
     this.#restartLoses = false;
     this.#running = [];
+    this.#restoring = false;
     let exited = false;
     let fatal = false;
     let retry = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[] };
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[]; from?: string };
+      if (msg?.t === 'restoring') {
+        this.#restoring = true;
+        this.#clearWatchdog();
+        if (!this.#stopping) this.emit({ t: 'restoring', from: msg.from ?? '' });
+        return;
+      }
+      if (msg?.t === 'restored') this.#restoreOver(proc);
       if (msg?.t === 'heartbeat') {
         this.#restartLoses = msg.restartLoses === true;
         this.#running = msg.running ?? [];
@@ -131,6 +145,7 @@ export class CoreSupervisor {
     proc.onExit((code) => {
       if (exited) return;
       exited = true;
+      this.#restoring = false;
       this.#clearWatchdog();
       if (this.#proc === proc) this.#proc = null;
       if (this.#stopping) return this.emit({ t: 'stopped' });
@@ -145,6 +160,13 @@ export class CoreSupervisor {
       }
       this.#restart(`The core stopped with code ${code ?? 'none'}.`);
     });
+  }
+
+  #restoreOver(proc: CoreProcess): void {
+    this.#restoring = false;
+    this.#afterRestore?.();
+    this.#afterRestore = null;
+    if (!this.#stopping) this.#armWatchdog(proc);
   }
 
   #restart(reason: string): void {
@@ -212,10 +234,10 @@ export class CoreSupervisor {
    * Restarts the core on request, between matches, after a setup change. It
    * closes the log cleanly like stop(), then starts the core again. It does
    * not count against the crash budget, and it also starts a core that gave
-   * up or failed to start.
+   * up or failed to start. A core that restores a backup is starting already.
    */
   restart(graceMs = 5000): void {
-    if (this.#stopping) return;
+    if (this.#stopping || this.#restoring) return;
     this.emit({ t: 'planned' });
     const proc = this.#proc;
     this.#gaveUp = false;
@@ -235,7 +257,7 @@ export class CoreSupervisor {
     return this.#budget.used;
   }
 
-  /** Asks the core to close its log cleanly; kills it if it has not exited after `graceMs`. */
+  /** Asks the core to close its log cleanly; kills it if it has not exited after `graceMs`. That time starts after a restore, which always ends first. */
   stop(graceMs = 5000): Promise<void> {
     this.#stopping = true;
     this.#clearWatchdog();
@@ -243,12 +265,17 @@ export class CoreSupervisor {
     const proc = this.#proc;
     if (!proc) return Promise.resolve();
     return new Promise((resolve) => {
-      const force = this.timers.setTimeout(() => {
-        proc.kill();
-        resolve();
-      }, graceMs);
+      let force: unknown = null;
+      const arm = () => {
+        force = this.timers.setTimeout(() => {
+          proc.kill();
+          resolve();
+        }, graceMs);
+      };
+      if (this.#restoring) this.#afterRestore = arm;
+      else arm();
       proc.onExit(() => {
-        this.timers.clearTimeout(force);
+        if (force !== null) this.timers.clearTimeout(force);
         resolve();
       });
       proc.send({ t: 'stop' });
@@ -258,6 +285,11 @@ export class CoreSupervisor {
   /** True when stopping the core now would lose a Stop All or banner change that is on no disk. */
   get restartLoses(): boolean {
     return this.#proc !== null && this.#restartLoses;
+  }
+
+  /** True while the core restores a backup. */
+  get restoring(): boolean {
+    return this.#restoring;
   }
 
   /** The names of the matches that run now. */

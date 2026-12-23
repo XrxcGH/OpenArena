@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PRODUCT_NAME, message, robotsMayRun, type DeskInfo } from '@openarena/domain';
+import { message, robotsMayRun, type DeskInfo } from '@openarena/domain';
 import { fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, type DeskContextValue } from './desk.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { EventsHome } from './events/EventsHome.js';
 import { eventMenuItems } from './events/menu.js';
 import { restartFromBrowser } from './events/eventsApi.js';
+import { windowTitle } from './lib/backupCompare.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -183,9 +184,10 @@ export function App() {
   }, [libraryOn]);
 
   // The window title (taskbar and Alt+Tab).
+  const title = windowTitle(desk?.library, inShell ? page.label : '');
   useEffect(() => {
-    document.title = inShell ? `${page.label} · ${PRODUCT_NAME}` : PRODUCT_NAME;
-  }, [inShell, page.label]);
+    document.title = title;
+  }, [title]);
 
   const menus = buildMenus({
     inShell,

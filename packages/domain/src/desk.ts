@@ -156,11 +156,11 @@ export interface LogDamage {
   backupsUnread?: boolean;
 }
 
-/** A setup file that was damaged at start. OpenArena keeps it under another name and goes on with a new one. */
+/** A setup file that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
 export interface SetupRepair {
   file: string;
-  /** The damaged file's name in the event folder now. */
-  keptAs: string;
+  /** The damaged file's name in the event folder now. Null when it was missing or empty. */
+  keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;
 }
@@ -312,6 +312,8 @@ export interface EventLibraryInfo {
   /** Where backups go, when known. Absent from an older core. */
   backupFolder?: string | null;
   currentId: string | null;
+  /** The open event is a folder a restore moved aside, and when it did. Absent from an older core. */
+  keptCopy?: { at?: string } | null;
   /** The last events opened, newest first, at most 5. */
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate' | 'movedAside'>>;
   /** Another event was chosen; the core restarts to open it. */

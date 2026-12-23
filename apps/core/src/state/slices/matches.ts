@@ -1,4 +1,5 @@
 import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
 const LIFECYCLE: Record<string, MatchAction> = {
@@ -14,7 +15,7 @@ const LIFECYCLE: Record<string, MatchAction> = {
 
 const REVIEW: Record<ScoreReviewDecided['decision'], MatchAction> = { approved: 'approve', returned: 'return', replay: 'replay' };
 
-function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false): MatchesSlice {
+function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, format: PlayoffFormat | null = null): MatchesSlice {
   const existing = slice.byKey[m.matchKey];
   const record: MatchRecord = {
     match: { matchKey: m.matchKey, level: m.level as MatchLevel, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: m.sides },
@@ -26,7 +27,7 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false): Ma
   return {
     ...slice,
     byKey: { ...slice.byKey, [m.matchKey]: record },
-    order: existing ? slice.order : inBracket ? placeBracketMatch(slice.order, slice.byKey, record.match) : [...slice.order, m.matchKey],
+    order: existing ? slice.order : inBracket ? placeBracketMatch(slice.order, slice.byKey, record.match, format) : [...slice.order, m.matchKey],
   };
 }
 
@@ -47,11 +48,12 @@ function move(slice: MatchesSlice, matchKey: string, action: MatchAction, patch:
   return { ...slice, byKey: { ...slice.byKey, [matchKey]: next }, onField };
 }
 
-export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice {
+/** `format` is the bracket's, which says what round a match is in. */
+export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: PlayoffFormat | null = null): MatchesSlice {
   switch (ev.type) {
     case 'match.scheduled':
       // Only OpenArena's own bracket names the series, and its matches keep the order they are played in.
-      return schedule(slice, ev.data as unknown as MatchScheduled, ev.source === 'openarena' && typeof (ev.data as { seriesId?: unknown }).seriesId === 'string');
+      return schedule(slice, ev.data as unknown as MatchScheduled, ev.source === 'openarena' && typeof (ev.data as { seriesId?: unknown }).seriesId === 'string', format);
     case 'schedule.published':
       return (ev.data as unknown as SchedulePublished).matches.reduce((s, m) => schedule(s, m), slice);
     case 'match.loaded': {

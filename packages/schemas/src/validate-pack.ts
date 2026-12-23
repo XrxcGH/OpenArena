@@ -417,6 +417,7 @@ function checkPlayoffs(add: Add, p: Record<string, unknown>): void {
       if (m.ifNeeded === true && m.overtime !== true && bracket.slice(j + 1).some((x) => !isObject(x) || x.overtime !== true)) {
         add(`${matchPath}.ifNeeded`, 'Only the last match of a bracket is played if needed, and overtime after it.');
       }
+      if (m.breakBeforeMin !== undefined) num(add, m, 'breakBeforeMin', `${matchPath}.`, 0);
       for (const side of ['red', 'blue'] as const) {
         const ref = m[side] as SlotRef | undefined;
         const slotPath = `${matchPath}.${side}`;

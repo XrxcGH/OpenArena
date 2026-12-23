@@ -1,7 +1,7 @@
 // A restore from a backup that is behind the open event, with real cores: the question, the Events list, opening, and deleting.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { blankEvent, type BackupCompare, type EventSummary } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
@@ -18,6 +18,8 @@ let dir: string;
 let root: string;
 let core: RunningCore;
 let admin: Device;
+/** What each start said about a restore: its backup before the copy, null after it. */
+let restoring: Array<string | null>;
 
 const config = (over: Partial<CoreConfig> = {}): CoreConfig => ({
   dataDir: join(dir, 'unused'),
@@ -38,7 +40,7 @@ const config = (over: Partial<CoreConfig> = {}): CoreConfig => ({
 async function boot(): Promise<void> {
   const cfg = config();
   const opened = resolveEventFolder(cfg);
-  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true });
+  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, restoring: (from) => void restoring.push(from) });
 }
 
 async function restart(): Promise<void> {
@@ -63,9 +65,12 @@ async function restore(path = backupDir()): Promise<void> {
   expect((await admin.post('/api/backup/restore', { path, confirm: true, adminCode: ADMIN })).status).toBe(200);
   await restart();
   expect(core.log.events.map((e) => e.type)).toContain('desk.backup.restored');
+  expect(restoring).toEqual([basename(path), null]);
+  restoring = [];
 }
 
 beforeEach(async () => {
+  restoring = [];
   dir = mkdtempSync(join(tmpdir(), 'openarena-behind-'));
   root = join(dir, 'events');
   mkdirSync(join(root, 'default'), { recursive: true });
@@ -83,6 +88,20 @@ afterEach(async () => {
 it('says the last backup is old only when there is one', async () => {
   const backup = async () => (await admin.get('/api/backup')).body;
   expect(await backup()).toMatchObject({ target: { isDefault: true }, lastGoodBackup: null, says: null });
+});
+
+describe('a backup that lacks its setup files', () => {
+  it('is named in the check, and the restored event has its settings and teams from the log', async () => {
+    expect((await admin.post('/api/teams/save', { teams: ['99901', '99902'].map((number) => ({ number, displayName: `Fixture ${number}` })) })).status).toBe(200);
+    expect((await admin.post('/api/backup/now')).status).toBe(200);
+    for (const f of ['event.json', 'teams.json']) rmSync(join(backupDir(), f));
+    const r = (await admin.post('/api/backup/restore/check', { path: backupDir() })).body;
+    expect(r.missing).toEqual([{ file: 'event.json', inLog: true }, { file: 'teams.json', inLog: true }]);
+    await restore();
+    const desk = (await admin.get('/api/desk')).body;
+    expect(desk.event).toMatchObject({ eventKey: KEY });
+    expect(desk.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902']);
+  });
 });
 
 describe('a restore from a backup that is behind the open event', () => {
@@ -148,6 +167,41 @@ describe('a restore from a backup that is behind the open event', () => {
     const rows = await list();
     expect(rows.map((e) => e.matchesScored).sort()).toEqual([1, 2, 3]);
     expect(rows.find((e) => e.current)).toMatchObject({ id: 'default', matchesScored: 1, restoreCopies: 1 });
+  }, 60_000);
+
+  it('marks a kept copy only while the event it is a copy of is there, and nothing was restored into it', async () => {
+    const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
+    score(1);
+    await admin.post('/api/backup/now', {});
+    const usb = join(dir, 'usb');
+    mkdirSync(join(usb, 'logs'), { recursive: true });
+    for (const f of ['event.json', 'backup.json', join('logs', `openarena%3A${KEY}.ndjson`)]) writeFileSync(join(usb, f), readFileSync(join(backupDir(), f)));
+    score(2);
+    await restore(usb);
+    const aside = (await list()).find((e) => e.movedAside)!;
+    expect(await keptCopy()).toBeNull();
+    expect((await admin.post('/api/events/open', { id: aside.id })).status).toBe(200);
+    await restart();
+    expect(await keptCopy()).toEqual({ at: aside.keptAt });
+    // A restore makes it the event staff work on.
+    await restore(usb);
+    expect(await keptCopy()).toBeNull();
+  }, 60_000);
+
+  it('does not mark a kept copy once the other folder is gone', async () => {
+    const keptCopy = async () => (await admin.get('/api/desk')).body.library.keptCopy;
+    score(1);
+    await admin.post('/api/backup/now', {});
+    score(2);
+    await restore();
+    const aside = (await list()).find((e) => e.movedAside)!;
+    expect((await admin.post('/api/events/open', { id: aside.id })).status).toBe(200);
+    await restart();
+    expect(await keptCopy()).toEqual({ at: aside.keptAt });
+    expect((await admin.post('/api/events/delete', { id: 'default', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: true });
+    expect(await keptCopy()).toBeNull();
+    await restart();
+    expect(await keptCopy()).toBeNull();
   }, 60_000);
 
   it('is refused while another OpenArena has the other folder of the same event open', async () => {

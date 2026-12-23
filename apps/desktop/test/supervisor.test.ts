@@ -112,6 +112,45 @@ describe('core supervisor', () => {
     expect(procs[0]!.killed).toBe(true);
   });
 
+  it('never ends a core that restores a backup, however long that takes, and watches it again after that', () => {
+    const { timers, procs, events, sup } = setup();
+    sup.start();
+    procs[0]!.say({ t: 'restoring', from: 'usb' });
+    expect(events.at(-1)).toEqual({ t: 'restoring', from: 'usb' });
+    expect(sup.restoring).toBe(true);
+    timers.advance(20 * 60_000);
+    sup.woke();
+    sup.restart();
+    timers.advance(20 * 60_000);
+    expect(procs).toHaveLength(1);
+    expect(procs[0]!.killed).toBe(false);
+    expect(procs[0]!.sent).toEqual([]);
+    procs[0]!.say({ t: 'restored' });
+    expect(sup.restoring).toBe(false);
+    timers.advance(9_000);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1_001);
+    expect(procs[0]!.killed).toBe(true);
+  });
+
+  it('a stop waits for the restore to end, and only then for the core', async () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    procs[0]!.send = () => undefined;
+    procs[0]!.say({ t: 'restoring', from: 'usb' });
+    let stopped = false;
+    const done = sup.stop().then(() => (stopped = true));
+    timers.advance(20 * 60_000);
+    await Promise.resolve();
+    expect([procs[0]!.killed, stopped]).toEqual([false, false]);
+    procs[0]!.say({ t: 'restored' });
+    timers.advance(4_999);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1);
+    expect(procs[0]!.killed).toBe(true);
+    await done;
+  });
+
   it('knows when a stop would lose a Stop All or banner change, until the core says it is kept or is gone', () => {
     const { timers, procs, sup } = setup();
     sup.start();

@@ -28,11 +28,17 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 **Teams, pits, and playoffs**
 
+- **Typed and imported pits**: when you save the first pit layout, each team keeps the pit from the team list, locked. If some pits do not fit the layout, OpenArena names each one and asks before it saves. A team list imported later gives its pits to teams that have none yet.
 - **Pit after a return**: a team that withdrew and comes back gets its old pit again if it is still free.
 - **Late teams in the rankings**: a team added after the first result is ranked at once.
+- **FRC playoff times**: an alliance gets 15 minutes from its last match to its next one, as the FRC manual says. Before, it got about 7. In an event whose bracket is already published, the waiting matches move when the next match starts or the next result is posted, and never to an earlier time. FTC keeps its 8 minutes.
+- **Replay of a tied playoff match**: it is played before the next round starts, as the FTC and FRC manuals say. Before, a tie in the last match of a round was replayed after the first match of the next round.
+- **Breaks in the playoffs**: the playoff times leave room for the breaks of the FTC and FRC manuals, such as 15 minutes before a final. A break counts from the posted result before it. An event whose bracket is already published gets them too when the next match starts or the next result is posted.
+- **Playoff matches are not called late**: OpenArena makes the playoff times itself, so Overview no longer says that a playoff match is behind, and the screens no longer say "Running late". When its time has passed, the screens show an estimate.
 - **Too few teams for playoffs**: the message gives the number of teams the smallest playoff really needs, and says what to do.
 - **Team list in setup**: **Save and continue** imports the list you pasted. Before, it was lost without a word.
 - **Season pack in setup**: the program step asks for the season pack at once. Before, only **Finish setup** said that it was missing.
+- **First values on the Schedule page**: the limit on matches per team starts at the season's usual number, 5 for FTC BIOBUZZ and 6 for FRC REBUILT. Before, it was empty, and a team could get 10 or 20 matches. Empty the box for no limit. Days that are over are left out. For an event of several days, the minutes between starts begin with a value that uses all the days, up to 30 minutes, so the matches no longer all end on the first morning. What you type stays.
 - **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
 
 **Desk and exports**
@@ -48,11 +54,16 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 **When something goes wrong**
 
+- **An empty OpenArena window**: if the page in the desktop window stops, it loads again by itself, and so does the page of a screen window. The match goes on. After 3 times in 10 minutes OpenArena stops trying, and a message says what to do. The Stop All key works all the time.
+- **The Stop All key never gives up too soon**: when OpenArena does not answer within 2 seconds, the desktop app says that Stop All is not confirmed yet and to stop the robots by hand, and it keeps sending the press, also while the core restarts. It says so when the stop is done. Before, it said "Stop All failed" and stopped trying. One press counts once, and a press that arrives late after a restart does not stop a match that started after it.
+- **The Stop All key after a clock change**: every press counts, also after the computer's clock was set back. Before, OpenArena could ignore the key without a word until the clock reached the time of the last press again. The Stop match button was not affected.
+- **Restore of a large backup**: a restore can take as long as it needs, also from a slow drive. Before, OpenArena ended it after 10 seconds. The window says that the restore still runs, and a stop waits for its end. The backup is copied beside the event and checked, and only then takes its place. If the computer stops in the middle, the next start finishes the restore or puts the event back, and the Reports page says when it did not finish. If the event cannot be put back, every later start tries again, and OpenArena never opens an empty event in its place. A backup with read-only files restores too. The event as it was is always kept.
+- **A kept copy of an event says so**: while you work in the event as it was before a restore, the event bar on every page and the window title say KEPT COPY. Point at it to see when the restore was.
+- **Missing settings or team list**: an event whose event.json or teams.json is missing or empty gets it back from its event log when it opens, and the status bar says so. Before, it opened as a new event or with no teams. The restore question names each of the two files the backup lacks.
 - **A damaged event log**: OpenArena now notices when the end of an event log was lost or overwritten with zeros, also when the file looks whole, or when the file is gone. It says which entries and results are missing, which backup still has them, and what to do. It says to restore a backup only while the event has no newer entries that a restore would take out, and it says when the backup folder could not be read. The damaged file stays as it is, and only a person restores a backup.
 - **Do not open an event with a damaged log in beta 9 or older.** Those versions do not see the damage, so they leave out everything entered after it. If it happened, open the event in this version again: nothing is lost, and the newer entry for a match counts.
 - **When the disk works again**: if OpenArena could not write to an event as it started, that event opens again by itself once its disk works, with any Stop All or emergency banner that was not saved yet. Until then the window says what to do. OpenArena waits until there is room enough to open the event. Before, you had to close OpenArena and start it again, or open the event by hand. If staff open another event or raise a new banner meanwhile, OpenArena stays where it is.
 - **Stop All and the banner on the Events home**: when an event could not open, a Stop All pressed on the Events home also stops the match of that event once it opens again, and the answer names that match. If that Stop All could not be saved, the answer says so as an error, and the event waits. Once an event clears its emergency banner, the Events home no longer shows its copy of that banner. All of this also works after the computer's clock was changed. Before, a new banner of the event could be missing there after the clock was set back.
-- **A restore that is cut off**: if the power fails in the middle of a restore, the event can open with the setup steps or with an empty team list. The backup is still whole, and the event as it was before is on the Events page. Restore the backup again.
 - **After the computer sleeps**: OpenArena no longer restarts its core when the computer wakes up or stood still for a while, and no longer stops after four such pauses. A core that really hangs is still restarted after 10 seconds. The match clock keeps running while the computer sleeps, as before.
 
 **Robot control**
@@ -116,7 +127,7 @@ Released 2026-12-23.
 
 **Known limits**
 
-- **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for some seconds, and Stop All waits that long.
+- **Do not make a schedule while a match runs.** A large one keeps OpenArena busy for up to 10 seconds. Stop All can answer late or fail in that time, and the Stop All key gives up after 2 seconds. If the match still runs, press again until it ends, and stop the robots by hand at once. Fixed in the next beta.
 - **Playoff times do not leave room for lunch or the end of the day.** They use the same time between matches as qualification.
 - **A team that is withdrawn and put back has lost its pit**, also a locked one, and OpenArena does not say so. Place it again on the Pits page.
 - **A damaged event.json is repaired only for the event that opens at the start.** Another event with a damaged file does not open from the Events page.

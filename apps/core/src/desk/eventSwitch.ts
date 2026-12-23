@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
-import { RestoreStager, fullestBackupOf, isInside, type BackupStore } from '../allinone/backup.js';
+import { RestoreStager, eventAside, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
 import type { EventBus } from '../bus.js';
 import { EventFolder } from '../folder.js';
@@ -57,6 +57,8 @@ export interface EventSwitchDeps {
   machineDir: string;
   folder: EventFolder;
   bus: EventBus;
+  /** When a backup was last restored into this event, or null. */
+  restoredAt: string | null;
   /** This start's event could not open, so this is the Events home: what to say now. */
   openFailed: () => string | null;
   state: () => OpenArenaState;
@@ -90,6 +92,8 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
   const pinnedSays = deps.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned;
   // Read once at start: whether any event on this computer has finished setup.
   const firstEvent = library ? library.firstEvent() : false;
+  // Read again only after a delete: it looks into both folders.
+  let keptCopy = library?.keptCopy(currentId, deps.restoredAt) ?? null;
   let switching = false;
   /** The switch that waits for the restart, with the folder it made. Null: none does. */
   let chosen: { made: string | null } | null = null;
@@ -123,6 +127,15 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
     if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
     if (robot.benchRunning()) return no(LIBRARY_SAYS.benchRunning);
+    if (next.kind === 'open' && library.dirOf(next.id)) {
+      const dir = join(library.root, next.id);
+      const aside = eventAside(deps.machineDir, dir);
+      try {
+        returnEvent(deps.machineDir, dir);
+      } catch {
+        return no(fillEvent(says('events.cannotWrite'), { name: library.list().find((e) => aside && e.path === aside)?.name || `the event ${next.id}`, folder: aside ?? dir }));
+      }
+    }
     const target = next.kind === 'open' ? library.list().find((e) => e.id === next.id) : undefined;
     if (next.kind === 'open') {
       if (next.id === currentId) return no(LIBRARY_SAYS.current);
@@ -237,6 +250,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     }
     if (!r.ok) return r;
     deps.deleted(id);
+    keptCopy = library.keptCopy(currentId, deps.restoredAt);
     // A later event can get the same folder name; nothing kept for this one is for it.
     for (const f of folders) new UnsavedFile(deps.machineDir, f).remove();
     let logged = true;
@@ -259,7 +273,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed() }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, keptCopy, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed() }
         : { enabled: false, pinnedSays, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,

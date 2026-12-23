@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import type { FieldMode } from '@openarena/event-log';
-import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, robotsMayRun, says, teamProblems, wizardMissing, type StoredEvent, type Team } from '@openarena/domain';
+import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -126,6 +126,17 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
   };
 
+  /** With a pit layout, imported pits are places on it. Says what became of them. */
+  const placeImported = (teams: readonly Team[]): string => {
+    const { pits, schedule } = deps.state();
+    const out = new Set(withdrawnTeams(schedule.edits));
+    const typed = teams.filter((t) => t.pitLocation && !out.has(t.number)).map((t) => ({ team: t.number, pit: t.pitLocation }));
+    if (pits.areas.length === 0 || typed.length === 0) return '';
+    const r = placeTyped(pits, typed);
+    if (r.placed.length > 0) write('desk.pits.set', { action: 'place', areas: r.pits.areas, placements: r.pits.placements, seed: r.pits.seed, teams: r.placed, byRole: 'admin' }, 'private', 'admin');
+    return typedPitWords(r);
+  };
+
   on('POST', '/api/teams/import', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
@@ -140,7 +151,8 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits });
+    const text = `${(pits.says as string | undefined) ?? ''}${placeImported(r.teams)}`.trim();
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
   });
 
   on('POST', '/api/teams/save', (ctx) => {

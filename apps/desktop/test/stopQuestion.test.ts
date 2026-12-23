@@ -21,6 +21,10 @@ describe('the question before OpenArena stops', () => {
     expect(stopQuestion([], false)).toEqual({ message: 'Stop OpenArena?', detail: 'Screens and tablets lose their connection until OpenArena starts again. The event log is kept.' });
   });
 
+  it('says that a restore is never stopped in the middle', () => {
+    expect(stopQuestion([], false, true).detail).toContain('It stops when the restore is done, never in the middle.');
+  });
+
   it('still says what a stop would lose, also while a match runs', () => {
     expect(stopQuestion([], true).detail).toContain('The last Stop All, match end, or emergency banner change is not saved.');
     const both = stopQuestion(['Qualification 4'], true).detail;

@@ -35,7 +35,7 @@ import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -162,6 +162,8 @@ export interface StartOptions {
   } | null;
   /** The first REOPEN_MS (tests shorten it). */
   reopenMs?: number;
+  /** Called before this start copies a backup, with its name, and with null after it. The copy can take minutes and gives no sign of life, so it waits for this. */
+  restoring?: (from: string | null) => void | Promise<void>;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -226,7 +228,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let machine: MachineStore;
   let restoreOutcome: ReturnType<typeof applyStagedRestore> = null;
   try {
-    restoreOutcome = applyStagedRestore(settingsDir, config.dataDir);
+    const from = restoreAhead(settingsDir, config.dataDir);
+    if (from !== null) await options.restoring?.(from);
+    try {
+      restoreOutcome = applyStagedRestore(settingsDir, config.dataDir);
+    } finally {
+      if (from !== null) await options.restoring?.(null);
+    }
+    const aside = eventAside(settingsDir, config.dataDir);
+    if (aside) throw new Error(`The event is still in ${aside}.`);
     folder.ensure();
     machine = new MachineStore(settingsDir);
   } catch (err) {
@@ -392,7 +402,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     getState: () => state,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
-    abortRunning: (byRole, via, cause) => engine.stopAllAborts(byRole, via, cause),
+    abortRunning: (byRole, via, cause, only) => engine.stopAllAborts(byRole, via, cause, only),
     programAllowsFtcDs: () => {
       const profile = profileFor(engine.program());
       return profile !== null && offersFtcRobotControl(profile);
@@ -418,8 +428,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     console.error(`The restore from ${restoreOutcome.from} did not finish: ${restoreOutcome.problems.join(' ')}`);
   }
 
-  const restored = takeRestoreMarker(config.dataDir);
-  if (restored) engine.writeDesk('desk.backup.restored', { fromLabel: restored.from, throughSeq: log.lastSeq });
+  takeRestoreMarker(config.dataDir, ({ from }) => engine.writeDesk('desk.backup.restored', { fromLabel: from, throughSeq: log.lastSeq }));
 
   const library = options.library ?? null;
   const home = Boolean(library && options.home);
@@ -621,6 +630,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     machineDir: machine.dir,
     folder,
     bus,
+    restoredAt: log.all().filter((e) => e.type === 'desk.backup.restored').at(-1)?.at ?? null,
     openFailed: () => (comingBack() ? comeBack?.says : options.openFailed?.says) ?? null,
     state: () => state,
     robot,

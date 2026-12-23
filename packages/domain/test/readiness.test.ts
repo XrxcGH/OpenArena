@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   initialState,
   nextMatch,
+  matchPace,
   paceWords,
   readinessHeadline,
   readinessItems,
@@ -154,6 +155,14 @@ describe('paceWords', () => {
     expect(paceWords(at, t + 6 * 60_000)).toBe('6 min behind');
     expect(paceWords(at, t + 65 * 60_000)).toBe('1 h 5 min behind');
     expect(paceWords(at, t - 10 * 60_000)).toBe('On time');
+  });
+
+  it('says nothing about a playoff match OpenArena timed itself', () => {
+    const match = (level: string) => ({ level, scheduledStart: at }) as MatchRecord['match'];
+    expect(['playoff', 'final'].map((l) => matchPace(match(l), 'allInOne', t + 6 * 60_000))).toEqual([null, null]);
+    expect(matchPace(match('qualification'), 'allInOne', t + 6 * 60_000)).toBe('6 min behind');
+    // A linked field system's playoff times were set by someone.
+    expect(matchPace(match('playoff'), 'linked', t + 6 * 60_000)).toBe('6 min behind');
   });
 });
 

@@ -204,7 +204,9 @@ export const MESSAGES = {
   'setup.teamsRepaired': m('setup.teamsRepaired', 'The team list file, teams.json, was damaged, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again. The damaged file is kept in the event folder as {kept}.'),
   'setup.teamsLost': m('setup.teamsLost', 'The team list file, teams.json, was damaged, and the event log has no copy of it.', 'Enter the team list again on the Teams page. The damaged file is kept in the event folder as {kept}.'),
   'teams.changed': m('teams.changed', 'Someone else changed the team list while you were editing it, so your changes are not saved yet.', 'Add their changes to your list, check it, then press Save teams.'),
-  'setup.saved': m('setup.saved', 'Saved.', ''),
+  'setup.eventMissing': m('setup.eventMissing', 'The event settings file, event.json, was missing or empty, so OpenArena used the copy in the event log.', 'Check the Event page.'),
+'setup.teamsMissing': m('setup.teamsMissing', 'The team list file, teams.json, was missing or empty, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again.'),
+'setup.saved': m('setup.saved', 'Saved.', ''),
 
   // Access: roles, the admin code, and sessions.
   'access.adminCodeFirst': m('access.adminCodeFirst', 'Set the admin code first.', 'The admin code is step 1 of the first-run wizard.'),
@@ -319,6 +321,7 @@ export const MESSAGES = {
   'events.deleteLastChange': m('events.deleteLastChange', 'The last change was {when}.', ''),
   'events.deleteDetailsFailed': m('events.deleteDetailsFailed', 'OpenArena could not check what this event holds.', 'Close this and try again.'),
   'events.movedAside': m('events.movedAside', 'Kept from before the restore', ''),
+  'events.copyOpen': m('events.copyOpen', 'This is the event as it was before a restore, not the event in use.', 'To go back, open the other one under File, Open event.'),
   'events.deleteAside': m('events.deleteAside', 'This folder was kept from before a restore. It can hold results that the restored event does not have.', ''),
   'events.openAside': m('events.openAside', 'The event kept from before the restore and the restored event stay apart. What you enter in one is not in the other.', ''),
   'events.deleted': m('events.deleted', '{event} is deleted.', ''),

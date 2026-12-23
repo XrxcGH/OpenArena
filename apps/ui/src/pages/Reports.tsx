@@ -53,6 +53,18 @@ export interface RestoreCheck {
   compare?: BackupCompare;
   /** On a run with no Events page, the folder the open event is kept in. */
   keptIn?: string | null;
+  /** The setup files the backup lacks, and whether its event log has a copy. Absent from an older core. */
+  missing?: Array<{ file: string; inLog: boolean }>;
+}
+
+const SETUP_FILES: Record<string, { is: string; then: string }> = {
+  'event.json': { is: 'event settings file, event.json', then: 'After the restore the event has to be set up again.' },
+  'teams.json': { is: 'team list file, teams.json', then: 'After the restore the team list is empty, so enter it again on the Teams page.' },
+};
+
+/** One sentence for each setup file the backup lacks. */
+export function missingSays(missing: NonNullable<RestoreCheck['missing']>): string[] {
+  return missing.map(({ file, inLog }) => `This backup has no ${SETUP_FILES[file]?.is ?? file}. ${inLog ? `OpenArena makes it from the event log in the backup${file === 'teams.json' ? ', without the team notes' : ''}.` : (SETUP_FILES[file]?.then ?? '')}`.trim());
 }
 
 export type BackupNote = { kind: 'info' | 'warn' | 'err'; text: string };
@@ -94,6 +106,11 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
     <>
       {compare ? <CompareLines says={compare} /> : null}
       {info.otherEvent ? <Callout kind="warn">{info.otherEvent}</Callout> : null}
+      {missingSays(info.missing ?? []).map((t) => (
+        <Callout key={t} kind="warn">
+          {t}
+        </Callout>
+      ))}
       <p>{info.compare?.behind ? `The open event is kept as it is now. After the restore, find it ${where}.` : 'The current event folder is moved aside and kept.'}</p>
       <p>
         The event goes back to this backup. The head referee confirms the next match before anything starts. The restore runs only when you restart OpenArena from here, never
@@ -103,7 +120,11 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
   );
 }
 
-const NOT_ARMED = 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
+/** What the staged restore waits for. One that ran and failed is told apart from one that never ran. */
+export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean): string {
+  if (staged.armed) return `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.`;
+  return failed ? `The restore from ${staged.label} did not finish. Stage it again, or cancel it.` : 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
+}
 
 /** Result exports, the backup location and status, and staging a restore. */
 export function ReportsPage(_props: PageProps) {
@@ -239,7 +260,7 @@ export function ReportsPage(_props: PageProps) {
       <Section title="Restore from a backup">
         {staged ? (
           <Callout kind="warn" role="status">
-            <p>{staged.armed ? `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.` : NOT_ARMED}</p>
+            <p>{stagedSays(staged, Boolean(backup?.restoreFailure))}</p>
             {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD).lines.map((l) => <p key={l}>{l}</p>) : null}
             <div className="actions">
               {staged.armed ? (

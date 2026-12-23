@@ -264,7 +264,7 @@ describe('a stopped match on the core computer', () => {
     // The robot service gets abortRunning from core.ts (health-security's file). Until that line lands, stopAll uses its plain loop.
     const wired = readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8').includes('abortRunning');
     if (!wired) return;
-    expect(readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8')).toMatch(/abortRunning: \(byRole, via, cause\) => engine\.stopAllAborts\(byRole, via, cause\)/);
+    expect(readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8')).toMatch(/abortRunning: \(byRole, via, cause, only\) => engine\.stopAllAborts\(byRole, via, cause, only\)/);
   });
 });
 

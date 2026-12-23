@@ -13,6 +13,7 @@ import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
+import { keepRestorePlace } from '../allinone/backup.js';
 import type { CoreConfig } from '../config.js';
 import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
@@ -384,6 +385,15 @@ export class EventLibrary {
     } else if (!always && !named && !made.has(id) && !hasLogActivity(dir)) {
       return null;
     }
+    if (status === 'setup' && !stored?.eventKey) {
+      // The file is missing or empty, and the next start puts the log's copy there. A new event has none.
+      const logged = loggedEvent(dir);
+      if (logged) {
+        stored = { ...blankEvent(), ...logged.settings };
+        status = 'damaged';
+        repairable = true;
+      }
+    }
     const e = stored ?? blankEvent();
     return {
       id,
@@ -419,7 +429,7 @@ export class EventLibrary {
     const changed = folders.map(lastLogChange).filter((t): t is string => t !== null).sort();
     const dir = folders[0]!;
     const lost = existsSync(join(dir, 'event.json')) && typeof readSettings(dir) === 'string';
-    const eventKey = (lost ? loggedEvent(dir)?.eventKey : eventKeyOf(dir)) ?? '';
+    const eventKey = (lost ? null : eventKeyOf(dir)) ?? loggedEvent(dir)?.eventKey ?? '';
     return { eventKey, keyUnknown: lost && !eventKey, matchesScored, lastChangedAt: changed.at(-1) ?? null };
   }
 
@@ -596,6 +606,19 @@ export class EventLibrary {
     return this.list().some((e) => e.id !== exceptId && !e.movedAside && e.eventKey === eventKey);
   }
 
+  /**
+   * When a restore moved this folder aside, or null for any other folder. It is a copy only while the event it came
+   * from is there too, and only until something was restored into it (`restoredAt`). Else it is the event itself.
+   */
+  keptCopy(id: string | null, restoredAt: string | null): { at?: string } | null {
+    const at = RESTORE_COPY.exec(id ?? '')?.[1];
+    if (!id || !at || Date.parse(restoredAt ?? '') > Number(at)) return null;
+    const event = this.dirOf(id.replace(RESTORE_COPY, ''));
+    if (!event || !sameEvent(event, join(this.root, id))) return null;
+    const { keptAt: kept } = keptAt(Number(at));
+    return kept ? { at: kept } : {};
+  }
+
   /** The last events opened, newest first. Reads at most `max` event.json files; never scans the root. */
   recent(max = 5): EventLibraryInfo['recent'] {
     const file = this.load();
@@ -645,6 +668,7 @@ export function resolveEventFolder(config: CoreConfig, now?: () => Date): Resolv
   const library = new EventLibrary({ root: config.eventsDir, machineDir: settingsDir, ...(now ? { now } : {}) });
   library.migrate();
   void library.sweepDeleted();
+  keepRestorePlace(settingsDir);
   const id = library.current();
   if (id) return { dataDir: join(config.eventsDir, id), eventKey: config.eventKey, settingsDir, home: false, library, currentId: id };
   return { dataDir: library.lobbyDir(), eventKey: LOBBY_KEY, settingsDir, home: true, library, currentId: null };
