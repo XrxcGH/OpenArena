@@ -23,7 +23,7 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
-- **Emergency:** press **Emergency** on the top bar. The banner stays on every screen until someone clears it.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. The front page and the test card do not show it, so do not leave a public screen on those.
 
 ## Back up to a USB drive
 

@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type ScreenSeen } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
+import { EmergencyDialog, EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
@@ -60,6 +60,12 @@ describe('Sources and health', () => {
     expect(html).toContain('Ready, no data yet');
     expect(html).not.toContain('>Live<');
   });
+});
+
+it('the emergency question names the pages that do not show the banner', () => {
+  const html = render(<EmergencyDialog mode="raise" state={initialState()} onClose={() => {}} />, stubDesk());
+  expect(html).toContain('The front page and the test card do not show it.');
+  expect(html).not.toContain('every connected screen');
 });
 
 describe('disk and certificate notices', () => {
