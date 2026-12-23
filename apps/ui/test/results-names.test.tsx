@@ -5,7 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
-import { RankingsTable } from '../src/pages/Results.js';
+import { RankingsTable, askToConfirm } from '../src/pages/Results.js';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 
@@ -134,6 +134,12 @@ describe('results read in words', () => {
     expect(html).not.toContain('Random draw');
     expect(html).toContain('3.00');
     expect(html).toContain('seeded random draw');
+  });
+
+  it('offers to correct anyway only when the core asks for a confirmation', () => {
+    expect(askToConfirm({ status: 409, ok: false, says: 'Confirm to apply the correction.', code: 'confirm' })).toBe('Confirm to apply the correction.');
+    expect(askToConfirm({ status: 409, ok: false, says: 'OpenArena cannot apply it.' })).toBeNull();
+    expect(askToConfirm({ status: 200, ok: true })).toBeNull();
   });
 
   it('shows the published schedule with short names and a state badge', () => {

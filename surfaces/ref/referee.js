@@ -117,6 +117,7 @@ async function refresh() {
     r.view?.counts,
     r.view?.parts,
     r.view?.result?.committedAt,
+    r.view?.unfinished,
     r.stations?.map((/** @type {any} */ s) => (s.lastSeenMsAgo === null ? -1 : Math.floor(s.lastSeenMsAgo / 20000))),
     r.candidates,
     r.restoredAwaitingConfirm,
@@ -286,7 +287,7 @@ function draw() {
   }
   // The commit sheet stands only for the scores and disqualifications it showed.
   if (confirming) {
-    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview') && !v.result;
+    const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview' || v.unfinished) && (!v.result || v.unfinished);
     if (!open || confirming.matchKey !== r.matchKey || Object.keys(pending).length > 0 || Object.keys(inflight).length > 0) confirming = null;
     else if (confirming.totals !== JSON.stringify(v.totals)) {
       confirming = null;
@@ -307,12 +308,14 @@ function draw() {
   const state = v.record.state;
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
+  // A commit that stopped partway: it can only be committed again, with its disqualified teams while no score is saved.
+  const again = Boolean(v.unfinished);
   setChips(matchTitle(v.record.match), v.record.match.fieldId ? `Field ${v.record.match.fieldId}` : null);
 
   // Score tiles: the side, who leads, the score, and the teams.
   /** @type {Record<string, number>} */
   const totals = committed ? Object.fromEntries(committed.sides.map((/** @type {any} */ s) => [s.id, s.score])) : v.totals;
-  const lead = leadWords(totals, sideWord, Boolean(committed));
+  const lead = leadWords(totals, sideWord, Boolean(committed), committed?.outcome ?? null);
   app.append(
     h(
       'div',
@@ -322,7 +325,7 @@ function draw() {
       ),
     ),
   );
-  if (!open && !committed) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
+  if (!open && !committed && !again) app.append(h('p', { class: 'tb-hint' }, [`${matchTitle(v.record.match)} is ${stateWord(state).toLowerCase()}. Review opens when the match ends.`]));
 
   // What stands between the panel and the commit, in one band.
   const unsettled = v.differences.filter((/** @type {any} */ d) => !d.settled);
@@ -331,7 +334,7 @@ function draw() {
   const sentFinal = new Set(v.sentFinal ?? []);
   // Stations still working: an entry, but not its newest final, and not marked lost.
   const notFinal = (r.stations ?? []).filter((/** @type {any} */ s) => v.entries[s.stationId] && !sentFinal.has(s.stationId) && v.lost[s.stationId] === undefined).map((/** @type {any} */ s) => stationName(s.stationId));
-  if (open || committed) {
+  if (open || committed || again) {
     app.append(
       band(
         reviewBand({
@@ -344,6 +347,7 @@ function draw() {
           counts: v.counts ?? { sentFinal: 0, stations: 0 },
           notFinal,
           practice: Boolean(v.practice),
+          unfinished: again,
         }),
       ),
     );
@@ -533,7 +537,9 @@ function draw() {
       body.push(h('div', { class: 'reason' }, [reasonInput, close, saveBtn]));
     }
     app.append(card('Set a value', staged ? `${staged} not saved` : null, h('div', { class: 'card-body' }, body)));
+  }
 
+  if (open || (again && !committed)) {
     // Disqualify: asks which team, then asks again. It takes effect only through the commit sheet.
     /** @type {Node[]} */
     const dqBody = [];
@@ -601,14 +607,19 @@ function draw() {
     blockers: v.blockers.length,
     pending: Object.keys(pending).length + Object.keys(inflight).length,
   });
-  actions.classList.toggle('fs-hidden', !open || confirming !== null || returning !== null);
+  actions.classList.toggle('fs-hidden', !(open || again) || confirming !== null || returning !== null);
   hint.textContent = '';
   backBtn.disabled = !open;
   commitBtn.textContent = action.label;
-  commitBtn.disabled = !open || !action.ready || confirming !== null;
-  current = open ? { matchKey: r.matchKey, totals: v.totals } : null;
-  if (confirming) app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), v.totals, confirming.dq));
-  else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
+  commitBtn.disabled = !(open || again) || !action.ready || confirming !== null;
+  current = open || again ? { matchKey: r.matchKey, totals: v.totals } : null;
+  if (confirming) {
+    // The core says where a disqualified team's alliance loses, and which sides a no-show already costs the match.
+    // A score already saved keeps its disqualified teams: committing again only finishes the rest.
+    const out = committed ? committed.sides.flatMap((/** @type {any} */ s) => s.disqualified ?? []) : confirming.dq;
+    const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
+    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing));
+  } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
 // The first tap opens the send-back sheet, which asks what the scorers should check.
@@ -680,9 +691,10 @@ commitBtn.addEventListener('click', () => {
  * @param {string} title
  * @param {Record<string, number>} totals
  * @param {string[]} dqList
+ * @param {string[]} losing
  */
-function commitSheet(matchKey, title, totals, dqList) {
-  const words = commitSummary(title, totals, sideWord, dqList);
+function commitSheet(matchKey, title, totals, dqList, losing) {
+  const words = commitSummary(title, totals, sideWord, dqList, losing);
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {

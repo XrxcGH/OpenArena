@@ -12,6 +12,7 @@
 import { formatClock } from './clock.js';
 import {
   ARENA_WORDS,
+  DQ_OUTCOME,
   ESTIMATE,
   FIELD_NOW,
   LINKED_STANDBY,
@@ -25,6 +26,7 @@ import {
   SCHEDULED,
   byPoints,
   copiedLabel,
+  dqOutcomeLine,
   lastResultLine,
   nextPeriodIn,
   nextPeriodNext,
@@ -38,7 +40,7 @@ import {
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, committedAt?: string }} MatchResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
@@ -388,7 +390,8 @@ export function scoreView(state, record, live = {}, labels = []) {
       return { kind: 'final', sides, label: PRACTICE_LINE, plain: false };
     }
     if (result.official) {
-      const flag = result.result;
+      // A disqualification that decided a playoff match comes before the score.
+      const flag = result.outcome ?? result.result;
       if (flag) {
         for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
       }
@@ -963,21 +966,36 @@ export function reviewSteps(state) {
 
 /**
  * The final's center words: "Final score", then "Red wins" and "by 23
- * points", or "Tied" and "87 each". Null for anything but a final with a
- * result flag (table play has none).
+ * points", or "Tied" and "87 each". When a disqualification decided a playoff
+ * match, the line says so in place of the points. Null for anything but a
+ * final with a result flag (table play has none).
  * @param {ScoreView} view
  * @param {MatchResult | null | undefined} result
  * @returns {{ label: string, headline: string, line: string } | null}
  */
 export function finalHeadline(view, result) {
-  if (view.kind !== 'final' || !result?.result) return null;
-  if (result.result.tie) return { label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: tiedLine(view.sides[0]?.score ?? 0) };
-  const winner = view.sides.find((s) => s.id === result.result?.winner);
+  const flag = result?.outcome ?? result?.result;
+  if (view.kind !== 'final' || !flag) return null;
+  const byDq = Boolean(result?.outcome);
+  if (flag.tie) return { label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: byDq ? DQ_OUTCOME.tied : tiedLine(view.sides[0]?.score ?? 0) };
+  const winner = view.sides.find((s) => s.id === flag.winner);
   if (!winner) return null;
   const best = winner.score ?? 0;
   const other = Math.max(...view.sides.filter((s) => s !== winner).map((s) => s.score ?? 0), 0);
   // The side's word only, never its alliance: "Red wins", not "Red, alliance 1 wins".
-  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byPoints(best - other) };
+  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byDq ? DQ_OUTCOME.won : byPoints(best - other) };
+}
+
+/**
+ * "Blue wins by disqualification" when that, not the score, decided the match; else empty.
+ * @param {MatchResult | null | undefined} result
+ * @param {SideLabel[]} [labels]
+ * @returns {string}
+ */
+export function dqDecided(result, labels = []) {
+  const outcome = result?.outcome;
+  if (!outcome) return '';
+  return dqOutcomeLine(outcome.tie || outcome.winner === null ? null : sideLabel(outcome.winner, labels));
 }
 
 /**
@@ -1025,7 +1043,7 @@ export function lastResult(state, fieldId, labels = []) {
   }
   if (!best) return { record: null, line: '' };
   const sides = best.record.match.sides.map((s) => ({ label: sideLabel(s.id, labels), score: best?.result.sides.find((x) => x.id === s.id)?.score ?? 0 }));
-  return { record: best.record, line: lastResultLine(matchTitle(best.record.match), sides) };
+  return { record: best.record, line: lastResultLine(matchTitle(best.record.match), sides, dqDecided(best.result, labels)) };
 }
 
 /**

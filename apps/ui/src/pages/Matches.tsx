@@ -408,13 +408,15 @@ function FieldConsole({
     return r;
   };
 
+  const stationName = (id: string) => review?.stations.find((s) => s.stationId === id)?.label ?? id;
+
   /** Marks each waiting station lost, one after another, with one message at the end. */
   const markLost = async () => {
     const labels: string[] = [];
     for (const stationId of missing) {
       const r = await act.run('/api/review/lost', { matchKey: key, stationId, reason: lostReason });
       if (!r.ok) return;
-      labels.push(review?.stations.find((s) => s.stationId === stationId)?.label ?? stationId);
+      labels.push(stationName(stationId));
     }
     act.clear();
     setLostReason('');
@@ -667,7 +669,20 @@ function FieldConsole({
             />
           </div>
         ) : null}
-        {std?.state === 'committed' ? (
+        {std?.state === 'committed' && !committed ? (
+          <>
+            <Callout kind="warn" role="alert">
+              <p>{message('review.unfinished').what}</p>
+              <p>{message('aio.commitUnfinished').todo}</p>
+            </Callout>
+            <div className="mc-actions">
+              <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+                Open the head referee panel
+              </a>
+            </div>
+          </>
+        ) : null}
+        {std?.state === 'committed' && committed ? (
           <div className="mc-actions">
             <p className="mc-note">Screens say the head referee committed the score, and show it only when you post. Post shows the final score for 30 s, then Up next.</p>
             <button type="button" className="btn" title="Corrections are on Results and rankings, with the Official code." onClick={() => go('results')}>
@@ -688,7 +703,7 @@ function FieldConsole({
             ))}
             {missing.length > 0 ? (
               <div className="aio-row">
-                <Labeled label={`Reason ${missing.join(' and ')} cannot send final`}>
+                <Labeled label={`Reason ${missing.map(stationName).join(' and ')} cannot send final`}>
                   <input className="input" size={40} value={lostReason} onChange={(e) => setLostReason(e.target.value)} />
                 </Labeled>
                 <button type="button" className="btn" disabled={act.busy || !lostReason.trim()} onClick={() => void markLost()}>

@@ -7,7 +7,7 @@
  */
 
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
-import { initialState, type OpenArenaState } from '@openarena/domain';
+import { initialState, withPlayoffOutcomes, type OpenArenaState } from '@openarena/domain';
 import { alertsSlice } from './slices/alerts.js';
 import { matchesSlice } from './slices/matches.js';
 import { metaSlice } from './slices/meta.js';
@@ -45,11 +45,13 @@ export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   for (const key of Object.keys(SLICES) as Array<keyof OpenArenaState>) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope) => unknown)(state[key], ev);
   }
-  return next;
+  // A log from before the outcome was stored names no disqualification that decided a playoff match; it is worked out here.
+  return ev.type === 'score.final' || ev.type === 'score.corrected' ? withPlayoffOutcomes(next) : next;
 }
 
 export function replay(events: Iterable<AnyEnvelope>, from: OpenArenaState = initialState()): OpenArenaState {
-  let state = from;
+  // The same for a snapshot from before it was stored.
+  let state = withPlayoffOutcomes(from);
   for (const ev of events) state = reduce(state, ev);
   return state;
 }

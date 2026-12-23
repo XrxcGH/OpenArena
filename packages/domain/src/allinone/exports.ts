@@ -5,7 +5,7 @@
 
 import type { SeasonPack } from '@openarena/schemas';
 import { matchName, type ScheduledMatch } from '../match.js';
-import { DISPUTE_WORDS, DRAW_NOTE, rankingColumns, rankingValue } from '../labels.js';
+import { DISPUTE_WORDS, DRAW_NOTE, outcomeWords, rankingColumns, rankingValue } from '../labels.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
 import { toCsv, type CsvCell } from './csv.js';
@@ -73,7 +73,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
   });
   const pathList = [...paths].sort();
   const aggIds = pack.scoringSchema.aggregates.map((a) => a.id);
-  const header: string[] = ['match', 'matchName', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie'];
+  const header: string[] = ['match', 'matchName', 'committedAt', 'source', 'official', 'corrected', 'winner', 'tie', 'decidedBy'];
   for (const s of sideIds) header.push(`${s}Teams`, `${s}Score`, ...aggIds.map((a) => `${s}.${a}`), `${s}RP`, `${s}Disqualified`);
   header.push(...pathList);
   return toCsv([
@@ -81,7 +81,8 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
     header,
     ...results.map((r, i) => {
       const flat: FlatValues = flats[i]!;
-      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, r.result?.winner ?? '', r.result?.tie ?? ''];
+      const flag = r.outcome ?? r.result;
+      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, flag?.winner ?? '', flag?.tie ?? '', r.outcome?.reason ?? ''];
       for (const s of sideIds) {
         const side = r.sides.find((x) => x.id === s);
         cells.push(side?.teams.join(' ') ?? '', side?.score ?? '');
@@ -173,12 +174,12 @@ export function alliancesCsv(view: SelectionView | null, teamNames: Record<strin
   ]);
 }
 
-type PlayoffResult = Pick<MatchResult, 'sides'>;
+type PlayoffResult = Pick<MatchResult, 'sides' | 'outcome'>;
 
 /**
  * The playoff bracket, one row per series in the format's order: the
- * alliances (or where a waiting slot comes from), each match with its score,
- * the winner, and the status. Before the bracket is published it is the
+ * alliances (or where a waiting slot comes from), each match with its score
+ * (and the disqualification, when that decided it), the winner, and the status. Before the bracket is published it is the
  * header alone.
  */
 export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {
@@ -186,7 +187,8 @@ export function playoffsCsv(bracket: BracketView | null, names: Record<string, s
     const r = results[k];
     if (!r) return 'not played';
     const of = (id: string) => r.sides.find((x) => x.id === id)?.score ?? 0;
-    return `Red ${of('red')}, Blue ${of('blue')}`;
+    const how = outcomeWords(r);
+    return `Red ${of('red')}, Blue ${of('blue')}${how ? ` (${how})` : ''}`;
   };
   return toCsv([
     ...head(bracket ? `Playoffs: ${bracket.label}` : 'Playoffs'),

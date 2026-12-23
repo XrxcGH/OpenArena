@@ -6,7 +6,7 @@
  * `openarena`). A committed score changes only through an audited correction.
  */
 
-import type { MatchResultFlag, TeamNumber } from '@openarena/event-log';
+import type { MatchOutcome, MatchResultFlag, TeamNumber } from '@openarena/event-log';
 import type { MatchBreakdown, SidePart } from './scoring.js';
 
 export interface SideResult {
@@ -36,8 +36,10 @@ export interface MatchResult {
   official: boolean;
   source: string;
   sides: SideResult[];
-  /** Absent for table play. */
+  /** What the score says. Absent for table play. */
   result?: MatchResultFlag;
+  /** Who won, when a disqualification and not the score decided a playoff match. Read it before `result`. */
+  outcome?: MatchOutcome;
   breakdown: MatchBreakdown;
   committedAt: string;
   /** Present on a corrected result: the event id it replaced. */

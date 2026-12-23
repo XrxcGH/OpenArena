@@ -206,6 +206,8 @@ describe('the committed result', () => {
     expect(winnerLine(result(87, 64), sideLabel)).toBe('Red wins by 23');
     expect(winnerLine(result(40, 52), sideLabel)).toBe('Blue wins by 12');
     expect(winnerLine(result(64, 64), sideLabel)).toBe('Tie at 64');
+    expect(winnerLine(result(87, 64, { outcome: { winner: 'blue', tie: false, reason: 'disqualification' } }), sideLabel)).toBe('Blue wins by disqualification');
+    expect(winnerLine(result(87, 64, { outcome: { winner: null, tie: true, reason: 'disqualification' } }), sideLabel)).toBe('Tie, both sides disqualified');
   });
 });
 

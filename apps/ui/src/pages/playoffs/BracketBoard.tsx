@@ -43,6 +43,7 @@ export function BracketBoard({ view, teams }: { view: BracketView; teams: Record
                     <SideRow series={s} side="red" lineups={teams} />
                     <SideRow series={s} side="blue" lineups={teams} />
                   </ul>
+                  {s.decidedBy ? <p className="aio-muted po-note">{PLAYOFF_SAYS.byDisqualification}</p> : null}
                   {s.replays > 0 ? <p className="aio-muted po-note">{PLAYOFF_SAYS.replayed}</p> : null}
                 </li>
               ))}

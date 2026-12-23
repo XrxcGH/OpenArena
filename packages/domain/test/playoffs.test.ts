@@ -23,6 +23,7 @@ import {
   matchName,
   parseCsv,
   playoffMatchOutcome,
+  playoffOutcome,
   playoffsCsv,
   playoffWrites,
   promotionPreview,
@@ -436,6 +437,20 @@ describe('playoff results', () => {
     expect(playoffMatchOutcome({ sides: [side('red', ['1']), side('blue')], result: flag }, false)).toBe('red');
     expect(playoffMatchOutcome({ sides: [side('red'), side('blue')], result: { winner: null, tie: true } }, false)).toBe('tie');
     expect(playoffMatchOutcome({ sides: [side('red'), side('blue')] }, false)).toBeNull();
+  });
+
+  it('stores an outcome only when a disqualification changed who won a bracket match', () => {
+    const slice = emptyPlayoffs();
+    slice.bracket.dqLosesForAlliance = true;
+    slice.bracket.matchSeries.sf1m1 = { seriesId: 'M1', red: 1, blue: 4 };
+    const flag = { winner: 'red', tie: false };
+    expect(playoffOutcome(slice, 'sf1m1', { sides: [side('red', ['1']), side('blue')], result: flag })).toEqual({ winner: 'blue', tie: false, reason: 'disqualification' });
+    expect(playoffOutcome(slice, 'sf1m1', { sides: [side('red', ['1']), side('blue', ['2'])], result: flag })).toEqual({ winner: null, tie: true, reason: 'disqualification' });
+    // The disqualified side had already lost, or the match is not in the bracket: the score decides.
+    expect(playoffOutcome(slice, 'sf1m1', { sides: [side('red'), side('blue', ['2'])], result: flag })).toBeUndefined();
+    expect(playoffOutcome(slice, 'qm1', { sides: [side('red', ['1']), side('blue')], result: flag })).toBeUndefined();
+    slice.bracket.dqLosesForAlliance = false;
+    expect(playoffOutcome(slice, 'sf1m1', { sides: [side('red', ['1']), side('blue')], result: flag })).toBeUndefined();
   });
 
   it('gives the screens alliance numbers and team numbers only', () => {

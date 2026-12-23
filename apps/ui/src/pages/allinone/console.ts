@@ -11,6 +11,7 @@ import {
   emptyBreakdown,
   flattenBreakdown,
   matchShort,
+  outcomeWords,
   pathsForStation,
   readClock,
   formatClock,
@@ -201,8 +202,9 @@ export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typ
   return rows;
 }
 
-/** "Red wins by 23", "Tie at 64", or the winner alone when there are more than two sides. */
-export function winnerLine(result: Pick<MatchResult, 'sides' | 'result'>, label: (id: string) => string): string {
+/** "Red wins by 23", "Tie at 64", "Blue wins by disqualification", or the winner alone when there are more than two sides. */
+export function winnerLine(result: Pick<MatchResult, 'sides' | 'result' | 'outcome'>, label: (id: string) => string): string {
+  if (result.outcome) return outcomeWords(result, label);
   const sorted = [...result.sides].sort((a, b) => b.score - a.score);
   const [a, b] = sorted;
   if (!a) return '';

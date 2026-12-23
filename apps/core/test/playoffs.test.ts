@@ -56,7 +56,7 @@ async function crew(core: RunningCore, codes: { desk: string; official: string; 
 }
 
 /** Plays a match to a forced outcome: equal counts on both sides give a tie. Returns the commit reply. */
-async function play(core: RunningCore, c: Crew, matchKey: string, outcome: 'red' | 'blue' | 'tie', field: string): Promise<{ status: number; body: any }> {
+async function play(core: RunningCore, c: Crew, matchKey: string, outcome: 'red' | 'blue' | 'tie', field: string, dq: string[] = []): Promise<{ status: number; body: any }> {
   const loaded = await c.desk.post('/api/match/load', { matchKey });
   expect(loaded.status, JSON.stringify(loaded.body)).toBe(200);
   for (const [stationId, t] of c.tablets) expect((await t.post('/api/score/presence', { stationId })).status).toBe(200);
@@ -73,7 +73,7 @@ async function play(core: RunningCore, c: Crew, matchKey: string, outcome: 'red'
     const r = await c.tablets.get(st.stationId)!.post('/api/score/entry', { matchKey, stationId: st.stationId, device: `po-${st.stationId}`, seq: c.seq, values: values[st.side] ?? values[st.stationId] ?? {}, final: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
   }
-  const committed = await c.ref.post('/api/review/commit', { matchKey });
+  const committed = await c.ref.post('/api/review/commit', { matchKey, ...(dq.length > 0 ? { dq } : {}) });
   expect(committed.status, JSON.stringify(committed.body)).toBe(200);
   expect((await c.desk.post('/api/match/post', { matchKey })).status).toBe(200);
   return committed;
@@ -177,6 +177,7 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     const mark = core.log.lastSeq;
     const tie = await play(core, c, 'sf3m1', 'tie', 'teleopGears');
     expect(tie.body.says).toContain('Tie. Playoff match 3 is replayed.');
+    expect(tie.body.says).not.toContain('Tie. Tie.');
     expect(since(core, mark).some((e) => e.type === 'playoff.bracket.advanced')).toBe(false);
     expect(matchName(core.state().matches.byKey.sf3m2!.match)).toBe('Playoff match 3 (tie replay)');
     await play(core, c, 'sf3m2', 'red', 'teleopGears');
@@ -217,7 +218,11 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
   it('refuses a correction that flips a playoff winner, and takes one that keeps it', async () => {
     const flip = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.blue.teleopGears': 30 }, reason: 'Recount of blue gears.', confirm: true });
     expect(flip.status).toBe(409);
-    expect(flip.body.says).toBe('This correction changes who won Playoff match 1. The bracket has already moved, so OpenArena cannot apply it. Note the correct score on the match record and tell the event lead.');
+    expect(flip.body.says).toBe(
+      'This correction changes who won Playoff match 1. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.',
+    );
+    // Nothing to confirm: the page must not offer to correct it anyway.
+    expect(flip.body.code).toBeUndefined();
     const keep = await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.red.teleopGears': 7 }, reason: 'Recount of red gears.', confirm: true });
     expect(keep.status, JSON.stringify(keep.body)).toBe(200);
   });
@@ -244,6 +249,190 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     const pub = await new Device(base).get('/api/public-state');
     expect(pub.body.playoffs.byMatch.sf1m1).toEqual({ red: 1, blue: 4 });
     expect(pub.body.playoffs.bracket.champion).toBe(1);
+  });
+});
+
+describe('a disqualification, a late correction, and a commit that stops partway', () => {
+  let core: RunningCore;
+  let c: Crew;
+  const teamsOf = (key: string, side: 'red' | 'blue') => core.state().matches.byKey[key]!.match.sides.find((s) => s.id === side)!.teams;
+  const text = async (name: string) => (await c.desk.get(`/api/export/${name}`)).text;
+
+  /** Makes the log refuse the nth write from now, once, as a full disk does. */
+  const failWrite = (nth: number): (() => void) => {
+    const real = core.log.append.bind(core.log);
+    let n = 0;
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      n += 1;
+      if (n === nth) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    return () => {
+      core.log.append = real as typeof core.log.append;
+    };
+  };
+
+  /** Takes a match to its final entries, ready to commit. */
+  const toReview = async (matchKey: string) => {
+    expect((await c.desk.post('/api/match/load', { matchKey })).status).toBe(200);
+    for (const [stationId, t] of c.tablets) await t.post('/api/score/presence', { stationId });
+    expect((await c.desk.post('/api/match/start', { matchKey })).status).toBe(200);
+    expect((await c.desk.post('/api/match/end', { matchKey })).status).toBe(200);
+    c.seq += 1;
+    const values: Record<string, Record<string, unknown>> = { red: { 's.red.teleopGears': 6 }, blue: { 's.blue.teleopGears': 2 }, field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 } };
+    for (const [stationId, t] of c.tablets) {
+      const r = await t.post('/api/score/entry', { matchKey, stationId, device: `po-${stationId}`, seq: c.seq, values: values[stationId] ?? {}, final: true });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+    }
+  };
+
+  beforeAll(async () => {
+    core = await startCore(
+      { dataDir: join(root, 'dq', 'event'), settingsDir: join(root, 'dq', 'machine'), lan: false, surfacesDir: SURFACES, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' },
+      { loopbackIsDesk: false },
+    );
+    await runDemo(core, { codes: CODES, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
+    c = await crew(core, CODES);
+  }, 120_000);
+
+  afterAll(async () => {
+    await core.close();
+  });
+
+  it('asks again before a correction that changes the ranks once selection has started', async () => {
+    expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
+    const seeds = [...core.state().playoffs.selection.seedOrder];
+    const quals = core.state().matches.order.filter((k) => core.state().matches.byKey[k]!.match.level === 'qualification');
+    const last = quals.at(-1)!;
+    const r = core.state().scoring.results[last]!;
+    // Give the losing side a big score, so the last match changes the ranks and no later match has started.
+    const loser = r.result!.winner === 'red' ? 'blue' : 'red';
+    const body = { matchKey: last, values: { [`s.${loser}.teleopGears`]: 40 }, reason: 'Recount of the gears.' };
+    const mark = core.log.lastSeq;
+    const asked = await c.ref.post('/api/correction', body);
+    expect(asked.status, JSON.stringify(asked.body)).toBe(409);
+    expect(asked.body.says).toMatch(/^Alliance selection has already started\. Confirm to apply the correction\. It changes the ranking order: team /);
+    expect(asked.body.says).toContain('Restart alliance selection after it, so the captains match the new rankings.');
+    expect(asked.body.code).toBe('confirm');
+    expect(since(core, mark)).toEqual([]);
+    const done = await c.ref.post('/api/correction', { ...body, confirm: true });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(core.state().scoring.corrections.at(-1)!.secondConfirmation).toBe(true);
+    expect(core.state().playoffs.selection.seedOrder).toEqual(seeds);
+  });
+
+  it('names an earlier match in words, and says the alliances stay once the bracket is published', async () => {
+    expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4, restart: true })).status).toBe(200);
+    for (let i = 0; i < 4; i += 1) {
+      const view = selectionView(core.state().playoffs)!;
+      const captains = view.alliances.map((a) => a.captain);
+      const team = view.available.find((t) => !captains.includes(t))!;
+      expect((await c.desk.post('/api/playoffs/selection/answer', { alliance: view.onClock!.alliance, team, response: 'accepted' })).status).toBe(200);
+    }
+    expect((await c.desk.post('/api/playoffs/selection/finish')).status).toBe(200);
+    expect((await c.desk.post('/api/playoffs/bracket/publish')).status).toBe(200);
+    const quals = core.state().matches.order.filter((k) => core.state().matches.byKey[k]!.match.level === 'qualification');
+    const first = quals[0]!;
+    const loser = core.state().scoring.results[first]!.result!.winner === 'red' ? 'blue' : 'red';
+    const asked = await c.ref.post('/api/correction', { matchKey: first, values: { [`s.${loser}.teleopGears`]: 40 }, reason: 'Recount of the gears.' });
+    expect(asked.status).toBe(409);
+    expect(asked.body.says).toMatch(/^Qualification 2 has already started since this match\. Confirm to apply the correction\. It changes the ranking order: /);
+    expect(asked.body.says).toContain('The bracket is published, so the alliances stay as they are.');
+    expect(asked.body.says).not.toContain('qm');
+    expect((await c.ref.post('/api/dispute', { matchKey: first, team: '1', state: 'disputed' })).body.says).toBe('That team is not in Qualification 1.');
+    expect((await c.ref.post('/api/correction', { matchKey: 'sf1m1', values: {}, reason: 'Recount.' })).body.says).toBe('Playoff match 1 has no committed result to correct.');
+  });
+
+  it('gives a match to the other alliance on a disqualification, and says so everywhere', async () => {
+    const red = teamsOf('sf1m1', 'red')[0]!;
+    const alliance = core.state().playoffs.bracket.matchSeries.sf1m1!;
+    const r = await play(core, c, 'sf1m1', 'red', 'teleopGears', [red]);
+    expect(r.body.says).toContain('Blue wins by disqualification.');
+    expect(r.body.says).not.toContain('Red wins');
+    expect(r.body.says).toContain(`Alliance ${alliance.blue} wins Playoff match 1.`);
+    const outcome = { winner: 'blue', tie: false, reason: 'disqualification' };
+    expect(core.state().scoring.results.sf1m1!.outcome).toEqual(outcome);
+    // The score's own flag stays: red had more points.
+    expect(core.state().scoring.results.sf1m1!.result).toEqual({ winner: 'red', tie: false });
+    expect((core.log.events.find((e) => e.type === 'score.final' && e.matchKey === 'sf1m1')!.data as { outcome?: unknown }).outcome).toEqual(outcome);
+    const pub = await new Device(() => `http://127.0.0.1:${core.port}`).get('/api/public-state');
+    expect(pub.body.results.sf1m1.outcome).toEqual(outcome);
+    const results = await text('results.csv');
+    const rows = results.split(/\r?\n/).map((l) => l.split(','));
+    const head = rows.find((x) => x[0] === 'match')!;
+    const row = rows.find((x) => x[0] === 'sf1m1')!;
+    expect([row[head.indexOf('winner')], row[head.indexOf('tie')], row[head.indexOf('decidedBy')]]).toEqual(['blue', 'no', 'disqualification']);
+    expect(await text('playoffs.csv')).toContain('(Blue wins by disqualification)');
+    const bundle = JSON.parse(await text('bundle.json'));
+    expect(bundle.results.find((x: { matchKey: string }) => x.matchKey === 'sf1m1').outcome).toEqual(outcome);
+  });
+
+  it('calls it a tie when both alliances have a disqualified team', async () => {
+    const r = await play(core, c, 'sf2m1', 'red', 'teleopGears', [teamsOf('sf2m1', 'red')[0]!, teamsOf('sf2m1', 'blue')[0]!]);
+    expect(r.body.says).toContain('Tie, both sides disqualified. Playoff match 2 is replayed.');
+    expect(core.state().scoring.results.sf2m1!.outcome).toEqual({ winner: null, tie: true, reason: 'disqualification' });
+    expect(core.state().matches.byKey.sf2m2).toBeDefined();
+  });
+
+  it('finishes a commit that stopped before the score was saved', async () => {
+    await toReview('sf2m2');
+    const red = teamsOf('sf2m2', 'red')[0]!;
+    // Review started and the approval are written; the final score is not.
+    const restore = failWrite(3);
+    const cut = await c.ref.post('/api/review/commit', { matchKey: 'sf2m2', dq: [red] });
+    restore();
+    expect(cut.status).toBe(500);
+    expect(cut.body.says).toBe('OpenArena could not finish saving this score. Check that the disk is not full, then commit the match again on the head referee panel.');
+    expect(core.state().matches.byKey.sf2m2!.state).toBe('committed');
+    expect(core.state().scoring.results.sf2m2).toBeUndefined();
+    // Nobody posts a match with no score, and the panel offers it again.
+    const post = await c.desk.post('/api/match/post', { matchKey: 'sf2m2' });
+    expect(post.status).toBe(409);
+    expect(post.body.says).toContain('Playoff match 2 (tie replay) has no saved score.');
+    const view = await c.ref.get('/api/review');
+    expect(view.body.matchKey).toBe('sf2m2');
+    expect(view.body.view.unfinished).toBe(true);
+    const again = await c.ref.post('/api/review/commit', { matchKey: 'sf2m2', dq: [red] });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.says).toContain('Blue wins by disqualification.');
+    expect(core.state().scoring.results.sf2m2!.outcome!.winner).toBe('blue');
+    expect(core.log.events.filter((e) => e.type === 'score.review.decided' && e.matchKey === 'sf2m2')).toHaveLength(1);
+    expect(core.state().playoffs.bracket.advanced.map((a) => a.seriesId)).toEqual(['M1', 'M2']);
+    // A finished commit still changes only through a correction.
+    const third = await c.ref.post('/api/review/commit', { matchKey: 'sf2m2' });
+    expect(third.status).toBe(409);
+    expect(third.body.says).toContain('A committed score changes only through a correction.');
+    expect((await c.desk.post('/api/match/post', { matchKey: 'sf2m2' })).status).toBe(200);
+  });
+
+  it('catches the bracket up when the commit stopped after the score was saved', async () => {
+    await toReview('sf3m1');
+    const restore = failWrite(4);
+    const cut = await c.ref.post('/api/review/commit', { matchKey: 'sf3m1' });
+    restore();
+    expect(cut.status).toBe(500);
+    expect(core.state().scoring.results.sf3m1).toBeDefined();
+    expect(core.state().playoffs.bracket.advanced.some((a) => a.seriesId === 'M3')).toBe(false);
+    const again = await c.ref.post('/api/review/commit', { matchKey: 'sf3m1' });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(core.log.events.filter((e) => e.type === 'score.final' && e.matchKey === 'sf3m1')).toHaveLength(1);
+    expect(core.state().playoffs.bracket.advanced.some((a) => a.seriesId === 'M3')).toBe(true);
+  });
+
+  it('reads a log and a snapshot from before the outcome was stored', () => {
+    const all = [...core.log.previous, ...core.log.events];
+    const old = all.map((e) => {
+      if (e.type !== 'score.final' && e.type !== 'score.corrected') return e;
+      const { outcome: _outcome, ...data } = e.data as unknown as Record<string, unknown>;
+      return { ...e, data } as unknown as AnyEnvelope;
+    });
+    expect(old).not.toEqual(all);
+    const digest = stateDigestInput(core.state());
+    expect(stateDigestInput(replay(all, initialState()))).toBe(digest);
+    expect(stateDigestInput(replay(old, initialState()))).toBe(digest);
+    const snap = JSON.parse(JSON.stringify(core.state())) as ReturnType<RunningCore['state']>;
+    for (const r of Object.values(snap.scoring.results)) delete r.outcome;
+    expect(stateDigestInput(replay([], snap))).toBe(digest);
   });
 });
 

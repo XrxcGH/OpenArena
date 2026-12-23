@@ -346,8 +346,16 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
     void act.run('/api/playoffs/selection/answer', { alliance: view.onClock.alliance, team: invite, response });
     setInvite(null);
   };
+  // The captains came from the rankings as they stood at the start; a correction since then can leave them out of date.
+  const reseeded = selectionSeeds(state).join(' ') !== seedOrder.join(' ');
   return (
     <>
+      {reseeded ? (
+        <Callout kind="warn">
+          <p>{PLAYOFF_SAYS.seedsChanged}</p>
+          <p>{PLAYOFF_SAYS.seedsChangedTodo}</p>
+        </Callout>
+      ) : null}
       <Section title={open ? 'Alliance selection' : 'Alliances'}>
         {open ? (
           view.stuck && view.onClock ? (

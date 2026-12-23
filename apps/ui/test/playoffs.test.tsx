@@ -165,6 +165,34 @@ describe('the Alliances and playoffs page', () => {
     expect(page).toContain('<span class="sr-only">Invite</span>');
   });
 
+  it('says when the rankings changed after selection started', () => {
+    const s = selecting([ans(1, '99905')]);
+    expect(html(s)).not.toContain('changed after alliance selection started');
+    const rows = s.rankings.standings!.rows;
+    [rows[0]!.team, rows[1]!.team] = [rows[1]!.team, rows[0]!.team];
+    const notice = 'The rankings or the team list changed after alliance selection started.';
+    expect(html(s)).toContain(notice);
+    expect(html(s)).toContain('Restart alliance selection to seed from the new rankings, or go on with the captains shown here.');
+    s.playoffs.selection.status = 'final';
+    expect(html(s)).toContain(notice);
+    const published = publishedState();
+    const r = published.rankings.standings!.rows;
+    [r[0]!.team, r[1]!.team] = [r[1]!.team, r[0]!.team];
+    expect(html(published)).not.toContain(notice);
+  });
+
+  it('says a disqualification decided a match, on the bracket and on Results', () => {
+    const s = publishedState();
+    s.scoring.results.sf1m1 = { matchKey: 'sf1m1', eventId: 'f', official: true, source: 'openarena', sides: [{ ...side('red', 50), disqualified: ['99901'] }, side('blue', 40)], result: { winner: 'red', tie: false }, outcome: { winner: 'blue', tie: false, reason: 'disqualification' }, breakdown: { sides: {}, field: {} } as unknown as MatchResult['breakdown'], committedAt: '' };
+    s.matches.byKey.sf1m1!.state = 'committed';
+    apply(s);
+    expect(html(s)).toContain('Decided by disqualification');
+    const results = page('results', s);
+    expect(results).toContain('Blue wins by disqualification');
+    expect(results).toContain('<strong>Blue 40</strong>');
+    expect(results).not.toContain('Red wins');
+  });
+
   it('says Reopen once the alliances are set', () => {
     const page = html(selecting([ans(1, '99905'), ans(2, '99906'), ans(3, '99907'), ans(4, '99908')], 'final'));
     expect(page).toContain('Reopen alliance selection');
