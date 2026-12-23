@@ -151,7 +151,7 @@ describe('a trustworthy committed result', () => {
     await good(mark(d.ref, 'qm1', team));
     expect((await view('qm1')).dqMarks).toEqual([team]);
     expect((await good(d.desk.get('/api/review?match=qm1'))).view.dqMarks).toEqual([team]);
-    const ev = core.log.events.at(-1)!;
+    const ev = core.log.events.filter((e) => e.type === 'desk.score.dqMarked').at(-1)!;
     expect(ev).toMatchObject({ type: 'desk.score.dqMarked', visibility: 'private', data: { matchKey: 'qm1', team, marked: true, byRole: 'official' } });
     const shown = JSON.stringify([(await d.viewer.get('/api/public-state')).body, (await d.viewer.get('/api/feed?afterSeq=0')).body, (await d.tablets.red.get('/api/score/context?station=red')).body]);
     expect(shown).not.toMatch(/dqMark|foulsChecked/);
