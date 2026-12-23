@@ -9,6 +9,8 @@ export * from './review.js';
 export * from './crew.js';
 export * from './crew-says.js';
 export * from './crew-views.js';
+export * from './hold.js';
+export * from './waiting.js';
 export * from './rankings.js';
 export * from './exports.js';
 export * from './schedule-edit.js';

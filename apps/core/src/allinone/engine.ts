@@ -50,6 +50,7 @@ import {
   unpostedMatches,
   unpostedPlayoffMatches,
   HEAD_REFEREE_STATION,
+  HOLD_SAYS,
   allPaths,
   FIELD_STATION_SIDE,
   type EventSettings,
@@ -223,7 +224,7 @@ export class Engine {
   }
 
   /** Writes a private desk record (backups, settings changes) with the event's program and key. */
-  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.event.deleted' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
+  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.event.deleted' | 'desk.practice.opened' | 'desk.hold.set' | 'desk.hold.ended', data: object, by?: string): AnyEnvelope {
     return this.#write(type, data, { visibility: 'private', ...(by ? { by } : {}) });
   }
 
@@ -557,8 +558,13 @@ export class Engine {
     return this.state.ops.restoredAwaitingConfirm ? refuse(says('backup.restoredConfirm')) : null;
   }
 
+  /** HOLD EVENT: nothing loads and nothing starts. A match that runs goes on. */
+  #holdGate(): CommandResult<never> | null {
+    return this.state.hold ? refuse(HOLD_SAYS.held) : null;
+  }
+
   #fieldGate(): CommandResult<never> | null {
-    return (this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null) ?? this.#scoringGate() ?? this.#restoreGate();
+    return (this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null) ?? this.#scoringGate() ?? this.#restoreGate() ?? this.#holdGate();
   }
 
   loadMatch(actor: Actor, input: { matchKey?: unknown; fieldId?: unknown }): CommandResult {
@@ -621,7 +627,7 @@ export class Engine {
    */
   startCheck(matchKey: string): { missing: Array<{ stationId: string; label: string }>; blockers: string[] } {
     const blockers: string[] = [];
-    for (const gate of [this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null, this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
+    for (const gate of [this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null, this.#scoringGate(), this.#restoreGate(), this.#holdGate()]) if (gate && !gate.ok) blockers.push(gate.says);
     const record = this.#match(matchKey);
     if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
     const why = this.#canMove(record, 'start');
