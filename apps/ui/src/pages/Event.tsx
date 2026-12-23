@@ -6,7 +6,7 @@ import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card } from '../shell/pageKit.js';
-import { EventFields } from '../wizard/Wizard.js';
+import { EventFields, LinkedNotice } from '../wizard/Wizard.js';
 import type { PageProps } from './index.js';
 
 export function EventPage({ state }: PageProps) {
@@ -27,8 +27,9 @@ export function EventPage({ state }: PageProps) {
               <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
             </p>
             <p className="hint">
-              {mode === 'linked' ? 'OpenArena reads the field system and never changes it. Scores come from it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
+              {mode === 'linked' ? 'The field system runs and scores the matches. OpenArena never changes it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
             </p>
+            {mode === 'linked' ? <LinkedNotice /> : null}
           </div>
           <button type="button" className="btn" onClick={() => setSwitching(true)}>
             Switch mode
@@ -121,7 +122,7 @@ function SwitchModeDialog({ state, onClose }: PageProps & { onClose: () => void 
     >
       {blockedNow ? <Callout kind="err">{blockedNow}</Callout> : null}
       <Problems items={problems} />
-      <p>{target === 'linked' ? 'A field system runs and scores the matches. OpenArena links to it and never changes it.' : 'OpenArena runs and scores the matches from here on.'}</p>
+      <p>{target === 'linked' ? 'A field system runs and scores the matches. OpenArena never changes it.' : 'OpenArena runs and scores the matches from here on.'}</p>
       {target === 'linked' && program ? (
         <div className="field-row">
           <label htmlFor="sw-fs">Field system</label>

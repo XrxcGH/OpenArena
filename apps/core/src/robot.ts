@@ -318,7 +318,7 @@ export class RobotService {
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) says.push(EXPERIMENTAL_OFF);
     if (this.engine?.transport === 'sim') says.push('Simulator: the robot on this panel is a fake Robot Controller inside OpenArena. No real robot is connected.');
     if (this.engine?.transport === 'udp') says.push(MODE_D_TEST2_NOTE);
-    if (this.logFailures > 0) says.push(`${this.logFailures} robot log entries could not be written. Make a diagnostics bundle.`);
+    if (this.logFailures > 0) says.push(`${this.logFailures} robot log entries could not be written. Check the disk is not full, and send the maintainers this event's logs folder.`);
     const bench = this.benchView();
     const gate = this.benchGateView();
     // A test counts as passed here only when every one of its variants passed on the hub under test.

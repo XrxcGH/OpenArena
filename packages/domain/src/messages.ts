@@ -77,9 +77,10 @@ export const MESSAGES = {
   // Operator UI.
   'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
   'ui.coreRestarting': m('ui.coreRestarting', 'The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.'),
-  'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Press Stop OpenArena, start it again, and make a diagnostics bundle if it happens again.'),
+  'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
 
   // Boot.
+  'boot.coreFailed': m('boot.coreFailed', 'The OpenArena core could not start.', 'Restart the computer. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
   'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'OpenArena offers the next free port. Choose it, or close the other program.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
@@ -93,6 +94,7 @@ export const MESSAGES = {
   // Field system mode.
   'mode.notChosen': m('mode.notChosen', 'This event has no field system mode yet.', 'Choose linked or all-in-one in the event settings.'),
   'mode.officialLinkedOnly': m('mode.officialLinkedOnly', 'All-in-one mode is off at official events, because the official field system is the scorer there.', 'Use linked mode.'),
+  'mode.noAdapter': m('mode.noAdapter', 'This beta cannot read a field system yet, so linked screens stay on standby with no matches, schedule, or scores.', 'Show those from the field system itself.'),
   'mode.matchInProgress': m('mode.matchInProgress', 'The mode cannot change while a match is loaded, running, or under review.', 'Post, abort, or unload the match first.'),
   'mode.linkedStandby': m('mode.linkedStandby', 'This event is scored by its field system.', 'Score entry is off in linked mode.'),
 
@@ -141,6 +143,11 @@ export const MESSAGES = {
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
+  // Status cards on the desk.
+  'card.cleared': m('card.cleared', 'The status card is cleared.', ''),
+  'card.returnPassed': m('card.returnPassed', 'That return time has passed.', 'Pick a time later than now, or leave it empty.'),
+  'card.up': m('card.up', 'The status card is up on the screens.', ''),
+
   // Not built yet in this beta.
   'beta.notBuilt': m('beta.notBuilt', 'This part of OpenArena is not built yet in this beta.', 'Use the paper fallback for now and tell the maintainers what you needed.'),
 
@@ -170,6 +177,15 @@ export const MESSAGES = {
   'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
   'auth.wrongCode': m('auth.wrongCode', 'That code is not right for this role.', 'Check the code and try again.'),
 } as const satisfies Record<string, Message>;
+
+/** The status cards the desk can put up, by the names the screens show (surfaces/shared/says.js). */
+export const STATUS_CARD_LABELS = {
+  lunch: 'Lunch',
+  break: 'Break',
+  technicalDelay: 'Technical delay',
+  fieldReset: 'Field reset',
+  custom: 'Announcement',
+} as const;
 
 export type MessageId = keyof typeof MESSAGES;
 
