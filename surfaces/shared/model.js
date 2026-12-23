@@ -179,6 +179,11 @@ export function upcomingMatches(state, fieldId) {
   return out.sort((a, b) => Number(b.state === 'loaded') - Number(a.state === 'loaded'));
 }
 
+/** The bracket has its champion and nothing is left to play. @param {PublicState} state */
+export function allPlayed(state) {
+  return typeof state.playoffs?.bracket?.champion === 'number' && upcomingMatches(state).length === 0;
+}
+
 /** Middle value; the mean of the middle two for an even count. @param {number[]} values */
 export function median(values) {
   if (values.length === 0) return NaN;
@@ -490,6 +495,7 @@ export function idlePlan(state, fieldId) {
   // 'home' is the Events home's lobby: no event is open.
   if (!state.meta.eventKey || state.meta.eventKey === 'unconfigured' || state.meta.eventKey === 'home') standby = SAYS.noEvent;
   else if (state.matches.order.length === 0) standby = SAYS.noSchedule;
+  else if (allPlayed(state)) standby = SAYS.allPlayed;
   if (state.mode.fieldMode === 'linked' && state.matches.order.length === 0) standby = LINKED_STANDBY;
   return { panels, standby };
 }

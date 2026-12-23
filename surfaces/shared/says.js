@@ -18,6 +18,7 @@ export const SAYS = {
   firstMatchLate: { what: 'No match is loaded yet.', todo: 'The first match is running late.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
+  allPlayed: { what: 'All matches are played.', todo: '' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
   running: { what: 'Match in progress.', todo: '' },

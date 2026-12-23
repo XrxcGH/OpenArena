@@ -188,7 +188,7 @@ function render(live) {
 
   if (active === 'bracket') {
     showPanel(panels, 'bracket');
-    setHead({ title: 'Playoff bracket', note: state.playoffs?.bracket?.label ?? '' });
+    setHead({ title: championLine(state).replace('.', '') || 'Playoff bracket', note: state.playoffs?.bracket?.label ?? '' });
     renderBracket(byId('bracket-grid'), bracketColumns(state));
     setFitText(byId('record-line'), championLine(state), LONG_LINE);
     setRows({});

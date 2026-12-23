@@ -30,6 +30,7 @@ export const MESSAGES = {
   'surface.firstMatchLate': m('surface.firstMatchLate', 'No match is loaded yet.', 'The first match is running late.'),
   'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
   'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes it on the Schedule page.'),
+  'surface.allPlayed': m('surface.allPlayed', 'All matches are played.', ''),
   'surface.noRankings': m('surface.noRankings', 'Rankings appear after the first match is committed.', ''),
   'surface.loaded': m('surface.loaded', 'Teams are setting up for this match.', 'The match starts when the field is ready.'),
   'surface.running': m('surface.running', 'Match in progress.', ''),

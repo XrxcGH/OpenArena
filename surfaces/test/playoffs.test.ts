@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, selectionHead } from '../shared/playoffs.js';
 import { matchName, matchShort } from '@openarena/domain';
 import { matchShort as shortOnSurface, matchTitle, type PublicState } from '../shared/model.js';
-import { stateWith } from './fixtures.js';
+import { idlePlan } from '../shared/model.js';
+import { SAYS } from '../shared/says.js';
+import { matchFrame } from '../display/frame.js';
+import { scheduleView } from '../pit/pit-view.js';
+import { timerView } from '../timer/timer-view.js';
+import { T0, record, stateWith } from './fixtures.js';
 
 const ftcAlliances = [
   { alliance: 1, captain: '99901', picks: ['99912'], backup: null, lineup: ['99901', '99912'] },
@@ -98,5 +103,26 @@ describe('playoffs on the audience display', () => {
     expect(cols[1]!.cards[0]!.word).toBe('Not needed');
     expect(championLine(state)).toBe('Alliance 1 wins the playoffs.');
     expect(championLine(open())).toBe('');
+  });
+
+  it('says who won on the deciding final, and that all matches are played on the pit and the timer', () => {
+    const final = record(2, 'posted', ['99901', '99912'], ['99904']);
+    Object.assign(final.match, { level: 'final', set: 2, number: 1 });
+    const key = final.match.matchKey;
+    const results = { [key]: { matchKey: key, official: true, source: 'openarena', sides: [{ id: 'red', teams: [], score: 50 }, { id: 'blue', teams: [], score: 40 }], result: { winner: 'red', tie: false } } } as never;
+    const at = (champion: number | null, more: ReturnType<typeof record>[] = []) =>
+      stateWith([final, ...more], { results, matches: { byKey: Object.fromEntries([final, ...more].map((r) => [r.match.matchKey, r])), order: [key, ...more.map((r) => r.match.matchKey)], onField: {} }, playoffs: { selection: null, bracket: { columns: [], series: [], champion }, byMatch: {} } as never });
+    const season = { pack: null, profile: null };
+    const clockText = String;
+    const over = at(1);
+    expect(matchFrame(over, final, { nowMs: T0 }).says).toEqual({ what: 'Alliance 1 wins the playoffs.', todo: '', icon: 'check' });
+    expect(timerView(over, season, T0)).toMatchObject({ what: SAYS.allPlayed.what, todo: '' });
+    expect(scheduleView(over, T0, { clockText }).note).toBe(SAYS.allPlayed.what);
+    expect(idlePlan(over).standby).toBe(SAYS.allPlayed);
+    // Before the bracket is decided nothing changes.
+    const going = at(null);
+    expect(matchFrame(going, final, { nowMs: T0 }).says.what).toBe(SAYS.committed.what);
+    expect(timerView(going, season, T0).what).toBe(SAYS.noMatch.what);
+    expect(scheduleView(going, T0, { clockText }).note).toBe('');
   });
 });
