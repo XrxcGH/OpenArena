@@ -15,7 +15,7 @@ function withBackup(ok: boolean | null): OpenArenaState {
   return s;
 }
 
-const bar = (state: OpenArenaState) => renderToString(<StatusBar status={{ kind: 'up', state, version: '0.0.0-test' }} desk={null} />).replace(/<!-- -->/g, '');
+const bar = (state: OpenArenaState) => renderToString(<StatusBar status={{ kind: 'up', state }} desk={null} />).replace(/<!-- -->/g, '');
 
 describe('status bar backup fault', () => {
   it('shows Backup failed only when the last backup failed', () => {

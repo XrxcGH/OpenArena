@@ -2,8 +2,9 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
-import { EmergencyStrip, StatusCardDialog, buildMenus, statusCardRequest } from '../src/App.js';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { EmergencyStrip, StatusCardDialog, statusCardRequest } from '../src/shell/alerts.js';
+import { buildMenus } from '../src/shell/menus.js';
 import { LinkedNotice, offeredPrograms } from '../src/wizard/Wizard.js';
 
 (globalThis as { window?: unknown }).window ??= {};

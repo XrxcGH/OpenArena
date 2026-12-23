@@ -13,12 +13,11 @@
 
 import { useRef } from 'react';
 import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
-import { useDesk } from '../desk.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
-import { stopAll } from '../pages/robotApi.js';
 import { Icon } from './icons.js';
 import { fieldStatus } from './status.js';
+import { pressStopAll } from './stopPress.js';
 import { useFitLevel } from './useFitLevel.js';
 
 export type Theme = 'dark' | 'light';
@@ -28,7 +27,6 @@ const MAX_LEVEL = 3;
 
 export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { state: OpenArenaState; desk: DeskInfo; now: Date; theme: Theme; onTheme: () => void; onEmergency: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { toast } = useDesk();
   const event = desk.event;
   const mode = state.mode.fieldMode ?? event?.fieldSystemMode ?? null;
   const tz = event?.timeZone || undefined;
@@ -109,12 +107,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           type="button"
           className="btn stop connbar-stop-all"
           {...(robotUi ? {} : { title: STOP_MATCH_SAYS, 'aria-describedby': 'connbar-stop-says' })}
-          onClick={() =>
-            void stopAll().then((r) => {
-              if (r.refused.length > 0) for (const why of r.refused) toast(why, 'err');
-              else toast(robotUi ? r.says : STOP_MATCH_DONE, 'info');
-            })
-          }
+          onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
         >
           <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
         </button>
