@@ -420,17 +420,6 @@ export function lockPit(pits: PitsSlice, team: TeamNumber, locked: boolean, reas
 // Readers
 // ---------------------------------------------------------------------------
 
-/** Teams withdrawn from the schedule and not put back in a match since. They get no pit in a draw. */
-export function withdrawnTeams(edits: readonly ScheduleEdit[] = []): TeamNumber[] {
-  const out = new Set<TeamNumber>();
-  for (const e of edits) {
-    if (e.kind === 'withdraw') out.add(e.team);
-    if (e.kind === 'lateTeam') out.delete(e.team);
-    if (e.replacement) out.delete(e.replacement);
-  }
-  return [...out];
-}
-
 /** The layout for the desk: every cell with its team, and who still needs a pit. Private. */
 export function pitsView(pits: PitsSlice, teamList: readonly TeamNumber[], withdrawn: readonly TeamNumber[] = []) {
   const byCell = new Map(pits.placements.map((p) => [cellKey(p), p]));

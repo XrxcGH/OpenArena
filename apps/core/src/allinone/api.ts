@@ -129,18 +129,18 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/schedule/edit',
     roles: ADMIN,
     loopbackOnly: false,
-    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, or a late team, with a reason.',
+    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, a withdrawn team put back, or a late team, with a reason.',
     handle: (d, c) => (c.body.dryRun === true ? fromCommand(d.engine.editSchedule(c.actor, c.body)) : withBackup(d, d.engine.editSchedule(c.actor, c.body))),
   },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(d.engine.unloadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(d.engine.startMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.unloadMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Aborts a match (Official).', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(d.engine.replayMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: (d, c) => fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(d.engine.postMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.postMatch(c.actor, c.body))) },
   {
     method: 'GET',
     path: '/api/match/console',
@@ -289,6 +289,17 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
     start: record.state === 'loaded' ? e.startCheck(key) : null,
     stopped,
   });
+}
+
+/** Moves the playoff matches after this one when it changed when they can start. */
+function retimed(d: ApiDeps, c: Ctx, r: CommandResult): CommandResult {
+  if (!r.ok) return r;
+  try {
+    r.events.push(...(d.playoffs?.retime(c.actor) ?? []));
+  } catch {
+    // The match itself is on record: a time that was not saved never makes it read as refused. The next match sets the times again.
+  }
+  return r;
 }
 
 /** A commit or correction answers with the backup it wrote, so the page can say when that failed. */

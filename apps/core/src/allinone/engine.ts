@@ -438,7 +438,7 @@ export class Engine {
 
   /**
    * Changes the published qualification schedule: a swap, a no-show, a
-   * withdrawal, or a late team. Each changed match gets a public
+   * withdrawal, a withdrawn team put back, or a late team. Each changed match gets a public
    * match.scheduled with its new sides, which keeps the match's state; one
    * private record keeps the reason. A dry run writes nothing.
    */
@@ -451,10 +451,13 @@ export class Engine {
     if (gate) return gate;
     const state = this.state;
     if (!state.schedule.publishedLevels.includes('qualification')) return refuse('Publish a qualification schedule first.');
-    // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
-    if ((state.playoffs?.selection.status ?? 'none') !== 'none') return refuse('Alliance selection has started, so the qualification schedule stays.');
     const kind = input.kind as ScheduleEditKind;
-    if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, or lateTeam.', 422);
+    // Captains come from the rankings once alliance selection starts, so the qualification schedule stays from then on.
+    // A withdrawn team can still be put back until the bracket is published: no match changes, and selection starts over with it.
+    const selecting = (state.playoffs?.selection.status ?? 'none') !== 'none';
+    if (selecting && kind !== 'putBack') return refuse('Alliance selection has started, so the qualification schedule stays.');
+    if (selecting && state.playoffs.bracket.published) return refuse(PLAYOFF_SAYS.locked);
+    if (!SCHEDULE_EDIT_KINDS.includes(kind)) return refuse('Choose a change: swap, noShow, clearNoShow, withdraw, putBack, or lateTeam.', 422);
     const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
     const team = text(input.team);
     const replacement = text(input.replacement) || null;
@@ -473,7 +476,8 @@ export class Engine {
     const surrogate = input.surrogate === true && (kind === 'swap' || (kind === 'withdraw' && replacement !== null));
     const plan = planScheduleEdit(
       {
-        records,
+        records: selecting ? [] : records,
+        edits: state.schedule.edits ?? [],
         teams: state.teams.order,
         teamsPerSide: this.practiceShape().teamsPerSide,
         minGapMatches: draft?.request.minGapMatches ?? 1,
@@ -483,6 +487,10 @@ export class Engine {
     );
     if (!plan.ok) return refuse(plan.says, plan.status, plan.problems);
     const matchKeys = plan.changes.map((c) => c.matchKey);
+    if (selecting) {
+      const plays = (state.rankings.standings?.rows ?? []).some((r) => r.team === team && r.matchesCounted > 0);
+      plan.notes.push(plays ? 'Restart alliance selection so it can take part.' : 'It has no result that counts, so alliance selection still leaves it out.');
+    }
     if (dryRun) {
       return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
     }
