@@ -8,7 +8,7 @@
  * the bracket moves only on a committed result.
  */
 
-import { formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
+import { formatAt, type AnyEnvelope, type EnvelopeInput, type MatchOutcome } from '@openarena/event-log';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
@@ -18,14 +18,17 @@ import {
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
-  playoffMatchOutcome,
+  playoffTeamCount,
+  playoffWinner,
   playoffWrites,
   says,
+  selectionCanFinish,
   selectionRules,
   selectionSeeds,
   selectionView,
   seriesTitle,
   shapeFromProfile,
+  takingPartProblem,
   type OpenArenaState,
   type PlayoffWrite,
   type PlayoffsSlice,
@@ -105,13 +108,18 @@ export class Playoffs {
     const rules = pack.alliances!;
     // A withdrawn team, or one with no counted match, is never seated as a captain or offered as a pick.
     const seedOrder = selectionSeeds(state);
-    const fallback = defaultChoice(pack, seedOrder.length, this.e.settings());
+    // Every team that played counts toward the bracket size; only the teams taking part fill the alliances.
+    const teams = playoffTeamCount(state);
+    const out = slice.notPlaying ?? [];
+    const present = seedOrder.filter((t) => !out.includes(t)).length;
+    const choices = allianceCountChoices(pack, teams, present);
+    const fallback = defaultChoice(pack, teams, this.e.settings(), present);
     const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
-    const choice = allianceCountChoices(pack, seedOrder.length).find((c) => c.count === count);
+    const choice = choices.find((c) => c.count === count);
     if (!choice) {
       const need = fewestPlayoffTeams(pack);
-      if (need !== null && seedOrder.length < need) return refuse(`${PLAYOFF_SAYS.tooFewForAny(seedOrder.length, need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
-      if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(seedOrder.length, count)} ${PLAYOFF_SAYS.tooFewTodo}`);
+      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(present, need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
+      if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(present, count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }
     const formatId = typeof input.formatId === 'string' && input.formatId ? input.formatId : (choice.formats.find((f) => f.id === fallback?.formatId) ?? choice.formats[0]!).id;
@@ -131,6 +139,7 @@ export class Playoffs {
       captainPromotion: rules.captainPromotion,
       declinedCannotBePicked: rules.declinedCannotBePicked,
       backups: rules.backups,
+      ...(rules.incompleteAlliances ? { incompleteAlliances: true } : {}),
     });
     return { ok: true, events: [...caughtUp, ev], says: restarting ? PLAYOFF_SAYS.restarted(count) : PLAYOFF_SAYS.started(count) };
   }
@@ -160,6 +169,22 @@ export class Playoffs {
     return { ok: true, events, says: text };
   }
 
+  /** Marks a team not taking part in the playoffs, or taking part again. Its qualification results and rank stay. */
+  setTakingPart(actor: Actor, input: { team?: unknown; takingPart?: unknown }): CommandResult {
+    const gate = this.#gate(actor);
+    if (gate) return gate;
+    const slice = this.#slice;
+    const team = typeof input.team === 'string' || typeof input.team === 'number' ? String(input.team).trim() : '';
+    const takingPart = input.takingPart;
+    if (!team || typeof takingPart !== 'boolean') return refuse('Name a team, and whether it is taking part.', 422);
+    const problem = takingPartProblem(slice, team, takingPart);
+    if (problem) return refuse(problem);
+    if (slice.selection.status === 'none' && !takingPart && !selectionSeeds(this.d.state()).includes(team)) return refuse(PLAYOFF_SAYS.notInRankings(team));
+    const events = [this.#write(actor, 'alliances.selection.takingPart', { team, takingPart })];
+    if (slice.selection.status === 'open') events.push(this.#updated(actor));
+    return { ok: true, events, says: takingPart ? PLAYOFF_SAYS.back(team) : PLAYOFF_SAYS.out(team) };
+  }
+
   undo(actor: Actor): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
@@ -182,7 +207,7 @@ export class Playoffs {
     if (slice.selection.status === 'none') return refuse(PLAYOFF_SAYS.notStarted);
     if (slice.selection.status === 'final') return refuse(PLAYOFF_SAYS.alreadyFinished);
     const view = selectionView(slice)!;
-    if (!view.complete) {
+    if (!selectionCanFinish(view, selectionRules(slice))) {
       const alliance = view.onClock?.alliance ?? 1;
       return refuse(view.stuck ? `${PLAYOFF_SAYS.stuck(alliance)} ${PLAYOFF_SAYS.stuckTodo}` : PLAYOFF_SAYS.incomplete(alliance));
     }
@@ -217,6 +242,7 @@ export class Playoffs {
         label: format.label,
         kind: format.kind,
         tiesReplay: format.tiesReplay,
+        ...(format.finals ? { finals: format.finals } : {}),
         allianceCount: format.alliances,
         matches: format.matches,
         fieldId,
@@ -282,6 +308,9 @@ export class Playoffs {
       if (w.kind === 'advance') {
         events.push(this.#write(actor, 'playoff.bracket.advanced', { seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey }, w.matchKey));
         lines.push(PLAYOFF_SAYS.advanced(w.winner, seriesTitle(format, w.seriesId)));
+      } else if (w.kind === 'drop') {
+        events.push(this.#write(actor, 'playoff.match.dropped', { matchKey: w.matchKey, seriesId: w.seriesId }, w.matchKey));
+        lines.push(PLAYOFF_SAYS.offSchedule(seriesTitle(format, w.seriesId)));
       } else {
         events.push(this.#schedule(actor, w));
         if (w.number > 1) lines.push(PLAYOFF_SAYS.tieReplay(seriesTitle(format, w.seriesId)));
@@ -295,14 +324,14 @@ export class Playoffs {
   }
 
   /** A correction must not change who won a playoff match the bracket already followed. */
-  correctionProblem(matchKey: string, next: { result?: { winner: string | null; tie: boolean }; dq: Record<string, string[]> }): string | null {
+  correctionProblem(matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }): string | null {
     const slice = this.#slice;
     if (!slice.bracket.matchSeries[matchKey] || !slice.bracket.format) return null;
     const before = this.d.state().scoring.results[matchKey];
     if (!before) return null;
     const dq = slice.bracket.dqLosesForAlliance;
-    const after = { sides: before.sides.map((s) => ({ ...s, disqualified: next.dq[s.id] ?? [] })), ...(next.result ? { result: next.result } : {}) };
-    if (playoffMatchOutcome(before, dq) === playoffMatchOutcome(after, dq)) return null;
+    const after = { sides: before.sides.map((s) => ({ ...s, disqualified: next.dq[s.id] ?? [] })), ...(next.result ? { result: next.result } : {}), ...(next.outcome ? { outcome: next.outcome } : {}) };
+    if (playoffWinner(before, dq) === playoffWinner(after, dq)) return null;
     return PLAYOFF_SAYS.correctionRefused(seriesTitle(slice.bracket.format, slice.bracket.matchSeries[matchKey]!.seriesId));
   }
 

@@ -95,6 +95,7 @@
       "alliances": 2,
       "kind": "bestOf",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins" },
       "matches": [
         { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
         { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
@@ -120,5 +121,5 @@
     { "id": "how", "title": "How Orbit Orchard works", "body": "A made-up game for demos and tests. Robots clear the pad, plant seeds, light beacons, and dock before time runs out." }
   ],
   "triviaBankRef": null,
-  "digest": "01260fdefe68da9396cf9e21ebd3b861eb81042a9b3e74b9a298723a78e974b5"
+  "digest": "fc6c1121fab323b68a1e76ddfad8cde923c2c3b1108c857f1c21083694eecfc9"
 }

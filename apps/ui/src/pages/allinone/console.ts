@@ -126,6 +126,8 @@ export interface ResultFacts {
   foulsChecked?: { byRole: string; at: string } | null;
   /** Set where a disqualified team's alliance loses the playoff match: the sides a no-show already costs it. */
   dqLoses?: { sides: string[] } | null;
+  /** What decides a tied playoff match, by the season's tiebreakers. */
+  tiebreak?: { winner: string; criterion: string } | null;
   lost?: Record<string, string>;
   sentFinal?: string[];
   entered?: Array<{ stationId: string; entered: number; total: number }>;
@@ -142,11 +144,12 @@ export function commitWords(name: string, v: ResultFacts, sides: ReadonlyArray<{
   const lines = [dq.length > 0 ? `Disqualified: ${dq.join(', ')}. ${dq.length === 1 ? 'That team gets' : 'Those teams get'} 0 points and 0 ranking points for this match.` : zero.length > 0 ? 'No other team disqualified.' : 'No team disqualified.'];
   if (zero.length > 0) lines.push(noShow('review.noShowZero', zero));
   if (uncounted.length > 0) lines.push(noShow('review.noShowOut', uncounted));
+  const losing = v.dqLoses ? sides.filter((s) => v.dqLoses!.sides.includes(s.id) || s.teams.some((t) => dq.includes(t))) : [];
   if (v.dqLoses) {
-    const losing = sides.filter((s) => v.dqLoses!.sides.includes(s.id) || s.teams.some((t) => dq.includes(t)));
     if (losing.length === 1) lines.push(`${side(losing[0]!.id)} has a disqualified team, so it loses this playoff match.`);
     if (losing.length > 1) lines.push('Both sides have a disqualified team, so this playoff match is a tie.');
   }
+  if (losing.length === 0 && v.tiebreak) lines.push(`${side(v.tiebreak.winner)} wins on ${v.tiebreak.criterion}.`);
   for (const id of Object.keys(v.lost ?? {})) {
     if (v.sentFinal?.includes(id)) continue;
     const sent = v.entered?.find((e) => e.stationId === id);

@@ -1,6 +1,6 @@
 import type { AnyEnvelope } from '@openarena/event-log';
 import { emptyPlayoffs, type PlayoffsSlice } from '@openarena/domain';
-import type { BracketMatch, PlayoffFormat } from '@openarena/schemas';
+import type { BracketMatch, FinalsRule, PlayoffFormat } from '@openarena/schemas';
 
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -27,6 +27,7 @@ export function playoffsSlice(slice: PlayoffsSlice = emptyPlayoffs(), ev: AnyEnv
           captainPromotion: d.captainPromotion === true,
           declinedCannotBePicked: d.declinedCannotBePicked === true,
           backupsAllowed: d.backups === true,
+          ...(d.incompleteAlliances === true ? { incompleteAlliances: true } : {}),
           formatId: str(d.formatId),
           seedOrder: Array.isArray(d.seedOrder) ? d.seedOrder.map(String) : [],
           asOfMatch: str(d.asOfMatch),
@@ -48,6 +49,14 @@ export function playoffsSlice(slice: PlayoffsSlice = emptyPlayoffs(), ev: AnyEnv
       if (sel.status === 'open' && last && d.supersedes === last.eventId) return { ...slice, selection: { ...sel, answers: sel.answers.slice(0, -1) } };
       return slice;
     }
+    case 'alliances.selection.takingPart': {
+      if (slice.bracket.published) return slice;
+      const team = String(d.team);
+      const { notPlaying = [], ...rest } = slice;
+      const out = notPlaying.filter((t) => t !== team);
+      if (d.takingPart === false) out.push(team);
+      return out.length > 0 ? { ...rest, notPlaying: out } : rest;
+    }
     case 'alliances.final': {
       if (sel.status === 'open') return { ...slice, selection: { ...sel, status: 'final', finalEventId: ev.id } };
       const b = d.backup as { alliance?: unknown; replaced?: unknown; backup?: unknown } | undefined;
@@ -65,6 +74,7 @@ export function playoffsSlice(slice: PlayoffsSlice = emptyPlayoffs(), ev: AnyEnv
         alliances: num(d.allianceCount, sel.allianceCount),
         kind,
         tiesReplay: d.tiesReplay !== false,
+        ...(d.finals && typeof d.finals === 'object' ? { finals: d.finals as FinalsRule } : {}),
         matches: Array.isArray(d.matches) ? (d.matches as BracketMatch[]) : [],
       };
       return {

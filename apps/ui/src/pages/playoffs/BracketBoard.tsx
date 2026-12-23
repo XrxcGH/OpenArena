@@ -1,6 +1,6 @@
 import { PLAYOFF_SAYS, type BracketView, type SeriesView } from '@openarena/domain';
 
-const TONE: Record<SeriesView['status'], string> = { waiting: 'off', scheduled: 'info', onField: 'warn', decided: 'ok', notNeeded: 'off' };
+const TONE: Record<SeriesView['status'], string> = { waiting: 'off', scheduled: 'info', onField: 'warn', decided: 'ok', tied: 'ok', notNeeded: 'off' };
 
 /** One side of a bracket card: the alliance and its teams, or where it comes from while it waits. */
 function SideRow({ series, side, lineups }: { series: SeriesView; side: 'red' | 'blue'; lineups: Record<number, string[]> }) {
@@ -43,7 +43,7 @@ export function BracketBoard({ view, teams }: { view: BracketView; teams: Record
                     <SideRow series={s} side="red" lineups={teams} />
                     <SideRow series={s} side="blue" lineups={teams} />
                   </ul>
-                  {s.decidedBy ? <p className="aio-muted po-note">{PLAYOFF_SAYS.byDisqualification}</p> : null}
+                  {s.decidedBy ? <p className="aio-muted po-note">{s.decidedBy === 'tiebreak' ? PLAYOFF_SAYS.byTiebreak(s.criterion ?? 'a tiebreaker') : PLAYOFF_SAYS.byDisqualification}</p> : null}
                   {s.replays > 0 ? <p className="aio-muted po-note">{PLAYOFF_SAYS.replayed}</p> : null}
                 </li>
               ))}

@@ -204,6 +204,12 @@ describe('the desk commit sheet', () => {
     expect(commitWords('Final 1', { ...view, dqMarks: ['99901'], dqLoses: { sides: [] } }, sides, name, sideLabel).lines).toContain('Red has a disqualified team, so it loses this playoff match.');
     expect(commitWords('Final 1', { ...view, dqLoses: { sides: ['red', 'blue'] } }, sides, name, sideLabel).lines).toContain('Both sides have a disqualified team, so this playoff match is a tie.');
   });
+
+  it('says what decides a tied playoff match before the commit', () => {
+    const tied = { ...view, tiebreak: { winner: 'blue', criterion: 'major foul points' } };
+    expect(commitWords('Playoff match 1', tied, sides, name, sideLabel).lines).toContain('Blue wins on major foul points.');
+    expect(commitWords('Playoff match 1', { ...tied, dqLoses: { sides: ['red'] } }, sides, name, sideLabel).lines).not.toContain('Blue wins on major foul points.');
+  });
 });
 
 describe('who committed the score', () => {

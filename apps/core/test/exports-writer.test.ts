@@ -115,7 +115,7 @@ function withPlayoffs(): OpenArenaState {
   for (let guard = 0; guard < 20; guard += 1) {
     for (const w of playoffWrites(s)) {
       if (w.kind === 'advance') s.playoffs.bracket.advanced.push({ eventId: `adv-${w.seriesId}`, seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey });
-      else {
+      else if (w.kind === 'schedule') {
         s.playoffs.bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
         s.matches.byKey[w.matchKey] = { match: { ...match(w.matchKey, w.level, w.number), set: w.set }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
         s.matches.order.push(w.matchKey);

@@ -16,7 +16,7 @@ export function teamLabel(t: { displayName?: string; shortName?: string } | null
 
 const capital = (id: string): string => (id ? id[0]!.toUpperCase() + id.slice(1) : id);
 
-/** The winning side id, or null on a tie or when it cannot tell. A disqualification that decided a playoff match comes before the score. */
+/** The winning side id, or null on a tie or when it cannot tell. A disqualification or a tiebreaker that decided a playoff match comes before the score. */
 export function winningSide(r: Pick<MatchResult, 'result' | 'outcome' | 'sides'>): string | null {
   const flag = r.outcome ?? r.result;
   if (flag) return flag.tie ? null : flag.winner;
@@ -26,13 +26,14 @@ export function winningSide(r: Pick<MatchResult, 'result' | 'outcome' | 'sides'>
   return a.score > b.score ? a.id : b.id;
 }
 
-/** "Blue wins by disqualification" or "Tie, both sides disqualified" when that decided a playoff match; empty when the score did. */
+/** "Blue wins by disqualification", "Blue wins on major foul points", or "Tie, both sides disqualified" when that decided a playoff match; empty when the score did. */
 export function outcomeWords(r: Pick<MatchResult, 'outcome'>, label: (id: string) => string = capital): string {
   if (!r.outcome) return '';
-  return r.outcome.tie || r.outcome.winner === null ? 'Tie, both sides disqualified' : `${label(r.outcome.winner)} wins by disqualification`;
+  if (r.outcome.tie || r.outcome.winner === null) return 'Tie, both sides disqualified';
+  return `${label(r.outcome.winner)} wins ${r.outcome.reason === 'tiebreak' ? `on ${r.outcome.criterion ?? 'a tiebreaker'}` : 'by disqualification'}`;
 }
 
-/** "Red wins", "Tie", or "Red wins (unofficial)", and how when a disqualification decided it. Never "Leading". Empty when there is no winner to name. */
+/** "Red wins", "Tie", or "Red wins (unofficial)", and how when a disqualification or a tiebreaker decided it. Never "Leading". Empty when there is no winner to name. */
 export function resultWords(r: Pick<MatchResult, 'official' | 'result' | 'outcome' | 'sides'>, label: (id: string) => string = capital): string {
   const tie = r.result ? r.result.tie : r.sides.length === 2 && r.sides[0]!.score === r.sides[1]!.score;
   const w = tie ? null : winningSide(r);

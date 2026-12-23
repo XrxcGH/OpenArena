@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, formatMatchKey, type AnyEnvelope, type Confidence, type EnvelopeInput, type Visibility } from '@openarena/event-log';
+import { formatAt, formatMatchKey, type AnyEnvelope, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
   STATE_WORDS,
   buildCommit,
@@ -75,7 +75,7 @@ export interface EngineDeps {
   program: string;
   eventKey: string;
   /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
-  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; dq: Record<string, string[]> }) => string | null;
+  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => string | null;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
   holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
@@ -830,7 +830,7 @@ export class Engine {
   /** Everything the head referee panel shows for one match. */
   reviewView(
     matchKey: string,
-  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null; dqMarks: string[]; foulsChecked: { byRole: string; at: string } | null }) | null {
+  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null; tiebreak: { winner: string; criterion: string } | null; dqMarks: string[]; foulsChecked: { byRole: string; at: string } | null }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
@@ -845,7 +845,10 @@ export class Engine {
     const bracket = this.state.playoffs?.bracket;
     const noShowDq = noShowCommit(record.match.sides).dq;
     const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: record.match.sides.filter((s) => s.teams.some((t) => noShowDq.includes(t))).map((s) => s.id) } : null;
-    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses, dqMarks: this.#dqMarks(record), foulsChecked: this.state.scoring.foulsChecked?.[matchKey] ?? null };
+    // How a tied playoff match would be decided if it were committed as it stands with no disqualification.
+    const outcome = this.#outcomeOf(matchKey, commit);
+    const tiebreak = outcome?.reason === 'tiebreak' && outcome.winner !== null ? { winner: outcome.winner, criterion: outcome.criterion ?? '' } : null;
+    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses, tiebreak, dqMarks: this.#dqMarks(record), foulsChecked: this.state.scoring.foulsChecked?.[matchKey] ?? null };
   }
 
   /** True when a commit stopped partway: the match reads committed, but no score is saved for it. Committing it again finishes it. */
@@ -1070,10 +1073,10 @@ export class Engine {
     return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in ${matchName(record.match)}.`] } : { teams: [...new Set(dq as string[])] };
   }
 
-  /** The outcome to write with a playoff match that a disqualification, not the score, decided. */
+  /** The outcome to write with a playoff match that a disqualification or a tiebreaker, not the score, decided. */
   #outcomeOf(matchKey: string, c: ReturnType<typeof buildCommit>): ReturnType<typeof playoffOutcome> {
-    const sides = c.sides.map((s) => ({ ...s, disqualified: c.pack.dq[s.id] ?? [], surrogates: [], rankingPoints: {}, aggregates: {} }));
-    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) });
+    const sides = c.sides.map((s) => ({ ...s, disqualified: c.pack.dq[s.id] ?? [], surrogates: [], rankingPoints: {}, aggregates: c.pack.aggregates[s.id] ?? {} }));
+    return playoffOutcome(this.state.playoffs, matchKey, { sides, ...(c.result ? { result: c.result } : {}) }, this.pack()?.playoffTiebreakers);
   }
 
   /** True when a saved score has not reached the rankings (qualification) or the bracket (playoffs). */
@@ -1377,7 +1380,8 @@ export class Engine {
       const events = this.catchUpRankings();
       return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
     }
-    const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), dq: c.pack.dq });
+    const decided = this.#outcomeOf(record.match.matchKey, c);
+    const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), dq: c.pack.dq });
     if (guard) return refuse(guard);
 
     // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
@@ -1395,7 +1399,6 @@ export class Engine {
       return refuse(`${since} Confirm to apply the correction. ${what}${alliances}`, 409, rankChanges, 'confirm');
     }
     const matchKey = record.match.matchKey;
-    const decided = this.#outcomeOf(matchKey, c);
     const events = [
       this.#write(
         'score.corrected',

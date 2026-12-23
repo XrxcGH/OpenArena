@@ -7,7 +7,7 @@
  */
 
 import { breakdownView, sideLabel, stationLabel } from '../shared/model.js';
-import { DQ_OUTCOME, PANEL_SAYS, dqOutcomeLine, fill } from '../shared/says.js';
+import { PANEL_SAYS, dqOutcomeLine, fill, winsWord, wonHow } from '../shared/says.js';
 
 /** A catalog line by id. @param {keyof typeof PANEL_SAYS} id @returns {{ what: string, todo: string }} */
 const say = (id) => PANEL_SAYS[id];
@@ -86,11 +86,11 @@ const upFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
  * The line over each score tile: "Red · leads by 23" on the leader, the
  * side alone on the rest, "tied" on both when level. After commit the
  * leader "wins by", or the side a disqualification gave a playoff match to
- * "wins by disqualification".
+ * "wins by disqualification". A tiebreaker reads "wins on major foul points".
  * @param {Record<string, number>} totals score by side id, in side order
  * @param {(id: string) => string} side a side's word
  * @param {boolean} [committed]
- * @param {{ winner: string | null, tie: boolean } | null} [outcome] the committed result's outcome, when a disqualification decided it
+ * @param {{ winner: string | null, tie: boolean, reason?: string, criterion?: string } | null} [outcome] the committed result's outcome, when a disqualification or a tiebreaker decided it
  * @returns {Record<string, string>}
  */
 export function leadWords(totals, side, committed = false, outcome = null) {
@@ -99,7 +99,7 @@ export function leadWords(totals, side, committed = false, outcome = null) {
   const [first, second] = sorted;
   /** @type {Record<string, string>} */
   const out = {};
-  for (const [id] of entries) out[id] = outcome?.tie ? `${side(id)} \u00b7 tied` : outcome?.winner === id ? `${side(id)} \u00b7 wins ${DQ_OUTCOME.won}` : side(id);
+  for (const [id] of entries) out[id] = outcome?.tie ? `${side(id)} \u00b7 tied` : outcome?.winner === id ? `${side(id)} \u00b7 wins ${wonHow(outcome)}` : side(id);
   if (outcome) return out;
   if (!first || !second) return out;
   if (first[1] === second[1]) {
@@ -119,8 +119,9 @@ export function leadWords(totals, side, committed = false, outcome = null) {
  * @param {string[]} dq disqualified team numbers
  * @param {string[]} [losing] the sides a disqualification makes lose, in a playoff match where the core says it does
  * @param {Array<{ team: string, counts: string }>} [noShows] the teams that did not come, and how each counts
+ * @param {{ winner: string, criterion: string } | null} [tiebreak] what decides a tied playoff match
  */
-export function commitSummary(title, totals, side, dq, losing = [], noShows = []) {
+export function commitSummary(title, totals, side, dq, losing = [], noShows = [], tiebreak = null) {
   const entries = Object.entries(totals).map(([id, n]) => /** @type {[string, number]} */ ([id, Number(n)]));
   const scores = entries.map(([id, n]) => `${side(id)} ${n}`).join(' \u00b7 ');
   const sorted = [...entries].sort((a, b) => b[1] - a[1]);
@@ -132,7 +133,7 @@ export function commitSummary(title, totals, side, dq, losing = [], noShows = []
   else if (first && second && losing.length === 1 && (losing[0] === first[0] || first[1] === second[1])) {
     const winner = losing[0] === first[0] ? second[0] : first[0];
     outcome = ` ${dqOutcomeLine(side(winner))}.`;
-  }
+  } else if (losing.length === 0 && tiebreak) outcome = ` Tied. ${winsWord(side(tiebreak.winner))} ${wonHow({ reason: 'tiebreak', criterion: tiebreak.criterion })}.`;
   const zero = noShows.filter((n) => n.counts === 'zero').map((n) => n.team);
   const uncounted = noShows.filter((n) => n.counts !== 'zero').map((n) => n.team);
   // A no-show saved as disqualified has its own line.

@@ -83,7 +83,7 @@ export function resultsCsv(pack: SeasonPack, results: MatchResult[], sideIds: st
     ...results.map((r, i) => {
       const flat: FlatValues = flats[i]!;
       const flag = r.outcome ?? r.result;
-      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, flag?.winner ?? '', flag?.tie ?? '', r.outcome?.reason ?? ''];
+      const cells: CsvCell[] = [r.matchKey, names[r.matchKey] ?? r.matchKey, r.committedAt, r.source, r.official, r.supersedes !== undefined, flag?.winner ?? '', flag?.tie ?? '', r.outcome?.criterion ? `tiebreak: ${r.outcome.criterion}` : (r.outcome?.reason ?? '')];
       for (const s of sideIds) {
         const side = r.sides.find((x) => x.id === s);
         cells.push(side?.teams.join(' ') ?? '', side?.score ?? '');
@@ -180,7 +180,7 @@ type PlayoffResult = Pick<MatchResult, 'sides' | 'outcome'>;
 /**
  * The playoff bracket, one row per series in the format's order: the
  * alliances (or where a waiting slot comes from), each match with its score
- * (and the disqualification, when that decided it), the winner, and the status. Before the bracket is published it is the
+ * (and the disqualification or tiebreaker, when that decided it), the winner, and the status. Before the bracket is published it is the
  * header alone.
  */
 export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {

@@ -33,6 +33,7 @@ import {
   tiedLine,
   unofficialLabel,
   winsWord,
+  wonHow,
 } from './says.js';
 
 /**
@@ -40,7 +41,7 @@ import {
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' }, committedAt?: string }} MatchResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
@@ -104,11 +105,14 @@ function bracketName(word, set, attempt) {
   return attempt === 2 ? `${word} ${set} (tie replay)` : `${word} ${set} (tie replay ${attempt - 1})`;
 }
 
+/** Finals after this one are overtime matches, as in the domain's match.ts. */
+const LAST_FINAL = 3;
+
 /** "Qualification 12", "Playoff match 3", or "Final 1". @param {Match} match */
 export function matchTitle(match) {
   const word = LEVEL_WORDS[match.level] ?? 'Match';
   if (match.set !== undefined && match.level === 'playoff') return bracketName('Playoff match', match.set, match.number);
-  if (match.set !== undefined && match.level === 'final') return bracketName('Final', match.set, match.number);
+  if (match.set !== undefined && match.level === 'final') return match.set > LAST_FINAL ? bracketName('Overtime', match.set - LAST_FINAL, match.number) : bracketName('Final', match.set, match.number);
   return match.set !== undefined ? `${word} ${match.set}-${match.number}` : `${word} ${match.number}`;
 }
 
@@ -118,7 +122,8 @@ export function matchShort(match) {
   const letter = LEVEL_SHORT[match.level] ?? '';
   if (match.set !== undefined && (match.level === 'playoff' || match.level === 'final')) {
     const n = match.number;
-    return n <= 1 ? `${letter}${match.set}` : n === 2 ? `${letter}${match.set} replay` : `${letter}${match.set} replay ${n - 1}`;
+    const short = match.level === 'final' && match.set > LAST_FINAL ? `OT${match.set - LAST_FINAL}` : `${letter}${match.set}`;
+    return n <= 1 ? short : n === 2 ? `${short} replay` : `${short} replay ${n - 1}`;
   }
   return match.set !== undefined ? `${letter}${match.set}-${match.number}` : `${letter}${match.number}`;
 }
@@ -390,7 +395,7 @@ export function scoreView(state, record, live = {}, labels = []) {
       return { kind: 'final', sides, label: PRACTICE_LINE, plain: false };
     }
     if (result.official) {
-      // A disqualification that decided a playoff match comes before the score.
+      // A disqualification or a tiebreaker that decided a playoff match comes before the score.
       const flag = result.outcome ?? result.result;
       if (flag) {
         for (const s of sides) s.word = flag.tie ? 'Tie' : flag.winner === s.id ? 'Winner' : '';
@@ -975,7 +980,7 @@ export function reviewSteps(state) {
 
 /**
  * The final's center words: "Final score", then "Red wins" and "by 23
- * points", or "Tied" and "87 each". When a disqualification decided a playoff
+ * points", or "Tied" and "87 each". When a disqualification or a tiebreaker decided a playoff
  * match, the line says so in place of the points. Null for anything but a
  * final with a result flag (table play has none).
  * @param {ScoreView} view
@@ -992,11 +997,11 @@ export function finalHeadline(view, result) {
   const best = winner.score ?? 0;
   const other = Math.max(...view.sides.filter((s) => s !== winner).map((s) => s.score ?? 0), 0);
   // The side's word only, never its alliance: "Red wins", not "Red, alliance 1 wins".
-  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byDq ? DQ_OUTCOME.won : byPoints(best - other) };
+  return { label: ARENA_WORDS.finalScore, headline: winsWord(winner.label.split(',')[0] ?? winner.label), line: byDq ? wonHow(result?.outcome) : byPoints(best - other) };
 }
 
 /**
- * "Blue wins by disqualification" when that, not the score, decided the match; else empty.
+ * "Blue wins by disqualification" or "Blue wins on major foul points" when that, not the score, decided the match; else empty.
  * @param {MatchResult | null | undefined} result
  * @param {SideLabel[]} [labels]
  * @returns {string}
@@ -1004,7 +1009,8 @@ export function finalHeadline(view, result) {
 export function dqDecided(result, labels = []) {
   const outcome = result?.outcome;
   if (!outcome) return '';
-  return dqOutcomeLine(outcome.tie || outcome.winner === null ? null : sideLabel(outcome.winner, labels));
+  if (outcome.tie || outcome.winner === null) return dqOutcomeLine(null);
+  return `${winsWord(sideLabel(outcome.winner, labels))} ${wonHow(outcome)}`;
 }
 
 /**

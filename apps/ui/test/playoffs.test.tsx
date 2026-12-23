@@ -40,7 +40,7 @@ function selecting(answers: PlayoffAnswer[], status: 'open' | 'final' = 'open'):
 function apply(s: OpenArenaState): void {
   for (const w of playoffWrites(s)) {
     if (w.kind === 'advance') s.playoffs.bracket.advanced.push({ eventId: `adv-${w.seriesId}`, seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey });
-    else {
+    else if (w.kind === 'schedule') {
       s.playoffs.bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
       s.matches.byKey[w.matchKey] = { match: { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '', sides: [] }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
       s.matches.order.push(w.matchKey);
@@ -191,6 +191,47 @@ describe('the Alliances and playoffs page', () => {
     expect(results).toContain('Blue wins by disqualification');
     expect(results).toContain('<strong>Blue 40</strong>');
     expect(results).not.toContain('Red wins');
+  });
+
+  it('says which tiebreaker decided a match, on the bracket and on Results', () => {
+    const s = publishedState();
+    s.scoring.results.sf1m1 = { matchKey: 'sf1m1', eventId: 'f', official: true, source: 'openarena', sides: [side('red', 50), side('blue', 50)], result: { winner: null, tie: true }, outcome: { winner: 'blue', tie: false, reason: 'tiebreak', criterion: 'major foul points' }, breakdown: { sides: {}, field: {} } as unknown as MatchResult['breakdown'], committedAt: '' };
+    s.matches.byKey.sf1m1!.state = 'committed';
+    apply(s);
+    expect(html(s)).toContain('Decided on major foul points');
+    expect(page('results', s)).toContain('Blue wins on major foul points');
+  });
+
+  it('marks a team not taking part, before and during selection, and offers it back', () => {
+    const before = html(ranked());
+    expect(before).toContain('Teams not taking part');
+    expect(before).toContain('Mark not taking part');
+    const s = selecting([]);
+    s.playoffs.notPlaying = ['99902'];
+    const open = html(s);
+    expect(open).toContain('aria-label="Bring back team 99902"');
+    expect(open).not.toMatch(/aria-label="Bring back team 99902" disabled=""/);
+    // Alliance 1 chose the team that would lose its captain place, so 99902 cannot come back.
+    s.playoffs.selection.answers = [ans(1, '99906'), ans(2, '99907')];
+    expect(html(s)).toMatch(/aria-label="Bring back team 99902" disabled=""/);
+    expect(html(s)).toContain('it cannot come back now');
+    expect(html(publishedState())).not.toContain('Teams not taking part');
+  });
+
+  it('keeps the bracket size when a team is marked not taking part (FTC manual Table 13-2)', () => {
+    const s = ranked();
+    s.playoffs.notPlaying = SEEDS.slice(0, 5);
+    expect(html(s)).toMatch(/<option value="4" selected="">4<\/option>/);
+  });
+
+  it('lets selection finish with a short alliance when no team is left and the season allows it', () => {
+    const s = selecting([]);
+    s.playoffs.selection.incompleteAlliances = true;
+    s.playoffs.notPlaying = SEEDS.slice(7);
+    s.playoffs.selection.answers = [ans(1, '99905'), ans(2, '99906'), ans(3, '99907')];
+    const page = html(s);
+    expect(page).toContain('No team is left for alliance 4 to pick. Finish alliance selection, and each alliance plays with the teams it has.');
+    expect(page).toMatch(/<button[^>]*(?<!disabled="")>Finish alliance selection/);
   });
 
   it('says Reopen once the alliances are set', () => {
