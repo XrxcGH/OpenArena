@@ -18,9 +18,12 @@ import {
   defaultStations,
   droppedUnseen,
   emptyBreakdown,
+  emptyPits,
   entryProblems,
   flattenBreakdown,
+  freePitOf,
   generateSchedule,
+  givePitBack,
   breakdownFromFlat,
   isInProgress,
   isPracticeMatch,
@@ -494,6 +497,10 @@ export class Engine {
       const plays = (state.rankings.standings?.rows ?? []).some((r) => r.team === team && r.matchesCounted > 0);
       plan.notes.push(plays ? 'Restart alliance selection so it can take part.' : 'It has no result that counts, so alliance selection still leaves it out.');
     }
+    // The pits slice does the same with the record below.
+    const pits = state.pits ?? emptyPits();
+    const pit = kind === 'withdraw' ? freePitOf(pits, team).says : kind === 'putBack' || kind === 'lateTeam' ? givePitBack(pits, team).says : null;
+    if (pit) plan.notes.push(pit);
     if (dryRun) {
       return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
     }

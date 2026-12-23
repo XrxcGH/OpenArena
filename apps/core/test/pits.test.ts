@@ -241,6 +241,37 @@ describe('through the day', () => {
     expect(teams).toHaveLength(9);
   });
 
+  it('gives a team put back the pit its withdrawal freed, with its lock, while no one else has it', async () => {
+    const edit = async (body: object) => {
+      const r = await admin.post('/api/schedule/edit', { reason: 'Shop test', ...body });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return r.body.says as string;
+    };
+    expect(await edit({ kind: 'putBack', team: '99908' })).not.toContain('pit');
+    expect((await post('lock', { team: '99908', reason: 'powerOrAccess' })).status).toBe(200);
+    const was = pitOf('99908')!;
+    const pit = addPitLabels(core.state().pits).find((p) => p.team === '99908')!.pit;
+    expect(await edit({ kind: 'withdraw', team: '99908', dryRun: true })).toContain(`This frees its pit ${pit}.`);
+    expect(await edit({ kind: 'withdraw', team: '99908' })).toContain(`This frees its pit ${pit}.`);
+    expect(pitOf('99908')).toBeUndefined();
+    // Another change to the layout keeps the freed pit in mind.
+    expect((await post('lock', { team: '99901' })).status).toBe(200);
+    expect(await edit({ kind: 'putBack', team: '99908', dryRun: true })).toContain(`It has pit ${pit} again, locked as before.`);
+    expect(pitOf('99908')).toBeUndefined();
+    expect(await edit({ kind: 'putBack', team: '99908' })).toContain(`It has pit ${pit} again, locked as before.`);
+    expect(pitOf('99908')).toEqual(was);
+    expect(core.state().pits.freed).toBeUndefined();
+
+    await edit({ kind: 'withdraw', team: '99908' });
+    expect((await post('place', { team: '99910', pit })).status).toBe(200);
+    const taken = `Pit ${pit}, which it had, has team 99910 now. Give it another pit on Pits.`;
+    expect(await edit({ kind: 'putBack', team: '99908', dryRun: true })).toContain(taken);
+    expect(await edit({ kind: 'putBack', team: '99908' })).toContain(taken);
+    expect(pitOf('99908')).toBeUndefined();
+    expect((await admin.get('/api/pits')).body.pits.unplaced).toContain('99908');
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events], initialState()).pits)).toBe(canonicalize(core.state().pits));
+  });
+
   it('writes pits.csv, for people signed in', async () => {
     const csv = await admin.get('/api/export/pits.csv');
     expect(csv.status).toBe(200);
