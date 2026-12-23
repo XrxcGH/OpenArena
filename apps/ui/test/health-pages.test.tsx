@@ -38,6 +38,13 @@ describe('Sources and health', () => {
     expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('! Slow');
   });
 
+  it('shows its times by the event clock, as the top bar does', () => {
+    for (const [timeZone, hour] of [['Asia/Tokyo', 9], ['Asia/Kolkata', 5]] as const) {
+      const html = sources(stubDesk({ lastBackupAt: '2026-01-01T00:00:00Z' }, { event: { timeZone } as DeskInfo['event'] }));
+      expect(html.match(new RegExp(`1/1/2026, ${hour}:\\d\\d:00`, 'g'))).toHaveLength(2);
+    }
+  });
+
   it('says when the event log is not writing', () => {
     const html = sources(stubDesk({ logOk: false }));
     expect(html).toContain('Not writing');
@@ -207,6 +214,13 @@ describe('the restore question', () => {
 
   it('names matches the way every other page does, not by their keys', () => {
     expect(ask({ missingMatches: ['qm2', 'qm3', 'sf3m1', 'f1m1'] })).toContain('the scores of Q2, Q3, M3, and F1, and everything else');
+  });
+
+  it('says since when by the event clock', () => {
+    const html = (timeZone: string) => renderToString(<RestoreSummary info={{ ...info, compare }} timeZone={timeZone} />);
+    expect(html('Asia/Tokyo')).toMatch(/since Jan 17, 2027, 9:00/);
+    expect(html('Asia/Kolkata')).toMatch(/since Jan 17, 2027, 5:30/);
+    expect(restoreRows({ eventKey: 'shop', writtenAt: '2027-01-17T12:00:00.000Z', throughSeq: 1, files: 3 }, 'Asia/Tokyo')[1]![1]).toMatch(/9:00:00/);
   });
 
   it('says first that the backup is from a different event', () => {

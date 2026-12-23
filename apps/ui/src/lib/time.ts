@@ -10,3 +10,11 @@ export function timeOf(at: string | number | Date, timeZone: string | undefined,
   const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit', ...zone }).format(t);
   return withDay ? `${new Intl.DateTimeFormat('en-US', { weekday: 'short', ...zone }).format(t)} ${time}` : time;
 }
+
+/** A time to the second by the event's clock, for records. With the date when asked. Empty when there is no time. */
+export function stampOf(at: string | number | Date, timeZone: string | undefined, withDate = false, locale?: string): string {
+  const t = new Date(at);
+  if (Number.isNaN(t.getTime())) return '';
+  const zone = timeZone ? { timeZone } : {};
+  return withDate ? t.toLocaleString(locale, zone) : t.toLocaleTimeString(locale, zone);
+}

@@ -24,6 +24,7 @@ import {
 import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext } from '../desk.js';
 import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
+import { stampOf, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -134,7 +135,7 @@ export function ResultsPage({ state }: PageProps) {
               {state.scoring.corrections.map((c) => (
                 <tr key={c.eventId}>
                   <td className="num">{shortOf(state, c.matchKey)}</td>
-                  <td>{new Date(c.at).toLocaleTimeString()}</td>
+                  <td>{stampOf(c.at, state.event.settings?.timeZone)}</td>
                   <td className="num">{Object.entries(c.beforeScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ') + dqNote(c.changes, 'before')}</td>
                   <td className="num">{Object.entries(c.afterScores).map(([id, v]) => `${sideLabel(id)} ${v}`).join(', ') + dqNote(c.changes, 'after')}</td>
                   <td>{c.reason}</td>
@@ -271,7 +272,7 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
                 <td>
                   <span className={`badge ${d.open ? 'warn' : 'ok'}`}>{DISPUTE_WORDS[d.state]}</span>
                 </td>
-                <td>{new Date(d.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td>
+                <td>{timeOf(d.at, state.event.settings?.timeZone)}</td>
                 <td>
                   {d.open ? (
                     <div className="aio-row">

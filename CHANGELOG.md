@@ -6,6 +6,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 - **Restore a backup**: the question names matches as Q2 and not by an internal key. When the backup is from a different event that uses the same event key, the question says so first.
 - **Join codes on paper**: headings, text, and addresses print black in the dark mode too. Before, they came out pale gray.
+- **Times by the event clock**: Results, Roles and access, Sources and health, and Reports and backup show times in the time zone of the event, like the clock at the top. Before, they used the time zone of the computer.
 
 ## 0.1.0-beta.10
 
