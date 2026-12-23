@@ -284,7 +284,8 @@ export function standbyFrame(state, nowMs, opts) {
     : null;
   return {
     event: state.event?.name ?? '',
-    game: opts.game ?? '',
+    // With no event open, the season is only the default one.
+    game: opts.standby === SAYS.noEvent ? '' : (opts.game ?? ''),
     field: fieldWord(state, fieldId ?? up?.record.match.fieldId ?? null),
     first,
     says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.time) : opts.standby), icon: 'clock' },

@@ -224,6 +224,11 @@ describe('standby', () => {
     expect(up?.time).toBe(f.first?.time);
   });
 
+  it('names no game while no event is open', () => {
+    expect(standbyFrame(stateWith([]), T0, { game: 'Demo game', standby: SAYS.noEvent }).game).toBe('');
+    expect(standbyFrame(stateWith([]), T0, { game: 'Demo game', standby: SAYS.noSchedule }).game).toBe('Demo game');
+  });
+
   it('falls back to the standby line once play has begun or nothing is published', () => {
     const played = stateWith([record(1, 'posted', red, blue)]);
     expect(beforeFirstMatch(played)).toBe(false);

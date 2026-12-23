@@ -210,6 +210,9 @@ describe('the match view words', () => {
     expect(startsIn('Estimate', 11)).toBe('Estimate \u00b7 in 11 min');
     expect(startsIn('Estimate', 0)).toBe('Estimate \u00b7 under 1 min');
     expect(startsIn(LATE, 0)).toBe(LATE);
+    // Days ahead, minutes say nothing.
+    expect(startsIn('Scheduled', 720)).toBe('Scheduled \u00b7 in 720 min');
+    expect(startsIn('Scheduled', 64_865)).toBe('Scheduled');
   });
 });
 

@@ -260,8 +260,11 @@ export const nextPeriodIn = (label, time) => `${label} in ${time}`;
 /** The center line when a transition comes first: "TELEOP next". @param {string} label */
 export const nextPeriodNext = (label) => `${label} next`;
 
-/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
-export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+/** Up to this many minutes ahead a countdown says something. */
+const COUNTDOWN_MAX_MIN = 12 * 60;
+
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed, or is another day, has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
+export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes > COUNTDOWN_MAX_MIN ? kind : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
 
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;
