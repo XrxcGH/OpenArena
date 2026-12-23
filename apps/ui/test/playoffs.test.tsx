@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { foldSelection, initialState, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
+import { foldSelection, initialState, missingManualCount, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { InvitePanel, PlayoffsBoard, countChoice } from '../src/pages/Playoffs.js';
 import { PAGES } from '../src/pages/index.js';
@@ -90,6 +90,12 @@ describe('the Alliances and playoffs page', () => {
     expect(new Set(PAGES.map((p) => p.label)).size).toBe(PAGES.length);
   });
 
+  it('says when the game manual forms an alliance count OpenArena has no bracket for', () => {
+    expect(html(ranked(), frc)).toContain('The game manual forms 3 alliances from 12 teams.');
+    expect(html(ranked())).not.toContain('game manual forms');
+    expect([5, 7, 9, 10, 12, 13, 15, 16, 20, 24, 25, 40].map((n) => missingManualCount(rebuilt, n))).toEqual([null, null, null, 3, 3, null, null, 5, 6, 7, null, null]);
+  });
+
   it('offers to start selection from the rankings', () => {
     const page = html(ranked());
     expect(page).toContain('Alliance selection from the qualification rankings, then the playoff bracket.');
@@ -175,6 +181,20 @@ describe('the Alliances and playoffs page', () => {
     expect(page).toMatch(/aria-label="Invite team 99907" disabled=""/);
     expect(page).not.toMatch(/aria-label="Invite team 99905" disabled=""/);
     expect(page).toContain('<span class="sr-only">Invite</span>');
+  });
+
+  it('names the withdrawn teams that were ranked, and where to put one back', () => {
+    const s = ranked();
+    s.schedule.edits = [{ seq: 1, at: '', kind: 'withdraw', team: '99903', replacement: null, counts: 'notCounted', surrogate: false, matchKeys: ['qm6'], reason: 'Left early', byRole: 'admin' }];
+    expect(html(s)).toContain('Withdrawn on Schedule, so not in alliance selection: 99903. If a team is here, put it back under Change the schedule on Schedule.');
+    expect(html(ranked())).not.toContain('Withdrawn on Schedule');
+    // Marked out first and withdrawn after: the reason is the withdrawal, not the rankings.
+    const picking = selecting([]);
+    picking.schedule.edits = s.schedule.edits;
+    picking.playoffs.selection.seedOrder = SEEDS.filter((t) => t !== '99903');
+    picking.playoffs.notPlaying = ['99903'];
+    expect(html(picking)).toContain('Team 99903 is withdrawn on Schedule');
+    expect(html(picking)).not.toContain('is not in the qualification rankings');
   });
 
   it('says when the rankings changed after selection started', () => {

@@ -654,7 +654,7 @@ export interface DeskPracticeOpened {
 
 /** A change to the published schedule. Private: the reason may name a person. */
 export interface DeskScheduleEdited {
-  kind: 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam';
+  kind: 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam' | 'putBack';
   team: TeamNumber;
   replacement: TeamNumber | null;
   counts: 'zero' | 'notCounted' | null;

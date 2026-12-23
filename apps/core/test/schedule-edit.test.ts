@@ -174,9 +174,13 @@ describe('changing a published schedule', () => {
   });
 
   it('lets the Official correct a mistaken zero no-show away', async () => {
+    const noShows = async () => (await d.admin.get('/api/export/schedule.csv')).text.split(/\r?\n/).find((l) => l.startsWith('qm1,'))!.split(',').at(-2);
+    expect(await noShows()).toBe(noShowTeam);
     const r = await d.ref.post('/api/correction', { matchKey: 'qm1', dq: [], reason: 'The robot was there after all.' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(core.state().scoring.results.qm1!.sides.flatMap((x) => x.disqualified)).toEqual([]);
+    expect(await noShows()).toBe('');
+    expect((await d.ref.get('/api/review?match=qm1')).body.view.noShows).toEqual([]);
   });
 
   it('previews a withdrawal without writing, withdraws, and puts a late team in those places', async () => {

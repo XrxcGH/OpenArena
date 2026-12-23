@@ -236,6 +236,34 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
   });
 
+  it('starts no match while the emergency banner is up, not even with an override', async () => {
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/emergency/raise', { kind: 'hold', confirm: true })).status).toBe(200);
+    for (const [who, body] of [[d.desk, {}], [d.ref, { override: true }]] as const) {
+      const r = await who.post('/api/match/start', { matchKey: 'qm1', ...body });
+      expect(r.status).toBe(409);
+      expect(r.body.says).toMatch(/emergency banner is up/);
+    }
+    expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
+    // Loading stays open, for a practice match too; its start does not.
+    const practice = await d.desk.post('/api/practice/open', { sides: [] });
+    expect(practice.status, JSON.stringify(practice.body)).toBe(200);
+    const matchKey = practice.body.result.matchKey as string;
+    expect((await d.desk.post('/api/match/start', { matchKey })).body.says).toMatch(/emergency banner is up/);
+    // A replay of the log, as after a restart, still has the banner.
+    expect(replay(core.log.events, initialState()).alerts.emergency).toMatchObject({ kind: 'hold' });
+    expect((await d.desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    // Raised in a running match: the clock goes on, and the desk is told what still runs.
+    expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
+    const up = await d.desk.post('/api/emergency/raise', { kind: 'medical', confirm: true });
+    expect(up.body.stillRunning).toBe('Still running: Practice 1 on Field 1. Press Stop All to stop.');
+    expect(core.state().matches.byKey[matchKey]!.state).toBe('running');
+    expect((await d.desk.post('/api/robot/stop-all', {})).status).toBe(200);
+    expect(core.state().matches.byKey[matchKey]!.state).not.toBe('running');
+    expect((await d.desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await d.desk.post('/api/practice/discard', { matchKey })).status).toBe(200);
+  });
+
   it('keeps every scorer entry through a dropped connection, with none counted twice', async () => {
     await presence(d.tablets);
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);

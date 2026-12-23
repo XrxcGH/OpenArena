@@ -1,0 +1,195 @@
+/* Pits: the map as a grid of buttons, the layout form, and one printed page. Tokens only on screen. */
+/* The page column's gap reaches only its direct children, so the wrapper (kept for the print CSS) carries its own. */
+.pits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.pits-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.pits-area {
+  margin: var(--space-4) 0;
+}
+.pits-area h3 {
+  margin: 0 0 var(--space-2);
+}
+/* Room for the focus ring, which the scroll box would cut. */
+.pits-scroll {
+  overflow-x: auto;
+  padding: 4px;
+  margin: -4px;
+}
+.pits-grid {
+  display: grid;
+  gap: var(--space-2);
+}
+.pits-row {
+  display: contents;
+}
+.pit-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 76px;
+  padding: 18px 6px 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+}
+button.pit-cell {
+  cursor: pointer;
+}
+button.pit-cell:hover {
+  background: var(--panel-hover);
+}
+.pit-cell.taken {
+  border-color: var(--border-strong);
+  background: var(--panel-2);
+}
+.pit-cell.locked {
+  border-color: var(--accent);
+}
+.pit-cell.closed {
+  border-style: dashed;
+  background: none;
+}
+.pit-label {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+.pit-lock {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: flex;
+  color: var(--accent);
+}
+.pit-team {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.pit-name,
+.pit-note {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-small);
+  color: var(--text-2);
+}
+.pits-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 var(--space-4);
+}
+/* The caption of the choice reads like the labels beside it. */
+.pits-form .field-row > .label {
+  color: inherit;
+  font-family: var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.pits-number {
+  width: 9ch;
+}
+.pits-remove {
+  margin-bottom: var(--space-5);
+}
+.pits-lock {
+  margin-bottom: var(--space-4);
+}
+.pits-close {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.pits-sheet {
+  display: none;
+}
+
+/* Join.css hides the shell in print. Here only the sheet stays, as tall as the paper, so any layout is one page. */
+@media print {
+  .pits > :not(.pits-sheet) {
+    display: none !important;
+  }
+  .page:has(> .pits),
+  .page-wrap:has(.pits),
+  .main:has(.pits) {
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .pits-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 99vh;
+    overflow: hidden;
+    color: #000;
+    background: #fff;
+  }
+  .pits-sheet :is(h2, h3) {
+    flex: none;
+    margin: 0;
+    color: #000;
+  }
+  .pits-sheet-area {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-basis: 0;
+    min-height: 0;
+  }
+  .pits-sheet-grid {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    gap: 3px;
+  }
+  .pits-sheet .pit-cell {
+    container-type: size;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid #000;
+    border-radius: 3px;
+    background: none;
+    color: #000;
+  }
+  .pits-sheet .pit-cell.closed {
+    border-style: dashed;
+  }
+  .pits-sheet .pit-cell span {
+    color: #000;
+  }
+  .pits-sheet .pit-label {
+    top: 3cqh;
+    left: 4cqw;
+    font-size: min(18cqh, 16cqw, 16px);
+  }
+  .pits-sheet .pit-team {
+    margin-top: 16cqh;
+    font-size: min(32cqh, 24cqw, 48px);
+  }
+  .pits-sheet .pit-name,
+  .pits-sheet .pit-note {
+    font-size: min(16cqh, 11cqw, 16px);
+  }
+}

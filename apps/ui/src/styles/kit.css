@@ -700,6 +700,12 @@ a:hover {
   font-size: var(--t-hint);
   line-height: 1.45;
 }
+.num-big {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1;
+}
 .kbd {
   display: inline-block;
   min-width: 22px;
@@ -1290,6 +1296,14 @@ input[type='range']:focus-visible {
 .table td.actions .btn:not(.icon) {
   min-width: 9em;
   justify-content: center;
+}
+/* The events table is wider than a tablet: its buttons stay in view, and the rest scrolls under them. */
+.events-table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+}
+.events-table td:last-child {
+  background: var(--panel);
 }
 .kv {
   display: grid;

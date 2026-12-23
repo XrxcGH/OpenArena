@@ -7,6 +7,7 @@ import {
   matchShort,
   scheduleEditTargets,
   teamLabel,
+  teamsToPutBack,
   teamsWithRemaining,
   type MatchRecord,
   type NoShowCount,
@@ -18,17 +19,14 @@ import {
 import { AdminGate } from '../shell/AdminGate.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
-
-function clockTime(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
+import { onSeveralDays, timeOf } from './ScheduleFit.js';
 
 const KIND_OPTIONS: Array<[ScheduleEditKind, string]> = [
   ['swap', 'Swap a team in one match'],
   ['noShow', 'Mark a no-show'],
   ['clearNoShow', 'Clear a no-show'],
   ['withdraw', 'Withdraw a team from its remaining matches'],
+  ['putBack', 'Put a withdrawn team back'],
   ['lateTeam', 'Add a late team to remaining matches'],
 ];
 
@@ -37,6 +35,7 @@ const KIND_HINTS: Record<ScheduleEditKind, string> = {
   noShow: 'For a team that did not come to the field. Mark it before the result is committed.',
   clearNoShow: 'Undoes a no-show before the result is committed.',
   withdraw: 'Every match of this team that has not started changes. With a replacement, that team plays in its place. With none, the team is a no-show there that does not count.',
+  putBack: 'For a team withdrawn by mistake. It gets back its matches that have not started, also from a replacement, and it can be in alliance selection again.',
   lateTeam: 'Add the team on Teams first. It takes the place of a withdrawn team or a surrogate in matches that have not started, with time between its matches.',
 };
 
@@ -69,6 +68,8 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
   const apply = useAction();
 
   const records = qualification(state);
+  const timeZone = state.event.settings?.timeZone || undefined;
+  const severalDays = onSeveralDays(records.map((r) => r.match), timeZone);
   const single = kind === 'swap' || kind === 'noShow' || kind === 'clearNoShow';
   const targets = scheduleEditTargets(records, kind);
   const match = single ? (targets.find((r) => r.match.matchKey === matchPick) ?? targets[0]) : undefined;
@@ -84,7 +85,9 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           ? inMatch
           : kind === 'withdraw'
             ? teamsWithRemaining(records)
-            : [...state.teams.order.filter((t) => !published.has(t)), ...state.teams.order.filter((t) => published.has(t))];
+            : kind === 'putBack'
+              ? teamsToPutBack(records, state.teams.order, state.schedule.edits)
+              : [...state.teams.order.filter((t) => !published.has(t)), ...state.teams.order.filter((t) => published.has(t))];
   const team = teamChoices.includes(teamPick) ? teamPick : (teamChoices[0] ?? '');
   const replacementChoices = state.teams.order.filter((t) => (kind === 'swap' ? !inMatch.includes(t) : t !== team));
   const takesReplacement = kind === 'swap' || kind === 'withdraw';
@@ -144,7 +147,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
               {targets.length === 0 ? <option value="">No match can take this change</option> : null}
               {targets.map((r) => (
                 <option key={r.match.matchKey} value={r.match.matchKey}>
-                  {`${matchName(r.match)}, ${clockTime(r.match.scheduledStart)}`}
+                  {`${matchName(r.match)}, ${timeOf(r.match.scheduledStart, timeZone, severalDays)}`}
                 </option>
               ))}
             </select>
@@ -152,7 +155,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
         ) : null}
         <Labeled label="Team">
           <select className="select" value={team} onChange={(e) => setTeamPick(e.target.value)}>
-            {teamChoices.length === 0 ? <option value="">No team</option> : null}
+            {teamChoices.length === 0 ? <option value="">{kind === 'putBack' ? 'No team is withdrawn' : 'No team'}</option> : null}
             {teamChoices.map((t) => (
               <option key={t} value={t}>
                 {teamOption(state, t)}
@@ -213,6 +216,7 @@ function details(e: ScheduleEdit): string {
   if ((e.kind === 'swap' || e.kind === 'withdraw') && e.replacement) return `${e.replacement} in its place${e.surrogate ? ', as a surrogate' : ''}`;
   if (e.kind === 'noShow' && e.counts) return NO_SHOW_WORDS[e.counts];
   if (e.kind === 'withdraw') return 'No-show, does not count';
+  if (e.kind === 'putBack') return 'Taking part again';
   if (e.kind === 'lateTeam') return 'Counts toward rankings';
   return '';
 }
@@ -243,7 +247,7 @@ export function ScheduleChangeLog({ state }: { state: OpenArenaState }) {
           <tbody>
             {[...edits].reverse().map((e) => (
               <tr key={e.seq}>
-                <td>{clockTime(e.at)}</td>
+                <td>{timeOf(e.at, state.event.settings?.timeZone || undefined)}</td>
                 <td>{SCHEDULE_EDIT_WORDS[e.kind] ?? e.kind}</td>
                 <td className="num">{e.matchKeys.map(short).join(', ')}</td>
                 <td className="num">{e.team}</td>

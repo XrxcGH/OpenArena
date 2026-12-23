@@ -30,6 +30,7 @@ import {
   type OpenArenaState,
   type PlayoffAnswer,
   type PlayoffWrite,
+  type ScheduleEdit,
   type SelectionRules,
 } from '../src/index.js';
 import { loadPack } from './data.js';
@@ -94,6 +95,27 @@ describe('selection order and counts', () => {
     // 99901 is withdrawn; 99905 was withdrawn and came back as a late team; 99904 never played a counted match.
     s.schedule.edits = [edit('withdraw', '99901', 1), edit('withdraw', '99905', 2), edit('lateTeam', '99905', 3)];
     expect(selectionSeeds(s)).toEqual(['99902', '99903', '99905']);
+  });
+
+  it('seats a withdrawn team again once it is put back in a match it was withdrawn from', () => {
+    const s = initialState();
+    s.rankings.standings = { asOfMatch: 'qm1', official: true, randomSeed: 's', rows: [{ rank: 1, team: '99901', matchesCounted: 2, wins: 0, losses: 0, ties: 0, rankingScore: 0, tiebreakers: {} }] };
+    let seq = 0;
+    const edit = (kind: ScheduleEdit['kind'], team: string, matchKeys: string[], replacement: string | null = null): ScheduleEdit => ({ seq: (seq += 1), at: '', kind, team, replacement, counts: null, surrogate: false, matchKeys, reason: 'Fixture reason', byRole: 'admin' });
+    const seated = (...edits: ScheduleEdit[]) => selectionSeeds({ ...s, schedule: { ...s.schedule, edits } }).length === 1;
+    const gone = edit('withdraw', '99901', ['qm4', 'qm6']);
+    expect(seated(gone)).toBe(false);
+    expect(seated(gone, edit('clearNoShow', '99901', ['qm6']))).toBe(true);
+    expect(seated(gone, edit('swap', '99902', ['qm5'], '99901'))).toBe(true);
+    expect(seated(gone, edit('withdraw', '99902', ['qm5'], '99901'))).toBe(true);
+    expect(seated(gone, edit('lateTeam', '99901', ['qm6']))).toBe(true);
+    expect(seated(gone, edit('putBack', '99901', []))).toBe(true);
+    // It played match 3 after all and then left: clearing that no-show says nothing about the matches after.
+    expect(seated(gone, edit('clearNoShow', '99901', ['qm3']))).toBe(false);
+    // The change that put it back was itself taken back.
+    expect(seated(gone, edit('clearNoShow', '99901', ['qm6']), edit('noShow', '99901', ['qm6']))).toBe(false);
+    expect(seated(gone, edit('swap', '99902', ['qm5'], '99901'), edit('swap', '99901', ['qm5'], '99902'))).toBe(false);
+    expect(seated(gone, edit('clearNoShow', '99901', ['qm6']), edit('withdraw', '99901', ['qm6']))).toBe(false);
   });
 });
 

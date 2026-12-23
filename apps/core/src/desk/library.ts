@@ -14,8 +14,10 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../config.js';
-import { EventFolder, atomicWrite } from '../folder.js';
+import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
+import { HOUSEKEEPING_TYPES, addsNothing, scoredMatches } from '../log-compare.js';
+import { isSettings } from './eventStore.js';
 
 /** The lobby's event key: its stream (openarena:home) never matches a real or an unconfigured event. */
 export const LOBBY_KEY = 'home';
@@ -25,7 +27,8 @@ export const EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,199}$/;
 
 /**
  * A restore moves the old folder aside as <id>-before-restore-<time>. The name says only where it came from: a
- * restore can put another event in <id>, so what is inside decides whose copy it is (sameEvent).
+ * restore can put another event in <id>, or an older state of the same one, so what is inside decides whose copy it
+ * is (sameEvent), and whether it is only a copy (addsNothing).
  */
 const RESTORE_COPY = /-before-restore-(\d+)$/;
 
@@ -40,6 +43,9 @@ const CLEAR_FOR_MS = 1000;
 
 /** The folder an install before the Events home always opened. */
 const DEFAULT_EVENT_ID = 'default';
+
+/** Puts an event's name and folder in a sentence from the message catalog. */
+export const fillEvent = (text: string, event: { name: string; folder: string }): string => text.replaceAll('{event}', () => event.name).replaceAll('{folder}', () => event.folder);
 
 export const LIBRARY_SAYS = {
   pinned: 'This run opens one event folder, so it cannot switch events. Start OpenArena without OPENARENA_DATA_DIR to use the Events list.',
@@ -105,7 +111,7 @@ function hasLogActivity(dir: string): boolean {
 }
 
 /** Housekeeping an event nobody set up can log. */
-const IDLE_TYPES = new Set([...LOG_ONLY_TYPES, 'desk.config.changed', 'desk.event.opened', 'desk.event.closed', 'desk.backup.written', 'desk.backup.restored']);
+const IDLE_TYPES = new Set([...HOUSEKEEPING_TYPES, 'desk.config.changed']);
 
 /** True only when a folder is shown to hold nothing of an event: no settings, no teams, no exports, and only housekeeping in its logs. */
 function holdsNothing(dir: string): boolean {
@@ -146,27 +152,6 @@ function sameEvent(a: string, b: string): boolean {
   return first !== null && firstEntryId(join(b, log)) === first;
 }
 
-/**
- * The keys of the matches with a committed score in a folder's logs. Throws when any part of a log cannot be read:
- * a power loss can leave zeros or nothing where entries were. Only a last line that was still being written is fine.
- */
-function scoredMatches(dir: string): string[] {
-  const logs = join(dir, 'logs');
-  if (!existsSync(logs)) return [];
-  const keys: string[] = [];
-  for (const f of readdirSync(logs)) {
-    if (!f.endsWith('.ndjson')) continue;
-    const text = readFileSync(join(logs, f), 'utf8');
-    if (!text || text.includes('\0')) throw new Error('damaged');
-    for (const line of text.slice(0, text.lastIndexOf('\n') + 1).split('\n')) {
-      if (!line.trim()) continue;
-      const e = JSON.parse(line) as { type?: unknown; data?: { matchKey?: unknown } };
-      if (e.type === 'match.committed' && typeof e.data?.matchKey === 'string') keys.push(e.data.matchKey);
-    }
-  }
-  return keys;
-}
-
 /** The newest change time of anything in logs/, or null. */
 function lastLogChange(dir: string): string | null {
   const logs = join(dir, 'logs');
@@ -177,6 +162,22 @@ function lastLogChange(dir: string): string | null {
     return null;
   }
   return newest > 0 ? new Date(newest).toISOString() : null;
+}
+
+/** How many bytes of log a folder has. */
+function logSize(dir: string): number {
+  const logs = join(dir, 'logs');
+  try {
+    return readdirSync(logs).reduce((sum, f) => sum + statSync(join(logs, f)).size, 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** When a restore moved a folder aside, from the time in its name. */
+function keptAt(ms: number): { keptAt?: string } {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? {} : { keptAt: d.toISOString() };
 }
 
 function isDir(path: string): boolean {
@@ -204,6 +205,8 @@ function localDate(d: Date): string {
 export class EventLibrary {
   readonly root: string;
   readonly machineDir: string;
+  /** The event library.json names, when this start could not open it: it is not open, and the next start tries it again. */
+  notOpen: string | null = null;
   private readonly now: () => Date;
 
   constructor(opts: { root: string; machineDir: string; now?: () => Date }) {
@@ -247,6 +250,11 @@ export class EventLibrary {
     atomicWrite(this.file, `${JSON.stringify({ version: 1, roots }, null, 2)}\n`);
   }
 
+  /** Throws when the disk would refuse a change to library.json. Changes nothing. */
+  checkSave(): void {
+    this.save(this.load());
+  }
+
   /**
    * The first start with no library.json entry for this root: an existing events/default opens,
    * even with its wizard unfinished. With none, the Events home shows.
@@ -277,15 +285,15 @@ export class EventLibrary {
 
   /**
    * The event folders on this computer. The current one is always listed; an empty folder nobody set up is not.
-   * A folder a restore moved aside is a copy under its event only when what is inside proves it, and nobody has opened
-   * it since; any other is a row of its own.
+   * A folder a restore moved aside is a copy under its event only when what is inside proves that the event has all of
+   * it, and nobody has opened it since; any other is a row of its own.
    */
   list(): EventSummary[] {
     return this.rows().map((r) => ({ ...r.summary, restoreCopies: r.copies.length }));
   }
 
-  /** Each listed event, with the names of the folders that are proven copies of it. */
-  private rows(): Array<{ summary: EventSummary; copies: string[] }> {
+  /** Each listed event, with the names of the folders that are proven copies of it. `fresh` reads every log again. */
+  private rows(fresh = false): Array<{ summary: EventSummary; copies: string[] }> {
     const file = this.load();
     const made = new Set(file.made);
     let names: string[] = [];
@@ -300,42 +308,51 @@ export class EventLibrary {
       const summary = this.summaryOf(id, join(this.root, id), file, made);
       if (summary) rows.push({ summary, copies: [] });
     }
-    // The ones a person opened first: each is an event in use, never a copy of another. Then a folder before the ones a
-    // restore moved out of it, which are older however new their names are; then the newest.
+    // The ones a person opened first: each is an event in use, never a copy of another. Then the fullest log, which the
+    // others may be copies of. Then a folder before the ones a restore moved out of it, which are older however new their
+    // names are; then the newest.
     const time = (id: string) => Number(RESTORE_COPY.exec(id)?.[1]);
+    const size = new Map(ids.map((id) => [id, logSize(join(this.root, id))]));
     const opened = (id: string) => id === file.current || Boolean(file.openedAt[id]);
     const depth = (id: string): number => (RESTORE_COPY.test(id) ? 1 + depth(id.replace(RESTORE_COPY, '')) : 0);
     const from = (id: string): string => (RESTORE_COPY.test(id) ? from(id.replace(RESTORE_COPY, '')) : id);
-    const aside = ids.filter((n) => RESTORE_COPY.test(n)).sort((a, b) => Number(opened(b)) - Number(opened(a)) || depth(a) - depth(b) || time(b) - time(a));
+    const aside = ids.filter((n) => RESTORE_COPY.test(n)).sort((a, b) => Number(opened(b)) - Number(opened(a)) || size.get(b)! - size.get(a)! || depth(a) - depth(b) || time(b) - time(a));
     for (const id of aside) {
       const dir = join(this.root, id);
       const current = id === file.current;
-      const owner = opened(id) || !isRealDir(dir) ? undefined : rows.find((r) => from(r.summary.id) === from(id) && sameEvent(r.summary.path, dir));
+      const owner = opened(id) || !isRealDir(dir) ? undefined : rows.find((r) => from(r.summary.id) === from(id) && sameEvent(r.summary.path, dir) && addsNothing(dir, r.summary.path, fresh));
       if (owner) owner.copies.push(id);
-      else if (current || !holdsNothing(dir)) rows.push({ summary: { ...this.summaryOf(id, dir, file, made, true)!, movedAside: true }, copies: [] });
+      else if (current || !holdsNothing(dir)) rows.push({ summary: { ...this.summaryOf(id, dir, file, made, true)!, movedAside: true, ...keptAt(time(id)) }, copies: [] });
     }
+    // Next to a folder moved aside, a person needs to see which one has the results.
+    const kept = new Set(rows.filter((r) => r.summary.movedAside).map((r) => from(r.summary.id)));
+    for (const { summary: e } of rows) if (kept.has(from(e.id))) e.matchesScored = scoredMatches(e.path)?.size ?? null;
     rows.sort((a, b) => (a.summary.id < b.summary.id ? -1 : 1));
     const out = rows.map((r) => r.summary);
-    // A folder moved aside never stands in the way of the event with its key; it waits instead.
-    for (const e of out) e.keyClash = Boolean(e.eventKey) && out.some((o) => o !== e && o.eventKey === e.eventKey && (e.movedAside || !o.movedAside));
+    // A folder moved aside has its event's key and opens all the same: one event is open at a time, each folder has its own
+    // log, and a backup never writes over one that holds something else.
+    for (const e of out) e.keyClash = Boolean(e.eventKey) && !e.movedAside && out.some((o) => o !== e && o.eventKey === e.eventKey && !o.movedAside);
     const looks = (e: EventSummary) => JSON.stringify([e.name || e.shortName, e.startDate, e.endDate]);
     for (const e of out) e.sameName = Boolean(e.name || e.shortName) && out.some((o) => o !== e && looks(o) === looks(e));
     return rows;
   }
 
   private summaryOf(id: string, dir: string, file: LibraryFile, made: Set<string>, always = false): EventSummary | null {
-    const current = file.current === id;
+    const named = file.current === id;
+    const current = named && id !== this.notOpen;
     let stored: StoredEvent | null = null;
     let status: EventSummary['status'] = 'setup';
     const eventFile = join(dir, 'event.json');
     if (existsSync(eventFile)) {
       try {
-        stored = { ...blankEvent(), ...(JSON.parse(readFileSync(eventFile, 'utf8')) as Partial<StoredEvent>) };
+        const read: unknown = JSON.parse(readFileSync(eventFile, 'utf8'));
+        if (!isSettings(read)) throw new Error('damaged');
+        stored = { ...blankEvent(), ...read };
         status = stored.wizardCompletedAt ? 'ready' : 'setup';
       } catch {
         status = 'damaged';
       }
-    } else if (!always && !current && !made.has(id) && !hasLogActivity(dir)) {
+    } else if (!always && !named && !made.has(id) && !hasLogActivity(dir)) {
       return null;
     }
     const e = stored ?? blankEvent();
@@ -367,12 +384,8 @@ export class EventLibrary {
 
   /** What the delete dialog says about a listed event's folders. */
   static contents(folders: string[]): { eventKey: string; matchesScored: number | null; lastChangedAt: string | null } {
-    let matchesScored: number | null;
-    try {
-      matchesScored = new Set(folders.flatMap(scoredMatches)).size;
-    } catch {
-      matchesScored = null;
-    }
+    const scored = folders.map(scoredMatches);
+    const matchesScored = scored.includes(null) ? null : new Set(scored.flatMap((keys) => [...keys!])).size;
     const changed = folders.map(lastLogChange).filter((t): t is string => t !== null).sort();
     return { eventKey: eventKeyOf(folders[0]!) ?? '', matchesScored, lastChangedAt: changed.at(-1) ?? null };
   }
@@ -384,7 +397,7 @@ export class EventLibrary {
    */
   delete(id: string): DeleteOutcome {
     const file = this.load();
-    const row = this.rows().find((r) => r.summary.id === id);
+    const row = this.rows(true).find((r) => r.summary.id === id);
     if (!row) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
     const { summary, copies } = row;
     const dir = summary.path;
@@ -400,7 +413,7 @@ export class EventLibrary {
         moved.push(name);
       }
       const { [id]: _opened, ...openedAt } = file.openedAt;
-      this.save({ ...file, openedAt, openMarker: file.openMarker?.id === id ? null : file.openMarker, made: file.made.filter((m) => m !== id) });
+      this.save({ ...file, current: file.current === id ? null : file.current, openedAt, openMarker: file.openMarker?.id === id ? null : file.openMarker, made: file.made.filter((m) => m !== id) });
       renameSync(dir, join(aside, id));
     } catch {
       this.putBack(aside, moved, file);
@@ -446,8 +459,9 @@ export class EventLibrary {
 
   /**
    * Removes what an earlier delete could not. A folder without the event in it, while that event is still here,
-   * came from a delete that failed, so it stays. An earlier version moved folders here by their names, so any that
-   * is not proven to be that event's goes back first, before this returns to its caller, and is listed again.
+   * came from a delete that failed, so it stays. An earlier version moved folders here by their names, or without a
+   * look at how far their logs go, so any that is not proven to be that event's, or that holds something the event
+   * does not, goes back first, before this returns to its caller, and is listed again.
    */
   async sweepDeleted(): Promise<void> {
     let names: string[] = [];
@@ -481,7 +495,7 @@ export class EventLibrary {
     for (const name of names) {
       if (name === id || !RESTORE_COPY.test(name)) continue;
       const dir = join(aside, name);
-      if (deleted && (Array.isArray(proven) ? proven.includes(name) : sameEvent(join(aside, id), dir))) continue;
+      if (deleted && (Array.isArray(proven) ? proven.includes(name) : sameEvent(join(aside, id), dir)) && addsNothing(dir, join(aside, id), true)) continue;
       if (holdsNothing(dir)) continue;
       try {
         if (existsSync(join(this.root, name))) throw new Error('taken');
@@ -499,11 +513,29 @@ export class EventLibrary {
     let n = 1;
     while (existsSync(join(this.root, `${date}-${n}`))) n += 1;
     const id = `${date}-${n}`;
-    new EventFolder(join(this.root, id)).ensure();
-    const file = this.load();
-    file.made = [...new Set([...file.made, id])];
-    this.save(file);
+    try {
+      new EventFolder(join(this.root, id)).ensure();
+      const file = this.load();
+      file.made = [...new Set([...file.made, id])];
+      this.save(file);
+    } catch (err) {
+      this.discard(id);
+      throw err;
+    }
     return id;
+  }
+
+  /** Takes back a folder create() made that did not open. Only empty folders go, so nothing recorded is ever lost. */
+  discard(id: string): void {
+    const dir = join(this.root, id);
+    try {
+      for (const part of FOLDER_PARTS) if (existsSync(join(dir, part))) rmdirSync(join(dir, part));
+      if (existsSync(dir)) rmdirSync(dir);
+      const file = this.load();
+      if (file.made.includes(id)) this.save({ ...file, made: file.made.filter((m) => m !== id) });
+    } catch {
+      // What is left is an empty event on the list, which can be deleted there.
+    }
   }
 
   /** Names the event that opens at the next start (null: the Events home), with a one-shot marker for its log. */
@@ -543,7 +575,7 @@ export class EventLibrary {
       const dir = this.dirOf(id);
       if (!dir) continue;
       const e = new EventFolder(dir).readJsonSafe<Partial<StoredEvent>>('event.json') ?? {};
-      out.push({ id, name: e.name ?? '', eventKey: e.eventKey ?? '', startDate: e.startDate ?? '', endDate: e.endDate ?? '' });
+      out.push({ id, name: e.name ?? '', eventKey: e.eventKey ?? '', startDate: e.startDate ?? '', endDate: e.endDate ?? '', ...(RESTORE_COPY.test(id) ? { movedAside: true } : {}) });
     }
     return out;
   }

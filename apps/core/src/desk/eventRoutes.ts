@@ -94,9 +94,19 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!(await stepUp(ctx))) return;
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
-    write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
-    write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
     const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    try {
+      write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
+      write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    } catch (err) {
+      try {
+        deps.events.saveEvent(event);
+      } catch {
+        // The log's error is the one to report.
+      }
+      throw err;
+    }
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
@@ -106,9 +116,9 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
   };
 
-  /** Null after refusing a list that frees a locked pit without a yes. Otherwise what to add to the answer about freed pits. */
+  /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
   const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
-    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number));
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number), ctx.body.askPits === true);
     if (refusal && ctx.body.allowLosing !== true) {
       refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
       return null;
@@ -139,6 +149,8 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
     const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
+    // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
+    if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
     const dup = duplicateNumbers(teams);
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
@@ -149,7 +161,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, ...pits });
+    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
   });
 
   // Opening, making, and closing an event restart the core.
@@ -186,6 +198,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
   on('POST', '/api/core/restart', (ctx) => {
     if (!needEventAdmin(ctx)) return;
     if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    if (deps.eventsLib.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
     // The core may not start again on a log it cannot write, and Stop All goes with it.
     if (deps.unsaved() > 0) return refuse(ctx, 409, says(deps.unsavedKept() ? 'log.restartWaits' : 'log.restartLoses'));
     // A chosen event has already stopped the robots and ended any running match.

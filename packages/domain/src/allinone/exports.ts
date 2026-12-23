@@ -20,10 +20,12 @@ import type { BracketView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
-export function teamsCsv(teams: TeamRecord[]): string {
+/** With a pit layout, the pit is the one from it, or empty for a team without one. The typed pit counts only while there is none. */
+export function teamsCsv(teams: TeamRecord[], pits?: PitsSlice): string {
+  const placed = pits && pits.areas.length > 0 ? new Map(addPitLabels(pits).map((p) => [p.team, p.pit])) : null;
   return toCsv([
     ['number', 'displayName', 'shortName', 'pronunciation', 'city', 'region', 'pitLocation'],
-    ...teams.map((t) => [t.number, t.displayName, t.shortName, t.pronunciation, t.city, t.region, t.pitLocation]),
+    ...teams.map((t) => [t.number, t.displayName, t.shortName, t.pronunciation, t.city, t.region, placed ? (placed.get(t.number) ?? '') : t.pitLocation]),
   ]);
 }
 

@@ -11,7 +11,7 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
+export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
 
 export class EventFolder {
   constructor(readonly root: string) {}

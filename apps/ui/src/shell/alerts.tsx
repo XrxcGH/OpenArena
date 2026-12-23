@@ -1,9 +1,24 @@
 /** The emergency banner and status card: the strip under the event bar, and the dialogs that raise them. */
 
 import { useState } from 'react';
-import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type StatusCardKind } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { Modal, Problems } from './Modal.js';
+
+const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
+const TABLETS: ReadonlyArray<ScreenSeen['kind']> = ['score', 'ref'];
+
+/** Where an emergency banner shows. The front page and the test card do not show it, and a crew tablet warns no crowd. */
+export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { says: string; seen: boolean } {
+  if (!screens) return { says: 'Sent to the connected screens.', seen: true };
+  const count = (kinds: ReadonlyArray<ScreenSeen['kind']>, one: string) => {
+    const n = screens.filter((s) => kinds.includes(s.kind)).length;
+    return n === 0 ? '' : `${n} ${one}${n === 1 ? '' : 's'}`;
+  };
+  const inPublic = count(PUBLIC_SCREENS, 'public screen');
+  const sent = [inPublic, count(TABLETS, 'tablet')].filter(Boolean).join(' and ');
+  return { says: [inPublic ? '' : 'No public screen is connected. Tell people yourself.', sent && `Sent to ${sent}.`].filter(Boolean).join(' '), seen: inPublic !== '' };
+}
 
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
@@ -19,7 +34,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
           <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>On every screen since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {new Date(e.raisedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -49,7 +64,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
 export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
-  const { toast } = useDesk();
+  const { desk, toast } = useDesk();
   const [kind, setKind] = useState<EmergencyKind>('hold');
   const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
@@ -60,7 +75,11 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
-    else toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
+    if (r.stillRunning) toast(String(r.stillRunning), 'warn');
+    else if (r.saved !== false) {
+      const reach = bannerReach(desk.screens);
+      toast(mode === 'raise' ? `The emergency banner is up. ${reach.says}` : 'The emergency banner is cleared.', mode === 'raise' && !reach.seen ? 'warn' : 'ok');
+    }
     onClose();
   };
   if (mode === 'clear') {

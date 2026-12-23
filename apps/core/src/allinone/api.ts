@@ -86,7 +86,7 @@ const fail = (status: number, text: string, problems?: string[], extra?: Record<
 
 /** A refusal names the role to sign in as (signIn) when only that role may go on; a success says what happened. */
 function fromCommand(r: CommandResult, extra?: (body: unknown) => Record<string, unknown>): Reply {
-  if (!r.ok) return fail(r.status, r.says, r.problems, r.signIn || r.code ? { ...(r.signIn ? { signIn: r.signIn } : {}), ...(r.code ? { code: r.code } : {}) } : undefined);
+  if (!r.ok) return fail(r.status, r.says, r.problems, { ...(r.signIn ? { signIn: r.signIn } : {}), ...(r.code ? { code: r.code } : {}), ...(r.body !== undefined ? { result: r.body } : {}) });
   return ok({ ok: true, seq: r.events[r.events.length - 1]?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...(r.body !== undefined ? (extra ? extra(r.body) : { result: r.body }) : {}) });
 }
 
@@ -129,18 +129,18 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/schedule/edit',
     roles: ADMIN,
     loopbackOnly: false,
-    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, or a late team, with a reason.',
+    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, a withdrawn team put back, or a late team, with a reason.',
     handle: (d, c) => (c.body.dryRun === true ? fromCommand(d.engine.editSchedule(c.actor, c.body)) : withBackup(d, d.engine.editSchedule(c.actor, c.body))),
   },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(d.engine.unloadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(d.engine.startMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.unloadMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Aborts a match (Official).', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(d.engine.replayMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: (d, c) => fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(d.engine.postMatch(c.actor, c.body)) },
+  { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.postMatch(c.actor, c.body))) },
   {
     method: 'GET',
     path: '/api/match/console',
@@ -291,6 +291,31 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
   });
 }
 
+/** Moves the playoff matches after this one when it changed when they can start. */
+function retimed(d: ApiDeps, c: Ctx, r: CommandResult): CommandResult {
+  if (!r.ok) return r;
+  try {
+    r.events.push(...(d.playoffs?.retime(c.actor) ?? []));
+  } catch {
+    // The match itself is on record: a time that was not saved never makes it read as refused. The next match sets the times again.
+  }
+  return r;
+}
+
+/** Moves the bracket after a commit or a correction, and adds what moved to the answer. */
+function followed(d: ApiDeps, c: Ctx, r: CommandResult, saved = r.ok ? r.says : ''): CommandResult {
+  if (!r.ok || !d.playoffs) return r;
+  // The result is already on record: a bracket that fails to follow never turns the commit into an error.
+  try {
+    const p = d.playoffs.afterResult(c.actor);
+    r.events.push(...p.events);
+    if (p.says) r.says = [saved, p.says].filter(Boolean).join(' ');
+  } catch {
+    r.says = [saved, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
+  }
+  return r;
+}
+
 /** A commit or correction answers with the backup it wrote, so the page can say when that failed. */
 function withBackup(d: ApiDeps, r: CommandResult): Reply {
   const backup = r.ok ? d.backupNow('commit') : null;
@@ -308,17 +333,7 @@ function commit(d: ApiDeps, c: Ctx): Reply {
     if (d.engine.state.meta.lastSeq === before) throw err;
     return fail(500, says('aio.commitUnfinished'));
   }
-  if (r.ok && d.playoffs) {
-    // The result is already on record: a bracket that fails to follow never turns the commit into an error.
-    try {
-      const p = d.playoffs.afterResult(c.actor);
-      r.events.push(...p.events);
-      if (p.says) r.says = [r.says, p.says].filter(Boolean).join(' ');
-    } catch {
-      r.says = [r.says, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
-    }
-  }
-  return withBackup(d, r);
+  return withBackup(d, followed(d, c, r));
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
@@ -331,7 +346,10 @@ function correction(d: ApiDeps, c: Ctx): Reply {
     if (d.engine.state.meta.lastSeq === before) throw err;
     return fail(500, says('aio.correctionUnfinished'));
   }
-  return withBackup(d, r);
+  const written = r.ok ? r.events.length : 0;
+  const done = followed(d, c, r, (r.ok && r.says) || 'Score corrected.');
+  // Other alliances may need more rest before their next match.
+  return withBackup(d, done.ok && done.events.length > written ? retimed(d, c, done) : done);
 }
 
 function exportFile(d: ApiDeps, c: Ctx): Reply {

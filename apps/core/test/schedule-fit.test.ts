@@ -68,6 +68,7 @@ describe('fitting a schedule to the event days', () => {
     expect(turns.body.result.fit).toMatchObject({ matchesPerTeam: 19, fieldsTogether: false, stoppedBy: 'time', oneMore: { fieldsTogether: true } });
     // The season pack's 5 minutes from the end of a match, over a 158-second match.
     expect(r.body.result.fit.restSec).toBe(458);
+    expect(r.body.result.used).toEqual({ cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 });
     expect(r.body.says).toContain(`${r.body.result.fit.matchesPerTeam} matches per team`);
     expect(core.state().meta.lastSeq).toBe(before);
     expect(core.state().schedule.latestDraftId).toBeNull();
@@ -85,6 +86,14 @@ describe('fitting a schedule to the event days', () => {
     expect((await admin.post('/api/schedule/fit', { days: DAYS, takeTurns: 'yes' })).body.problems).toEqual(['Taking turns must be true or false.']);
     expect((await admin.post('/api/schedule/fit', {})).body.problems).toEqual(['Add at least one day with a first match time and a stop time.']);
     expect((await admin.post('/api/schedule/fit', { days: DAYS, fieldIds: ['9'] })).body.says).toBe('Field "9" is not in the event settings.');
+  });
+
+  it('names the season values it worked with also when nothing fits, so the boxes are never empty', async () => {
+    const short = { firstMatchAt: '2027-03-13T10:00', endBy: '2027-03-13T10:05' };
+    const r = await admin.post('/api/schedule/fit', { days: [short], dryRun: true });
+    expect(r.status).toBe(422);
+    expect(r.body.problems.length).toBeGreaterThan(0);
+    expect(r.body.result).toEqual({ used: { cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 } });
   });
 
   it('keeps answering while it works, takes one request at a time, and drops a draft whose teams changed', async () => {

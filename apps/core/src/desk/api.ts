@@ -8,6 +8,7 @@ import { says } from '@openarena/domain';
 import { LogWriteError } from '../log.js';
 import { alertRoutes } from './alertRoutes.js';
 import { eventRoutes } from './eventRoutes.js';
+import { SetupWriteError } from './eventStore.js';
 import { createDeskInfo } from './info.js';
 import { SavedNotLogged, createDeskKit, type DeskDeps } from './kit.js';
 import { json, readBody, refuse, requestContext, sameOrigin } from './request.js';
@@ -49,7 +50,7 @@ export function createDeskApi(deps: DeskDeps) {
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
-        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
+        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError || err instanceof SetupWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },
   };

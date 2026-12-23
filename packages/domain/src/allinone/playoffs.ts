@@ -145,16 +145,19 @@ export function withPlayoffOutcomes(state: OpenArenaState): OpenArenaState {
 }
 
 export type PlayoffWrite =
-  /** A match still scheduled for an entry the bracket does not need. */
-  | { kind: 'drop'; seriesId: string; matchKey: string }
+  /** A match still scheduled that the bracket does not need, or (`undecided`) not before the matches ahead of it are decided again. */
+  | { kind: 'drop'; seriesId: string; matchKey: string; undecided?: true }
   | { kind: 'advance'; seriesId: string; winner: number; loser: number; matchKey: string }
+  /** A new match, or one still scheduled that a correction gave other alliances. */
   | { kind: 'schedule'; seriesId: string; matchKey: string; level: Extract<MatchLevel, 'playoff' | 'final'>; set: number; number: number; red: number; blue: number };
 
 const DONE: readonly MatchState[] = ['committed', 'posted'];
+const WAITS: readonly MatchState[] = ['scheduled', 'replayPending'];
 
-/** Match keys of an entry's attempts, in published order. */
+/** Match keys of an entry's attempts, first to last. The match order puts the replay of a match played before its turn ahead of it. */
 function attemptsOf(state: OpenArenaState, slice: PlayoffsSlice, seriesId: string): string[] {
-  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId);
+  const number = (k: string) => state.matches.byKey[k]!.match.number;
+  return state.matches.order.filter((k) => slice.bracket.matchSeries[k]?.seriesId === seriesId).sort((a, b) => number(a) - number(b));
 }
 
 /** A finished attempt's outcome, or null while it is not committed. */
@@ -163,6 +166,13 @@ function attemptOutcome(state: OpenArenaState, slice: PlayoffsSlice, key: string
   const result = state.scoring.results[key];
   if (!record || !result || !DONE.includes(record.state)) return null;
   return playoffWinner(result, slice.bracket.dqLosesForAlliance);
+}
+
+/** The attempts that count. A replay still scheduled does not, once a correction decided the attempt before it. */
+function countedAttempts(state: OpenArenaState, slice: PlayoffsSlice, seriesId: string): string[] {
+  const keys = attemptsOf(state, slice, seriesId);
+  const i = keys.findIndex((k) => ['red', 'blue'].includes(attemptOutcome(state, slice, k) ?? ''));
+  return keys.filter((k, j) => i < 0 || j <= i || !WAITS.includes(state.matches.byKey[k]!.state));
 }
 
 type Decided = Map<string, { winner: number; loser: number }>;
@@ -244,46 +254,122 @@ function tiedOf(state: OpenArenaState, slice: PlayoffsSlice, format: PlayoffForm
   return new Set(format.matches.map((m) => m.id).filter(stands));
 }
 
-/**
- * What the bracket should write now: advances for committed results, then
- * matches whose slots are known, and scheduled matches it does not need.
- * Applying them and calling again gives [].
- */
-export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
-  const slice = state.playoffs ?? emptyPlayoffs();
-  const format = slice.bracket.format;
-  if (!slice.bracket.published || !format) return [];
-  const writes: PlayoffWrite[] = [];
+/** The entries decided so far, with the committed results the log has not advanced yet. */
+function followResults(state: OpenArenaState, slice: PlayoffsSlice, format: PlayoffFormat): { decided: Decided; advances: PlayoffWrite[] } {
+  const advances: PlayoffWrite[] = [];
   const decided = decidedOf(slice);
-  const tied = tiedOf(state, slice, format);
+  const earlier: Decided = new Map();
   for (const entry of format.matches) {
-    if (decided.has(entry.id)) continue;
+    if (decided.has(entry.id)) {
+      earlier.set(entry.id, decided.get(entry.id)!);
+      continue;
+    }
     // A final played after the bracket ended (an earlier version scheduled it) decides nothing.
-    if (entry.ifNeeded && !stillNeeded(format, decided)) continue;
-    const key = attemptsOf(state, slice, entry.id).at(-1);
+    if (entry.ifNeeded && !stillNeeded(format, earlier)) continue;
+    const key = countedAttempts(state, slice, entry.id).at(-1);
     if (!key) continue;
     const outcome = attemptOutcome(state, slice, key);
     const sides = slice.bracket.matchSeries[key]!;
     if (outcome !== 'red' && outcome !== 'blue') continue;
     const winner = outcome === 'red' ? sides.red : sides.blue;
     const loser = outcome === 'red' ? sides.blue : sides.red;
-    writes.push({ kind: 'advance', seriesId: entry.id, winner, loser, matchKey: key });
+    advances.push({ kind: 'advance', seriesId: entry.id, winner, loser, matchKey: key });
     decided.set(entry.id, { winner, loser });
+    earlier.set(entry.id, { winner, loser });
   }
-  for (const plan of planEntries(format, decided, tied)) {
-    const attempts = attemptsOf(state, slice, plan.entry.id);
-    if (plan.status === 'notNeeded') {
-      for (const matchKey of attempts) if (['scheduled', 'replayPending'].includes(state.matches.byKey[matchKey]?.state ?? '')) writes.push({ kind: 'drop', seriesId: plan.entry.id, matchKey });
+  return { decided, advances };
+}
+
+/**
+ * What the bracket should write now: advances for committed results, then
+ * scheduled matches it does not need, and matches whose slots are known.
+ * Applying them and calling again gives [].
+ */
+export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const format = slice.bracket.format;
+  if (!slice.bracket.published || !format) return [];
+  const { decided, advances } = followResults(state, slice, format);
+  const drops: PlayoffWrite[] = [];
+  const schedules: PlayoffWrite[] = [];
+  for (const plan of planEntries(format, decided, tiedOf(state, slice, format))) {
+    const attempts = countedAttempts(state, slice, plan.entry.id);
+    const undecided = plan.status === 'blocked';
+    for (const matchKey of attemptsOf(state, slice, plan.entry.id)) {
+      if (!WAITS.includes(state.matches.byKey[matchKey]!.state) || (attempts.includes(matchKey) && plan.status !== 'notNeeded' && !undecided)) continue;
+      drops.push({ kind: 'drop', seriesId: plan.entry.id, matchKey, ...(undecided ? { undecided: true as const } : {}) });
     }
     if (plan.status !== 'ready') continue;
     const last = attempts.at(-1);
     const slot = seriesSlot(format, plan.entry.id);
     const schedule = (n: number) =>
-      writes.push({ kind: 'schedule', seriesId: plan.entry.id, matchKey: formatMatchKey({ level: slot.level, set: slot.set, number: n }), level: slot.level, set: slot.set, number: n, red: plan.red!, blue: plan.blue! });
+      schedules.push({ kind: 'schedule', seriesId: plan.entry.id, matchKey: formatMatchKey({ level: slot.level, set: slot.set, number: n }), level: slot.level, set: slot.set, number: n, red: plan.red!, blue: plan.blue! });
     if (!last) schedule(1);
     else if (format.tiesReplay && attemptOutcome(state, slice, last) === 'tie') schedule(attempts.length + 1);
+    else if (WAITS.includes(state.matches.byKey[last]!.state) && !hasSides(slice, last, plan)) schedule(attempts.length);
   }
-  return writes;
+  return [...advances, ...drops, ...schedules];
+}
+
+const hasSides = (slice: PlayoffsSlice, key: string, plan: EntryPlan): boolean => slice.bracket.matchSeries[key]!.red === plan.red && slice.bracket.matchSeries[key]!.blue === plan.blue;
+
+/** The bracket matches that do not follow from the results before them: other alliances, a replay of a decided match, or a match that is not needed. */
+function outOfPlace(state: OpenArenaState): Set<string> {
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const format = slice.bracket.format;
+  const out = new Set<string>();
+  if (!format) return out;
+  const { decided } = followResults(state, slice, format);
+  const earlier: Decided = new Map();
+  let settled = true;
+  for (const plan of planEntries(format, decided, tiedOf(state, slice, format))) {
+    const id = plan.entry.id;
+    const needed = !plan.entry.ifNeeded || (settled && stillNeeded(format, earlier));
+    let over = false;
+    for (const key of attemptsOf(state, slice, id)) {
+      if (over || !needed || !hasSides(slice, key, plan)) out.add(key);
+      over ||= ['red', 'blue'].includes(attemptOutcome(state, slice, key) ?? '');
+    }
+    if (decided.has(id)) earlier.set(id, decided.get(id)!);
+    settled &&= SETTLED.has(plan.status);
+  }
+  return out;
+}
+
+/** The state after a result changed: a series that moved on the old winner of this match is open again, so the bracket follows the new one. */
+export function withCorrectedBracket(before: OpenArenaState, after: OpenArenaState, matchKey: string): OpenArenaState {
+  const slice = after.playoffs;
+  const was = before.scoring.results[matchKey];
+  const now = after.scoring.results[matchKey];
+  if (!slice || !was || !now || !slice.bracket.advanced.some((a) => a.matchKey === matchKey)) return after;
+  if (playoffWinner(was, slice.bracket.dqLosesForAlliance) === playoffWinner(now, slice.bracket.dqLosesForAlliance)) return after;
+  return { ...after, playoffs: { ...slice, bracket: { ...slice.bracket, advanced: slice.bracket.advanced.filter((a) => a.matchKey !== matchKey) } } };
+}
+
+/**
+ * What stands in the way of a correction that changes who won a playoff
+ * match, or null when it keeps the winner. A later match that would get other
+ * alliances, or would not be played at all, must not have started
+ * (`started`), and must be off the field (`loaded`).
+ */
+export function correctionInTheWay(state: OpenArenaState, matchKey: string, result: MatchResult): { started: string[]; loaded: string[] } | null {
+  const slice = state.playoffs;
+  const was = state.scoring.results[matchKey];
+  if (!slice?.bracket.matchSeries[matchKey] || !was) return null;
+  const dq = slice.bracket.dqLosesForAlliance;
+  if (playoffWinner(was, dq) === playoffWinner(result, dq)) return null;
+  const after = withCorrectedBracket(state, { ...state, scoring: { ...state.scoring, results: { ...state.scoring.results, [matchKey]: result } } }, matchKey);
+  const before = outOfPlace(state);
+  const started: string[] = [];
+  const loaded: string[] = [];
+  for (const key of outOfPlace(after)) {
+    if (before.has(key)) continue;
+    const r = state.matches.byKey[key]!;
+    // Stopped and taken off the field again still counts as started.
+    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
+    else if (r.state !== 'scheduled') loaded.push(key);
+  }
+  return { started, loaded };
 }
 
 /** The state as if the matches in `held` had no result yet and moved nothing. Matches scheduled from them go too, when named in `drop`. */
@@ -425,7 +511,7 @@ export interface PublicPlayoffs {
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
   };
   bracket: BracketView | null;
-  /** Alliance numbers on each side of every playoff match, by match key. */
+  /** Alliance numbers on each side of every playoff match on the schedule, by match key. */
   byMatch: Record<string, { red: number; blue: number }>;
 }
 
@@ -444,6 +530,6 @@ export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,
     },
     bracket: bracketView(state),
-    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
+    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
   };
 }

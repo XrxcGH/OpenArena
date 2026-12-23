@@ -689,6 +689,11 @@ export class AccessStore {
     return n;
   }
 
+  /** How many sessions endAllExcept would end. */
+  countExcept(keepToken: string | undefined): number {
+    return this.#sessions.size - (keepToken && this.#sessions.has(sha256(keepToken)) ? 1 : 0);
+  }
+
   /** Ends every session except the one for `keepToken`. */
   endAllExcept(keepToken: string | undefined): number {
     const keep = keepToken ? sha256(keepToken) : null;

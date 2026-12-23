@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { canonicalize } from '@openarena/event-log';
-import { initialState } from '@openarena/domain';
+import { addPitLabels, initialState } from '@openarena/domain';
 import { backupFolderName, restoreFromBackup } from '../src/allinone/backup.js';
 import { startCore, type RunningCore } from '../src/core.js';
 import { matchRoute } from '../src/routes.js';
@@ -137,6 +137,14 @@ describe('changes the host did not mean', () => {
       const r = await admin.post(path, body);
       expect(r, path).toMatchObject({ status: 409, body: { code: 'confirm', problems: ['Team 99901 would lose pit D1.'] } });
     }
+    // The Teams page asks about every pit, for an import too, and hears first about a list the core cannot take.
+    const all = await admin.post('/api/teams/save', { teams, askPits: true });
+    expect(all).toMatchObject({ status: 409, body: { code: 'confirm', says: expect.stringContaining('the pit of 2 teams') } });
+    expect(all.body.problems).toHaveLength(2);
+    expect((await admin.post('/api/teams/import', { ...short, askPits: true })).body.problems).toEqual(all.body.problems);
+    const bad = await admin.post('/api/teams/save', { teams: [...teams, { number: 'x', displayName: 'Typo' }], askPits: true });
+    expect(bad.status).toBe(400);
+    expect(bad.body).not.toHaveProperty('code');
     expect(core.state().pits.placements).toEqual(before);
     expect(core.state().teams.order).toEqual(TEAMS);
     const r = await admin.post('/api/teams/import', { ...short, allowLosing: true });
@@ -144,6 +152,10 @@ describe('changes the host did not mean', () => {
     expect(r.body.says).toMatch(/^These teams lost their pits: 99901 \(D1\), 99908 \([DE]\d\)\.$/);
     expect(r.body.pitsFreed[0]).toEqual({ team: '99901', area: 'East Gym', pit: 'D1', locked: true, reason: locked.reason });
     expect(core.state().pits.placements).toHaveLength(6);
+    const rows = (await admin.get('/api/export/teams.csv')).text.trim().split(/\r?\n/).slice(1).map((l) => l.split(','));
+    const placed = new Map(addPitLabels(core.state().pits).map((p) => [p.team, p.pit]));
+    expect(rows).toHaveLength(6);
+    for (const row of rows) expect(row.at(-1), row[0]).toBe(placed.get(row[0]!));
     // A list that frees no pit says nothing about pits.
     const back = await admin.post('/api/teams/import', { csv: csvOf(TEAMS) });
     expect(back.body).not.toHaveProperty('pitsFreed');

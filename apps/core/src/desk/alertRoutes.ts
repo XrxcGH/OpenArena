@@ -1,7 +1,7 @@
 /** The emergency banner and status cards. */
 
 import { EMERGENCY_KINDS, type EmergencyKind } from '@openarena/event-log';
-import { CUSTOM_EMERGENCY_MAX, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, says } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, matchName, robotsMayRun, says } from '@openarena/domain';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str } from './request.js';
 
@@ -22,7 +22,10 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     if (message.length > CUSTOM_EMERGENCY_MAX || /[\r\n]/.test(message)) return refuse(ctx, 400, `The banner is one line of at most ${CUSTOM_EMERGENCY_MAX} characters.`);
     const role = ctx.session?.role ?? 'desk';
     const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
-    json(ctx, 200, { ok: true, id: ev.id, ...notSaved('emergency.raisedNotSaved') });
+    // The banner never stops a match by itself, so the desk is told what still runs.
+    const { matches, event } = deps.state();
+    const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
+    json(ctx, 200, { ok: true, id: ev.id, ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', (ctx) => {

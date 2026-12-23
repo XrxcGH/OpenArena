@@ -48,28 +48,29 @@ export function EventPage({ state }: PageProps) {
 
 function EventDetails({ event }: { event: StoredEvent }) {
   const { refresh, toast } = useDesk();
-  const [draft, setDraft] = useState(event);
+  // Only what was typed here is kept and sent, so a save never puts back what another desk changed.
+  const [typed, setTyped] = useState<Partial<StoredEvent>>({});
+  const draft = { ...event, ...typed };
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setDraft(event), [event.eventKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setTyped({}), [event.eventKey]);
   const save = async () => {
     setBusy(true);
-    const r = await post('/api/event/settings', {
-      settings: { name: draft.name, shortName: draft.shortName, startDate: draft.startDate, endDate: draft.endDate, timeZone: draft.timeZone, venueName: draft.venueName, hostName: draft.hostName },
-    });
+    const r = await post('/api/event/settings', { settings: typed });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     toast(says('setup.saved'));
     await refresh();
+    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => typed[k as keyof StoredEvent] !== v)));
   };
   return (
     <>
       <Problems items={problems} />
-      <EventFields draft={draft} set={(p) => setDraft((d) => ({ ...d, ...p }))} keyLocked />
+      <EventFields draft={draft} set={(p) => setTyped((d) => ({ ...d, ...p }))} keyLocked />
       <div className="field-row">
         <label htmlFor="ev-host">Host name</label>
-        <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => setDraft((d) => ({ ...d, hostName: e.target.value }))} />
+        <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => setTyped((d) => ({ ...d, hostName: e.target.value }))} />
       </div>
       <div className="actions end">
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>

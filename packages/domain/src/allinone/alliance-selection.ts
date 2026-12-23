@@ -9,6 +9,7 @@ import type { EventSettings } from '../event.js';
 import type { MatchState } from '../match.js';
 import { emptyPlayoffs, type OpenArenaState, type PlayoffAnswer, type PlayoffsSlice } from '../state.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
+import { sidesPlayed, withdrawnTeams } from './schedule-edit.js';
 
 const DONE: readonly MatchState[] = ['committed', 'posted'];
 
@@ -64,20 +65,36 @@ export function selectionOrder(count: number, picks: number): number[] {
 
 /**
  * The teams alliance selection seeds from, in rank order: ranked with at
- * least one counted match, and not withdrawn on Schedule (a later late-team
- * change brings a withdrawn team back).
+ * least one counted match, and not withdrawn on Schedule (a withdrawn team put
+ * back in the schedule since is seeded again).
  */
 export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
-  const withdrawn = new Set<string>();
-  for (const e of state.schedule.edits ?? []) {
-    if (e.kind === 'withdraw') withdrawn.add(e.team);
-    else if (e.kind === 'lateTeam') withdrawn.delete(e.team);
-  }
+  const withdrawn = new Set(withdrawnTeams(state.schedule.edits));
   const rows = state.rankings.standings?.rows ?? [];
   return rows
     .filter((r) => r.matchesCounted > 0 && !withdrawn.has(r.team))
     .sort((a, b) => a.rank - b.rank)
     .map((r) => r.team);
+}
+
+/** Withdrawn teams that would be seeded if they were put back, in rank order. */
+export function withdrawnSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
+  const seeds = selectionSeeds(state);
+  return selectionSeeds({ ...state, schedule: { ...state.schedule, edits: [] } }).filter((t) => !seeds.includes(t));
+}
+
+/** Why a team is not among the teams of alliance selection, in words that say what to do next. */
+export function notSeededSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.withdrawn(team);
+  if ((state.playoffs?.selection.status ?? 'none') !== 'none' && selectionSeeds(state).includes(team)) return PLAYOFF_SAYS.notSeeded(team);
+  return PLAYOFF_SAYS.notInRankings(team);
+}
+
+/** Why a team that is neither on an alliance nor in the backup pool cannot be a backup. */
+export function notBackupSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (state.playoffs?.notPlaying?.includes(team)) return PLAYOFF_SAYS.backupOut(team);
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.backupWithdrawn(team);
+  return selectionSeeds(state).includes(team) ? PLAYOFF_SAYS.backupNotSeeded(team) : PLAYOFF_SAYS.notInRankings(team);
 }
 
 /**
@@ -89,10 +106,8 @@ export function playoffTeamCount(state: Pick<OpenArenaState, 'matches' | 'rankin
   const came = new Set<string>();
   for (const { match, state: at } of Object.values(state.matches.byKey)) {
     if (match.level !== 'qualification' || !DONE.includes(at)) continue;
-    const dq = state.scoring.results[match.matchKey]?.sides.flatMap((s) => s.disqualified);
-    for (const s of match.sides) {
-      // A correction that takes the zero back says the team was there after all.
-      const absent = (s.noShows ?? []).filter((n) => n.counts === 'notCounted' || !dq || dq.includes(n.team)).map((n) => n.team);
+    for (const s of sidesPlayed(match.sides, state.scoring.results[match.matchKey])) {
+      const absent = (s.noShows ?? []).map((n) => n.team);
       for (const t of s.teams) if (!absent.includes(t)) came.add(t);
     }
   }
@@ -128,6 +143,11 @@ export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playo
   if (!pack.alliances || size < 1) return [];
   const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount && (pack.alliances!.incompleteAlliances ? c : c * size) <= present).sort((a, b) => a - b);
   return counts.map((count) => ({ count, formats: pack.playoffFormats.filter((f) => f.alliances === count).map((f) => ({ id: f.id, label: f.label })) }));
+}
+
+/** The alliance count the season manual forms from this many teams when OpenArena has no bracket for it, else null. */
+export function missingManualCount(pack: Pick<SeasonPack, 'alliances'>, teamCount: number): number | null {
+  return pack.alliances?.manualCountsWithoutBracket?.find(([min, max]) => teamCount >= min && teamCount <= max)?.[2] ?? null;
 }
 
 /** The count and format the desk starts with: the event settings when they fit, else the pack's row, else the largest allowed. */

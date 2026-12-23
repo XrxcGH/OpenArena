@@ -284,9 +284,10 @@ export class RobotService {
 
   /**
    * Why nothing here may start a robot now, or null. Checked at every start, on the simulator too:
-   * the experimental switch, and an admin code that is set, not the public default, and not easy to guess.
+   * no emergency banner, the experimental switch, and an admin code that is set, not the public default, and not easy to guess.
    */
   private startRefusal(): string | null {
+    if (this.deps.getState().alerts.emergency) return line('emergency.blocksRobot');
     if (this.deps.experimentalOn && !this.deps.experimentalOn()) return EXPERIMENTAL_OFF;
     if (!this.adminCodeReady()) return 'No admin code is set on this computer, so robot control stays off.';
     if (this.deps.adminCodeIsDefault?.()) return line('robot.defaultCode');

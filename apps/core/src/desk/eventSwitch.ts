@@ -1,14 +1,17 @@
 /** Opening, making, closing, and deleting events from a running core. */
 
 import { join } from 'node:path';
-import type { EventDeleteDetails, EventLibraryInfo, EventSummary, OpenArenaState } from '@openarena/domain';
-import { RestoreStager, isInside, newestBackupOf, type BackupStore } from '../allinone/backup.js';
+import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { RestoreStager, fullestBackupOf, isInside, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
+import type { EventBus } from '../bus.js';
+import { EventFolder } from '../folder.js';
 import { holdFolder, type FolderHold } from '../folder-lock.js';
+import { checkLogWrites } from '../log.js';
 import type { RobotService } from '../robot.js';
 import { UnsavedFile } from '../unsaved.js';
 import type { AccessStore } from './access.js';
-import { EventLibrary, LIBRARY_SAYS } from './library.js';
+import { EventLibrary, LIBRARY_SAYS, LOBBY_KEY, fillEvent } from './library.js';
 
 /** Where a switch goes: another event, a new event, or the Events home. */
 export type SwitchTarget = { kind: 'open'; id: string } | { kind: 'new' } | { kind: 'home' };
@@ -31,9 +34,12 @@ export interface DeskEvents {
   list(): EventSummary[];
   /** True when another event on this computer uses the key. */
   keyTakenByOther(eventKey: string): boolean;
+  /** An emergency kept this event open after another one was chosen, and its banner is still up. */
+  calledOff(): boolean;
   /**
-   * Closes this event before another opens (or the Events home): Stop All first, a backup, every other
-   * session ended, and desk.event.closed. The caller restarts the core to open the next one.
+   * Closes this event before another opens (or the Events home): every check first, so a switch that fails
+   * changes nothing. Then Stop All, a backup, desk.event.closed, the library, and every other session ended.
+   * The caller restarts the core to open the next one.
    */
   switchTo(next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome>;
   /** What deleting a listed event would lose, and its newest backup. Null when it is not listed. */
@@ -49,6 +55,10 @@ export interface EventSwitchDeps {
   currentId: string | null;
   eventKey: string;
   machineDir: string;
+  folder: EventFolder;
+  bus: EventBus;
+  /** This start's event could not open, so this is the Events home: what to say. */
+  openFailed: string | null;
   state: () => OpenArenaState;
   robot: RobotService;
   access: AccessStore;
@@ -57,18 +67,53 @@ export interface EventSwitchDeps {
   backupNow: () => unknown;
   /** Restarts the core by itself when the page that chose the event does not. */
   restartSoon: () => void;
+  cancelRestart: () => void;
   /** True once the core is closing. */
   closed: () => boolean;
 }
 
 const no = (says: string, status = 409): Refusal => ({ ok: false, status, says });
 
-export function createEventSwitch(deps: EventSwitchDeps): DeskEvents & { switching(): boolean } {
+export interface EventSwitch extends DeskEvents {
+  /** Another event was chosen, and this one is closing. */
+  switching(): boolean;
+  /** An emergency ended the switch, and library.json still has to name this event again. */
+  undoPending(): boolean;
+  /** Tries that again. */
+  retryUndo(): void;
+}
+
+export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
   const { library, home, currentId, eventKey, robot, access, engine, backups } = deps;
   const pinnedSays = deps.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned;
   // Read once at start: whether any event on this computer has finished setup.
   const firstEvent = library ? library.firstEvent() : false;
   let switching = false;
+  /** The switch that waits for the restart, with the folder it made. Null: none does. */
+  let chosen: { made: string | null } | null = null;
+  let undoSwitch = false;
+  let calledOff = false;
+
+  const callOffSwitch = () => {
+    // Standing in for an event that did not open, the Events home stays too: the next start would try that event again, without this banner.
+    if (!library || !(chosen || deps.openFailed !== null)) return;
+    if (chosen) calledOff = true;
+    deps.cancelRestart();
+    undoSwitch = true;
+    try {
+      library.setCurrent(currentId, null);
+    } catch {
+      return; // Tried again with the save timer and at the close.
+    }
+    undoSwitch = false;
+    if (chosen?.made) library.discard(chosen.made);
+    chosen = null;
+    switching = false;
+  };
+  // An emergency is never refused and never left behind: this event stays open, with its banner up.
+  deps.bus.subscribe((ev) => {
+    if (ev.type === 'emergency.raised') callOffSwitch();
+  });
 
   const switchTo = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return no(pinnedSays);
@@ -76,23 +121,66 @@ export function createEventSwitch(deps: EventSwitchDeps): DeskEvents & { switchi
     if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
     if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
     if (robot.benchRunning()) return no(LIBRARY_SAYS.benchRunning);
+    const target = next.kind === 'open' ? library.list().find((e) => e.id === next.id) : undefined;
     if (next.kind === 'open') {
-      if (!library.dirOf(next.id)) return no(LIBRARY_SAYS.unknown, 404);
       if (next.id === currentId) return no(LIBRARY_SAYS.current);
-      const target = library.list().find((e) => e.id === next.id);
       if (!target) return no(LIBRARY_SAYS.unknown, 404);
       if (target.status === 'damaged') return no(LIBRARY_SAYS.damaged);
       if (target.keyClash) return no(LIBRARY_SAYS.duplicateKey(target.eventKey));
     }
+    let made: string | null = null;
+    const stay = (text: string, status = 409): Refusal => {
+      switching = false;
+      if (made) library.discard(made);
+      return no(text, status);
+    };
     switching = true;
     try {
-      if (next.kind === 'open') {
-        const free = await holdFolder(join(library.root, next.id), 0);
-        if (!free) {
-          switching = false;
-          return no(LIBRARY_SAYS.inUse);
+      try {
+        library.checkSave();
+      } catch {
+        return stay(says('setup.notSaved'), 500);
+      }
+      if (!home) {
+        try {
+          checkLogWrites(deps.folder, `openarena:${eventKey}`);
+        } catch {
+          return stay(says('events.staysOpen'), 500);
         }
-        await free.release();
+      }
+      if (next.kind === 'open') {
+        const dir = join(library.root, next.id);
+        const free = await holdFolder(dir, 0);
+        if (!free) return stay(LIBRARY_SAYS.inUse);
+        // A folder a restore moved aside has its event's key. Two of one key are never open at once, not even in two OpenArenas.
+        for (const e of library.list().filter((o) => target?.eventKey && o.eventKey === target.eventKey && o.id !== next.id && o.id !== currentId)) {
+          const other = await holdFolder(e.path, 0);
+          if (!other) {
+            await free.release();
+            return stay(LIBRARY_SAYS.inUse);
+          }
+          await other.release();
+        }
+        try {
+          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' ? target.eventKey : 'unconfigured'}`);
+        } catch {
+          return stay(fillEvent(says('events.cannotWrite'), { name: target?.name || `the event ${next.id}`, folder: dir }));
+        } finally {
+          await free.release();
+        }
+      } else if (next.kind === 'new') {
+        try {
+          made = library.create();
+          checkLogWrites(new EventFolder(join(library.root, made)), 'openarena:unconfigured');
+        } catch {
+          return stay(LIBRARY_SAYS.cannotMake, 500);
+        }
+      } else {
+        try {
+          checkLogWrites(new EventFolder(library.lobbyDir()), `openarena:${LOBBY_KEY}`);
+        } catch {
+          return stay(fillEvent(says('events.cannotWrite'), { name: 'the Events list', folder: library.lobbyDir() }), 500);
+        }
       }
       const { robotStop, matchesAborted } = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
       try {
@@ -100,23 +188,24 @@ export function createEventSwitch(deps: EventSwitchDeps): DeskEvents & { switchi
       } catch {
         // A failed backup is logged by backupNow when it can be; the close goes on.
       }
-      let id: string | null = next.kind === 'open' ? next.id : null;
-      if (next.kind === 'new') {
-        try {
-          id = library.create();
-        } catch {
-          switching = false;
-          return no(LIBRARY_SAYS.cannotMake, 500);
-        }
-      }
-      const sessionsEnded = access.endAllExcept(keepToken);
+      // One may have gone up while the robot stopped.
+      if (deps.state().alerts.emergency) return stay(LIBRARY_SAYS.emergency);
+      const id = next.kind === 'open' ? next.id : made;
+      const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop, matchesAborted, sessionsEnded }, byRole);
       library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      chosen = { made };
+      calledOff = false;
+      try {
+        access.endAllExcept(keepToken);
+      } catch {
+        // They are ended here. The switch is saved, so it goes on.
+      }
       // A page that closed or lost its connection must not leave this half done. An unconfirmed STOP waits for a person to look at the robot.
       if (robotStop !== 'unconfirmed') deps.restartSoon();
       return { ok: true, restartNeeded: true, robotStop, matchesAborted, sessionsEnded, id };
     } catch (err) {
-      switching = false;
+      stay('');
       throw err;
     }
   };
@@ -166,19 +255,24 @@ export function createEventSwitch(deps: EventSwitchDeps): DeskEvents & { switchi
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, firstEvent }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed }
         : { enabled: false, pinnedSays, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
+    calledOff: () => calledOff && deps.state().alerts.emergency !== null,
     switchTo,
     deleteDetails: (id) => {
       const folders = library?.foldersOf(id);
       if (!folders) return null;
       const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? newestBackupOf(backupFolder, folders[0]!, key) : null };
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null };
     },
     deleteEvent,
     switching: () => switching,
+    undoPending: () => undoSwitch,
+    retryUndo: () => {
+      if (undoSwitch) callOffSwitch();
+    },
   };
 }

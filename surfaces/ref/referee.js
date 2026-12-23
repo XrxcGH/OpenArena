@@ -24,6 +24,7 @@ import {
   commitAction,
   commitSummary,
   dqLabel,
+  dropReason,
   enteredWords,
   foulReason,
   leadWords,
@@ -33,6 +34,8 @@ import {
   refCells,
   returnWords,
   reviewBand,
+  sawValues,
+  setLine,
   settleReason,
   settledLine,
   stateWord,
@@ -61,6 +64,8 @@ let chosen = null;
 let held = null;
 /** @type {Record<string, unknown>} Values staged in "Set a value", saved together with a reason. */
 let pending = {};
+/** @type {Record<string, Record<string, unknown>>} What each station had sent for a staged value when it was staged. */
+let stagedOver = {};
 /** @type {Record<string, unknown>} Values sent on a tap (a settled difference, a foul), shown until the core answers. */
 let inflight = {};
 let reason = '';
@@ -177,9 +182,10 @@ async function refresh() {
   }
 }
 
-/** @param {string} path @param {unknown} value */
-function stage(path, value) {
+/** @param {string} path @param {unknown} value @param {Record<string, any>} entries the entries the panel shows */
+function stage(path, value, entries) {
   pending = { ...pending, [path]: value };
+  stagedOver = { ...stagedOver, ...sawValues([path], entries) };
   lastShape = '';
   render();
 }
@@ -198,14 +204,16 @@ async function act(what, p) {
 /**
  * Sends one value on a tap, with the reason the tap means (a settled
  * difference, a foul count). The value shows at once and stays until the
- * core answers.
- * @param {string} matchKey @param {string} path @param {unknown} value @param {string} why
+ * core answers. A foul count goes as its change (`by`), so a foul added on
+ * another panel at the same moment counts too. `saw` is what the panel showed
+ * from the scorers for this value.
+ * @param {string} matchKey @param {string} path @param {unknown} value @param {string} why @param {number} [by] @param {Record<string, Record<string, unknown>>} [saw]
  */
-async function send(matchKey, path, value, why) {
+async function send(matchKey, path, value, why, by, saw) {
   inflight = { ...inflight, [path]: value };
   lastShape = '';
   render();
-  const r = await post('/api/review/adjust', { matchKey, values: { [path]: value }, reason: why });
+  const r = by === undefined ? await post('/api/review/adjust', { matchKey, values: { [path]: value }, ...(saw ? { saw } : {}), reason: why }) : await sendTap({ matchKey, add: { [path]: by }, reason: why });
   if (inflight[path] === value) {
     const { [path]: _sent, ...rest } = inflight;
     inflight = rest;
@@ -217,6 +225,17 @@ async function send(matchKey, path, value, why) {
   lastShape = '';
   await refresh();
   render();
+}
+
+/** Posts a foul change. With no answer it goes again with the same id, so the core counts it once. @param {Record<string, unknown>} body */
+async function sendTap(body) {
+  const tap = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+  for (let left = 2; ; left -= 1) {
+    const r = await post('/api/review/adjust', { ...body, tap });
+    if (r.status !== 0) return r;
+    if (left === 0) return { ...r, says: `${PANEL_SAYS['review.tapLost'].what} ${PANEL_SAYS['review.tapLost'].todo}` };
+    await new Promise((done) => setTimeout(done, 1000));
+  }
 }
 
 /** Posts a fact the core keeps (a disqualification mark, Fouls checked) and draws its answer. Staged values stay. @param {string} path @param {Record<string, unknown>} body */
@@ -246,7 +265,7 @@ async function mark(matchKey, team, marked) {
  * @param {string} path
  * @param {{ label: string, kind: string, min?: number | null, max?: number | null, choices?: string[] | null }} info
  * @param {unknown} value
- * @param {(value: unknown) => void} onSet
+ * @param {(value: unknown, step?: number) => void} onSet the new value, and the change when a minus or plus made it
  */
 function control(path, info, value, onSet) {
   if (info.kind === 'boolean') {
@@ -264,8 +283,8 @@ function control(path, info, value, onSet) {
   const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
   minus.disabled = n <= (info.min ?? 0);
   plus.disabled = info.max !== null && info.max !== undefined && n >= info.max;
-  minus.addEventListener('click', () => onSet(n - 1));
-  plus.addEventListener('click', () => onSet(n + 1));
+  minus.addEventListener('click', () => onSet(n - 1, -1));
+  plus.addEventListener('click', () => onSet(n + 1, 1));
   // A large count (FRC FUEL) also takes a typed number; it commits on change, Enter, or blur.
   const shown = typedCount(info) ? countBox({ label: info.label, path, value: n, min: info.min ?? null, max: info.max ?? null, disabled: false, onCommit: (v) => onSet(v) }) : h('output', {}, [String(n)]);
   return h('span', { class: 'fs-count' }, [minus, shown, plus]);
@@ -330,7 +349,7 @@ function draw() {
     if (drawn) line = '';
   }
   /** @param {string} id */
-  const stationName = (id) => r.stations?.find((/** @type {any} */ s) => s.stationId === id)?.label ?? stationLabel(id, labels);
+  const stationName = (id) => id === 'headReferee' ? 'Head referee' : r.stations?.find((/** @type {any} */ s) => s.stationId === id)?.label ?? stationLabel(id, labels);
   app.replaceChildren();
 
   // Rebuilt from a backup: nothing starts until the next match is confirmed here.
@@ -371,7 +390,8 @@ function draw() {
   // The commit sheet stands only for the scores and disqualifications it showed.
   if (confirming) {
     const open = v && (v.record.state === 'scoring' || v.record.state === 'underReview' || v.unfinished) && (!v.result || v.unfinished);
-    if (!open || confirming.matchKey !== r.matchKey || Object.keys(pending).length > 0 || Object.keys(inflight).length > 0) confirming = null;
+    // A question that came up since, such as a recount, is settled first; the band says which.
+    if (!open || v.blockers.length > 0 || confirming.matchKey !== r.matchKey || Object.keys(pending).length > 0 || Object.keys(inflight).length > 0) confirming = null;
     else if (confirming.totals !== JSON.stringify(v.totals)) {
       confirming = null;
       line = SCORES_CHANGED;
@@ -436,7 +456,7 @@ function draw() {
         reviewBand({
           committed: Boolean(committed),
           missing,
-          unsettled: unsettled.map((/** @type {any} */ d) => ({ stations: d.values.map((/** @type {any} */ x) => stationName(x.stationId)) })),
+          unsettled: unsettled.map((/** @type {any} */ d) => ({ stations: d.values.map((/** @type {any} */ x) => (x.stationId === 'headReferee' ? 'the head referee' : stationName(x.stationId))) })),
           settled: settled.length,
           lostUnset: (v.lostUnset ?? []).map((/** @type {any} */ l) => ({ station: stationName(l.stationId), count: l.paths.length })),
           blockers: v.blockers,
@@ -460,7 +480,7 @@ function draw() {
       const distinct = [];
       for (const x of d.values) if (!distinct.some((y) => JSON.stringify(y) === JSON.stringify(x.value))) distinct.push(x.value);
       const said = d.values.map((/** @type {any} */ x) => ({ who: stationName(x.stationId), value: valueWord(x.value, info.kind, labels) }));
-      const who = h('div', { class: 'who' }, said.flatMap((/** @type {{ who: string, value: string }} */ s, /** @type {number} */ i) => [...(i ? [' \u00b7 '] : []), `${s.who} says `, h('b', {}, [s.value])]));
+      const who = h('div', { class: 'who' }, said.flatMap((/** @type {{ who: string, value: string }} */ s, /** @type {number} */ i) => [...(i ? [' \u00b7 '] : []), `${s.who} ${s.who === 'Head referee' ? 'set' : 'says'} `, h('b', {}, [s.value])]));
       /** @type {HTMLElement[]} */
       const parts = [h('div', {}, [h('div', { class: 'what' }, [whatLine(w)]), who])];
       if (open) {
@@ -471,7 +491,7 @@ function draw() {
             value: now,
             onChange: (s) => {
               const value = JSON.parse(s);
-              void send(r.matchKey, d.path, value, settleReason(whatLine(w), said, valueWord(value, info.kind, labels)));
+              void send(r.matchKey, d.path, value, settleReason(whatLine(w), said, valueWord(value, info.kind, labels)), undefined, sawValues([d.path], v.entries));
             },
           },
         );
@@ -487,6 +507,28 @@ function draw() {
     }
     app.append(card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows)));
   }
+
+  // Every value the head referee set, fouls aside, with a way back to the scorer's. The commit sheet lists them too.
+  const refereeRows = () =>
+    (v.refereeValues ?? []).map((/** @type {any} */ x) => {
+      const info = v.paths[x.path] ?? {};
+      const what = whatLine(pathWords(x.path, { fields, periods, labels, fallback: x.label, team: info.team }));
+      const value = valueWord(x.value, info.kind, labels);
+      const said = x.said.map((/** @type {any} */ s) => ({ who: stationName(s.stationId), value: valueWord(s.value, info.kind, labels) }));
+      const row = [h('span', { class: 'fl' }, [what, h('small', {}, [setLine(value, said)])])];
+      if (open) {
+        const b = h('button', { type: 'button', 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
+        b.addEventListener('click', () => {
+          b.disabled = true;
+          void record('/api/review/adjust', { matchKey: r.matchKey, values: { [x.path]: null }, saw: { [x.path]: Object.fromEntries([['headReferee', x.value], ...x.said.map((/** @type {any} */ s) => [s.stationId, s.value])]) }, reason: dropReason(what, value) });
+        });
+        row.push(b);
+      }
+      return h('div', { class: 'frow' }, row);
+    });
+  const refereeCount = (v.refereeValues ?? []).length;
+  const refereeSays = `${fill(PANEL_SAYS['review.refValues'].what, { values: refereeCount === 1 ? '1 value' : `${refereeCount} values` })}${open ? ` ${PANEL_SAYS['review.refValues'].todo}` : ''}`;
+  if (open && refereeCount > 0) app.append(card('Set by the head referee', String(refereeCount), h('div', { class: 'card-body' }, [h('p', { class: 'ask' }, [refereeSays]), ...refereeRows()])));
 
   // Breakdown by part, then the total. It goes under what the head referee acts on.
   /** @type {Node[]} */
@@ -515,7 +557,13 @@ function draw() {
     const grid = cells.map((c) => {
       const value = c.path in inflight ? inflight[c.path] : v.flat[c.path] ?? (c.kind === 'count' ? 0 : null);
       const info = { ...(v.paths[c.path] ?? {}), label: c.label };
-      const ctl = open || running ? control(c.path, info, value, (nv) => void send(r.matchKey, c.path, nv, foulReason(c.label, Number(nv)))) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
+      const ctl = open || running ? control(c.path, info, value, (nv, step) => {
+              if (c.kind !== 'count') return void send(r.matchKey, c.path, nv, `${c.label}: set to ${valueWord(nv, c.kind, labels)} on the head referee panel.`);
+              // Counted from the newest tap, which may not be drawn yet.
+              const from = Number(c.path in inflight ? inflight[c.path] : value);
+              const by = step ?? Number(nv) - from;
+              if (by !== 0) void send(r.matchKey, c.path, from + by, foulReason(c.label, by), by);
+            }) : h('span', { class: 'val-ro' }, [valueWord(value, c.kind, labels)]);
       return h('div', { class: 'frow', ...(c.side ? { 'data-side': c.side } : {}) }, [h('span', { class: 'fl' }, [c.label, ...(c.hint ? [h('small', {}, [c.hint])] : [])]), ctl]);
     });
     /** @type {Node[]} */
@@ -576,7 +624,7 @@ function draw() {
       b.addEventListener('click', () => {
         const why = reason.trim();
         if (why.length < 3) return needReason('Type a reason in the box under Stations first, such as "Red tablet lost; head referee saw no scoring."');
-        void act(`${stationName(l.stationId)}'s values scored as zero.`, post('/api/review/adjust', { matchKey: r.matchKey, values: l.zeros, reason: why }));
+        void act(`${stationName(l.stationId)}'s values scored as zero.`, post('/api/review/adjust', { matchKey: r.matchKey, values: l.zeros, saw: sawValues(l.paths, v.entries), reason: why }));
       });
       parts.push(b);
     }
@@ -622,8 +670,9 @@ function draw() {
         if (info.entry === 'headReferee') continue;
         const value = path in pending ? pending[path] : v.flat[path];
         const w = pathWords(path, { fields, periods, labels, fallback: info.label, team: info.team });
-        const notes = [v.adjusted.includes(path) ? 'Set by the head referee' : '', path in pending ? 'Not saved' : ''].filter(Boolean).join(' \u00b7 ');
-        body.push(h('div', { class: 'frow' }, [h('span', { class: 'fl' }, [whatLine(w), ...(notes ? [h('small', {}, [notes])] : [])]), control(path, info, value, (nv) => stage(path, nv))]));
+        const said = v.adjusted.includes(path) || path in pending ? Object.entries(sawValues([path], v.entries)[path] ?? {}).map(([id, x]) => `${stationName(id)} ${valueWord(x, info.kind, labels)}`) : [];
+        const notes = [v.adjusted.includes(path) ? 'Set by the head referee' : '', ...said, path in pending ? 'Not saved' : ''].filter(Boolean).join(' \u00b7 ');
+        body.push(h('div', { class: 'frow' }, [h('span', { class: 'fl' }, [whatLine(w), ...(notes ? [h('small', {}, [notes])] : [])]), control(path, info, value, (nv) => stage(path, nv, v.entries))]));
       }
       const reasonInput = h('input', { type: 'text', placeholder: 'Reason, kept in the log', 'aria-label': 'Reason for the change' });
       reasonInput.value = setReason;
@@ -633,8 +682,11 @@ function draw() {
       const saveBtn = h('button', { type: 'button', class: 'primary' }, ['Save changes']);
       saveBtn.disabled = staged === 0;
       saveBtn.addEventListener('click', () => {
-        void act('Changes saved.', post('/api/review/adjust', { matchKey: r.matchKey, values: pending, reason: setReason })).then(() => {
+        const sent = post('/api/review/adjust', { matchKey: r.matchKey, values: pending, saw: stagedOver, reason: setReason });
+        void act('Changes saved.', sent).then(async () => {
           if (!lineBad) setReason = '';
+          // The panel now shows the newer value that refused this, so the next press saves over it.
+          else if ((await sent).code === 'newerValue') stagedOver = sawValues(Object.keys(pending), last?.view?.entries ?? {});
         });
       });
       const close = h('button', { type: 'button' }, [staged ? 'Undo changes' : 'Close']);
@@ -754,7 +806,7 @@ function draw() {
     // A score already saved keeps its disqualified teams: committing again only finishes the rest.
     const out = committed ? committed.sides.flatMap((/** @type {any} */ s) => s.disqualified ?? []) : confirming.dq;
     const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
-    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows, v.tiebreak ?? null));
+    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows, v.tiebreak ?? null, committed || refereeCount === 0 ? [] : [h('p', {}, [refereeSays]), h('div', { class: 'set-list' }, refereeRows())]));
   } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
@@ -833,8 +885,9 @@ commitBtn.addEventListener('click', () => {
  * @param {string[]} losing
  * @param {Array<{ team: string, counts: string }>} noShows
  * @param {{ winner: string, criterion: string } | null} tiebreak
+ * @param {Node[]} refereeSet the values the head referee set, each with its Drop button
  */
-function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak) {
+function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak, refereeSet) {
   const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak);
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
@@ -858,6 +911,7 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak)
     h('div', { class: 'fs-confirm', role: 'group', 'aria-labelledby': 'commit-title' }, [
       heading,
       h('p', { class: 'sum' }, [words.scores]),
+      ...refereeSet,
       ...words.noShows.map((x) => h('p', { class: 'dq-on' }, [x])),
       h('p', { class: dqList.length ? 'dq-on' : 'fs-muted' }, [words.dq, ' ', words.note]),
       h('div', { class: 'fs-confirm-actions' }, [back, yes]),

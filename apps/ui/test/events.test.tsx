@@ -1,11 +1,11 @@
 // The Events home, its dialogs, and the File menu items, rendered without a browser.
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { blankEvent, initialState, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { blankEvent, initialState, type BackupCompare, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { DeleteButton, EventTable } from '../src/events/EventsHome.js';
-import { deleteEvent, restartFromBrowser } from '../src/events/eventsApi.js';
+import { DeleteButton, EventsHome, EventTable } from '../src/events/EventsHome.js';
+import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
 import { Wizard } from '../src/wizard/Wizard.js';
@@ -240,6 +240,28 @@ describe('the delete dialog', () => {
     expect(calls).toEqual(['/api/core/restart', '/api/desk', '/api/desk', '/api/desk']);
   });
 
+  it('in the desktop app, does not restart the core when an emergency kept this event open', async () => {
+    const restartCore = vi.fn(async () => undefined);
+    vi.stubGlobal('window', { openarena: { desktop: { restartCore } } });
+    const answer = (info: Partial<EventLibraryInfo>) => vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ library: library(info) }) }));
+    answer({ switchCalledOff: true });
+    expect(await restartForSwitch()).toBe(false);
+    expect(restartCore).not.toHaveBeenCalled();
+    answer({ restartPending: true });
+    expect(await restartForSwitch()).toBe(true);
+    // Another desk restarted it first: there was no emergency, so the page never says there was.
+    answer({ restartPending: false });
+    expect(await restartForSwitch()).toBe(true);
+    expect(restartCore).toHaveBeenCalledTimes(2);
+  });
+
+  it('the Events home says why the event of this start did not open', () => {
+    const says = 'OpenArena could not open Shop practice A.';
+    const home = (over: Partial<EventLibraryInfo>) => render(stubDesk({ library: library({ home: true, currentId: null, ...over }) }), <EventsHome onRequest={() => undefined} />);
+    expect(home({ openFailed: says })).toContain(says);
+    expect(home({})).not.toContain('could not open');
+  });
+
   it('says so and stays when the core refuses to restart or never comes back', async () => {
     vi.useFakeTimers();
     const reload = vi.fn();
@@ -261,7 +283,7 @@ describe('the delete dialog', () => {
     const html = render(stubDesk(), <DeleteEvent target={summary({ restoreCopies: 1 })} onCancel={() => undefined} onGone={() => undefined} onDeleted={() => undefined} />);
     const t = text(html);
     expect(t).toContain('This deletes Shop practice A (Jan 16 to 17, 2027) from this computer: its settings, teams, schedule, scores, event log, and exports folder. This cannot be undone.');
-    expect(t).toContain('An older copy of this event, kept when a backup was restored, is deleted too.');
+    expect(t).toContain('A copy of this event, kept when a backup was restored, is deleted too. This event has everything in it.');
     expect(t).toContain('Type the admin code to delete it.');
     expect(t).not.toMatch(DASH);
     expect(html).toMatch(/<input[^>]*type="password"/);
@@ -273,7 +295,7 @@ describe('the delete dialog', () => {
     const body = (d: EventDeleteDetails) => text(renderToString(<DeleteSummary target={summary({})} details={d} />));
     const kept = body(details({ backup: { path: 'E:/OpenArena $1 backups/openarena-backup-shop', writtenAt: '2027-01-17T12:05:00.000Z' } }));
     expect(kept).toMatch(/42 matches have scores\. The last change was Jan 17, 2027/);
-    expect(kept).toMatch(/Last backup: Jan 17, 2027.*, in E:\/OpenArena \$1 backups\/openarena-backup-shop\. It is kept\./);
+    expect(kept).toMatch(/The backup that holds the most of this event is from Jan 17, 2027.*, in E:\/OpenArena \$1 backups\/openarena-backup-shop\. It is kept\./);
     expect(body(details())).toContain('OpenArena found no backup of this event in E:/OpenArena $1 backups. Back it up first if you may need it.');
     expect(body(details({ backupFolder: null }))).toContain('OpenArena found no backup of this event.');
     const unproven = body(details({ backup: { path: 'E:/OpenArena $1 backups/openarena-backup-shop', writtenAt: '2027-01-17T12:05:00.000Z', unproven: true } }));
@@ -283,14 +305,37 @@ describe('the delete dialog', () => {
     expect(deleteNotes(summary({}), details({ matchesScored: 1, lastChangedAt: null }))[1]).toBe('1 match has a score.');
     expect(deleteNotes(summary({}), details({ matchesScored: 0, lastChangedAt: null }))[1]).toBe('No match has a score yet.');
     expect(deleteNotes(summary({}), details({ matchesScored: null }))[1]).toMatch(/^OpenArena could not read its event log/);
-    expect(deleteNotes(summary({ restoreCopies: 3 }), details())[2]).toMatch(/^3 older copies/);
+    expect(deleteNotes(summary({ restoreCopies: 3 }), details())[2]).toMatch(/^3 copies/);
     for (const t of [kept, body(details())]) expect(t).not.toMatch(DASH);
   });
 
-  it('marks a folder a restore moved aside, with its folder name', () => {
-    const t = text(render(stubDesk(), <EventTable desk={stubDesk()} events={[summary({ id: 'meet-before-restore-1', movedAside: true })]} action={() => null} />));
-    expect(t).toContain('Moved aside by a restore');
-    expect(t).toContain('meet-before-restore-1');
+  it('compares the backup it names with the event, and warns when the backup is behind', () => {
+    const compare = { behind: true, backupScored: 1, eventScored: 4, missingMatches: ['Q2', 'Q3', 'Q4'], missingSince: '2027-01-17T12:00:00.000Z' };
+    const html = (over: Partial<BackupCompare>) => renderToString(<DeleteSummary target={summary({})} details={details({ backup: { path: 'E:/b', writtenAt: null, compare: { ...compare, ...over } } })} />);
+    expect(text(html({}))).toContain('This backup has 1 scored match. This event has 4.');
+    expect(text(html({}))).toMatch(/Not in this backup: the scores of Q2, Q3, and Q4, and everything else entered since Jan 17, 2027/);
+    expect(html({})).toContain('cd-callout warn');
+    const equal = html({ behind: false, backupScored: 4, missingMatches: [], missingSince: null });
+    expect(text(equal)).toContain('This backup has 4 scored matches. This event has 4.');
+    expect(equal).not.toContain('cd-callout');
+    expect(text(html({}))).not.toMatch(DASH);
+  });
+
+  it('marks a folder a restore moved aside, with its folder name, when that was, and its scored matches', () => {
+    const aside = summary({ id: 'meet-before-restore-1', movedAside: true, keptAt: '2027-01-17T12:00:00.000Z', matchesScored: 4 });
+    const table = (e: EventSummary) => text(render(stubDesk(), <EventTable desk={stubDesk()} events={[e]} action={() => null} />));
+    expect(table(aside)).toContain('Kept from before the restore');
+    expect(table(aside)).toContain('meet-before-restore-1');
+    expect(table(aside)).toMatch(/Restore on Jan 17, 2027.*\. 4 scored matches\./);
+    expect(table(summary({ matchesScored: 0 }))).toContain('No scored match.');
+    expect(table({ ...aside, matchesScored: null })).toContain('OpenArena could not read all of its scores.');
+    expect(table(summary({}))).not.toContain('scored match');
+    expect(deleteNotes(aside, null)[1]).toBe('This folder was kept from before a restore. It can hold results that the restored event does not have.');
+    const open = text(render(stubDesk(), <ConfirmSwitch kind="open" target={aside} state={initialState()} desk={stubDesk()} onCancel={() => undefined} onDone={() => undefined} />));
+    expect(open).toContain('opens Shop practice A (kept from before the restore).');
+    expect(open).toContain('What you enter in one is not in the other.');
+    const [, , , , item] = eventMenuItems(library({ currentId: null, recent: [{ ...aside }] }), () => undefined);
+    expect(item).toMatchObject({ desc: expect.stringContaining('Kept from before the restore') });
   });
 
   it('names an event with no name or dates by its folder', () => {

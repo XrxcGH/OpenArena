@@ -129,6 +129,13 @@ export interface ScheduleFitFacts {
   says: string[];
 }
 
+/** The numbers a fit worked with, so the page can show the season pack's values in boxes left empty. */
+export interface ScheduleFitUsed {
+  cycleTimeSec: number;
+  matchSec: number;
+  turnaroundMin: number | null;
+}
+
 export type QualityRuleId =
   | 'equalMatches'
   | 'minTurnaround'
@@ -157,7 +164,7 @@ export interface ScheduleDraft {
   fit?: ScheduleFitFacts;
 }
 
-export type ScheduleEditKind = 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam';
+export type ScheduleEditKind = 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam' | 'putBack';
 
 /** One change to the published schedule, as the log recorded it. The reason is private. */
 export interface ScheduleEdit {
@@ -169,6 +176,8 @@ export interface ScheduleEdit {
   counts: NoShowCount | null;
   surrogate: boolean;
   matchKeys: string[];
+  /** For a withdrawal: its matches where the team was a surrogate, so putting it back keeps that. Absent when none. */
+  surrogateIn?: string[];
   reason: string;
   byRole: string;
 }

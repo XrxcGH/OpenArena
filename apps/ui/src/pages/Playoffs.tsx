@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  missingManualCount,
   bracketView,
   defaultChoice,
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
+  notSeededSays,
   playoffTeamCount,
   playoffWrites,
   promotionPreview,
@@ -20,6 +22,7 @@ import {
   type OpenArenaState,
   type SelectionRules,
   type SelectionView,
+  withdrawnSeeds,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
@@ -90,9 +93,9 @@ export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArena
   }
   return (
     <>
-      <PageHeader title={PLAYOFF_SAYS.title} sub={PLAYOFF_SAYS.sub} />
-      {body}
-      <ReplyLine reply={act.reply} onRetry={act.retry} />
+        <PageHeader title={PLAYOFF_SAYS.title} sub={PLAYOFF_SAYS.sub} />
+        {body}
+        <ReplyLine reply={act.reply} onRetry={act.retry} />
     </>
   );
 }
@@ -143,7 +146,8 @@ function useCountChoice(state: OpenArenaState, pack: Pack, start?: CountPick) {
   const { choices, choice, format } = countChoice(pack, state.event.settings, played, teams, [picked, start]);
   const pickCount = (n: number) => setPicked({ count: n, formatId: '' });
   const setFormatId = (formatId: string) => setPicked({ count: choice?.count ?? 0, formatId });
-  return { teams: Math.min(teams, played), choices, choice, format, pickCount, setFormatId };
+  const present = Math.min(teams, played);
+  return { teams: present, manualCount: missingManualCount(pack, present), choices, choice, format, pickCount, setFormatId };
 }
 
 /** Says what to do when no alliance count has enough teams. */
@@ -158,9 +162,10 @@ function TooFew({ teams, pack }: { teams: number; pack: Pack }) {
 }
 
 function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
-  const { choices, choice, format } = c;
+  const { choices, choice, format, manualCount } = c;
   if (!choice || !format) return null;
   return (
+    <>
     <div className="aio-row">
       <Labeled label="Alliances">
         <select className="select" value={String(choice.count)} onChange={(e) => c.pickCount(Number(e.target.value))}>
@@ -185,6 +190,8 @@ function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
         <p className="po-format">{format.label}</p>
       )}
     </div>
+    {manualCount ? <p>{PLAYOFF_SAYS.manualCount(c.teams, manualCount)}</p> : null}
+    </>
   );
 }
 
@@ -197,9 +204,11 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
   const team = free.includes(chosen) ? chosen : '';
   const set = (t: string, takingPart: boolean) => void act.run('/api/playoffs/selection/taking-part', { team: t, takingPart });
   const named = (t: string) => `${t} ${nameOf(state, t)}`.trim();
+  const withdrawn = withdrawnSeeds(state);
   return (
     <Section title="Teams not taking part">
       <p>{PLAYOFF_SAYS.outNote}</p>
+      {withdrawn.length > 0 ? <p>{PLAYOFF_SAYS.withdrawnList(withdrawn)}</p> : null}
       <div className="aio-row">
         <Labeled label="Team">
           <select className="select" value={team} onChange={(e) => setChosen(e.target.value)}>
@@ -223,7 +232,7 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
             <button type="button" className="btn ghost" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
               Bring back
             </button>
-            {problem ? <span className="aio-muted">{problem}</span> : null}
+            {problem ? <span className="aio-muted">{problem === PLAYOFF_SAYS.notInRankings(t) ? notSeededSays(state, t) : problem}</span> : null}
           </div>
         );
       })}
@@ -536,8 +545,8 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
   const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
   const writes = playoffWrites(state);
   const behind = writes.length > 0;
-  // Only an earlier version schedules a final the bracket does not need.
-  const extra = writes.filter((w) => w.kind === 'drop').map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
+  // Only an earlier version schedules a final the bracket does not need. With anything else to write, a result was not followed.
+  const extra = writes.filter((w) => w.kind === 'drop' && writes.every((x) => x.kind === 'drop')).map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
   return (
     <>
       {behind ? (

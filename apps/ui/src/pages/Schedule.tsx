@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, sidesPlayed, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
@@ -8,62 +8,70 @@ import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 import { ScheduleChangeLog, ScheduleChanges } from './ScheduleChanges.js';
+import { FitFacts, ScheduleFit, eventTimeToIso, onSeveralDays, timeOf } from './ScheduleFit.js';
 
-function localToIso(local: string): string | undefined {
-  if (!local) return undefined;
-  const t = Date.parse(local);
-  return Number.isNaN(t) ? undefined : new Date(t).toISOString();
-}
+const isTime = (local: string): boolean => eventTimeToIso(local, undefined) !== undefined;
 
 /** What to fix by each box before a draft is made. A half-typed date and time reads as empty. */
 export function scheduleFormProblems(form: { startAt: string; lunchFrom: string; lunchTo: string }): { startAt?: string; lunch?: string } {
   return {
-    ...(localToIso(form.startAt) ? {} : { startAt: 'Set the date and time of the first match.' }),
-    ...(Boolean(localToIso(form.lunchFrom)) === Boolean(localToIso(form.lunchTo)) ? {} : { lunch: 'Set both lunch times, or leave both empty.' }),
+    ...(isTime(form.startAt) ? {} : { startAt: 'Set the date and time of the first match.' }),
+    ...(isTime(form.lunchFrom) === isTime(form.lunchTo) ? {} : { lunch: 'Set both lunch times, or leave both empty.' }),
   };
 }
 
-function clockTime(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
-/** Generate a qualification schedule, read its quality lines, and publish it. */
+/** Make a qualification schedule, read its quality lines, and publish it. */
 export function SchedulePage({ state }: PageProps) {
   const { go } = useDesk();
   const [form, setForm] = useState({ matchesPerTeam: '', cycleMin: '', startAt: '', lunchFrom: '', lunchTo: '', seed: '' });
   const [checked, setChecked] = useState(false);
   const problems = checked ? scheduleFormProblems(form) : {};
-  const [accept, setAccept] = useState(false);
+  const [acceptedId, setAcceptedId] = useState<string | null>(null);
+  const make = useAction();
   const generate = useAction();
   const publish = useAction();
   const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
+  // This page hears of a new draft a moment after the reply. Until then the draft it shows is the old one, which must not be published.
+  const [replaced, setReplaced] = useState<string | null>(null);
+  const draftComing = make.busy || generate.busy || (draft !== undefined && replaced === draft.draftId);
+  // Accepting the lines marked Check is for the draft that was read, not the next one.
+  const accept = draft !== undefined && acceptedId === draft.draftId;
+  const teamsChanged = draft !== undefined && [...draft.request.teams].sort().join() !== [...state.teams.order].sort().join();
+  const toIso = (local: string) => eventTimeToIso(local, state.event.settings?.timeZone || undefined);
   const published = state.schedule.publishedLevels.includes('qualification');
   const noTeams = Object.keys(state.teams.byNumber).length === 0;
   const failed = draft?.quality.filter((q) => !q.passed) ?? [];
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   const request = () => {
-    const lunchFrom = localToIso(form.lunchFrom);
-    const lunchTo = localToIso(form.lunchTo);
+    const lunchFrom = toIso(form.lunchFrom);
+    const lunchTo = toIso(form.lunchTo);
     return {
       ...(form.matchesPerTeam ? { matchesPerTeam: Number(form.matchesPerTeam) } : {}),
       ...(form.cycleMin ? { cycleTimeSec: Math.round(Number(form.cycleMin) * 60) } : {}),
-      ...(localToIso(form.startAt) ? { startAt: localToIso(form.startAt) } : {}),
+      ...(isTime(form.startAt) ? { startAt: toIso(form.startAt) } : {}),
       ...(form.seed ? { seed: form.seed } : {}),
       breaks: lunchFrom && lunchTo ? [{ kind: 'lunch', startsAt: lunchFrom, endsAt: lunchTo, label: 'Lunch' }] : [],
     };
   };
 
+  /** Makes a draft one of the two ways, and drops what the other way said about the draft before it. */
+  const draftWith = async (way: typeof make, other: typeof make, path: string, body: unknown) => {
+    const old = draft?.draftId ?? null;
+    other.clear();
+    publish.clear();
+    if ((await way.run(path, body)).ok) setReplaced(old);
+  };
+
   const submit = () => {
     setChecked(true);
     if (Object.keys(scheduleFormProblems(form)).length > 0) return;
-    void generate.run('/api/schedule/generate', request());
+    void draftWith(generate, make, '/api/schedule/generate', request());
   };
 
   return (
     <>
-      <PageHeader title="Schedule" sub="Generate a qualification schedule, read its quality lines, and publish it." />
+      <PageHeader title="Schedule" sub="Make a qualification schedule, read its quality lines, and publish it." />
       {published ? (
         <Callout>The qualification schedule is published, so it cannot be generated again. For a no-show, a withdrawal, or a late team, use Change the schedule below.</Callout>
       ) : noTeams ? (
@@ -79,51 +87,57 @@ export function SchedulePage({ state }: PageProps) {
           Add teams before generating a schedule.
         </EmptyState>
       ) : (
-        <Section title="Generate">
-          <p className="aio-muted">
-            First match is required. The season pack fills in an empty Matches per team or Minutes between starts. Empty lunch boxes mean no lunch break, and an empty Seed is picked for you. The same seed always gives the same schedule.
-          </p>
-          <div className="field-grid">
-            <Labeled label="Matches per team">
-              <input className="input" inputMode="numeric" value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
-            </Labeled>
-            <Labeled label="Minutes between starts on one field">
-              <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
-            </Labeled>
-            <Labeled label="First match (required)">
-              <input className="input" type="datetime-local" required aria-invalid={problems.startAt ? true : undefined} aria-describedby={problems.startAt ? 'schedule-start-problem' : undefined} value={form.startAt} onChange={set('startAt')} />
-              {problems.startAt ? (
-                <span id="schedule-start-problem" className="hint err" role="alert">
-                  {problems.startAt}
-                </span>
-              ) : null}
-            </Labeled>
-            <Labeled label="Seed">
-              <input className="input" value={form.seed} onChange={set('seed')} />
-            </Labeled>
-            <Labeled label="Lunch from">
-              <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
-            </Labeled>
-            <Labeled label="Lunch to">
-              <input className="input" type="datetime-local" aria-invalid={problems.lunch ? true : undefined} aria-describedby={problems.lunch ? 'schedule-lunch-problem' : undefined} value={form.lunchTo} onChange={set('lunchTo')} />
-              {problems.lunch ? (
-                <span id="schedule-lunch-problem" className="hint err" role="alert">
-                  {problems.lunch}
-                </span>
-              ) : null}
-            </Labeled>
-          </div>
-          <div className="actions end">
-            <button type="button" className="btn primary" disabled={generate.busy} onClick={submit}>
-              {generate.busy ? 'Generating' : 'Generate a draft'}
-            </button>
-          </div>
-          <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+        <Section title="Make the schedule">
+          <ScheduleFit state={state} make={make} onMake={(body) => void draftWith(make, generate, '/api/schedule/fit', body)} />
+          <details className="aio-more">
+            <summary>Set the matches per team yourself</summary>
+            <p className="aio-muted">
+              First match is required. Times are on the event&apos;s clock. The season pack fills in an empty Matches per team or Minutes between starts. Empty lunch boxes mean no lunch break, and an empty Seed is picked for you. The same seed always gives the same schedule.
+            </p>
+            <div className="field-grid">
+              <Labeled label="Matches per team">
+                <input className="input" inputMode="numeric" value={form.matchesPerTeam} onChange={set('matchesPerTeam')} />
+              </Labeled>
+              <Labeled label="Minutes between starts on one field">
+                <input className="input" inputMode="decimal" value={form.cycleMin} onChange={set('cycleMin')} />
+              </Labeled>
+              <Labeled label="First match (required)">
+                <input className="input" type="datetime-local" required aria-invalid={problems.startAt ? true : undefined} aria-describedby={problems.startAt ? 'schedule-start-problem' : undefined} value={form.startAt} onChange={set('startAt')} />
+                {problems.startAt ? (
+                  <span id="schedule-start-problem" className="hint err" role="alert">
+                    {problems.startAt}
+                  </span>
+                ) : null}
+              </Labeled>
+              <Labeled label="Seed">
+                <input className="input" value={form.seed} onChange={set('seed')} />
+              </Labeled>
+              <Labeled label="Lunch from">
+                <input className="input" type="datetime-local" value={form.lunchFrom} onChange={set('lunchFrom')} />
+              </Labeled>
+              <Labeled label="Lunch to">
+                <input className="input" type="datetime-local" aria-invalid={problems.lunch ? true : undefined} aria-describedby={problems.lunch ? 'schedule-lunch-problem' : undefined} value={form.lunchTo} onChange={set('lunchTo')} />
+                {problems.lunch ? (
+                  <span id="schedule-lunch-problem" className="hint err" role="alert">
+                    {problems.lunch}
+                  </span>
+                ) : null}
+              </Labeled>
+            </div>
+            <div className="actions end">
+              <button type="button" className="btn primary" disabled={generate.busy} onClick={submit}>
+                {generate.busy ? 'Generating' : 'Generate a draft'}
+              </button>
+            </div>
+            <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+          </details>
         </Section>
       )}
 
       {draft && !published ? (
         <Section title={`Draft ${draft.draftId} (seed ${draft.seed})`}>
+          {teamsChanged ? <Callout kind="warn">The team list changed after this draft was made. Make the schedule again, so every team on the list plays.</Callout> : null}
+          {draft.fit && draft.request.fit ? <FitFacts fit={draft.fit} matchSec={draft.request.fit.matchSec} quality={draft.quality} timeZone={state.event.settings?.timeZone || undefined} /> : null}
           {draft.quality.map((q) => (
             <p key={q.rule} className={`aio-check ${q.passed ? 'pass' : 'fail'}`}>
               {q.says}
@@ -131,7 +145,7 @@ export function SchedulePage({ state }: PageProps) {
           ))}
           {failed.length > 0 ? (
             <label className="checkbox">
-              <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+              <input type="checkbox" checked={accept} onChange={(e) => setAcceptedId(e.target.checked ? draft.draftId : null)} />
               Publish anyway. I read the lines marked Check.
             </label>
           ) : null}
@@ -139,10 +153,10 @@ export function SchedulePage({ state }: PageProps) {
             <button
               type="button"
               className="btn primary"
-              disabled={publish.busy || (failed.length > 0 && !accept)}
+              disabled={publish.busy || draftComing || (failed.length > 0 && !accept)}
               onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
             >
-              Publish this schedule
+              {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
             </button>
           </div>
           <ReplyLine reply={publish.reply} done="Schedule published." />
@@ -170,8 +184,11 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
   const fields = state.event.settings?.fields ?? [];
   const showField = fields.length > 1 || new Set(matches.map((m) => m.fieldId)).size > 1;
   const fieldLabel = (id: string): string => fields.find((f) => f.fieldId === id)?.label ?? `Field ${id}`;
+  const timeZone = state.event.settings?.timeZone || undefined;
+  const severalDays = onSeveralDays(matches, timeZone);
   const anySurrogate = matches.some((m) => m.sides.some((s) => (s.surrogates ?? []).length > 0));
-  const anyNoShow = matches.some((m) => m.sides.some((s) => (s.noShows ?? []).length > 0));
+  const played = (m: ScheduledMatch) => sidesPlayed(m.sides, state.scoring.results[m.matchKey]);
+  const anyNoShow = matches.some((m) => played(m).some((s) => (s.noShows ?? []).length > 0));
   const changed = new Set((state.schedule.edits ?? []).flatMap((e) => e.matchKeys));
   return (
     <>
@@ -201,9 +218,9 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
                     ) : null}
                   </td>
                   {showField ? <td>{fieldLabel(m.fieldId)}</td> : null}
-                  <td>{clockTime(m.scheduledStart)}</td>
+                  <td>{timeOf(m.scheduledStart, timeZone, severalDays)}</td>
                   <td>
-                    {m.sides.map((s) => (
+                    {played(m).map((s) => (
                       <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (s.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.surrogates?.includes(t) ? `${t}*` : t)} />
                     ))}
                   </td>

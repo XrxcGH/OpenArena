@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
+import { pitByTeam, usePits, type PitsView } from '../lib/pits.js';
+import { mergeTeamEdits } from '../lib/teamMerge.js';
+import { get } from './allinone/client.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
-import { Problems } from '../shell/Modal.js';
+import { DialogStopAll } from '../shell/FieldKeys.js';
+import { Modal, Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
 import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -20,23 +24,25 @@ const COLUMN_LABELS: Record<string, string> = {
 };
 
 export function TeamsPage(_props: PageProps) {
-  const { desk } = useDesk();
+  const { desk, toast } = useDesk();
+  const exportCsv = async () => {
+    // With a pit layout the pit comes from it, as in the table below.
+    const r = await get('/api/pits');
+    if (!r.ok) return toast(`${r.says ?? 'OpenArena could not read the pits.'} The team list was not exported.`, 'warn');
+    const pits = r.pits as PitsView;
+    const pitOf = pits.areas.length > 0 ? pitByTeam(pits) : null;
+    const blob = new Blob([teamsToCsv(pitOf ? desk.teams.map((t) => ({ ...t, pitLocation: pitOf.get(t.number)?.label ?? '' })) : desk.teams)], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
   return (
     <>
       <PageHeader title="Teams" sub={`${desk.teams.length} teams. Team numbers and team names only: no people, contacts, or photos.`}>
         {desk.teams.length > 0 ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              const blob = new Blob([teamsToCsv(desk.teams)], { type: 'text/csv' });
-              const a = document.createElement('a');
-              a.href = URL.createObjectURL(blob);
-              a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-            }}
-          >
+          <button type="button" className="btn" onClick={() => void exportCsv()}>
             Export CSV
           </button>
         ) : null}
@@ -48,6 +54,75 @@ export function TeamsPage(_props: PageProps) {
         <TeamTable />
       </AdminGate>
     </>
+  );
+}
+
+/** Asks before teams that have a pit leave the list. The pits are free after it. */
+function LosePitsDialog({ says: text, items, busy, onYes, onClose }: { says: string; items: string[]; busy: boolean; onYes: () => void; onClose: () => void }) {
+  return (
+    <Modal
+      title="Free these pits?"
+      onClose={onClose}
+      busy={busy}
+      actions={
+        <>
+          <DialogStopAll />
+          <span className="spacer" />
+          <button type="button" className="btn" disabled={busy} onClick={onClose}>
+            Go back
+          </button>
+          <button type="button" className="btn warn" disabled={busy} onClick={onYes}>
+            Remove and free the pits
+          </button>
+        </>
+      }
+    >
+      <p>{text}</p>
+      <ul>
+        {items.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
+
+/** Another desk saved the list first: what it changed, and a way to keep both. What was typed stays either way. */
+function TeamsChangedDialog({ theirs, clashes, onAdd, onClose }: { theirs: string[]; clashes: string[]; onAdd: () => void; onClose: () => void }) {
+  const list = (items: string[]) => (
+    <ul>
+      {items.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ul>
+  );
+  return (
+    <Modal
+      title="The team list changed"
+      onClose={onClose}
+      actions={
+        <>
+          <DialogStopAll />
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={onClose}>
+            Go back
+          </button>
+          <button type="button" className="btn primary" onClick={onAdd}>
+            Add their changes
+          </button>
+        </>
+      }
+    >
+      <p>{says('teams.changed')}</p>
+      {theirs.length > 0 ? list(theirs) : null}
+      {clashes.length > 0 ? (
+        <>
+          <p>You both changed these. Your list keeps what you have:</p>
+          {list(clashes)}
+        </>
+      ) : null}
+      <p className="hint">To drop your own changes instead, go back and press Undo changes.</p>
+    </Modal>
   );
 }
 
@@ -83,20 +158,24 @@ export function TeamImport() {
   const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
-  const submit = async () => {
+  const submit = async (allowLosing = false) => {
     setBusy(true);
-    const r = await post<{ imported: number }>('/api/teams/import', { csv, replace });
+    const r = await post<{ imported: number; says?: string }>('/api/teams/import', { csv, replace, askPits: true, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
+    setLosing(null);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setCsv('');
     setReplace(false);
-    toast(`Imported ${r.imported} teams.`);
+    toast(`Imported ${r.imported} teams.${r.says ? ` ${r.says}` : ''}`);
     await refresh();
   };
   return (
     <>
+      {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
         Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
         <span className="mono">number,displayName</span>. Paste the list, or drop a CSV file on this page.
@@ -128,27 +207,57 @@ export function TeamImport() {
 function TeamTable() {
   const { desk, refresh, toast } = useDesk();
   const [rows, setRows] = useState<Team[]>(desk.teams);
+  /** The rows on the page now, which a save under way may not have. */
+  const shown = useRef(rows);
+  shown.current = rows;
   const [dirty, setDirty] = useState(false);
+  /** The saved list these rows started from. */
+  const [base, setBase] = useState({ teams: desk.teams, version: desk.teamsVersion });
+  const [changed, setChanged] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const { pits, problem: noPits } = usePits();
+  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
+  const pitOf = pitByTeam(pits);
   useEffect(() => {
-    if (!dirty) setRows(desk.teams);
-  }, [desk.teams, dirty]);
+    if (dirty) return;
+    setRows(desk.teams);
+    setBase({ teams: desk.teams, version: desk.teamsVersion });
+  }, [desk.teams, desk.teamsVersion, dirty]);
   const edit = (i: number, patch: Partial<Team>) => {
     setDirty(true);
     setRows((r) => r.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   };
   const dup = duplicateNumbers(rows);
-  const save = async () => {
+  const save = async (allowLosing = false) => {
     setBusy(true);
-    const r = await post('/api/teams/save', { teams: rows });
+    // The core checks the list before it asks about pits, so a list it cannot take never asks.
+    const r = await post<{ teams?: Team[]; version?: string; says?: string }>('/api/teams/save', { teams: rows, askPits: true, version: base.version, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
+    setLosing(null);
+    if (!r.ok && r.code === 'teamsChanged') {
+      await refresh();
+      return setChanged(true);
+    }
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
-    setDirty(false);
     toast(says('setup.saved'));
+    // The saved list first, so the next edit starts from it.
     await refresh();
+    // Something typed while the save was on its way stays, as a change to the list just saved.
+    if (shown.current === rows) setDirty(false);
+    else setBase({ teams: r.teams ?? rows, version: r.version });
   };
+  const merged = changed ? mergeTeamEdits(base.teams, rows, desk.teams, COLUMN_LABELS) : null;
+  const addTheirs = () => {
+    if (merged) setRows(merged.rows);
+    setBase({ teams: desk.teams, version: desk.teamsVersion });
+    setProblems([]);
+    setChanged(false);
+  };
+  // With a pit layout the pit comes from the Pits page. The typed pit stays in the list, out of sight.
+  const typedPit = pits ? pits.areas.length === 0 : noPits !== null;
   const cols = ['number', 'displayName', 'shortName', 'pronunciation', 'city', 'pitLocation', 'notes'] as const;
   const addRow = () => {
     setDirty(true);
@@ -197,7 +306,11 @@ function TeamTable() {
               <tr key={i}>
                 {cols.map((c) => (
                   <td key={c}>
-                    <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                    {c === 'pitLocation' && !typedPit ? (
+                      <span className="mono">{pitOf.get(t.number)?.label ?? (pits ? <span className="muted">None</span> : null)}</span>
+                    ) : (
+                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                    )}
                   </td>
                 ))}
                 <td className="actions">
@@ -213,6 +326,10 @@ function TeamTable() {
           </tbody>
         </table>
       </TableBox>
+      {losing ? (
+        <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void save(true)} onClose={() => setLosing(null)} />
+      ) : null}
+      {merged ? <TeamsChangedDialog theirs={merged.theirs} clashes={merged.clashes} onAdd={addTheirs} onClose={() => setChanged(false)} /> : null}
       {dirty ? (
         <div className="actions">
           <span className="hint">Unsaved changes</span>

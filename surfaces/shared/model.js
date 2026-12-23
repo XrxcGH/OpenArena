@@ -56,6 +56,7 @@ import {
  *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
+ *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
@@ -696,6 +697,8 @@ export function deckTimesNote(rows) {
 export const RANK_PAGE = 6;
 /** Rankings rows on the pit screen at the dense tier; more teams page by this many. */
 export const PIT_RANK_ROWS = 12;
+/** Rows of the pit list on the pit screen; each holds one, two, or four teams. */
+export const PIT_LIST_ROWS = 10;
 /** Schedule rows on the pit screen at the dense tier. */
 export const PIT_SCHEDULE_ROWS = 11;
 

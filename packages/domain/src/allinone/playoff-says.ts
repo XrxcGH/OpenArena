@@ -4,6 +4,7 @@ import type { SelectionClock } from './alliance-selection.js';
 import type { BracketColumn, SeriesStatus } from './playoffs.js';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+const list = (names: readonly string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`);
 
 /** A catalog line with its values filled in. */
 function line(id: MessageId, values: Record<string, string | number> = {}): string {
@@ -28,6 +29,7 @@ export const PLAYOFF_SAYS = {
   tooFewTodo: 'Choose fewer alliances.',
   tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
   tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
+  manualCount: (teams: number, count: number) => `The game manual forms ${count} alliances from ${teams} teams. OpenArena has no bracket for ${count} alliances yet, so choose one of these counts.`,
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,
   restarted: (count: number) => `Alliance selection started over with ${count} alliances.`,
@@ -42,6 +44,12 @@ export const PLAYOFF_SAYS = {
   complete: 'Every alliance is full.',
   notChoosing: (alliance: number, clock: number) => `Alliance ${alliance} is not choosing now. Alliance ${clock} is.`,
   notInRankings: (team: string) => `Team ${team} is not in the qualification rankings.`,
+  withdrawn: (team: string) => line('playoffs.withdrawn', { team }),
+  withdrawnList: (teams: string[]) => line('playoffs.withdrawnList', { teams: teams.join(', ') }),
+  notSeeded: (team: string) => line('playoffs.notSeeded', { team }),
+  backupOut: (team: string) => line('playoffs.backupOut', { team }),
+  backupWithdrawn: (team: string) => line('playoffs.backupWithdrawn', { team }),
+  backupNotSeeded: (team: string) => line('playoffs.backupNotSeeded', { team }),
   onAlliance: (team: string, alliance: number) => `Team ${team} is already on alliance ${alliance}.`,
   declinedBefore: (team: string) => `Team ${team} declined an invitation, so it cannot be picked.`,
   higherCaptain: (team: string, captainOf: number, clock: number) => `Team ${team} is the captain of alliance ${captainOf}, which chooses before alliance ${clock}.`,
@@ -67,17 +75,20 @@ export const PLAYOFF_SAYS = {
   reopenFirst: line('playoffs.reopenFirst'),
   extraFinal: (titles: string[]) => line('playoffs.extraFinal', { matches: titles.join(' and ') }),
   offSchedule: (title: string) => line('playoffs.offSchedule', { match: title }),
+  offUntilDecided: (title: string) => line('playoffs.offUntilDecided', { match: title }),
+  otherAlliances: (titles: string[]) => line('playoffs.otherAlliances', { matches: list(titles) }),
   finished: 'Alliances are set. Publish the bracket next.',
   alreadyFinished: 'The alliances are already set. Publish the bracket next.',
   notFinished: 'Finish alliance selection first.',
   locked: 'The bracket is published, so the alliances are set.',
   published: (first: string | null) => (first ? `The bracket is published. ${first} is next.` : 'The bracket is published.'),
   advanced: (alliance: number, title: string) => `Alliance ${alliance} wins ${title}.`,
-  scheduledNext: (titles: string[]) => (titles.length === 1 ? `${titles[0]} is scheduled.` : `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]} are scheduled.`),
+  scheduledNext: (titles: string[]) => `${list(titles)} ${plural(titles.length, 'is', 'are')} scheduled.`,
   tieReplay: (title: string) => `${title} is replayed.`,
   champion: (alliance: number) => `Alliance ${alliance} wins the playoffs.`,
-  correctionRefused: (title: string) =>
-    `This correction changes who won ${title}. The bracket has already moved, so OpenArena cannot apply it, and the committed score stays. Write down the correct score, record a request for review on Results and rankings, and tell the event lead. The backup OpenArena keeps already has this commit, so restoring it does not undo it.`,
+  correctionMoves: (title: string) => line('playoffs.correctionMoves', { match: title }),
+  correctionStarted: (title: string, later: string[]) => line('playoffs.correctionStarted', { match: title, later: `${list(later)} ${plural(later.length, 'has', 'have')}` }),
+  correctionUnload: (title: string, later: string[]) => line('playoffs.correctionUnload', { match: title, later: `${list(later)} ${plural(later.length, 'is', 'are')}` }),
   seedsChanged: 'The rankings or the team list changed after alliance selection started.',
   seedsChangedTodo: 'Restart alliance selection to seed from the new rankings, or go on with the captains shown here.',
   correctionRestart: 'Restart alliance selection after it, so the captains match the new rankings.',
@@ -85,6 +96,7 @@ export const PLAYOFF_SAYS = {
   bracketBehind: 'The result is committed. The bracket did not update; open Alliances and playoffs.',
   bracketCaughtUp: 'The bracket is up to date.',
   behind: 'The bracket has not followed the last result yet.',
+  updateFirst: (title: string) => line('playoffs.updateFirst', { match: title }),
   noBackups: 'This season has no backup teams.',
   backupDone: (backup: string, replaced: string, alliance: number) => `Team ${backup} replaces team ${replaced} on alliance ${alliance} for the rest of the playoffs.`,
   backupTwice: (alliance: number) => `Alliance ${alliance} has already called in a backup.`,

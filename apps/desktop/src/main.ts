@@ -164,7 +164,7 @@ async function confirmStop(): Promise<boolean> {
     title: 'Stop OpenArena?',
     message: 'Stop OpenArena?',
     detail: supervisor.restartLoses
-      ? 'Screens and tablets lose their connection until OpenArena starts again. The last Stop All or emergency banner change is not saved. If OpenArena stops now, a stopped match shows as running again and the banner change is lost. Free disk space or check the drive first.'
+      ? 'Screens and tablets lose their connection until OpenArena starts again. The last Stop All, match end, or emergency banner change is not saved. If OpenArena stops now, a match that stopped or ended shows as running again and the banner change is lost. Free disk space or check the drive first.'
       : 'Screens and tablets lose their connection until OpenArena starts again. The event log is kept.',
   });
   return !question.signal.aborted && r.response === 1;

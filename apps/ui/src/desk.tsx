@@ -14,7 +14,7 @@ export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
   return (await res.json()) as DeskInfo;
 }
 
-export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: false; says: string; problems?: string[]; status: number };
+export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: false; says: string; problems?: string[]; code?: string; status: number };
 
 /** POSTs JSON to a desk route. Codes go only in this body, never in the address. A refusal for want of a sign-in asks for the code, then sends again. */
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
@@ -30,7 +30,7 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
       return { res, data, status: res.status, signIn: data.signIn };
     });
     if (!res.ok || data.ok === false) {
-      return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}) };
+      return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}), ...(typeof data.code === 'string' ? { code: data.code } : {}) };
     }
     return { ...(data as T), ok: true } as PostResult<T>;
   } catch {

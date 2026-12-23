@@ -8,9 +8,12 @@ import {
   replaceTeam,
   scheduleChangesCsv,
   scheduleCsv,
+  sidesPlayed,
   scheduleEditTargets,
   sideProblems,
+  teamsToPutBack,
   teamsWithRemaining,
+  withdrawnTeams,
   type MatchRecord,
   type MatchResult,
   type MatchState,
@@ -216,6 +219,66 @@ describe('withdrawing a team', () => {
   });
 });
 
+describe('putting a withdrawn team back', () => {
+  /** The schedule after some changes, with the log of them. */
+  function after(...inputs: Array<Parameters<typeof planScheduleEdit>[1]>): ScheduleEditContext {
+    let ctx: ScheduleEditContext = { ...ftc([record(1, [1, 2], [3, 4], 'scheduled', { red: { surrogates: [t(2)] } }), ...ftc().records.slice(1)]), edits: [] };
+    for (const input of inputs) {
+      const p = ok(planScheduleEdit(ctx, input));
+      const sides = new Map(p.changes.map((c) => [c.matchKey, c.after]));
+      const surrogateIn = p.changes.filter((c) => c.before.some((s) => s.surrogates?.includes(input.team))).map((c) => c.matchKey);
+      const edit: ScheduleEdit = { seq: ctx.edits!.length + 1, at: '', kind: input.kind, team: input.team, replacement: input.replacement ?? null, counts: null, surrogate: false, matchKeys: [...sides.keys()], surrogateIn, reason: 'Shop test', byRole: 'admin' };
+      ctx = { ...ctx, edits: [...ctx.edits!, edit], records: ctx.records.map((r) => ({ ...r, match: { ...r.match, sides: sides.get(r.match.matchKey) ?? r.match.sides } })) };
+    }
+    return ctx;
+  }
+  const sides = (ctx: ScheduleEditContext) => ctx.records.map((r) => r.match.sides);
+
+  it('gives back its matches, from a replacement too, and a surrogate stays one', () => {
+    for (const replacement of [null, t(9), t(1)]) {
+      const ctx = after({ kind: 'withdraw', team: t(2), replacement }, { kind: 'putBack', team: t(2) });
+      expect(sides(ctx)).toEqual(sides(after()));
+      expect(teamsToPutBack(ctx.records, ctx.teams, ctx.edits)).toEqual([]);
+    }
+  });
+
+  it('leaves a place another team has now, and says so', () => {
+    const p = ok(planScheduleEdit(after({ kind: 'withdraw', team: t(2) }, { kind: 'swap', matchKey: 'qm4', team: t(2), replacement: t(10) }), { kind: 'putBack', team: t(2) }));
+    expect(p.changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm5']);
+    expect(p.notes).toEqual([`Another team has the place of ${t(2)} in Qualification 4 now, so that match stays as it is.`]);
+  });
+
+  it('gives back the other matches when only one no-show was cleared', () => {
+    const ctx = after({ kind: 'withdraw', team: t(2) }, { kind: 'clearNoShow', matchKey: 'qm4', team: t(2) });
+    expect(teamsToPutBack(ctx.records, ctx.teams, ctx.edits)).toEqual([t(2)]);
+    expect(ok(planScheduleEdit(ctx, { kind: 'putBack', team: t(2) })).changes.map((c) => c.matchKey)).toEqual(['qm1', 'qm5']);
+  });
+
+  it('leaves a no-show marked after the team was put back', () => {
+    const back = [{ kind: 'withdraw', team: t(2) }, { kind: 'putBack', team: t(2) }] as const;
+    const ctx = after(...back, { kind: 'noShow', matchKey: 'qm4', team: t(2) });
+    expect(teamsToPutBack(ctx.records, ctx.teams, ctx.edits)).toEqual([]);
+    expect(refused(planScheduleEdit(ctx, { kind: 'putBack', team: t(2) })).says).toContain('is not withdrawn');
+    // The same for a place the desk gave away again.
+    const swapped = after({ kind: 'withdraw', team: t(2), replacement: t(9) }, back[1], { kind: 'swap', matchKey: 'qm4', team: t(2), replacement: t(9) });
+    expect(teamsToPutBack(swapped.records, swapped.teams, swapped.edits)).toEqual([]);
+  });
+
+  it('keeps a withdrawn team out when it loses the place it was filling', () => {
+    const ctx = after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) });
+    expect(withdrawnTeams(ctx.edits)).toEqual([t(2)]);
+    expect(withdrawnTeams(after({ kind: 'withdraw', team: t(7) }, { kind: 'withdraw', team: t(2), replacement: t(7) }, { kind: 'putBack', team: t(2) }).edits)).toEqual([t(7)]);
+  });
+
+  it('works with no match left, and names a match under way', () => {
+    const ctx = after({ kind: 'withdraw', team: t(2) });
+    const records = ctx.records.map((r) => ({ ...r, state: r.match.number === 5 ? ('running' as const) : ('posted' as const) }));
+    const p = ok(planScheduleEdit({ ...ctx, records }, { kind: 'putBack', team: t(2) }));
+    expect(p).toMatchObject({ changes: [], says: `Team ${t(2)} is back. No match changes.`, notes: [`Team ${t(2)} is still a no-show in Qualification 5. If it plays there, clear that no-show.`] });
+    expect(refused(planScheduleEdit(after(), { kind: 'putBack', team: t(2) })).says).toBe(`Team ${t(2)} is not withdrawn, so there is nothing to put back.`);
+  });
+});
+
 describe('adding a late team', () => {
   it('takes withdrawn places with time between its matches, and says how many it got', () => {
     const w = ok(planScheduleEdit(ftc(), { kind: 'withdraw', team: t(2) }));
@@ -268,6 +331,15 @@ describe('checks and lists', () => {
     expect(scheduleEditTargets(ctx.records, 'clearNoShow').map((r) => r.match.matchKey)).toEqual(['qm2']);
     expect(scheduleEditTargets(ctx.records, 'withdraw')).toEqual([]);
     expect(teamsWithRemaining(ctx.records)).toEqual([t(1), t(3), t(5), t(7)]);
+  });
+
+  it('drops a no-show whose zero a correction took back, and keeps the rest', () => {
+    const sides = [{ id: 'red', teams: [t(1), t(2)], surrogates: [t(2)], noShows: [{ team: t(1), counts: 'zero' as const }, { team: t(2), counts: 'notCounted' as const }] }, { id: 'blue', teams: [t(3), t(4)] }];
+    const result = (dq: string[]) => ({ sides: [{ id: 'red', disqualified: dq }, { id: 'blue', disqualified: [] }] });
+    expect(sidesPlayed(sides)).toEqual(sides);
+    expect(sidesPlayed(sides, result([t(1)]))).toEqual(sides);
+    expect(sidesPlayed(sides, result([]))).toEqual([{ ...sides[0], noShows: [{ team: t(2), counts: 'notCounted' }] }, sides[1]]);
+    expect(sidesPlayed([{ id: 'red', teams: [t(1)], noShows: [{ team: t(1), counts: 'zero' }] }], result([]))).toEqual([{ id: 'red', teams: [t(1)] }]);
   });
 
   it('writes no-shows and changed matches in schedule.csv, and every change in schedule-changes.csv', () => {

@@ -15,8 +15,8 @@ import { says as sayLine } from '@openarena/domain';
 import { configFromEnv } from './config.js';
 import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
-import { CoreStartError, startCore, type RunningCore } from './core.js';
-import { resolveEventFolder, type ResolvedEvent } from './desk/library.js';
+import { CoreStartError, type RunningCore } from './core.js';
+import { openCore } from './open.js';
 import { LoopLagMonitor, endsWithin, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
@@ -58,19 +58,7 @@ async function main(): Promise<void> {
   monitor.start();
   let core: RunningCore;
   let restartCore: () => void = () => undefined;
-  const open = async (): Promise<RunningCore> => {
-    // The event library picks the folder: the event library.json names, or the Events home's lobby. Pinned runs keep dataDir.
-    let opened: ResolvedEvent;
-    try {
-      opened = resolveEventFolder(config);
-    } catch (err) {
-      throw new CoreStartError('boot.folderNotWritable', err);
-    }
-    config.dataDir = opened.dataDir;
-    config.eventKey = opened.eventKey;
-    if (opened.settingsDir) config.settingsDir = opened.settingsDir;
-    return startCore(config, { monitor, requestRestart: () => restartCore(), ...(opened.library ? { library: opened.library, home: opened.home, currentId: opened.currentId } : {}), demo });
-  };
+  const open = (): Promise<RunningCore> => openCore(config, { monitor, requestRestart: () => restartCore(), demo });
   const failed = async (err: unknown): Promise<never> => {
     const says = err instanceof CoreStartError ? err.message : sayLine('boot.coreFailed');
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
