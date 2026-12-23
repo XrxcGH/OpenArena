@@ -66,13 +66,17 @@ interface HomeBanner {
   over?: boolean;
 }
 
-/** Every Stop All on the Events home. An event whose match ran at that time could not open then, so it stops the match when it opens. */
+/** The Stop Alls on the Events home that stood in for an event with a running match. The event stops that match when it opens, and takes them out. */
 const HOME_STOPS = 'home-stops.json';
 const HOME_STOPS_MOST = 200;
 interface HomeStop {
   at: string;
   byRole: string;
   via?: 'desktopKey';
+  /** The event's id. */
+  event: string;
+  /** The start time of each match it stops, by key: a replay is not that match. null: the log could not be read, so any match that runs. */
+  matches: Record<string, string | null> | null;
 }
 
 export class CoreStartError extends Error {
@@ -420,11 +424,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // The screens keep the banner of the event that did not open. Its log still says it is up, so one cleared here stays cleared.
   const up = options.openFailed?.emergency;
   const shown = state.alerts.emergency;
-  const copy = home && shown ? machine.readJson<HomeBanner>(HOME_BANNER) : null;
+  const copy = home ? machine.readJson<HomeBanner>(HOME_BANNER) : null;
   // One that was here only for an event goes once that event does not have it up any more. One raised here stays.
   const over = shown !== null && copy?.over === true && copy.eventId === shown.eventId && copy.of !== up?.eventId;
   if (over) appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: shown.kind, clearedBy: 'desk' } } as EnvelopeInput);
-  if (up && (over || !log.events.some((e) => e.type === 'emergency.raised' && Date.parse(e.at) >= Date.parse(up.raisedAt)))) {
+  // Shown here before, and maybe cleared here. By its id, because the clock may have been set back since.
+  const shownBefore = up && (copy?.of === up.eventId || machine.readJson<{ eventId?: unknown }>(CLEARED_BANNER)?.eventId === up.eventId);
+  const newerHere = up && shown && copy?.eventId !== shown.eventId && Date.parse(shown.raisedAt) >= Date.parse(up.raisedAt);
+  if (up && (over || (!shownBefore && !newerHere))) {
     const raised = appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
     try {
       machine.writeJson(HOME_BANNER, { eventId: raised.id, of: up.eventId } satisfies HomeBanner);
@@ -463,16 +470,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     });
   }
 
-  /** Whether the clock of a running match had started and not run out at a time. After that the match timer logs its end. */
-  const clockRan = (r: MatchRecord, pack: SeasonPack | null, at: number): boolean => {
-    const from = Date.parse(r.startedAt ?? '');
-    return from <= at && (!pack || at < from + matchLengthSec(pack) * 1000);
-  };
+  /** Whether the clock of a running match had run out at a time. Then the match timer logs its end. A time before its start means that the computer's clock was set back. */
+  const ranOut = (r: MatchRecord, pack: SeasonPack | null, at: number): boolean => pack !== null && at >= Date.parse(r.startedAt ?? '') + matchLengthSec(pack) * 1000;
   /** The Stop Alls pressed here that no file has yet. */
   let stopsToKeep: HomeStop[] = [];
   const homeStops = (): HomeStop[] => {
     const stops = machine.readJson<{ stops?: unknown }>(HOME_STOPS)?.stops;
-    return Array.isArray(stops) ? (stops as HomeStop[]).filter((s) => typeof s?.at === 'string' && typeof s.byRole === 'string') : [];
+    return Array.isArray(stops) ? (stops as HomeStop[]).filter((s) => typeof s?.at === 'string' && typeof s.byRole === 'string' && typeof s.event === 'string' && typeof s.matches === 'object') : [];
   };
   const keepStops = (): void => {
     if (stopsToKeep.length === 0) return;
@@ -485,24 +489,40 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   };
   if (home) {
     bus.subscribe((ev) => {
-      if (ev.type !== 'desk.robot.stopAll') return;
-      const { byRole, via } = ev.data as Omit<HomeStop, 'at'>;
-      stopsToKeep.push({ at: ev.at, byRole, ...(via ? { via } : {}) });
+  let waiting = options.openFailed?.stops ?? null;
+  /** The matches a Stop All here at `at` stops in the event that waits to open. null: its log could not be read, so any. */
+  const stoppedThere = (at: number): MatchRecord[] | null => {
+    const left = waiting?.state;
+    return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
+  };
+      if (ev.type !== 'desk.robot.stopAll' || !waiting) return;
+      const running = stoppedThere(Date.parse(ev.at));
+      if (running?.length === 0) return;
+      const { byRole, via } = ev.data as Pick<HomeStop, 'byRole' | 'via'>;
+      stopsToKeep.push({ at: ev.at, byRole, ...(via ? { via } : {}), event: waiting.id, matches: running && Object.fromEntries(running.map((r) => [r.match.matchKey, r.startedAt])) });
       keepStops();
     });
-  } else if (library && Object.values(state.matches.byKey).some((r) => r.state === 'running')) {
+  } else if (library && options.currentId) {
     const pack = engine.pack();
-    for (const stop of homeStops()) {
-      const at = Date.parse(stop.at);
-      engine.stopAllAborts(stop.byRole, stop.via, 'stopAll', (r) => clockRan(r, pack, at));
+    const all = homeStops();
+    const own = all.filter((s) => s.event === options.currentId);
+    for (const { at, byRole, via, matches } of own) {
+      engine.stopAllAborts(byRole, via, 'stopAll', (r) => (matches ? matches[r.match.matchKey] === r.startedAt : !ranOut(r, pack, Date.parse(at))));
+    }
+    // Used once, so none of them ever stops a later match.
+    if (own.length > 0 && unsavedFile.holds(log.held)) {
+      try {
+        machine.writeJson(HOME_STOPS, { stops: all.filter((s) => !own.includes(s)) });
+      } catch {
+        // Tried again at the next start of this event.
+      }
     }
   }
   /** What a Stop All here at `at` does to the event that waits to open, or null when it had no match to stop. */
-  let waiting = options.openFailed?.stops ?? null;
   const waits = (at: number): { saved: boolean; says: string } | null => {
     if (!waiting) return null;
-    const { name, state: left } = waiting;
-    const running = left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && clockRan(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
+    const { name } = waiting;
+    const running = stoppedThere(at);
     if (running?.length === 0) return null;
     const matches = running ? andList(running.map((r) => matchName(r.match))) : 'any running match';
     const saved = stopsToKeep.length === 0;

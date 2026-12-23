@@ -300,6 +300,78 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(matchState('pm2')).toBe('running');
   });
 
+  it('a Stop All there stops the match also when the clock was set back, and says so', async () => {
+    const admin = await withMatch({ now: () => new Date(Date.now() - 60_000) });
+    expect((await admin.post('/api/robot/stop-all')).body.waits).toMatchObject({ saved: true });
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect(matchState('pm1')).toBe('aborted');
+  });
+
+  it('a Stop All there for no event, with the clock ahead, never stops a later match', async () => {
+    library().setCurrent(null, null);
+    await boot({ now: () => new Date(Date.now() + 60_000) });
+    const admin = await signIn();
+    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true });
+    await core!.close();
+    library().setCurrent('shop-a', null);
+    await boot();
+    expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
+    expect((await admin.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
+    await restart();
+    expect(matchState('pm1')).toBe('running');
+  });
+
+  it('a Stop All there for an event with a log that cannot be read stops its match, and none that starts later', async () => {
+    await boot();
+    const admin = await signIn();
+    const start = async (matchKey: string) => {
+      expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
+      expect((await admin.post('/api/match/start', { matchKey })).status).toBe(200);
+    };
+    await start('pm1');
+    await core!.close();
+    lock(logFile('shop-a'));
+    full.held = logFile('shop-a');
+    // Ahead, but not so far that the clock of the match had run out.
+    await boot({ now: () => new Date(Date.now() + 20_000) });
+    expect((await admin.post('/api/robot/stop-all')).body.waits).toMatchObject({ saved: true });
+    full.held = null;
+    chmodSync(logFile('shop-a'), 0o666);
+    await restart();
+    expect(matchState('pm1')).toBe('aborted');
+    expect((await admin.post('/api/practice/discard', { matchKey: 'pm1' })).status).toBe(200);
+    await start('pm2');
+    await restart();
+    expect(matchState('pm2')).toBe('running');
+  });
+
+  it('a banner raised in the event after the clock was set back is shown there too', async () => {
+    await boot();
+    const d = device();
+    const press = async (what: string, body: object = {}) => expect((await d.post(`/api/emergency/${what}`, { confirm: true, ...body })).status).toBe(200);
+    await press('raise', { kind: 'evacuate' });
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot();
+    await press('clear');
+    chmodSync(logFile('shop-a'), 0o666);
+    await core!.close();
+    const now = () => new Date(Date.now() - 600_000);
+    await boot({ now });
+    expect(core!.state().alerts.emergency).toBeNull();
+    await press('raise', { kind: 'medical' });
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot({ now });
+    expect((await desk()).library!.home).toBe(true);
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'medical' });
+    // Cleared there, it stays cleared.
+    await press('clear');
+    await restart({ now });
+    expect(core!.state().alerts.emergency).toBeNull();
+  });
+
   it('without a Stop All, or with one after the clock ran out, the match goes on to its end', async () => {
     const admin = await withMatch({ now: () => new Date(Date.now() + 3_600_000) });
     const r = (await admin.post('/api/robot/stop-all')).body;
