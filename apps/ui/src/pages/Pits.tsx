@@ -400,11 +400,11 @@ export function PitDialog({ dialog, ...p }: DialogProps & { dialog: Dialog }) {
     return (
       <PitsModal
         {...p}
-        title="Change the layout?"
-        cancel="Keep the layout"
+        title={p.pits.areas.length > 0 ? 'Change the layout?' : 'Save the layout?'}
+        cancel={p.pits.areas.length > 0 ? 'Keep the layout' : 'Go back'}
         action={
           <button type="button" className="btn warn" disabled={p.busy} onClick={() => void p.send('layout', { ...dialog.body, allowLosing: true })}>
-            Change it anyway
+            {p.pits.areas.length > 0 ? 'Change it anyway' : 'Save it anyway'}
           </button>
         }
       >

@@ -22,6 +22,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 **Teams, pits, and playoffs**
 
+- **Typed and imported pits**: when you save the first pit layout, each team keeps the pit from the team list, locked. If some pits do not fit the layout, OpenArena names each one and asks before it saves. A team list imported later gives its pits to teams that have none yet.
 - **Pit after a return**: a team that withdrew and comes back gets its old pit again if it is still free.
 - **Late teams in the rankings**: a team added after the first result is ranked at once.
 - **FRC playoff times**: an alliance gets 15 minutes from its last match to its next one, as the FRC manual says. Before, it got about 7. In an event whose bracket is already published, the waiting matches move when the next match starts or the next result is posted, and never to an earlier time. FTC keeps its 8 minutes.

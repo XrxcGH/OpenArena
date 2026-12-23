@@ -246,13 +246,58 @@ function readCells(input: unknown, area: PitArea, problems: string[]): void {
   }
 }
 
+/** A pit typed or imported with the team list. */
+export interface TypedPit {
+  team: TeamNumber;
+  pit: string;
+}
+
+const sameLabel = (a: string, b: string): boolean => a.replace(/\s+/g, '').toUpperCase() === b.replace(/\s+/g, '').toUpperCase();
+
+/** Gives teams with no pit the one typed for them, locked as any pit given by hand. `left` says why for each team whose pit is not free or not in the layout. */
+export function placeTyped(pits: PitsSlice, typed: readonly TypedPit[]): { pits: PitsSlice; placed: TeamNumber[]; left: Array<{ team: TeamNumber; why: string }> } {
+  const spots = pitSpots(pits.areas).filter((s) => s.label !== '');
+  const placements = [...pits.placements];
+  const placed: TeamNumber[] = [];
+  const left: Array<{ team: TeamNumber; why: string }> = [];
+  for (const { team, pit } of [...typed].sort((a, b) => compareTeamNumbers(a.team, b.team))) {
+    const named = spots.filter((s) => sameLabel(s.label, pit));
+    const spot = named.find((s) => s.use === 'pit');
+    const mine = placements.find((p) => p.team === team);
+    const there = spot && placements.find((p) => cellKey(p) === cellKey(spot));
+    if (there?.team === team) continue;
+    const why = mine
+      ? `it already has pit ${spots.find((s) => cellKey(s) === cellKey(mine))?.label ?? ''}`
+      : there
+        ? `team ${there.team} has it`
+        : spot
+          ? null
+          : named.length > 0
+            ? 'it is not a team pit in the layout'
+            : 'the layout has no such pit';
+    if (why !== null) left.push({ team, why: `Team ${team} would not get pit ${pit}, because ${why}.` });
+    else {
+      placements.push({ team, areaId: spot!.areaId, row: spot!.row, column: spot!.column, locked: true, reason: null });
+      placed.push(team);
+    }
+  }
+  return { pits: { ...pits, placements: sorted(placements) }, placed, left };
+}
+
+/** What became of typed pits, as sentences with a space before each, or nothing. */
+export function typedPitWords({ placed, left }: Pick<ReturnType<typeof placeTyped>, 'placed' | 'left'>): string {
+  return `${placed.length > 0 ? ` ${plural(placed.length, 'team has', 'teams have')} the pit from the team list.` : ''}${left.length > 0 ? ` These teams did not get the pit from the team list: ${named(left.map((l) => l.team))}. Place them on Pits.` : ''}`;
+}
+
 /**
- * Sets the areas. Teams stay in their cells. A change that takes a pit away
+ * Sets the areas. Teams stay in their cells. The first layout also places the
+ * teams whose pit was typed or imported before; one that does not fit is asked
+ * about like a pit that is lost. A change that takes a pit away
  * from a team, or gives its pit a new label, is refused with `code: 'confirm'`
  * and names each one, until `allowLosing` says yes. With `draw`, everyone who
  * is not locked is placed again at random, so only locked teams count.
  */
-export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosing?: boolean; draw?: { teams: readonly TeamNumber[]; seed: string } } = {}): PitPlan {
+export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosing?: boolean; draw?: { teams: readonly TeamNumber[]; seed: string }; typed?: readonly TypedPit[] } = {}): PitPlan {
   const { areas, problems } = readAreas(input, pits.areas.map((a) => a.areaId));
   if (problems.length > 0) return no('The pit layout was not changed.', 422, problems);
   const open = new Map(pitSpots(areas).filter((s) => s.use === 'pit').map((s) => [cellKey(s), s.label]));
@@ -271,11 +316,16 @@ export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosi
     const each = [...lost.map((p) => `Team ${p.team} would lose pit ${p.pit}.`), ...relabeled.map((p) => `Team ${p.team} would go from pit ${p.was} to pit ${p.now}.`)];
     return { ...no(`This change ${parts.join(' and ')}. ${next}`, 409, each), code: 'confirm' };
   }
-  const next: PitsSlice = { ...pits, areas, placements: pits.placements.filter((p) => open.has(cellKey(p))) };
+  // Later on, a team without a pit was taken out of it on purpose.
+  const typed = placeTyped({ ...pits, areas, placements: pits.placements.filter((p) => open.has(cellKey(p))) }, pits.areas.length === 0 ? (opts.typed ?? []) : []);
+  if (typed.left.length > 0 && !opts.allowLosing) {
+    return { ...no(`The team list has ${plural(typed.left.length, 'pit that does', 'pits that do')} not fit this layout. Change the layout, or confirm to go on without ${typed.left.length === 1 ? 'it' : 'them'}.`, 409, typed.left.map((l) => l.why)), code: 'confirm' };
+  }
+  const next = typed.pits;
   const gone = lost.map((p) => p.team);
   const losing = gone.length > 0 ? ` These teams have no pit now: ${named(gone)}.` : '';
   const renamed = relabeled.length > 0 ? ` These teams have a new pit label: ${named(relabeled.map((p) => `${p.team} (${p.now})`))}.` : '';
-  if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team)], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${renamed}` };
+  if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team), ...typed.placed], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${renamed}${typedPitWords(typed)}` };
   // A locked team that lost its pit joins the draw like any other.
   return shufflePits(next, opts.draw.teams, opts.draw.seed);
 }

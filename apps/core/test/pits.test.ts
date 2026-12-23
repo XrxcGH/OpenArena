@@ -118,6 +118,52 @@ describe('pit routes', () => {
   });
 });
 
+describe('pits that came with the team list', () => {
+  it('stay when the first layout is saved, and each one that does not fit is named before', async () => {
+    const one = core;
+    const was = admin;
+    core = await boot('typed');
+    admin = new Device(base);
+    try {
+      expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+      expect((await admin.post('/api/event/settings', { settings: SETTINGS })).status).toBe(200);
+      expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+      const rows = (list: string[][]) => ['number,displayName,pitLocation', ...list.map(([t, pit]) => `${t},Fixture Team ${t!.slice(-1)},${pit}`)].join('\n');
+      expect((await admin.post('/api/teams/import', { csv: rows([['99901', 'd1'], ['99902', 'E 5'], ['99903', 'D3'], ['99904', 'Row 1 spot 1'], ['99905', 'D1'], ['99906', '']]) })).body.imported).toBe(6);
+
+      const asked = await post('layout', { areas: AREAS });
+      expect(asked).toMatchObject({ status: 409, body: { code: 'confirm' } });
+      expect(asked.body.problems).toEqual([
+        'Team 99903 would not get pit D3, because it is not a team pit in the layout.',
+        'Team 99904 would not get pit Row 1 spot 1, because the layout has no such pit.',
+        'Team 99905 would not get pit D1, because team 99901 has it.',
+      ]);
+      expect(core.state().pits.areas).toEqual([]);
+      const made = await post('layout', { areas: AREAS, allowLosing: true });
+      expect(made.body.says).toContain('2 teams have the pit from the team list. These teams did not get the pit from the team list: 99903, 99904, 99905.');
+      expect(pitOf('99901')).toMatchObject({ row: 1, column: 1, locked: true });
+      expect(pitOf('99902')).toMatchObject({ row: 2, column: 5, locked: true });
+      expect((await admin.get('/api/export/teams.csv')).text).toMatch(/99901,.*,D1\r?\n/);
+
+      // A team taken out of its pit stays out when the layout changes later.
+      await post('remove', { team: '99902' });
+      expect((await post('layout', { areas: [{ ...AREAS[0], rows: 3 }] })).status).toBe(200);
+      expect(pitOf('99902')).toBeUndefined();
+
+      // An import into a layout places its teams too, and moves no one.
+      const more = await admin.post('/api/teams/import', { csv: rows([['99901', 'E1'], ['99906', 'E2'], ['99907', 'Z9']]) });
+      expect(more.body.says).toBe('1 team has the pit from the team list. These teams did not get the pit from the team list: 99901, 99907. Place them on Pits.');
+      expect(pitOf('99906')).toMatchObject({ row: 2, column: 2 });
+      expect(pitOf('99901')).toMatchObject({ row: 1, column: 1 });
+      expect(canonicalize(replay(core.log.events, initialState()).pits)).toBe(canonicalize(core.state().pits));
+    } finally {
+      await core.close();
+      core = one;
+      admin = was;
+    }
+  });
+});
+
 describe('changes the host did not mean', () => {
   it('refuses an empty or malformed pit, and never draws one for it', async () => {
     const before = canonicalize(core.state().pits);
