@@ -8,6 +8,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Recount after a send back**: OpenArena asks the head referee also when the head referee set a value after the send back and the scorer then sends the old number again.
 - **Correct a disqualification**: a team that a correction said was there no longer shows as a no-show when it is disqualified later. The form no longer offers to disqualify a no-show whose match does not count, and the results table shows both marks when a team has both.
 - **Emergency message on a phone**: a long word or web address in the message wraps on the scorer and head referee pages, and is no longer cut off.
+- **Final 2 after a correction**: when Final 1 is corrected to a tie while Final 2 is loaded, Final 2 leaves the schedule as soon as it is unloaded. Alliances and playoffs says which match waits, and no longer that an alliance is out.
 
 ## 0.1.0-beta.10
 

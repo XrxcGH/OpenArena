@@ -25,8 +25,8 @@ let ref: Device;
 const tablets = new Map<string, Device>();
 let seq = 0;
 
-const start = (): Promise<RunningCore> =>
-  startCore({ dataDir: join(root, 'event'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' }, { loopbackIsDesk: false });
+const start = (name = 'four'): Promise<RunningCore> =>
+  startCore({ dataDir: join(root, name, 'event'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: DEMO_EVENT_KEY, program: 'ftc', version: 'test' }, { loopbackIsDesk: false });
 
 /** Signs every device in: the same ones after a restart, since a scorer station belongs to its tablet. */
 async function signIn(): Promise<void> {
@@ -87,18 +87,23 @@ function sound(): void {
   expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
 }
 
-beforeAll(async () => {
-  root = mkdtempSync(join(tmpdir(), 'openarena-playoff-corrections-'));
-  core = await start();
+/** The demo event with every qualification played and a bracket of this many alliances. */
+async function open(allianceCount: number, name?: string): Promise<void> {
+  core = await start(name);
   await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
   await signIn();
-  ok(await desk.post('/api/playoffs/selection/start', { allianceCount: 4 }));
-  for (let i = 0; i < 4; i += 1) {
+  ok(await desk.post('/api/playoffs/selection/start', { allianceCount }));
+  for (let i = 0; i < allianceCount; i += 1) {
     const view = selectionView(state().playoffs)!;
     ok(await desk.post('/api/playoffs/selection/answer', { alliance: view.onClock!.alliance, team: view.available[0], response: 'accepted' }));
   }
   ok(await desk.post('/api/playoffs/selection/finish'));
   ok(await desk.post('/api/playoffs/bracket/publish'));
+}
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-playoff-corrections-'));
+  await open(4);
 }, 120_000);
 
 afterAll(async () => {
@@ -319,4 +324,35 @@ describe('a correction that changes who won a playoff match', () => {
     expect(row()).toEqual(before);
     expect(JSON.stringify(state().playoffs)).toBe(bracket);
   });
+});
+
+describe('a best of three finals', () => {
+  beforeAll(async () => {
+    await core.close();
+    // The devices of the first event are no longer signed in.
+    tablets.clear();
+    [desk, ref] = [undefined, undefined] as unknown as [Device, Device];
+    await open(2, 'two');
+  }, 120_000);
+
+  it('takes Final 2 off the schedule when it is unloaded after Final 1 became a tie', async () => {
+    await commit('f1m1', 6, 2);
+    await post('f1m1');
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    const tie = await correct('f1m1', gears(6, 6));
+    ok(tie);
+    expect(tie.body.says).toBe('Score corrected. Final 1 is replayed.');
+    const r = await desk.post('/api/match/unload', { matchKey: 'f2m1' });
+    ok(r);
+    expect(r.body.says).toBe('Final 2 is unloaded. Final 2 is off the schedule until the matches before it are decided.');
+    expect(state().matches.byKey.f2m1).toBeUndefined();
+    sound();
+    await commit('f1m2', 6, 2);
+    await post('f1m2');
+    expect(state().matches.byKey.f2m1).toBeDefined();
+    // One that stays on the schedule reads as before.
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    expect((await desk.post('/api/match/unload', { matchKey: 'f2m1' })).body.says).toBe('Final 2 is unloaded and back in the schedule.');
+    sound();
+  }, 60_000);
 });

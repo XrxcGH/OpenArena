@@ -77,6 +77,7 @@ export const MESSAGES = {
   'playoffs.reopenFirst': m('playoffs.reopenFirst', 'The alliances are set.', 'Reopen alliance selection first.'),
   'playoffs.shortAlliance': m('playoffs.shortAlliance', 'No team is left for alliance {alliance} to pick.', 'Finish alliance selection, and each alliance plays with the teams it has.'),
   'playoffs.updateFirst': m('playoffs.updateFirst', 'The bracket has not followed the last result yet, so {match} may have the wrong alliances.', 'Open Alliances and playoffs, press Update the bracket, then load the match.'),
+  'playoffs.waitsForEarlier': m('playoffs.waitsForEarlier', 'The matches before {matches} are not all decided.', 'Update the bracket to take {matches} off the schedule until they are.'),
   'playoffs.withdrawn': m('playoffs.withdrawn', 'Team {team} is withdrawn on Schedule, so it is not in alliance selection.', 'If the team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
   'playoffs.withdrawnList': m('playoffs.withdrawnList', 'Withdrawn on Schedule, so not in alliance selection: {teams}.', 'If a team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
 

@@ -75,6 +75,7 @@ export const PLAYOFF_SAYS = {
   cannotReturn: (team: string) => line('playoffs.cannotReturn', { team }),
   reopenFirst: line('playoffs.reopenFirst'),
   extraFinal: (titles: string[]) => line('playoffs.extraFinal', { matches: titles.join(' and ') }),
+  waitsForEarlier: (titles: string[]) => line('playoffs.waitsForEarlier', { matches: list(titles) }),
   offSchedule: (title: string) => line('playoffs.offSchedule', { match: title }),
   offUntilDecided: (title: string) => line('playoffs.offUntilDecided', { match: title }),
   otherAlliances: (titles: string[]) => line('playoffs.otherAlliances', { matches: list(titles) }),
