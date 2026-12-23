@@ -47,7 +47,7 @@ function run(pack: SeasonPack, formatId: string, o: { fields?: number; late?: (n
       if (w.kind !== 'schedule') continue;
       const fieldId = String((w.set % (o.fields ?? 1)) + 1);
       const match = { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId, scheduledStart: iso(newPlayoffStart(s, pace, now, w, fieldId)), sides: [] };
-      s.matches.order = placeBracketMatch(s.matches.order, s.matches.byKey, match);
+      s.matches.order = placeBracketMatch(s.matches.order, s.matches.byKey, match, format);
       s.matches.byKey[w.matchKey] = { match, state: 'scheduled', isReplay: false, period: null, startedAt: null };
       series[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
     }
@@ -131,6 +131,27 @@ describe('playoff start times', () => {
   it('puts a replay after the next match, and holds the ones that wait for it', () => {
     expect(run(ftc, 'double-8', { tie: ['M1', 'M7'] }).played.slice(0, 11)).toEqual(['M1', 'M2', 'M1 replay', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M7 replay', 'M9']);
     expect(run(frc, 'double-4', { tie: ['M5'] }).played.slice(0, 6)).toEqual(['M1', 'M2', 'M3', 'M4', 'M5', 'M5 replay']);
+  });
+
+  it.each([
+    ['double-4', [2, 2, 1]],
+    ['double-6', [2, 2, 2, 2, 1]],
+    ['double-8', [4, 4, 2, 2, 1]],
+  ] as const)('plays the replay of a tie before the next round starts: %s', (formatId, sizes) => {
+    const round = (m: string) => {
+      const n = /^M(\d+)/.exec(m)?.[1];
+      let end = 0;
+      return n ? sizes.findIndex((size) => Number(n) <= (end += size)) : sizes.length;
+    };
+    for (const pack of [frc, ftc]) {
+      if (!pack.playoffFormats.some((f) => f.id === formatId)) continue;
+      const matches = m(sizes.reduce((n: number, x) => n + x, 0));
+      for (const tie of [...matches.map((x) => [x]), matches]) {
+        const { played } = run(pack, formatId, { tie });
+        expect(played.map(round), `${tie.join()} tied: ${played.join()}`).toEqual(played.map(round).sort((a, b) => a - b));
+        for (const x of tie) expect(played).toContain(`${x} replay`);
+      }
+    }
   });
 
   it('counts a match on the field, and leaves another field alone', () => {

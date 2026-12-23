@@ -8,6 +8,7 @@
 
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
 import { initialState, withCorrectedBracket, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
+import type { PlayoffFormat } from '@openarena/schemas';
 import { BUILTIN_PACKS } from '../allinone/packs.js';
 import { alertsSlice } from './slices/alerts.js';
 import { matchesSlice } from './slices/matches.js';
@@ -24,7 +25,7 @@ import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
 import { pitsSlice } from './slices/pits.js';
 
-type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope) => OpenArenaState[K] };
+type Slices = { [K in keyof OpenArenaState]: (slice: OpenArenaState[K], ev: AnyEnvelope, format: PlayoffFormat | null) => OpenArenaState[K] };
 
 export const SLICES: Slices = {
   meta: metaSlice,
@@ -48,8 +49,9 @@ const seasonFormats = (state: OpenArenaState) => BUILTIN_PACKS.find((p) => p.pac
 
 export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   const next = { ...state };
+  const format = state.playoffs?.bracket.format ?? null;
   for (const key of Object.keys(SLICES) as Array<keyof OpenArenaState>) {
-    (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope) => unknown)(state[key], ev);
+    (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope, f: PlayoffFormat | null) => unknown)(state[key], ev, format);
   }
   // A bracket an earlier version published names no finals rule; it is worked out here.
   if (ev.type === 'playoff.bracket.published') return withPlayoffRules(next, seasonFormats(next));

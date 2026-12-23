@@ -16,7 +16,8 @@ import { bracketView, initialState, matchName, publicPlayoffs, selectionView } f
 import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { heldFromViewers } from '../src/http.js';
-import { replay, stateDigestInput } from '../src/state/reduce.js';
+import { BUILTIN_PACKS } from '../src/allinone/packs.js';
+import { reduce, replay, stateDigestInput } from '../src/state/reduce.js';
 import { playoffsSlice } from '../src/state/slices/playoffs.js';
 import { Device } from './device.js';
 
@@ -478,6 +479,22 @@ describe('a disqualification, a late correction, and a commit that stops partway
     const snap = JSON.parse(JSON.stringify(core.state())) as ReturnType<RunningCore['state']>;
     for (const r of Object.values(snap.scoring.results)) delete r.outcome;
     expect(stateDigestInput(replay([], snap))).toBe(digest);
+  });
+});
+
+describe('the replay of a tie in the last match of a round', () => {
+  it('comes before the next round in the match order of the log', () => {
+    const format = BUILTIN_PACKS.find((p) => p.packId === 'ftc-2026-27-biobuzz')!.playoffFormats.find((f) => f.id === 'double-8')!;
+    let state = initialState();
+    state = { ...state, playoffs: { ...state.playoffs, bracket: { ...state.playoffs.bracket, published: true, format, fieldId: '1' } } };
+    const add = (set: number, number: number) => {
+      const data = { matchKey: `sf${set}m${number}`, level: 'playoff', set, number, fieldId: '1', scheduledStart: '2027-02-06T18:00:00.000Z', sides: [], seriesId: `M${set}`, alliances: { red: 1, blue: 2 } };
+      state = reduce(state, { type: 'match.scheduled', source: 'openarena', at: '2027-02-06T18:00:00.000Z', data } as unknown as AnyEnvelope);
+    };
+    add(5, 1);
+    add(7, 1);
+    add(4, 2);
+    expect(state.matches.order).toEqual(['sf4m2', 'sf5m1', 'sf7m1']);
   });
 });
 

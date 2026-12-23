@@ -44,7 +44,7 @@ class Sim {
         bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
         if (this.s.matches.byKey[w.matchKey]) continue;
         const match = { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '', sides: [] };
-        this.s.matches.order = placeBracketMatch(this.s.matches.order, this.s.matches.byKey, match);
+        this.s.matches.order = placeBracketMatch(this.s.matches.order, this.s.matches.byKey, match, this.format);
         this.s.matches.byKey[w.matchKey] = { match, state: 'scheduled', isReplay: false, period: null, startedAt: null };
       }
     }

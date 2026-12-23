@@ -5,9 +5,10 @@
  * match starts or a result is posted.
  */
 
+import type { PlayoffFormat } from '@openarena/schemas';
 import type { MatchRecord, OpenArenaState } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
-import type { PlayoffWrite } from './playoffs.js';
+import { seriesSlot, type PlayoffWrite } from './playoffs.js';
 
 export interface PlayoffPace {
   /** From one match start to the next on one field. */
@@ -25,18 +26,38 @@ const waits = (r: MatchRecord | undefined): boolean => r?.state === 'scheduled' 
 const isBracket = (r: MatchRecord | undefined): boolean => r?.match.level === 'playoff' || r?.match.level === 'final';
 
 /** Bracket order: the playoff matches by number, then the finals. */
-const rank = (m: MatchRecord['match']): number => (m.level === 'final' ? 1000 : 0) + (m.set ?? 0);
+const rank = (m: Pick<MatchRecord['match'], 'level' | 'set'>): number => (m.level === 'final' ? 1000 : 0) + (m.set ?? 0);
+
+/** Each bracket entry's round, by `rank`, counted back from the finals (0): every entry comes one round before the first round that needs its result. */
+function roundsOf(format: PlayoffFormat): Map<number, number> {
+  const byId = new Map<string, number>();
+  const rounds = new Map<number, number>();
+  for (const entry of [...format.matches].reverse()) {
+    const round = byId.get(entry.id) ?? 0;
+    rounds.set(rank(seriesSlot(format, entry.id)), round);
+    for (const ref of [entry.red, entry.blue]) {
+      const from = 'winnerOf' in ref ? ref.winnerOf : 'loserOf' in ref ? ref.loserOf : null;
+      if (from !== null) byId.set(from, Math.max(byId.get(from) ?? 0, round + 1));
+    }
+  }
+  return rounds;
+}
 
 /**
  * The match order with a new bracket match in its place: before the first
  * waiting match that comes later in the bracket, because results schedule
  * matches out of turn (M5 and M7, then M6 and M8). A tie's replay goes after
- * the next match on its field, so the field plays on while its alliances rest.
+ * the next match on its field when that one is in the same round, so the field
+ * plays on while its alliances rest. The next round waits for the replay.
  */
-export function placeBracketMatch(order: readonly string[], byKey: Readonly<Record<string, MatchRecord>>, match: MatchRecord['match']): string[] {
+export function placeBracketMatch(order: readonly string[], byKey: Readonly<Record<string, MatchRecord>>, match: MatchRecord['match'], format: PlayoffFormat | null): string[] {
   const waiting = (k: string) => waits(byKey[k]) && isBracket(byKey[k]);
   let i = -1;
-  if (match.number > 1) i = order.findIndex((k) => waiting(k) && byKey[k]!.match.fieldId === match.fieldId) + 1;
+  if (match.number > 1 && format) {
+    const rounds = roundsOf(format);
+    const next = order.findIndex((k) => waiting(k) && byKey[k]!.match.fieldId === match.fieldId);
+    if (next >= 0 && rounds.get(rank(byKey[order[next]!]!.match)) === rounds.get(rank(match))) i = next + 1;
+  }
   if (i <= 0) i = order.findIndex((k) => waiting(k) && rank(byKey[k]!.match) > rank(match));
   return i < 0 ? [...order, match.matchKey] : [...order.slice(0, i), match.matchKey, ...order.slice(i)];
 }
@@ -92,7 +113,7 @@ export function newPlayoffStart(state: OpenArenaState, pace: PlayoffPace, nowMs:
   const slice = state.playoffs ?? emptyPlayoffs();
   const next: OpenArenaState = {
     ...state,
-    matches: { ...state.matches, byKey: { ...state.matches.byKey, [w.matchKey]: record }, order: placeBracketMatch(state.matches.order, state.matches.byKey, match) },
+    matches: { ...state.matches, byKey: { ...state.matches.byKey, [w.matchKey]: record }, order: placeBracketMatch(state.matches.order, state.matches.byKey, match, slice.bracket.format) },
     playoffs: { ...slice, bracket: { ...slice.bracket, matchSeries: { ...slice.bracket.matchSeries, [w.matchKey]: { seriesId: w.seriesId, red: w.red, blue: w.blue } } } },
   };
   return playoffStarts(next, pace, nowMs)[w.matchKey]!;

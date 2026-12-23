@@ -24,6 +24,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 - **Pit after a return**: a team that withdrew and comes back gets its old pit again if it is still free.
 - **Late teams in the rankings**: a team added after the first result is ranked at once.
+- **Replay of a tied playoff match**: it is played before the next round starts, as the FTC and FRC manuals say. Before, a tie in the last match of a round was replayed after the first match of the next round.
 - **Too few teams for playoffs**: the message gives the number of teams the smallest playoff really needs, and says what to do.
 - **Team list in setup**: **Save and continue** imports the list you pasted. Before, it was lost without a word.
 - **Make a schedule while a match runs**: Stop All, the match clock, and every tablet keep answering at once while OpenArena makes a schedule of any size. The known limit in the beta 9 notes no longer applies. Closing the page, opening another event, or stopping OpenArena ends the work, and no draft is made. The same seed still gives the same schedule.
