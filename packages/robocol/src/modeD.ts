@@ -2,13 +2,9 @@
  * Mode D: the OpenArena laptop is one team's Driver Station, and its STOP
  * control is that team's STOP. EXPERIMENTAL and UNVERIFIED.
  *
- * Decided shape (2026-12-20): a single team only, never multi-team. The
+ * A single team only, never multi-team. The
  * team's own Driver Station is off and has forgotten the hub network.
  * OpenArena never originates an INIT without this match's on-field tap.
- *
- * Test 2 note: with the link on the laptop and no relay, an OpenArena crash
- * leaves only the FTC SDK's 2.0 s silence stop, not test 2's 1 s. So Mode D
- * in the beta is for the bench and for robot control "test" only.
  */
 
 import type { FtcDsTiming } from '@openarena/domain';

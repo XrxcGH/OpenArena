@@ -6,7 +6,7 @@
  * serves Mode D (the team's STOP is the OpenArena laptop's control) and
  * Mode R (the relay parses the team's STOP from Driver Station packets).
  *
- * Decided rules (user decisions, 2026-12-20), with the row ids used in tests:
+ * Rules, with the row ids used in tests:
  * - R1  Every team STOP is sent or forwarded at once and never gated; it
  *       flushes this station's retransmit queue.
  * - R2  A team STOP in true AUTO latches until the TeleOp transition.
@@ -287,10 +287,6 @@ export function periodAt(s: StationState, now: number): StopPhase {
   if (t < teleopCueMs) return 'transition';
   return 'teleop';
 }
-
-// ---------------------------------------------------------------------------
-// Reducer
-// ---------------------------------------------------------------------------
 
 class Step {
   readonly actions: StationAction[] = [];
@@ -755,10 +751,6 @@ function onNotify(st: Step, now: number, kind: 'init' | 'run', name: string): vo
     transition,
   });
 }
-
-// ---------------------------------------------------------------------------
-// Mode R gates for Driver Station packets (pure)
-// ---------------------------------------------------------------------------
 
 export type GateRule = 'stopNeverGated' | 'A3systemInit' | 'latch' | 'initDuringPlay' | 'runOutsideWindow' | 'silent' | 'forward';
 
