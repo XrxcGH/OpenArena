@@ -40,10 +40,10 @@
   flex-wrap: wrap;
   margin: var(--space-3) 0 0;
 }
-.robot-panel .link-fresh {
+.robot-panel .link-ok {
   color: var(--go);
 }
-.robot-panel :is(.link-stale, .link-lost, .link-never) {
+.robot-panel .link-bad {
   color: var(--stop);
   font-weight: 700;
 }
