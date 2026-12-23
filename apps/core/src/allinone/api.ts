@@ -193,6 +193,9 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       myEntry: station ? (state.scoring.entries[m.match.matchKey]?.[station.stationId] ?? null) : null,
       // Sent back by the head referee and not in review again: the reason, '' when none was given.
       sentBack: m.state === 'scoring' && state.scoring.returned?.[m.match.matchKey] !== undefined ? { reason: state.scoring.returned[m.match.matchKey]! } : null,
+      // The tablet sends these two back with each entry, so the core can tell one made before the latest from another tablet or the last send back.
+      revs: Object.fromEntries(Object.values(state.scoring.entries[m.match.matchKey] ?? {}).map((x) => [x.stationId, x.rev])),
+      returns: state.scoring.returns?.[m.match.matchKey] ?? 0,
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device) : 'free';

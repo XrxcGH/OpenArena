@@ -52,7 +52,7 @@ import { seqKey } from '../state/slices/scoring.js';
 import type { PackRegistry } from './packs.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. */
-export type RefusalCode = 'stationTaken' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry';
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -68,6 +68,8 @@ export interface EngineDeps {
   eventKey: string;
   /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; dq: Record<string, string[]> }) => string | null;
+  /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
+  holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
 
 /** Who is asking: the roles this session holds. */
@@ -106,14 +108,18 @@ export function byOf(actor: Actor, prefer: Role[]): string {
 export class Engine {
   /** Last heartbeat per scorer station, in ms. Presence is not logged. */
   readonly presence = new Map<string, number>();
-  /** The device that holds each scorer station, and when it last sent. In memory only: a restart frees every claim. */
+  /** The device that holds each scorer station, and when it last sent. After a restart each holder counts as quiet, so only it or a new entry takes the station. */
   readonly claims = new Map<string, { device: string; seenAt: number }>();
+  /** The highest entry number each tablet was refused because another held the station. It never lands on its own later; Send again gives a new number. */
+  readonly #refused = new Map<string, number>();
   /** The last time another device was refused a station, in ms. */
   readonly contested = new Map<string, number>();
   /** What each station's tablet last said it holds: entries waiting to send, and entries the desk refused. */
   readonly reports = new Map<string, { queued: number; held: number; at: number }>();
 
-  constructor(private readonly d: EngineDeps) {}
+  constructor(private readonly d: EngineDeps) {
+    for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: -Infinity });
+  }
 
   // -------------------------------------------------------------------------
   // Context
@@ -667,9 +673,10 @@ export class Engine {
    * holds it. The holder always takes its own claim back. Presence takes only a
    * station no device holds, so a tablet left open on the same link never takes
    * one from a tablet that is off Wi-Fi for a while; it answers 200 and waits.
-   * An entry takes a station whose holder has been quiet for 30 s.
+   * An entry takes a station whose holder has been quiet for 30 s, unless it is
+   * stale: made before another tablet's newest, or refused here before.
    */
-  #claim(actor: Actor, stationId: string, how: 'entry' | 'presence'): CommandResult<never> | null {
+  #claim(actor: Actor, stationId: string, how: 'entry' | 'staleEntry' | 'presence'): CommandResult<never> | null {
     if (!STATION_CLAIMS || !actor.device) return null;
     const t = this.d.now().getTime();
     const h = this.claims.get(stationId);
@@ -677,10 +684,23 @@ export class Engine {
       this.contested.set(stationId, t);
       return refuse(this.stationTakenSays(stationId), 409, undefined, 'stationTaken');
     }
+    if (how === 'staleEntry') return refuse(says('aio.staleEntry').replace('{station}', this.#stationLabel(stationId)), 409, undefined, 'staleEntry');
     if (h && h.device !== actor.device && how === 'presence') return null;
-    if (h?.device !== actor.device) this.contested.delete(stationId);
     this.claims.set(stationId, { device: actor.device, seenAt: t });
+    if (h?.device !== actor.device) {
+      this.contested.delete(stationId);
+      this.#saveHolders();
+    }
     return null;
+  }
+
+  /** Scoring goes on when the machine folder cannot be written; only the memory of who held a station is lost. */
+  #saveHolders(): void {
+    try {
+      this.d.holders?.save(Object.fromEntries([...this.claims].map(([stationId, c]) => [stationId, c.device])));
+    } catch (err) {
+      console.error(`The scorer stations were not saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Who holds a station, from one device's view. A read never claims. */
@@ -713,6 +733,7 @@ export class Engine {
     const live = Boolean(h && this.d.now().getTime() - h.seenAt < CLAIM_LIVE_MS);
     this.claims.delete(stationId);
     this.contested.delete(stationId);
+    this.#saveHolders();
     if (!live) return { ok: true, events: [], body: { released: false }, says: `No tablet holds the ${label} station.` };
     const byRole = byOf(actor, ['official', 'desk']);
     return {
@@ -730,7 +751,7 @@ export class Engine {
    */
   scoreEntry(
     actor: Actor,
-    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown },
+    input: { matchKey?: unknown; stationId?: unknown; device?: unknown; seq?: unknown; values?: unknown; enteredAt?: unknown; startedAt?: unknown; final?: unknown; seenRev?: unknown; returns?: unknown },
   ): CommandResult<{ duplicate: boolean; rev: number }> {
     if (!has(actor, 'scorer')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
@@ -741,10 +762,17 @@ export class Engine {
     const seq = typeof input.seq === 'number' && Number.isInteger(input.seq) && input.seq > 0 ? input.seq : null;
     if (!device || !seq) return refuse('The entry is missing its tablet id or sequence number. Reload the scorer page.', 422, undefined, 'badEntry');
     // A duplicate is already logged, so it answers 200 even from a tablet that no longer holds the station.
-    const seen = this.state.scoring.stationSeq[seqKey(station.stationId, device)] ?? 0;
+    const from = seqKey(station.stationId, device);
+    const seen = this.state.scoring.stationSeq[from] ?? 0;
     if (seq <= seen) return { ok: true, events: [], body: { duplicate: true, rev: this.state.scoring.entries[String(input.matchKey)]?.[station.stationId]?.rev ?? 0 } };
-    const c = this.#claim(actor, station.stationId, 'entry');
-    if (c) return c;
+    // Stale: refused here before, or made before the tablet saw what another one sent. Counts, never clocks: a tablet's clock may be wrong.
+    const newest = this.state.scoring.entries[String(input.matchKey)]?.[station.stationId];
+    const passed = typeof input.seenRev === 'number' && newest?.device !== undefined && newest.device !== device && input.seenRev < newest.rev;
+    const c = this.#claim(actor, station.stationId, passed || seq <= (this.#refused.get(from) ?? 0) ? 'staleEntry' : 'entry');
+    if (c) {
+      this.#refused.set(from, Math.max(seq, this.#refused.get(from) ?? 0));
+      return c;
+    }
     this.presence.set(station.stationId, this.d.now().getTime());
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404, undefined, 'unknownMatch');
@@ -761,8 +789,10 @@ export class Engine {
     if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.#nowIso();
-    // Send final: this station is done. With no values it says zero is the answer.
-    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(input.final === true ? { final: true as const } : {}) };
+    // Send final: this station is done. With no values it says zero is the answer. A final made before the
+    // last send back answers the earlier check, so it lands as a working entry and the tablet asks again.
+    const final = input.final === true && !(typeof input.returns === 'number' && input.returns < (this.state.scoring.returns?.[record.match.matchKey] ?? 0));
+    const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(final ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
     return { ok: true, events: [ev], body: { duplicate: false, rev } };

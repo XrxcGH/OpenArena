@@ -65,8 +65,8 @@ async function boot(name: string): Promise<RunningCore> {
 }
 
 /** Codes, the event, teams, a published schedule, a desk device, and one scorer device per station. */
-async function setUp(core: RunningCore) {
-  const base = () => `http://127.0.0.1:${core.port}`;
+async function setUp(core: RunningCore, now = () => core) {
+  const base = () => `http://127.0.0.1:${now().port}`;
   const admin = new Device(base);
   expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
   for (const role of ['desk', 'official', 'scorer'] as const) {
@@ -146,8 +146,10 @@ describe('a scorer station bound to one tablet', () => {
     skew += CLAIM_LIVE_MS + 1_000;
     expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
     expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('free');
-    // Stop All above closed entries, but sending one still takes the station.
-    const took = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 1, values: {} });
+    // Stop All above closed entries, but sending a new one still takes the station. The refused one never does.
+    const resent = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 1, values: {} });
+    expect(resent.body.code).toBe('staleEntry');
+    const took = await b.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-b', seq: 2, values: {} });
     expect(took.status).toBe(409);
     expect(took.body.code).toBe('entriesClosed');
     expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
@@ -269,6 +271,106 @@ describe('a tablet back from a Wi-Fi gap', () => {
     expect(late.status).toBe(409);
     expect(late.body.code).toBe('stationTaken');
   });
+});
+
+describe('an old entry never takes a station or replaces a newer one', () => {
+  let core: RunningCore;
+  let d: Awaited<ReturnType<typeof setUp>>;
+  let b: Device;
+  const send = (t: Device, device: string, seq: number, gears: number, extra: Record<string, unknown> = {}) =>
+    t.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device, seq, values: { 's.red.autoGears': gears }, ...extra });
+  const gears = () => core.state().scoring.entries.qm1?.red?.flat?.['s.red.autoGears'];
+  beforeAll(async () => {
+    skew = 0;
+    core = await boot('stale');
+    d = await setUp(core);
+    b = await d.scorer();
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+  });
+  afterAll(async () => {
+    skew = 0;
+    await core.close();
+  });
+
+  it('refuses the same entry again after 30 s of quiet, whatever the tablet clock says', async () => {
+    const a = d.tablets.red;
+    const old = { enteredAt: '2030-01-01T00:00:00.000Z' };
+    expect((await send(b, 'tablet-b', 1, 1, old)).body.code).toBe('stationTaken');
+    expect((await send(a, 'tablet-a', 1, 5)).status).toBe(200);
+    skew += CLAIM_LIVE_MS + 1_000;
+    const again = await send(b, 'tablet-b', 1, 1, old);
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('staleEntry');
+    expect(again.body.says).toBe('Another tablet has been the Red scorer since this entry was made. Check the values, then tap Send again, or discard the entry.');
+    expect(gears()).toBe(5);
+    // The station stays with its own tablet.
+    expect((await send(a, 'tablet-a', 2, 6)).status).toBe(200);
+    expect((await a.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
+  });
+
+  it('refuses an entry made before the other tablet sent, even on its first try, and takes it once a person sends it again', async () => {
+    const a = d.tablets.red;
+    // The spare was off Wi-Fi: it last saw revision 1, and the desk now has 2.
+    skew += CLAIM_LIVE_MS + 1_000;
+    const late = await send(b, 'tablet-b', 2, 1, { seenRev: 1 });
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe('staleEntry');
+    expect(gears()).toBe(6);
+    expect((await a.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+    // Send again carries a new number and the revision the tablet sees now.
+    const ctx = (await b.get('/api/score/context?station=blue')).body.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1');
+    expect(ctx.revs).toEqual({ red: 2 });
+    skew += CLAIM_LIVE_MS + 1_000;
+    expect((await send(b, 'tablet-b', 3, 7, { seenRev: ctx.revs.red })).status).toBe(200);
+    expect(gears()).toBe(7);
+  });
+
+  it('refuses an old entry on a station the desk freed, and never holds up a tablet behind its own entries', async () => {
+    const a = d.tablets.red;
+    expect((await d.desk.post('/api/score/release', { stationId: 'red' })).status).toBe(200);
+    const old = await send(a, 'tablet-a', 3, 1, { seenRev: 2 });
+    expect(old.body.code).toBe('staleEntry');
+    expect(gears()).toBe(7);
+    // Two quick taps: the second was made before the tablet saw the first one's revision.
+    expect((await send(b, 'tablet-b', 4, 8, { seenRev: 3 })).status).toBe(200);
+    expect((await send(b, 'tablet-b', 5, 9, { seenRev: 3 })).status).toBe(200);
+    expect(gears()).toBe(9);
+  });
+});
+
+describe('scorer stations across a core restart', () => {
+  it('keeps the station for the tablet that was scoring, until it is freed', async () => {
+    skew = 0;
+    let core = await boot('restart');
+    try {
+      const d = await setUp(core, () => core);
+      const a = d.tablets.red;
+      const b = await d.scorer();
+      expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+      await presence(d.tablets);
+      expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+      expect((await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 1, values: {} })).status).toBe(200);
+      await core.close();
+      core = await boot('restart');
+      expect(core.state().matches.byKey.qm1?.state).toBe('running');
+      // The spare checks in first. It waits; the holder keeps its station.
+      expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+      const final = await a.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-a', seq: 2, values: {}, final: true });
+      expect(final.status, JSON.stringify(final.body)).toBe(200);
+      // A station the desk freed stays free across a restart.
+      const desk = d.desk;
+      expect((await desk.post('/api/score/release', { stationId: 'red' })).status).toBe(200);
+      await core.close();
+      core = await boot('restart');
+      expect((await b.post('/api/score/presence', { stationId: 'red' })).status).toBe(200);
+      expect((await b.get('/api/score/context?station=red')).body.stationClaim).toBe('mine');
+    } finally {
+      await core.close();
+    }
+    // Three core starts.
+  }, 30_000);
 });
 
 describe('refusal codes on scorer replies', () => {
