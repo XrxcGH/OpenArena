@@ -66,11 +66,9 @@ const FIELD_WORDS: Record<string, Words> = {
 };
 const GOAL_WORDS: Record<string, string> = { fuel: 'FUEL NEEDED', towerPoints: 'CLIMB (TOWER) POINTS NEEDED', swarm: 'LEAVE + PARK POINTS NEEDED', tips: 'TIPS NEEDED' };
 
-const TIER_WORDS: Record<string, Record<string, string>> = {
-  frc: { standard: 'REGIONAL OR DISTRICT', districtChampionship: 'DISTRICT CHAMP', firstChampionship: 'FIRST CHAMP' },
-  ftc: { standard: 'ALL OTHER EVENTS', regionalChampionship: 'REGIONAL CHAMP', firstChampionship: 'FIRST CHAMP' },
-};
-export const tierWords = (programId: string, tier: string): string => TIER_WORDS[programId]?.[tier] ?? tier.toUpperCase();
+const TIER_WORDS: Record<string, string> = { districtChampionship: 'DISTRICT CHAMP', regionalChampionship: 'REGIONAL CHAMP', firstChampionship: 'FIRST CHAMP' };
+/** An event level as its season calls it. The first level is every event below the championships of that season. */
+export const tierWords = (tiers: readonly string[], tier: string): string => (tier === 'standard' ? (tiers.includes('districtChampionship') ? 'REGIONAL OR DISTRICT' : 'ALL OTHER EVENTS') : (TIER_WORDS[tier] ?? tier.toUpperCase()));
 
 export const clockWords = (sec: number): string => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -232,10 +230,8 @@ const ON_OFF = [
 ];
 
 /** Every setting this event has, in page order. `pack` is the season's own pack, not the event's. Only settings something reads are here. */
-export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'programId' | 'eventTier'>): SettingDef[] {
-  const { programId } = settings;
+export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eventTier'>): SettingDef[] {
   const tier = settings.eventTier || 'standard';
-  const frc = programId === 'frc';
   const defs: SettingDef[] = [];
   const number = (key: string, area: SettingArea, tab: string, words: Words, unit: SettingUnit, start: number, min: number, max: number, lock: SettingLock, more: Partial<SettingDef> = {}): void => {
     defs.push({ key, area, tab, ...words, kind: 'number', unit, min, max, step: 1, start, official: settingWords({ unit }, start), officialValue: start, lock, ...more });
@@ -244,7 +240,7 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
   const l = lengthsOf(pack);
   if (l) {
     if (l.auto) number('match.autoSec', 'times', 'TIMES', { label: 'AUTO' }, 'clock', len(l.auto), 5, 60, 'lengths');
-    if (l.pause) number('match.pauseSec', 'times', 'TIMES', { label: 'PAUSE AFTER AUTO', help: programId === 'ftc' ? 'Drivers pick up controllers' : 'Before TELEOP starts' }, 'clock', len(l.pause), 0, 30, 'lengths');
+    if (l.pause) number('match.pauseSec', 'times', 'TIMES', { label: 'PAUSE AFTER AUTO', help: pack.sounds.some((s) => s.id === 'pickUp') ? 'Drivers pick up controllers' : 'Before TELEOP starts' }, 'clock', len(l.pause), 0, 30, 'lengths');
     const n = l.flex.length;
     const min = l.fixedSec + 10 * n;
     const parts = n > 1 ? `Changes the ${n} shifts, ${n} s a step` : l.fixedSec > 0 ? `The last ${clockWords(l.fixedSec)} stays as it is` : 'All of driver control';
@@ -260,7 +256,7 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
   points(fields.filter((f) => !isFoul(f)));
 
   if (pack.eventTiers.length > 1) {
-    defs.push({ key: 'event.tier', area: 'scoring', tab: 'RANKING BONUS', label: 'EVENT LEVEL', kind: 'choice', choices: pack.eventTiers.map((t) => ({ value: t, label: tierWords(programId, t) })), start: 'standard', official: 'NONE', officialValue: null, lock: 'scoring', home: 'event' });
+    defs.push({ key: 'event.tier', area: 'scoring', tab: 'RANKING BONUS', label: 'EVENT LEVEL', kind: 'choice', choices: pack.eventTiers.map((t) => ({ value: t, label: tierWords(pack.eventTiers, t) })), start: 'standard', official: 'NONE', officialValue: null, lock: 'scoring', home: 'event' });
   }
   for (const r of pack.ranking.rankingPointRules.filter(isGoal)) {
     const start = goalAt(r, tier);
@@ -275,11 +271,10 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
 
   if (pack.alliances) {
     const own = pack.alliances.size;
-    const sizes = frc ? [3, 4] : programId === 'ftc' ? [2, 3] : [own];
-    const official = tier === 'firstChampionship' && sizes.length > 1 ? sizes[1]! : own;
-    if (sizes.length > 1) {
-      defs.push({ key: 'selection.teamsPerAlliance', area: 'alliances', tab: 'ALLIANCES', label: 'TEAMS IN AN ALLIANCE', help: 'With the captain', kind: 'choice', unit: 'count', choices: sizes.map((n) => ({ value: n, label: String(n) })), start: own, official: String(official), officialValue: official, lock: 'selection' });
-    }
+    const sizes = [own, own + 1];
+    // Both manuals give an alliance one team more at the FIRST Championship.
+    const official = tier === 'firstChampionship' ? own + 1 : own;
+    defs.push({ key: 'selection.teamsPerAlliance', area: 'alliances', tab: 'ALLIANCES', label: 'TEAMS IN AN ALLIANCE', help: 'With the captain', kind: 'choice', unit: 'count', choices: sizes.map((n) => ({ value: n, label: String(n) })), start: own, official: String(official), officialValue: official, lock: 'selection' });
     const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2).sort((a, b) => a - b);
     if (counts.length > 1) {
       defs.push({ key: 'selection.allianceCount', area: 'alliances', tab: 'ALLIANCES', label: 'ALLIANCES', help: 'BY TEAMS: the count the rules give', kind: 'choice', choices: [{ value: 'auto', label: 'BY TEAMS' }, ...counts.map((c) => ({ value: c, label: String(c) }))], start: 'auto', official: 'BY TEAMS', officialValue: 'auto', lock: 'selection', home: 'event' });
@@ -287,7 +282,9 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
   }
 
   const s = pack.schedule;
-  number('schedule.matchesPerTeam', 'schedule', 'MATCHES', { label: 'MATCHES FOR EACH TEAM' }, 'count', s.matchesPerTeamDefault, s.surrogateMatchIndex ?? 1, 20, 'schedule', { official: programId === 'ftc' ? s.matchesPerTeamOptions.join(' OR ') : 'NONE', officialValue: programId === 'ftc' ? s.matchesPerTeamDefault : null });
+  // A manual that sets the number gives one or two. A longer list is only what the schedule offers.
+  const ruled = s.matchesPerTeamOptions.length <= 2;
+  number('schedule.matchesPerTeam', 'schedule', 'MATCHES', { label: 'MATCHES FOR EACH TEAM' }, 'count', s.matchesPerTeamDefault, s.surrogateMatchIndex ?? 1, 20, 'schedule', { official: ruled ? s.matchesPerTeamOptions.join(' OR ') : 'NONE', officialValue: ruled ? s.matchesPerTeamDefault : null });
   number('schedule.restMin', 'schedule', 'MATCHES', { label: 'REST BETWEEN MATCHES', help: 'For every team' }, 'min', s.minTurnaroundMin, 0, 60, 'schedule');
 
   if (pack.playoffFormats.length > 0) {
