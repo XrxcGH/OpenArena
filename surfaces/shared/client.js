@@ -48,6 +48,38 @@ export async function fetchSeason() {
 }
 
 /**
+ * Reads the season now, and again when the open event has another season
+ * pack. Returns the function that takes each public state.
+ * @param {(season: any) => void} onSeason
+ * @returns {(state: any) => void}
+ */
+export function followSeason(onSeason) {
+  /** @type {string | null} */
+  let asked = null;
+  /** @type {string | null} */
+  let have = null;
+  /** @param {string | null} packId */
+  const load = (packId) => {
+    asked = packId;
+    fetchSeason().then(
+      (s) => {
+        have = s.pack?.packId ?? null;
+        onSeason(s);
+      },
+      () => {
+        // The page works without it. The next state asks again.
+        asked = null;
+      },
+    );
+  };
+  load(null);
+  return (state) => {
+    const packId = state?.event?.seasonPackId;
+    if (packId && packId !== asked && packId !== have) load(packId);
+  };
+}
+
+/**
  * The difference between the core's clock and this device's, in ms, so every
  * screen counts the match clock off the same time.
  */

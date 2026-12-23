@@ -21,6 +21,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **FRC score tables**: every part of teleop is under the name TELEOP.
 - **Head referee on a phone**: on a phone held upright, the foul counters for Red and Blue are under each other, so all of them can be reached. The page is no longer wider than the phone, so the desk link and **Commit score** are always in view.
 - **Practice on the head referee page**: a practice match says that it does not count. Before, the page called it the event record.
+- **Head referee page left open**: when the desk opens an event of another game, the page takes over that game's fouls and points without a reload. A notice such as "Sent back to the scorers." goes once it is no longer true.
 
 **Teams, pits, and playoffs**
 

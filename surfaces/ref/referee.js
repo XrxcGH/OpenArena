@@ -9,7 +9,7 @@
  * its values scored as zero, and any value set with a reason. Before commit,
  * scores say leads or tied.
  */
-import { fetchSeason, restartOnError } from '../shared/client.js';
+import { followSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
@@ -82,6 +82,10 @@ let lostBand = null;
 let dqStep = null;
 let line = '';
 let lineBad = false;
+/** @type {string | null} What the review said when an answer put the line up. The line goes once the review says something else. */
+let lineAt = null;
+/** @type {string | null} The event of the last answer. */
+let eventKey = null;
 /** @type {Set<string> | null} The matches on a field at the last answer, so the last line goes once another match is loaded. */
 let onField = null;
 let signingIn = false;
@@ -108,11 +112,15 @@ const timeOf = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 };
 
+/** Where a review stands, for the line that says what was done. @param {any} r */
+const reviewAt = (r) => (r?.view ? JSON.stringify([r.matchKey, r.view.record.state, r.view.counts?.sentFinal, r.view.dqMarks]) : null);
+
 /** Whether a match waits for the head referee, or with `running` also runs. A posted one never does. @param {{ state: string, unfinished?: unknown }} m @param {boolean} [running] */
 const inReview = (m, running = false) => m.state === 'scoring' || m.state === 'underReview' || (Boolean(m.unfinished) && m.state !== 'posted') || (running && m.state === 'running');
 
 async function refresh() {
   if (signingIn) return;
+  takeSeason(tabletState());
   const asked = chosen ?? held;
   const r = await get(`/api/review${asked ? `?match=${encodeURIComponent(asked)}` : ''}`);
   // The panel moved to another match while this answer was on its way.
@@ -156,6 +164,14 @@ async function refresh() {
     lastShape = '';
   }
   onField = loaded;
+  const event = tabletState()?.meta?.eventKey ?? null;
+  const at = reviewAt(r);
+  if (line && ((eventKey && event && event !== eventKey) || (lineAt && at && at !== lineAt))) {
+    line = '';
+    lastShape = '';
+  }
+  if (!line) lineAt = null;
+  eventKey = event ?? eventKey;
   // Redraw only when something changed, so a half-typed reason is not lost.
   const shape = JSON.stringify([
     r.matchKey,
@@ -198,7 +214,9 @@ async function act(what, p) {
   lineBad = !r.ok;
   if (r.ok) pending = {};
   lastShape = '';
+  lineAt = null;
   await refresh();
+  if (r.ok) lineAt = reviewAt(last);
   render();
 }
 
@@ -922,15 +940,12 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
   ];
 }
 
-fetchSeason()
-  .then((s) => {
-    season = s;
-    lastShape = '';
-    render();
-  })
-  .catch(() => {
-    // The panel works without the season; labels fall back to the core's words.
-  });
+// The panel works without the season; labels fall back to the core's words.
+const takeSeason = followSeason((s) => {
+  season = s;
+  lastShape = '';
+  render();
+});
 
 void refresh();
 setInterval(() => void refresh(), 1000);
