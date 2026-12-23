@@ -2,6 +2,97 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.8
+
+Released 2026-12-23.
+
+**Before you update**
+
+- **Set up every tablet and screen once more, and remove the old certificate from each one.** Beta 7 and older left a key on the OpenArena computer. On Android, anyone who copied it could pose as any website to a tablet that trusts the old certificate. The Displays page shows the steps for each kind of device. Do this before your event.
+- **If you must update on an event day**, tablets keep working with the old certificate until the event is over. Keep the laptop on the same network, because a new or changed network address ends the old certificate early.
+- **Robot control is off after every start**, and it now needs an admin code of at least 8 characters.
+- **Do not open a beta 8 event in beta 7.** That was not tested.
+
+**Certificates**
+
+- **New certificate**: tablets and screens install a certificate whose key is never saved. OpenArena deletes the old keys from its settings folder at the first start, or once the open event is over. It cannot find copies that other software made, such as a backup of the whole user folder.
+- **Renewal**: OpenArena makes a new certificate about once a season. It warns a month before, if you open it in that month, and does not change a working certificate while an event is on. The notice stays until you press **Every device is set up** on the Displays page.
+- **Checks on Displays**: the page lists devices that tried to connect and refused the certificate, and shows the certificate's name and fingerprint.
+- **Repairs**: one missing or damaged certificate file no longer means setting up every tablet again. A computer clock that was wrong for a while no longer ends a good certificate.
+
+**Stop All and saving**
+
+- **A full or failing disk**: Stop All and the emergency banner take effect on every screen even when the event log cannot be written. The desk says they are not saved yet, and they survive a restart. OpenArena logs them once the disk works. Scoring and commits still wait for the log.
+- **Restart waits**: OpenArena refuses a restart while a Stop All or banner change is not saved.
+- **Nothing covers Stop All**: in the desktop app, exports go straight to the event's exports folder, join codes save as a PDF, and opening a team list or stopping OpenArena no longer blocks the window. In a browser, join codes print from a separate tab, and team lists are pasted or dropped on the page.
+
+**Scoring**
+
+- **Fouls during the match**: the head referee can enter fouls while the match runs. The audience's live score, still marked Unofficial, changes at once.
+- **Fouls checked**: the head referee has a new button for this. A desk commit without it asks first, then allows it.
+- **Disqualifications**: one marked on the referee panel is saved at once, shows on the desk, and survives a reload or restart. The public sees it only after the commit.
+- **Referee panel**: it opens the running match by itself and stays on it, puts each foul count under the side that broke the rule, and lists the values nobody entered.
+- **Scorer tablets**: rows stay in place when a match ends. Values nobody entered are marked, and Send final lists them first. The reason for a send back stays on the screen, and Send now never sends the final.
+- **Lost stations**: Mark lost is for one station at a time. The desk says how many values stay and how many count as zero.
+- **Who committed**: Matches says whether the desk or the head referee committed, and shows no-shows.
+
+**Playoffs**
+
+- **FTC finals**: with 4, 6 or 8 alliances, an alliance is out at its second loss, as the manual says.
+- **FRC ties**: a tied match before the finals is decided by major foul points, then auto fuel points, then tower points. It is replayed only when all three are level. A tied final stays a tie. If no alliance has two wins after Final 3, up to three overtime matches follow.
+- **Post before you go on**: the desk must post the last qualification result before starting alliance selection, and a playoff result before loading the match that follows from it.
+- **Teams not taking part**: the desk can mark a team not taking part, before or during alliance selection. Its results and rank stay.
+- **Number of alliances**: every team that came to a qualification match counts. A team that never came does not.
+- **Short alliances in FTC**: when no team is left to pick, an alliance plays with the teams it has.
+- **Events from an older version**: a published bracket still opens, and a champion already decided stays. A tie that an older version replayed can be corrected as long as it stays a tie.
+
+**Screens and timers**
+
+- **Lost link**: screens, timers and tablets notice within about 5 seconds when their link goes silent, say so, and load what they missed. A field timer without a link keeps counting and says that it cannot show a stop.
+- **Audience display**: the final score's breakdown is no longer hidden, the whole playoff bracket fits, and a reloaded display keeps the final score.
+- **Timer sound**: the timer remembers its sound choice, asks for a tap when the browser needs one, and has a sound test. The desk shows whether each timer's sound is on.
+- **No-shows**: a station timer shows No-show beside a team the desk marked.
+- **Emergencies**: the emergency plate and MATCH STOPPED show on every connected screen as soon as the desk sends them. Before, a screen reloaded its data first, which could take many seconds on slow Wi-Fi.
+- **Results stay hidden until posted**: when the desk commits a result and posts it later, screens and the pit display show no new result, ranking or bracket move until the post.
+- **Venue screens**: long event, match, period and field names no longer cut or cover the scores, clocks and team numbers on the audience display, the pit display and the timers. Long team names still end in dots.
+- **Up next**: station numbers line up with their teams, and five-digit team numbers show whole.
+- **Playoff alliances**: the audience display names each side's alliance during a playoff match and on its final score.
+- **Running late**: a match past its scheduled start says Running late instead of counting down to a time long past.
+- **Last result**: correcting an earlier match no longer makes it the last result on the screens.
+- **Scoring is closed**: the audience display no longer says scorers sent their entries when a station was marked lost.
+- **Status cards**: a long message from the desk shows whole on the audience display.
+- **Pit display with two fields**: the card always says when a score is unofficial or a practice match does not count.
+- **Matches page**: Blue's score, the period names and Commit result stay inside the match card on laptop screens.
+
+**Events, setup and schedule**
+
+- **Deleting an event**: Delete takes only folders that OpenArena can prove belong to that event. A folder that a restore moved aside is listed on its own. The box says how many matches have scores and where the last backup is, and asks for the admin code.
+- **After a restore**: the Events list keeps showing the folder you were using.
+- **One OpenArena for each event**: a second OpenArena on the same computer cannot open an event that is already open.
+- **Restart from a browser**: New event, Open event, Finish setup and Restart finish from a browser on the OpenArena computer.
+- **Setup keeps your work**: when the admin sign-in ends, OpenArena asks for the code right there. Setup keeps its step and what you typed when OpenArena restarts.
+- **First match time**: the schedule needs a date and time for the first match. An empty box no longer means now.
+
+**Sign-in and the network**
+
+- **Wrong codes**: many wrong codes from the network slow new devices down and no longer lock everyone out. Signed-in devices and the OpenArena computer are not held up.
+- **Default code warning**: the Ready check warns when the code is still 2027 and tablets can connect.
+- **Spaces in a code**: spaces at the ends no longer matter. A correct code sent with Enter or Go opens the page at once.
+- **Floods**: a device on the event network can no longer stall or crash OpenArena by flooding it with requests.
+- **Robot control**: every bench test start is checked, on the simulator too. The robot tile is green only while OpenArena controls the robot.
+
+**Known limits**
+
+- **iPads, Fire tablets and physical phones were not tested** with the new certificate. Android was checked on an emulator, without Chrome.
+- **The front page does not show emergencies.** The display, overlay, pit, timer and tablet pages do, so leave public screens on one of those.
+- **A committed match cannot be replayed**, and OpenArena has no yellow or red cards yet.
+- **When both alliances are disqualified** in a playoff match, OpenArena calls it a tie. FTC says the alliance disqualified first loses.
+- **FRC packs that score alliances only** cannot use the FRC playoff tiebreakers.
+- **Check this backup** can pass a backup that is damaged. Keep more than one.
+- **A core that stops while the log cannot be written** does not start again until the disk works.
+- **A four-digit code can be guessed in a few days** by a device on your network. Use a longer code, and keep the Wi-Fi to crew devices.
+- **The event lock covers one computer.** Beta 7 does not take the lock, so do not run beta 7 and beta 8 on one event together.
+
 ## 0.1.0-beta.7
 
 Released 2026-12-22.
