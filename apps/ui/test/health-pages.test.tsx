@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip } from '../src/App.js';
+import { EmergencyStrip } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';

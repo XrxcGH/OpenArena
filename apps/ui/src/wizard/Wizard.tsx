@@ -239,15 +239,7 @@ export function Wizard() {
           <TeamImport />
           <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
           <Problems items={problems} />
-          <div className="actions" style={{ marginTop: 16 }}>
-            <button type="button" className="btn" onClick={back} disabled={busy}>
-              Back
-            </button>
-            <span className="spacer" />
-            <button type="button" className="btn primary" onClick={next} disabled={busy}>
-              Save and continue
-            </button>
-          </div>
+          <Nav busy={busy} onBack={back} onNext={next} />
         </>
       );
       break;
@@ -284,14 +276,12 @@ export function Wizard() {
   );
 }
 
-function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: (() => void) | null; onNext: () => void | Promise<unknown> }) {
+function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: () => void; onNext: () => void | Promise<unknown> }) {
   return (
     <div className="actions" style={{ marginTop: 16 }}>
-      {onBack ? (
-        <button type="button" className="btn" onClick={onBack} disabled={busy}>
-          Back
-        </button>
-      ) : null}
+      <button type="button" className="btn" onClick={onBack} disabled={busy}>
+        Back
+      </button>
       <span className="spacer" />
       <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
         Save and continue

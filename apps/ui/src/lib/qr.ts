@@ -24,10 +24,6 @@ const REMAINDER_BITS = [0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
 /** Format bits for level M. */
 const ECL_M_BITS = 0;
 
-// ---------------------------------------------------------------------------
-// GF(256) and Reed-Solomon
-// ---------------------------------------------------------------------------
-
 const EXP = new Uint8Array(512);
 const LOG = new Uint8Array(256);
 {
@@ -70,10 +66,6 @@ export function reedSolomon(data: readonly number[], degree: number): number[] {
   }
   return rem;
 }
-
-// ---------------------------------------------------------------------------
-// Encoding
-// ---------------------------------------------------------------------------
 
 export interface QrCode {
   version: number;
@@ -135,14 +127,15 @@ class Grid {
   }
 }
 
-function formatBits(mask: number): number {
+/** The format bits for a mask at level M (exported for tests). */
+export function qrFormatBits(mask: number): number {
   const data = (ECL_M_BITS << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i += 1) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   return ((data << 10) | rem) ^ 0x5412;
 }
 
-function versionBits(version: number): number {
+export function qrVersionBits(version: number): number {
   let rem = version;
   for (let i = 0; i < 12; i += 1) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
   return (version << 12) | rem;
@@ -151,7 +144,7 @@ function versionBits(version: number): number {
 const bit = (v: number, i: number) => ((v >>> i) & 1) !== 0;
 
 function drawFormat(g: Grid, mask: number): void {
-  const bits = formatBits(mask);
+  const bits = qrFormatBits(mask);
   for (let i = 0; i <= 5; i += 1) g.setFunction(8, i, bit(bits, i));
   g.setFunction(8, 7, bit(bits, 6));
   g.setFunction(8, 8, bit(bits, 7));
@@ -192,7 +185,7 @@ function drawFunctionPatterns(g: Grid, version: number): void {
   }
   drawFormat(g, 0);
   if (version >= 7) {
-    const bits = versionBits(version);
+    const bits = qrVersionBits(version);
     for (let i = 0; i < 18; i += 1) {
       const a = n - 11 + (i % 3);
       const b = Math.floor(i / 3);
@@ -314,11 +307,6 @@ export function encodeQr(text: string, forceMask?: number): QrCode {
   }
   return best!;
 }
-
-/** The format bits for a mask at level M, for tests. */
-export const qrFormatBits = formatBits;
-/** The version bits, for tests. */
-export const qrVersionBits = versionBits;
 
 /** An SVG path that draws the dark modules, one unit per module, with a 4-module quiet zone. */
 export function qrSvgPath(code: QrCode): string {

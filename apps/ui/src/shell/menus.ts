@@ -1,0 +1,116 @@
+import { GROUNDWORK_URL, PRODUCT_NAME } from '@openarena/domain';
+import { KEYS_HELP_EVENT } from './FieldKeys.js';
+import { requestPractice } from '../lib/practice.js';
+import { setUiScale, stepUiScale, UI_SCALES } from '../lib/uiScale.js';
+import { setColors, type Colors } from './appearance.js';
+import type { Theme } from './EventBar.js';
+import type { MenuEntry } from './Menu.js';
+import { setNavCollapsed } from './navCollapse.js';
+import type { TitleMenu } from './TitleBar.js';
+
+/** The title bar's menus: File, Edit, View, Event, and Help. Items are built when a menu opens. */
+export function buildMenus(c: {
+  inShell: boolean;
+  theme: Theme;
+  colors: Colors;
+  collapsed: boolean;
+  scale: number;
+  emergencyUp: boolean;
+  matchRunning: boolean;
+  go: (id: string) => void;
+  setTheme: (t: Theme) => void;
+  restartCore: () => Promise<void>;
+  openEmergency: (mode: 'raise' | 'clear') => void;
+  openStatusCard: () => void;
+  /** New event, Open event, Close event, and Recent events (events/menu.ts). */
+  eventItems: MenuEntry[];
+}): TitleMenu[] {
+  const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
+  const page = (label: string, id: string): MenuEntry => ({ label, onSelect: () => c.go(id), disabled: !c.inShell });
+  return [
+    {
+      id: 'file',
+      label: 'File',
+      access: 0,
+      items: () => [
+        ...c.eventItems,
+        page('Make a backup', 'reports'),
+        page('Export teams', 'teams'),
+        { kind: 'sep' },
+        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning, ...(c.matchRunning ? { desc: 'After this match ends' } : {}) },
+        ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
+      ],
+    },
+    {
+      id: 'edit',
+      label: 'Edit',
+      access: 0,
+      items: () => {
+        // Read the field that had the focus before the menu took it.
+        const el = document.activeElement;
+        const editable = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (!el.disabled && !el.readOnly ? el : null) : null;
+        const run = (cmd: string) => () => {
+          editable?.focus();
+          document.execCommand(cmd);
+        };
+        const text = (label: string, cmd: string, shortcut: string): MenuEntry => ({ label, onSelect: run(cmd), disabled: !editable, shortcut });
+        return [
+          ...(editable ? [] : [{ kind: 'title' as const, label: 'Click in a text field to edit its text' }]),
+          text('Undo', 'undo', 'Ctrl+Z'),
+          text('Redo', 'redo', 'Ctrl+Y'),
+          { kind: 'sep' },
+          text('Cut', 'cut', 'Ctrl+X'),
+          text('Copy', 'copy', 'Ctrl+C'),
+          text('Paste', 'paste', 'Ctrl+V'),
+          text('Select all', 'selectAll', 'Ctrl+A'),
+        ];
+      },
+    },
+    {
+      id: 'view',
+      label: 'View',
+      access: 0,
+      items: () => [
+        { label: 'Dark mode', checked: c.theme === 'dark', onSelect: () => c.setTheme('dark') },
+        { label: 'Light mode', checked: c.theme === 'light', onSelect: () => c.setTheme('light') },
+        { kind: 'sep' },
+        { label: 'Iris theme', checked: c.colors === 'iris', onSelect: () => setColors('iris') },
+        { label: 'Graphite theme', checked: c.colors === 'graphite', onSelect: () => setColors('graphite') },
+        { kind: 'sep' },
+        { label: 'Collapse the side menu', checked: c.collapsed, onSelect: () => setNavCollapsed(!c.collapsed) },
+        { kind: 'sep' },
+        { label: 'Zoom in', shortcut: 'Ctrl+=', disabled: c.scale >= UI_SCALES[4], onSelect: () => setUiScale(stepUiScale(c.scale, 1)) },
+        { label: 'Zoom out', shortcut: 'Ctrl+-', disabled: c.scale <= UI_SCALES[0], onSelect: () => setUiScale(stepUiScale(c.scale, -1)) },
+        { label: `Actual size (now ${Math.round(c.scale * 100)}%)`, shortcut: 'Ctrl+0', disabled: c.scale === 1, onSelect: () => setUiScale(1) },
+      ],
+    },
+    {
+      id: 'event',
+      label: 'Event',
+      access: 3,
+      items: () => [
+        page('Event', 'event'),
+        page('Teams', 'teams'),
+        page('Schedule', 'schedule'),
+        page('Matches', 'matches'),
+        { label: 'Start a practice match', shortcut: 'Ctrl+Shift+P', onSelect: () => { c.go('matches'); requestPractice(); }, disabled: !c.inShell },
+        page('Results and rankings', 'results'),
+        { kind: 'sep' },
+        c.emergencyUp
+          ? { label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }
+          : { label: 'Raise the emergency banner', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+        { label: 'Show a status card', onSelect: () => c.openStatusCard(), disabled: !c.inShell },
+      ],
+    },
+    {
+      id: 'help',
+      label: 'Help',
+      access: 0,
+      items: () => [
+        { label: 'Keys and buttons', shortcut: '?', onSelect: () => window.dispatchEvent(new Event(KEYS_HELP_EVENT)), disabled: !c.inShell },
+        page(`About ${PRODUCT_NAME}`, 'about'),
+        { label: 'Groundwork Robotics website', desc: 'Opens in your browser', onSelect: () => void window.open(GROUNDWORK_URL, '_blank', 'noopener') },
+      ],
+    },
+  ];
+}

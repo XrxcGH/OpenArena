@@ -6,7 +6,6 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { says } from '@openarena/domain';
 import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {

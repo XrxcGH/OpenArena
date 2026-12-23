@@ -201,7 +201,7 @@ a:hover {
   /* Arriving: grows in with no overshoot. */
   transition: transform var(--dur-fast) var(--ease);
 }
-/* Line icons (App.tsx NavIcon, 18 px, drawn in currentColor), centered in a 20 px box that stays put in the rail. */
+/* Line icons (shell/icons.tsx, 18 px, drawn in currentColor), centered in a 20 px box that stays put in the rail. */
 .nav-icon {
   display: inline-flex;
   align-items: center;
@@ -401,11 +401,9 @@ a:hover {
   box-shadow: none;
 }
 
-/* ---------------------------------------------------------------- connection bar (top, 48 px: --bar-h) */
-/* ConnectionBar fits itself to the width by levels (useFitLevel): shorter status text, the build chip and other
-   details into the "Robot details" popover, a compact address field, the idle "No OpMode" badge, and only then a
-   shortened OpMode name (.connbar-tight).  Below the tight level nothing on the bar shrinks below its content, so the
-   fit can measure the overflow; no @media breakpoints here, since they cannot see the UI scale in a browser. */
+/* ---------------------------------------------------------------- event bar (top, 48 px: --bar-h) */
+/* The event bar fits itself to the width by levels (useFitLevel). No @media breakpoints decide its content, since they cannot
+   see the UI scale in a browser. */
 .connbar {
   height: var(--bar-h);
   flex: none;
@@ -430,44 +428,6 @@ a:hover {
   flex: none;
   background: var(--border);
 }
-/* The address field: one rounded well holding the link dot, the address, and the recent-addresses button. */
-.connbar-addr {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: none;
-  height: var(--control-h);
-  padding: 0 3px 0 12px;
-  background: var(--panel);
-  border: 1px solid var(--border-input);
-  border-radius: var(--radius-sm);
-  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
-}
-.connbar-addr:where(:hover) {
-  border-color: var(--accent);
-}
-/* The well shows the ring while the address input has the focus (the recent button shows its own). */
-.connbar-addr:where(:has(.input:focus)) {
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
-}
-.connbar-addr .input {
-  width: 138px;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  font-size: var(--t-dense);
-}
-.connbar-addr .input:focus {
-  box-shadow: none;
-}
-.connbar-recent {
-  flex: none;
-}
 .connbar-status {
   display: inline-flex;
   align-items: center;
@@ -475,18 +435,6 @@ a:hover {
   font-size: var(--t-dense);
   color: var(--text-2);
   white-space: nowrap;
-}
-.connbar-status-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--t-dense);
-  color: var(--text-2);
-  text-align: left;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  cursor: pointer;
 }
 .connbar-status-icon {
   display: inline-block;
@@ -496,100 +444,6 @@ a:hover {
 }
 .connbar-status.icon-only .connbar-status-icon {
   width: auto;
-}
-/* The round trip keeps one width from "0 ms" to "999 ms" (left-aligned, so the spare room sits after it): the bar
-   does not jump as it changes, and the fit only measures again for a reading over a second. */
-.connbar-latency {
-  display: inline-block;
-  min-width: 6ch;
-  font-variant-numeric: tabular-nums;
-}
-.connbar-op {
-  flex: none;
-}
-.connbar-op-name {
-  min-width: 0;
-}
-.connbar-battery {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-.connbar-stop {
-  flex: none;
-  animation: kf-pop-in var(--dur) var(--ease-spring) both;
-}
-.connbar-build,
-.connbar-more {
-  flex: none;
-}
-/* Last level: the robot group may shrink, and the OpMode name inside the badge shortens (its tooltip and the
-   details popover have the full name).  The padding keeps focus rings inside the clip box. */
-.connbar-tight .connbar-robot {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  padding: var(--space-1);
-  margin: calc(-1 * var(--space-1));
-}
-.connbar-tight .connbar-op {
-  flex: 0 1 auto;
-  min-width: 0;
-  /* the name shortens first (.truncate); past that the badge clips its own words, never painting over the battery */
-  overflow: hidden;
-}
-.connbar-rec {
-  flex: none;
-  color: var(--stop);
-  border-color: var(--stop);
-  font-variant-numeric: tabular-nums;
-}
-/* The elapsed time keeps one width up to "99:59", so the bar does not grow past its fit as minutes go by. */
-.connbar-rec-time {
-  display: inline-block;
-  min-width: 5ch;
-  text-align: left;
-}
-.rec-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--stop);
-  flex: none;
-}
-.connbar-theme-icon {
-  display: inline-grid;
-  place-items: center;
-  animation: kf-spin-in var(--dur-slow) var(--ease-spring) both;
-}
-.connbar-theme-svg {
-  display: block;
-}
-/* The "Robot details" popover (looks like a menu; it is a small dialog of facts). */
-.connbar-details {
-  min-width: 240px;
-  padding: 4px 6px 8px;
-}
-.connbar-details-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 2px 10px 0;
-}
-.connbar-details-row {
-  display: grid;
-  grid-template-columns: minmax(max-content, 9em) minmax(0, 1fr);
-  gap: var(--space-3);
-  align-items: baseline;
-  font-size: var(--t-dense);
-}
-.connbar-details-row dt {
-  color: var(--muted);
-}
-.connbar-details-row dd {
-  margin: 0;
-  color: var(--text);
-  overflow-wrap: anywhere;
 }
 @media (max-width: 1040px) {
   .connbar {
@@ -602,10 +456,9 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------- status bar (bottom, always visible) */
-/* StatusBar fits itself to the width by levels (useFitLevel), like the connection bar: every column is at least
-   as wide as its content, so a bar that does not fit overflows (and the next level drops a detail) instead of
-   cutting text.  The middle stays centered while the sides have room.  Only the last levels (.statusbar-tight)
-   let the middle shorten; the very last one also shortens the fault chip to "Fault". */
+/* StatusBar fits itself to the width by levels (useFitLevel): every column is at least as wide as its content, so a bar that
+   does not fit overflows (and the next level drops a detail) instead of cutting text.  The middle stays centered while the
+   sides have room.  Only the last levels (.statusbar-tight) let the middle shorten. */
 .statusbar {
   height: var(--status-h);
   flex: none;
@@ -683,25 +536,6 @@ a:hover {
 .statusbar-item:last-child {
   padding-right: 0;
 }
-.statusbar-key {
-  color: var(--muted);
-}
-/* The reading keeps one width as the digits change (so the bar does not jitter or need a new fit). */
-.statusbar-latency {
-  display: inline-block;
-  min-width: 6ch;
-  text-align: right;
-}
-.statusbar-sep {
-  color: var(--muted);
-  flex: none;
-}
-/* "Team 12345" in the middle: the middle's text color, digits of one width, never shortened (a fit level drops it). */
-.statusbar-team {
-  flex: none;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 
 /* ====================================================================================================
    LAYOUT HELPERS
@@ -759,15 +593,6 @@ a:hover {
 .spacer {
   flex: 1;
 }
-.split {
-  display: flex;
-  gap: var(--space-4);
-  min-height: 0;
-}
-.scroll {
-  overflow: auto;
-  min-height: 0;
-}
 
 /* ---------------------------------------------------------------- cards */
 .panel {
@@ -777,17 +602,6 @@ a:hover {
   border-radius: var(--radius);
   padding: var(--panel-pad);
   box-shadow: var(--shadow-1);
-}
-.panel-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-  font-family: var(--font-head);
-  font-size: var(--t-h3);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
 }
 .card {
   background: var(--panel);
@@ -886,24 +700,6 @@ a:hover {
   font-size: var(--t-hint);
   line-height: 1.45;
 }
-.num-big {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  line-height: 1;
-}
-.code {
-  font-family: var(--font-mono);
-  font-size: var(--t-small);
-  line-height: 1.5;
-  background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-3);
-  white-space: pre-wrap;
-  word-break: break-word;
-  overflow: auto;
-}
 .kbd {
   display: inline-block;
   min-width: 22px;
@@ -918,17 +714,8 @@ a:hover {
   line-height: 1.5;
   text-align: center;
 }
-.text-go {
-  color: var(--go);
-}
-.text-stop {
-  color: var(--stop);
-}
 .text-warn {
   color: var(--warn);
-}
-.text-accent {
-  color: var(--accent);
 }
 .truncate {
   overflow: hidden;
@@ -1072,22 +859,6 @@ a:hover {
   min-width: var(--control-h-sm);
   padding: 0 6px;
   font-size: 13px;
-}
-.btn.block {
-  display: flex;
-  width: 100%;
-}
-.btn.busy {
-  pointer-events: none;
-  opacity: 0.85;
-}
-.btn.busy::before {
-  content: '';
-  width: 16px;
-  height: 2px;
-  flex: none;
-  background: linear-gradient(currentColor, currentColor) 0 0 / 40% 100% no-repeat, var(--border);
-  animation: kf-bar-sweep 1.2s var(--ease-in-out) infinite;
 }
 .btn:focus-visible {
   outline: 2px solid transparent; /* forced colors draw it */
@@ -1294,19 +1065,6 @@ input[type='range']:focus-visible {
 .switch:where(:has(input:disabled)) {
   cursor: not-allowed;
 }
-.switch.big .switch-track {
-  width: 60px;
-  height: 32px;
-}
-.switch.big .switch-track::after {
-  top: 3px;
-  left: 3px;
-  width: 24px;
-  height: 24px;
-}
-.switch.big input:checked + .switch-track::after {
-  transform: translateX(28px);
-}
 
 /* ---------------------------------------------------------------- segmented control */
 .seg {
@@ -1346,15 +1104,6 @@ input[type='range']:focus-visible {
   color: var(--btn-primary-text);
   /* The primary button edge: Iris Light in dark, since Iris Deep is 1.33 to 1.59:1 on the dark surfaces; the fill color in light. */
   box-shadow: var(--shadow-1), inset 0 0 0 1px var(--btn-primary-border);
-}
-/* A theme other than Iris: a custom accent can bring the selected fill close to the well, so the
-   selected segment also gets an inset ring in its text color (a cue that is not only a fill color; same height).
-   Iris has no ring, so the default look is unchanged.  Keyboard focus keeps its ring outside. */
-:root[data-theme-colors] .seg button.active {
-  box-shadow: var(--shadow-1), inset 0 0 0 2px color-mix(in srgb, var(--btn-primary-text) 35%, transparent);
-}
-:root[data-theme-colors] .seg button.active:focus-visible {
-  box-shadow: var(--focus-ring), inset 0 0 0 2px color-mix(in srgb, var(--btn-primary-text) 35%, transparent);
 }
 .seg button:where(:disabled) {
   opacity: 0.5;
@@ -1438,9 +1187,6 @@ input[type='range']:focus-visible {
 .dot.warn {
   background: var(--warn);
 }
-.dot.warn.live {
-  animation: kf-pulse 1s var(--ease-in-out) infinite;
-}
 .dot.err {
   background: var(--stop);
 }
@@ -1507,7 +1253,7 @@ input[type='range']:focus-visible {
   background: var(--panel-hover);
 }
 /* A status badge's soft fill stacked on the hovered row is lighter than the surfaces its color is measured on
-   (brand.css MEASURED CONTRAST): it keeps its fill and uses --text, which stays above 4.5:1 for any team color. */
+   (tokens.css): it keeps its fill and uses --text, which stays above 4.5:1 for any team color. */
 .table tr:hover td .badge:is(.ok, .warn, .err, .info) {
   color: var(--text);
 }
@@ -1553,21 +1299,6 @@ input[type='range']:focus-visible {
 }
 .kv > :nth-child(odd) {
   color: var(--muted);
-}
-.diff-before,
-.diff-after {
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--t-small);
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.diff-before {
-  background: var(--stop-soft);
-}
-.diff-after {
-  background: var(--go-soft);
 }
 
 /* ====================================================================================================
@@ -1633,7 +1364,7 @@ input[type='range']:focus-visible {
   app-region: no-drag;
 }
 /* The dialog is centered in the window, and keeps clear of the toast lane (z 120, above the backdrop) while toasts
-   show: --toast-clear (set by <ToastHost/>, components/toast.tsx) is the height from the lane's top to the window's
+   show: --toast-clear (set by <ToastHost/>) is the height from the lane's top to the window's
    bottom.  The spacer under the dialog is at least that tall less the backdrop's padding, so a short dialog stays
    centered and a tall one moves up and gets shorter (its body scrolls) instead of having its buttons under a toast. */
 .modal-backdrop {
@@ -1808,14 +1539,6 @@ input[type='range']:focus-visible {
   font-size: var(--t-small);
   white-space: normal;
 }
-/* The ✓ of an item that has both an icon and a checked state (the icon keeps .menu-icon).  A fixed column, so the
-   label does not shift when the item is toggled.  --accent on --panel is AA in both themes, also on the soft fill. */
-.menu-item .menu-check {
-  width: 14px;
-  flex: none;
-  color: var(--accent);
-  text-align: center;
-}
 .menu-item .menu-shortcut {
   flex: none;
   margin-left: var(--space-3);
@@ -1840,9 +1563,9 @@ input[type='range']:focus-visible {
 }
 
 /* Toasts: one placement for the whole app.  .toast-lane is a row of the app's column, between the page area and the
-   replay and status bars.  Closed it is 0 px tall; .open grows it to its toasts' height (grid rows 0fr -> 1fr, so the
+   status bar.  Closed it is 0 px tall; .open grows it to its toasts' height (grid rows 0fr -> 1fr, so the
    height animates without measuring) and the page area above gets shorter by that much.  A toast therefore never
-   covers a card or the field (the audit's toast-covers check guards this).  Toasts line up at the right, newest last.
+   covers a card or the field.  Toasts line up at the right, newest last.
    A lone toast is as wide as its text (up to 520 px).  Two or more share a row and an even width (320 to 520 px each),
    so the lane is one toast tall instead of a stack of wide toasts; they wrap to a second row only when the page area
    is too narrow for two (under about 700 px).  Reduced motion: the durations collapse, so the lane just opens.
@@ -1958,13 +1681,6 @@ input[type='range']:focus-visible {
   word-break: break-word;
   text-wrap: pretty;
 }
-.toast .toast-title {
-  margin-bottom: 2px;
-  font-weight: 650;
-}
-.toast .toast-action {
-  margin-top: var(--space-2);
-}
 .toast .toast-close {
   width: 24px;
   height: 24px;
@@ -1998,7 +1714,7 @@ input[type='range']:focus-visible {
 }
 
 /* ====================================================================================================
-   STATES: empty, no data, skeleton, spinner
+   STATES: empty, spinner
    ==================================================================================================== */
 .empty {
   padding: var(--space-8) var(--space-5);
@@ -2039,34 +1755,6 @@ input[type='range']:focus-visible {
   gap: var(--space-2);
   margin-top: var(--space-4);
 }
-.nodata {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 100%;
-  padding: var(--space-1);
-  color: var(--muted);
-  font-size: var(--t-hint);
-  text-align: center;
-}
-.skeleton {
-  position: relative;
-  overflow: hidden;
-  min-height: 1em;
-  border-radius: var(--radius-sm);
-  background: var(--panel-2);
-  color: transparent;
-  user-select: none;
-}
-.skeleton::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--accent-soft), transparent);
-  transform: translateX(-100%);
-  animation: kf-shimmer 1.4s var(--ease-in-out) infinite;
-}
 /* The OpenArena loader: a 2 px bar, 24 px wide (.lg 48 px), sweeping across a --border track. No product mark. */
 .spinner {
   display: inline-block;
@@ -2106,26 +1794,6 @@ input[type='range']:focus-visible {
     transform: none;
   }
 }
-@keyframes kf-slide-down {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes kf-pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 @keyframes kf-modal-in {
   from {
     opacity: 0;
@@ -2156,36 +1824,6 @@ input[type='range']:focus-visible {
     transform: none;
   }
 }
-/* Kept for older references. */
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes kf-spin-in {
-  from {
-    opacity: 0;
-    transform: rotate(-90deg) scale(0.6);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes kf-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
-}
 @keyframes kf-dot-live {
   0% {
     box-shadow: 0 0 0 0 var(--go-soft);
@@ -2197,75 +1835,8 @@ input[type='range']:focus-visible {
     box-shadow: 0 0 0 0 transparent;
   }
 }
-@keyframes kf-flash {
-  from {
-    background-color: var(--accent-soft);
-  }
-  to {
-    background-color: transparent;
-  }
-}
-@keyframes kf-shake {
-  0%,
-  100% {
-    transform: none;
-  }
-  25% {
-    transform: translateX(-4px);
-  }
-  75% {
-    transform: translateX(4px);
-  }
-}
-/* The small loader: draw the trace in from the dot (left to right, as the trace runs), hold, dim, again.  The wipe
-   starts at 74% from the right, just past the dot and its joins (x 75 of the mask's 14..251), so the dot never
-   wipes, and the mark dims to 35% rather than vanishing, so the dot never blinks out. */
-@keyframes kf-mark-draw {
-  0% {
-    clip-path: inset(0 74% 0 0);
-    opacity: 0.35;
-  }
-  15% {
-    opacity: 1;
-  }
-  55% {
-    clip-path: inset(0 0 0 0);
-  }
-  82% {
-    opacity: 1;
-  }
-  100% {
-    clip-path: inset(0 0 0 0);
-    opacity: 0.35;
-  }
-}
-@keyframes kf-shimmer {
-  to {
-    transform: translateX(100%);
-  }
-}
-
 .fade-in {
   animation: kf-fade-in var(--dur) var(--ease) both;
-}
-.slide-up {
-  animation: kf-slide-up var(--dur-slow) var(--ease) both;
-}
-.slide-down {
-  animation: kf-slide-down var(--dur-slow) var(--ease) both;
-}
-.pop-in {
-  animation: kf-pop-in var(--dur) var(--ease-spring) both;
-}
-.pulse {
-  animation: kf-pulse 1.6s var(--ease-in-out) infinite;
-}
-.flash {
-  animation: kf-flash 600ms var(--ease) both;
-  border-radius: var(--radius-sm);
-}
-.shake {
-  animation: kf-shake 0.28s var(--ease-in-out);
 }
 /* Pages fade in, opacity only, in 120 ms (--dur-fast; almost zero under reduced motion), so an operator never reads a
    washed out page.  "backwards" (not "both") so a finished entrance leaves nothing behind.  Nothing inside a page
@@ -2315,17 +1886,9 @@ input[type='range']:focus-visible {
   animation-delay: 275ms;
 }
 
-/* A theme change (a preset click, a custom color committed, Revert) fades the window between the old and the new colors
-   (lib/themeColors.ts applyThemeWithFade, a view transition).  Skipped under reduced motion, during a picker drag, and
-   in the UI audit; --dur-slow collapses under reduced motion too. */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--dur-slow);
-}
-
-/* Reduced motion.  The duration tokens already collapse (brand.css); this also stops animations and transitions
+/* Reduced motion.  The duration tokens already collapse (tokens.css); this also stops animations and transitions
    that use fixed times in any stylesheet.  It is the one place that needs !important: an accessibility override
-   must win over every later rule.  The small loader stops drawing: the still mark at 45% says "working". */
+   must win over every later rule.  The loader stops sweeping: the still bar at 45% says "working". */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -2336,14 +1899,10 @@ input[type='range']:focus-visible {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
-  .spinner,
-  .btn.busy::before {
+  .spinner {
     animation: none !important;
     clip-path: none;
     opacity: 0.45;
-  }
-  .skeleton::after {
-    display: none;
   }
 }
 
@@ -2351,12 +1910,8 @@ input[type='range']:focus-visible {
    GROUNDWORK ENDORSEMENT : the Groundwork mark with "A GROUNDWORK ROBOTICS PROJECT" in Spline Sans
    Mono caps.  The mark is one color (--text: Graphite-like on Paper, Paper-like on Ink), never in a container, 20 px
    (its 90 unit top bar is 18 px; the minimum is 16 px), with more than one bar thickness of clear space; the line is
-   --muted (AA on every surface).  Geometry: components/brand/groundworkGeometry.ts.  The startup screen in index.html
-   has its own copy (it paints before this file loads); --groundwork-mark-mask draws the docs picture (docs.css).
+   --muted (AA on every surface).  Geometry: shell/brand.tsx.
    ==================================================================================================== */
-:root {
-  --groundwork-mark-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg stroke='%23000' stroke-width='10' stroke-linecap='butt' fill='none'%3E%3Cpath d='M50,18 V46'/%3E%3Cpath d='M5,46 H95'/%3E%3Cpath d='M20,64 H80'/%3E%3Cpath d='M35,82 H65'/%3E%3C/g%3E%3C/svg%3E");
-}
 .gw-endorse {
   display: inline-flex;
   align-items: center;
@@ -2393,11 +1948,6 @@ a.gw-endorse:hover .gw-endorse-line {
 /* ====================================================================================================
    RESPONSIVE (1024 x 640 up to 4K)
    ==================================================================================================== */
-@media (max-width: 900px) {
-  .split {
-    flex-direction: column;
-  }
-}
 @media (max-height: 700px) {
   .modal-backdrop {
     --modal-pad: var(--space-2);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeQr, forEachDataModule, interleave, maskApplies, qrFormatBits, qrVersionBits, reedSolomon, type QrCode } from '../src/lib/qr.js';
 
 /** A small reader for our own output: format bits, unmask, de-interleave, check error correction, and parse byte mode. */
-function decode(code: QrCode): string {
+function decode(code: QrCode): number[] {
   const m = code.modules;
   const n = code.size;
   let fmt = 0;
@@ -22,24 +22,20 @@ function decode(code: QrCode): string {
   expect(((fmt ^ 0x5412) >>> 13) & 3).toBe(0); // level M
   expect(qrFormatBits(mask)).toBe(fmt);
 
-  // Function modules: rebuild by encoding a same-version code and reading isFunction from a blank pass.
   const isFunction = functionMap(code.version, n);
   const bits: boolean[] = [];
   forEachDataModule(n, isFunction, (x, y) => bits.push(m[y]![x]! !== maskApplies(mask, x, y)));
   const bytes: number[] = [];
   for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | (b ? 1 : 0), 0));
-  return bytes as unknown as string;
+  return bytes;
 }
 
 function functionMap(version: number, n: number): boolean[][] {
-  // Every module the encoder never touches with data: compare two codes of the same version with different text.
   const a = encodeQr('a'.repeat(capacityFor(version)), 0);
-  const b = encodeQr('b'.repeat(capacityFor(version)), 0);
   expect(a.version).toBe(version);
   const map = Array.from({ length: n }, () => new Array<boolean>(n).fill(false));
-  // Positions that are identical across many inputs are function modules or coincidences; use known geometry instead.
+  // Function modules come from the standard's geometry, not from the encoder under test.
   for (let y = 0; y < n; y += 1) for (let x = 0; x < n; x += 1) map[y]![x] = isFunctionModule(version, n, x, y);
-  void b;
   return map;
 }
 
@@ -68,7 +64,7 @@ const EC: Array<[number, number, number, number, number]> = [
 ];
 
 function readText(code: QrCode): string {
-  const raw = decode(code) as unknown as number[];
+  const raw = decode(code);
   const [ec, g1, d1, g2, d2] = EC[code.version - 1]!;
   const blocks: number[][] = [];
   const sizes = [...new Array(g1).fill(d1), ...new Array(g2).fill(d2)] as number[];
