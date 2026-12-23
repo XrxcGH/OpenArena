@@ -22,6 +22,8 @@
   --t-hint: 13px;
   --t-small: 12px;
   --t-label: 12px;
+  /* Room for the longest page name, Alliances and playoffs, in the bold of the open page. */
+  --nav-w: 240px;
 }
 :root[data-theme='light'] {
   /* Paper on the light accent fill. */
