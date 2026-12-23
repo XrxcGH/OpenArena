@@ -181,6 +181,14 @@ describe('changing a published schedule', () => {
     expect(core.state().scoring.results.qm1!.sides.flatMap((x) => x.disqualified)).toEqual([]);
     expect(await noShows()).toBe('');
     expect((await d.ref.get('/api/review?match=qm1')).body.view.noShows).toEqual([]);
+    // It was there, so a disqualification after that is for a card, also once another correction follows.
+    for (const more of [{ dq: [noShowTeam] }, { values: { 's.red.teleopGears': 9 } }]) {
+      const again = await d.ref.post('/api/correction', { matchKey: 'qm1', ...more, reason: 'Red card.' });
+      expect(again.status, JSON.stringify(again.body)).toBe(200);
+      expect(core.state().scoring.results.qm1!.sides.flatMap((x) => x.disqualified)).toEqual([noShowTeam]);
+      expect(await noShows()).toBe('');
+      expect((await d.ref.get('/api/review?match=qm1')).body.view.noShows).toEqual([]);
+    }
   });
 
   it('previews a withdrawal without writing, withdraws, and puts a late team in those places', async () => {

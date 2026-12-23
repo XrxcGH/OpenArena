@@ -172,8 +172,30 @@ describe('results read in words', () => {
     expect(dqLines(s, 'qm1', ['99901', '99902'])[1]).toBe('Both sides have a disqualified team, so this playoff match is a tie.');
     // A no-show that counts as a zero is saved as disqualified until a correction takes it back.
     s.matches.byKey.qm1!.match.sides[0]!.noShows = [{ team: '99901', counts: 'zero' }];
+    s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
     expect(dqLines(s, 'qm1', ['99901']).join(' ')).toContain('No-show: 99901.');
     expect(dqLines(s, 'qm1', [])).toEqual(['No team disqualified.']);
+  });
+
+  it('calls a team disqualified, not absent, once a correction said it was there', () => {
+    const s = eventState();
+    s.matches.byKey.qm1!.match.sides[0]!.noShows = [{ team: '99901', counts: 'zero' }];
+    s.scoring.results.qm1!.wasThere = ['99901'];
+    expect(dqLines(s, 'qm1', ['99901'])).toEqual(['Disqualified: 99901. That team gets 0 points and 0 ranking points for this match.']);
+    s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
+    expect(render('results', s)).toContain('99901 (DQ)');
+    expect(render('results', s)).not.toContain('(no-show)');
+  });
+
+  it('offers no disqualification for a no-show that does not count, and shows both marks when it has both', () => {
+    const s = eventState();
+    s.matches.byKey.qm1!.match.sides[1]!.noShows = [{ team: '99902', counts: 'notCounted' }];
+    expect(render('results', s)).not.toContain('aria-label="Disqualify 99902"');
+    expect(render('results', s)).toContain('No-show. This match does not count for it.');
+    expect(render('results', s)).toContain('99902 (no-show)');
+    s.scoring.results.qm1!.sides[1]!.disqualified = ['99902'];
+    expect(render('results', s)).toContain('99902 (no-show, DQ)');
+    expect(render('results', s)).toContain('aria-label="Take back the disqualification of 99902"');
   });
 
   it('lists the disqualified teams a correction changed in the report', () => {

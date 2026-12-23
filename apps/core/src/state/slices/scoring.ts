@@ -136,6 +136,9 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
       const data = ev.data as unknown as ScoreCorrected & { secondConfirmation?: boolean };
       const before = slice.results[data.matchKey];
       const after = toResult(ev, data, data.supersedes);
+      const out = after.sides.flatMap((s) => s.disqualified);
+      const wasThere = [...new Set([...(before?.wasThere ?? []), ...(before?.sides ?? []).flatMap((s) => s.disqualified).filter((t) => !out.includes(t))])];
+      if (wasThere.length > 0) after.wasThere = wasThere;
       return {
         ...slice,
         results: { ...slice.results, [data.matchKey]: after },

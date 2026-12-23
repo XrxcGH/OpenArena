@@ -18,6 +18,7 @@ import {
   type CorrectionChange,
   type DisputeRow,
   type MatchResult,
+  type NoShow,
   type OpenArenaState,
   type Role,
 } from '@openarena/domain';
@@ -152,6 +153,11 @@ export function ResultsPage({ state }: PageProps) {
   );
 }
 
+/** The no-shows of a committed match, without a team a correction said was there. */
+function absentIn(state: Pick<OpenArenaState, 'matches' | 'scoring'>, matchKey: string): NoShow[] {
+  return sidesPlayed(state.matches.byKey[matchKey]?.match.sides ?? [], state.scoring.results[matchKey]).flatMap((s) => s.noShows ?? []);
+}
+
 /** One block of committed results: match, sides, score, and the result in words. */
 function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: string[]; openKeys: ReadonlySet<string> }) {
   return (
@@ -175,7 +181,18 @@ function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: 
                 <td className="num">{shortOf(state, k)}</td>
                 <td>
                   {r.sides.map((s) => (
-                    <SideNames key={s.id} state={state} id={s.id} teams={s.teams} mark={(t) => (sidesPlayed(state.matches.byKey[r.matchKey]?.match.sides ?? [], r).find((x) => x.id === s.id)?.noShows?.some((n) => n.team === t) ? `${t} (no-show)` : s.disqualified.includes(t) ? `${t} (DQ)` : t)} />
+                    <SideNames
+                      key={s.id}
+                      state={state}
+                      id={s.id}
+                      teams={s.teams}
+                      mark={(t) => {
+                        const absent = absentIn(state, k).find((n) => n.team === t);
+                        // A no-show that counts as a zero is saved as disqualified, so it needs only the one mark.
+                        const marks = [absent ? 'no-show' : '', s.disqualified.includes(t) && absent?.counts !== 'zero' ? 'DQ' : ''].filter(Boolean);
+                        return marks.length > 0 ? `${t} (${marks.join(', ')})` : t;
+                      }}
+                    />
                   ))}
                 </td>
                 <td className="num">
@@ -316,10 +333,10 @@ export function dqAfter(result: Pick<MatchResult, 'sides'> | undefined, marks: R
 }
 
 /** What the disqualified teams of a correction mean, in the words of the commit sheet. */
-export function dqLines(state: Pick<OpenArenaState, 'matches' | 'playoffs'>, matchKey: string, dq: readonly string[]): string[] {
+export function dqLines(state: Pick<OpenArenaState, 'matches' | 'playoffs' | 'scoring'>, matchKey: string, dq: readonly string[]): string[] {
   const sides = state.matches.byKey[matchKey]?.match.sides ?? [];
   const bracket = state.playoffs?.bracket;
-  const noShows = sides.flatMap((s) => s.noShows ?? []).filter((n) => n.counts !== 'zero' || dq.includes(n.team));
+  const noShows = absentIn(state, matchKey).filter((n) => n.counts !== 'zero' || dq.includes(n.team));
   const zero = noShows.filter((n) => n.counts === 'zero').map((n) => n.team);
   const dqLoses = bracket?.dqLosesForAlliance && bracket.matchSeries[matchKey] ? { sides: sides.filter((s) => s.teams.some((t) => zero.includes(t))).map((s) => s.id) } : null;
   return commitWords('', { totals: {}, dqMarks: [...dq], noShows, dqLoses }, sides, (id) => id, sideLabel).lines;
@@ -382,6 +399,8 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
   };
 
   const teams = result?.sides.flatMap((s) => s.teams) ?? [];
+  // Its match does not count, so there is nothing to disqualify.
+  const notCounted = absentIn(state, matchKey).filter((n) => n.counts === 'notCounted').map((n) => n.team);
 
   return (
     <Section title="Correct a committed score (Official)">
@@ -433,6 +452,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           {(result?.sides ?? []).flatMap((s) =>
             s.teams.map((t) => {
               const on = dq.teams.includes(t);
+              const out = notCounted.includes(t) && !on && !dq.changed.includes(t);
               return (
                 <tr key={`dq-${t}`}>
                   <td>
@@ -440,10 +460,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
                   </td>
                   <td>
                     <div className="aio-row">
-                      <span>{`${on ? '✕ Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
-                      <button type="button" className="btn" aria-label={on ? `Take back the disqualification of ${t}` : `Disqualify ${t}`} disabled={act.busy} onClick={() => mark(t, !on)}>
-                        {on ? 'Take back' : 'Disqualify'}
-                      </button>
+                      <span>{out ? 'No-show. This match does not count for it.' : `${on ? '✕ Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
+                      {out ? null : (
+                        <button type="button" className="btn" aria-label={on ? `Take back the disqualification of ${t}` : `Disqualify ${t}`} disabled={act.busy} onClick={() => mark(t, !on)}>
+                          {on ? 'Take back' : 'Disqualify'}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
