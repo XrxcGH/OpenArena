@@ -1,9 +1,9 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { initialState, planScheduleFit, type DeskInfo, type OpenArenaState, type ScheduleDraft, type ScheduleFitInput, type Team } from '@openarena/domain';
+import { initialState, planScheduleFit, type DeskInfo, type OpenArenaState, type ScheduleDraft, type ScheduledMatch, type ScheduleFitInput, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { SchedulePage } from '../src/pages/Schedule.js';
-import { FitFacts, fitFormFor, fitRequest, fitSentences } from '../src/pages/ScheduleFit.js';
+import { FitFacts, eventTimeToIso, fitFormFor, fitRequest, fitSentences, onSeveralDays } from '../src/pages/ScheduleFit.js';
 
 const NOW = new Date('2027-03-01T12:00:00Z');
 const teams = Array.from({ length: 26 }, (_, i) => String(99901 + i));
@@ -86,6 +86,24 @@ describe('what the form asks the core', () => {
   });
 });
 
+describe('times on the event clock', () => {
+  it('reads a typed time in the event zone, also around a clock change', () => {
+    expect(eventTimeToIso('2027-03-13T09:00', 'America/New_York')).toBe('2027-03-13T14:00:00.000Z');
+    expect(eventTimeToIso('2027-03-14T01:30', 'America/New_York')).toBe('2027-03-14T06:30:00.000Z');
+    expect(eventTimeToIso('2027-03-14T09:00', 'America/New_York')).toBe('2027-03-14T13:00:00.000Z');
+    expect(eventTimeToIso('2027-03-13T09:00', 'Asia/Kolkata')).toBe('2027-03-13T03:30:00.000Z');
+    expect(eventTimeToIso('', 'Asia/Tokyo')).toBeUndefined();
+    expect(eventTimeToIso('soon', 'Asia/Tokyo')).toBeUndefined();
+  });
+
+  it('counts the days by the event clock, not by the day in UTC', () => {
+    const at = (...starts: string[]) => starts.map((scheduledStart) => ({ scheduledStart }) as ScheduledMatch);
+    const oneDay = at('2027-03-13T22:00:00.000Z', '2027-03-14T01:00:00.000Z');
+    expect(onSeveralDays(oneDay, 'America/Los_Angeles')).toBe(false);
+    expect(onSeveralDays(oneDay, 'UTC')).toBe(true);
+  });
+});
+
 describe('how the fit reads', () => {
   it('picks the sentence that says what limits it, whatever else the core says', () => {
     const short = [{ firstMatchAt: '2027-03-13T09:00', endBy: '2027-03-13T11:00', breaks: [] }];
@@ -124,5 +142,15 @@ describe('the schedule page', () => {
     expect(html).not.toMatch(/[\u2013\u2014]/);
     expect(render(<SchedulePage state={eventState('2027-03-13', '2027-03-13', 1)} />)).not.toContain('Fields take turns');
     expect(render(<SchedulePage state={eventState()} />, false)).toContain('Sign in with the admin code to make the schedule');
+  });
+
+  it('says when the team list changed after the draft', () => {
+    const s = eventState();
+    const p = plan();
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    expect(render(<SchedulePage state={s} />)).not.toContain('The team list changed');
+    s.teams.order = [...teams, '99999'];
+    expect(render(<SchedulePage state={s} />)).toContain('The team list changed after this draft was made.');
   });
 });

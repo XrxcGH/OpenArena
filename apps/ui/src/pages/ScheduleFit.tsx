@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed } from '@openarena/domain';
+import { useEffect, useRef, useState } from 'react';
+import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Callout } from '../shell/pageKit.js';
-import { post, useAction, type Reply } from './allinone/client.js';
+import { post, type Reply, type useAction } from './allinone/client.js';
 import { Labeled, ReplyLine } from './allinone/parts.js';
 
 export interface BreakForm {
@@ -61,6 +61,18 @@ function eventNow(timeZone: string | undefined, now: Date): { date: string; min:
       .map((x) => [x.type, x.value]),
   );
   return { date: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+/** The instant of a date and time typed on the event's clock ("2027-03-13T09:00"), or undefined when it is not one. */
+export function eventTimeToIso(local: string, timeZone: string | undefined): string | undefined {
+  const wall = Date.parse(`${local}Z`);
+  if (!local || Number.isNaN(wall)) return undefined;
+  const offsetAt = (ms: number): number => {
+    const there = eventNow(timeZone, new Date(ms));
+    return Date.parse(`${there.date}T${clock(there.min)}Z`) - ms;
+  };
+  // The second look settles a time close to a clock change.
+  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
 }
 
 /** The form of the last draft, so a second try starts from the first. Null when it was not made to fit these days. */
@@ -128,8 +140,14 @@ export function timeOf(iso: string, timeZone: string | undefined, withDay = fals
   return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-US', { ...(withDay ? { weekday: 'short' } : {}), hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(t);
 }
 
+/** Whether these matches run over more than one day by the event's clock, so their times need the weekday. */
+export function onSeveralDays(matches: readonly ScheduledMatch[], timeZone: string | undefined): boolean {
+  return new Set(matches.map((m) => dateOf(m.scheduledStart, timeZone))).size > 1;
+}
+
 function dateOf(iso: string, timeZone: string | undefined): string {
-  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(new Date(iso));
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? '' : new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(timeZone ? { timeZone } : {}) }).format(t);
 }
 
 const STOP_WORDS: Record<FitStop, string> = { time: 'Time', turnaround: 'Team rest', limit: 'Your limit', most: 'Most allowed' };
@@ -207,22 +225,34 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
   );
 }
 
+interface FitProps {
+  state: OpenArenaState;
+  make: ReturnType<typeof useAction>;
+  onMake: (body: Record<string, unknown>) => void;
+}
+
 /** The form that fits as many matches as the days hold. It checks by itself as the host types. */
-export function ScheduleFit({ state }: { state: OpenArenaState }) {
+export function ScheduleFit({ state, make, onMake }: FitProps) {
   return (
     <AdminGate what="make the schedule">
-      <FitCard state={state} />
+      <FitCard state={state} make={make} onMake={onMake} />
     </AdminGate>
   );
 }
 
-function FitCard({ state }: { state: OpenArenaState }) {
+/** What the host typed, kept while the window is open: another page or a lost connection takes this one off the screen. */
+let typed: { event: string; form: FitForm } | null = null;
+
+const RETRY_MS = 3000;
+
+function FitCard({ state, make, onMake }: FitProps) {
   const { admin } = useAdmin();
   const settings = state.event.settings;
-  const [form, setForm] = useState(() => fitFormFor(state));
+  const event = JSON.stringify([settings?.eventKey, settings?.startDate, settings?.endDate]);
+  const [form, setForm] = useState(() => (typed?.event === event ? typed.form : fitFormFor(state)));
+  const addDayButton = useRef<HTMLButtonElement>(null);
   const [check, setCheck] = useState<{ key: string; reply: Reply } | null>(null);
   const [used, setUsed] = useState<ScheduleFitUsed | null>(null);
-  const make = useAction();
 
   const body = fitRequest(form);
   // Teams, fields, and the season change the answer too.
@@ -230,12 +260,15 @@ function FitCard({ state }: { state: OpenArenaState }) {
   useEffect(() => {
     if (!admin) return undefined;
     let stale = false;
-    const t = setTimeout(async () => {
+    let t = setTimeout(ask, 300);
+    async function ask() {
       const reply = await post('/api/schedule/fit', { ...body, dryRun: true });
       if (stale) return;
       setCheck({ key, reply });
       if (reply.ok) setUsed((reply.result as { used: ScheduleFitUsed }).used);
-    }, 300);
+      // No answer at all: ask again by itself, so the page does not stay stuck.
+      else if (reply.status === 0) t = setTimeout(ask, RETRY_MS);
+    }
     return () => {
       stale = true;
       clearTimeout(t);
@@ -246,17 +279,24 @@ function FitCard({ state }: { state: OpenArenaState }) {
   const fresh = check?.key === key;
   const fit = check?.reply.ok ? (check.reply.result as { fit: ScheduleFitFacts }).fit : null;
   const change = (next: Partial<FitForm>) => {
-    setForm((f) => ({ ...f, ...next }));
+    const now = { ...form, ...next };
+    typed = { event, form: now };
+    setForm(now);
     make.clear();
   };
   const setDay = (i: number, next: Partial<DayForm>) => change({ days: form.days.map((d, k) => (k === i ? { ...d, ...next } : d)) });
   const setBreak = (i: number, b: number, next: Partial<BreakForm>) => setDay(i, { breaks: form.days[i]!.breaks.map((x, k) => (k === b ? { ...x, ...next } : x)) });
+  // The button that was pressed goes away, so the keyboard needs a new place to be.
+  const removeDay = (i: number) => {
+    change({ days: form.days.filter((_, k) => k !== i) });
+    addDayButton.current?.focus();
+  };
   const addDay = () => change({ days: [...form.days, { ...form.days[form.days.length - 1]!, date: dayAfter(form.days[form.days.length - 1]!.date), breaks: [] }] });
   const time = (label: string, value: string, set: (v: string) => void) => <input className="input" type="time" aria-label={label} value={value} onChange={(e) => set(e.target.value)} />;
 
   return (
     <>
-      <p className="aio-muted">Check the times. OpenArena gives every team as many matches as fit in them, and the same number each. Times are on the event&apos;s clock.</p>
+      <p className="aio-muted">Check the times. OpenArena gives every team as many matches as fit in them, and the same number each. Times are on the event&apos;s clock. Empty lunch boxes mean no lunch break.</p>
       <div className="table-box sf-days">
         <table className="table aio">
           <thead>
@@ -289,7 +329,7 @@ function FitCard({ state }: { state: OpenArenaState }) {
                         Add break
                       </button>
                       {form.days.length > 1 ? (
-                        <button type="button" className="btn ghost icon small" aria-label={`Remove day ${i + 1}`} title={`Remove day ${i + 1}`} onClick={() => change({ days: form.days.filter((_, k) => k !== i) })}>
+                        <button type="button" className="btn ghost icon small" aria-label={`Remove day ${i + 1}`} title={`Remove day ${i + 1}`} onClick={() => removeDay(i)}>
                           <Icon name="x" size={14} />
                         </button>
                       ) : null}
@@ -305,7 +345,16 @@ function FitCard({ state }: { state: OpenArenaState }) {
                     <td>{time(`${day}, break ${k + 1}: to`, b.to, (to) => setBreak(i, k, { to }))}</td>
                     <td />
                     <td className="actions">
-                      <button type="button" className="btn ghost icon small" aria-label={`${day}: remove break ${k + 1}`} title="Remove this break" onClick={() => setDay(i, { breaks: d.breaks.filter((_, x) => x !== k) })}>
+                      <button
+                        type="button"
+                        className="btn ghost icon small"
+                        aria-label={`${day}: remove break ${k + 1}`}
+                        title="Remove this break"
+                        onClick={(e) => {
+                          setDay(i, { breaks: d.breaks.filter((_, x) => x !== k) });
+                          e.currentTarget.closest('tbody')?.querySelector<HTMLElement>('.sf-add')?.focus();
+                        }}
+                      >
                         <Icon name="x" size={14} />
                       </button>
                     </td>
@@ -317,7 +366,7 @@ function FitCard({ state }: { state: OpenArenaState }) {
         </table>
       </div>
       <div className="actions sf-add-day">
-        <button type="button" className="btn small" disabled={form.days.length >= MOST_DAYS} onClick={addDay}>
+        <button ref={addDayButton} type="button" className="btn small" disabled={form.days.length >= MOST_DAYS} onClick={addDay}>
           Add a day
         </button>
       </div>
@@ -342,7 +391,7 @@ function FitCard({ state }: { state: OpenArenaState }) {
         {fit && used ? <FitFacts fit={fit} matchSec={used.matchSec} timeZone={settings?.timeZone || undefined} /> : check ? <ReplyLine reply={check.reply} /> : <p className="aio-muted">Working out how many matches fit.</p>}
       </div>
       <div className="actions end">
-        <button type="button" className="btn primary" disabled={make.busy || !fresh || !fit} onClick={() => void make.run('/api/schedule/fit', body)}>
+        <button type="button" className="btn primary" disabled={make.busy || !fresh || !fit} onClick={() => onMake(body)}>
           {make.busy ? 'Making the schedule' : 'Make the schedule'}
         </button>
       </div>
