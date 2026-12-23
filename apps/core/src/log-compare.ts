@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackupCompare } from '@openarena/domain';
+import { parseMatchKey } from '@openarena/event-log';
 
 /** Entries OpenArena writes on its own when it opens, closes, or backs up an event: nothing is lost with them. */
 export const HOUSEKEEPING_TYPES: readonly string[] = ['log.opened', 'log.closed', 'desk.event.opened', 'desk.event.closed', 'desk.event.deleted', 'desk.backup.written', 'desk.backup.restored'];
@@ -42,6 +43,12 @@ export interface LogGap {
 }
 
 const isHousekeeping = (e: Entry): boolean => HOUSEKEEPING_TYPES.includes(String(e.type)) || (e.type === 'desk.config.changed' && !EVENT_SECTIONS.includes(e.data?.section));
+
+/** The match whose score an entry commits. A practice match counts for nothing, so it is left out. */
+function scoredKey(e: Entry): string | null {
+  const key = e.type === 'match.committed' ? e.data?.matchKey : null;
+  return typeof key === 'string' && parseMatchKey(key)?.level !== 'practice' ? key : null;
+}
 
 const logFiles = (dir: string): string[] => {
   try {
@@ -106,8 +113,8 @@ function readGap(dir: string, other: string): LogGap {
         gap.entries += 1;
         if (e.type === 'desk.config.changed' || e.type === 'event.mode.set') gap.setup = true;
         if (typeof e.at === 'string' && (gap.since === null || Date.parse(e.at) < Date.parse(gap.since))) gap.since = e.at;
-        const key = e.type === 'match.committed' ? e.data?.matchKey : null;
-        if (typeof key === 'string' && !gap.matches.includes(key)) gap.matches.push(key);
+        const key = scoredKey(e);
+        if (key && !gap.matches.includes(key)) gap.matches.push(key);
       }
     }
   } catch {
@@ -189,7 +196,10 @@ const rememberedScores = remember((dir) => {
     const bytes = readFileSync(join(dir!, 'logs', name));
     const { entries, damaged } = entriesIn(bytes);
     if (damaged || bytes.length === 0) throw new Error('damaged');
-    for (const e of entries) if (e.type === 'match.committed' && typeof e.data?.matchKey === 'string') keys.add(e.data.matchKey);
+    for (const e of entries) {
+      const key = scoredKey(e);
+      if (key) keys.add(key);
+    }
   }
   return keys;
 });

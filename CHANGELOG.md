@@ -41,6 +41,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Clock style**: every desk page shows times in the same style.
 - **schedule.csv**: three new columns at the end give the local date, the local time, and the time zone. The other columns stay as they were.
 - **CSV files in Excel**: names with accents read right when you open an export in Excel on Windows.
+- **Reports**: the export table lists pits.csv, a new event no longer says that its last backup is old, and the restore and delete questions leave practice matches out of the number of scored matches.
 - **Emergency dialog**: the keyboard starts on the choice that is picked.
 - **Side menu**: "Alliances and playoffs" fits on a small laptop screen.
 - **Paper size**: in the desktop app, join codes and the pit map save as a PDF in the paper size of this computer's region: Letter in the US, Canada, and the other countries that use it, and A4 everywhere else. Before, they were always Letter. In a browser you choose the paper in the print window, as before.
@@ -51,6 +52,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Do not open an event with a damaged log in beta 9 or older.** Those versions do not see the damage, so they leave out everything entered after it. If it happened, open the event in this version again: nothing is lost, and the newer entry for a match counts.
 - **When the disk works again**: if OpenArena could not write to an event as it started, that event opens again by itself once its disk works, with any Stop All or emergency banner that was not saved yet. Until then the window says what to do. OpenArena waits until there is room enough to open the event. Before, you had to close OpenArena and start it again, or open the event by hand. If staff open another event or raise a new banner meanwhile, OpenArena stays where it is.
 - **Stop All and the banner on the Events home**: when an event could not open, a Stop All pressed on the Events home also stops the match of that event once it opens again, and the answer names that match. If that Stop All could not be saved, the answer says so as an error, and the event waits. Once an event clears its emergency banner, the Events home no longer shows its copy of that banner. All of this also works after the computer's clock was changed. Before, a new banner of the event could be missing there after the clock was set back.
+- **A restore that is cut off**: if the power fails in the middle of a restore, the event can open with the setup steps or with an empty team list. The backup is still whole, and the event as it was before is on the Events page. Restore the backup again.
 - **After the computer sleeps**: OpenArena no longer restarts its core when the computer wakes up or stood still for a while, and no longer stops after four such pauses. A core that really hangs is still restarted after 10 seconds. The match clock keeps running while the computer sleeps, as before.
 
 **Robot control**

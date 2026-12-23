@@ -80,6 +80,11 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+it('says the last backup is old only when there is one', async () => {
+  const backup = async () => (await admin.get('/api/backup')).body;
+  expect(await backup()).toMatchObject({ target: { isDefault: true }, lastGoodBackup: null, says: null });
+});
+
 describe('a restore from a backup that is behind the open event', () => {
   it('says what will be missing, keeps the newer results on their own row, and never deletes them with the event', async () => {
     score(1);
@@ -184,6 +189,11 @@ describe('comparing a backup with the event', () => {
     expect(compareBackup(folder('e3', [opened(), q(1), q(2)]), folder('b3', [opened(), q(1), q(3, 'B')]))).toEqual({ behind: true, backupScored: 2, eventScored: 2, missingMatches: ['Q2'], missingSince: '2027-01-16T12:00:00.000Z' });
     const fixed = { id: 'c', type: 'score.corrected', at: '2027-01-16T15:00:00.000Z', data: { matchKey: 'Q1' } };
     expect(compareBackup(folder('e4', [opened(), q(1), fixed]), folder('b4', [opened(), q(1)]))).toEqual({ behind: true, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: fixed.at });
+  });
+
+  it('counts no practice match as scored', () => {
+    const practice: Line = { id: 'A5', type: 'match.committed', at: '2027-01-16T15:00:00.000Z', data: { matchKey: 'pm1' } };
+    expect(compareBackup(folder('e8', [opened(), q(1), practice]), folder('b8', [opened(), q(1)]))).toMatchObject({ behind: true, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: practice.at });
   });
 
   it('sees a backup that stopped part way: the whole log, with an older team list', () => {

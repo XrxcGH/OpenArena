@@ -299,6 +299,7 @@ describe('the Alliances and playoffs page', () => {
     expect(reports).toContain('href="/api/export/alliances.csv"');
     expect(reports).toContain('Playoff bracket, with each series and its results');
     expect(reports).toContain('href="/api/export/playoffs.csv"');
+    expect(reports).toContain('href="/api/export/pits.csv"');
   });
 
   it('says it is loading the season pack, never a blank page', () => {

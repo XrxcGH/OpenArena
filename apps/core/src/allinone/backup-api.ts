@@ -55,7 +55,7 @@ function backupStatus(d: Deps): Reply {
     lastGoodBackup: last,
     ageMs,
     amber: ageMs === null || ageMs > BACKUP_AMBER_MS,
-    says: !t ? says('backup.noLocation') : ageMs === null || ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
+    says: !t ? says('backup.noLocation') : ageMs !== null && ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
     restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
     // The staged restore names its backup by label; the full path stays on this computer.
     staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare } : null,
