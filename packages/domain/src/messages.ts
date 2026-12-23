@@ -131,8 +131,8 @@ export const MESSAGES = {
   // The event log and the disk.
   'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
   'log.savedNotLogged': m('log.savedNotLogged', 'The change is saved, but OpenArena could not add it to the event log.', 'Free disk space or check the drive, then save it again.'),
-  'log.safetyNotSaved': m('log.safetyNotSaved', 'The last Stop All or emergency banner change took effect, but it is not saved to the event log yet.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
-  'log.restartLoses': m('log.restartLoses', 'The last Stop All or emergency banner change is not saved. If OpenArena stops or restarts now, a stopped match shows as running again and the banner change is lost.', 'Free disk space or check the drive first. OpenArena then saves it by itself.'),
+  'log.safetyNotSaved': m('log.safetyNotSaved', 'The last Stop All, match end, or emergency banner change took effect, but it is not saved to the event log yet.', 'Free disk space or check the drive, and keep OpenArena open. It then saves this by itself.'),
+  'log.restartLoses': m('log.restartLoses', 'The last Stop All, match end, or emergency banner change is not saved. If OpenArena stops or restarts now, a match that stopped or ended shows as running again and the banner change is lost.', 'Free disk space or check the drive first. OpenArena then saves it by itself.'),
   'log.restartWaits': m('log.restartWaits', 'OpenArena cannot write to the event log, so it might not start again after a restart. Stop All keeps working while it stays open.', 'Free disk space or check the drive, then restart.'),
   'log.partlySaved': m('log.partlySaved', 'OpenArena saved only part of this.', 'Free disk space or check the drive, then try again.'),
   'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),

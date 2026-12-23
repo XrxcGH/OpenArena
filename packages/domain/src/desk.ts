@@ -165,7 +165,7 @@ export interface CoreHealth {
   startedAt: string;
   lastSeq: number;
   logOk: boolean;
-  /** Stop All and emergency banner changes in force but not in the log yet. Absent from an older core. */
+  /** Stop All, match end, and emergency banner changes in force but not in the log yet. Absent from an older core. */
   unsaved?: number;
   /** False when a restart now would lose them: no other disk took a copy. Absent from an older core. */
   unsavedKept?: boolean;

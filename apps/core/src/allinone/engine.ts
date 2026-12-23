@@ -636,6 +636,8 @@ export class Engine {
           by: actor === 'timer' ? 'timer' : 'desk',
           matchKey: record.match.matchKey,
           ...(pack ? { matchClock: matchLengthSec(pack) } : {}),
+          // The clock ran out whether or not the disk takes it: in force now, and logged with this time once it can be.
+          ...(actor === 'timer' ? { safety: true } : {}),
         }),
         ...this.#reviewWhenReady(record.match.matchKey),
       ],
