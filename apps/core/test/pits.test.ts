@@ -137,6 +137,13 @@ describe('changes the host did not mean', () => {
       const r = await admin.post(path, body);
       expect(r, path).toMatchObject({ status: 409, body: { code: 'confirm', problems: ['Team 99901 would lose pit D1.'] } });
     }
+    // The Teams page asks about every pit, and hears first about a list the core cannot take.
+    const all = await admin.post('/api/teams/save', { teams, askPits: true });
+    expect(all).toMatchObject({ status: 409, body: { code: 'confirm', says: expect.stringContaining('the pit of 2 teams') } });
+    expect(all.body.problems).toHaveLength(2);
+    const bad = await admin.post('/api/teams/save', { teams: [...teams, { number: 'x', displayName: 'Typo' }], askPits: true });
+    expect(bad.status).toBe(400);
+    expect(bad.body).not.toHaveProperty('code');
     expect(core.state().pits.placements).toEqual(before);
     expect(core.state().teams.order).toEqual(TEAMS);
     const r = await admin.post('/api/teams/import', { ...short, allowLosing: true });

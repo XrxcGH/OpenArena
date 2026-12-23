@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { compareTeamNumbers } from '@openarena/domain';
+import { compareTeamNumbers, pitRowLetters, pitRowNumber } from '@openarena/domain';
 import { post as save, useDesk } from '../desk.js';
-import { areasOf, draftOf, draftPits, firstDraft, pitByTeam, usePits, type AreaDraft, type PitAreaView, type PitCellView, type PitsView } from '../lib/pits.js';
+import { areasOf, draftOf, draftPits, firstDraft, pitByTeam, usePits, withCellsOf, type AreaDraft, type PitAreaView, type PitCellView, type PitsView } from '../lib/pits.js';
 import { pitsPrintUrl, printPage } from '../lib/printTab.js';
 import { AdminGate, PageHeader, useAdmin } from '../shell/AdminGate.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
@@ -46,8 +46,10 @@ export function PitsPage(_props: PageProps) {
     const r = await post(`/api/pits/${action}`, body);
     setBusy(false);
     if (r.ok) {
-      setPits(r.pits as PitsView);
-      if (action === 'layout') setDraft(null);
+      const next = r.pits as PitsView;
+      setPits(next);
+      // One pit marked on the map must not undo a layout that is typed but not saved.
+      if (action === 'layout') setDraft((d) => (d && dialog?.kind === 'cell' ? withCellsOf(d, next) : null));
       toast(r.says ?? 'Saved.');
       setRefused(null);
       if (!stay) setDialog(null);
@@ -56,6 +58,11 @@ export function PitsPage(_props: PageProps) {
     if (r.code === 'confirm') openDialog({ kind: 'losing', body, says: r.says ?? '', problems: r.problems ?? [] });
     else setRefused({ at: action === 'layout' ? 'layout' : 'map', items: r.problems?.length ? r.problems : [r.says ?? 'That did not work.'] });
     return false;
+  };
+
+  const changeDraft = (next: AreaDraft[] | null) => {
+    setDraft(next);
+    if (next === null) setRefused(null);
   };
 
   const hasLayout = pits !== null && pits.areas.length > 0;
@@ -110,7 +117,7 @@ export function PitsPage(_props: PageProps) {
         {pits ? (
           <Card title="Layout">
             {problems('layout')}
-            <LayoutForm drafts={drafts} teams={pits.counts.teams} dirty={draft !== null} made={hasLayout} busy={busy} onChange={setDraft} onSave={() => void send('layout', { areas: areasOf(drafts) })} />
+            <LayoutForm drafts={drafts} teams={pits.counts.teams} dirty={draft !== null} made={hasLayout} busy={busy} onChange={changeDraft} onSave={() => void send('layout', { areas: areasOf(drafts) })} />
           </Card>
         ) : null}
         {pits ? (
@@ -342,9 +349,12 @@ export function LayoutForm({ drafts, teams, dirty, made, busy, onChange, onSave 
 
 /** A new area starts at the letter after the last one, so no two pits share a label. */
 export function nextArea(drafts: readonly AreaDraft[]): AreaDraft {
-  const ends = drafts.filter((d) => d.labels.style === 'letters' && /^[A-Z]$/.test(d.start)).map((d) => d.start.charCodeAt(0) + (Number(d.rows) || 1));
-  const start = String.fromCharCode(Math.min(90, Math.max(65, ...ends)));
-  return { ...firstDraft(0), name: `Area ${drafts.length + 1}`, rows: '2', columns: '6', start };
+  const ends = drafts.filter((d) => d.labels.style === 'letters' && /^[A-Z]{1,2}$/.test(d.start)).map((d) => pitRowNumber(d.start) + (Number(d.rows) || 1));
+  const start = pitRowLetters(Math.min(pitRowNumber('ZZ'), Math.max(1, ...ends)));
+  const names = new Set(drafts.map((d) => d.name.trim().toLowerCase()));
+  let n = drafts.length + 1;
+  while (names.has(`area ${n}`)) n += 1;
+  return { ...firstDraft(0), name: `Area ${n}`, rows: '2', columns: '6', start };
 }
 
 /** The host's switch for the public pit list. Off until the host turns it on. */
@@ -363,8 +373,8 @@ function PitListSwitch() {
   };
   return (
     <>
-      <Switch checked={desk.event?.pitList === true} label="Pit list on the pit display" disabled={busy} onChange={(v) => void set(v)} />
-      <p className="hint">While it is on, screens on the event network can show each team's area and pit. Locks and reasons stay at the desk.</p>
+      <Switch checked={desk.event?.pitList === true} label="Share the pit list with the screens" disabled={busy} onChange={(v) => void set(v)} />
+      <p className="hint">While it is on, screens on the event network can read each team's area and pit. The pit display does not show them yet. Locks and reasons stay at the desk.</p>
       {problem ? <Problems items={[problem]} /> : null}
     </>
   );

@@ -70,6 +70,12 @@ export function draftOf(area: PitAreaView): AreaDraft {
   return { areaId, name, rows: String(rows), columns: String(columns), labels, start: labels.style === 'letters' ? labels.startRow : String(labels.startNumber), cells };
 }
 
+/** The typed areas, with the closed cells the core has now. */
+export function withCellsOf(drafts: readonly AreaDraft[], pits: PitsView): AreaDraft[] {
+  const cells = new Map(pits.areas.map((a) => [a.areaId, draftOf(a).cells]));
+  return drafts.map((d) => ({ ...d, cells: cells.get(d.areaId ?? '') ?? d.cells }));
+}
+
 /** The areas to send. A cell outside the new rows and columns is dropped with them. */
 export function areasOf(drafts: readonly AreaDraft[]) {
   return drafts.map((d) => {

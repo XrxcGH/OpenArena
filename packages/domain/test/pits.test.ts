@@ -6,6 +6,7 @@ import {
   initialState,
   lockPit,
   pitsCsv,
+  pitsFreedBy,
   pitsView,
   parseCsv,
   placeInPit,
@@ -83,6 +84,19 @@ describe('a pit layout', () => {
     expect(where(done(forced))).toEqual({ '99901': 'A1' });
     expect(forced).toMatchObject({ says: expect.stringContaining('99902') });
     expect(refusal(planPitLayout(p, [{ ...GYM, cells: [{ row: 1, column: 1, use: 'reserved', label: 'Inspection' }] }])).problems).toEqual(['Team 99901 would lose pit A1.']);
+  });
+
+  it('names at most eight teams in a message, and every team in the question', () => {
+    const many = Array.from({ length: 12 }, (_x, i) => String(99901 + i));
+    const p = done(shufflePits(layout([{ areaId: 'a', name: 'Hall', rows: 3, columns: 4 }]), many, 's'));
+    expect(refusal(planPitLayout(p, [])).problems).toHaveLength(12);
+    expect(planPitLayout(p, [], { allowLosing: true }).says).toContain('99907, 99908, and 4 more.');
+    const list = pitsFreedBy(p, [], true);
+    expect(list.refusal?.problems).toHaveLength(12);
+    expect(list.freed).toHaveLength(12);
+    expect(list.says).toMatch(/, and 4 more\.$/);
+    // None is locked, so only the page that asks about every pit is refused.
+    expect(pitsFreedBy(p, []).refusal).toBeNull();
   });
 
   it('asks before a change gives a placed team a new pit label, and names each one', () => {

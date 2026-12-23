@@ -106,11 +106,11 @@ export function emptyPits(): PitsSlice {
 // ---------------------------------------------------------------------------
 
 /** A is 1, Z is 26, AA is 27. */
-function rowNumber(letters: string): number {
+export function pitRowNumber(letters: string): number {
   return [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 }
 
-function rowLetters(n: number): string {
+export function pitRowLetters(n: number): string {
   let out = '';
   for (let left = n; left > 0; left = Math.floor((left - 1) / 26)) out = String.fromCharCode(65 + ((left - 1) % 26)) + out;
   return out;
@@ -128,7 +128,7 @@ export function pitSpots(areas: readonly PitArea[]): PitSpot[] {
       for (let column = 1; column <= a.columns; column += 1) {
         const cell = closed.get(`${row} ${column}`);
         let label: string;
-        if (a.labels.style === 'letters') label = `${rowLetters(rowNumber(a.labels.startRow) + row - 1)}${a.labels.startNumber + column - 1}`;
+        if (a.labels.style === 'letters') label = `${pitRowLetters(pitRowNumber(a.labels.startRow) + row - 1)}${a.labels.startNumber + column - 1}`;
         else if (cell && a.labels.skipClosed) label = '';
         else label = String(next++);
         out.push({ areaId: a.areaId, area: a.name, row, column, label, use: cell?.use ?? 'pit', keptFor: cell?.label ?? '' });
@@ -159,6 +159,9 @@ export function addPitLabels(pits: PitsSlice): Array<PitPlacement & { area: stri
 const whole = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** A message on the desk names at most this many teams, so it never covers the page. */
+const MAX_NAMED = 8;
+const named = (list: string[]): string => (list.length > MAX_NAMED ? `${list.slice(0, MAX_NAMED).join(', ')}, and ${list.length - MAX_NAMED} more` : list.join(', '));
 
 /** Reads areas from a page. `taken` holds ids a new area may not get, so it never inherits an old area's teams. */
 function readAreas(input: unknown, taken: readonly string[]): { areas: PitArea[]; problems: string[] } {
@@ -263,8 +266,8 @@ export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosi
   }
   const next: PitsSlice = { ...pits, areas, placements: pits.placements.filter((p) => open.has(cellKey(p))) };
   const gone = lost.map((p) => p.team);
-  const losing = gone.length > 0 ? ` These teams have no pit now: ${gone.join(', ')}.` : '';
-  const renamed = relabeled.length > 0 ? ` These teams have a new pit label: ${relabeled.map((p) => `${p.team} (${p.now})`).join(', ')}.` : '';
+  const losing = gone.length > 0 ? ` These teams have no pit now: ${named(gone)}.` : '';
+  const renamed = relabeled.length > 0 ? ` These teams have a new pit label: ${named(relabeled.map((p) => `${p.team} (${p.now})`))}.` : '';
   if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team)], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${renamed}` };
   // A locked team that lost its pit joins the draw like any other.
   return shufflePits(next, opts.draw.teams, opts.draw.seed);
@@ -391,15 +394,16 @@ export function removeFromPit(pits: PitsSlice, team: TeamNumber): PitPlan {
 
 /**
  * The pits a new team list frees. Pits of locked teams were chosen by hand, so
- * `refusal` asks first; the rest can be drawn again.
+ * `refusal` asks first; the rest can be drawn again. With `askAll` it asks for
+ * every pit.
  */
-export function pitsFreedBy(pits: PitsSlice, teamList: readonly TeamNumber[]) {
+export function pitsFreedBy(pits: PitsSlice, teamList: readonly TeamNumber[], askAll = false) {
   const listed = new Set(teamList);
   const freed = addPitLabels(pits).filter((p) => !listed.has(p.team)).map(({ team, area, pit, locked, reason }) => ({ team, area, pit, locked, reason }));
-  const locked = freed.filter((p) => p.locked);
+  const asked = askAll ? freed : freed.filter((p) => p.locked);
   const refusal: Refusal | null =
-    locked.length === 0 ? null : { ...no(`This list takes away the locked pit of ${plural(locked.length, 'team', 'teams')}. Free the pit first, or confirm the change.`, 409, locked.map((p) => `Team ${p.team} would lose pit ${p.pit}.`)), code: 'confirm' };
-  return { freed, refusal, says: `These teams lost their pits: ${freed.map((p) => `${p.team} (${p.pit})`).join(', ')}.` };
+    asked.length === 0 ? null : { ...no(`This list takes away the ${askAll ? '' : 'locked '}pit of ${plural(asked.length, 'team', 'teams')}. Free the pit first, or confirm the change.`, 409, asked.map((p) => `Team ${p.team} would lose pit ${p.pit}.`)), code: 'confirm' };
+  return { freed, refusal, says: `These teams lost their pits: ${named(freed.map((p) => `${p.team} (${p.pit})`))}.` };
 }
 
 /** Locks a team to its pit, with a reason if given, or unlocks it. */

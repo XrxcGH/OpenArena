@@ -3,7 +3,7 @@
 import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PIT_REASONS, blankEvent, emptyPits, emptyTeam, initialState, pitsView, placeInPit, planPitLayout, type DeskInfo, type PitPlan } from '@openarena/domain';
+import { PIT_REASONS, blankEvent, emptyPits, emptyTeam, initialState, pitsFreedBy, pitsView, placeInPit, planPitLayout, type DeskInfo, type PitPlan } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 
 /** Just enough of a DOM node for react-dom and Modal. */
@@ -106,7 +106,8 @@ beforeAll(async () => {
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
   ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
-});
+  // Loading the pages is slow while the computer is busy.
+}, 60_000);
 afterAll(() => vi.unstubAllGlobals());
 
 const desk = (over: Partial<DeskInfo> = {}) =>
@@ -275,7 +276,11 @@ describe('changes that take a pit away', () => {
   it('Teams shows the pit from the layout, and asks before a team with a pit leaves the list', async () => {
     const saved: Array<Record<string, unknown>> = [];
     core = (path, b) => {
-      if (path === '/api/teams/save') saved.push(b!);
+      if (path === '/api/teams/save') {
+        const { refusal } = pitsFreedBy(placed, (b!.teams as typeof teams).map((t) => t.number), b!.askPits === true);
+        if (refusal && b!.allowLosing !== true) return Response.json(refusal, { status: 409 });
+        saved.push(b!);
+      }
       return Response.json(path === '/api/pits' ? { ok: true, pits: view() } : { ok: true });
     };
     await draw(desk({ teams }), () => <ui.TeamsPage state={state} />);
@@ -284,7 +289,7 @@ describe('changes that take a pit away', () => {
     await click(find('remove', (e) => e.attrs.get('aria-label') === 'Remove team 99902'));
     await click(button('Save teams'));
     expect(dialogs()).toEqual(['Free these pits?']);
-    expect(body.textContent).toContain('1 team that has a pit is no longer on the list.');
+    expect(body.textContent).toContain('This list takes away the pit of 1 team.');
     expect(body.textContent).toContain('Team 99902 would lose pit B1.');
     expect(saved).toEqual([]);
     await click(button('Go back'));
@@ -292,7 +297,7 @@ describe('changes that take a pit away', () => {
     await click(button('Save teams'));
     await click(button('Remove and free the pits'));
     // The pit typed in an older version goes along, so nothing is lost.
-    expect(saved).toEqual([{ teams: [teams[0]], allowLosing: true }]);
+    expect(saved).toEqual([{ teams: [teams[0]], askPits: true, allowLosing: true }]);
     expect(dialogs()).toEqual([]);
   });
 
@@ -324,6 +329,24 @@ describe('changes that take a pit away', () => {
     expect(layouts.map((l) => l.allowLosing)).toEqual([undefined, true]);
     expect(pits.placements.map((p) => p.team)).toEqual(['99901']);
     expect(dialogs()).toEqual([]);
+  });
+
+  it('Pits keeps a layout that is typed but not saved when one pit is marked on the map', async () => {
+    let pits = placed;
+    core = (path, b) => {
+      if (path === '/api/pits/layout') pits = good(planPitLayout(pits, b!.areas));
+      return Response.json({ ok: true, says: 'Done.', pits: view(pits) });
+    };
+    await draw(desk({ teams }), () => <ui.PitsPage state={state} />);
+    await type(field('pit-rows-0'), '4');
+    await click(find('pit', (e) => e.attrs.get('aria-label') === 'Pit A2, free'));
+    await click(button('Mark as not usable'));
+    expect(dialogs()).toEqual([]);
+    expect(pits.areas[0]).toMatchObject({ rows: 2, cells: [{ row: 1, column: 2, use: 'blocked' }] });
+    // Four rows of two, without the pit just marked.
+    expect(body.textContent).toContain('7 pits for 2 teams.');
+    await act(async () => props(find('form', (e) => e.nodeName === 'FORM')).onSubmit!({ preventDefault() {} }));
+    expect(pits.areas[0]).toMatchObject({ rows: 4, cells: [{ row: 1, column: 2, use: 'blocked' }] });
   });
 
   it('Pits swaps two teams and places at random without a drag, and asks before it moves placed teams', async () => {

@@ -2,13 +2,12 @@ import { useEffect, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
-import { pitByTeam, usePits, type PitsView } from '../lib/pits.js';
+import { pitByTeam, usePits } from '../lib/pits.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
 import { Card, TableBox } from '../shell/pageKit.js';
-import { get } from './allinone/client.js';
 import type { PageProps } from './index.js';
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -169,7 +168,7 @@ function TeamTable() {
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const { pits, problem: noPits } = usePits();
-  const [losing, setLosing] = useState<string[] | null>(null);
+  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
   const pitOf = pitByTeam(pits);
   useEffect(() => {
     if (!dirty) setRows(desk.teams);
@@ -181,19 +180,10 @@ function TeamTable() {
   const dup = duplicateNumbers(rows);
   const save = async (allowLosing = false) => {
     setBusy(true);
-    if (!allowLosing) {
-      // Read again, so a team placed a moment ago is named too.
-      const now = await get('/api/pits');
-      const kept = new Set(rows.map((t) => t.number.trim()));
-      const lost = [...pitByTeam(now.ok ? (now.pits as PitsView) : pits)].filter(([t]) => !kept.has(t));
-      if (lost.length > 0) {
-        setBusy(false);
-        return setLosing(lost.map(([t, c]) => `Team ${t} would lose pit ${c.label}.`));
-      }
-    }
-    const r = await post('/api/teams/save', { teams: rows, ...(allowLosing ? { allowLosing } : {}) });
+    // The core checks the list before it asks about pits, so a list it cannot take never asks.
+    const r = await post('/api/teams/save', { teams: rows, askPits: true, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
-    if (!r.ok && r.code === 'confirm') return setLosing(r.problems ?? [r.says]);
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
     setLosing(null);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
@@ -272,13 +262,7 @@ function TeamTable() {
         </table>
       </TableBox>
       {losing ? (
-        <LosePitsDialog
-          says={`${losing.length} ${losing.length === 1 ? 'team that has a pit is' : 'teams that have a pit are'} no longer on the list.`}
-          items={losing}
-          busy={busy}
-          onYes={() => void save(true)}
-          onClose={() => setLosing(null)}
-        />
+        <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void save(true)} onClose={() => setLosing(null)} />
       ) : null}
       {dirty ? (
         <div className="actions">

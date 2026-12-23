@@ -77,6 +77,12 @@ describe('the layout form', () => {
     const two = [one, nextArea([one])];
     const areas = [...two, nextArea(two)];
     expect(planPitLayout(emptyPits(), areasOf(areas)).ok).toBe(true);
+    // An area taken out of the middle, and rows that pass Z.
+    const gap = [areas[0]!, areas[2]!];
+    expect(planPitLayout(emptyPits(), areasOf([...gap, nextArea(gap)])).ok).toBe(true);
+    const long = [{ ...one, start: 'Y', rows: '3' }];
+    expect(nextArea(long).start).toBe('AB');
+    expect(planPitLayout(emptyPits(), areasOf([...long, nextArea(long)])).ok).toBe(true);
   });
 
   it('counts pits as you type, and never calls an empty box a layout', () => {
