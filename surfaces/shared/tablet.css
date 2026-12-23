@@ -44,7 +44,7 @@ body.tablet .fs-emergency {
   padding: var(--space-3) var(--space-4);
   background: var(--warn-btn); color: var(--on-warn);
 }
-body.tablet .fs-emergency p { margin: 0; }
+body.tablet .fs-emergency p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px; font-weight: 800; text-transform: uppercase; }
 body.tablet .fs-emergency-kind::before { content: '! '; }
 body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
