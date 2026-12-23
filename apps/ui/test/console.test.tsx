@@ -236,6 +236,14 @@ describe('the screens card', () => {
     ]);
   });
 
+  it("says whether a timer's sound is on, once the timer has said so", () => {
+    const shows = (...s: Array<Partial<ScreenSeen>>) => screenRows(s.map((x) => screen('timer', x)), [field('running', 'TELEOP 1:12')]).map((r) => r.shows);
+    expect(shows({ sound: true })).toEqual(['TELEOP 1:12, sound on']);
+    expect(shows({ sound: false })).toEqual(['TELEOP 1:12, sound off']);
+    expect(shows({ sound: true }, { sound: false })).toEqual(['TELEOP 1:12, sound on at 1 of 2']);
+    expect(shows({})).toEqual(['TELEOP 1:12']);
+  });
+
   it('follows the match: setting up, under review, then the timer says Match over', () => {
     const screens = [screen('display', { field: '1' }), screen('timer', { field: '1' })];
     expect(screenRows(screens, [field('loaded')]).map((r) => r.shows)).toEqual(['Q14, setting up', 'Q14, ready']);

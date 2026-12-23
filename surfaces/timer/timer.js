@@ -4,8 +4,8 @@
  * for drive teams and referees. During a skipped period (a transition with
  * robots still) the big number is that period's own countdown and the main
  * clock waits under it. While waiting it names the next match; bound to a
- * station, it names the team due there. Clock lost puts Gold bands top and
- * bottom and says to stop the robot.
+ * station, it names the team due there. Link lost puts Gold bands top and
+ * bottom; the clock keeps counting, and the words say it cannot show a stop.
  *
  * URL settings: `field=<id>` picks a field; `station=<id>` (such as red1)
  * makes this a station plate (flat, no glow) with that station's label and
@@ -14,6 +14,7 @@
 
 import { h, setText, shortClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
+import { TIMER_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { renderRail } from '../shared/views.js';
 import { CuePlayer, endedFrom } from '../shared/cues.js';
@@ -23,12 +24,34 @@ import { timerView } from './timer-view.js';
 /** Sound cues from the season pack. Cues play only as their moment passes on this screen, never in a burst on reload. */
 const cues = new CuePlayer();
 const soundButton = byId('sound');
-soundButton.setAttribute('aria-pressed', 'false');
+const soundPrompt = byId('sound-prompt');
+const soundTest = byId('sound-test');
 soundButton.addEventListener('click', () => {
-  const on = cues.toggle();
-  soundButton.setAttribute('aria-pressed', String(on));
-  soundButton.textContent = on ? 'Sound is on. Tap to turn off.' : 'Turn on sound';
+  void (cues.state === 'on' ? cues.turnOff() : cues.turnOn()).then(showSound);
 });
+soundPrompt.addEventListener('click', () => void cues.turnOn().then(showSound));
+soundTest.addEventListener('click', () => {
+  // Never in a match: teams start and stop on these sounds.
+  if (!playing) cues.tone('cue');
+});
+/** True while a match runs on this timer. */
+let playing = false;
+/** @type {boolean | null} What the desk was last told. */
+let toldOn = null;
+
+/** Shows whether sound is on, asks for the tap a browser needs after a reload, and tells the desk. */
+function showSound() {
+  const state = cues.state;
+  soundPrompt.classList.toggle('fs-hidden', state !== 'blocked');
+  soundButton.classList.toggle('fs-hidden', state === 'blocked');
+  soundButton.setAttribute('aria-pressed', String(state === 'on'));
+  setText(soundButton, state === 'on' ? TIMER_WORDS.soundOn : TIMER_WORDS.soundOff);
+  soundTest.classList.toggle('fs-hidden', state !== 'on' || playing);
+  const on = state === 'on';
+  if (on === toldOn) return;
+  toldOn = on;
+  link.tell({ t: 'sound', on });
+}
 /** The match, its state, and its elapsed seconds at the last frame (null when its clock was not running). */
 let lastCue = { key: '', sec: /** @type {number | null} */ (null), state: '' };
 
@@ -69,6 +92,8 @@ function render(ctx) {
   const now = ctx.now();
   const view = timerView(state, season, now, { fieldId: params.get('field'), station: params.get('station'), stoppedAt: ctx.stopped, lostForMs: ctx.lostForMs });
   playCues(ctx, view.record);
+  playing = view.record?.state === 'running';
+  showSound();
 
   byId('standby').classList.add('fs-hidden');
   const el = byId('plate');
@@ -85,16 +110,12 @@ function render(ctx) {
   chip.classList.toggle('fs-hidden', !view.chip);
   if (view.chip && !same(chip, view.chip)) {
     chip.dataset.side = view.chip.side;
-    chip.replaceChildren(h('span', { class: 'station-lbl' }, view.chip.label), ...(view.chip.team ? [h('span', { class: 'tn' }, view.chip.team), h('span', { class: 'nm' }, view.chip.name)] : []));
+    chip.replaceChildren(h('span', { class: 'station-lbl' }, view.chip.label), ...(view.chip.team ? [h('span', { class: 'tn' }, view.chip.team, view.chip.noShow ? h('span', { class: 'noshow' }, TIMER_WORDS.noShow) : null), h('span', { class: 'nm' }, view.chip.name)] : []));
   }
 
   const word = byId('word');
   word.dataset.tone = view.tone;
   if (!same(word, [view.word, view.icon])) word.replaceChildren(...(view.icon ? [icon(view.icon)] : []), view.word);
-
-  const headline = byId('headline');
-  headline.classList.toggle('fs-hidden', !view.headline);
-  setText(headline, view.headline);
 
   const clock = byId('clock');
   clock.classList.toggle('fs-hidden', !view.clock);
@@ -117,7 +138,7 @@ function render(ctx) {
   if (view.rail) renderRail(rail, view.rail);
 }
 
-startSurface({
+const link = startSurface({
   render,
   tick: render,
   emergency: byId('emergency'),

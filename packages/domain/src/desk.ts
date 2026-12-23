@@ -207,6 +207,8 @@ export interface ScreenSeen {
   field: string | null;
   address: string;
   since: string;
+  /** A field timer only: whether its sound can be heard. Absent until it says, and from an older page. */
+  sound?: boolean;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */

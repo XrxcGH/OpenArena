@@ -18,7 +18,7 @@ import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine } from '../shared/says.
  * @typedef {import('../shared/model.js').SideLabel} SideLabel
  * @typedef {import('../shared/icons.js').IconName} IconName
  * @typedef {import('../shared/clock.js').Timing} Timing
- * @typedef {{ side: string, label: string, team: string, name: string }} StationChip
+ * @typedef {{ side: string, label: string, team: string, name: string, noShow?: true }} StationChip
  * @typedef {{ label: string, title: string, atMs: number | null, line: string }} NextMatch
  * @typedef {{
  *   state: ReturnType<typeof timerPlate>['state'],
@@ -29,7 +29,6 @@ import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine } from '../shared/says.
  *   word: string,
  *   icon: IconName | null,
  *   tone: 'accent' | 'ink' | 'quiet',
- *   headline: string,
  *   clock: string,
  *   clockQuiet: boolean,
  *   clockLabel: string,
@@ -42,11 +41,12 @@ import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine } from '../shared/says.
 
 /**
  * The station chip: "Red 2", the team at that position in this match (or,
- * while waiting, in the next match there), and its name.
+ * while waiting, in the next match there), its name, and whether the desk
+ * marked it a no-show.
  * @param {PublicState} state
  * @param {string} station Such as red2.
  * @param {import('../shared/model.js').MatchRecord | null} record
- * @param {{ team: string } | null} next
+ * @param {{ team: string, record: import('../shared/model.js').MatchRecord } | null} next
  * @param {SideLabel[]} labels
  * @returns {StationChip | null}
  */
@@ -55,7 +55,8 @@ export function stationChip(state, station, record, next, labels) {
   if (!m) return null;
   const side = m[1] ?? '';
   const team = record ? record.match.sides.find((s) => s.id === side)?.teams[Number(m[2]) - 1] ?? '' : next?.team ?? '';
-  return { side, label: stationLabel(station, labels), team, name: team ? teamName(state, team) : '' };
+  const noShow = Boolean(team) && (record ?? next?.record)?.match.sides.some((s) => s.id === side && s.noShows?.some((n) => n.team === team));
+  return { side, label: stationLabel(station, labels), team, name: team ? teamName(state, team) : '', ...(noShow ? { noShow: true } : {}) };
 }
 
 /**
@@ -82,7 +83,7 @@ export function timerView(state, season, nowMs, opts = {}) {
 
   /** @type {NextMatch | null} */
   let next = null;
-  /** @type {{ team: string } | null} */
+  /** @type {ReturnType<typeof nextForStation>} */
   let stationNext = null;
   if (!record) {
     if (station) {
@@ -107,7 +108,6 @@ export function timerView(state, season, nowMs, opts = {}) {
     word: plate.word,
     icon: null,
     tone: 'accent',
-    headline: '',
     clock: clock?.text ?? '',
     clockQuiet: false,
     clockLabel: '',
@@ -121,8 +121,12 @@ export function timerView(state, season, nowMs, opts = {}) {
     case 'waiting':
       // A station plate carries no operator line: the desk's step is not the drive team's.
       return { ...view, word: TIMER_WORDS.waiting, icon: 'clock', tone: 'ink', clock: '', what: SAYS.noMatch.what, todo: station ? '' : SAYS.noMatch.todo, rail: null };
-    case 'lost':
-      return { ...view, word: TIMER_WORDS.clockLost, icon: 'bang', tone: 'ink', headline: TIMER_WORDS.stopYourRobot, clock: '', what: SAYS.clockLost.todo, todo: '', rail: null };
+    case 'lost': {
+      // The clock runs on this screen's own count of the core's time, so it goes on; only what the desk does since is unknown.
+      const skip = clock?.skipText ?? null;
+      const label = [clock?.periodLabel ?? '', skip === null ? TIMER_WORDS.matchClock : `${TIMER_WORDS.matchClock} ${view.clock}`].filter(Boolean).join(' \u00b7 ');
+      return { ...view, word: TIMER_WORDS.linkLost, icon: 'bang', tone: 'ink', clock: skip ?? view.clock, clockLabel: label, rail: null };
+    }
     case 'stop':
       return { ...view, word: ARENA_WORDS.stop, icon: 'x', tone: 'ink', clockLabel: view.clock ? ARENA_WORDS.timeLeft : '' };
     case 'pre':

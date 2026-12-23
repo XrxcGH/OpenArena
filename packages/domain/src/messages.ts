@@ -41,6 +41,7 @@ export const MESSAGES = {
   'surface.replayPending': m('surface.replayPending', 'This match will be played again.', 'The earlier result does not count.'),
   'surface.liveScore': m('surface.liveScore', 'Live score.', 'It is unofficial until the head referee commits it.'),
   'surface.clockLost': m('surface.clockLost', 'Clock lost: stop your robot.', 'Wait for the head referee before you start again.'),
+  'surface.linkLost': m('surface.linkLost', 'This timer lost its link to the desk.', 'The clock keeps counting, but it cannot show a stop. Follow the head referee.'),
   'surface.tabletClosed': m('surface.tabletClosed', 'Score entry is not open on this tablet.', 'It opens when the desk loads a match for this station.'),
   'surface.preview': m('surface.preview', 'Preview only. Nothing entered here is saved.', 'Use this page to check the layout on this tablet.'),
   'surface.practiceRunning': m('surface.practiceRunning', 'Practice match in progress.', 'It does not count toward rankings or results.'),

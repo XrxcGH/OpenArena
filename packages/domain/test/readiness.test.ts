@@ -97,6 +97,20 @@ describe('readinessItems', () => {
     expect(item(readinessItems(happy({ screens: [{ kind: 'front', station: null }] })), 'screens')).toMatchObject({ tone: 'warn', says: 'No screen is open yet. Open the audience display from Join codes.' });
   });
 
+  it("says whether a timer's sound is on, and never counts it as something to check", () => {
+    const s = (...sound: Array<boolean | undefined>) => {
+      const items = readinessItems(happy({ screens: sound.map((x) => ({ kind: 'timer' as const, station: null, ...(x === undefined ? {} : { sound: x }) })) }));
+      expect(readinessHeadline(items)).toBe('Ready for the first match.');
+      noDashes(items);
+      return item(items, 'screens');
+    };
+    expect(s(true)).toMatchObject({ tone: 'ok', says: 'Field timer. Timer sound is on.' });
+    expect(s(false)).toMatchObject({ tone: 'ok', says: 'Field timer. Timer sound is off. Tap the sound button on the timer.' });
+    expect(s(true, false)).toMatchObject({ tone: 'ok', says: '2 field timers. Sound is on at 1 of 2 timers.' });
+    // An older page says nothing about sound, so neither does the list.
+    expect(s(undefined)).toMatchObject({ tone: 'ok', says: 'Field timer.' });
+  });
+
   it('backup failures and the same drive', () => {
     expect(item(readinessItems(happy({ backup: { label: 'USB drive', sameDrive: false, lastOk: false } })), 'backup').tone).toBe('err');
     const same = item(readinessItems(happy({ backup: { label: 'This computer', sameDrive: true, lastOk: null } })), 'backup');

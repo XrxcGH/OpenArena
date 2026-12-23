@@ -11,12 +11,13 @@ import { EMERGENCY_LABELS, FROM_THE_EVENT, SAYS, crashLine } from './says.js';
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
- *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting') => void,
+ *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
+ *   onClock?: (offsetMs: number) => void,
  * }} ConnectOptions
  */
 
@@ -50,10 +51,33 @@ export async function measureClockOffset() {
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
 const jittered = (ms) => ms / 2 + Math.random() * (ms / 2);
 
+/** How often a page looks at how long the core has been silent. */
+const CHECK_MS = 500;
+
+/** A look this late means the device slept or the tab was held back, not that the core went silent. */
+const SLEPT_MS = 2000;
+
+/** The shortest silence that ends a link. With CHECK_MS, a page notices a dead link within 5 s. */
+const SILENT_MS = 4000;
+
+/** How long a new connection may take to say hello before the page tries another. */
+const HELLO_MS = 8000;
+
 /**
  * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
  * fetch that fails is tried again with the same backoff.
+ *
+ * A link can die and stay open, and a browser never says so. The core sends a
+ * small message every `beatMs` (from its hello); when nothing at all comes for
+ * a few of them, the page drops the link itself, says so with how long it was
+ * silent, connects again, and loads the state again. A core that names no
+ * `beatMs` is an older one, and is never given up on.
+ *
+ * `onClock` gets the core's clock minus this device's from each hello, a
+ * first reading until measureClockOffset answers. `tell` sends the core a
+ * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
+ * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
  */
 export function connect(options) {
   let stream = '';
@@ -75,6 +99,10 @@ export function connect(options) {
   let asked = 0;
   /** True from the moment a load is wanted until the newest fetch for it answers. */
   let owed = false;
+  /** @type {WebSocket | null} The link that is up. */
+  let socket = null;
+  /** The last thing this screen told the core about itself. */
+  let told = '';
 
   const stopRetry = () => {
     if (retry) clearTimeout(retry);
@@ -138,7 +166,39 @@ export function connect(options) {
     // The desk's projector preview says so, and the core leaves it out of the screen count.
     if (q.get('preview') === '1') id.set('preview', '1');
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
+    let over = false;
+    let heard = performance.now();
+    let checked = heard;
+    let limit = HELLO_MS;
+    /** Ends this link once, however it ended. @param {number} [silentMs] */
+    const end = (silentMs) => {
+      if (over) return;
+      over = true;
+      clearInterval(watch);
+      up = false;
+      socket = null;
+      stopRetry();
+      options.onStatus?.('reconnecting', silentMs);
+      setTimeout(open, jittered(delay));
+      delay = Math.min(delay * 2, 10_000);
+    };
+    const watch = setInterval(() => {
+      const at = performance.now();
+      if (at - checked > SLEPT_MS) heard = at;
+      checked = at;
+      if (at - heard < limit) return;
+      // The state may have moved on while the link was dead: load it on the next hello, whatever that says.
+      owed = true;
+      end(at - heard);
+      try {
+        ws.close();
+      } catch {
+        // It is given up on either way.
+      }
+    }, CHECK_MS);
     ws.addEventListener('message', (e) => {
+      if (over) return;
+      heard = performance.now();
       /** @type {any} */
       let msg;
       try {
@@ -150,6 +210,9 @@ export function connect(options) {
         delay = 500;
         retryDelay = 500;
         up = true;
+        socket = ws;
+        limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
+        if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
         if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
@@ -166,6 +229,7 @@ export function connect(options) {
           if (owed || msg.lastSeq > loadedSeq) reloadState();
           ws.send(JSON.stringify({ t: 'resume', stream, afterSeq: lastSeq }));
         }
+        if (told) ws.send(told);
         options.onStatus?.('live');
       } else if (msg.t === 'events') {
         for (const ev of msg.events) handle(ev);
@@ -175,13 +239,7 @@ export function connect(options) {
         reloadState();
       }
     });
-    ws.addEventListener('close', () => {
-      up = false;
-      stopRetry();
-      options.onStatus?.('reconnecting');
-      setTimeout(open, jittered(delay));
-      delay = Math.min(delay * 2, 10_000);
-    });
+    ws.addEventListener('close', () => end());
   };
 
   /** @param {FeedEvent} ev */
@@ -194,6 +252,16 @@ export function connect(options) {
   };
 
   open();
+  return {
+    tell: (msg) => {
+      told = JSON.stringify(msg);
+      try {
+        socket?.send(told);
+      } catch {
+        // The next hello says it again.
+      }
+    },
+  };
 }
 
 /**

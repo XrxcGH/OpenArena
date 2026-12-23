@@ -36,9 +36,9 @@ import {
 } from './says.js';
 
 /**
- * @typedef {{ id: string, teams: string[], surrogates?: string[] }} Side
+ * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -510,7 +510,7 @@ function defaultClockText(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-/** How long a running match may go without the feed before the timer says the clock is lost. */
+/** How long a running match may go without the feed before the timer says it lost its link. */
 export const CLOCK_LOST_AFTER_MS = 3000;
 
 /** How long the feed may be down before a screen shows the Reconnecting band and dims its clock, so a brief blip shows nothing. */
@@ -534,7 +534,7 @@ export function showReconnecting(ctx) {
  */
 export function timerPlate(record, clock, lostForMs) {
   if (!record || !clock) return { state: 'waiting', word: '\u25F7 Waiting', line: SAYS.noMatch };
-  if (record.state === 'running' && lostForMs >= CLOCK_LOST_AFTER_MS) return { state: 'lost', word: '! Clock lost', line: SAYS.clockLost };
+  if (record.state === 'running' && lostForMs >= CLOCK_LOST_AFTER_MS) return { state: 'lost', word: '! Link lost', line: SAYS.linkLost };
   if (clock.phase === 'stopped') return { state: 'stop', word: '\u2715 Stop', line: isPractice(record.match) ? SAYS.practiceStopped : SAYS.aborted };
   if (clock.phase === 'pre') return { state: 'pre', word: record.state === 'replayPending' ? 'Replay' : 'Setting up', line: matchStatusLine(record) };
   const running = isPractice(record.match) ? SAYS.practiceRunning : SAYS.running;

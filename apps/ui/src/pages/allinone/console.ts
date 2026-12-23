@@ -279,29 +279,40 @@ function timerWords(f: FieldNow): string {
   return 'Match over';
 }
 
+/** Whether the timers in one row can be heard, from those that have said so: ", sound on", ", sound off", ", sound on at 1 of 2". */
+function soundWords(sound: boolean[]): string {
+  const on = sound.filter(Boolean).length;
+  if (sound.length === 0) return '';
+  if (on === 0) return ', sound off';
+  return on === sound.length ? ', sound on' : `, sound on at ${on} of ${sound.length}`;
+}
+
 /**
  * Each connected screen, once per kind, field, and station, with what it
  * shows now. `card` is the status card that is up. Tablets are left out: the stations table names them.
  */
 export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null): Array<{ key: string; label: string; shows: string }> {
-  const groups = new Map<string, { s: ScreenSeen; n: number }>();
+  const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
     const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}`;
     const g = groups.get(key);
-    if (g) g.n += 1;
-    else groups.set(key, { s, n: 1 });
+    const sound = s.sound === undefined ? [] : [s.sound];
+    if (g) {
+      g.n += 1;
+      g.sound.push(...sound);
+    } else groups.set(key, { s, n: 1, sound });
   }
   const order: Array<ScreenSeen['kind']> = ['display', 'pit', 'timer', 'testcard'];
   return [...groups.entries()]
     .sort(([, a], [, b]) => order.indexOf(a.s.kind) - order.indexOf(b.s.kind))
-    .map(([key, { s, n }]) => {
+    .map(([key, { s, n, sound }]) => {
       const f = fields.find((x) => x.fieldId === s.field) ?? fields[0] ?? null;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
       if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
-      else if (s.kind === 'timer') shows = f ? timerWords(f) : 'Waiting for the next match';
+      else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
         const next = fields.map((x) => x.next).find(Boolean);
