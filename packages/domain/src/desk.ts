@@ -161,6 +161,15 @@ export interface LogDamage {
   lastGoodAt: string | null;
 }
 
+/** A setup file that was damaged at start. OpenArena keeps it under another name and goes on with a new one. */
+export interface SetupRepair {
+  file: string;
+  /** The damaged file's name in the event folder now. */
+  keptAs: string;
+  /** True when the event log had a copy; false when the new file is empty. */
+  fromLog: boolean;
+}
+
 export interface CoreHealth {
   startedAt: string;
   lastSeq: number;
@@ -171,6 +180,8 @@ export interface CoreHealth {
   unsavedKept?: boolean;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
+  /** Setup files this start found damaged and replaced. Absent from an older core. */
+  setupRepairs?: SetupRepair[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */
   snapshotOk?: boolean;
   loopLagMs: number;
@@ -287,8 +298,12 @@ export interface EventLibraryInfo {
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate'>>;
   /** Another event was chosen; the core restarts to open it. */
   restartPending: boolean;
+  /** An emergency kept this event open after another one was chosen. Absent from an older core. */
+  switchCalledOff?: boolean;
   /** No event on this computer has finished setup yet. */
   firstEvent: boolean;
+  /** Why the event of this start did not open, so the Events home is open instead. Absent from an older core. */
+  openFailed?: string | null;
 }
 
 // ---------------------------------------------------------------------------

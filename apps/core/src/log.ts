@@ -16,7 +16,7 @@
  * - Every open writes `log.opened`.
  */
 
-import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, truncateSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, rmSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -30,7 +30,7 @@ import {
   type ProgramRegistry,
 } from '@openarena/event-log';
 import { says, type LogDamage } from '@openarena/domain';
-import { writeAll, type EventFolder } from './folder.js';
+import { atomicWrite, writeAll, type EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -129,6 +129,35 @@ export function readStreamFile(file: string, stream: string): LogReadResult {
     events.push(ev);
   }
   return { events, damaged: false, tornTail: false };
+}
+
+/** A stream, then the ones an open goes on in after damage. */
+const streamName = (base: string, n: number): string => (n === 1 ? base : `${base}:${n}`);
+
+/** Every event an open of this stream would read, in order, damaged files up to their damage. Writes nothing. */
+export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
+  let events: AnyEnvelope[] = [];
+  for (let n = 1; ; n += 1) {
+    const stream = streamName(base, n);
+    const read = readStreamFile(folder.path('logs', streamFileName(stream)), stream);
+    events = events.concat(read.events);
+    if (!read.damaged) return events;
+  }
+}
+
+/** Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the log. */
+export function checkLogWrites(folder: EventFolder, base: string): void {
+  folder.ensure();
+  let last: string | null = null;
+  for (let n = 1; ; n += 1) {
+    const file = folder.path('logs', streamFileName(streamName(base, n)));
+    if (!existsSync(file)) break;
+    last = file;
+  }
+  if (last) closeSync(openSync(last, 'a'));
+  const probe = folder.path('logs', 'write-check');
+  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n');
+  rmSync(probe, { force: true });
 }
 
 export class EventLog {

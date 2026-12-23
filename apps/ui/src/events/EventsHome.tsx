@@ -172,6 +172,11 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
           New event
         </button>
       </PageHeader>
+      {desk.library?.openFailed ? (
+        <Callout kind="err" role="alert">
+          {desk.library.openFailed}
+        </Callout>
+      ) : null}
       {adminSet ? (
         <AdminGate standalone what="open, close, set up, or delete events">
           {content}
