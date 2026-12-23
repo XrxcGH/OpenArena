@@ -565,6 +565,20 @@ describe('setup keeps what was picked', () => {
     expect(step()).toBe('ready');
   });
 
+  it('the program step does not go on without a season pack', async () => {
+    signedIn = true;
+    keep('step', 'program');
+    const program = { programId: 'demo', displayName: 'Demo', fieldSystems: [] };
+    const packs = [{ packId: 'one', programId: 'demo', gameName: 'One', seasonLabel: '2026', fictional: false }];
+    const draft = { ...blankEvent(), programId: 'demo', fieldSystemMode: 'allInOne' };
+    keep('draft', draft);
+    await draw(setup({ programs: [program], packs } as unknown as Partial<DeskInfo>), () => <ui.Wizard />);
+    await click(button('Save and continue'));
+    expect(body.textContent).toContain('Choose the season pack.');
+    expect(sent).toEqual([]);
+    expect(kept.get('openarena.kept.C:/events/shop|step')).toBe('"program"');
+  });
+
   it('Save and continue goes on at once with an empty box', async () => {
     signedIn = true;
     keep('step', 'teams');

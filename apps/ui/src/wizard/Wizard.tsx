@@ -190,7 +190,10 @@ export function Wizard() {
             </div>
           ) : null}
           <p className="hint">The mode can change later between matches with Switch mode on the Event page, with the admin code and a reason.</p>
-          <Nav busy={busy} onBack={back} onNext={async () => (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) && next()} />
+          <Nav busy={busy} onBack={back} onNext={async () => {
+            if (packs.length > 0 && !draft.seasonPackId) return setProblems(['Choose the season pack.']);
+            if (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) next();
+          }} />
         </>
       );
       break;
