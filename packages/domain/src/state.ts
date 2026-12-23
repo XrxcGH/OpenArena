@@ -172,7 +172,6 @@ export interface PlayoffAnswer {
   response: 'accepted' | 'declined';
 }
 
-/** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
 /** One clock for a pick or a break. It moves from `at` in the modes run and break; the others stand still. */
 export interface PickClock {
   /** `hold` is a break that stands still, `ask` an alliance that was skipped before and is asked again. */
@@ -231,6 +230,7 @@ export interface SelectionSettings {
   autoSec: number | null;
 }
 
+/** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
 export interface PlayoffsSlice {
   /** Only what the desk changed from the season's own values. */
   settings?: Partial<SelectionSettings>;

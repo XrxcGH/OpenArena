@@ -5,6 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { foldSelection, initialState, missingManualCount, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { InvitePanel, PlayoffsBoard, countChoice } from '../src/pages/Playoffs.js';
+import { Lineups } from '../src/pages/playoffs/Lineups.js';
 import { PAGES } from '../src/pages/index.js';
 
 const load = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
@@ -35,6 +36,17 @@ function ranked(open = 0): OpenArenaState {
 function selecting(answers: PlayoffAnswer[], status: 'open' | 'final' = 'open'): OpenArenaState {
   const s = ranked();
   s.playoffs.selection = { ...s.playoffs.selection, status, allianceCount: 4, picksPerAlliance: 1, captainPromotion: true, declinedCannotBePicked: true, formatId: 'double-4', seedOrder: SEEDS, asOfMatch: 'qm6', answers };
+  return s;
+}
+
+const T = '2026-01-10T18:00:00.000Z';
+const OFF = { mode: 'off' as const, leftMs: 0, ofMs: 0, at: T };
+/** A selection of the new kind, after these teams joined in turn. */
+function running(size = 2, count = 4, joined = ['99905']): OpenArenaState {
+  const s = selecting([]);
+  s.playoffs.selection.allianceCount = count;
+  s.playoffs.selection.picksPerAlliance = size - 1;
+  s.playoffs.selection.run = { size, playing: Math.min(size, 3), count, down: [true, false, true], skippedCaptains: true, absent: [], steps: joined.map((team) => ({ kind: 'join' as const, team })), clock: OFF, invite: null, rev: 1 };
   return s;
 }
 
@@ -90,23 +102,55 @@ describe('the Alliances and playoffs page', () => {
     expect(new Set(PAGES.map((p) => p.label)).size).toBe(PAGES.length);
   });
 
-  it('says when the game manual forms an alliance count OpenArena has no bracket for', () => {
-    expect(html(ranked(), frc)).toContain('The game manual forms 3 alliances from 12 teams.');
-    expect(html(ranked())).not.toContain('game manual forms');
+  it('starts with the count of the game manual, also where the bracket needs byes', () => {
+    expect(html(ranked(), frc)).toContain('3 ALLIANCES OF 3');
     expect([5, 7, 9, 10, 12, 13, 15, 16, 20, 24, 25, 40].map((n) => missingManualCount(rebuilt, n))).toEqual([null, null, null, 3, 3, null, null, 5, 6, 7, null, null]);
   });
 
-  it('offers to start selection from the rankings', () => {
+  it('opens with roll call: everyone is missing, and nothing can start', () => {
     const page = html(ranked());
     expect(page).toContain('Alliance selection from the qualification rankings, then the playoff bracket.');
-    expect(page).toContain('Rankings after Qualification 6');
-    expect(page).toContain('Start alliance selection');
-    expect(page).toMatch(/<option value="4" selected="">4<\/option>/);
-    expect(page).toContain('Four alliances, double elimination');
+    expect(page).toContain('12 MISSING');
+    expect(page.match(/NOT ASKED<\/small>/g)).toHaveLength(12);
+    expect(page).toContain('PAGE THESE TEAMS');
+    expect(page).toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
+    expect(page).toContain('4 ALLIANCES OF 2');
     expect(page).not.toContain('Start with qualification matches still open');
     const open = html(ranked(2));
     expect(open).toContain('2 qualification matches have no committed result yet.');
     expect(open).toContain('Start with qualification matches still open');
+  });
+
+  it('opens START SELECTION once every team is here or has left', () => {
+    const s = ranked();
+    s.playoffs.notPlaying = ['99912'];
+    s.playoffs.rollCall = { here: SEEDS.slice(0, 10), paged: ['99911'], clock: null };
+    expect(html(s)).toContain('1 MISSING');
+    expect(html(s)).toContain('TAKE OFF THE SCREENS');
+    expect(html(s)).toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
+    s.playoffs.rollCall.here = SEEDS.slice(0, 11);
+    expect(html(s)).toContain('ALL ANSWERED');
+    expect(html(s)).not.toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
+  });
+
+  it('shows the alliance on the clock, the team it invited, and who said no', () => {
+    const s = running();
+    expect(html(s)).toContain('ALLIANCE 2');
+    expect(html(s)).toContain('TAP THE INVITED TEAM');
+    expect(html(s)).toContain('UNDO: 99905 JOINS 1');
+    s.playoffs.selection.run!.invite = { team: '99906', alliance: 2, at: T, clock: OFF };
+    const invited = html(s);
+    for (const word of ['ALLIANCE 2 INVITES', 'JOINS', 'SAYS NO', 'WRONG TAP', 'NOT HERE']) expect(invited).toContain(word);
+  });
+
+  it('shows who plays and who sits out in an alliance of 4', () => {
+    const s = running(4, 2, ['99903', '99904', '99905', '99906', '99907', '99908']);
+    s.playoffs.selection.status = 'final';
+    const act = { busy: false } as Parameters<typeof Lineups>[0]['act'];
+    const lineups = renderToString(<Lineups state={s} act={act} middle />);
+    expect(lineups.match(/SITS OUT/g)).toHaveLength(2);
+    s.playoffs.lineups = { 1: ['99908', '99901', '99903'] };
+    expect(renderToString(<Lineups state={s} act={act} middle />)).toMatch(/>99906<small>SITS OUT/);
   });
 
   it('goes to the season\'s count, not the smallest, when marking teams out rules out the one shown', () => {
@@ -250,10 +294,7 @@ describe('the Alliances and playoffs page', () => {
     expect(page('results', s)).toContain('Blue wins on major foul points');
   });
 
-  it('marks a team not taking part, before and during selection, and offers it back', () => {
-    const before = html(ranked());
-    expect(before).toContain('Teams not taking part');
-    expect(before).toContain('Mark not taking part');
+  it('marks a team not taking part during a selection of an older version, and offers it back', () => {
     const s = selecting([]);
     s.playoffs.notPlaying = ['99902'];
     const open = html(s);
@@ -269,7 +310,7 @@ describe('the Alliances and playoffs page', () => {
   it('keeps the bracket size when a team is marked not taking part (FTC manual Table 13-2)', () => {
     const s = ranked();
     s.playoffs.notPlaying = SEEDS.slice(0, 5);
-    expect(html(s)).toMatch(/<option value="4" selected="">4<\/option>/);
+    expect(html(s)).toContain('4 ALLIANCES OF 2');
   });
 
   it('lets selection finish with a short alliance when no team is left and the season allows it', () => {
