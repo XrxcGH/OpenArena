@@ -291,7 +291,7 @@ export function startReferee(app, o) {
   /** The last call, with its rule and UNDO. @param {any} f @param {(() => void) | null} rule @param {() => void} undo */
   const lastRow = (f, rule, undo) => f
     ? h('section', { class: `last ${tone(f.side)}` }, h('span', { class: 's' }, f.side.toUpperCase()), f.team === undefined ? null : h('span', {}, f.team ?? 'No team'), h('span', {}, kindWord(f.kind)), h('span', { class: 'to' }, pointsWord(f)), f.wait && offline ? waits('NOT SENT') : null, rule ? btn('add sp', rule, f.rule ? f.rule.code : '+ RULE') : h('span', { class: 'sp' }), btn('dk', undo, icon('undo'), 'UNDO'))
-    : h('section', { class: 'last' }, h('span', {}, 'No fouls from you yet.'));
+    : h('section', { class: 'last' }, h('span', {}, only() ? 'Tap to count a foul.' : 'No fouls from you yet.'));
 
   /** @param {string} s */
   const climbLine = (s) => h('div', { class: `cl ${tone(s)}` }, h('span', { class: 'ci' }, icon('climb')), ...levels(s).map((/** @type {any} */ r) => h('div', {}, h('b', { class: 'num' }, r.team), h('span', {}, 'AUTO'), h('i', { class: r.auto ? '' : 'no' }, r.auto ? 'L1' : '-'), h('span', {}, 'TELEOP'), h('i', { class: r.tele ? '' : 'no' }, r.tele ? `L${r.tele}` : '-'))), btn('', () => { ui.box = { kind: 'climb', side: s }; page.draw(); }, icon('pen'), 'CHANGE'));

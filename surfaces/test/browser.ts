@@ -30,10 +30,12 @@ export interface Shown {
   season: unknown;
   /** Feed events the core sends once the page is linked, such as a stop. */
   events?: Array<{ type: string; at: string; data: Record<string, unknown> }>;
+  /** What the core answers to a tablet. Null: the link is down. */
+  api?(path: string, body: any): { status: number; body: unknown } | null;
 }
 
-/** The pages with no operator, by their folder. */
-export type Page = 'display' | 'pit' | 'timer';
+/** The pages by their folder: three with no operator, and the tablets. */
+export type Page = 'display' | 'pit' | 'timer' | 'ref' | 'score';
 type Size = { width: number; height: number };
 
 export interface Display {
@@ -61,6 +63,16 @@ export async function startDisplay(browser: string): Promise<Display> {
     if (path === '/api/public-state') return json(shown.state);
     if (path === '/api/public-season') return json(shown.season);
     if (path === '/api/time') return json({ now: Date.now() });
+    if (path.startsWith('/api/') && shown.api) {
+      let text = '';
+      req.on('data', (d) => (text += String(d)));
+      req.on('end', () => {
+        const a = shown.api!(req.url!, text ? JSON.parse(text) : null);
+        if (!a) return void req.socket.destroy();
+        res.writeHead(a.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(a.body));
+      });
+      return;
+    }
     if (path === '/html') return void res.writeHead(200, { 'Content-Type': TYPES.html! }).end(html);
     const file = join(SURFACES, path.replace(/^\/s\//, '').replace(/\/$/, '/index.html'));
     if (!path.startsWith('/s/') || path.includes('..') || !existsSync(file)) return void res.writeHead(404).end();
@@ -140,7 +152,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('.arena')].some((el) => !el.classList.contains('fs-hidden'))`);
+      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('${page === 'ref' || page === 'score' ? '.stage .tb' : '.arena'}')].some((el) => !el.classList.contains('fs-hidden'))`);
     },
     async openHtml(next, size) {
       html = next;

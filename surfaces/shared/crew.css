@@ -50,7 +50,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .fs-hidden { display: none !important }
 .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden }
 .stage .tab { width: 100%; height: 100% }
-.tab svg { display: block }
+:where(.tab) svg { display: block }
 .i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; flex: none }
 .i .f { fill: currentColor; stroke: none }
 .red { --c: var(--red); --d: var(--red-deep) }
@@ -60,7 +60,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .tab { position: relative; overflow: hidden; background: var(--page) }
 .tab.side { background: var(--d) }
 .art { position: absolute; inset: 0; background: url(crew-art.svg) center/cover; opacity: .28 }
-.tab button { font: inherit; color: inherit; background: none; border: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 12px; white-space: nowrap }
+:where(.tab) button { font: inherit; color: inherit; background: none; border: 0; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 12px; white-space: nowrap }
 .tb { position: absolute; inset: 0 0 auto; height: 76px; background: var(--bar); color: var(--paper); display: flex; justify-content: space-between; align-items: center; padding-right: 24px }
 .tb .g { display: flex; align-items: center; gap: 20px; height: 100% }
 .tb .sd { background: var(--c, var(--vio)); height: 100%; padding: 0 24px; display: flex; align-items: center; font: 800 28px var(--head) }
@@ -651,7 +651,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 
 /* What the drawings do not show: a taller screen, pages with fewer boxes, long lists, typing. */
 .i .w { stroke: var(--paper) }
-.tab button { cursor: pointer; font-family: inherit }
+.tab button { cursor: pointer }
 .tab button:active:not(:disabled) { filter: brightness(.88) }
 .tab button:disabled { cursor: default }
 .tab button:focus-visible, .tab input:focus-visible { outline: 5px solid var(--warn); outline-offset: 2px }
@@ -675,10 +675,10 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .hh { height: calc(434px + var(--xh)) }
 .c1.al .hh { height: calc(376px + var(--xh)) }
 .c1 .log { top: calc(524px + var(--xh)) }
-.c1 .log .rs { align-content: start; max-height: 196px; overflow-y: auto; scrollbar-width: none }
+.c1 .log .rs { align-content: start; height: 196px; overflow-y: auto; scrollbar-width: none }
 .c1 .log.rvl { top: var(--top); height: calc(644px + var(--xh) - var(--top)) }
 .c1 .log.rvl .all { height: auto }
-.c1 .log.rvl .rs { max-height: none; height: 100% }
+.c1 .log.rvl .rs { height: 100% }
 .c1 .log.rvl .all .mo { white-space: normal }
 .rs::-webkit-scrollbar { display: none }
 .c1 .tools { top: calc(656px + var(--xh)) }
@@ -723,6 +723,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .here .mv b { font: 800 46px/1 var(--head); color: var(--c) }
 .here .mv.far b { font-size: 32px }
 .said .mv { display: flex; align-items: center; gap: 14px; background: var(--paper); color: var(--ink); border-radius: 14px; padding: 14px 24px; font: 700 25px var(--body) }
+.said .mv .i { font-size: 1.2em; stroke-width: 2.4 }
 .said .mv b { font: 800 34px/1 var(--head); color: var(--c) }
 .said { text-align: center }
 .said.sent .i { font-size: 190px }
@@ -816,3 +817,10 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .fld .fmap i.red { left: 1.6%; top: 20.7%; width: 4.8%; height: 58.6%; background: var(--red) }
 .fld .fmap i.blue { right: 1.6%; top: 20.7%; width: 4.8%; height: 58.6%; background: var(--blue) }
 .fmap .mat { left: 9.7%; top: 6.9%; width: 80.6%; height: 86.2%; background: var(--paper); border: 5px solid var(--ink); border-radius: 4px }
+
+/* Four robots on a tablet that also shows a card or a climb. */
+.hh .t4 button:has(.crd) { font-size: 28px; letter-spacing: -.04em }
+.hh .t4 .crd { position: absolute; right: -4px; top: -10px; width: 25px; height: 34px; z-index: 1 }
+.rfe .n4 { gap: 12px }
+.rfe .n4 .bot .b { gap: 6px; padding: 8px }
+.rfe .n4 .bot .b button { font-size: 28px; letter-spacing: -.03em }

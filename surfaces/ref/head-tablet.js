@@ -79,6 +79,9 @@ export function headPage(crew) {
   return 'review';
 }
 
+/** A label without its note in brackets, such as "(0 to 3)". @param {string} label */
+const short = (label) => label.replace(/\s*\([^)]*\)$/, '');
+
 /** The words of a value. @param {any} v @param {string} kind */
 const valueText = (v, kind) => (kind === 'boolean' ? (v ? 'YES' : 'NO') : kind === 'choice' ? String(v || 'none').toUpperCase() : String(v ?? 0));
 
@@ -196,7 +199,7 @@ export function startHead(app, o) {
     page.now();
     const r = await post('/api/match/abort', { matchKey: key() });
     ui.stopping = false;
-    if (!r.ok) ui.line = { bad: true, text: r.status === 0 ? 'STOP did not reach the desk. Call it out now.' : (r.says ?? 'STOP did not work. Call it out now.') };
+    if (!r.ok && (r.status === 0 || pubOf()?.state !== 'aborted')) ui.line = { bad: true, text: r.status === 0 ? 'STOP did not reach the desk. Call it out now.' : (r.says ?? 'STOP did not work. Call it out now.') };
     void poll();
     page.now();
   };
@@ -358,9 +361,9 @@ export function startHead(app, o) {
     const v = rv.view;
     const label = (/** @type {string} */ p) => {
       const i = v.paths[p] ?? {};
-      return [i.side ? i.side.toUpperCase() : '', i.team ?? '', i.label ?? p].filter(Boolean).join(' ');
+      return [i.side ? i.side.toUpperCase() : '', i.team ?? '', short(i.label ?? p)].filter(Boolean).join(' ');
     };
-    const station = (/** @type {string} */ id) => rv.stations.find((/** @type {any} */ s) => s.stationId === id)?.label ?? id;
+    const station = (/** @type {string} */ id) => c.now.find((/** @type {any} */ x) => x.placeId === id)?.label ?? rv.stations.find((/** @type {any} */ s) => s.stationId === id)?.label ?? id;
     /** @type {any[]} */
     const out = [];
     const back = c.submit.sentBack;
@@ -424,7 +427,7 @@ export function startHead(app, o) {
   };
 
   const scoreBar = () => {
-    const openScore = crew().submit.blockers.some((/** @type {any} */ b) => b.code === 'toPick' || b.code === 'noLink');
+    const openScore = crew().submit.blockers.some((/** @type {any} */ b) => b.code === 'toPick') || peopleOf(crew(), rv).some((p) => p.scorer && p.state !== 'up' && p.state !== 'wo');
     return m().sides.map((/** @type {any} */ s) => h('section', { class: `sc ${tone(s.id)}${openScore ? ' op' : ''}` }, h('span', { class: 'lab' }, sideName(m(), s), openScore ? h('small', {}, 'NOT SETTLED') : null), h('span', { class: 'num' }, String(s.score))));
   };
   const endPlate = () => plate({ y: 122, w: 210, h: 100, size: 54, clock, st: offline ? 'link' : m().stopped ? 'stop' : '', per: m().stopped ? 'STOPPED' : '' });
@@ -613,7 +616,7 @@ export function startHead(app, o) {
         if (!b.only) order.push(...paths.filter(([, i]) => /** @type {any} */ (i).side === null));
         return ask(b.only ? 'Type what is missing' : 'All scores', m().short, h('div', { class: 'lst two', 'data-scroll': 'scores' }, ...order.map(([p, x]) => {
           const i = /** @type {any} */ (x);
-          return h('div', { class: `vl ${tone(i.side ?? '')}` }, h('span', {}, i.team ? h('b', {}, `${i.team} `) : null, i.label), btn('', busy ? null : () => typeValue(p), valueText(v.flat[p], i.kind), icon('pen')));
+          return h('div', { class: `vl ${tone(i.side ?? '')}` }, h('span', {}, i.team ? h('b', {}, `${i.team} `) : null, short(i.label)), btn('', busy ? null : () => typeValue(p), valueText(v.flat[p], i.kind), icon('pen')));
         })), h('div', { class: 'da' }, btn('go', close, 'CLOSE')));
       }
       case 'value': {
