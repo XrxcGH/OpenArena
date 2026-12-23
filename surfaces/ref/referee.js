@@ -12,7 +12,7 @@ import { fetchSeason, restartOnError } from '../shared/client.js';
 import { get, h, post, signInForm } from '../shared/act.js';
 import { countBox, redraw, typedCount } from '../shared/count.js';
 import { segmented, tabletState, yesNoControl } from '../shared/tablet.js';
-import { matchTitle, sideLabel, stationLabel } from '../shared/model.js';
+import { fieldLabel, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
@@ -38,6 +38,7 @@ import {
   whatLine,
 } from './review-words.js';
 import { touchGuard } from '../shared/guard.js';
+import { SAYS } from '../shared/says.js';
 
 restartOnError();
 
@@ -60,8 +61,12 @@ let inflight = {};
 let reason = '';
 let setReason = '';
 let editing = false;
-/** @type {Set<string>} */
-const dq = new Set();
+/** @type {Map<string, Set<string>>} Teams marked for disqualification, under the match they were marked in, so a mark never reaches another match. */
+const dqMarks = new Map();
+/** @type {string | null} The match the page last drew. */
+let drawn = null;
+/** @type {HTMLElement | null} The band over the last review while the desk does not answer. */
+let lostBand = null;
 /** @type {{ step: 'pick' } | { step: 'confirm', team: string } | null} The disqualify guard: pick a team, then ask again. */
 let dqStep = null;
 let line = '';
@@ -95,6 +100,7 @@ async function refresh() {
   const r = await get(`/api/review${chosen ? `?match=${encodeURIComponent(chosen)}` : ''}`);
   if (r.status === 401 || r.status === 403) {
     signingIn = true;
+    lastShape = '';
     actions.classList.add('fs-hidden');
     signInForm(app, [['official', 'Official (head referee)'], ['desk', 'Desk']], () => {
       signingIn = false;
@@ -103,9 +109,21 @@ async function refresh() {
     return;
   }
   if (!r.ok) {
+    // The next good answer draws again, even when nothing in it changed.
+    lastShape = '';
+    // No answer at all: the last review stays under a band, so nothing typed is wiped.
+    if (r.status === 0 && last) {
+      if (!lostBand?.isConnected) {
+        lostBand = band({ tone: 'warn', icon: 'bang', ...SAYS.reconnecting });
+        app.prepend(lostBand);
+      }
+      return;
+    }
+    actions.classList.add('fs-hidden');
     app.replaceChildren(h('p', { class: 'fs-line bad' }, [r.says ?? 'OpenArena did not answer.']));
     return;
   }
+  lostBand?.remove();
   // Redraw only when something changed, so a half-typed reason is not lost.
   const shape = JSON.stringify([
     r.matchKey,
@@ -120,6 +138,8 @@ async function refresh() {
     r.stations?.map((/** @type {any} */ s) => (s.lastSeenMsAgo === null ? -1 : Math.floor(s.lastSeenMsAgo / 20000))),
     r.candidates,
     r.restoredAwaitingConfirm,
+    // The field names arrive with public state, which may land after the first review.
+    tabletState()?.event?.fields,
   ]);
   last = r;
   if (shape !== lastShape) {
@@ -245,6 +265,22 @@ function draw() {
   const labels = season.profile?.sides ?? [];
   const fields = season.pack?.scoringFields ?? [];
   const periods = season.pack?.periods ?? [];
+  // Nothing half done for one match (a staged value, a sheet, the "Committed." line) reaches another.
+  if ((r.matchKey ?? null) !== drawn) {
+    drawn = r.matchKey ?? null;
+    pending = {};
+    inflight = {};
+    dqStep = null;
+    editing = false;
+    confirming = null;
+    returning = null;
+    // With no match to show, the last line stays: it says how the last one ended.
+    if (drawn) line = '';
+  }
+  // A mark lasts as long as its review: committed, stopped, or to be played again, the match starts with none.
+  for (const key of dqMarks.keys()) {
+    if (!(r.candidates ?? []).some((/** @type {any} */ c) => c.matchKey === key && (c.state === 'scoring' || c.state === 'underReview'))) dqMarks.delete(key);
+  }
   /** @param {string} id */
   const stationName = (id) => r.stations?.find((/** @type {any} */ s) => s.stationId === id)?.label ?? stationLabel(id, labels);
   app.replaceChildren();
@@ -269,7 +305,6 @@ function draw() {
       chosen = pick.value || null;
       pending = {};
       inflight = {};
-      dq.clear();
       dqStep = null;
       editing = false;
       confirming = null;
@@ -307,7 +342,9 @@ function draw() {
   const state = v.record.state;
   const committed = v.result;
   const open = state === 'scoring' || state === 'underReview';
-  setChips(matchTitle(v.record.match), v.record.match.fieldId ? `Field ${v.record.match.fieldId}` : null);
+  const fieldId = v.record.match.fieldId;
+  const pub = tabletState();
+  setChips(matchTitle(v.record.match), fieldId ? (pub ? fieldLabel(pub, fieldId) : `Field ${fieldId}`) : null);
 
   // Score tiles: the side, who leads, the score, and the teams.
   /** @type {Record<string, number>} */
@@ -490,6 +527,8 @@ function draw() {
   );
 
   if (open) {
+    const dq = dqMarks.get(r.matchKey) ?? new Set();
+    dqMarks.set(r.matchKey, dq);
     // Set any value the scorers sent, with a reason. Fouls have their own card above.
     const staged = Object.keys(pending).length;
     const shown = editing || staged > 0 || (v.lostUnset ?? []).length > 0;
@@ -664,7 +703,7 @@ function returnSheet(matchKey, title) {
 // The first tap opens the sheet; only the sheet commits.
 commitBtn.addEventListener('click', () => {
   if (!current) return;
-  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: [...dq] };
+  confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: [...(dqMarks.get(current.matchKey) ?? [])] };
   dqStep = null;
   line = '';
   render();

@@ -143,6 +143,8 @@ export const ARENA_WORDS = {
   settingUp: 'Setting up',
   matchOver: 'Match over',
   underReview: 'Under review',
+  scorersEntering: 'Scorers entering',
+  committed: 'Committed',
   unofficial: 'Unofficial',
   final: 'Final',
   finalScore: 'Final score',
@@ -248,8 +250,8 @@ export const tiedLine = (score) => `${score} each`;
 /** "Last result: Qualification 14, Red 87, Blue 64". @param {string} title @param {Array<{ label: string, score: number }>} sides */
 export const lastResultLine = (title, sides) => `Last result: ${title}, ${sides.map((s) => `${s.label} ${s.score}`).join(', ')}`;
 
-/** The header tag on a linked copy of another field's screen. @param {string} fieldId */
-export const copyOfField = (fieldId) => `Copy of Field ${fieldId}`;
+/** The header tag on a linked copy of another field's screen. @param {string} field The field's words, such as "Field 1". */
+export const copyOfField = (field) => `Copy of ${field}`;
 
 /** The pit's now card line: "Now \u00b7 TELEOP \u00b7 score unofficial". @param {string[]} parts */
 export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');

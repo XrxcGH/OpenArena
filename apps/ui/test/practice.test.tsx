@@ -52,6 +52,18 @@ function render(id: string, state: OpenArenaState): string {
   );
 }
 
+describe('the scheduled matches table', () => {
+  it('names each field by its label, never by its id', () => {
+    const s = practiceState();
+    s.event = { settings: { ...SETTINGS, fields: [{ fieldId: 'field1', label: 'North field' }] } as typeof SETTINGS };
+    const match: MatchRecord = { ...pm2, match: { ...pm2.match, matchKey: 'qm1', level: 'qualification', number: 1, fieldId: 'field1' }, state: 'scheduled' };
+    s.matches = { byKey: { qm1: match }, order: ['qm1'], onField: {} };
+    const html = render('matches', s);
+    expect(html).toContain('<td>North field</td>');
+    expect(html).not.toContain('<td>field1</td>');
+  });
+});
+
 describe('practice matches at the desk', () => {
   it('the Matches page offers a practice match with no schedule', () => {
     const html = render('matches', practiceState());

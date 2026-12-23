@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { rules } from './css.js';
 
 const read = (rel: string) => readFileSync(new URL(rel, new URL('..', import.meta.url)), 'utf8');
 
@@ -65,6 +66,28 @@ describe('pit playoff alliances at 1920', () => {
   it('fits the now strip with two three-digit scores, the chips, and the clock', () => {
     expect(pit).toMatch(/\.pit \.nowcard \.nr \{[^}]*gap:\s*calc\(16 \* var\(--px\)\)/);
     expect(pit).toMatch(/\.pit \.mini-score \{[^}]*gap:\s*calc\(10 \* var\(--px\)\)/);
+  });
+});
+
+describe('the station timer at 1920 by 1080 with the Reconnecting band up', () => {
+  const surface = read('shared/surface.css');
+  const band = rules(read('timer/timer.css')).filter(([selector]) => selector.includes('#reconnect:not(.fs-hidden)'));
+  /** The declarations of the band rule whose selector ends with `end`. */
+  const under = (end: string) => band.filter(([selector]) => selector.endsWith(end)).map(([, d]) => d).join(';');
+  const plate = under("[data-state='lost'])");
+  const word = under('.timer-word');
+  /** A size from surface.css, in px at 1920 by 1080. */
+  const size = (name: string) => Number(new RegExp(`${name}:\\s*calc\\((\\d+) \\* var\\(--px\\)\\)`).exec(surface)?.[1]);
+
+  it('fits the word, the clock, and its label between the station chip and the sentence', () => {
+    const margin = size('--d-margin');
+    const extra = Number(/padding-bottom:\s*calc\(var\(--d-margin\) \+ (\d+) \* var\(--px\)\)/.exec(plate)?.[1]);
+    // Measured in a browser: the station chip's row, the two-line sentence, and the rail, with three 28 px gaps.
+    const middle = 1080 - margin - (margin + extra) - 164 - 125 - 68 - 3 * 28;
+    const clock = Number(/font-size:\s*calc\((\d+) \* var\(--px\)\)/.exec(under('.timer-clock'))?.[1] ?? size('--t-clock'));
+    const hero = size(/font-size:\s*var\((--d-[a-z]+)\)/.exec(word)?.[1] ?? '--d-hero');
+    // The clock's line is 0.9 of its size, the label's about 42 px, with two 8 px gaps.
+    expect(hero + 8 + 0.9 * clock + 8 + 42).toBeLessThanOrEqual(middle);
   });
 });
 

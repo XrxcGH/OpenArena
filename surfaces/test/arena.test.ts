@@ -149,6 +149,10 @@ describe('the match view words', () => {
     expect(statusTag('final')).toEqual({ word: 'Final', icon: 'check', tone: 'inv' });
     expect(statusTag('live', { practice: true })).toEqual({ word: ARENA_WORDS.practiceTag, icon: null, tone: 'fill' });
     expect(statusTag('standby')).toBeNull();
+    // A match in review says which step it is at, like the says line and the review steps.
+    expect(statusTag('review', { state: 'scoring' })).toEqual({ word: 'Scorers entering', icon: 'clock', tone: 'out' });
+    expect(statusTag('review', { state: 'underReview' })?.word).toBe('Under review');
+    expect(statusTag('review', { state: 'committed' })?.word).toBe('Committed');
   });
 
   it('walks the review steps', () => {
