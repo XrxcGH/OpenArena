@@ -34,6 +34,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **CSV files in Excel**: names with accents read right when you open an export in Excel on Windows.
 - **Emergency dialog**: the keyboard starts on the choice that is picked.
 - **Side menu**: "Alliances and playoffs" fits on a small laptop screen.
+
 ## 0.1.0-beta.9
 
 Released 2026-12-23.
