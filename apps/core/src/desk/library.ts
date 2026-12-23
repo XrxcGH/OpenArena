@@ -1,12 +1,11 @@
 /**
  * The event library: one folder per event under the events root, and
  * library.json in the machine settings folder, which names the event that
- * opens at the next start. Pure file work; no HTTP.
+ * opens at the next start.
  *
- * Opening another event restarts the core (the planned restart); nothing here
- * swaps an event inside a running core. With no event open, the core runs on
- * a lobby folder in the machine settings folder with the event key 'home', so
- * Stop All, the emergency banner, and sign-in still work and log somewhere.
+ * With no event open, the core runs on a lobby folder in the machine settings
+ * folder with the event key 'home', so Stop All, the emergency banner, and
+ * sign-in still work and log somewhere.
  */
 
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
@@ -21,7 +20,7 @@ import { EventFolder, atomicWrite } from '../folder.js';
 export const LOBBY_KEY = 'home';
 
 /** Folder names the library makes and accepts. Never a path, never a name with a slash or a dot. */
-export const EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /** A restore moves the old folder aside as <id>-before-restore-<time>; it is a keepsake, not an event to open. */
 const RESTORE_COPY = /-before-restore-\d+$/;
@@ -33,9 +32,8 @@ const DELETING = /^\.deleting-([a-z0-9][a-z0-9-]{0,63})-[A-Za-z0-9]{6}$/;
 const CLEAR_FOR_MS = 1000;
 
 /** The folder an install before the Events home always opened. */
-export const DEFAULT_EVENT_ID = 'default';
+const DEFAULT_EVENT_ID = 'default';
 
-/** Every refusal the switcher gives, as one plain sentence. */
 export const LIBRARY_SAYS = {
   pinned: 'This run opens one event folder, so it cannot switch events. Start OpenArena without OPENARENA_DATA_DIR to use the Events list.',
   demo: 'The demo opens its own event. Close OpenArena to leave it.',
@@ -67,9 +65,9 @@ interface LibraryFile {
   version: 1;
   current: string | null;
   openedAt: Record<string, string>;
-  openMarker?: OpenMarker | null;
+  openMarker: OpenMarker | null;
   /** Folders this library made, so one still in setup is listed before its first save. */
-  made?: string[];
+  made: string[];
 }
 
 const LOG_ONLY_TYPES = new Set(['log.opened', 'log.closed']);
@@ -126,7 +124,6 @@ function isRealDir(path: string): boolean {
   }
 }
 
-/** The local calendar date as YYYY-MM-DD. */
 function localDate(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -179,9 +176,8 @@ export class EventLibrary {
   }
 
   /**
-   * The first start with no library.json entry for this root: an existing events/default opens
-   * exactly as before (even with its wizard unfinished). With none, no event
-   * is open and the Events home shows.
+   * The first start with no library.json entry for this root: an existing events/default opens,
+   * even with its wizard unfinished. With none, the Events home shows.
    */
   migrate(): void {
     if (this.read()) return;
@@ -210,7 +206,7 @@ export class EventLibrary {
   /** The event folders on this computer. The current one is always listed; an empty folder nobody set up is not. */
   list(): EventSummary[] {
     const file = this.load();
-    const made = new Set(file.made ?? []);
+    const made = new Set(file.made);
     let names: string[] = [];
     try {
       names = readdirSync(this.root);
@@ -288,7 +284,7 @@ export class EventLibrary {
     } catch {
       // No events folder: the id is unknown.
     }
-    const summary = dir && names.includes(id) && !RESTORE_COPY.test(id) ? this.summaryOf(id, dir, file, new Set(file.made ?? [])) : null;
+    const summary = dir && names.includes(id) && !RESTORE_COPY.test(id) ? this.summaryOf(id, dir, file, new Set(file.made)) : null;
     if (!dir || !summary) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
     if (summary.current) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen };
     if (!isRealDir(dir)) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteLinked };
@@ -302,7 +298,7 @@ export class EventLibrary {
         moved.push(name);
       }
       const { [id]: _opened, ...openedAt } = file.openedAt;
-      this.save({ ...file, openedAt, openMarker: file.openMarker?.id === id ? null : (file.openMarker ?? null), made: (file.made ?? []).filter((m) => m !== id) });
+      this.save({ ...file, openedAt, openMarker: file.openMarker?.id === id ? null : file.openMarker, made: file.made.filter((m) => m !== id) });
       renameSync(dir, join(aside, id));
     } catch {
       this.putBack(aside, moved, file);
@@ -370,7 +366,7 @@ export class EventLibrary {
     const id = `${date}-${n}`;
     new EventFolder(join(this.root, id)).ensure();
     const file = this.load();
-    file.made = [...new Set([...(file.made ?? []), id])];
+    file.made = [...new Set([...file.made, id])];
     this.save(file);
     return id;
   }
@@ -438,7 +434,7 @@ export interface ResolvedEvent {
 
 /**
  * Which folder this start opens. Pinned runs (OPENARENA_DATA_DIR, tests, npm
- * run core with no events folder) open config.dataDir exactly as before.
+ * run core with no events folder) open config.dataDir.
  * Otherwise library.json names the event, and with none the lobby opens.
  */
 export function resolveEventFolder(config: CoreConfig, now?: () => Date): ResolvedEvent {
@@ -454,29 +450,5 @@ export function resolveEventFolder(config: CoreConfig, now?: () => Date): Resolv
   return { dataDir: library.lobbyDir(), eventKey: LOBBY_KEY, settingsDir, home: true, library, currentId: null };
 }
 
-/** Where a switch goes: another event, a new event, or the Events home. */
-export type SwitchTarget = { kind: 'open'; id: string } | { kind: 'new' } | { kind: 'home' };
-
-export type SwitchOutcome =
-  | { ok: true; restartNeeded: true; robotStop: 'none' | 'confirmed' | 'unconfirmed'; matchesAborted: string[]; sessionsEnded: number; id: string | null }
-  | { ok: false; status: number; says: string };
-
 /** What EventLibrary.delete() did: the event is off the list, and its files wait in `aside`. */
 export type DeleteOutcome = { ok: true; eventKey: string | null; copies: number; aside: string } | { ok: false; status: number; says: string };
-
-/** cleared: every file is gone. logged: the open event's log (or the lobby's) has a line for it. */
-export type DeleteDone = { ok: true; cleared: boolean; logged: boolean } | { ok: false; status: number; says: string };
-
-/** What the desk API needs from the library and the running core. */
-export interface DeskEvents {
-  /** No event is open (the lobby). */
-  home: boolean;
-  info(): EventLibraryInfo;
-  /** The full list; scans the events folder, so only GET /api/events calls it. */
-  list(): EventSummary[];
-  /** True when another event on this computer uses the key. */
-  keyTakenByOther(eventKey: string): boolean;
-  switchTo(next: SwitchTarget, byRole: string, keepToken: string | undefined): Promise<SwitchOutcome>;
-  /** Deletes an event that is not open. No restart. */
-  deleteEvent(id: string, byRole: string): Promise<DeleteDone>;
-}

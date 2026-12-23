@@ -1,0 +1,117 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { TLSSocket } from 'node:tls';
+import { randomBytes } from 'node:crypto';
+import type { Role } from '@openarena/domain';
+import { SESSION_HOLD_MS, rolesOf, type AccessStore } from './access.js';
+import type { CodeSource } from './lockouts.js';
+import { isPlainLoopback, type DeskTrust } from './trust.js';
+
+/** One request to a desk route, with who sent it resolved. */
+export interface Ctx {
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  body: Record<string, unknown>;
+  device: string;
+  loopback: boolean;
+  secure: boolean;
+  session: { role: Role; roles: Role[]; expiresAt: string } | null;
+  token: string | undefined;
+  /** This request is the desk without a session: the OpenArena window, or a trusted browser on this computer. */
+  deskTrusted: boolean;
+  /** This request came from the OpenArena window. */
+  deskWindow: boolean;
+  source: CodeSource;
+}
+
+export type Handler = (ctx: Ctx) => Promise<void> | void;
+
+export const MAX_BODY = 1024 * 1024;
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (header ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export function readBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        resolve(null);
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        resolve(v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+      } catch {
+        resolve(null);
+      }
+    });
+    req.on('error', () => resolve(null));
+  });
+}
+
+export function json(ctx: Ctx, status: number, body: unknown): void {
+  ctx.res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  ctx.res.end(JSON.stringify(body));
+}
+
+export const refuse = (ctx: Ctx, status: number, sentence: string, extra: Record<string, unknown> = {}) => json(ctx, status, { ok: false, says: sentence, ...extra });
+export const str = (v: unknown, max = 500): string => (typeof v === 'string' ? v.slice(0, max) : '');
+
+export function sameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+const secureFlag = (ctx: Ctx) => (ctx.secure ? '; Secure' : '');
+
+export const deviceCookie = (ctx: Ctx) => `fs_device=${ctx.device}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${secureFlag(ctx)}`;
+
+/** The cookie outlives the session by the hold, so a session held while a match is on a field keeps working. */
+export function sessionCookie(ctx: Ctx, token: string, expiresAt: Date, now: Date): string {
+  const maxAge = Math.max(0, Math.floor((expiresAt.getTime() - now.getTime() + SESSION_HOLD_MS) / 1000));
+  return `fs_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag(ctx)}`;
+}
+
+export const clearSessionCookie = (ctx: Ctx) => ctx.res.setHeader('Set-Cookie', `fs_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag(ctx)}`);
+
+/** Resolves who sent a request, and gives a device with no usable cookie a new one. */
+export function requestContext(req: IncomingMessage, res: ServerResponse, url: URL, access: AccessStore, trust: DeskTrust): Ctx {
+  const cookies = parseCookies(req.headers.cookie);
+  const knownDevice = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '');
+  const token = cookies.fs_session;
+  const s = access.session(token);
+  const loopback = isPlainLoopback(req);
+  const ctx: Ctx = {
+    req,
+    res,
+    url,
+    body: {},
+    device: knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url'),
+    loopback,
+    secure: Boolean((req.socket as TLSSocket).encrypted),
+    session: s ? { role: s.role, roles: rolesOf(s), expiresAt: s.expiresAt } : null,
+    token,
+    deskTrusted: trust.isDesk(req),
+    deskWindow: trust.window(req),
+    source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback },
+  };
+  if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
+  return ctx;
+}

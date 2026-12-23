@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ACCESS_SAYS, ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, SESSION_HOLD_MS, THIS_COMPUTER, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
+import { ACCESS_SAYS, AccessStore, SESSION_HOLD_MS } from '../src/desk/access.js';
+import { DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, THIS_COMPUTER } from '../src/desk/lockouts.js';
 import { MachineStore } from '../src/desk/machine.js';
+import { nextLocalMidnight, sessionExpiry } from '../src/desk/sessionEnd.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-access-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -64,7 +66,7 @@ describe('limits across devices', () => {
     const refused = await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false });
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.says).toMatch(/Devices on the network cannot sign in until/);
-    expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: ALL_DEVICES }));
+    expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: NETWORK_DEVICES }));
     expect(door.clearLockouts()).toBeGreaterThan(0);
     expect((await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false })).ok).toBe(true);
   });
