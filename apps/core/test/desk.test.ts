@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
+import { LogWriteError } from '../src/log.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
 
@@ -189,6 +190,22 @@ describe('field system mode switch', () => {
     expect(r.status).toBe(409);
     expect(r.json.says).toMatch(/match Q1 is loaded/);
     core.append({ ...base, type: 'match.unloaded', data: { matchKey: 'Q1' } });
+  });
+
+  it('says only part was saved when the disk fails halfway through a switch, and finishes when it is sent again', async () => {
+    const real = core.log.append.bind(core.log);
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'desk.mode.changed') throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
+      return real(input);
+    }) as typeof core.log.append;
+    const body = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN };
+    const half = await call('/api/event/mode', body);
+    core.log.append = real;
+    expect(half.status).toBe(500);
+    expect(half.json.says).toBe('OpenArena saved only part of this. Free disk space or check the drive, then try again.');
+    expect((await call('/api/event/mode', body)).status).toBe(200);
+    expect(core.events.event?.fieldSystemMode).toBe('linked');
+    expect((await call('/api/event/mode', { mode: 'allInOne', reason: 'Back to scrimmage', adminCode: ADMIN })).status).toBe(200);
   });
 
   it('switches between matches and writes the shared and audit events', async () => {

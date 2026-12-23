@@ -787,8 +787,8 @@ export function createDeskApi(deps: DeskDeps) {
         await handler(ctx);
       } catch (err) {
         if (res.headersSent) throw err;
-        const partly = err instanceof SavedNotLogged || (err instanceof LogWriteError && deps.state().meta.lastSeq !== before);
-        refuse(ctx, 500, partly ? says('log.savedNotLogged') : err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
+        const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
+        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },
   };
