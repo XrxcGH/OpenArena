@@ -34,6 +34,7 @@ import {
   miniRail,
   openDialogs,
   projectorThen,
+  refereeRows,
   reviewHeading,
   screenRows,
   sideTeams,
@@ -779,7 +780,9 @@ function FieldConsole({
               <CommitDialog
                 words={commitWords(name, review.view, record.match.sides, stationName, sideLabel)}
                 busy={act.busy}
-                blocked={review.view.blockers.length > 0}
+                blockers={review.view.blockers}
+                set={refereeRows(review.view.refereeValues, stationName, sideLabel)}
+                onDrop={(x) => void run('/api/review/adjust', { matchKey: key, values: { [x.path]: null }, saw: { [x.path]: x.saw }, reason: x.reason })}
                 reply={act.reply}
                 onClose={closeDialogs}
                 onCommit={() => {

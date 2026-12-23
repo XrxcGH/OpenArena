@@ -53,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string }, /** The answer after a right code. */ signedIn: null as unknown };
+  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string; http?: number; code?: string }, /** The answer after a right code. */ signedIn: null as unknown };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   let focused: El | null = null;
   vi.stubGlobal('document', {
@@ -71,6 +71,7 @@ async function panel(first: unknown) {
     addEventListener: () => undefined,
     createElement: (tag: string) => new El(tag.toUpperCase()),
     createElementNS: (_ns: string, tag: string) => new El(tag),
+    createTextNode: (text: string) => text,
     getElementById: (id: string) => page.all().find((el) => el.getAttribute('id') === id) ?? null,
   });
   vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
@@ -373,6 +374,99 @@ describe('the marks and the fouls check the core keeps', () => {
     expect(sheet).toContain('No-show: 99901. Saved as disqualified: 0 points and 0 ranking points for this match.');
     expect(sheet).toContain('No-show: 99903. This match does not count for that team.');
     expect(sheet).not.toContain('No team disqualified.');
+  });
+});
+
+describe('a value the head referee set', () => {
+  const GEARS = 's.red.autoGears';
+  const recount = (open: boolean) => {
+    const a = review(4);
+    const values = [{ stationId: 'headReferee', value: 4 }, { stationId: 'red', value: 6 }];
+    return {
+      ...a,
+      stations: [{ stationId: 'red', side: 'red', label: 'Red scorer', lastSeenMsAgo: 100 }],
+      view: {
+        ...a.view,
+        flat: { [GEARS]: 4 },
+        adjusted: [GEARS],
+        paths: { [GEARS]: { label: 'Red: Gears', kind: 'count', side: 'red', entry: 'endOfMatch', min: 0, max: 60 } },
+        entries: { headReferee: { rev: 1, flat: { [GEARS]: 4 } }, red: { rev: 2, final: true, enteredAt: '', flat: { [GEARS]: 6 } } },
+        sentFinal: ['red'],
+        counts: { sentFinal: 1, stations: 1 },
+        refereeValues: [{ path: GEARS, label: 'Red: Gears', value: 4, said: [{ stationId: 'red', value: 6 }] }],
+        differences: open ? [{ path: GEARS, label: 'Red: Gears', settled: false, values }] : [],
+        blockers: open ? ['The head referee and a scorer differ.'] : [],
+      },
+    };
+  };
+
+  it('shows who set what after a recount, and one tap settles it with what the panel showed', async () => {
+    const p = await panel(recount(true));
+    expect(p.text()).toContain('One value differs between the head referee and Red scorer.');
+    expect(p.text()).toContain('Head referee set 4 \u00b7 Red scorer says 6');
+    await p.press('6');
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: 6 }, saw: { [GEARS]: { red: 6 } }, reason: 'Settled a difference on Red: Gears: Head referee said 4, Red scorer said 6. Set to 6.' }]);
+  });
+
+  it('lists it on the panel and on the commit sheet, each with a way to drop it', async () => {
+    const p = await panel(recount(false));
+    expect(p.text()).toContain('The head referee set 1 value. The score does not use what a scorer sent there.');
+    expect(p.text()).toContain('Head referee 4, Red scorer 6');
+    const drop = ['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: null }, saw: { [GEARS]: { headReferee: 4, red: 6 } }, reason: "Dropped the head referee's value on Red: Gears, which was 4." }];
+    await p.press('Drop');
+    expect(p.core.posts.at(-1)).toEqual(drop);
+    p.core.posts.length = 0;
+    await p.press('Commit score');
+    const sheet = p.app.all().find((el) => el.getAttribute('aria-labelledby') === 'commit-title')!;
+    expect(sheet.textContent).toContain('Head referee 4, Red scorer 6');
+    sheet.all().find((el) => el.textContent === 'Drop' && el.tagName.toUpperCase() === 'BUTTON')!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(p.core.posts.at(-1)).toEqual(drop);
+  });
+
+  it('closes the commit sheet when a recount comes in under it', async () => {
+    const p = await panel(recount(false));
+    await p.press('Commit score');
+    expect(p.text()).toContain('Commit Qualification 4?');
+    p.core.answer = recount(true);
+    await p.poll();
+    expect(p.text()).not.toContain('Commit Qualification 4?');
+    expect(p.text()).toContain('One value differs');
+  });
+
+  it('sends with a staged value what the scorers had sent when it was typed, not what came in since', async () => {
+    const p = await panel(recount(false));
+    await p.press('Set a value');
+    p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!.click();
+    const later = recount(false);
+    later.view.entries.red.flat = { [GEARS]: 7 };
+    p.core.answer = later;
+    await p.poll();
+    expect(p.text()).toContain('Set by the head referee \u00b7 Red scorer 7 \u00b7 Not saved');
+    await p.press('Save changes');
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { values: { [GEARS]: 5 }, saw: { [GEARS]: { red: 6 } } }]);
+  });
+
+  it('saves on the second press once the panel has shown the newer value that refused the first, and keeps the reason', async () => {
+    const p = await panel(recount(false));
+    await p.press('Set a value');
+    p.app.all().find((el) => (el.getAttribute('aria-label') ?? '').startsWith('One more:'))!.click();
+    const why = p.app.all().find((el) => el.getAttribute('aria-label') === 'Reason for the change')! as unknown as { value: string; listeners: Map<string, Array<(e: unknown) => void>> };
+    why.value = 'Counted it myself.';
+    for (const fn of why.listeners.get('input') ?? []) fn({});
+    const later = recount(false);
+    later.view.entries.red.flat = { [GEARS]: 7 };
+    p.core.answer = later;
+    // Refused for another reason: what the panel had shown when it was typed still stands.
+    p.core.refuse = { ok: false, http: 422, says: 'Type a reason.' };
+    await p.press('Save changes');
+    p.core.refuse = { ok: false, http: 409, code: 'newerValue', says: 'A scorer sent a newer value for Red: Gears.' };
+    await p.press('Save changes');
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { saw: { [GEARS]: { red: 6 } } }]);
+    expect(p.text()).toContain('Red scorer 7 \u00b7 Not saved');
+    p.core.refuse = null;
+    await p.press('Save changes');
+    expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { values: { [GEARS]: 5 }, saw: { [GEARS]: { red: 7 } }, reason: 'Counted it myself.' }]);
   });
 });
 

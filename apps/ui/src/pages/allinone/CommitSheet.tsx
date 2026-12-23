@@ -5,10 +5,11 @@
  */
 
 import { useState } from 'react';
+import { message } from '@openarena/domain';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
 import type { Reply } from './client.js';
-import type { commitWords, lostWords } from './console.js';
+import type { commitWords, lostWords, refereeRows } from './console.js';
 import { Labeled, ReplyLine } from './parts.js';
 
 export function LostDialog({ words, busy, reply, onClose, onLost }: { words: ReturnType<typeof lostWords>; busy: boolean; reply: Reply | null; onClose: () => void; onLost: (reason: string) => void }) {
@@ -42,7 +43,7 @@ export function LostDialog({ words, busy, reply, onClose, onLost }: { words: Ret
   );
 }
 
-export function CommitDialog({ words, busy, blocked, reply, onClose, onCommit }: { words: ReturnType<typeof commitWords>; busy: boolean; blocked: boolean; reply: Reply | null; onClose: () => void; onCommit: () => void }) {
+export function CommitDialog({ words, busy, blockers, set, reply, onClose, onDrop, onCommit }: { words: ReturnType<typeof commitWords>; busy: boolean; blockers: string[]; set: ReturnType<typeof refereeRows>; reply: Reply | null; onClose: () => void; onDrop: (row: ReturnType<typeof refereeRows>[number]) => void; onCommit: () => void }) {
   return (
     <Modal
       title={words.title}
@@ -53,7 +54,7 @@ export function CommitDialog({ words, busy, blocked, reply, onClose, onCommit }:
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Go back
           </button>
-          <button type="button" className="btn primary" onClick={onCommit} disabled={busy || blocked}>
+          <button type="button" className="btn primary" onClick={onCommit} disabled={busy || blockers.length > 0}>
             {words.yes}
           </button>
         </>
@@ -65,7 +66,30 @@ export function CommitDialog({ words, busy, blocked, reply, onClose, onCommit }:
       {words.lines.map((l) => (
         <p key={l}>{l}</p>
       ))}
+      {blockers.map((b) => (
+        <Callout key={b} kind="warn">
+          {b}
+        </Callout>
+      ))}
       {words.ask ? <Callout kind="warn">{words.ask}</Callout> : null}
+      {set.length > 0 ? (
+        <>
+          <p>{`${message('review.refValues').what.replace('{values}', set.length === 1 ? '1 value' : `${set.length} values`)} ${message('review.refValues').todo}`}</p>
+          <ul className="mc-set">
+            {set.map((x) => (
+              <li key={x.path}>
+                <span>
+                  {x.label}
+                  <small>{x.who}</small>
+                </span>
+                <button type="button" className="btn" aria-label={`Drop the head referee's value: ${x.label}`} onClick={() => onDrop(x)} disabled={busy}>
+                  Drop
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       <ReplyLine reply={reply && !reply.ok ? reply : null} />
     </Modal>
   );

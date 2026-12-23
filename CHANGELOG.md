@@ -2,33 +2,70 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.9
 
-- **Schedule that fits your day**: the Schedule page fills in each day's start, lunch, and stop times. It shows how many matches per team fit, when each day ends, and what limits it, then makes the schedule. Breaks, time per match, team rest, a most matches per team, and fields that take turns are choices. What you typed stays when you look at another page, and a draft made before the team list changed says so.
-- **Schedule times**: the Schedule page shows every time on the event's clock, with the weekday when matches run over more than one day. Times typed under Set the matches per team yourself are on the event's clock too.
+Released 2026-12-23.
+
+**Before you update**
+
+- **Do not go back to beta 8 in the middle of an event.** After a playoff win is corrected to a tie, beta 8 still shows the old winner.
+- **If you restored a backup in beta 8**, open the Events page first. Beta 9 may list a second row for that event, marked **Kept from before the restore**, with results the restored one does not have.
+- **Tablets and screens set up in beta 8 stay set up.** Coming from beta 7 or older, set up each one once more, as the beta 8 notes say.
+
+**Plan the event**
+
+- **Schedule that fits your day**: the Schedule page fills in each day's start, lunch, and stop times. It shows how many matches per team fit, when each day ends, and what limits it, then makes the schedule. Breaks, time per match, team rest, a limit on matches per team, and fields that take turns are choices.
+- **Schedule times**: every time on the Schedule page is on the event's clock, with the weekday when matches run over more than one day.
+- **What you typed stays** when you look at another page. A draft made before the team list changed says so.
 - **Pits page**: type the rows and columns, and press one button to place every team at random. Put a team in a pit by hand, lock it, swap two teams, or take one out, with a mouse, a finger, or the keyboard. The map prints on one page. A smaller layout asks before any team loses its pit.
-- **Emergency and match start**: no match and no robot can start while an emergency banner is up. Clear the banner first. When you raise it during a match, the desk sees what still runs, so you can press Stop All.
-- **Pits on Teams**: once there is a pit layout, the Teams page shows each team's pit from it, and asks before a team with a pit leaves the list. Pits typed in before stay in the event's team list.
-- **An event that cannot open**: OpenArena checks that it can write to an event before it closes the open one. If an event cannot open at a start, the Events page opens instead and names the event and its folder. Before, OpenArena could not start again. An emergency banner that event had up stays on the screens, and once cleared it does not come back with the event.
-- **Emergency during a switch**: an emergency banner that goes up just after someone chooses another event keeps this event open, with the banner on every screen. No match loads or starts while an event is closing.
-- **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
-- **A switch that fails changes nothing**: no one is signed out, no match stops, and no empty event is left behind.
-- **Refused changes**: a team, event, or mode change the disk refuses no longer shows on the desk or the screens, and the message says to check the disk. The same goes for the network, browser trust, and robot control settings.
-- **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
-- **No-show labels**: a team whose no-show was corrected away is no longer labeled as a no-show on Results, Matches, and Schedule, or in schedule.csv.
+- **Pit list on the pit display**: with the pit list on, the pit display takes turns between the rankings and each team's pit. Long lists turn pages by themselves. The switch is on the Pits page and starts off.
+- **Pits on Teams and in team lists**: the Teams page, its Export CSV, and teams.csv on Reports show each team's pit from the layout. OpenArena asks before a team with a pit leaves the list.
+
+**Scoring and results**
+
+- **Recounts and the head referee**: when a match goes back to the scorers and a scorer sends another value than the head referee set, the head referee panel asks which one counts before the commit. Before, the head referee's older value stayed with no sign. The panel and both commit sheets list each value the head referee set, with **Drop** to let the scorer's value count again.
+- **Correct a playoff winner**: a correction can now change who won a playoff match, before or after it is posted. OpenArena asks first, then the bracket, the next matches, their teams, and the champion follow. If a match that depends on it is loaded, unload it first. Once one has started, the correction is refused, and the message names that match.
+- **Disqualifications in a correction**: the correction form on Results shows each team's disqualified state. You can disqualify a team or take it back after the commit, and see what it means before you save.
 - **Fouls from two head referee panels**: when two people add the same foul at the same moment, both count. A tap sent again after a lost answer counts once.
-- **Two desks editing the team list**: a save no longer drops what another desk saved in the meantime. Teams shows what changed there and adds it to your list, with what you typed kept. The Event page saves only the fields you changed. What you type on Teams while a save is on its way stays as an unsaved change.
-- **Pits in team lists**: Export CSV on Teams and teams.csv on Reports write each team's pit from the pit layout when there is one. An import that replaces the list asks before any team loses its pit.
-- **Withdrawn teams**: a team withdrawn by mistake is in alliance selection again once it is back on the schedule, by a cleared no-show, a swap, or as a late team. Change the schedule has a new choice, **Put a withdrawn team back**, which also gives back its matches that have not started, and leaves a no-show you marked after that. It works until the bracket is published; if alliance selection has started, restart it after.
-- **Backup teams and picks**: when a team is withdrawn or marked not taking part, the refusal now says that, and no longer says the team is not in the rankings.
-- **Playoff times**: playoff matches on one field no longer share a start time. Each gets its own, in bracket order, with the field's cycle and each alliance's rest between them. The later ones move when a match starts late or a posted result puts more matches on the schedule, and a match never moves earlier than its teams were told. A tie is replayed after the next match on the field.
-- **Pit list on the pit display**: with the pit list on, the pit display takes turns between the rankings and each team's pit, in type to read from 5 m. Long lists turn pages by themselves, each area has its own pages, and before there is a schedule the list fills the screen. The switch is on the Pits page and starts off.
-- **Schedule form**: the boxes for minutes between starts and team rest show the season's values also when no schedule fits yet.
-- **FRC events with up to 24 teams**: OpenArena has brackets for 2, 4, and 8 alliances. Where the FRC manual forms another number, for example 6 alliances from 20 teams, the page where alliance selection starts now says so. Brackets for 3, 5, 6, and 7 alliances are not in this version.
-- **Correct a playoff winner**: a correction can now change who won a playoff match, before or after it is posted. OpenArena asks first, then the bracket, the next matches, their teams, and the champion follow the corrected result. If a match that depends on it is loaded, unload it first. Once one has started, the correction is still refused, and the message names that match.
-- **Disqualifications in a correction**: the correction form on Results shows each team's disqualified state. You can disqualify a team or take it back after the commit, and see what it means before you save. The corrections report shows the change.
+- **No-show labels**: a team whose no-show was corrected away is no longer labeled as a no-show on Results, Matches, and Schedule, or in schedule.csv.
+
+**Emergencies and match end**
+
+- **No start during an emergency**: no match and no robot can start while an emergency banner is up. Clear the banner first. When you raise it during a match, the desk sees what still runs, so you can press Stop All.
+- **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
+
+**Playoffs**
+
+- **Playoff times**: playoff matches on one field no longer share a start time. Each gets its own, with the field's cycle and each alliance's rest between them. Later ones move when a match starts late. A tie is replayed after the next match on the field.
+- **Ties played out of turn**: a playoff match played before its turn and tied no longer adds replays that nobody needs.
+- **Withdrawn teams**: a team withdrawn by mistake can come back. Change the schedule has a new choice, **Put a withdrawn team back**, which also gives back its matches that have not started. It works until the bracket is published. If alliance selection has started, restart it after.
+- **Why a team is out**: when a team is withdrawn or marked not taking part, the refusal now says that, and no longer says the team is not in the rankings.
+- **FRC events with up to 24 teams**: OpenArena has brackets for 2, 4, and 8 alliances. Where the FRC manual forms another number, for example 6 alliances from 20 teams, the page where alliance selection starts now says so.
+
+**Events, backups and saving**
+
 - **Results from before a restore**: when a restore goes back to a backup with fewer results, the event as it was stays on the Events page, marked **Kept from before the restore**, with its number of scored matches. It opens like any event, and deleting the event never deletes it. Beta 8 hid that folder and deleted it with the event.
-- **Backups that are behind**: before a restore, OpenArena says how many scored matches the backup and the open event have, and which scores will be missing. The delete box names the backup that holds the most of the event, and says what it does not have.
+- **Backups that are behind**: before a restore, OpenArena says how many scored matches the backup and the open event have, and which scores will be missing. The delete box names the backup that holds the most of the event.
+- **An event that cannot open**: if an event cannot open at a start, the Events page opens instead and names the event and its folder. Before, OpenArena could not start again.
+- **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
+- **Switching events**: a switch that fails changes nothing, and no one is signed out. An emergency banner that goes up during a switch keeps this event open, with the banner on every screen.
+- **Refused changes**: a change the disk refuses no longer shows on the desk or the screens, and the message says to check the disk.
+- **Two desks editing the team list**: a save no longer drops what another desk saved in the meantime. Teams shows what changed there and adds it to your list, with what you typed kept. The Event page saves only the fields you changed.
+
+**Desktop app**
+
+- **Electron 45**: the desktop window runs on a newer version of its browser engine.
+
+**Known limits**
+
+- **Playoff times do not leave room for lunch or the end of the day.** They use the same time between matches as qualification.
+- **Brackets for 3, 5, 6, and 7 alliances are not in this version**, nor are alliances of four teams.
+- **A playoff match that was already played with the wrong alliances cannot be undone.** Correct a wrong winner before the next match starts.
+- **Do not turn off the computer during a restore.** No results are lost, but the event can open as the older backup. The Events page still has the event as it was.
+- **A committed match cannot be replayed**, and OpenArena has no yellow or red cards yet.
+- **The front page does not show emergencies.** The display, overlay, pit, timer and tablet pages do, so leave public screens on one of those.
+- **iPads, Fire tablets and physical phones were not tested** with the certificate.
+- **A four-digit code can be guessed in a few days** by a device on your network. Use a longer code, and keep the Wi-Fi to crew devices.
 
 ## 0.1.0-beta.8
 

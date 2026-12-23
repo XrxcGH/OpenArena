@@ -364,6 +364,27 @@ export function settleReason(what, said, chosen) {
   return fit(`Settled a difference on ${what}: ${said.map((s) => `${s.who} said ${s.value}`).join(', ')}. Set to ${chosen}.`);
 }
 
+/** Who set or sent what: "Head referee 4, Red scorer 6". @param {string} value the head referee's, in words @param {Array<{ who: string, value: string }>} said what each station sent */
+export function setLine(value, said) {
+  return [`Head referee ${value}`, ...(said.length ? said.map((s) => `${s.who} ${s.value}`) : ['no scorer sent one'])].join(', ');
+}
+
+/** The reason logged when a head referee value is dropped. @param {string} what @param {string} value */
+export function dropReason(what, value) {
+  return fit(`Dropped the head referee's value on ${what}, which was ${value}.`);
+}
+
+/**
+ * What each station had sent for some values on the review this panel shows. It goes with a value the head referee
+ * sets, so the core can refuse one that would override a scorer's value the panel has not shown yet.
+ * @param {string[]} paths
+ * @param {Record<string, { flat?: Record<string, unknown> }>} entries
+ * @returns {Record<string, Record<string, unknown>>}
+ */
+export function sawValues(paths, entries) {
+  return Object.fromEntries(paths.map((p) => [p, Object.fromEntries(Object.entries(entries).flatMap(([id, e]) => (id !== 'headReferee' && e.flat && p in e.flat ? [[id, e.flat[p]]] : [])))]));
+}
+
 /** The reason logged when the head referee changes a foul count. @param {string} label @param {number} by */
 export function foulReason(label, by) {
   return fit(`${label}: ${Math.abs(by)} ${by > 0 ? 'added' : 'taken off'} on the head referee panel.`);

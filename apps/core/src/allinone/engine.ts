@@ -16,6 +16,7 @@ import {
   computeStandings,
   qualificationStandings,
   defaultStations,
+  droppedUnseen,
   emptyBreakdown,
   entryProblems,
   flattenBreakdown,
@@ -26,6 +27,7 @@ import {
   lostPartWords,
   matchName,
   mergeEntries,
+  newerThanSeen,
   nextMatchState,
   noShowCommit,
   sidesPlayed,
@@ -72,7 +74,7 @@ import { runInSlices } from './slices.js';
 import type { PackRegistry } from './packs.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm';
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue';
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -239,7 +241,7 @@ export class Engine {
 
   /** A station's label ("Red scorer"), or its id when it has none. */
   #stationLabel(stationId: string): string {
-    return this.stations().find((s) => s.stationId === stationId)?.label ?? stationId;
+    return this.stations().find((s) => s.stationId === stationId)?.label ?? (stationId === HEAD_REFEREE_STATION ? 'Head referee' : stationId);
   }
 
   /** A side's word from the program profile ("Red"), or the id with a capital. */
@@ -945,7 +947,9 @@ export class Engine {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
-    const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {});
+    // A committed match asks nothing more: its score is on record, or only waits to be saved again.
+    const closed = record.state === 'committed' || record.state === 'posted';
+    const merged = mergeEntries(pack, record.match.sides, this.stations(), this.state.scoring.entries[matchKey] ?? {}, this.state.scoring.lost[matchKey] ?? {}, closed);
     const commit = buildCommit(pack, record.match.sides, merged.breakdown, { headToHead: this.headToHead(), tier: this.settings()?.eventTier ?? 'standard' });
     // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
@@ -1099,8 +1103,10 @@ export class Engine {
    * While the match runs, only the head referee's own values (fouls) are open.
    * `add` changes a foul count by a number, so the same foul added on two panels at once counts twice. Each has the
    * tap's own id in `tap`: one sent again, because its answer was lost, counts once.
+   * `saw` is what each station had sent for these values on the screen that set them (by path, then station): a
+   * screen that has not drawn a scorer's newer value yet never overrides it. For a dropped value it also has the head referee's own.
    */
-  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; reason?: unknown }): CommandResult {
+  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; saw?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
@@ -1131,11 +1137,20 @@ export class Engine {
     const problems = entryProblems(this.pack()!, { stationId: HEAD_REFEREE_STATION, side: FIELD_STATION_SIDE, fields: [] }, record.match.sides, set);
     if (problems.length > 0) return refuse('The change was not saved.', 422, problems);
     if (closed && !Object.keys(values).every(own)) return refuse(closed);
+    if (input.saw && typeof input.saw === 'object') {
+      const saw = input.saw as Record<string, Record<string, unknown>>;
+      const entries = this.state.scoring.entries[record.match.matchKey] ?? {};
+      const names = (list: string[]) => list.map((k) => paths.get(k)?.label ?? k).join(', ');
+      const newer = newerThanSeen(set, saw, entries);
+      if (newer.length > 0) return refuse(says('aio.newerValue').replace('{what}', names(newer)), 409, undefined, 'newerValue');
+      const unseen = droppedUnseen(cleared, saw, entries);
+      if (unseen.length > 0) return refuse(says('aio.dropChanged').replace('{what}', names(unseen)), 409, undefined, 'newerValue');
+    }
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];
     const rev = (prev?.rev ?? 0) + 1;
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
-    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
+    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, set: Object.keys(set), ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: FIELD_STATION_SIDE, scorerRole: HEAD_REFEREE_STATION, rev, pack }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
     return { ok: true, events: [ev] };
   }

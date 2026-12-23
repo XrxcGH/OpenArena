@@ -88,6 +88,16 @@ export interface StationEntry {
   device?: string;
   /** On the head referee's entry: the newest foul taps counted in it. */
   taps?: string[];
+  /** On a scorer's entry: how many times the match was sent back before it was sent. Absent when none. */
+  returns?: number;
+  /** On the head referee's entry, for each value: what it was set over, so a scorer's later value is known. */
+  over?: Record<string, SetOver>;
+}
+
+/** What was known when the head referee set a value: the send backs so far, and the value of each station that had sent one. */
+export interface SetOver {
+  returns: number;
+  said: Record<string, EntryValue>;
 }
 
 export interface BreakdownProblem {
