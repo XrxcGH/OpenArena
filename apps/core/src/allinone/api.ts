@@ -448,9 +448,12 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
         return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
       }
     }
+    const before = d.engine.state.meta.lastSeq;
     try {
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
+      // Part of it is in the log, so "Nothing was changed" would be false.
+      if (d.engine.state.meta.lastSeq !== before) return finish(fail(500, says('aio.partlySaved')));
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
       finish(fail(500, 'OpenArena could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
     }

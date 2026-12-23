@@ -617,6 +617,31 @@ describe('send final, review counts, and points by part', () => {
     expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
   });
 
+  it('never says nothing changed once part of an action is saved, and a start stands without its period line', async () => {
+    const real = core.log.append.bind(core.log);
+    const failOn = (type: string) => {
+      core.log.append = ((input: Parameters<typeof real>[0]) => {
+        if (input.type === type) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+        return real(input);
+      }) as typeof core.log.append;
+    };
+    failOn('match.loaded');
+    const half = await d.desk.post('/api/practice/open', {});
+    expect(half.status).toBe(500);
+    expect(half.body.says).toBe('OpenArena saved only part of this. Check that the disk is not full, then check the match before you try again.');
+    failOn('match.scheduled');
+    expect((await d.desk.post('/api/practice/open', {})).body.says).toBe('OpenArena could not do that. Nothing was changed. Try again.');
+    core.log.append = real;
+    await presence(d.tablets);
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm4' })).status).toBe(200);
+    failOn('match.period');
+    const start = await d.desk.post('/api/match/start', { matchKey: 'qm4' });
+    core.log.append = real;
+    expect(start.status, JSON.stringify(start.body)).toBe(200);
+    expect(core.state().matches.byKey.qm4!.state).toBe('running');
+    expect((await d.desk.post('/api/match/end', { matchKey: 'qm4' })).status).toBe(200);
+  });
+
   it("gives screens each field's points and who they go to", async () => {
     const season = (await new Device(d.base).get('/api/public-season')).body;
     const fouls = season.pack.scoringFields.find((f: { id: string }) => f.id === 'minorFouls');

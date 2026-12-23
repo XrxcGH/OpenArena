@@ -512,7 +512,12 @@ export class Engine {
     events.push(this.#write('match.started', { matchKey: record.match.matchKey, fieldId: record.match.fieldId }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey, matchClock: 0, at }));
     const first = [...pack.periods].sort((a, b) => a.startSec - b.startSec)[0];
     if (first && first.startSec === 0) {
-      events.push(this.#write('match.period', { matchKey: record.match.matchKey, period: first.id, startsAt: at }, { visibility: 'public', matchKey: record.match.matchKey, matchClock: 0, at }));
+      try {
+        events.push(this.#write('match.period', { matchKey: record.match.matchKey, period: first.id, startsAt: at }, { visibility: 'public', matchKey: record.match.matchKey, matchClock: 0, at }));
+      } catch (err) {
+        // The match is running: a period line that was not saved never makes the start read as refused.
+        console.error(`The first period of ${record.match.matchKey} was not saved: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     return { ok: true, events, body: { startMs }, says: missing.length > 0 ? `${name} started without ${labels}. The override is logged.` : `${name} started.` };
   }
