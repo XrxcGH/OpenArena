@@ -647,7 +647,8 @@ export class Engine {
     if (this.commitUnfinished(record.match.matchKey)) return refuse(`${matchName(record.match)} has no saved score. ${says('aio.commitUnfinished')}`);
     return {
       ok: true,
-      events: [this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
+      // A commit whose rankings write failed: the rankings catch up before the result shows.
+      events: [...this.catchUpRankings(), this.#write('match.posted', { matchKey: record.match.matchKey }, { visibility: 'public', by: 'desk', matchKey: record.match.matchKey })],
       says: `The result of ${matchName(record.match)} is on the screens.`,
     };
   }
@@ -842,10 +843,24 @@ export class Engine {
     return this.state.mode.fieldMode === 'allInOne' && (record?.state === 'committed' || record?.state === 'posted') && !this.state.scoring.results[matchKey];
   }
 
-  /** True when committing this match again would finish a commit that stopped partway: its score, the rankings, or the bracket is missing. */
+  /**
+   * True when committing this match again would finish a commit or correction that stopped partway: its score, the
+   * rankings, or the bracket is missing. Of the posted matches, only the one saved last is offered.
+   */
   commitAgain(matchKey: string): boolean {
     const record = this.#match(matchKey);
-    return this.commitUnfinished(matchKey) || (this.state.mode.fieldMode === 'allInOne' && record?.state === 'committed' && this.#commitBehind(record));
+    if (this.commitUnfinished(matchKey)) return true;
+    if (this.state.mode.fieldMode !== 'allInOne' || !record) return false;
+    if (record.state !== 'committed' && !(record.state === 'posted' && this.#savedLast(record))) return false;
+    return this.#commitBehind(record);
+  }
+
+  /** True when no match of the same level had its result saved, or corrected, after this one. */
+  #savedLast(record: MatchRecord): boolean {
+    const { results } = this.state.scoring;
+    const own = results[record.match.matchKey];
+    if (!own) return false;
+    return !Object.entries(results).some(([k, x]) => x.eventId > own.eventId && this.#match(k)?.match.level === record.match.level);
   }
 
   /** Side totals of an open match from its merged scorer entries, for the live score. Null when it is not open or the engine may not score. */
@@ -971,11 +986,19 @@ export class Engine {
 
   /** True when a saved score has not reached the rankings (qualification) or the bracket (playoffs). */
   #commitBehind(record: MatchRecord): boolean {
-    if (record.match.level === 'qualification') {
-      const counted = (rows: Standings['rows']) => JSON.stringify(rows.filter((r) => r.matchesCounted > 0).map((r) => [r.team, r.matchesCounted, r.wins, r.losses, r.ties]).sort());
-      return counted(this.standings().rows) !== counted(this.state.rankings.standings?.rows ?? []);
-    }
+    if (record.match.level === 'qualification') return this.#rankingsBehind();
     return this.state.playoffs?.bracket.matchSeries[record.match.matchKey] !== undefined && playoffWrites(this.state).length > 0;
+  }
+
+  /** True when the stored rankings leave out a saved result or a correction. */
+  #rankingsBehind(): boolean {
+    const counted = (rows: Standings['rows']) => JSON.stringify(rows.filter((r) => r.matchesCounted > 0).map((r) => [r.team, r.matchesCounted, r.wins, r.losses, r.ties, r.rankingScore, r.tiebreakers]));
+    return counted(this.standings().rows) !== counted(this.state.rankings.standings?.rows ?? []);
+  }
+
+  /** Writes the rankings again when an earlier write of them failed; writes nothing when they are up to date. */
+  catchUpRankings(): AnyEnvelope[] {
+    return this.state.mode.fieldMode === 'allInOne' && this.#rankingsBehind() ? [this.#writeRankings()] : [];
   }
 
   /**
@@ -1248,7 +1271,11 @@ export class Engine {
     // Only the surrogate merge: dq comes from the committed result, so the Official can still remove a mistaken zero no-show.
     const c = buildCommit(pack, noShowCommit(record.match.sides).sides, breakdown, { dq: dq.teams, headToHead: this.headToHead(), tier: this.settings()!.eventTier });
     const unchanged = JSON.stringify(c.pack.breakdown) === JSON.stringify(before.breakdown) && JSON.stringify(c.pack.dq) === JSON.stringify(Object.fromEntries(before.sides.map((s) => [s.id, s.disqualified])));
-    if (unchanged) return refuse('The correction changes nothing.', 422);
+    if (unchanged) {
+      // The same correction sent again after its rankings write failed: only the rankings are missing.
+      const events = this.catchUpRankings();
+      return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
+    }
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), dq: c.pack.dq });
     if (guard) return refuse(guard);
 
@@ -1275,7 +1302,8 @@ export class Engine {
         { visibility: 'public', by: 'official', matchKey },
       ),
     ];
-    events.push(this.#writeRankings());
+    // As in commit(): only a qualification changes the rankings.
+    if (record.match.level === 'qualification') events.push(this.#writeRankings());
     return { ok: true, events, body: { rankChanges } };
   }
 

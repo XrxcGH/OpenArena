@@ -96,6 +96,8 @@ export class Playoffs {
     if (slice.bracket.published) return refuse(PLAYOFF_SAYS.locked);
     const restarting = slice.selection.status !== 'none';
     if (restarting && input.restart !== true) return refuse(PLAYOFF_SAYS.alreadyStarted);
+    // Rankings an earlier failed write left behind would seat the wrong captains.
+    const caughtUp = this.e.catchUpRankings();
     const state = this.d.state();
     const standings = state.rankings.standings;
     if (!standings || !standings.asOfMatch || standings.rows.length === 0) return refuse(PLAYOFF_SAYS.noRankings);
@@ -130,7 +132,7 @@ export class Playoffs {
       declinedCannotBePicked: rules.declinedCannotBePicked,
       backups: rules.backups,
     });
-    return { ok: true, events: [ev], says: restarting ? PLAYOFF_SAYS.restarted(count) : PLAYOFF_SAYS.started(count) };
+    return { ok: true, events: [...caughtUp, ev], says: restarting ? PLAYOFF_SAYS.restarted(count) : PLAYOFF_SAYS.started(count) };
   }
 
   answer(actor: Actor, input: { alliance?: unknown; team?: unknown; response?: unknown }): CommandResult {

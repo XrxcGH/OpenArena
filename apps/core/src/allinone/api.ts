@@ -209,9 +209,10 @@ function reviewView(d: ApiDeps, c: Ctx): Reply {
   const matchKey = c.url.searchParams.get('match');
   const candidates = state.matches.order
     .map((k) => state.matches.byKey[k]!)
-    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitUnfinished(m.match.matchKey));
-  // A commit that stopped partway waits here too, so the head referee can commit it again.
-  const key = matchKey ?? candidates.find((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey))?.match.matchKey ?? null;
+    .filter((m) => m.state === 'running' || m.state === 'scoring' || m.state === 'underReview' || m.state === 'committed' || m.state === 'aborted' || e.commitAgain(m.match.matchKey));
+  // A commit that stopped partway waits here too, so the head referee can commit it again. A posted match comes last: it never hides one in review.
+  const waiting = candidates.filter((m) => m.state === 'scoring' || m.state === 'underReview' || e.commitAgain(m.match.matchKey));
+  const key = matchKey ?? (waiting.find((m) => m.state !== 'posted') ?? waiting[0])?.match.matchKey ?? null;
   const view = key ? e.reviewView(key) : null;
   const now = d.now();
   return ok({
@@ -301,7 +302,16 @@ function commit(d: ApiDeps, c: Ctx): Reply {
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
-  return withBackup(d, d.engine.correct(c.actor, c.body));
+  const before = d.engine.state.meta.lastSeq;
+  let r: CommandResult;
+  try {
+    r = d.engine.correct(c.actor, c.body);
+  } catch (err) {
+    // As in commit: once the corrected score is written, say what is missing and what finishes it.
+    if (d.engine.state.meta.lastSeq === before) throw err;
+    return fail(500, says('aio.correctionUnfinished'));
+  }
+  return withBackup(d, r);
 }
 
 function exportFile(d: ApiDeps, c: Ctx): Reply {

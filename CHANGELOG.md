@@ -24,7 +24,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Exports**: alliances.csv lists each alliance's captain, picks, backup, and lineup, and playoffs.csv lists each series with its alliances, matches, results, winner, and status. Reports lists both, and bundle.json has the playoffs.
 - **Disqualified in playoffs**: when a disqualification decides a playoff match, the desk, the audience display, the pit screen, the head referee panel, and the exports all name the same winner and say it was by disqualification.
 - **Results export**: results.csv has a new decidedBy column, and playoffs.csv says when a disqualification decided a match.
-- **Interrupted commits**: if the disk fills or a write fails while a score is being committed, OpenArena says so, and committing the match again finishes the job without recording the score twice.
+- **Interrupted commits**: if the disk fills or a write fails while a score is being committed, OpenArena says so, and committing the match again finishes the job without recording the score twice. The same goes for a correction whose rankings were not saved. Posting a match and starting alliance selection bring the rankings up to date first.
 - **Late corrections**: a correction that changes the rankings after alliance selection has started asks you to confirm, and Alliances and playoffs tells you when the captains no longer match the rankings.
 - **Playoff corrections**: when a correction would change who won a playoff match, OpenArena says plainly that it cannot apply it and what to do instead, and no longer offers to correct it anyway.
 - **Loading the next match**: when a field is busy, the message says what has to happen first and names the scorers who have not sent final.

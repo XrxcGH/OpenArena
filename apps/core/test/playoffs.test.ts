@@ -321,6 +321,35 @@ describe('a disqualification, a late correction, and a commit that stops partway
     expect(core.state().playoffs.selection.seedOrder).toEqual(seeds);
   });
 
+  it('says a correction is saved when its rankings write fails, and brings the rankings up to date from the panel', async () => {
+    const last = core.state().matches.order.filter((k) => core.state().matches.byKey[k]!.match.level === 'qualification').at(-1)!;
+    const stored = () => core.state().rankings.standings!.rows.map((r) => r.team);
+    const flip = (n: number) => {
+      const loser = core.state().scoring.results[last]!.result!.winner === 'red' ? 'blue' : 'red';
+      return { matchKey: last, values: { [`s.${loser}.teleopGears`]: n }, reason: 'Recount of the gears.', confirm: true };
+    };
+    for (const [n, finish] of [
+      [45, (body: object) => c.ref.post('/api/correction', body)],
+      [50, () => c.ref.post('/api/review/commit', { matchKey: last })],
+      [55, () => c.desk.post('/api/playoffs/selection/start', { allianceCount: 4, restart: true })],
+    ] as const) {
+      const body = flip(n);
+      const restore = failWrite(2);
+      const cut = await c.ref.post('/api/correction', body);
+      restore();
+      expect(cut.status).toBe(500);
+      expect(cut.body.says).toBe('The score is corrected, but OpenArena could not update the rankings. Check that the disk is not full, then commit the match again on the head referee panel.');
+      expect(stored()).not.toEqual(core.engine.standings().rows.map((r) => r.team));
+      expect((await c.ref.get('/api/review')).body).toMatchObject({ matchKey: last, view: { unfinished: true } });
+      const done = await finish(body);
+      expect(done.status, JSON.stringify(done.body)).toBe(200);
+      expect(stored()).toEqual(core.engine.standings().rows.map((r) => r.team));
+      expect((await c.ref.get('/api/review')).body.matchKey).toBeNull();
+      if (finish.length === 1) expect((await finish(body)).body.says).toBe('The correction changes nothing.');
+    }
+    expect(core.state().playoffs.selection.seedOrder).toEqual(stored());
+  });
+
   it('names an earlier match in words, and says the alliances stay once the bracket is published', async () => {
     expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4, restart: true })).status).toBe(200);
     for (let i = 0; i < 4; i += 1) {

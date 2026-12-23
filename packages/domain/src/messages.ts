@@ -162,12 +162,14 @@ export const MESSAGES = {
 
   // All-in-one scoring.
   'aio.commitUnfinished': m('aio.commitUnfinished', 'OpenArena could not finish saving this score.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
+  'aio.correctionUnfinished': m('aio.correctionUnfinished', 'The score is corrected, but OpenArena could not update the rankings.', 'Check that the disk is not full, then commit the match again on the head referee panel.'),
   'aio.eventNotSetUp': m('aio.eventNotSetUp', 'This event is not set up yet.', 'An admin saves the event settings on the Event page first.'),
   'aio.matchNotFound': m('aio.matchNotFound', 'There is no match with that key in the schedule.', 'Check the match number, or publish a schedule first.'),
   'aio.noSchedule': m('aio.noSchedule', 'No schedule is published yet.', 'An admin generates a schedule, checks its quality lines, and publishes it.'),
   'aio.noTeams': m('aio.noTeams', 'No teams are in the list yet.', 'An admin imports the team list from a CSV file on the Event page.'),
   'aio.notAllInOne': m('aio.notAllInOne', 'OpenArena does not score this event, because it is not in all-in-one mode.', 'An admin sets the field system mode to all-in-one on the Event page.'),
   'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack OpenArena has on the Event page.'),
+  'aio.rankingsCaughtUp': m('aio.rankingsCaughtUp', 'The score was already corrected. The rankings are up to date now.', ''),
   'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),

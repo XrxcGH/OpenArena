@@ -598,6 +598,25 @@ describe('send final, review counts, and points by part', () => {
     expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
   });
 
+  it('brings the rankings up to date before it posts a match whose commit stopped there', async () => {
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm2' })).status).toBe(200);
+    const real = core.log.append.bind(core.log);
+    await presence(d.tablets);
+    for (const step of ['load', 'start', 'end']) expect((await d.desk.post(`/api/match/${step}`, { matchKey: 'qm3' })).status).toBe(200);
+    for (const st of ['red', 'blue', 'field'] as const) {
+      expect((await d.tablets[st].post('/api/score/entry', { matchKey: 'qm3', stationId: st, device: `tablet-${st}`, seq: 30, values: st === 'red' ? { 's.red.autoGears': 2 } : {}, final: true })).status).toBe(200);
+    }
+    core.log.append = ((input: Parameters<typeof real>[0]) => {
+      if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      return real(input);
+    }) as typeof core.log.append;
+    expect((await d.ref.post('/api/review/commit', { matchKey: 'qm3' })).status).toBe(500);
+    core.log.append = real;
+    expect((await d.desk.post('/api/match/post', { matchKey: 'qm3' })).status).toBe(200);
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm3');
+    expect((await d.ref.get('/api/review')).body.matchKey).toBeNull();
+  });
+
   it("gives screens each field's points and who they go to", async () => {
     const season = (await new Device(d.base).get('/api/public-season')).body;
     const fouls = season.pack.scoringFields.find((f: { id: string }) => f.id === 'minorFouls');
