@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { clockTime, dayTime, standbyFrame, upNextFrame } from '../display/frame.js';
 import { deckCard, scheduleView } from '../pit/pit-view.js';
 import { shortClock, wallClock } from '../shared/dom.js';
-import { eventFormat, otherDay, setEventZone, timeText } from '../shared/event-time.js';
+import { eventFormat, laterDay, setEventZone, timeText } from '../shared/event-time.js';
 import { ARENA_WORDS, SAYS } from '../shared/says.js';
 import { timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
@@ -34,15 +34,17 @@ describe('the event clock', () => {
     expect(wallClock(T0)).toBe(read(T0));
   });
 
-  it('names a day only when it is not today by the event clock', () => {
+  it('names a day only when it is a later one by the event clock', () => {
     setEventZone('America/Los_Angeles');
     // T0 is Sunday, December 20, 9:00 in Los Angeles.
-    expect(otherDay(T0 + 14 * HOUR, T0)).toBe('');
-    expect(otherDay(T0 + 24 * HOUR, T0)).toBe('Mon, Dec 21');
-    expect(otherDay(null, T0)).toBe('');
+    expect(laterDay(T0 + 14 * HOUR, T0)).toBe('');
+    expect(laterDay(T0 + 24 * HOUR, T0)).toBe('Mon, Dec 21');
+    expect(laterDay(null, T0)).toBe('');
+    // A match left from an earlier day is played now.
+    expect(laterDay(T0, T0 + 24 * HOUR)).toBe('');
     // The same two moments are one day in Los Angeles and two in Tokyo.
     setEventZone('Asia/Tokyo');
-    expect(otherDay(T0 + 14 * HOUR, T0 - 3 * HOUR)).toBe('Mon, Dec 21');
+    expect(laterDay(T0 + 14 * HOUR, T0 - 3 * HOUR)).toBe('Mon, Dec 21');
     expect(eventFormat('en-US', { hour: 'numeric' }).format(T0)).toBe('2 AM');
   });
 });
@@ -65,6 +67,11 @@ describe('a next match on another day', () => {
     expect(scheduleView(stateWith(rest.slice(0, 2)), T0, opts).timesNote).toBe('Scheduled times');
     expect(deckCard(state, T0, opts)?.label).toBe(`${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`);
     expect(scheduleView(state, T0, opts).timesNote).toBe('From Q4: Mon');
+  });
+
+  it('is still called to queuing when it is left from an earlier day', () => {
+    setEventZone(zone);
+    expect(deckCard(state, T0 + 20 * HOUR, opts)?.label).toBe(`${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`);
   });
 
   it('has its day on the audience display and the timer', () => {

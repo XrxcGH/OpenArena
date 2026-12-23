@@ -29,9 +29,9 @@ export const timeText = (ms, seconds = false) => eventFormat([], { hour: 'numeri
 /** The date by the event's clock, as "Mon, Dec 28". @param {number} ms */
 const dayText = (ms) => eventFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(ms);
 
-/** The date of a time that is not today, or an empty text. @param {number | null} ms @param {number} nowMs */
-export function otherDay(ms, nowMs) {
-  if (ms === null) return '';
+/** The date of a time on a later day, or an empty text. @param {number | null} ms @param {number} nowMs */
+export function laterDay(ms, nowMs) {
+  if (ms === null || ms <= nowMs) return '';
   const day = dayText(ms);
   return day === dayText(nowMs) ? '' : day;
 }

@@ -8,7 +8,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
-import { otherDay, timeText } from '../shared/event-time.js';
+import { laterDay, timeText } from '../shared/event-time.js';
 import {
   isPlayoff,
   isPractice,
@@ -68,9 +68,9 @@ export function clockTime(ms) {
   return timeText(ms).replace(/[^\d:]/g, '');
 }
 
-/** `clockTime`, with the weekday when that is not today: "Mon 9:00". @param {number} ms @param {number} nowMs */
+/** `clockTime`, with the weekday when that is a later day: "Mon 9:00". @param {number} ms @param {number} nowMs */
 export function dayTime(ms, nowMs) {
-  return [otherDay(ms, nowMs).split(',')[0], clockTime(ms)].filter(Boolean).join(' ');
+  return [laterDay(ms, nowMs).split(',')[0], clockTime(ms)].filter(Boolean).join(' ');
 }
 
 /** "Field 1", from the event's field label when it has one. @param {PublicState} state @param {string | null | undefined} fieldId */
@@ -236,7 +236,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
   const up = upcomingWithTimes(state, nowMs, fieldId)[0];
   if (!up) return null;
   const timed = up.atMs !== null;
-  const day = otherDay(up.atMs, nowMs);
+  const day = laterDay(up.atMs, nowMs);
   const playing = nowPlaying(state, fieldId)[0];
   const last = lastResult(state, fieldId, opts.labels ?? []).line;
   return {
@@ -248,7 +248,7 @@ export function upNextFrame(state, nowMs, opts = {}) {
     time: up.atMs !== null ? clockTime(up.atMs) : '',
     sub: up.atMs === null ? '' : day ? withDay(up.label, day) : startsIn(up.label, minutesUntil(up.atMs, nowMs)),
     // On another day the weekday stands where "On deck" would.
-    rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }).map((r) => ({ ...r, word: otherDay(r.atMs, nowMs).split(',')[0] || r.word })),
+    rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }).map((r) => ({ ...r, word: laterDay(r.atMs, nowMs).split(',')[0] || r.word })),
     says: timed ? { ...(up.label === ESTIMATE ? SAYS.upNextEstimated : SAYS.upNextScheduled), icon: 'clock' } : null,
     rec: last || (playing ? nowPlayingLine(state, playing) : ''),
   };
@@ -288,7 +288,7 @@ export function standbyFrame(state, nowMs, opts) {
         sides: plainSides(state, up.record, opts.labels ?? []).map((s) => ({ id: s.id, label: s.label, teams: s.teams.map((t) => t.number) })),
         time: up.atMs !== null ? clockTime(up.atMs) : '',
         label: up.atMs !== null ? up.label : '',
-        day: otherDay(up.atMs, nowMs),
+        day: laterDay(up.atMs, nowMs),
       }
     : null;
   return {

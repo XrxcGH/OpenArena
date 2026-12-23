@@ -11,7 +11,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
-import { otherDay } from '../shared/event-time.js';
+import { laterDay } from '../shared/event-time.js';
 import {
   PIT_LIST_ROWS,
   PIT_RANK_ROWS,
@@ -140,8 +140,8 @@ export function nowCard(state, nowMs, opts) {
 
 /**
  * The on-deck card: the first upcoming match not on a field yet, with its
- * start time and whether that time is an estimate. The day of a match that is
- * not today stands in place of the call to queuing. Null when none is left.
+ * start time and whether that time is an estimate. The day of a match on
+ * a later day stands in place of the call to queuing. Null when none is left.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {PitOptions} opts
@@ -151,7 +151,7 @@ export function deckCard(state, nowMs, opts) {
   const row = deckRows(state, nowMs, null).find((r) => r.onDeck);
   if (!row) return null;
   return {
-    label: nowCardLine([ARENA_WORDS.onDeck, otherDay(row.atMs, nowMs) || ARENA_WORDS.reportToQueuing]),
+    label: nowCardLine([ARENA_WORDS.onDeck, laterDay(row.atMs, nowMs) || ARENA_WORDS.reportToQueuing]),
     short: matchShort(row.record.match),
     time: row.atMs === null ? '' : opts.clockText(row.atMs),
     timeLabel: row.atMs === null ? '' : row.label,

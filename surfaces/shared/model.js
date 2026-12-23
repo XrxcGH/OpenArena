@@ -10,7 +10,7 @@
  */
 
 import { formatClock } from './clock.js';
-import { otherDay, timeText } from './event-time.js';
+import { laterDay, timeText } from './event-time.js';
 import {
   ARENA_WORDS,
   DQ_OUTCOME,
@@ -716,7 +716,7 @@ export function deckRows(state, nowMs, fieldId, live = {}) {
 
 /**
  * The deck's head note: which kind of times its rows show. When they are not
- * all today, the day instead: "Sun, Mar 14", or where the day changes:
+ * all for today, the later day instead: "Sun, Mar 14", or where the day changes:
  * "From Q40: Sun". It stands beside the event name, so it stays short.
  * @param {Array<{ record: MatchRecord, atMs: number | null, label: string, now: string }>} rows
  * @param {number} nowMs
@@ -724,7 +724,7 @@ export function deckRows(state, nowMs, fieldId, live = {}) {
 export function deckTimesNote(rows, nowMs) {
   const timed = rows.filter((r) => !r.now && r.atMs !== null);
   if (timed.length === 0) return '';
-  const days = timed.map((r) => otherDay(r.atMs, nowMs));
+  const days = timed.map((r) => laterDay(r.atMs, nowMs));
   const turn = days.findIndex((d) => d !== days[0]);
   const next = timed[turn];
   if (next) return `From ${matchShort(next.record.match)}: ${days[turn]?.split(',')[0] || 'today'}`;
