@@ -135,6 +135,9 @@ export function savedStopKey(text: string | null): string | null {
 }
 
 export const CORE_UNREACHABLE = 'Stop All could not reach the OpenArena core. Call for the team STOP and a staff power cut.';
+/** While a press has no answer. Never says that it failed: it is still on its way. */
+export const STOP_ALL_WAITING = 'OpenArena does not answer yet, so Stop All is not confirmed. Stop the robots by hand now. OpenArena keeps sending this Stop All and says when it is done.';
+/** How long a press waits for an answer before the person is told and another copy goes out. */
 export const SEND_TIMEOUT_MS = 2000;
 export const DEBOUNCE_MS = 500;
 
@@ -145,8 +148,9 @@ export interface SendResult {
 
 /** The sentence for the core's answer to a desk-key Stop All. Never says a robot stopped: the tiles show that. */
 export function stopAllOutcome(accelerator: string, status: number, body: unknown): SendResult {
-  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; waits?: { saved?: unknown; says?: unknown } };
+  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; waits?: { saved?: unknown; says?: unknown }; later?: unknown };
   if (status < 200 || status >= 300 || b.ok === false) return { ok: false, says: typeof b.says === 'string' && b.says ? `${b.says} ${CORE_UNREACHABLE}` : CORE_UNREACHABLE };
+  if (b.later === true) return { ok: false, says: `Stop All from the desk key (${accelerator}) arrived late. What runs now started after you pressed the key, so it was not stopped. To stop it, press the key again.` };
   const stops = Array.isArray(b.stops) ? b.stops : [];
   const refused = stops.filter((s) => s && s.queued === false).map((s) => String(s.says ?? ''));
   // The Events home, while an event with a running match waits to open.
@@ -165,14 +169,14 @@ export interface StopKeySnapshot {
   says: string | null;
 }
 
-export type StopKeyPress = { mode: 'test'; accelerator: string; focused: boolean; at: number } | { mode: 'armed'; accelerator: string; focused: boolean; at: number; ok: boolean; says: string };
+export type StopKeyPress = { mode: 'test'; accelerator: string; focused: boolean; at: number } | { mode: 'armed'; accelerator: string; focused: boolean; at: number; ok: boolean; says: string; wait?: 'waiting' | 'over' };
 
 export interface StopKeyDeps {
   /** globalShortcut.register: false when another program owns the key. */
   register(accelerator: string, onPress: () => void): boolean;
   unregister(accelerator: string): void;
-  /** POSTs Stop All to the core. Never throws. */
-  send(accelerator: string): Promise<SendResult>;
+  /** Sends Stop All to the core until it answers (stopSend.ts). `waiting` is called when it has not yet. Never throws. */
+  send(accelerator: string, waiting: (r: SendResult) => void): Promise<SendResult>;
   focused(): boolean;
   now(): number;
   /** Every press, test or armed, for the renderer, the notification, and the beep. */
@@ -247,8 +251,12 @@ export class StopKeyMachine {
     this.#lastPress = at;
     const focused = this.deps.focused();
     if (this.#state === 'testing') return this.deps.onPress({ mode: 'test', accelerator, focused, at });
-    const r = await this.deps.send(accelerator);
-    this.deps.onPress({ mode: 'armed', accelerator, focused, at, ok: r.ok, says: r.says });
+    let waited = false;
+    const r = await this.deps.send(accelerator, (w) => {
+      waited = true;
+      this.deps.onPress({ mode: 'armed', accelerator, focused, at, ok: w.ok, says: w.says, wait: 'waiting' });
+    });
+    this.deps.onPress({ mode: 'armed', accelerator, focused, at, ok: r.ok, says: r.says, ...(waited ? { wait: 'over' as const } : {}) });
   }
 
   #register(accelerator: string): boolean {

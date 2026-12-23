@@ -53,6 +53,8 @@ describe('the desktop Stop All key', () => {
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: false, says: 'Red 1 is not linked.' }] }).ok).toBe(false);
     expect(stopAllOutcome('F13', 403, { ok: false, says: 'No.' }).says).toContain('Call for the team STOP');
     expect(stopAllOutcome('F13', 0, null).ok).toBe(false);
+    // A copy that came after a restart, with only a later match to stop.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: [], later: true })).toMatchObject({ ok: false, says: expect.stringContaining('press the key again') });
   });
 });
 
@@ -100,6 +102,26 @@ describe('the Stop All key state machine', () => {
     await r.m.press();
     expect(r.sends()).toBe(1);
     expect(r.presses.at(-1)).toMatchObject({ mode: 'armed', ok: true });
+  });
+
+  it('tells the person at once when a press waits for its answer, and again when it is done', async () => {
+    const presses: StopKeyPress[] = [];
+    const m = new StopKeyMachine({
+      register: () => true,
+      unregister: () => {},
+      send: async (_a, waiting) => {
+        waiting({ ok: false, says: 'not yet' });
+        return { ok: true, says: 'done' };
+      },
+      focused: () => true,
+      now: () => 1000,
+      onPress: (p) => void presses.push(p),
+      save: () => {},
+    });
+    m.learn({ code: 'F13' });
+    m.arm();
+    await m.press();
+    expect(presses).toMatchObject([{ ok: false, says: 'not yet', wait: 'waiting' }, { ok: true, says: 'done', wait: 'over' }]);
   });
 
   it('counts presses within 500 ms once', async () => {

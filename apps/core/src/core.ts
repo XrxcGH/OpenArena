@@ -394,7 +394,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     getState: () => state,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
-    abortRunning: (byRole, via, cause) => engine.stopAllAborts(byRole, via, cause),
+    abortRunning: (byRole, via, cause, only) => engine.stopAllAborts(byRole, via, cause, only),
     programAllowsFtcDs: () => {
       const profile = profileFor(engine.program());
       return profile !== null && offersFtcRobotControl(profile);

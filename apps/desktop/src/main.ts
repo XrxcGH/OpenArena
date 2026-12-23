@@ -5,6 +5,7 @@
  * supervisor, and opens the operator UI the core serves on this computer.
  */
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -13,7 +14,8 @@ import { PageGuard, pageStoppedWords } from './pageGuard.js';
 import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { stopQuestion } from './stopQuestion.js';
-import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
+import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyPress } from './stopKey.js';
+import { sendStopAll } from './stopSend.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 
@@ -26,6 +28,8 @@ const devUiUrl = process.env.OPENARENA_UI_DEV_URL;
 
 let win: BrowserWindow | null = null;
 let coreOrigin: string | null = null;
+/** No core runs, and none starts by itself. */
+let coreGone = false;
 let quitting = false;
 /** The open event's folder, from the core. Exports go into its exports folder. */
 let eventDir: string | null = null;
@@ -162,6 +166,7 @@ let waitsFor: string | null = null;
 const RESTORE_WAIT = 'This can take several minutes with a slow drive. Leave the drive plugged in and this window open. The event as it was is kept.';
 
 function onSupervisor(event: SupervisorEvent): void {
+  coreGone = event.t === 'gaveUp' || event.t === 'stopped' || (event.t === 'fatal' && !event.retry);
   if (event.t === 'ready') {
     portOverride = null;
     eventDir = event.dataDir ?? null;
@@ -423,33 +428,13 @@ function createWindow(): void {
   });
 }
 
-/**
- * The desktop Stop All key (stopKey.ts): an OS hotkey, F13 to F24 only, that POSTs Stop All to the core over
- * loopback with no confirm, so it works with OpenArena behind other windows. An extra path: the on-screen
- * Stop All button is the main one.
- */
-async function sendStopAll(accelerator: string): Promise<SendResult> {
-  if (!coreOrigin) return { ok: false, says: CORE_UNREACHABLE };
-  try {
-    const res = await fetch(`${coreOrigin}/api/robot/stop-all`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ via: 'desktopKey' }),
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    });
-    return stopAllOutcome(accelerator, res.status, await res.json().catch(() => null));
-  } catch {
-    return { ok: false, says: CORE_UNREACHABLE };
-  }
-}
-
 function onStopKeyPress(press: StopKeyPress): void {
   tellPage('openarena:stop-key:pressed', press);
   if (press.mode !== 'armed') return;
   if (!press.ok) {
     shell.beep();
-    if (Notification.isSupported()) new Notification({ title: 'OpenArena: Stop All failed', body: press.says, urgency: 'critical' }).show();
-  } else if (!press.focused && Notification.isSupported()) {
+    if (Notification.isSupported()) new Notification({ title: press.wait === 'waiting' ? 'OpenArena: Stop All is not confirmed yet' : 'OpenArena: Stop All failed', body: press.says, urgency: 'critical' }).show();
+  } else if ((!press.focused || press.wait) && Notification.isSupported()) {
     new Notification({ title: 'OpenArena: Stop All sent', body: press.says }).show();
   }
   if (!press.focused && win) {
@@ -458,10 +443,15 @@ function onStopKeyPress(press: StopKeyPress): void {
   }
 }
 
+/**
+ * The desktop Stop All key (stopKey.ts): an OS hotkey, F13 to F24 only, that POSTs Stop All to the core over
+ * loopback with no confirm (stopSend.ts), so it works with OpenArena behind other windows. An extra path: the
+ * on-screen Stop All button is the main one.
+ */
 const stopKey = new StopKeyMachine({
   register: (accelerator, onPress) => globalShortcut.register(accelerator, onPress),
   unregister: (accelerator) => globalShortcut.unregister(accelerator),
-  send: sendStopAll,
+  send: (accelerator, waiting) => sendStopAll(accelerator, { origin: () => coreOrigin, gone: () => coreGone || quitting, now: () => Date.now(), id: randomUUID }, waiting),
   // A window with no page shows no answer, so the notification does.
   focused: () => Boolean(win?.isFocused() && !win.webContents.isCrashed()),
   now: () => Date.now(),
