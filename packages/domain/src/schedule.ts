@@ -133,6 +133,13 @@ export interface ScheduleFitFacts {
   says: string[];
 }
 
+/** The numbers a fit worked with, so the page can show the season pack's values in boxes left empty. */
+export interface ScheduleFitUsed {
+  cycleTimeSec: number;
+  matchSec: number;
+  turnaroundMin: number | null;
+}
+
 export type QualityRuleId =
   | 'equalMatches'
   | 'minTurnaround'

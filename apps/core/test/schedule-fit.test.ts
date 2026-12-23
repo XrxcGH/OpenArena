@@ -68,6 +68,7 @@ describe('fitting a schedule to the event days', () => {
     expect(turns.body.result.fit).toMatchObject({ matchesPerTeam: 19, fieldsTogether: false, stoppedBy: 'time', oneMore: { fieldsTogether: true } });
     // The season pack's 5 minutes from the end of a match, over a 158-second match.
     expect(r.body.result.fit.restSec).toBe(458);
+    expect(r.body.result.used).toEqual({ cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 });
     expect(r.body.says).toContain(`${r.body.result.fit.matchesPerTeam} matches per team`);
     expect(core.state().meta.lastSeq).toBe(before);
     expect(core.state().schedule.latestDraftId).toBeNull();

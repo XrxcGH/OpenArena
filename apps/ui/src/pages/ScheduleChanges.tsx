@@ -18,11 +18,7 @@ import {
 import { AdminGate } from '../shell/AdminGate.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
-
-function clockTime(iso: string): string {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
+import { onSeveralDays, timeOf } from './ScheduleFit.js';
 
 const KIND_OPTIONS: Array<[ScheduleEditKind, string]> = [
   ['swap', 'Swap a team in one match'],
@@ -69,6 +65,8 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
   const apply = useAction();
 
   const records = qualification(state);
+  const timeZone = state.event.settings?.timeZone || undefined;
+  const severalDays = onSeveralDays(records.map((r) => r.match), timeZone);
   const single = kind === 'swap' || kind === 'noShow' || kind === 'clearNoShow';
   const targets = scheduleEditTargets(records, kind);
   const match = single ? (targets.find((r) => r.match.matchKey === matchPick) ?? targets[0]) : undefined;
@@ -144,7 +142,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
               {targets.length === 0 ? <option value="">No match can take this change</option> : null}
               {targets.map((r) => (
                 <option key={r.match.matchKey} value={r.match.matchKey}>
-                  {`${matchName(r.match)}, ${clockTime(r.match.scheduledStart)}`}
+                  {`${matchName(r.match)}, ${timeOf(r.match.scheduledStart, timeZone, severalDays)}`}
                 </option>
               ))}
             </select>
@@ -243,7 +241,7 @@ export function ScheduleChangeLog({ state }: { state: OpenArenaState }) {
           <tbody>
             {[...edits].reverse().map((e) => (
               <tr key={e.seq}>
-                <td>{clockTime(e.at)}</td>
+                <td>{timeOf(e.at, state.event.settings?.timeZone || undefined)}</td>
                 <td>{SCHEDULE_EDIT_WORDS[e.kind] ?? e.kind}</td>
                 <td className="num">{e.matchKeys.map(short).join(', ')}</td>
                 <td className="num">{e.team}</td>
