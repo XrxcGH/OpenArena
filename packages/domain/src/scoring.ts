@@ -86,6 +86,8 @@ export interface StationEntry {
   taps?: string[];
   /** On a scorer's entry: how many times the match was sent back before it was sent. Absent when none. */
   returns?: number;
+  /** On a scorer's entry: how many send backs were before its last Send final. Absent when none. */
+  finalReturns?: number;
   /** On the head referee's entry, for each value: what it was set over, so a scorer's later value is known. */
   over?: Record<string, SetOver>;
 }
@@ -94,6 +96,8 @@ export interface StationEntry {
 export interface SetOver {
   said: Record<string, EntryValue>;
   returns: Record<string, number>;
+  /** Stations that were counting again after a send back and had not sent final yet. Absent when none. */
+  counting?: string[];
 }
 
 export interface BreakdownProblem {

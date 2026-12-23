@@ -224,16 +224,18 @@ export function setOver(flat: FlatValues, set: readonly string[] | undefined, en
     for (const [id, e] of Object.entries(entries)) {
       if (id === HEAD_REFEREE_STATION || !e.flat || !(path in e.flat)) continue;
       over.said[id] = e.flat[path]!;
-      if (e.returns) over.returns[id] = e.returns;
+      if (!e.returns) continue;
+      over.returns[id] = e.returns;
+      if (e.finalReturns !== e.returns) over.counting = [...(over.counting ?? []), id];
     }
     out[path] = over;
   }
   return out;
 }
 
-/** True when a station sent this value after the head referee set another one: counted again after a send back, or changed since. */
-function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, returns = 0): boolean {
-  return over !== undefined && (returns > (over.returns[stationId] ?? 0) || !same(over.said[stationId], value));
+/** True when a station sent this value after the head referee set another one: counted again after a send back, sent as final since, or changed since. */
+function sentSince(over: SetOver | undefined, stationId: string, value: EntryValue, { returns = 0, finalReturns }: StationEntry): boolean {
+  return over !== undefined && (returns > (over.returns[stationId] ?? 0) || (over.counting?.includes(stationId) === true && finalReturns === returns) || !same(over.said[stationId], value));
 }
 
 /** The head referee's values among `paths` that changed after the screen showed them, here or from a scorer (`saw` also has the head referee's own). One already dropped is left out. */
@@ -363,7 +365,7 @@ export function mergeEntries(
   const differences: EntryDifference[] = [];
   for (const [path, list] of byPath) {
     flat[path] = list[0]!.value;
-    if (!closed && path in hr && list.some((x) => !same(x.value, hr[path]) && sentSince(over[path], x.stationId, x.value, entries[x.stationId]!.returns))) {
+    if (!closed && path in hr && list.some((x) => !same(x.value, hr[path]) && sentSince(over[path], x.stationId, x.value, entries[x.stationId]!))) {
       differences.push({ path, label: labels.get(path)!.label, values: [{ stationId: HEAD_REFEREE_STATION, value: hr[path]! }, ...list], settled: false });
     } else if (new Set(list.map((x) => JSON.stringify(x.value))).size > 1) {
       differences.push({ path, label: labels.get(path)!.label, values: list, settled: path in hr });
