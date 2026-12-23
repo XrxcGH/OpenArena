@@ -197,6 +197,7 @@ export const PANEL_SAYS = {
   'review.oneSent': { what: 'The station sent final.', todo: '' },
   'review.otherWaiting': { what: '{match} is waiting for review.', todo: '' },
   'review.ready': { what: 'Nothing blocks the commit.', todo: '' },
+  'review.refValues': { what: 'The head referee set {values}. The score does not use what a scorer sent there.', todo: 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.' },
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },

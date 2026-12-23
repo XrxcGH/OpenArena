@@ -26,6 +26,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Schedule form**: the boxes for minutes between starts and team rest show the season's values also when no schedule fits yet.
 - **Correct a playoff winner**: a correction can now change who won a playoff match, before or after it is posted. OpenArena asks first, then the bracket, the next matches, their teams, and the champion follow the corrected result. If a match that depends on it is loaded, unload it first. Once one has started, the correction is still refused, and the message names that match.
 - **Disqualifications in a correction**: the correction form on Results shows each team's disqualified state. You can disqualify a team or take it back after the commit, and see what it means before you save. The corrections report shows the change.
+- **Recounts and the head referee**: when a match goes back to the scorers and a scorer sends another value than the head referee set, the head referee panel asks which one counts before the commit. Before, the head referee's older value stayed with no sign. The panel and both commit sheets list each value the head referee set, with **Drop** to let the scorer's value count again.
 
 ## 0.1.0-beta.8
 

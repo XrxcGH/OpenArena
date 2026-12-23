@@ -14,6 +14,7 @@ import {
   heldOnField,
   lostWords,
   openDialogs,
+  refereeRows,
   consoleClock,
   endEarlyWords,
   miniRail,
@@ -215,11 +216,24 @@ describe('the desk commit sheet', () => {
     const w = commitWords('Qualification 14', { ...view, foulsChecked: null }, sides, name, sideLabel);
     expect(w.ask).toBe('The fouls for this match are not marked as checked. Ask the head referee to press Fouls checked, or commit anyway.');
     expect(w.yes).toBe('Commit anyway');
-    const html = renderToString(<CommitDialog words={w} busy={false} blocked={false} reply={null} onClose={() => {}} onCommit={() => {}} />);
+    const html = renderToString(<CommitDialog words={w} busy={false} blockers={[]} set={[]} onDrop={() => {}} reply={null} onClose={() => {}} onCommit={() => {}} />);
     expect(html).toContain('Commit anyway');
     expect(html).not.toContain('disabled=""');
     expect(foulsLine(null)).toBe('The head referee has not checked the fouls yet.');
     expect(foulsLine(view.foulsChecked)).toMatch(/^Fouls checked at .+\.$/);
+  });
+
+  it('lists what the head referee set, with Drop, and says what still blocks the commit', () => {
+    const set = refereeRows([{ path: 's.red.gears', label: 'Red: Gears', value: 4, said: [{ stationId: 'red', value: 6 }] }, { path: 'f.owner.0', label: 'Planter owner 1', value: 'blue', said: [] }, { path: 'r.red.red1.park', label: 'Red team 99901: Parked', value: true, said: [{ stationId: 'red', value: false }] }], name, sideLabel);
+    expect(set.map((x) => x.who)).toEqual(['Head referee 4, Red scorer 6', 'Head referee Blue, no scorer sent one', 'Head referee Yes, Red scorer No']);
+    expect(set[0]!.reason).toBe("Dropped the head referee's value on Red: Gears, which was 4.");
+    const words = commitWords('Qualification 14', view, sides, name, sideLabel);
+    const html = renderToString(<CommitDialog words={words} busy={false} blockers={['Stations differ.']} set={set} reply={null} onClose={() => {}} onDrop={() => {}} onCommit={() => {}} />);
+    expect(html).toContain('Head referee 4, Red scorer 6');
+    expect(html.match(/>Drop</g)).toHaveLength(3);
+    expect(html).toContain('The head referee set 3 values. The score does not use what a scorer sent there.');
+    expect(html).toContain('Stations differ.');
+    expect(html).toContain('disabled=""');
   });
 
   it('says which side a disqualification costs a playoff match', () => {

@@ -20,6 +20,7 @@ import {
   isPracticeMatch,
   type MatchRecord,
   type MatchResult,
+  type RefereeValue,
   type ScreenSeen,
   type ScorerStationDefinition,
   type Side,
@@ -143,6 +144,18 @@ export interface ResultFacts {
   lost?: Record<string, string>;
   sentFinal?: string[];
   entered?: StationEntered[];
+  refereeValues?: RefereeValue[];
+}
+
+/** Each value the head referee set, fouls aside, with who set or sent what: "Head referee 4, Red scorer 6". */
+export function refereeRows(values: readonly RefereeValue[] | undefined, station: (id: string) => string, side: (id: string) => string): Array<{ path: string; label: string; who: string; reason: string }> {
+  const word = (v: RefereeValue['value']) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' ? String(v) : v === 'none' ? 'None' : side(v));
+  return (values ?? []).map((x) => ({
+    path: x.path,
+    label: x.label,
+    who: [`Head referee ${word(x.value)}`, ...(x.said.length > 0 ? x.said.map((s) => `${station(s.stationId)} ${word(s.value)}`) : ['no scorer sent one'])].join(', '),
+    reason: `Dropped the head referee's value on ${x.label}, which was ${word(x.value)}.`.slice(0, 200),
+  }));
 }
 
 /** The desk's commit sheet: the score, each disqualified team, no-show, and lost station, and the question when the fouls are not checked. */
