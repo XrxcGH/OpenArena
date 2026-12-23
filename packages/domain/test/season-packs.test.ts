@@ -4,37 +4,22 @@
  * every bracket must behave as its kind says.
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PACK_FILES, type BracketMatch, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
+import { createSeededRandom } from '@openarena/event-log';
+import { BUILTIN_PACK_FILES, type BracketMatch, type PlayoffFormat } from '@openarena/schemas';
 import { computeSideScores, emptyBreakdown, checkBreakdown, finalGroup, rankingPointsFor, resultFlag, type MatchBreakdown } from '../src/index.js';
+import { int, loadPack } from './data.js';
 
-const loadPack = (file: string) =>
-  JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${file}`, import.meta.url), 'utf8')) as SeasonPack;
-const biobuzz = loadPack('ftc-2026-27-biobuzz.json');
-const orchard = loadPack('fictional-demo.json');
+const biobuzz = loadPack('ftc-2026-27-biobuzz');
+const orchard = loadPack('fictional-demo');
 const SIDES = [
   { id: 'red', teams: ['99901', '99902'] },
   { id: 'blue', teams: ['99903', '99904'] },
 ];
 
-/** Small seeded generator so failures reproduce. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const int = (r: () => number, max: number) => Math.floor(r() * (max + 1));
 const pick = <T>(r: () => number, items: readonly T[]) => items[Math.floor(r() * items.length)]!;
 
-// ---------------------------------------------------------------------------
 // FTC 2026-27: an independent scorer written from the manual's scoring table
-// ---------------------------------------------------------------------------
 
 type Alliance = 'red' | 'blue';
 type Owner = Alliance | 'none';
@@ -132,7 +117,7 @@ describe('FTC 2026-27 pack: the evaluator agrees with a hand-written scorer', ()
   });
 
   it('matches on 500 seeded random matches, aggregate by aggregate', () => {
-    const r = rng(2026);
+    const r = createSeededRandom(2026);
     for (let n = 0; n < 500; n += 1) {
       const m = randomMatch(r);
       const b = toBreakdown(m);
@@ -236,9 +221,7 @@ describe('fictional demo pack: the evaluator agrees with a hand count', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // Brackets: every path through every format behaves as its kind says
-// ---------------------------------------------------------------------------
 
 interface Path {
   losses: number[];
@@ -315,7 +298,7 @@ function needed(format: PlayoffFormat, path: Path, finalWinners: Array<number | 
   return false;
 }
 
-const allFormats = BUILTIN_PACK_FILES.flatMap((file) => loadPack(file).playoffFormats.map((f) => [`${file} ${f.id}`, f] as const));
+const allFormats = BUILTIN_PACK_FILES.flatMap((file) => loadPack(file.replace('.json', '')).playoffFormats.map((f) => [`${file} ${f.id}`, f] as const));
 
 describe('playoff brackets', () => {
   it.each(allFormats)('%s ends with one champion and every other alliance out', (_name, format) => {

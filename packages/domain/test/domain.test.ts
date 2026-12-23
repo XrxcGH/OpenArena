@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@openarena/schemas';
 import {
   DEFAULT_FTC_DS_TIMING,
   MATCH_STATES,
@@ -26,10 +24,9 @@ import {
   type RobotControlGateContext,
   type TeamStopInput,
 } from '../src/index.js';
+import { loadPack } from './data.js';
 
-const pack = JSON.parse(
-  readFileSync(new URL('../../schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8'),
-) as SeasonPack;
+const pack = loadPack('demo-fictional-ftc');
 
 describe('match state machine', () => {
   it('walks the normal path', () => {
