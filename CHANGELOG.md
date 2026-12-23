@@ -2,7 +2,9 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.6
+
+Released 2026-12-22.
 
 - **Front page**: the screens page shows Reconnecting only while the link is down, then names the event again. It lists each screen, scorer tablet, and timer once: one field timer link with the station timers under it, and the scorers under one Scorers heading. A status card says whether the page is live, connecting, or reconnecting, and why.
 - **Committed match**: once the head referee commits, the screens say "The head referee committed the score." and that the final score shows when the desk posts it. The review steps say what is true: Scorers are entering while the match is scored, and a committed match shows the commit done and the post next. The note on Matches says the same, and the tags on the pit display and the audience display read Scorers entering, Under review, or Committed.
