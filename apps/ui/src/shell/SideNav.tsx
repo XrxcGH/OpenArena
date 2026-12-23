@@ -24,7 +24,11 @@ export function SideNav({
   const toggleRef = useRef<HTMLButtonElement>(null);
   const [more, setMore] = useState(false);
 
+  // Only a page change scrolls the menu: it opens at the top when the shell comes back.
+  const shown = useRef(current);
   useEffect(() => {
+    if (shown.current === current) return;
+    shown.current = current;
     navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest' });
   }, [current]);
   // The foot fades the items above it while more are below.
