@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   matchLengthSec,
@@ -10,9 +9,8 @@ import {
   type ProgramProfile,
   type SeasonPack,
 } from '../src/index.js';
+import { load, text } from './data.js';
 
-const text = (path: string) => readFileSync(new URL(`../data/${path}`, import.meta.url), 'utf8');
-const load = (path: string) => JSON.parse(text(path));
 const frc = () => load('profiles/frc.json') as ProgramProfile;
 const FRC_PACKS = ['frc-2026-rebuilt.json', 'frc-2026-alliance-score.json'];
 const rebuilt = () => load('packs/frc-2026-rebuilt.json') as SeasonPack;
@@ -37,6 +35,12 @@ describe('both FRC packs', () => {
     expect(pack.alliances?.backups).toBe(true);
   });
 
+  it.each(FRC_PACKS)('%s names all of TELEOP in a score, and the first shift on the clock', (file) => {
+    const teleop = (load(`packs/${file}`) as SeasonPack).periods.find((p) => p.id === 'teleop');
+    expect(teleop).toMatchObject({ label: 'TELEOP, transition shift', scoreLabel: 'TELEOP' });
+    expect(validatePackForProfile({ ...rebuilt(), digest: undefined, periods: rebuilt().periods.map((p) => ({ ...p, scoreLabel: '' })) }, frc())).not.toEqual([]);
+  });
+
   it('share the REBUILT timing, sounds, and alliance rules', () => {
     const a = rebuilt();
     const b = allianceScore();
@@ -46,7 +50,14 @@ describe('both FRC packs', () => {
   });
 });
 
+/** The rest an alliance gets before a playoff match: FRC manual 10.6.2 and G208, FTC manual T406. */
+const PLAYOFF_REST = { 'frc-2026-rebuilt': 15, 'frc-2026-alliance-score': 15, 'ftc-2026-27-biobuzz': 8 };
+
 describe('the REBUILT 2026 pack', () => {
+  it.each(Object.entries(PLAYOFF_REST))('%s gives an alliance the rest of its manual in the playoffs', (id, min) => {
+    expect((load(`packs/${id}.json`) as SeasonPack).schedule.playoffMinTurnaroundMin).toBe(min);
+  });
+
   it('is a real season pack for the 2026 FRC season', () => {
     const pack = rebuilt();
     expect(pack.fictional).toBe(false);

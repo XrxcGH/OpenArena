@@ -121,6 +121,9 @@ describe('a committed result that is not posted yet', () => {
     const before = await pub();
     expect(before.matches.byKey.qm1.state).toBe('committed');
     expect(before.results).toEqual({});
+    // A screen opened now shows the last live score, as one that was open the whole time does.
+    const shown = ofMatch(await feed(), 'score.realtime', 'qm1').at(-1)!.data as unknown as { sides: unknown };
+    expect(before.live).toEqual({ qm1: shown.sides });
     expect(before.rankings.standings).toBeNull();
     expect((await feed()).map((e) => e.type)).not.toContain('score.final');
     expect((await feed()).map((e) => e.type)).not.toContain('rankings.updated');
@@ -129,6 +132,7 @@ describe('a committed result that is not posted yet', () => {
     expect((await good(ref.get('/api/review?match=qm1'))).view.result.sides[0].score).toBeGreaterThan(0);
     await post('qm1');
     const after = await pub();
+    expect(after.live).toEqual({});
     expect(after.results.qm1.sides[0].score).toBeGreaterThan(0);
     expect(after.rankings).toEqual(core.state().rankings);
     expect(ofMatch(await feed(), 'score.final', 'qm1')).toHaveLength(1);

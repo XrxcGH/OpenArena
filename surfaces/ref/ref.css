@@ -56,6 +56,11 @@ body.tablet { line-height: 1.45; }
 .frow { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-3); min-height: 68px; border-bottom: 1px solid var(--border); }
 .frow:last-child { border-bottom: 0; }
 .fgrid .frow:nth-last-child(-n + 2) { border-bottom: 0; }
+/* On a phone held upright the two columns do not fit, so the fouls go one under the other. */
+@media (max-width: 700px) {
+  .card .card-body.fgrid { grid-template-columns: 1fr; }
+  .fgrid .frow:nth-last-child(2) { border-bottom: 1px solid var(--border); }
+}
 /* A foul count wears the color of the side that broke the rule; its words say who gets the points. */
 .fgrid .frow[data-side] { position: relative; padding-left: 18px; }
 .fgrid .frow[data-side]::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 8px; border-radius: var(--radius-xs); }
@@ -114,6 +119,16 @@ body.tablet { line-height: 1.45; }
 .tb-actions .tb-hint:empty { display: none; }
 .tb-actions .btn.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
 .tb-actions .btn.primary.big { min-width: 260px; }
+
+/* A phone: the bar keeps the match, the field, and the desk link, and the action bar takes two lines. */
+@media (max-width: 700px) {
+  .tb-product, .tb-sep, .tb-bar .label { display: none; }
+  .tb-bar { gap: var(--space-2); padding: 0 var(--space-3); }
+  .tb-bar .chip { min-width: 0; padding: 0 var(--space-2); overflow: hidden; }
+  .tb-page { padding: var(--space-3) var(--space-3) 190px; }
+  .tb-actions { flex-wrap: wrap; }
+  .tb-actions .btn.big, .tb-actions .btn.primary.big { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-3); }
+}
 
 /* The commit sheet rises from the bottom over a scrim. Both sit under the bar
    and the emergency band (tablet.css), so an emergency always shows above it. */

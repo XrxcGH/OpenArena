@@ -11,7 +11,7 @@
  * URL settings: `field=<id>`, `preview=1`.
  */
 
-import { fetchSeason } from '../shared/client.js';
+import { followSeason } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { matchOnField, matchShort, matchStatusLine, sideLabel, stationLabel } from '../shared/model.js';
@@ -155,17 +155,19 @@ function paint(state) {
   page.replaceChildren(emptyState(line));
 }
 
-startTablet({ onState: paint });
-if (!preview) void import('./referee.js');
+// Keep the shell without it; the preview waits for the season.
+const takeSeason = followSeason((s) => {
+  season = s;
+  if (lastState) {
+    shownKey = '';
+    paint(lastState);
+  }
+});
 
-fetchSeason()
-  .then((s) => {
-    season = s;
-    if (lastState) {
-      shownKey = '';
-      paint(lastState);
-    }
-  })
-  .catch(() => {
-    // Keep the shell; the preview waits for the season.
-  });
+startTablet({
+  onState: (state) => {
+    takeSeason(state);
+    paint(state);
+  },
+});
+if (!preview) void import('./referee.js');

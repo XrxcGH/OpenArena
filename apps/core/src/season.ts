@@ -1,9 +1,4 @@
-/**
- * The public part of the season, for screens and tablets: the program's side
- * labels, the pack's periods and clock axis, its stations, and the scoring
- * fields a scorer page lays out. Game rules only; nothing about an event,
- * a team, or a person.
- */
+/** The public part of the season, for screens and tablets. Game rules only; nothing about an event, a team, or a person. */
 
 import type { ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
 import { BUILTIN, defaultPackFor } from './packs.js';
@@ -19,11 +14,8 @@ export interface PublicSeason {
     sounds: SeasonPack['sounds'];
     stations: string[];
     /**
-     * Each field as a scorer page lays it out, with its points (per unit, per
-     * true, or per choice award) and who the points go to (`self`, the
-     * `opponent` for fouls, the `choice` it names, or the `owner` a choice
-     * field names), for hints such as "5 points each" and "+5 to Red each".
-     * An `owner` credit also names its `ownerField`, so a page can tell
+     * Points and credit give the scorer page its hints, such as "+5 to Red
+     * each". An `owner` credit names its `ownerField`, so the page can tell
      * that nothing scores while the owner is None.
      */
     scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry' | 'points'> & { credit: { to: ScoringField['credit']['to']; ownerField?: string } }>;
@@ -34,7 +26,7 @@ export interface PublicSeason {
 const PROFILES: ProgramProfile[] = Object.values(BUILTIN.profiles);
 const PACKS: SeasonPack[] = Object.values(BUILTIN.packs);
 
-/** Side labels for a profile: its alliances, or numbered tables for table play. */
+/** A profile's alliances; none for table play. */
 function sidesOf(profile: ProgramProfile): Array<{ id: string; label: string }> {
   return profile.shape.kind === 'alliance' ? profile.shape.sides.map((s) => ({ id: s.id, label: s.label })) : [];
 }

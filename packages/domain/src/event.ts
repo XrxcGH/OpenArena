@@ -1,9 +1,4 @@
-/**
- * The event and its settings (event.json), plus app-wide settings.
- *
- * Settings with "no default" are null until a person chooses: the wizard
- * cannot finish while one is null.
- */
+/** The event's settings (event.json) and the machine's settings. The wizard cannot finish while a setting with no default is null. */
 
 import type { FieldMode } from '@openarena/event-log';
 

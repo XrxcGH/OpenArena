@@ -5,9 +5,9 @@
  * work with 3 teams a side.
  */
 
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
+import { createSeededRandom } from '@openarena/event-log';
+import type { SeasonPack } from '@openarena/schemas';
 import {
   buildCommit,
   checkBreakdown,
@@ -22,33 +22,19 @@ import {
   type MatchResult,
   type ScheduleRequest,
 } from '../src/index.js';
+import { int, loadPack, loadProfile } from './data.js';
 
-const loadJson = (path: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/${path}`, import.meta.url), 'utf8'));
-const rebuilt = loadJson('packs/frc-2026-rebuilt.json') as SeasonPack;
-const allianceScore = loadJson('packs/frc-2026-alliance-score.json') as SeasonPack;
-const frc = loadJson('profiles/frc.json') as ProgramProfile;
+const rebuilt = loadPack('frc-2026-rebuilt');
+const allianceScore = loadPack('frc-2026-alliance-score');
+const frc = loadProfile('frc');
 
 const SIDES = [
   { id: 'red', teams: ['25501', '25502', '25503'] },
   { id: 'blue', teams: ['25504', '25505', '25506'] },
 ];
 
-/** Small seeded generator so failures reproduce. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const int = (r: () => number, max: number) => Math.floor(r() * (max + 1));
 
-// ---------------------------------------------------------------------------
 // REBUILT 2026: an independent scorer written from Table 6-4 and Table 6-6
-// ---------------------------------------------------------------------------
 
 type Alliance = 'red' | 'blue';
 interface RobotIn {
@@ -140,7 +126,7 @@ describe('REBUILT pack: the evaluator agrees with a hand-written scorer', () => 
   });
 
   it('matches on 300 seeded random matches, aggregate by aggregate', () => {
-    const r = rng(2026);
+    const r = createSeededRandom(2026);
     for (let n = 0; n < 300; n += 1) {
       const m = randomMatch(r);
       const b = toBreakdown(m);

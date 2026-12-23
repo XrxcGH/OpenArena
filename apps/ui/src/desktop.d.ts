@@ -31,7 +31,7 @@ interface OpenArenaStopKeySnapshot {
 
 type OpenArenaStopKeyPress =
   | { mode: 'test'; accelerator: string; focused: boolean; at: number }
-  | { mode: 'armed'; accelerator: string; focused: boolean; at: number; ok: boolean; says: string };
+  | { mode: 'armed'; accelerator: string; focused: boolean; at: number; ok: boolean; says: string; wait?: 'waiting' | 'over' };
 
 interface OpenArenaStopKeyBridge {
   get(): Promise<OpenArenaStopKeySnapshot>;

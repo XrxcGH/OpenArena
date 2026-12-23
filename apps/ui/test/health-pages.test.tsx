@@ -3,10 +3,10 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type ScreenSeen } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip, bannerReach } from '../src/App.js';
+import { EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
-import { ReportsPage, RestoreSummary, backupNotes, restoreRows } from '../src/pages/Reports.js';
+import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -68,10 +68,36 @@ describe('disk and certificate notices', () => {
     expect(bar(stubDesk())).not.toContain('damaged');
   });
 
+  it('says what a damaged log lost, and which backup still has it', () => {
+    const lost = { file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null, missingThrough: 60, missingMatches: ['Q3', 'Q4'] };
+    const text = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 } }] })));
+    expect(text).toContain('is damaged after entry 41. It had entries up to 60,');
+    expect(text).toContain('These results are missing or older: Q3, Q4. The backup in D:/backups/b still has entries up to 58. Before the next match, open Reports, check that backup, and restore it.');
+    const alone = flat(sources(stubDesk({ logDamage: [{ ...lost, missingMatches: [], backup: null }] })));
+    expect(alone).not.toContain('These results');
+    expect(alone).toContain('OpenArena found no backup that has them. Check the results against the paper score sheets');
+    const unread = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: null, backupsUnread: true }] })));
+    expect(unread).not.toContain('found no backup');
+    expect(unread).toContain('OpenArena could not read the backup folder, so there may be a backup that has more.');
+  });
+
+  it('never says to restore a backup that would take out newer entries', () => {
+    const d = { file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null, missingThrough: 60, missingMatches: ['Q3'], backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 }, onlyLook: true };
+    const some = flat(sources(stubDesk({ logDamage: [d] })));
+    expect(some).toContain('These results are missing or older: Q3. The event went on since, so do not restore the backup in D:/backups/b');
+    expect(some).not.toContain('and restore it');
+    const none = flat(sources(stubDesk({ logDamage: [{ ...d, missingMatches: [] }] })));
+    expect(none).toContain('Every match with a result in it has a result again.');
+    expect(none).not.toContain('and restore it');
+  });
+
   it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
     const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
     expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
     expect(bar(repaired)).toContain('! Event file damaged');
+    const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
+    expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
+    expect(bar(missing)).toContain('! Event file missing');
   });
 
   it('says a start file that failed loses no score', () => {
@@ -153,6 +179,14 @@ describe('Reports, backup and restore', () => {
   });
 });
 
+describe('the staged restore', () => {
+  it('tells one that ran and failed apart from one that never ran', () => {
+    expect(stagedSays({ label: 'usb', armed: true }, true)).toContain('It runs when you restart OpenArena from here.');
+    expect(stagedSays({ label: 'usb', armed: false }, false)).toContain('so the staged restore did not run.');
+    expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Stage it again, or cancel it.');
+  });
+});
+
 describe('the restore question', () => {
   const info = { eventKey: 'shop', writtenAt: null, throughSeq: 1, files: 3 };
   const compare = { behind: true, backupScored: 1, eventScored: 4, missingMatches: ['Q2', 'Q3', 'Q4'], missingSince: '2027-01-17T12:00:00.000Z' };
@@ -169,6 +203,13 @@ describe('the restore question', () => {
     expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
     expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
     expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('names each setup file the backup lacks, and what happens then', () => {
+    expect(ask({})).not.toContain('This backup has no');
+    const html = renderToString(<RestoreSummary info={{ ...info, missing: [{ file: 'event.json', inLog: true }, { file: 'teams.json', inLog: false }] }} />).replace(/<!-- -->/g, '');
+    expect(html).toContain('This backup has no event settings file, event.json. OpenArena makes it from the event log in the backup.');
+    expect(html).toContain('This backup has no team list file, teams.json. After the restore the team list is empty');
   });
 
   it('says when only the settings or the team list are older', () => {

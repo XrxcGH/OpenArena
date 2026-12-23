@@ -1,9 +1,4 @@
-/**
- * The envelope validator. Every event is checked before it is appended.
- *
- * Problems come back as plain sentences with the field path, so a person
- * reading a health panel or a test failure knows what to fix.
- */
+/** The envelope validator. Every event is checked before it is appended. */
 
 import {
   AT_PATTERN,
@@ -13,7 +8,6 @@ import {
   REQUIRED_ENVELOPE_KEYS,
   TYPE_PATTERN,
   VISIBILITIES,
-  type AnyEnvelope,
 } from './envelope.js';
 import { REQUIRED_DATA_KEYS, TYPE_VISIBILITY, isCatalogType } from './catalog.js';
 import type { ProgramRegistry } from './programs.js';
@@ -34,10 +28,7 @@ export interface ValidationResult {
 export interface ValidateOptions {
   /** When given, `program` must be registered. */
   programs?: ProgramRegistry;
-  /**
-   * When true, a type outside the catalog is a problem. Readers leave this
-   * off (they ignore unknown types); OpenArena's own writer turns it on.
-   */
+  /** A type outside the catalog is a problem. Readers ignore unknown types; OpenArena's own writer turns this on. */
   requireKnownType?: boolean;
 }
 
@@ -138,22 +129,4 @@ export function validateEnvelope(value: unknown, options: ValidateOptions = {}):
 
   const unknownKeys = Object.keys(ev).filter((key) => !KNOWN_KEYS.has(key));
   return { ok: problems.length === 0, problems, unknownKeys };
-}
-
-/** Throws a readable error when the envelope is invalid. */
-export function assertEnvelope(value: unknown, options?: ValidateOptions): asserts value is AnyEnvelope {
-  const result = validateEnvelope(value, options);
-  if (!result.ok) {
-    const lines = result.problems.map((p) => (p.path ? `${p.path}: ${p.message}` : p.message));
-    throw new EnvelopeError(lines.join(' '), result.problems);
-  }
-}
-
-export class EnvelopeError extends Error {
-  readonly problems: ValidationProblem[];
-  constructor(message: string, problems: ValidationProblem[]) {
-    super(message);
-    this.name = 'EnvelopeError';
-    this.problems = problems;
-  }
 }

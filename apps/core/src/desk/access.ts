@@ -48,6 +48,7 @@ import { createHash, randomBytes, randomInt, scrypt as scryptCb, scryptSync, tim
 import type { IncomingMessage } from 'node:http';
 import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, cleanCode, codeProblems, isEasyCode, type Role, type LockoutInfo, type RoleStatus, type SessionInfo } from '@openarena/domain';
 import type { MachineStore } from './machine.js';
+import { sessionExpiry } from './sessionEnd.js';
 
 interface StoredCode {
   salt: string;
@@ -64,7 +65,7 @@ interface StoredCode {
 
 interface StoredSession {
   ref: string;
-  /** The first role this session signed in with. */
+  /** The role that reads first: admin when the session holds it. */
   role: Role;
   /** Every role this session holds; a device may sign in as more than one. Absent in older files. */
   roles?: Role[];
@@ -130,9 +131,6 @@ export const DOOR_CONCURRENT_CHECKS = 4;
 export const NETWORK_DEVICES = 'network';
 /** The device reference this computer's own lock shows. */
 export const THIS_COMPUTER = 'this-computer';
-/** The old name for NETWORK_DEVICES. */
-export const ALL_DEVICES = NETWORK_DEVICES;
-export const SESSION_MAX_MS = 16 * 3600_000;
 /** How long past its end a session is held while a match is on a field. */
 export const SESSION_HOLD_MS = 2 * 3600_000;
 
@@ -182,46 +180,6 @@ function matchesSync(stored: StoredCode, code: string): boolean {
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** Local midnight after `t`, in this computer's time zone. */
-export function nextLocalMidnight(t: Date): Date {
-  const d = new Date(t.getTime());
-  d.setHours(24, 0, 0, 0);
-  return d;
-}
-
-/** The wall clock parts of `ms` in time zone `tz`, as if they were UTC. */
-function wallAsUtc(fmt: Intl.DateTimeFormat, ms: number): number {
-  const parts: Record<string, number> = {};
-  for (const p of fmt.formatToParts(new Date(ms))) if (p.type !== 'literal') parts[p.type] = Number(p.value);
-  return Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!, parts.second!);
-}
-
-/** The next midnight after `t` in the IANA time zone `tz`. Throws a RangeError for an unknown zone. */
-export function nextMidnightIn(t: Date, tz: string): Date {
-  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
-  const offset = (ms: number) => wallAsUtc(fmt, ms) - Math.floor(ms / 1000) * 1000;
-  const wall = new Date(wallAsUtc(fmt, t.getTime()));
-  const wallMidnight = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate() + 1);
-  let utc = wallMidnight - offset(wallMidnight);
-  // Once more, for a day that changes its offset (daylight saving time).
-  utc = wallMidnight - offset(utc);
-  return new Date(utc);
-}
-
-/** Midnight in the event's time zone (this computer's when absent or unknown), or 16 hours, whichever is first. */
-export function sessionExpiry(start: Date, tz?: string | null): Date {
-  let midnight = nextLocalMidnight(start);
-  if (tz) {
-    try {
-      midnight = nextMidnightIn(start, tz);
-    } catch {
-      // An unknown time zone falls back to this computer's.
-    }
-  }
-  return new Date(Math.min(midnight.getTime(), start.getTime() + SESSION_MAX_MS));
-}
-
-/** Every role a stored session holds. */
 export function rolesOf(s: Pick<StoredSession, 'role' | 'roles'>): Role[] {
   return s.roles && s.roles.length > 0 ? s.roles : [s.role];
 }
@@ -279,15 +237,13 @@ export class AccessStore {
   #slowUntil = 0;
   #slowTimer = false;
   #closed = false;
-  readonly #opts: AccessOptions;
 
   constructor(
     private readonly machine: MachineStore,
     private readonly now: () => Date = () => new Date(),
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-    opts: AccessOptions = {},
+    private readonly opts: AccessOptions = {},
   ) {
-    this.#opts = opts;
     this.#code = this.#loadCode();
     this.#isDefault = this.#code !== null && this.#loadDefault(this.#code);
     const stored = machine.readJson<Record<string, StoredSession>>('sessions.json') ?? {};
@@ -649,14 +605,10 @@ export class AccessStore {
     return n;
   }
 
-  // -------------------------------------------------------------------------
-  // Sessions
-  // -------------------------------------------------------------------------
-
   startSession(role: Role, device: string, address: string): { token: string; expiresAt: Date } {
     const token = randomBytes(32).toString('base64url');
     const start = this.now();
-    const expiresAt = sessionExpiry(start, this.#opts.timeZone?.() ?? null);
+    const expiresAt = sessionExpiry(start, this.opts.timeZone?.() ?? null);
     this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString() });
     this.#know(device);
     this.#save();
@@ -697,7 +649,7 @@ export class AccessStore {
   #expired(s: StoredSession, t: number): boolean {
     const end = new Date(s.expiresAt).getTime();
     if (end > t) return false;
-    return !(this.#opts.holdOpen?.() === true && t < end + SESSION_HOLD_MS);
+    return !(this.opts.holdOpen?.() === true && t < end + SESSION_HOLD_MS);
   }
 
   session(token: string | undefined): StoredSession | null {
@@ -705,13 +657,8 @@ export class AccessStore {
     const key = sha256(token);
     const s = this.#sessions.get(key);
     if (!s) return null;
-    if (this.#expired(s, this.now().getTime())) {
-      this.#sessions.delete(key);
-      this.#save();
-      return null;
-    }
     // With no admin code (codes.json deleted to set it again), no session holds.
-    if (!this.hasCode()) {
+    if (this.#expired(s, this.now().getTime()) || !this.hasCode()) {
       this.#sessions.delete(key);
       this.#save();
       return null;
@@ -729,15 +676,14 @@ export class AccessStore {
     let n = 0;
     for (const [k, s] of this.#sessions) {
       const roles = rolesOf(s);
-      if (roles.includes(role)) {
-        const left = roles.filter((r) => r !== role);
-        if (left.length === 0) this.#sessions.delete(k);
-        else {
-          s.roles = left;
-          s.role = left[0]!;
-        }
-        n += 1;
+      if (!roles.includes(role)) continue;
+      const left = roles.filter((r) => r !== role);
+      if (left.length === 0) this.#sessions.delete(k);
+      else {
+        s.roles = left;
+        s.role = left[0]!;
       }
+      n += 1;
     }
     if (n > 0) this.#save();
     return n;
@@ -748,7 +694,7 @@ export class AccessStore {
     return this.#sessions.size - (keepToken && this.#sessions.has(sha256(keepToken)) ? 1 : 0);
   }
 
-  /** Ends every session except the one for `keepToken` (an event switch: roles are proven again for the next event). */
+  /** Ends every session except the one for `keepToken`. */
   endAllExcept(keepToken: string | undefined): number {
     const keep = keepToken ? sha256(keepToken) : null;
     let n = 0;

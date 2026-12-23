@@ -15,7 +15,7 @@ import { matchLengthSec } from '@openarena/schemas';
 import { BACKUP_EVERY_MS } from '../src/allinone/backup.js';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
-import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
+import { EventLog, LogAppendError, LogWriteError, checkLogWrites, readStreamFile } from '../src/log.js';
 import { Snapshotter } from '../src/snapshots.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
@@ -109,6 +109,24 @@ describe('the event log on a failing disk', () => {
     again.close();
   });
 
+  it('reads a last line a crash cut off as one, also when the check of the disk was cut off after it', () => {
+    const log = open();
+    log.append(note('one'));
+    log.close();
+    appendFileSync(log.file, '{"schemaVersion":0,"stream":"openar');
+    // A kill between the write of the check and the cut leaves what the check wrote.
+    fault.truncate = broken;
+    expect(() => checkLogWrites(new EventFolder(dir), 'openarena:demo-event', true)).toThrow();
+    fault.truncate = null;
+    const again = open();
+    expect(again.damaged).toEqual([]);
+    expect(again.stream).toBe('openarena:demo-event');
+    again.append(note('two'));
+    expectWhole(again);
+    expect(sections(again.events)).toEqual(['one', 'two']);
+    again.close();
+  });
+
   it('treats a write that makes no progress as a full disk, not a loop', () => {
     const log = open();
     fault.write = () => 0;
@@ -198,6 +216,32 @@ describe('the event log on a failing disk', () => {
     const again = open();
     expect(again.previousStream).toBe('openarena:demo-event');
     expect(again.damaged).toEqual([{ file: 'openarena%3Ademo-event.ndjson', lastGoodSeq: 2, lastGoodAt: log.events[1]!.at }]);
+    again.close();
+  });
+
+  it('a post in the file that follows a damaged one is newer than every post before it', () => {
+    const add = (log: EventLog, type: string, matchKey: string, data: object = {}) => log.append({ program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative', visibility: 'public', type, matchKey, data: { matchKey, ...data } } as unknown as EnvelopeInput);
+    const play = (log: EventLog, number: number) => {
+      const matchKey = `qm${number}`;
+      const sides = [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }];
+      add(log, 'match.scheduled', matchKey, { level: 'qualification', number, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
+      add(log, 'match.loaded', matchKey, { fieldId: '1', sides, isReplay: false });
+      add(log, 'match.started', matchKey, { fieldId: '1' });
+      add(log, 'match.ended', matchKey);
+      add(log, 'score.review.started', matchKey, { reviewerRole: 'official' });
+      add(log, 'match.committed', matchKey);
+      add(log, 'match.posted', matchKey);
+    };
+    const log = open();
+    for (let i = 0; i < 20; i += 1) log.append(note('one'));
+    play(log, 1);
+    log.close();
+    appendFileSync(log.file, 'not json\n');
+    const again = open();
+    play(again, 2);
+    const { qm1, qm2 } = replay([...again.previous, ...again.events]).matches.byKey;
+    expect([qm1!.state, qm2!.state]).toEqual(['posted', 'posted']);
+    expect(qm2!.postedSeq!).toBeGreaterThan(qm1!.postedSeq!);
     again.close();
   });
 });
@@ -508,8 +552,14 @@ describe('the core on a failing disk', () => {
     fault.write = null;
     if (how === 'crash') {
       const log = readFileSync(first.log.file);
+      const snapshots = join(first.log.file, '..', '..', 'snapshots');
+      const before = existsSync(snapshots) ? readdirSync(snapshots).map((f) => [f, readFileSync(join(snapshots, f))] as const) : [];
       await first.close();
+      // A crash writes nothing more: neither the log nor the snapshot of it.
       writeFileSync(first.log.file, log);
+      rmSync(snapshots, { recursive: true, force: true });
+      mkdirSync(snapshots);
+      for (const [f, bytes] of before) writeFileSync(join(snapshots, f), bytes);
       writeFileSync(join(dir, 'machine', kept[0]!), copy);
     }
 

@@ -20,6 +20,7 @@ import {
   fewestPlayoffTeams,
   matchName,
   newPlayoffStart,
+  playoffBreaks,
   notBackupSays,
   notSeededSays,
   playoffStarts,
@@ -129,8 +130,8 @@ export class Playoffs {
     const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
     const choice = choices.find((c) => c.count === count);
     if (!choice) {
-      const need = fewestPlayoffTeams(pack);
-      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${PLAYOFF_SAYS.tooFewForAnyTodo}`);
+      const need = fewestPlayoffTeams(pack, teams);
+      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${out.length > 0 && teams >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}`);
       if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(Math.min(present, teams), count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }
@@ -362,13 +363,14 @@ export class Playoffs {
     );
   }
 
-  /** The field's cycle from the qualification schedule, and the season's match length, reset, and rest. */
+  /** The field's cycle from the qualification schedule when a person set it, and the season's match length, reset, rest, and breaks. */
   #pace(): PlayoffPace {
     const pack = this.e.pack()!;
     const { drafts, latestDraftId } = this.d.state().schedule;
     const matchSec = matchLengthSec(pack);
-    const cycleSec = (latestDraftId ? drafts[latestDraftId]?.request.cycleTimeSec : undefined) ?? Math.max(matchSec + pack.fieldResetSec, 300);
-    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000 };
+    const request = latestDraftId ? drafts[latestDraftId]?.request : undefined;
+    const cycleSec = (request?.fit?.cycleOffered ? undefined : request?.cycleTimeSec) ?? Math.max(matchSec + pack.fieldResetSec, 300);
+    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: playoffBreaks(pack.playoffFormats, this.#slice.bracket.format?.id) };
   }
 
   /**

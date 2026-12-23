@@ -7,7 +7,6 @@
   --page-max: 1080px;
   /* The scrollbar width from the brand tokens (::-webkit-scrollbar). A page keeps its scrollbar gutter, so the notices above it can line up with its column. */
   --scrollbar-w: 12px;
-  --titlebar-reserve-left: 0px;
   --titlebar-reserve-right: 0px;
   /* Checkbox mark: Graphite on the dark accent fill. */
   --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%231c2126' stroke-width='2.2' stroke-linecap='square' stroke-linejoin='miter'/%3E%3C/svg%3E");
@@ -22,6 +21,8 @@
   --t-hint: 13px;
   --t-small: 12px;
   --t-label: 12px;
+  /* Room for the longest page name, Alliances and playoffs, in the bold of the open page. */
+  --nav-w: 240px;
 }
 :root[data-theme='light'] {
   /* Paper on the light accent fill. */
@@ -459,27 +460,6 @@
 /* macOS keeps its window buttons at the bar's left end. */
 .desktop-mac .tb-left {
   padding-left: 84px;
-}
-
-/* The scoring pages (pages/allinone) and the robot panel name their colors
-   with the bootstrap --oa-* names. They map onto the Groundwork tokens here,
-   so every page follows the brand and the light and dark themes. */
-:root {
-  --oa-bg: var(--bg);
-  --oa-surface: var(--panel);
-  --oa-ink: var(--text);
-  --oa-ink-muted: var(--muted);
-  --oa-line: var(--border);
-  --oa-accent: var(--accent);
-  --oa-ok: var(--go);
-  --oa-warn: var(--warn);
-  --oa-alert: var(--stop-btn);
-  --oa-alert-ink: var(--on-stop);
-  --oa-red-side: var(--alliance-red);
-  --oa-blue-side: var(--alliance-blue);
-  --oa-radius: var(--radius);
-  --oa-font: var(--font-ui);
-  --oa-mono: var(--font-mono);
 }
 
 /* ---------------------------------------------------------------- alliance chips: always with the word Red or Blue */

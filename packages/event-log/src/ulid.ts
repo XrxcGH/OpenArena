@@ -14,11 +14,9 @@ const defaultRandom: RandomBytes = (length) => {
   return bytes;
 };
 
-export interface UlidFactory {
-  (now?: number): string;
-}
+export type UlidFactory = (now?: number) => string;
 
-/** Makes a monotonic ULID generator. Pass `random` to make ids reproducible in tests. */
+/** Pass `random` to make ids reproducible. */
 export function createUlidFactory(random: RandomBytes = defaultRandom): UlidFactory {
   let lastTime = -1;
   let lastRandom: number[] = [];
@@ -33,7 +31,6 @@ export function createUlidFactory(random: RandomBytes = defaultRandom): UlidFact
   };
 }
 
-/** A process-wide generator. */
 export const ulid: UlidFactory = createUlidFactory();
 
 /** The millisecond time a ULID carries. */

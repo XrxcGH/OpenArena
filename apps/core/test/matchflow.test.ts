@@ -216,6 +216,16 @@ describe('a stopped match on the core computer', () => {
     expect((lastOf(core, 'match.loaded', 'qm1')!.data as { isReplay: boolean }).isReplay).toBe(true);
   });
 
+  it('a match stopped before its start has nothing to score', async () => {
+    const abort = await d.desk.post('/api/match/abort', { matchKey: 'qm1' });
+    expect(abort.body.says).toMatch(/is stopped\. Next: set it for a replay, or unload it\./);
+    const resume = await d.desk.post('/api/match/resume', { matchKey: 'qm1' });
+    expect(resume.status).toBe(409);
+    expect(resume.body.says).toBe('This match was stopped before it started, so there is nothing to score. Set it for a replay, or unload it to put it back in the schedule.');
+    expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
+    expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
+  });
+
   it('Score what was played moves a stopped match to the scorers', async () => {
     await presence(d.tablets);
     expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
@@ -254,7 +264,7 @@ describe('a stopped match on the core computer', () => {
     // The robot service gets abortRunning from core.ts (health-security's file). Until that line lands, stopAll uses its plain loop.
     const wired = readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8').includes('abortRunning');
     if (!wired) return;
-    expect(readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8')).toMatch(/abortRunning: \(byRole, via, cause\) => engine\.stopAllAborts\(byRole, via, cause\)/);
+    expect(readFileSync(new URL('../src/core.ts', import.meta.url), 'utf8')).toMatch(/abortRunning: \(byRole, via, cause, only\) => engine\.stopAllAborts\(byRole, via, cause, only\)/);
   });
 });
 

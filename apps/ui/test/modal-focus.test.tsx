@@ -19,6 +19,8 @@ class El {
   value = '';
   constructor(public nodeName: string) {}
   get tagName() { return this.nodeName; }
+  get type() { return this.attrs.get('type'); }
+  set type(t: string | undefined) { if (t) this.attrs.set('type', t); }
   get ownerDocument() { return doc; }
   get firstChild(): El | null { return this.childNodes[0] ?? null; }
   get lastChild(): El | null { return this.childNodes.at(-1) ?? null; }
@@ -49,8 +51,9 @@ class El {
     return false;
   }
   all(): El[] { return this.childNodes.flatMap((c) => [c, ...c.all()]); }
-  /** Only the selector Modal uses. */
-  querySelector(_modalSelector?: string): El | null {
+  /** Only the selectors Modal uses. */
+  querySelector(modalSelector?: string): El | null {
+    if (modalSelector?.endsWith(':checked')) return this.all().find((e) => (e as unknown as { checked?: boolean }).checked === true) ?? null;
     const cls = (e: El) => (e.attrs.get('class') ?? '').split(' ');
     return this.all().find((e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.nodeName) || (e.nodeName === 'BUTTON' && !cls(e).includes('modal-x') && !cls(e).includes('stop') && !e.attrs.has('data-ack'))) ?? null;
   }
@@ -263,6 +266,18 @@ describe('one dialog', () => {
     expect(at()).toBe('b');
     await press('Escape');
     expect(closed).toEqual([3]);
+  });
+
+  it('starts on the choice that is picked, not on the first one', async () => {
+    const kinds = ['Evacuate', 'Shelter', 'Hold'];
+    await draw(desk(), () => (
+      <ui.Modal title="Kind" onClose={() => {}} actions={null}>
+        {kinds.map((k) => (
+          <input key={k} type="radio" name="kind" aria-label={k} checked={k === 'Hold'} onChange={() => {}} />
+        ))}
+      </ui.Modal>
+    ));
+    expect(at()).toBe('Hold');
   });
 
   it('Esc never reaches the dialog under it, even when that one is not busy', async () => {
@@ -528,5 +543,48 @@ describe('setup keeps what was picked', () => {
     await click(button('Import'));
     expect(sent).toEqual([['/api/teams/import', { csv: 'number\n101', replace: true, askPits: true }]]);
     expect(props(replace()).checked).toBe(false);
+  });
+
+  /** What the last step reads. */
+  const READY = { lan: { interfaces: [], endpoints: [] } } as unknown as Partial<DeskInfo>;
+
+  it('Save and continue imports the list in the box first, and stays on the step when it is refused', async () => {
+    const step = () => JSON.parse(kept.get('openarena.kept.C:/events/shop|step')!) as string;
+    keep('step', 'teams');
+    core = () => Response.json({ ok: false, says: 'Line 2 has no number.' }, { status: 422 });
+    await draw(setup(READY), () => <ui.Wizard />);
+    await type(field('team-csv'), 'number\nBolts');
+    await click(button('Save and continue'));
+    expect(step()).toBe('teams');
+    expect(body.textContent).toContain('Line 2 has no number.');
+    core = null;
+    signedIn = true;
+    await type(field('team-csv'), 'number\n101');
+    await click(button('Save and continue'));
+    expect(sent).toEqual([['/api/teams/import', { csv: 'number\n101', replace: false, askPits: true }]]);
+    expect(step()).toBe('ready');
+  });
+
+  it('the program step does not go on without a season pack', async () => {
+    signedIn = true;
+    keep('step', 'program');
+    const program = { programId: 'demo', displayName: 'Demo', fieldSystems: [] };
+    const packs = [{ packId: 'one', programId: 'demo', gameName: 'One', seasonLabel: '2026', fictional: false }];
+    const draft = { ...blankEvent(), programId: 'demo', fieldSystemMode: 'allInOne' };
+    keep('draft', draft);
+    await draw(setup({ programs: [program], packs } as unknown as Partial<DeskInfo>), () => <ui.Wizard />);
+    await click(button('Save and continue'));
+    expect(body.textContent).toContain('Choose the season pack.');
+    expect(sent).toEqual([]);
+    expect(kept.get('openarena.kept.C:/events/shop|step')).toBe('"program"');
+  });
+
+  it('Save and continue goes on at once with an empty box', async () => {
+    signedIn = true;
+    keep('step', 'teams');
+    await draw(setup(READY), () => <ui.Wizard />);
+    await click(button('Save and continue'));
+    expect(sent).toEqual([]);
+    expect(kept.get('openarena.kept.C:/events/shop|step')).toBe('"ready"');
   });
 });

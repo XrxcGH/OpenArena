@@ -239,17 +239,18 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
 }
 
 /**
- * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of open matches
- * only. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
+ * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of matches not
+ * posted yet, the last ones shown before the commit. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
  */
 export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const pits = publicPits(state);
+  const waiting = unpostedMatches(full);
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
     const s = state.matches.byKey[k]?.state;
-    if (s === 'running' || s === 'scoring' || s === 'underReview') openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
+    if (s === 'running' || s === 'scoring' || s === 'underReview' || waiting.has(k)) openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
   }
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },

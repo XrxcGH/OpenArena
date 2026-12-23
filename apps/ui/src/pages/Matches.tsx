@@ -6,9 +6,12 @@ import {
   matchName,
   matchShort,
   message,
+  publicPlayoffs,
+  says,
   resultWords,
   sidesPlayed,
   winningSide,
+  type EmergencyKind,
   type MatchRecord,
   type MatchResult,
   type OpenArenaState,
@@ -18,7 +21,9 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
+import { timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { useStopLabel } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -29,6 +34,7 @@ import {
   committedLine,
   foulsLine,
   heldOnField,
+  idleWords,
   consoleClock,
   lostWords,
   miniRail,
@@ -68,14 +74,14 @@ export interface ConsoleReply {
 /** Why Start match is off, in sentences: tablets to sign in, tablets to wake up, and anything else that blocks. */
 export const startWhy = consoleStartWhy;
 
-/** The line that says how a stopped match was stopped. */
-export function stoppedLine(stopped: ConsoleReply['stopped'] | undefined): string {
+/** The line that says how a stopped match was stopped. `stop` is the name of the stop button at this event. */
+export function stoppedLine(stopped: ConsoleReply['stopped'] | undefined, stop = 'Stop All'): string {
   if (!stopped) return 'This match was stopped.';
   const time = new Date(stopped.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   if (stopped.cause === 'stopAll') {
     return stopped.officialOverride
-      ? `Stopped by Stop All at ${time}. Stop All never waits for a code, so it is logged as an Official override.`
-      : `Stopped by Stop All at ${time}.`;
+      ? `Stopped by ${stop} at ${time}. ${stop} never waits for a code, so it is logged as an Official override.`
+      : `Stopped by ${stop} at ${time}.`;
   }
   if (stopped.cause === 'eventClosed') return `Stopped when the event closed at ${time}.`;
   return `Stopped by an abort at ${time}.`;
@@ -119,18 +125,11 @@ interface ReviewReply {
 
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
 
-/** The scheduled time of a match, as the event's clock reads it. */
-function timeOf(iso: string, timeZone: string | undefined): string {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return '';
-  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(new Date(at));
-}
-
-/** The next match waiting for a field: scheduled or set for a replay, practice left out. */
-function nextOnField(state: OpenArenaState, fieldId: string, skip: string | null): MatchRecord | null {
+/** The next match waiting for a field, or for any field when none is given: scheduled or set for a replay, practice left out. */
+function nextOnField(state: OpenArenaState, fieldId: string | null, skip: string | null): MatchRecord | null {
   for (const k of state.matches.order) {
     const m = state.matches.byKey[k]!;
-    if (k === skip || m.match.fieldId !== fieldId || isPracticeMatch(m.match)) continue;
+    if (k === skip || (fieldId !== null && m.match.fieldId !== fieldId) || isPracticeMatch(m.match)) continue;
     if (m.state === 'scheduled' || m.state === 'replayPending') return m;
   }
   return null;
@@ -158,19 +157,22 @@ export function MatchesPage({ state }: PageProps) {
   const scheduled = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const anyOnField = Object.values(state.matches.onField).some(Boolean);
   const fieldIds = fields.length > 0 ? fields.map((f) => f.fieldId) : onField.map(([f]) => f);
-  const fieldsNow: FieldNow[] = fieldIds.map((fieldId) => {
-    const key = state.matches.onField[fieldId] ?? null;
+  // No field: what a screen opened without one follows, the first match on a field (surfaces/shared/model.js matchOnField).
+  const fieldNow = (fieldId: string | null): FieldNow => {
+    const key = (fieldId === null ? Object.values(state.matches.onField).find(Boolean) : state.matches.onField[fieldId]) ?? null;
     const record = key ? (state.matches.byKey[key] ?? null) : null;
     const clock = consoleClock(pack, record, now);
     return {
-      fieldId,
-      fieldLabel: fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`,
+      fieldId: fieldId ?? '',
+      fieldLabel: fieldId === null ? '' : (fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`),
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
       next: nextOnField(state, fieldId, key),
       held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
+      idle: idleWords(publicPlayoffs(state), (state.rankings.standings?.rows.length ?? 0) > 0),
     };
-  });
+  };
+  const fieldsNow = fieldIds.map(fieldNow);
   const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
 
   return (
@@ -202,7 +204,7 @@ export function MatchesPage({ state }: PageProps) {
               <FieldConsole label={f.fieldLabel} fieldId={f.fieldId} record={f.record ? state.matches.byKey[f.record.match.matchKey] : undefined} pack={pack} packStations={packStations} state={state} now={now} />
               <div className="mc-stack">
                 <ProjectorCard field={f} />
-                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} card={state.alerts.statusCard?.kind ?? null} /> : null}
+                {i === 0 ? <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={state.alerts.statusCard?.kind ?? null} emergency={state.alerts.emergency?.kind ?? null} /> : null}
                 <UpNextCard field={f} timeZone={state.event.settings?.timeZone} matches={state.matches} now={now} />
               </div>
             </div>
@@ -366,6 +368,7 @@ function FieldConsole({
   const key = record?.match.matchKey ?? null;
   const name = record ? matchName(record.match) : '';
   const practice = record ? isPracticeMatch(record.match) : false;
+  const stopLabel = useStopLabel(state);
   // A practice record takes its buttons from PracticeActions; the scheduled-match buttons see no record.
   const std = practice ? undefined : record;
   const reviewing = record && (record.state === 'running' || record.state === 'scoring' || record.state === 'underReview' || record.state === 'committed');
@@ -391,7 +394,10 @@ function FieldConsole({
   // Stations that hold the commit: no entry yet, or an entry not sent final. Either can be marked lost.
   const missing = [...(review?.view?.missing ?? []), ...(review?.view?.notFinal ?? [])];
   const missingTablets = std?.state === 'loaded' ? (view?.start?.missing ?? []) : [];
-  const why = std?.state === 'loaded' ? startWhy(view?.start, view?.stations ?? []) : [];
+  // A match stopped before it started has nothing to score.
+  const canScore = std?.startedAt ? 'score what was played, ' : '';
+  const emergency = Boolean(state.alerts.emergency);
+  const why = std?.state === 'loaded' ? [...(emergency ? [says('emergency.blocksStart')] : []), ...startWhy(view?.start, view?.stations ?? [])] : [];
   const waiting = record?.state === 'scoring' || record?.state === 'underReview';
   const heading =
     waiting && review?.ok && review.view
@@ -496,7 +502,7 @@ function FieldConsole({
               ) : record.state === 'aborted' ? (
                 <>
                   <div className="mc-phase">Stopped</div>
-                  <div className="mc-sub">{std ? stoppedLine(view?.stopped) : 'This practice match was stopped.'}</div>
+                  <div className="mc-sub">{std ? stoppedLine(view?.stopped, stopLabel) : 'This practice match was stopped.'}</div>
                 </>
               ) : clock ? (
                 <>
@@ -609,8 +615,8 @@ function FieldConsole({
         {std?.state === 'aborted' ? (
           <p className="mc-sub">
             {deskDecides
-              ? 'The desk decides what happens next: set it for a replay, score what was played, or unload it.'
-              : 'An Official decides what happens next: set it for a replay, score what was played, or unload it. Each asks for an Official sign-in on this computer, with the admin code.'}
+              ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
+              : `An Official decides what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`}
           </p>
         ) : null}
 
@@ -648,7 +654,7 @@ function FieldConsole({
                 verb="start"
                 className="btn"
                 needsOfficial={needsOfficial}
-                busy={act.busy}
+                busy={act.busy || emergency}
                 onRun={() => run('/api/match/start', { matchKey: key, override: true })}
               />
             ) : null}
@@ -682,7 +688,9 @@ function FieldConsole({
         {std?.state === 'aborted' ? (
           <div className="aio-actions">
             <OfficialButton label="Set for replay" verb="set for replay" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/replay', { matchKey: key })} />
-            <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
+            {std.startedAt !== null ? (
+              <OfficialButton label="Score what was played" verb="score what was played" needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/resume', { matchKey: key })} />
+            ) : null}
             <OfficialButton
               label="Unload"
               verb="unload"
@@ -805,10 +813,11 @@ function FieldConsole({
 
 /** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
 function ProjectorCard({ field }: { field: FieldNow }) {
-  const then = projectorThen(field.record?.state ?? null);
+  const practice = field.record ? isPracticeMatch(field.record.match) : false;
+  const then = projectorThen(field.record?.state ?? null, practice);
   const src = `/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`;
   // Committed, not posted: on air holds Under review; a second thumb shows the final screen Post puts up.
-  const held = field.record?.state === 'committed';
+  const held = field.record?.state === 'committed' && !practice;
   return (
     <Section title="On the projector">
       {held ? (
@@ -842,8 +851,8 @@ function ProjectorCard({ field }: { field: FieldNow }) {
 }
 
 /** What each connected screen shows now, from the live feed sockets. */
-function ScreensCard({ screens, fields, card }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; card: StatusCardKind | null }) {
-  const rows = screenRows(screens, fields, card);
+function ScreensCard({ screens, fields, any, card, emergency }: { screens: readonly ScreenSeen[]; fields: FieldNow[]; any: FieldNow; card: StatusCardKind | null; emergency: EmergencyKind | null }) {
+  const rows = screenRows(screens, fields, card, any, emergency);
   return (
     <Section title="Screens">
       {rows.length === 0 ? (

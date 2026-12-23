@@ -12,6 +12,7 @@ import {
   committedLine,
   foulsLine,
   heldOnField,
+  idleWords,
   lostWords,
   openDialogs,
   refereeRows,
@@ -381,6 +382,23 @@ describe('the screens card', () => {
     expect(screenRows(screens, [field('running', 'TELEOP 1:12')], 'lunch').map((r) => r.shows)).toEqual(['Q14, live score', 'Lunch card, on deck Q15', 'TELEOP 1:12']);
   });
 
+  it('with no match left, names what the audience display shows', () => {
+    const over = { ...field('loaded'), record: null, next: null };
+    const shows = (idle: string, card: 'lunch' | null = null) => screenRows([screen('display', { field: '1' })], [{ ...over, idle }], card)[0]!.shows;
+    const playoffs = (champion: number | null, bracket = true) => ({ selection: { status: 'final' }, bracket: bracket ? { champion } : null }) as unknown as Parameters<typeof idleWords>[0];
+    expect(shows(idleWords(playoffs(1), true))).toBe('Playoff bracket, Alliance 1 wins the playoffs');
+    expect(shows(idleWords(playoffs(null), true))).toBe('Playoff bracket');
+    expect(shows(idleWords(playoffs(null, false), true))).toBe('Alliance selection');
+    expect(shows(idleWords(null, true))).toBe('Rankings');
+    expect(shows(idleWords(null, false))).toBe('Standby');
+    expect(shows(idleWords(playoffs(1), true), 'lunch')).toBe('Lunch card');
+  });
+
+  it('names the emergency message, which covers every screen but the test card', () => {
+    const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1', sound: true }), screen('testcard')];
+    expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
+  });
+
   it('says the final score is still up while the display holds it, unless the next match has started', () => {
     const screens = [screen('display', { field: '1' })];
     const held = { match: { ...match, matchKey: 'qm13', number: 13 } };
@@ -400,12 +418,20 @@ describe('the screens card', () => {
     expect(heldOnField(byKey, results, '1', at + 30_000)).toBeNull();
     expect(heldOnField(byKey, results, '2', at + 1000)).toBeNull();
     expect(heldOnField(byKey, {}, '1', at + 1000)).toBeNull();
+    // No field: the newest post on any field.
+    expect(heldOnField(byKey, results, null, at + 1000)?.match.matchKey).toBe('qm14');
+    // The log's order says which post is the newest, not a clock that was turned back.
+    const turned = { qm13: { ...byKey.qm13, postedSeq: 9, postedAt: new Date(at + 3_600_000).toISOString() }, qm14: { ...posted, postedSeq: 12 } };
+    expect(heldOnField(turned, results, '1', at + 1000)?.match.matchKey).toBe('qm14');
   });
 
   it('says what the projector shows next', () => {
     expect(projectorThen('running')).toBe('Under review, then the final after you post');
     expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
     expect(projectorThen(null)).toBe('');
+    // A practice match has no post: its final is on the screen from the commit.
+    expect(projectorThen('committed', true)).toBe('The final score stays until you clear the field');
+    for (const s of ['running', 'scoring', 'underReview'] as const) expect(projectorThen(s, true)).not.toMatch(/post/);
   });
 });
 
@@ -424,6 +450,34 @@ describe('the Up next start time', () => {
   it('reads the published time before there is a pace of play', () => {
     const matches = matchesOf([rec(1, 'scheduled'), rec(2, 'scheduled')]);
     expect(upcomingStart(matches as never, T0, '1', 'qm2')).toEqual({ atMs: T0 + 7 * 60_000, kind: 'scheduled' });
+  });
+
+  it('estimates a playoff match past its time for now, as the screens do', () => {
+    const first = rec(1, 'scheduled');
+    const matches = matchesOf([{ ...first, match: { ...first.match, level: 'playoff' } }]);
+    const now = T0 + 10 * 60_000;
+    expect(upcomingStart(matches as never, now, '1', 'qm1')).toEqual({ atMs: now, kind: 'estimate' });
+    expect(upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')[0]).toMatchObject({ atMs: now, label: 'Estimate' });
+  });
+
+  it('spaces late playoff matches and reads long planned gaps as the screens do', () => {
+    const MIN = 60_000;
+    const planned = (n: number, min: number, state: string, set?: number) => {
+      const r = rec(n, state, state === 'posted' ? iso(T0 + min * MIN) : null);
+      return { ...r, match: { ...r.match, matchKey: set ? `sf${set}m1` : `qm${n}`, scheduledStart: iso(T0 + min * MIN), ...(set ? { level: 'playoff', set, number: 1 } : {}) } };
+    };
+    const quals = [planned(1, 0, 'posted'), planned(2, 26, 'posted'), planned(3, 52, 'posted')];
+    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)]];
+    for (const records of lists) {
+      const matches = matchesOf(records);
+      for (const min of [60, 77, 127]) {
+        const now = T0 + min * MIN;
+        for (const t of upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')) {
+          expect(upcomingStart(matches as never, now, '1', t.record.match.matchKey), `${t.record.match.matchKey} at ${min}`).toEqual({ atMs: t.atMs, kind: t.label.toLowerCase() });
+        }
+      }
+    }
+    expect(upcomingStart(matchesOf(lists[1]!) as never, T0 + 127 * MIN, '1', 'sf2m1')).toEqual({ atMs: T0 + 136 * MIN, kind: 'estimate' });
   });
 
   it('gives the same estimate the projector, pit, and timer show once the event runs late', () => {

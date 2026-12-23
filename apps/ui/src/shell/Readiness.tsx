@@ -8,6 +8,7 @@ import {
   READY_GLYPH,
   READY_TONE_WORD,
   isLoopbackAddress,
+  isPracticeMatch,
   readinessHeadline,
   readinessItems,
   type DeskInfo,
@@ -114,11 +115,12 @@ export function ReadinessCard({ state }: { state: OpenArenaState }) {
   const { desk, go } = useDesk();
   const live = useReadiness();
   const items = readinessItems(readinessInput(desk, state, live));
+  const started = Object.values(state.matches.byKey).some((r) => r.startedAt !== null && !isPracticeMatch(r.match));
   const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
   const badge = n === 0 ? <span className="badge ok">✓ Ready</span> : <span className="badge warn">{`! ${n} to check`}</span>;
   return (
     <Card title="Ready check" actions={badge}>
-      <p className="ready-headline">{readinessHeadline(items)}</p>
+      <p className="ready-headline">{readinessHeadline(items, started)}</p>
       <ReadinessList items={items} go={go} />
       <p className="hint">This list never blocks a start, Stop All, or Emergency.</p>
     </Card>

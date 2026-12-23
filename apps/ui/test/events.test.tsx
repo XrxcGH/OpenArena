@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type BackupCompare, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { DeleteButton, EventsHome, EventTable } from '../src/events/EventsHome.js';
+import { cannotOpen, DeleteButton, EventsHome, EventTable, rowBadges } from '../src/events/EventsHome.js';
 import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
@@ -83,7 +83,7 @@ function summary(over: Partial<EventSummary>): EventSummary {
 function stateWith(robot: 'off' | 'test', matches: Record<string, 'running' | 'loaded'>, emergency = false): OpenArenaState {
   const s = initialState();
   s.robot = { ...s.robot, setting: { ...s.robot.setting, value: robot } } as never;
-  s.matches = { ...s.matches, byKey: Object.fromEntries(Object.entries(matches).map(([k, st]) => [k, { match: { matchKey: k }, state: st }])) } as never;
+  s.matches = { ...s.matches, byKey: Object.fromEntries(Object.entries(matches).map(([k, st]) => [k, { match: { matchKey: k, level: 'practice', number: Number(k.slice(2)) }, state: st }])) } as never;
   if (emergency) s.alerts = { ...s.alerts, emergency: { kind: 'hold', message: 'Hold.', raisedAt: '2026-12-20T00:00:00Z', raisedBy: 'desk' } } as never;
   return s;
 }
@@ -151,12 +151,12 @@ describe('the File menu', () => {
 describe('the confirm dialog', () => {
   it('warns about robot control and a running match, notes a loaded match, and carries Stop All', () => {
     const desk = stubDesk();
-    const state = stateWith('test', { Q3: 'running', Q4: 'loaded' });
+    const state = stateWith('test', { pm3: 'running', pm4: 'loaded' });
     const notes = confirmNotes('open', state, false);
     expect(notes.blocked).toBeNull();
     expect(notes.warn[0]).toMatch(/^Robot control is on\. OpenArena presses Stop All, waits up to 2 seconds/);
-    expect(notes.warn[1]).toBe('Match Q3 is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.');
-    expect(notes.info).toEqual(['Match Q4 is loaded. It waits, as it is, until this event is open again.']);
+    expect(notes.warn[1]).toBe('Practice 3 is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.');
+    expect(notes.info).toEqual(['Practice 4 is loaded. It waits, as it is, until this event is open again.']);
     const t = text(render(desk, <ConfirmSwitch kind="open" target={summary({})} state={state} desk={desk} onCancel={() => undefined} onDone={() => undefined} />));
     expect(t).toContain('Open another event');
     expect(t).toContain('OpenArena closes Practice B and opens Shop practice A.');
@@ -178,7 +178,7 @@ describe('the confirm dialog', () => {
   });
 
   it('says nothing about the robot or matches on the Events home', () => {
-    expect(confirmNotes('open', stateWith('test', { Q3: 'running' }), true)).toMatchObject({ warn: [], info: [] });
+    expect(confirmNotes('open', stateWith('test', { pm3: 'running' }), true)).toMatchObject({ warn: [], info: [] });
   });
 
   it('the unconfirmed STOP dialog says to treat the robot as live', () => {
@@ -298,6 +298,8 @@ describe('the delete dialog', () => {
     expect(kept).toMatch(/The backup that holds the most of this event is from Jan 17, 2027.*, in E:\/OpenArena \$1 backups\/openarena-backup-shop\. It is kept\./);
     expect(body(details())).toContain('OpenArena found no backup of this event in E:/OpenArena $1 backups. Back it up first if you may need it.');
     expect(body(details({ backupFolder: null }))).toContain('OpenArena found no backup of this event.');
+    expect(body(details({ backupUnknown: true }))).toContain('OpenArena could not check for a backup of this event');
+    expect(body(details({ backupUnknown: true }))).not.toContain('found no backup');
     const unproven = body(details({ backup: { path: 'E:/OpenArena $1 backups/openarena-backup-shop', writtenAt: '2027-01-17T12:05:00.000Z', unproven: true } }));
     expect(unproven).toContain("in E:/OpenArena $1 backups/openarena-backup-shop, but could not check that it is this event's. Look at it first if you may need it.");
     expect(unproven).not.toContain('found no backup');
@@ -336,6 +338,14 @@ describe('the delete dialog', () => {
     expect(open).toContain('What you enter in one is not in the other.');
     const [, , , , item] = eventMenuItems(library({ currentId: null, recent: [{ ...aside }] }), () => undefined);
     expect(item).toMatchObject({ desc: expect.stringContaining('Kept from before the restore') });
+  });
+
+  it('lets an event open when its log can repair its settings, and says so', () => {
+    const e = summary({ status: 'damaged', repairable: true });
+    expect(cannotOpen(e)).toBe(false);
+    expect(cannotOpen(summary({ status: 'damaged' }))).toBe(true);
+    expect(cannotOpen({ ...e, keyClash: true })).toBe(true);
+    expect(renderToString(<>{rowBadges(e)}</>)).toContain('Settings file damaged, repaired when opened');
   });
 
   it('names an event with no name or dates by its folder', () => {

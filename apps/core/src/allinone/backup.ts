@@ -14,15 +14,16 @@
  * the same key, or more of the same one), it is left alone and the backup goes
  * to the same name with a number after it.
  *
- * Restore runs on a clean event folder: it copies the backup in and leaves a
- * marker, so the next core start writes `desk.backup.restored` and nothing
- * starts until the head referee confirms the next match. A staged restore
- * runs only after a clean stop the operator chose, never after a crash or a
- * supervisor kill. A copy that fails puts the event folder back as it was.
+ * Restore copies the backup into a folder beside the event folder, with a
+ * marker in it, and swaps the two when the copy is whole. The marker makes the
+ * core write `desk.backup.restored`, and nothing starts until the head referee
+ * confirms the next match. A staged restore runs only after a clean stop the
+ * operator chose, never after a crash or a supervisor kill. The start after
+ * one that was cut off finishes the swap or puts the event back.
  */
 
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
@@ -50,9 +51,12 @@ export const BACKUP_SAYS = {
   notArmed: 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.',
   confirmFirst: 'Confirm the restore in the dialog first.',
   cancelled: 'The restore is cancelled. Nothing was changed.',
+  cancelledKeptIn: (folder: string) => `The restore is cancelled. The event is still in the folder ${folder}, beside its own. Open it from the Events page.`,
   noneStaged: 'No restore is staged.',
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
+  swapFailed: 'OpenArena could not put the backup in place of the event. Close any program or window that has the event folder open.',
+  cutOff: 'OpenArena or the computer stopped in the middle of it.',
   keyClash: (key: string) => `This backup is for the event ${key}, and another event on this computer uses that key. Open that event and restore it there.`,
   otherEvent: (key: string, current: string) => `This backup is for the event ${key}, not the open event ${current}.`,
   keptOther: (kept: string, used: string) => says('backup.keptOther').replace('{kept}', kept).replace('{used}', used),
@@ -307,75 +311,165 @@ export function fullestBackupOf(root: string, eventDir: string, eventKey: string
   return best?.backup ?? null;
 }
 
-/** Puts a folder a restore moved aside back, as a copy when Windows does not let it move. False when neither works. */
-function putBack(movedTo: string, eventDir: string): boolean {
+/** Tries for a rename Windows refuses, while a virus scanner or Explorer has a file of the folder open. */
+const MOVE_TRIES = 15;
+const MOVE_AGAIN_MS = 200;
+
+function moveFolder(from: string, to: string): void {
+  for (let left = MOVE_TRIES; ; left -= 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      if (left <= 1 || !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, MOVE_AGAIN_MS);
+    }
+  }
+}
+
+/** Folders beside the event folder that are only there while a restore runs. The dot keeps them off the Events list. */
+const besideEvent = (eventDir: string, what: 'restoring' | 'putting-back'): string => join(dirname(eventDir), `.${what}-${basename(eventDir)}`);
+
+const isFilled = (dir: string): boolean => existsSync(dir) && readdirSync(dir).length > 0;
+
+/** Removes a folder a restore made. One that stays is in no list and in no way: the next restore removes it. */
+function clearAway(dir: string): void {
   try {
-    rmSync(eventDir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // See above.
+  }
+}
+
+/** Removes an event folder with nothing in it, so another can take its place. One with anything in it is never removed. */
+function makeRoom(eventDir: string): void {
+  if (existsSync(eventDir)) rmdirSync(eventDir);
+}
+
+/** Puts a folder a restore moved aside back, as a copy when Windows does not let it move. The copy too takes its place only when it is whole. False when neither works. */
+function putBack(movedTo: string, eventDir: string): boolean {
+  const copy = besideEvent(eventDir, 'putting-back');
+  try {
+    makeRoom(eventDir);
     try {
       renameSync(movedTo, eventDir);
     } catch {
-      cpSync(movedTo, eventDir, { recursive: true });
+      rmSync(copy, { recursive: true, force: true });
+      cpSync(movedTo, copy, { recursive: true });
+      moveFolder(copy, eventDir);
     }
     return true;
   } catch {
+    clearAway(copy);
+    // An empty folder keeps the event's place.
+    mkdirSync(eventDir, { recursive: true });
     return false;
   }
 }
 
-/**
- * Rebuilds an event folder from a backup. The target must have no event log
- * yet (a clean machine or a fresh folder); an existing folder is moved aside
- * first when `moveAside` is set, never overwritten. After a failure, `movedTo`
- * is where the event still is when it could not be put back.
- */
-export function restoreFromBackup(backupDir: string, eventDir: string, options: { moveAside?: boolean; now?: Date } = {}): { ok: boolean; problems: string[]; movedTo: string | null } {
-  const problems = backupProblems(backupDir);
-  if (problems.length > 0) return { ok: false, problems, movedTo: null };
-  let movedTo: string | null = null;
-  const logs = join(eventDir, 'logs');
-  const hasLog = existsSync(logs) && readdirSync(logs).some((n) => n.endsWith('.ndjson'));
-  if (hasLog && !options.moveAside) return { ok: false, problems: ['This computer already has an event log here. Restore into a clean event folder.'], movedTo: null };
-  const existed = existsSync(eventDir);
-  // Anything already in the folder, a log or only its setup files, is moved aside so a failed copy can put it back.
-  if (options.moveAside && existed && readdirSync(eventDir).length > 0) {
-    movedTo = `${eventDir}-before-restore-${(options.now ?? new Date()).getTime()}`;
-    renameSync(eventDir, movedTo);
-  }
-  try {
-    mkdirSync(eventDir, { recursive: true });
-    for (const part of BACKUP_PARTS) {
-      rmSync(join(eventDir, part), { recursive: true, force: true });
-      copyTree(join(backupDir, part), join(eventDir, part));
-    }
-    for (const name of BACKUP_FILES) {
-      rmSync(join(eventDir, name), { force: true });
-      copyFile(join(backupDir, name), join(eventDir, name));
-    }
-    atomicWrite(join(eventDir, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
-  } catch {
-    // Put the event folder back as it was. A folder that was there and not moved aside is never deleted.
-    if (movedTo) {
-      if (putBack(movedTo, eventDir)) movedTo = null;
-    } else if (!existed) {
-      rmSync(eventDir, { recursive: true, force: true });
-    }
-    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo };
-  }
-  return { ok: true, problems: [], movedTo };
+/** The files a backup carries, with their sizes. */
+function carried(dir: string): string {
+  const out: string[] = [];
+  const add = (path: string): void => {
+    const at = join(dir, path);
+    if (!existsSync(at)) return;
+    const s = statSync(at);
+    if (!s.isDirectory()) out.push(`${path} ${s.size}`);
+    else for (const name of readdirSync(at).sort()) if (!name.endsWith('.tmp')) add(join(path, name));
+  };
+  for (const part of [...BACKUP_PARTS, ...BACKUP_FILES]) add(part);
+  return out.join('\n');
 }
 
-/** Reads and removes the restore marker, if any. */
-export function takeRestoreMarker(eventDir: string): { from: string } | null {
-  const f = join(eventDir, RESTORE_MARKER);
-  if (!existsSync(f)) return null;
-  try {
-    const m = JSON.parse(readFileSync(f, 'utf8')) as { from: string };
-    rmSync(f, { force: true });
-    return m;
-  } catch {
-    rmSync(f, { force: true });
-    return { from: 'backup' };
+/** On the disk itself, so a power cut after the restore cannot leave empty files behind. A copy of a read only file is made writable: the event writes to it. */
+function flushFiles(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const at = join(dir, e.name);
+    if (e.isDirectory()) flushFiles(at);
+    else {
+      const { mode } = statSync(at);
+      if (!(mode & 0o200)) chmodSync(at, mode | 0o200);
+      const fd = openSync(at, 'r+');
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    }
   }
+}
+
+/**
+ * How far a restore is, kept on disk so the start after one that was cut off knows. `copy`: the backup is copied beside
+ * the event, which is untouched. `swap`: that copy is whole and takes the event's place. `back`: it could not, and the
+ * event goes back.
+ */
+type RestoreStep = 'copy' | 'swap' | 'back';
+
+/**
+ * Rebuilds an event folder from a backup. The backup is copied beside it first and checked, so the event folder is
+ * never half of one: it is swapped by two renames at the end. A folder with anything in it is moved aside when
+ * `moveAside` is set, never overwritten or deleted. After a failure, `movedTo` is where the event still is when it
+ * could not be put back.
+ */
+export function restoreFromBackup(
+  backupDir: string,
+  eventDir: string,
+  options: { moveAside?: boolean; now?: Date; onStep?: (step: RestoreStep, movedTo: string | null) => void } = {},
+): { ok: boolean; problems: string[]; movedTo: string | null } {
+  const problems = backupProblems(backupDir);
+  if (problems.length > 0) return { ok: false, problems, movedTo: null };
+  const filled = isFilled(eventDir);
+  if (filled && !options.moveAside) return { ok: false, problems: ['This computer already has an event here. Restore into a clean event folder.'], movedTo: null };
+  const aside = filled ? `${eventDir}-before-restore-${(options.now ?? new Date()).getTime()}` : null;
+  const copy = besideEvent(eventDir, 'restoring');
+  try {
+    rmSync(copy, { recursive: true, force: true });
+    mkdirSync(copy, { recursive: true });
+    // First, so the folder never opens without it: a start then knows why it has less than the newest backup, and holds the next match.
+    atomicWrite(join(copy, RESTORE_MARKER), `${JSON.stringify({ from: basename(backupDir), at: (options.now ?? new Date()).toISOString() })}\n`);
+    for (const part of BACKUP_PARTS) copyTree(join(backupDir, part), join(copy, part));
+    for (const name of BACKUP_FILES) copyFile(join(backupDir, name), join(copy, name));
+    if (carried(copy) !== carried(backupDir)) throw new Error('The copy is not whole.');
+    flushFiles(copy);
+    options.onStep?.('swap', aside);
+  } catch {
+    clearAway(copy);
+    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+  }
+  try {
+    if (aside) moveFolder(eventDir, aside);
+    else makeRoom(eventDir);
+    moveFolder(copy, eventDir);
+    return { ok: true, problems: [], movedTo: aside };
+  } catch {
+    const movedTo = giveUpSwap(eventDir, aside, options.onStep);
+    return { ok: false, problems: [BACKUP_SAYS.swapFailed], movedTo };
+  }
+}
+
+/** Ends a swap that did not work: the event goes back when it was moved, and only then the copy goes. The folder the event is still in when it could not, or null. */
+function giveUpSwap(eventDir: string, aside: string | null, onStep: ((step: RestoreStep, movedTo: string | null) => void) | undefined): string | null {
+  // Noted first: from here on the copy may be half gone, so no start may use it.
+  let noted = true;
+  try {
+    onStep?.('back', aside);
+  } catch {
+    noted = false;
+  }
+  const moved = aside !== null && existsSync(aside) && !isFilled(eventDir);
+  const back = !moved || putBack(aside, eventDir);
+  if (noted || isFilled(eventDir)) clearAway(besideEvent(eventDir, 'restoring'));
+  clearAway(besideEvent(eventDir, 'putting-back'));
+  return back ? null : aside;
+}
+/** Hands the restore marker, if any, to `log`, then removes it: a stop between the two logs the restore twice, never not at all. */
+export function takeRestoreMarker(eventDir: string, log: (marker: { from: string }) => void): void {
+  const f = join(eventDir, RESTORE_MARKER);
+  if (!existsSync(f)) return;
+  const from = readJsonFile<{ from?: unknown }>(f)?.from;
+  log({ from: typeof from === 'string' ? from : 'backup' });
+  rmSync(f, { force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -397,6 +491,8 @@ export interface StagedRestore {
   eventKey: string | null;
   writtenAt: string | null;
   throughSeq: number | null;
+  /** While it runs, and after one that was cut off: how far it is, and the name of the folder the event is moved to. */
+  run?: { step: RestoreStep; movedTo: string | null };
 }
 
 function readJsonFile<T>(file: string): T | null {
@@ -411,40 +507,106 @@ export function writeRestoreGo(machineDir: string, id: string): void {
   atomicWrite(join(machineDir, RESTORE_GO), `${JSON.stringify({ id })}\n`);
 }
 
+/** The restore staged for this event folder, when this start has work to do for it. */
+function dueRestore(machineDir: string, dataDir: string): { pending: Partial<StagedRestore> & { path: string }; go: boolean } | null {
+  const go = readJsonFile<{ id?: unknown }>(join(machineDir, RESTORE_GO));
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  if (!pending || typeof pending.path !== 'string') return null;
+  if (typeof pending.dataDir === 'string' && pending.dataDir !== dataDir) return null;
+  const allowed = go !== null && typeof pending.id === 'string' && go.id === pending.id;
+  return allowed || pending.run ? { pending: { ...pending, path: pending.path }, go: allowed } : null;
+}
+
+const labelOf = (p: { label?: string; path: string }): string => p.label ?? basename(p.path);
+
+/** The backup this start copies, or null: applyStagedRestore() may then take minutes, and nothing else runs meanwhile. */
+export function restoreAhead(machineDir: string, dataDir: string): string | null {
+  const due = dueRestore(machineDir, dataDir);
+  return due ? labelOf(due.pending) : null;
+}
+
+/** A restore cut off between its two renames leaves no event folder. An empty one keeps the event's place, so this start opens it and applyStagedRestore() can finish. */
+export function keepRestorePlace(machineDir: string): void {
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  if (pending?.run && typeof pending.dataDir === 'string' && existsSync(dirname(pending.dataDir))) mkdirSync(pending.dataDir, { recursive: true });
+}
+
+/** The folder an event is in while a restore could not put it back, or null. Its own folder is empty then, and must never open or be written to. */
+export function eventAside(machineDir: string, dataDir: string): string | null {
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  if (!pending?.run?.movedTo || pending.dataDir !== dataDir || isFilled(dataDir)) return null;
+  const aside = join(dirname(dataDir), basename(pending.run.movedTo));
+  return existsSync(aside) ? aside : null;
+}
+
+/** Moves such an event back into its own folder. Throws while Windows does not let it. The next start of the event ends the restore. */
+export function returnEvent(machineDir: string, dataDir: string): void {
+  const aside = eventAside(machineDir, dataDir);
+  if (!aside) return;
+  try {
+    makeRoom(dataDir);
+    renameSync(aside, dataDir);
+  } finally {
+    mkdirSync(dataDir, { recursive: true });
+  }
+}
+
+/** What was left of a restore that was cut off: finished when its copy was whole, else the event is as it was, or goes back. */
+function endCutRestore(dataDir: string, run: NonNullable<StagedRestore['run']>, onStep: (step: RestoreStep, movedTo: string | null) => void): ReturnType<typeof restoreFromBackup> {
+  const copy = besideEvent(dataDir, 'restoring');
+  const aside = run.movedTo === null ? null : join(dirname(dataDir), run.movedTo);
+  if (run.step === 'swap') {
+    const whole = existsSync(copy);
+    if (!whole && existsSync(join(dataDir, RESTORE_MARKER))) return { ok: true, problems: [], movedTo: aside };
+    if (whole && !isFilled(dataDir)) {
+      try {
+        makeRoom(dataDir);
+        moveFolder(copy, dataDir);
+        return { ok: true, problems: [], movedTo: aside };
+      } catch {
+        // The event goes back instead.
+      }
+    }
+  }
+  return { ok: false, problems: [BACKUP_SAYS.cutOff], movedTo: giveUpSwap(dataDir, aside, onStep) };
+}
+
 /**
  * Applies a restore the admin staged, at the start after a clean stop the
  * operator chose. A crash restart, a supervisor kill, or an older file with
  * no id never applies, and the staged restore stays for the admin to stage
- * again or cancel. A restore staged in another event folder waits for that
- * event. Returns null when nothing ran.
+ * again or cancel. One that was cut off is finished or taken back. A restore
+ * staged in another event folder waits for that event. Returns null when
+ * nothing ran.
  */
 export function applyStagedRestore(machineDir: string, dataDir: string, now = new Date()): { ok: boolean; from: string; problems: string[] } | null {
-  const goFile = join(machineDir, RESTORE_GO);
-  const go = readJsonFile<{ id?: unknown }>(goFile);
-  rmSync(goFile, { force: true });
+  const due = dueRestore(machineDir, dataDir);
+  rmSync(join(machineDir, RESTORE_GO), { force: true });
+  if (!due) return null;
+  const { pending } = due;
   const pendingFile = join(machineDir, RESTORE_PENDING);
-  if (!existsSync(pendingFile)) return null;
-  const pending = readJsonFile<Partial<StagedRestore>>(pendingFile);
-  if (!pending || typeof pending.path !== 'string') return null;
-  if (typeof pending.dataDir === 'string' && pending.dataDir !== dataDir) return null;
-  if (!go || typeof pending.id !== 'string' || go.id !== pending.id) return null;
-  const from = pending.label ?? basename(pending.path);
+  const from = labelOf(pending);
+  const note = (run?: StagedRestore['run']): void => {
+    const { run: _was, ...staged } = pending;
+    atomicWrite(pendingFile, `${JSON.stringify({ ...staged, ...(run ? { run } : {}) }, null, 2)}\n`);
+  };
+  const onStep = (step: RestoreStep, movedTo: string | null): void => note({ step, movedTo: movedTo && basename(movedTo) });
   let r: ReturnType<typeof restoreFromBackup>;
-  try {
-    r = restoreFromBackup(pending.path, dataDir, { moveAside: true, now });
-  } catch {
-    // A folder Windows will not move (OneDrive, Explorer, antivirus): the core starts on the old folder and says why.
-    r = { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+  if (pending.run) r = endCutRestore(dataDir, pending.run, onStep);
+  else {
+    onStep('copy', null);
+    r = restoreFromBackup(pending.path, dataDir, { moveAside: true, now, onStep });
   }
   if (r.ok) {
-    rmSync(pendingFile, { force: true });
     rmSync(join(machineDir, RESTORE_RESULT), { force: true });
+    rmSync(pendingFile, { force: true });
     return { ok: true, from, problems: [] };
   }
   atomicWrite(join(machineDir, RESTORE_RESULT), `${JSON.stringify({ from, problems: r.problems, at: now.toISOString(), ...(r.movedTo ? { keptIn: basename(r.movedTo) } : {}) }, null, 2)}\n`);
+  // An event that is still aside goes back at a later start.
+  note(r.movedTo ? { step: 'back', movedTo: basename(r.movedTo) } : undefined);
   return { ok: false, from, problems: r.problems };
 }
-
 /** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */
 export class RestoreStager {
   #armed = false;

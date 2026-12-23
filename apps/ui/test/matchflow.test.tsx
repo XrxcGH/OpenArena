@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { initialState, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
 import { startWhy, stoppedLine } from '../src/pages/Matches.js';
 import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
 import { ReplyLine } from '../src/pages/allinone/parts.js';
-import { stoppedMatchesLine } from '../src/pages/robotApi.js';
+import { stopAll, stoppedMatchesLine } from '../src/pages/robotApi.js';
 
 const SETTINGS = {
   eventKey: 'shop-scrimmage',
@@ -69,6 +69,13 @@ describe('the match console after a stop', () => {
     expect(html).toContain('This match was stopped.');
   });
 
+  it('a match stopped before it started is not offered for scoring', () => {
+    const html = matches(eventState({ ...record('aborted'), startedAt: null }));
+    expect(html).toContain('Set for replay (Official)');
+    expect(html).toContain('set it for a replay, or unload it.');
+    expect(html).not.toMatch(/score what was played/i);
+  });
+
   it('at a team-hosted practice the desk decides, with no Official sign-in', () => {
     const html = matches(eventState(record('aborted'), 'teamHostedPractice'));
     expect(html).toContain('>Unload<');
@@ -95,6 +102,37 @@ describe('the match console after a stop', () => {
     const html = matches(eventState(record('loaded')));
     expect(html).toContain('Start match');
     expect(html).toContain('>Unload<');
+  });
+
+  it('an emergency banner turns every start off and says to clear it first', () => {
+    const start = /<button[^>]*disabled=""[^>]*>Start match<\/button>/;
+    const s = eventState(record('loaded'));
+    s.alerts.emergency = { kind: 'hold', text: 'Hold', raisedAt: '' } as never;
+    const html = matches(s);
+    expect(html).toMatch(start);
+    expect(html).toContain('The emergency banner is up, so no match can start. Clear the banner when it is safe, then start the match.');
+    const practice = record('loaded', 'pm1');
+    practice.match.level = 'practice';
+    const p = eventState(practice);
+    expect(matches(p)).not.toMatch(start);
+    p.alerts.emergency = s.alerts.emergency;
+    expect(matches(p)).toMatch(start);
+    expect(matches(p)).toContain('so no match can start');
+  });
+});
+
+describe('the screens card at an event with two fields', () => {
+  it('a display opened without a field follows the first match on any field', () => {
+    const s = eventState(record('scheduled'));
+    s.event.settings!.fields = [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] as never;
+    const running = { ...record('running', 'qm2', 2), startedAt: new Date().toISOString() };
+    running.match.fieldId = '2';
+    s.matches = { byKey: { qm1: record('scheduled'), qm2: running }, order: ['qm1', 'qm2'], onField: { '1': null, '2': 'qm2' } };
+    const screen = (field: string | null) => ({ id: String(field), kind: 'display', station: null, field, view: null, label: 'Screen' });
+    const html = matches(s, { ...DESK, screens: [screen(null), screen('1')] } as unknown as DeskInfo);
+    // The display with no field shows the match that runs on field 2; the one opened for field 1 does not.
+    expect(html).toContain('Q2, live score');
+    expect(html).toContain('Up next Q1');
   });
 });
 
@@ -163,12 +201,28 @@ describe('start reasons and stop lines', () => {
     expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T09:01:00.000-08:00', officialOverride: true })).toMatch(/^Stopped by Stop All at .+\. Stop All never waits for a code, so it is logged as an Official override\.$/);
     expect(stoppedLine({ cause: 'abort', by: 'official', at: '2027-02-06T09:01:00.000-08:00', officialOverride: false })).toMatch(/^Stopped by an abort at /);
     expect(stoppedLine(null)).toBe('This match was stopped.');
+    // The button's own name at an event with no robot control.
+    expect(stoppedLine({ cause: 'stopAll', by: 'desk', at: '2027-02-06T09:01:00.000-08:00', officialOverride: true }, 'Stop match')).toMatch(/^Stopped by Stop match at .+\. Stop match never waits for a code, so it is logged as an Official override\.$/);
   });
 
   it('the Stop All toast names the stopped matches, and the Official only when it overrode one', () => {
     expect(stoppedMatchesLine([], [])).toBe('');
     expect(stoppedMatchesLine(['qm4'], ['qm4'])).toMatch(/^ \S.* stopped\. An Official decides on Matches: Set for replay, Score what was played, or Unload\.$/);
     expect(stoppedMatchesLine(['pm2'], [])).toBe(' Practice 2 stopped.');
+  });
+
+  it('on the Events home, says what Stop All does to the match of the event that waits, and shows an error when it is not saved', async () => {
+    const answer = (body: object) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ok: true, stops: [], aborted: [], overrides: [], ...body })));
+    try {
+      answer({ waits: { saved: true, says: 'It stops Practice 1 in Shop A as soon as that event opens again.' } });
+      expect(await stopAll()).toEqual({ refused: [], says: 'Stop All logged. It stops Practice 1 in Shop A as soon as that event opens again.' });
+      answer({ saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } });
+      expect(await stopAll()).toEqual({ refused: ['This Stop All is not saved.'], says: '' });
+      answer({});
+      expect((await stopAll()).says).toBe('Stop All logged. No robot is connected to OpenArena.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

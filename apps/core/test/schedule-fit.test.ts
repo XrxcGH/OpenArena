@@ -68,10 +68,28 @@ describe('fitting a schedule to the event days', () => {
     expect(turns.body.result.fit).toMatchObject({ matchesPerTeam: 19, fieldsTogether: false, stoppedBy: 'time', oneMore: { fieldsTogether: true } });
     // The season pack's 5 minutes from the end of a match, over a 158-second match.
     expect(r.body.result.fit.restSec).toBe(458);
-    expect(r.body.result.used).toEqual({ cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 });
+    expect(r.body.result.used).toEqual({ cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5, matchesPerTeam: 5 });
     expect(r.body.says).toContain(`${r.body.result.fit.matchesPerTeam} matches per team`);
     expect(core.state().meta.lastSeq).toBe(before);
     expect(core.state().schedule.latestDraftId).toBeNull();
+  });
+
+  it('starts from the matches per team of the season, on every day of the event, and keeps what was typed', async () => {
+    const days = [
+      { firstMatchAt: '2027-03-13T09:00', endBy: '2027-03-13T17:00', breaks: [{ kind: 'lunch', label: 'Lunch', startsAt: '2027-03-13T12:00', endsAt: '2027-03-13T13:00' }] },
+      { firstMatchAt: '2027-03-14T09:00', endBy: '2027-03-14T15:00' },
+    ];
+    const ask = async (extra: object) => (await admin.post('/api/schedule/fit', { days, dryRun: true, ...extra })).body.result as { fit: { matchesPerTeam: number; matches: number; days: Array<{ matches: number }> }; used: { cycleTimeSec: number } };
+    const first = await ask({ maxMatchesPerTeam: 'season' });
+    expect(first.fit).toMatchObject({ matchesPerTeam: 5, matches: 30 });
+    expect(first.fit.days.every((d) => d.matches > 0), JSON.stringify(first.fit.days)).toBe(true);
+    expect((await ask({ maxMatchesPerTeam: 6 })).fit.days.every((d) => d.matches > 0)).toBe(true);
+    // What a person types stays, also when the event then ends on the first morning.
+    const typed = await ask({ maxMatchesPerTeam: 6, cycleTimeSec: 300 });
+    expect(typed.used.cycleTimeSec).toBe(300);
+    expect(typed.fit.days[1]!.matches).toBe(0);
+    // One day keeps the season's pace.
+    expect((await ask({ maxMatchesPerTeam: 'season', days: [days[0]] })).used.cycleTimeSec).toBe(300);
   });
 
   it('refuses nonsense with sentences and never fills in a default for it', async () => {
@@ -93,7 +111,7 @@ describe('fitting a schedule to the event days', () => {
     const r = await admin.post('/api/schedule/fit', { days: [short], dryRun: true });
     expect(r.status).toBe(422);
     expect(r.body.problems.length).toBeGreaterThan(0);
-    expect(r.body.result).toEqual({ used: { cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5 } });
+    expect(r.body.result).toEqual({ used: { cycleTimeSec: 300, matchSec: 158, turnaroundMin: 5, matchesPerTeam: 5 } });
   });
 
   it('keeps answering while it works, takes one request at a time, and drops a draft whose teams changed', async () => {

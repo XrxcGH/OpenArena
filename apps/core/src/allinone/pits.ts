@@ -69,7 +69,9 @@ export class Pits {
 
   setLayout(actor: Actor, input: Input): CommandResult {
     const draw = input.randomize === true ? { teams: this.#drawTeams(), seed: seedOf(input.seed) } : undefined;
-    return this.#run(actor, 'layout', () => planPitLayout(this.#slice, input.areas, { allowLosing: input.allowLosing === true, ...(draw ? { draw } : {}) }));
+    const { byNumber } = this.d.state().teams;
+    const typed = this.#drawTeams().flatMap((team) => (byNumber[team]?.pitLocation ? [{ team, pit: byNumber[team].pitLocation }] : []));
+    return this.#run(actor, 'layout', () => planPitLayout(this.#slice, input.areas, { allowLosing: input.allowLosing === true, typed, ...(draw ? { draw } : {}) }));
   }
 
   shuffle(actor: Actor, input: Input): CommandResult {

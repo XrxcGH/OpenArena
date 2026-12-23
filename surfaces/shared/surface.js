@@ -133,12 +133,9 @@ export function startSurface(options) {
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
-        // A committed match held under review keeps its last live score until the desk posts it.
-        /** @type {LiveScores} */
-        const held = {};
-        for (const [k, v] of Object.entries(live)) if (!(k in s.live) && s.matches?.byKey?.[k]?.state === 'committed') held[k] = v;
+        // A committed match held under review keeps its last live score there until the desk posts it.
         for (const k of Object.keys(live)) delete live[k];
-        Object.assign(live, held, s.live);
+        Object.assign(live, s.live);
       }
       for (const [k, r] of Object.entries(s.matches?.byKey ?? {})) {
         const at = r.state === 'posted' ? Date.parse(r.postedAt ?? '') : NaN;

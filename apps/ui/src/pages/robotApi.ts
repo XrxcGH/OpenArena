@@ -228,7 +228,7 @@ const CORE_UNREACHABLE = 'OpenArena could not reach the core. If a robot is movi
 
 /** What one Stop All press did, station by station. Never says a robot stopped: the tiles show that. */
 export interface StopAllOutcome {
-  /** Stations whose STOP could not be sent, each with its reason. Shown as errors. */
+  /** Stations whose STOP could not be sent, each with its reason, or a Stop All for a waiting event that is not saved. Shown as errors. */
   refused: string[];
   /** The line to show when nothing was refused. */
   says: string;
@@ -248,12 +248,14 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean };
+    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string } };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
     const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
-    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. No robot is connected to OpenArena.${stopped}` };
+    // The Events home, while an event with a running match waits to open.
+    if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
+    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena.${stopped}`}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

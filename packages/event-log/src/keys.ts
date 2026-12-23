@@ -1,10 +1,6 @@
 /**
- * Match keys (draft). One program-neutral form so every writer and reader
- * agrees: a level code, then the number, with the set when the level has
- * one. Examples: `qm12`, `pm3`, `sf2m1`, `f1m2`.
- *
- * The frozen contract may replace this with per-program key adapters; until
- * then every OpenArena writer uses this form.
+ * Match keys (draft): a level code, then the number, with the set when the
+ * level has one. Examples: `qm12`, `pm3`, `sf2m1`, `f1m2`.
  */
 
 export const MATCH_LEVEL_CODES = {
@@ -55,6 +51,3 @@ export function parseMatchKey(key: string): MatchKeyParts | null {
   }
   return null;
 }
-
-/** Event keys for unlisted events: lowercase letters, digits, and dashes. */
-export const LOCAL_EVENT_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{2,63}$/;

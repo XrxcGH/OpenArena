@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MATCH_STATE_LABELS, blankEvent, initialState, type DeskInfo, type MatchLevel, type MatchState, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { windowTitle } from '../src/lib/backupCompare.js';
 import { EventBar } from '../src/shell/EventBar.js';
 
 function stubDesk(robot: boolean): DeskInfo {
@@ -86,6 +87,17 @@ describe('event bar', () => {
     const after = html.slice(html.indexOf(fit) + fit.length);
     expect(after.indexOf('! Emergency')).toBeGreaterThanOrEqual(0);
     expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('! Emergency'));
+  });
+
+  it('says KEPT COPY, and since when, while the open event is a folder from before a restore', () => {
+    const desk = { ...stubDesk(false), library: { keptCopy: { at: '2026-12-20T18:00:00.000Z' } } } as unknown as DeskInfo;
+    const html = renderToString(<EventBar state={stubState(false)} desk={desk} now={new Date('2026-01-01T16:15:00Z')} theme="dark" onTheme={() => {}} onEmergency={() => {}} />);
+    const fit = divAt(html, html.indexOf('<div class="connbar-fit"'));
+    expect(fit).toContain('KEPT COPY');
+    expect(fit).toMatch(/title="This is the event as it was before a restore[^"]*2026/);
+    expect(windowTitle(desk.library, 'Matches')).toBe('KEPT COPY · Matches · OpenArena');
+    expect(render(true, false)).not.toContain('KEPT COPY');
+    expect(windowTitle(stubDesk(true).library, 'Matches')).toBe('Matches · OpenArena');
   });
 
   it('shows Stop All whether or not robot control is on, in a slot that keeps its width', () => {

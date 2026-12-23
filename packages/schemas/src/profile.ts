@@ -1,7 +1,4 @@
-/**
- * Program profiles: one data file per program, never a code branch.
- * Adding a profile and a season pack produces a working event with no code change.
- */
+/** Program profiles: one data file per program, never a code branch. */
 
 export type MatchLevel = 'practice' | 'qualification' | 'playoff' | 'final' | 'test' | 'scrimmage';
 export const MATCH_LEVELS: readonly MatchLevel[] = ['practice', 'qualification', 'playoff', 'final', 'test', 'scrimmage'];
@@ -9,11 +6,10 @@ export const MATCH_LEVELS: readonly MatchLevel[] = ['practice', 'qualification',
 export interface SideDefinition {
   /** Side id used on every envelope, such as `red`. */
   id: string;
-  /** Plain label, such as "Red". */
   label: string;
 }
 
-/** Head-to-head play: two (or more) colored alliances of N teams. */
+/** Head-to-head play. */
 export interface AllianceShape {
   kind: 'alliance';
   sides: SideDefinition[];
@@ -26,14 +22,13 @@ export interface AllianceShape {
 /** Table play: one team per table, scored separately. */
 export interface TableShape {
   kind: 'tables';
-  /** Label prefix for tables, such as "Table". */
+  /** Label prefix, such as "Table". */
   tableLabel: string;
   teamsPerTable: 1;
 }
 
 export type PlayShape = AllianceShape | TableShape;
 
-/** How OpenArena can reach robots in this program. FLL-style programs list none. */
 export type RobotLink = 'cue' | 'presence' | 'frcDs' | 'ftcDs' | 'hook';
 
 export interface FieldSystemOption {
@@ -74,6 +69,6 @@ export interface ProgramProfile {
   };
   /** Rule citations shown on approval sheets, in Groundwork's own words. */
   ruleNotes: string[];
-  /** The season pack a new event of this program starts with, when the program has one. */
+  /** The season pack a new event starts with. */
   defaultPackId?: string;
 }

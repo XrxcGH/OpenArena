@@ -98,12 +98,22 @@ export function restartWaits(health: DeskInfo['health'] | null): string | null {
 
 /** What each damaged log file means for the results, one sentence pair per file. */
 export function logDamageNotes(desk: DeskInfo | null): string[] {
-  return (desk?.health?.logDamage ?? []).map((d) => says('log.damaged').replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq)));
+  return (desk?.health?.logDamage ?? []).map((d) => {
+    const fill = (text: string) => text.replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq));
+    const unread = d.backupsUnread ? [says('log.backupsUnread')] : [];
+    if (d.missingThrough === undefined) return [fill(says('log.damaged')), ...unread].join(' ');
+    const backup = !d.backup ? null : says(!d.onlyLook ? 'log.missingBackup' : d.missingMatches?.length ? 'log.missingWentOn' : 'log.missingEntered');
+    return [
+      fill(says('log.missing')).replace('{through}', String(d.missingThrough)),
+      ...(d.missingMatches?.length ? [says('log.missingResults').replace('{matches}', () => d.missingMatches!.join(', '))] : []),
+      ...(backup ? [backup.replace('{path}', () => d.backup!.path).replace('{through}', String(d.backup!.throughSeq))] : unread.length ? unread : [says('log.missingNoBackup')]),
+    ].join(' ');
+  });
 }
 
 /** What each setup file this start found damaged means, one sentence pair per file. */
 export function setupRepairNotes(desk: DeskInfo | null): string[] {
-  return (desk?.health?.setupRepairs ?? []).map((r) => says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
+  return (desk?.health?.setupRepairs ?? []).map((r) => r.keptAs === null ? says(r.file === 'event.json' ? 'setup.eventMissing' : 'setup.teamsMissing') : says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
 }
 
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
@@ -140,7 +150,7 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const damage = logDamageNotes(desk);
   if (damage.length > 0) faults.push({ tone: 'err', text: 'Event log damaged', says: damage.join(' ') });
   const repairs = setupRepairNotes(desk);
-  if (repairs.length > 0) faults.push({ tone: 'warn', text: 'Event file damaged', says: repairs.join(' ') });
+  if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? 'Event file damaged' : 'Event file missing', says: repairs.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
   if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: newCertificate(desk) });
   else if (desk?.lan?.tls?.oldAuthorityUntil) faults.push({ tone: 'warn', text: 'Old certificate', says: certificateNote(desk)! });

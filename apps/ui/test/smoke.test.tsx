@@ -169,7 +169,7 @@ describe('status bar', () => {
       error(...args);
     });
   });
-  const up = { kind: 'up' as const, state: eventState(), version: '0.0.0-test' };
+  const up = { kind: 'up' as const, state: eventState() };
   const render = (desk: DeskInfo) => renderToString(<StatusBar status={up} desk={desk} />).replace(/<!-- -->/g, '');
 
   const health = (over: Partial<DeskInfo['health']>) => ({ ...stubDesk().health, ...over });

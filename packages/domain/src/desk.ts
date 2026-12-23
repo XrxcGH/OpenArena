@@ -1,22 +1,9 @@
-/**
- * The setup dashboard's contract between the core and the operator UI:
- * what the desk sees (DeskInfo), and the pure rules the core enforces and
- * the UI shows before a save (wizard completeness, the mode switch, network
- * categories, and the team importer). Every refusal is one plain sentence.
- */
+/** What the operator UI reads from GET /api/desk (DeskInfo). */
 
 import type { FieldMode } from '@openarena/event-log';
-import type { EventSettings, HostKind, NetworkBinding, NetworkCategory, RobotControlSetting } from './event.js';
-import { RESERVED_PORTS } from './event.js';
-import { isInProgress } from './match.js';
-import { says } from './messages.js';
+import type { EventSettings, NetworkBinding, NetworkCategory } from './event.js';
 import type { Role } from './roles.js';
-import type { OpenArenaState } from './state.js';
-import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
-
-// ---------------------------------------------------------------------------
-// What the operator UI reads from GET /api/desk
-// ---------------------------------------------------------------------------
+import type { Team } from './team.js';
 
 /** event.json: the event settings plus when the wizard finished. */
 export interface StoredEvent extends EventSettings {
@@ -79,7 +66,6 @@ export interface LanEndpoint {
 export interface InterfaceInfo {
   name: string;
   address: string;
-  /** What OpenArena guesses this network is (rule 3 of the network categories). */
   looksLikeField: boolean;
 }
 
@@ -147,9 +133,8 @@ export interface SourceHealthRow {
 }
 
 /**
- * Below this much free space the status bar and Sources and health warn: 2 GB. That covers many event days of
- * event log, snapshots, and one backup copy. A fixed amount, not a share of the drive, so the warning means the
- * same thing on a 128 GB laptop and a 2 TB desktop.
+ * Below this much free space the status bar and Sources and health warn. It covers many event days of event log,
+ * snapshots, and one backup copy. A fixed amount, so the warning means the same thing on any size of drive.
  */
 export const DISK_LOW_BYTES = 2 * 1024 ** 3;
 
@@ -159,13 +144,23 @@ export interface LogDamage {
   /** 0 when no entry in it could be read. */
   lastGoodSeq: number;
   lastGoodAt: string | null;
+  /** The last entry a snapshot or a backup says it had. Absent when nothing says more was in it. */
+  missingThrough?: number;
+  /** Matches with a result there that the event does not have now, in the short form. */
+  missingMatches?: string[];
+  /** The backup that has the most of the missing entries. Only a person restores it. */
+  backup?: { name: string; path: string; writtenAt: string | null; throughSeq: number } | null;
+  /** The event has newer entries that a restore of this backup would take out, or another backup has more. Nobody should restore this one. */
+  onlyLook?: boolean;
+  /** The backup folder could not be read, so there may be a backup that has them. */
+  backupsUnread?: boolean;
 }
 
-/** A setup file that was damaged at start. OpenArena keeps it under another name and goes on with a new one. */
+/** A setup file that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
 export interface SetupRepair {
   file: string;
-  /** The damaged file's name in the event folder now. */
-  keptAs: string;
+  /** The damaged file's name in the event folder now. Null when it was missing or empty. */
+  keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;
 }
@@ -257,6 +252,8 @@ export interface EventSummary {
   official: boolean;
   /** ready: setup finished. setup: the wizard is not finished. damaged: event.json cannot be read. */
   status: 'ready' | 'setup' | 'damaged';
+  /** Damaged, but the event log has a good copy of the settings, which opening the event puts back. */
+  repairable?: boolean;
   /** Another listed event has the same event key. */
   keyClash: boolean;
   lastOpenedAt: string | null;
@@ -299,6 +296,8 @@ export interface EventDeleteDetails {
   backupFolder: string | null;
   /** The backup there that holds the most of this event, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. compare is absent from an older core. */
   backup: { path: string; writtenAt: string | null; unproven?: boolean; compare?: BackupCompare } | null;
+  /** The event's key could not be read, so OpenArena could not look for its backup. */
+  backupUnknown?: boolean;
 }
 
 /** What the desk knows about the event library without scanning folders. */
@@ -313,6 +312,8 @@ export interface EventLibraryInfo {
   /** Where backups go, when known. Absent from an older core. */
   backupFolder?: string | null;
   currentId: string | null;
+  /** The open event is a folder a restore moved aside, and when it did. Absent from an older core. */
+  keptCopy?: { at?: string } | null;
   /** The last events opened, newest first, at most 5. */
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate' | 'movedAside'>>;
   /** Another event was chosen; the core restarts to open it. */
@@ -323,338 +324,4 @@ export interface EventLibraryInfo {
   firstEvent: boolean;
   /** Why the event of this start did not open, so the Events home is open instead. Absent from an older core. */
   openFailed?: string | null;
-}
-
-// ---------------------------------------------------------------------------
-// Wizard
-// ---------------------------------------------------------------------------
-
-/** The wizard's steps, in order (first-run wizard, steps 1 to 7). */
-export const WIZARD_STEPS = ['adminCode', 'host', 'program', 'event', 'network', 'teams', 'ready'] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
-
-export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
-  adminCode: 'Admin code',
-  host: 'Whose event',
-  program: 'Program and mode',
-  event: 'Name and dates',
-  network: 'Network',
-  teams: 'Teams',
-  ready: 'Ready check',
-};
-
-/** A blank event for the wizard. Settings with no default stay null until a person chooses. */
-export function blankEvent(): StoredEvent {
-  return {
-    eventKey: '',
-    name: '',
-    shortName: '',
-    startDate: '',
-    endDate: '',
-    timeZone: '',
-    programId: '',
-    seasonPackId: '',
-    eventTier: 'standard',
-    fieldSystemMode: null,
-    fieldSystemSource: null,
-    official: false,
-    hostKind: 'groundworkInHouse',
-    hostName: '',
-    venueName: null,
-    playoffFormat: null,
-    allianceCount: null,
-    fields: [{ fieldId: 'field1', label: 'Field 1' }],
-    tables: [],
-    language: 'en',
-    scorerStations: [],
-    backupLocationLabel: null,
-    robotControl: 'off',
-    fieldLeadRefs: {},
-    safetyTestRecords: [],
-    groundworkCredit: true,
-    wizardCompletedAt: null,
-  };
-}
-
-/** What the wizard still needs, one sentence each. Empty when the event can finish setup. */
-export function wizardMissing(event: Partial<StoredEvent> | null, adminCodeSet: boolean): string[] {
-  const missing: string[] = [];
-  if (!adminCodeSet) missing.push('Set the admin code.');
-  if (!event) return [...missing, 'Choose whose event this is.', 'Choose the program and season pack.', 'Choose the field system mode.', 'Name the event.'];
-  if (!event.hostKind) missing.push('Choose whose event this is.');
-  if (!event.programId) missing.push('Choose the program.');
-  if (!event.seasonPackId) missing.push('Choose the season pack.');
-  if (!event.fieldSystemMode) missing.push('Choose the field system mode: linked or all-in-one.');
-  if (event.fieldSystemMode === 'linked' && !event.fieldSystemSource) missing.push('Choose which field system runs the matches.');
-  if (event.fieldSystemMode === 'allInOne' && event.official) missing.push(says('mode.officialLinkedOnly'));
-  for (const p of eventSettingsProblems(event)) missing.push(p);
-  return missing;
-}
-
-const EVENT_KEY = /^[a-z0-9][a-z0-9-]{1,39}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function isValidTimeZone(tz: string): boolean {
-  if (!tz) return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Field-level problems with event settings, one sentence each. */
-export function eventSettingsProblems(e: Partial<EventSettings>): string[] {
-  const p: string[] = [];
-  if (!e.name || e.name.trim().length === 0) p.push('Give the event a name.');
-  else if (e.name.length > 80) p.push('The event name is at most 80 characters.');
-  if (!e.eventKey || !EVENT_KEY.test(e.eventKey)) p.push('The event key is 2 to 40 lowercase letters, digits, or dashes, starting with a letter or digit.');
-  if (!e.shortName || e.shortName.trim().length === 0) p.push('Give the event a short name for score bars.');
-  else if (e.shortName.length > 12) p.push('The short name is at most 12 characters, so it fits on score bars.');
-  if (!e.startDate || !DATE.test(e.startDate)) p.push('Pick the first day of the event.');
-  if (!e.endDate || !DATE.test(e.endDate)) p.push('Pick the last day of the event.');
-  if (e.startDate && e.endDate && DATE.test(e.startDate) && DATE.test(e.endDate) && e.endDate < e.startDate) p.push('The last day cannot be before the first day.');
-  if (!e.timeZone || !isValidTimeZone(e.timeZone)) p.push('Pick the event time zone.');
-  if (e.fields && e.fields.length === 0) p.push('An event needs at least one field.');
-  if (e.fields) {
-    const ids = new Set<string>();
-    for (const f of e.fields) {
-      if (!/^[a-z0-9][a-z0-9-]{0,15}$/.test(f.fieldId)) p.push(`Field id "${f.fieldId}" must be lowercase letters, digits, or dashes.`);
-      if (ids.has(f.fieldId)) p.push(`Two fields share the id "${f.fieldId}".`);
-      ids.add(f.fieldId);
-      if (!f.label.trim()) p.push(`Field ${f.fieldId} needs a label.`);
-    }
-  }
-  return p;
-}
-
-/** Turns an event name into a key suggestion, such as "Shop Scrimmage 1" to "shop-scrimmage-1". */
-export function suggestEventKey(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-}
-
-export const HOST_KIND_LABELS: Record<HostKind, string> = {
-  groundworkInHouse: 'A Groundwork in-house event (closed, crew and invited teams)',
-  groundworkPublic: 'A Groundwork event open to the public',
-  teamHostedPractice: 'A practice hosted by a team',
-  otherHost: 'An event hosted by someone else',
-};
-
-// ---------------------------------------------------------------------------
-// Field system mode (the badge is in messages.ts)
-// ---------------------------------------------------------------------------
-
-export const MODE_CHOICES: Array<{ mode: FieldMode; answer: string }> = [
-  { mode: 'linked', answer: 'Yes: it scores the matches. This beta cannot read it yet' },
-  { mode: 'allInOne', answer: 'No: OpenArena runs and scores the matches' },
-];
-
-/** The match that blocks a mode switch, if any: loaded, running, in scoring or review, or committed and not posted. */
-export function matchBlockingModeSwitch(state: OpenArenaState): string | null {
-  for (const key of state.matches.order) {
-    const r = state.matches.byKey[key];
-    if (r && isInProgress(r.state)) return key;
-  }
-  for (const [key, r] of Object.entries(state.matches.byKey)) if (isInProgress(r.state)) return key;
-  return null;
-}
-
-/** Why a mode switch is refused, or null when it may go ahead. */
-export function modeSwitchRefusal(state: OpenArenaState, event: Pick<EventSettings, 'official' | 'fieldSystemMode'>, target: FieldMode, fieldSystem: string | null, reason: string): string | null {
-  if (target === 'allInOne' && event.official) return says('mode.officialLinkedOnly');
-  if (event.fieldSystemMode === target) return `This event is already in ${target === 'linked' ? 'linked' : 'all-in-one'} mode.`;
-  const blocking = matchBlockingModeSwitch(state);
-  if (blocking) return `The mode cannot change while match ${blocking} is loaded, running, or under review. Post, abort, or unload it first.`;
-  if (target === 'linked' && !fieldSystem) return 'Choose which field system runs the matches.';
-  if (reason.trim().length < 4) return 'Type a reason for the switch. It goes in the audit log.';
-  if (reason.length > 200) return 'Keep the reason to 200 characters.';
-  return null;
-}
-
-/** What a switch changes, for the confirmation screen. */
-export function modeSwitchEffects(target: FieldMode, fieldSystemLabel: string | null): string[] {
-  if (target === 'allInOne') {
-    return [
-      'OpenArena becomes the scorer of record. Results commit on the head referee panel.',
-      'Field adapters for match state, scores, schedule, rankings, and alliances are turned off.',
-      'Results already read from the field system stay, each still marked with its source.',
-      `Operator screens show "All-in-one: OpenArena scores this event".`,
-    ];
-  }
-  const name = fieldSystemLabel ?? 'the field system';
-  return [
-    `${name} becomes the scorer of record. OpenArena never changes it.`,
-    says('mode.noAdapter'),
-    'Scorer tablets and the head referee panel stop taking scores.',
-    'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never air.',
-    'Committed results stay in the log unchanged.',
-    `Operator screens show "Linked: ${name} runs the field".`,
-  ];
-}
-
-// ---------------------------------------------------------------------------
-// Robot control setting on the event (the gates are in robot.ts)
-// ---------------------------------------------------------------------------
-
-export const ROBOT_CONTROL_LABELS: Record<RobotControlSetting, string> = {
-  off: 'Off',
-  test: 'Test: adults only',
-  on: 'On',
-};
-
-// ---------------------------------------------------------------------------
-// Network
-// ---------------------------------------------------------------------------
-
-export const NETWORK_CATEGORY_LABELS: Record<NetworkCategory, string> = {
-  production: 'Production (the desk, screens, and tablets)',
-  venue: 'Venue network (with the venue\'s written OK)',
-  teamFacing: 'Team-facing (team connections only)',
-  field: 'Field or robot network',
-};
-
-function ipv4ToInt(a: string): number | null {
-  const parts = a.split('.');
-  if (parts.length !== 4) return null;
-  let n = 0;
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const v = Number(part);
-    if (v > 255) return null;
-    n = n * 256 + v;
-  }
-  return n;
-}
-
-function inCidr(address: string, base: string, bits: number): boolean {
-  const a = ipv4ToInt(address);
-  const b = ipv4ToInt(base);
-  if (a === null || b === null) return false;
-  const size = 2 ** (32 - bits);
-  return Math.floor(a / size) === Math.floor(b / size);
-}
-
-/** FRC's field network and FTC robot Wi-Fi are always treated as field networks. */
-export function looksLikeFieldNetwork(address: string): boolean {
-  return inCidr(address, '10.0.100.0', 24) || inCidr(address, '192.168.43.0', 24);
-}
-
-export function isLoopbackAddress(address: string): boolean {
-  return address === '127.0.0.1' || address === '::1';
-}
-
-/** Problems with the network bindings, one sentence each. Field networks need an explicit acknowledgement. */
-export function networkProblems(bindings: NetworkBinding[], available: string[], port: number, fieldAcknowledged: boolean): string[] {
-  const p: string[] = [];
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) p.push('The port is a whole number from 1024 to 65535.');
-  else if (RESERVED_PORTS.includes(port)) p.push(says('net.portReserved'));
-  const seen = new Set<string>();
-  for (const b of bindings) {
-    if (seen.has(b.address)) p.push(`${b.address} is listed twice.`);
-    seen.add(b.address);
-    if (isLoopbackAddress(b.address)) continue;
-    if (ipv4ToInt(b.address) === null) p.push(`${b.address} is not an IPv4 address.`);
-    else if (!available.includes(b.address)) p.push(`${b.address} is not a network on this computer.`);
-    if (b.category === 'teamFacing') p.push(says('net.teamFacingLater'));
-    if ((b.category === 'field' || looksLikeFieldNetwork(b.address)) && !fieldAcknowledged) p.push(`${b.address}: ${says('net.fieldNetwork')}`);
-  }
-  return p;
-}
-
-// ---------------------------------------------------------------------------
-// Teams
-// ---------------------------------------------------------------------------
-
-/** Splits one CSV line, honoring double quotes. */
-export function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const c = line[i]!;
-    if (quoted) {
-      if (c === '"' && line[i + 1] === '"') {
-        cur += '"';
-        i += 1;
-      } else if (c === '"') quoted = false;
-      else cur += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ',') {
-      out.push(cur);
-      cur = '';
-    } else cur += c;
-  }
-  out.push(cur);
-  return out.map((s) => s.trim());
-}
-
-export interface TeamImport {
-  teams: Team[];
-  problems: string[];
-}
-
-/**
- * Reads a team CSV. The header must use only the known columns (any other
- * column is refused by name) and must include `number`. Team numbers are
- * checked against the program's rule.
- */
-export function parseTeamsCsv(csv: string, programId: string, numberPattern: string, numberRule: string): TeamImport {
-  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length === 0) return { teams: [], problems: ['The file is empty.'] };
-  const header = splitCsvLine(lines[0]!).map((h) => h.trim());
-  const known = new Set<string>(TEAM_CSV_COLUMNS);
-  const unknown = header.filter((h) => !known.has(h));
-  if (unknown.length > 0) {
-    return { teams: [], problems: [`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${TEAM_CSV_COLUMNS.join(', ')}.`] };
-  }
-  if (!header.includes('number')) return { teams: [], problems: ['The first line must name the columns, and one must be "number".'] };
-  const teams: Team[] = [];
-  const problems: string[] = [];
-  lines.slice(1).forEach((line, i) => {
-    const cells = splitCsvLine(line);
-    const team = emptyTeam('', programId);
-    header.forEach((h, j) => {
-      (team as unknown as Record<string, string>)[h] = cells[j] ?? '';
-    });
-    const p = teamProblems(team, numberPattern, numberRule);
-    if (p.length > 0) problems.push(`Line ${i + 2}: ${p.join(' ')}`);
-    else teams.push(team);
-  });
-  const dup = duplicateNumbers(teams);
-  if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
-  return { teams, problems };
-}
-
-export function duplicateNumbers(teams: Team[]): string[] {
-  const seen = new Set<string>();
-  const dup = new Set<string>();
-  for (const t of teams) {
-    if (seen.has(t.number)) dup.add(t.number);
-    seen.add(t.number);
-  }
-  return [...dup];
-}
-
-export function teamProblems(team: Team, numberPattern: string, numberRule: string): string[] {
-  const p: string[] = [];
-  if (!new RegExp(`^(?:${numberPattern})$`).test(team.number)) p.push(numberRule);
-  if (team.displayName.length > 80) p.push(`Team ${team.number}: the name is at most 80 characters.`);
-  if (team.shortName.length > 16) p.push(`Team ${team.number}: the short name is at most 16 characters.`);
-  for (const k of ['pronunciation', 'city', 'region', 'pitLocation', 'notes'] as const) {
-    if (team[k].length > 200) p.push(`Team ${team.number}: ${k} is at most 200 characters.`);
-  }
-  return p;
-}
-
-/** Writes teams back to CSV with the known columns. */
-export function teamsToCsv(teams: Team[]): string {
-  const esc = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const rows = teams.map((t) => TEAM_CSV_COLUMNS.map((c) => esc(String(t[c] ?? ''))).join(','));
-  return `${[TEAM_CSV_COLUMNS.join(','), ...rows].join('\n')}\n`;
 }

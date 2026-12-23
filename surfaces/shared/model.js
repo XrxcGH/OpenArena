@@ -40,7 +40,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -179,6 +179,11 @@ export function upcomingMatches(state, fieldId) {
   return out.sort((a, b) => Number(b.state === 'loaded') - Number(a.state === 'loaded'));
 }
 
+/** The bracket has its champion and nothing is left to play. @param {PublicState} state */
+export function allPlayed(state) {
+  return typeof state.playoffs?.bracket?.champion === 'number' && upcomingMatches(state).length === 0;
+}
+
 /** Middle value; the mean of the middle two for an even count. @param {number[]} values */
 export function median(values) {
   if (values.length === 0) return NaN;
@@ -188,24 +193,34 @@ export function median(values) {
 }
 
 /** Cycle limits for the pace of play: shorter or longer cycles are not real cycles. */
-export const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, cycles: 8 };
+export const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, longestCycleSec: 45 * 60, cycles: 8 };
+
+/** The longest gap between two starts that is a cycle: more than usual when the schedule itself plans long ones. @param {MatchRecord[]} records */
+function cycleLimitSec(records) {
+  const planned = records.map((r) => Date.parse(r.match.scheduledStart)).filter(Number.isFinite).sort((a, b) => a - b);
+  const usual = median(planned.slice(1).map((t, i) => (t - (planned[i] ?? t)) / 1000)) || 0;
+  return Math.max(PACE.maxCycleSec, Math.min(PACE.longestCycleSec, usual * 1.5));
+}
 
 /**
  * The pace of play: the median of the last 8 real start-to-start cycles, in
  * seconds, or null before there are any.
  * @param {PublicState} state
  * @param {string | null} [fieldId]
+ * @param {(r: MatchRecord) => boolean} [only]
  */
-export function cycleSeconds(state, fieldId) {
-  const starts = Object.values(state.matches.byKey)
-    .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
+export function cycleSeconds(state, fieldId, only = () => true) {
+  const records = Object.values(state.matches.byKey).filter((r) => (!fieldId || r.match.fieldId === fieldId) && only(r));
+  const limit = cycleLimitSec(records);
+  const starts = records
+    .filter((r) => r.startedAt)
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
   const cycles = [];
   for (let i = 1; i < starts.length; i += 1) {
     const sec = ((starts[i] ?? 0) - (starts[i - 1] ?? 0)) / 1000;
-    if (sec >= PACE.minCycleSec && sec <= PACE.maxCycleSec) cycles.push(sec);
+    if (sec >= PACE.minCycleSec && sec <= limit) cycles.push(sec);
   }
   const recent = cycles.slice(-PACE.cycles);
   return recent.length ? median(recent) : null;
@@ -215,7 +230,10 @@ export function cycleSeconds(state, fieldId) {
  * Start times for upcoming matches. With a pace of play the times are
  * estimates from the last start; never earlier than now or the published
  * time. Without one they are the published times, or running late once a
- * minute past. Every time says which.
+ * minute past. A playoff match is never late in all-in-one mode, where
+ * OpenArena made its time: it is estimated for now, and the ones after it
+ * follow as far apart as they were planned. Its pace comes from playoff
+ * matches only. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
@@ -223,20 +241,34 @@ export function cycleSeconds(state, fieldId) {
  */
 export function upcomingWithTimes(state, nowMs, fieldId) {
   const upcoming = upcomingMatches(state, fieldId);
-  const cycle = cycleSeconds(state, fieldId);
+  /** @param {MatchRecord} r */
+  const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));
+  const pace = cycleSeconds(state, fieldId);
+  const playoffPace = cycleSeconds(state, fieldId, isOwn);
   const lastStart = Object.values(state.matches.byKey)
     .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
     .filter(Number.isFinite)
     .reduce((max, t) => Math.max(max, t), -Infinity);
   let prev = Number.isFinite(lastStart) ? lastStart : null;
+  /** The playoff match listed before. @type {{ scheduled: number, atMs: number, fieldId: string } | null} */
+  let before = null;
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
+    const own = isOwn(record);
+    const cycle = own ? playoffPace : pace;
+    const late = nowMs - scheduled >= 60_000;
+    let least = own && late ? nowMs : scheduled;
+    if (own) {
+      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
+      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+    }
     if (cycle === null || prev === null) {
-      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: nowMs - scheduled >= 60_000 ? LATE : SCHEDULED };
+      if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
+      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
     let at = Math.max(prev + cycle * 1000, nowMs);
-    if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
+    if (Number.isFinite(least)) at = Math.max(at, least);
     prev = at;
     return { record, atMs: at, label: ESTIMATE };
   });
@@ -315,7 +347,7 @@ export function matchStatusLine(record) {
     case 'underReview':
       return SAYS.underReview;
     case 'committed':
-      return SAYS.committed;
+      return SAYS.committedHeld;
     case 'posted':
       return SAYS.posted;
     case 'aborted':
@@ -490,6 +522,7 @@ export function idlePlan(state, fieldId) {
   // 'home' is the Events home's lobby: no event is open.
   if (!state.meta.eventKey || state.meta.eventKey === 'unconfigured' || state.meta.eventKey === 'home') standby = SAYS.noEvent;
   else if (state.matches.order.length === 0) standby = SAYS.noSchedule;
+  else if (allPlayed(state)) standby = SAYS.allPlayed;
   if (state.mode.fieldMode === 'linked' && state.matches.order.length === 0) standby = LINKED_STANDBY;
   return { panels, standby };
 }
@@ -567,8 +600,9 @@ export function resultHoldMs(state, params) {
 }
 
 /**
- * The most recently posted result still inside its hold, for this field.
- * Posting takes a match off the field; this keeps its final score up.
+ * The most recently posted result for this field, while it is inside its hold.
+ * Posting takes a match off the field; this keeps its final score up. The log's
+ * order says which is the latest, never the clock, which may be turned back.
  * @param {PublicState} state
  * @param {Record<string, number>} posted match key to the core time it was posted, in ms
  * @param {number} nowMs
@@ -580,17 +614,19 @@ export function heldResult(state, posted, nowMs, holdMs, fieldId) {
   /** @type {MatchRecord | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, at] of Object.entries(posted)) {
-    if (!(nowMs - at < holdMs) || at > nowMs + 5000) continue;
     const record = state.matches.byKey[key];
     if (!record || record.state !== 'posted' || !state.results[key]) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
-    if (at > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && at > bestAt)) {
       best = record;
       bestAt = at;
+      bestSeq = seq;
     }
   }
-  return best;
+  return nowMs - bestAt < holdMs && bestAt <= nowMs + 5000 ? best : null;
 }
 
 /**
@@ -812,7 +848,10 @@ export function breakdownView(result, timing, level) {
   const ids = [];
   for (const s of result.sides) for (const p of s.parts ?? []) if (!ids.includes(p.period)) ids.push(p.period);
   /** @param {string} id */
-  const word = (id) => (id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : timing?.periods.find((p) => p.id === id)?.label ?? id);
+  const word = (id) => {
+    const period = timing?.periods.find((p) => p.id === id);
+    return id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : period?.scoreLabel ?? period?.label ?? id;
+  };
   /** @type {BreakdownRow[]} */
   const rows = ids.map((id) => ({
     id,
@@ -1051,15 +1090,18 @@ export function lastResult(state, fieldId, labels = []) {
   /** @type {{ record: MatchRecord, result: MatchResult } | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, result] of Object.entries(state.results)) {
     const record = state.matches.byKey[key];
     if (!record || !result.official || isPractice(record.match)) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
     const at = Date.parse(record.postedAt ?? record.startedAt ?? result.committedAt ?? '');
     const order = Number.isFinite(at) ? at : state.matches.order.indexOf(key);
-    if (order > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && order > bestAt)) {
       best = { record, result };
       bestAt = order;
+      bestSeq = seq;
     }
   }
   if (!best) return { record: null, line: '' };

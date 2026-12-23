@@ -1,8 +1,6 @@
 /**
- * Machine settings: kept on this computer, outside every event folder, so
- * they never travel in an event pack or a backup. Network bindings, the
- * port, experimental switches, code hashes, sessions, and the local TLS
- * authority live here.
+ * Machine settings: network, codes, sessions, and TLS keys. Kept outside every
+ * event folder, so they never travel in an event pack or a backup.
  */
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -18,14 +16,9 @@ export interface MachineSettings extends AppSettings {
   trustBrowsersOnThisComputer: boolean;
 }
 
-/**
- * Browsers on the core computer are the desk until the desk sign-in card and
- * the desktop window header land together. The OpenArena window is the desk
- * either way.
- */
-export const TRUST_BROWSERS_DEFAULT = true;
+const TRUST_BROWSERS_DEFAULT = true;
 
-export type JsonRead<T> = { state: 'missing' } | { state: 'ok'; value: T } | { state: 'unreadable' };
+type JsonRead<T> = { state: 'missing' } | { state: 'ok'; value: T } | { state: 'unreadable' };
 
 export class MachineStore {
   #settings: MachineSettings;

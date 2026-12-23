@@ -7,6 +7,8 @@
  */
 
 import {
+  EMERGENCY_LABELS,
+  PLAYOFF_SAYS,
   STATUS_CARD_LABELS,
   computeSideScores,
   lostPartWords,
@@ -18,8 +20,10 @@ import {
   formatClock,
   isPlayoffLevel,
   isPracticeMatch,
+  type EmergencyKind,
   type MatchRecord,
   type MatchResult,
+  type PublicPlayoffs,
   type RefereeValue,
   type ScreenSeen,
   type ScorerStationDefinition,
@@ -291,7 +295,7 @@ export function breakdownRows(pack: Pick<SeasonPack, 'periods'> & Parameters<typ
     parts = Object.fromEntries(ids.map((id) => [id, scores[id]?.parts ?? []]));
   }
   const order = parts[ids[0]!]?.map((p) => p.period) ?? [];
-  const labels = new Map(pack.periods.map((p) => [p.id, p.label]));
+  const labels = new Map(pack.periods.map((p) => [p.id, p.scoreLabel ?? p.label]));
   const value = (id: string, period: string) => parts[id]?.find((p) => p.period === period)?.points ?? 0;
   const rows: BreakdownRow[] = [];
   for (const period of order) {
@@ -328,19 +332,22 @@ export interface FieldNow {
   next: Pick<MatchRecord, 'match'> | null;
   /** The posted match whose final score the audience display still holds. */
   held?: Pick<MatchRecord, 'match'> | null;
+  /** What the audience display shows with no match on the field and none next (idleWords). */
+  idle?: string;
 }
 
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
 const RESULT_HOLD_MS = 30_000;
 
-/** The newest posted match this field's audience display still holds, or null. */
-export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string, nowMs: number): T | null {
+/** The newest posted match this field's audience display still holds, or null. No field: the newest on any field. */
+export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt' | 'postedSeq'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string | null, nowMs: number): T | null {
   let best: T | null = null;
   for (const r of Object.values(byKey)) {
-    if (r.state !== 'posted' || !r.postedAt || r.match.fieldId !== fieldId || !results[r.match.matchKey]) continue;
-    if (nowMs - Date.parse(r.postedAt) < RESULT_HOLD_MS && (!best || Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
+    if (r.state !== 'posted' || !r.postedAt || (fieldId !== null && r.match.fieldId !== fieldId) || !results[r.match.matchKey]) continue;
+    const seq = (r.postedSeq ?? 0) - (best?.postedSeq ?? 0);
+    if (!best || seq > 0 || (seq === 0 && Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
   }
-  return best;
+  return best && nowMs - Date.parse(best.postedAt!) < RESULT_HOLD_MS ? best : null;
 }
 
 const KIND_LABEL: Partial<Record<ScreenSeen['kind'], string>> = { display: 'Audience display', pit: 'Pit display', timer: 'Timer', testcard: 'Test card' };
@@ -350,12 +357,20 @@ function stationWord(id: string): string {
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}` : id;
 }
 
+/** What the audience display shows between matches once none is next: the playoffs, else the rankings. */
+export function idleWords(playoffs: PublicPlayoffs | null, ranked: boolean): string {
+  const champion = playoffs?.bracket?.champion ?? null;
+  if (playoffs?.bracket) return champion === null ? 'Playoff bracket' : `Playoff bracket, ${PLAYOFF_SAYS.champion(champion).replace('.', '')}`;
+  if (playoffs) return 'Alliance selection';
+  return ranked ? 'Rankings' : 'Standby';
+}
+
 function displayWords(f: FieldNow, card: StatusCardKind | null): string {
   const r = f.record;
   // As the display itself does: a held final beats a match that is only loaded, then the card, then up next.
   if (f.held && (!r || r.state === 'loaded')) return `${matchShort(f.held.match)}, final score`;
   if (!r && card) return cardWords(card);
-  if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : 'Standby';
+  if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : (f.idle ?? 'Standby');
   const short = matchShort(r.match);
   if (r.state === 'loaded' || r.state === 'replayPending') return `${short}, setting up`;
   if (r.state === 'running') return `${short}, live score`;
@@ -387,9 +402,10 @@ function soundWords(sound: boolean[]): string {
 
 /**
  * Each connected screen, once per kind, field, and station, with what it
- * shows now. `card` is the status card that is up. Tablets are left out: the stations table names them.
+ * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up.
+ * `emergency` is the message that covers every screen but the test card. Tablets are left out: the stations table names them.
  */
-export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null): Array<{ key: string; label: string; shows: string }> {
+export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null, any: FieldNow | null = fields[0] ?? null, emergency: EmergencyKind | null = null): Array<{ key: string; label: string; shows: string }> {
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
@@ -405,11 +421,12 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
   return [...groups.entries()]
     .sort(([, a], [, b]) => order.indexOf(a.s.kind) - order.indexOf(b.s.kind))
     .map(([key, { s, n, sound }]) => {
-      const f = fields.find((x) => x.fieldId === s.field) ?? fields[0] ?? null;
+      const f = fields.find((x) => x.fieldId === s.field) ?? any;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
-      if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
+      if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
+      else if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
@@ -422,7 +439,11 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
 }
 
 /** The line under the projector preview: what the audience sees next. */
-export function projectorThen(state: MatchRecord['state'] | null): string {
+export function projectorThen(state: MatchRecord['state'] | null, practice = false): string {
+  // A practice match has no post: its final score shows at the commit.
+  if (practice && state === 'running') return 'Under review, then the final score after the commit';
+  if (practice && (state === 'scoring' || state === 'underReview')) return 'The final score after the commit';
+  if (practice && state === 'committed') return 'The final score stays until you clear the field';
   if (state === 'running') return 'Under review, then the final after you post';
   if (state === 'scoring' || state === 'underReview') return 'The final score after the commit and your post';
   if (state === 'committed') return 'After you post: the final score for 30 s, then Up next';
@@ -431,7 +452,7 @@ export function projectorThen(state: MatchRecord['state'] | null): string {
 }
 
 /** Cycle limits for the pace of play, the same as the screens use: shorter or longer cycles are not real cycles. */
-const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, cycles: 8 };
+const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, longestCycleSec: 45 * 60, cycles: 8 };
 const UPCOMING_STATES = new Set(['scheduled', 'loaded', 'replayPending']);
 
 function medianOf(values: number[]): number {
@@ -440,11 +461,25 @@ function medianOf(values: number[]): number {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
+type Timed = Pick<MatchRecord, 'startedAt' | 'match'>;
+
+/** The pace of play in seconds over these matches, or null: the screens' cycleSeconds. A schedule that plans long gaps has long cycles. */
+function paceOf(records: Timed[]): number | null {
+  const sorted = (times: Array<string | null>) => times.map((t) => Date.parse(t ?? '')).filter(Number.isFinite).sort((a, b) => a - b);
+  const gaps = (ms: number[]) => ms.slice(1).map((t, i) => (t - ms[i]!) / 1000);
+  const planned = gaps(sorted(records.map((r) => r.match.scheduledStart)));
+  const limit = Math.max(PACE.maxCycleSec, Math.min(PACE.longestCycleSec, planned.length ? medianOf(planned) * 1.5 : 0));
+  const recent = gaps(sorted(records.map((r) => r.startedAt))).filter((sec) => sec >= PACE.minCycleSec && sec <= limit).slice(-PACE.cycles);
+  return recent.length ? medianOf(recent) : null;
+}
+
 /**
  * When a match on this field starts, as the audience display, pit, and timer
  * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
  * an estimate from the pace of play once there is one, never earlier than now
- * or the published time; else the published time. Null when the match is not upcoming.
+ * or the published time; else the published time, or now for a playoff match
+ * past its time, because OpenArena made that time itself. The playoff matches
+ * after it follow as far apart as they were planned. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
@@ -462,21 +497,28 @@ export function upcomingStart(
     .map((r) => Date.parse(r.startedAt!))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
-  const cycles: number[] = [];
-  for (let i = 1; i < starts.length; i += 1) {
-    const sec = (starts[i]! - starts[i - 1]!) / 1000;
-    if (sec >= PACE.minCycleSec && sec <= PACE.maxCycleSec) cycles.push(sec);
-  }
-  const recent = cycles.slice(-PACE.cycles);
-  const cycle = recent.length ? medianOf(recent) : null;
+  const isBracket = (r: Timed) => (r.match.level === 'playoff' || r.match.level === 'final') && Number.isFinite(Date.parse(r.match.scheduledStart));
+  const here = Object.values(matches.byKey).filter(onField);
+  const pace = paceOf(here);
+  const playoffPace = paceOf(here.filter(isBracket));
+  /** The playoff match listed before. */
+  let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
-    if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
+    const bracket = isBracket(record);
+    const cycle = bracket ? playoffPace : pace;
+    let least = bracket && nowMs - scheduled >= 60_000 ? nowMs : scheduled;
+    if (bracket) {
+      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
+      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+    }
+    if ((cycle === null || prev === null) && bracket && least > scheduled) out = { atMs: least, kind: 'estimate' };
+    else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
     else {
       let at = Math.max(prev + cycle * 1000, nowMs);
-      if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
+      if (Number.isFinite(least)) at = Math.max(at, least);
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }

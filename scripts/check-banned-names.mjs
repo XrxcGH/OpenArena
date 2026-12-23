@@ -73,7 +73,6 @@ function checkFiles() {
     } catch {
       continue;
     }
-    // Check the path too.
     if (bannedNameHits(file).length) problems.push(`${file}: the file path uses a name OpenArena must not use.`);
     text.split('\n').forEach((line, i) => {
       if (bannedNameHits(line).length) problems.push(`${file}:${i + 1}: names an event, organization, or venue OpenArena must not name.`);

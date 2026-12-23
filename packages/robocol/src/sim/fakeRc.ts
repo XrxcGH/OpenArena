@@ -180,16 +180,6 @@ export class FakeRc {
     return this.active.name !== STOP_OPMODE;
   }
 
-  /** Whether actuators were live at time `t`, from the timeline. */
-  liveAt(t: number): boolean {
-    let live = false;
-    for (const s of this.timeline) {
-      if (s.at > t) break;
-      live = s.live;
-    }
-    return live;
-  }
-
   /** Times when a live interval began. */
   liveStarts(): number[] {
     const out: number[] = [];

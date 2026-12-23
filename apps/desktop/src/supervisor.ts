@@ -9,6 +9,12 @@ export const RESTART_LIMIT = 3;
 export const RESTART_WINDOW_MS = 10 * 60_000;
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
 export const RESTART_DELAY_MS = 1_000;
+/** How often a core that could not write its folder is started again. */
+export const FOLDER_RETRY_MS = 5_000;
+/** The watchdog counts the silence in short steps, so it sees when this app stood still too. */
+const WATCH_STEP_MS = 1_000;
+/** A step this much too long means the whole computer slept or stalled, not the core. */
+const PAUSE_MS = 1_000;
 
 export class RestartBudget {
   #times: number[] = [];
@@ -46,18 +52,23 @@ export type SupervisorEvent =
   | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
   | { t: 'restarting'; reason: string; restarts: number }
   | { t: 'gaveUp'; reason: string }
-  | { t: 'fatal'; says: string; suggestedPort?: number }
+  | { t: 'fatal'; says: string; suggestedPort?: number; retry?: boolean }
   | { t: 'planned' }
+  /** The core copies a backup, however long it takes; the next event says how it went on. */
+  | { t: 'restoring'; from: string }
   | { t: 'stopped' };
 
 export interface Timers {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
+  /** Milliseconds that never jump when someone sets the clock. */
+  clock(): number;
 }
 
 const realTimers: Timers = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  clock: () => performance.now(),
 };
 
 export class CoreSupervisor {
@@ -65,10 +76,21 @@ export class CoreSupervisor {
   #stopping = false;
   #gaveUp = false;
   #watchdog: unknown = null;
+  /** How long the core has been silent while this app was awake. */
+  #silentMs = 0;
+  /** True once a pause gave the core its full time again. Only once per silence, so an app that is always late still stops a core that hangs. */
+  #pardoned = false;
   #budget: RestartBudget;
   #restarts = 0;
   #planned = false;
+  /** The start that waits its turn, or null. */
+  #next: unknown = null;
   #restartLoses = false;
+  #running: string[] = [];
+  /** The core restores a backup: it cannot answer, and nothing here ends it. */
+  #restoring = false;
+  /** Starts the time a core has to stop, once its restore is over. */
+  #afterRestore: (() => void) | null = null;
 
   constructor(
     private readonly launch: () => CoreProcess,
@@ -86,28 +108,44 @@ export class CoreSupervisor {
   }
 
   #spawn(): void {
+    this.#dropNext();
     const proc = this.launch();
     this.#proc = proc;
     this.#restartLoses = false;
+    this.#running = [];
+    this.#restoring = false;
     let exited = false;
     let fatal = false;
+    let retry = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; restartLoses?: boolean };
-      if (msg?.t === 'heartbeat') this.#restartLoses = msg.restartLoses === true;
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[]; from?: string };
+      if (msg?.t === 'restoring') {
+        this.#restoring = true;
+        this.#clearWatchdog();
+        if (!this.#stopping) this.emit({ t: 'restoring', from: msg.from ?? '' });
+        return;
+      }
+      if (msg?.t === 'restored') this.#restoreOver(proc);
+      if (msg?.t === 'heartbeat') {
+        this.#restartLoses = msg.restartLoses === true;
+        this.#running = msg.running ?? [];
+      }
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       // A browser on this computer asked for it, or an event was chosen there.
       if (msg?.t === 'restart' && this.#proc === proc && !this.#planned) this.restart();
       if (msg?.t === 'fatal') {
-        // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
+        // A start failure with a reason (port in use, a damaged event) is not fixed by restarting. A disk that refuses writes may work later.
         fatal = true;
-        this.emit({ t: 'fatal', says: msg.says ?? 'The OpenArena core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}) });
+        retry = msg.retry === true;
+        this.emit({ t: 'fatal', says: msg.says ?? 'The OpenArena core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}), ...(retry ? { retry } : {}) });
       }
     });
     proc.onExit((code) => {
       if (exited) return;
       exited = true;
+      this.#restoring = false;
       this.#clearWatchdog();
       if (this.#proc === proc) this.#proc = null;
       if (this.#stopping) return this.emit({ t: 'stopped' });
@@ -116,9 +154,19 @@ export class CoreSupervisor {
         this.#planned = false;
         return this.#spawn();
       }
-      if (fatal) return;
+      if (fatal) {
+        if (retry) this.#spawnIn(FOLDER_RETRY_MS);
+        return;
+      }
       this.#restart(`The core stopped with code ${code ?? 'none'}.`);
     });
+  }
+
+  #restoreOver(proc: CoreProcess): void {
+    this.#restoring = false;
+    this.#afterRestore?.();
+    this.#afterRestore = null;
+    if (!this.#stopping) this.#armWatchdog(proc);
   }
 
   #restart(reason: string): void {
@@ -130,18 +178,51 @@ export class CoreSupervisor {
     }
     this.#restarts += 1;
     this.emit({ t: 'restarting', reason, restarts: this.#restarts });
-    this.timers.setTimeout(() => {
+    this.#spawnIn(RESTART_DELAY_MS);
+  }
+
+  #spawnIn(ms: number): void {
+    this.#dropNext();
+    this.#next = this.timers.setTimeout(() => {
+      this.#next = null;
       if (!this.#stopping) this.#spawn();
-    }, RESTART_DELAY_MS);
+    }, ms);
+  }
+
+  #dropNext(): void {
+    if (this.#next !== null) this.timers.clearTimeout(this.#next);
+    this.#next = null;
   }
 
   #armWatchdog(proc: CoreProcess): void {
     this.#clearWatchdog();
+    this.#silentMs = 0;
+    this.#pardoned = false;
+    this.#watch(proc);
+  }
+
+  #watch(proc: CoreProcess): void {
+    const step = Math.min(WATCH_STEP_MS, this.heartbeatTimeoutMs - this.#silentMs);
+    const from = this.timers.clock();
     this.#watchdog = this.timers.setTimeout(() => {
       if (this.#proc !== proc) return;
+      const took = this.timers.clock() - from;
+      if (took < step + PAUSE_MS) this.#silentMs += Math.max(took, step);
+      else if (this.#pardoned) this.#silentMs += step;
+      else {
+        // This app stood still as well, and the core's heartbeats may be waiting to be read.
+        this.#pardoned = true;
+        this.#silentMs = 0;
+      }
       // No heartbeat: the core is stuck. Kill it; the exit handler restarts it.
-      proc.kill();
-    }, this.heartbeatTimeoutMs);
+      if (this.#silentMs >= this.heartbeatTimeoutMs) proc.kill();
+      else this.#watch(proc);
+    }, step);
+  }
+
+  /** The system says the computer woke up: a core that is watched gets its full time to answer. */
+  woke(): void {
+    if (this.#proc && this.#watchdog !== null) this.#armWatchdog(this.#proc);
   }
 
   #clearWatchdog(): void {
@@ -153,10 +234,10 @@ export class CoreSupervisor {
    * Restarts the core on request, between matches, after a setup change. It
    * closes the log cleanly like stop(), then starts the core again. It does
    * not count against the crash budget, and it also starts a core that gave
-   * up or failed to start.
+   * up or failed to start. A core that restores a backup is starting already.
    */
   restart(graceMs = 5000): void {
-    if (this.#stopping) return;
+    if (this.#stopping || this.#restoring) return;
     this.emit({ t: 'planned' });
     const proc = this.#proc;
     this.#gaveUp = false;
@@ -176,19 +257,25 @@ export class CoreSupervisor {
     return this.#budget.used;
   }
 
-  /** Asks the core to close its log cleanly; kills it if it has not exited after `graceMs`. */
+  /** Asks the core to close its log cleanly; kills it if it has not exited after `graceMs`. That time starts after a restore, which always ends first. */
   stop(graceMs = 5000): Promise<void> {
     this.#stopping = true;
     this.#clearWatchdog();
+    this.#dropNext();
     const proc = this.#proc;
     if (!proc) return Promise.resolve();
     return new Promise((resolve) => {
-      const force = this.timers.setTimeout(() => {
-        proc.kill();
-        resolve();
-      }, graceMs);
+      let force: unknown = null;
+      const arm = () => {
+        force = this.timers.setTimeout(() => {
+          proc.kill();
+          resolve();
+        }, graceMs);
+      };
+      if (this.#restoring) this.#afterRestore = arm;
+      else arm();
       proc.onExit(() => {
-        this.timers.clearTimeout(force);
+        if (force !== null) this.timers.clearTimeout(force);
         resolve();
       });
       proc.send({ t: 'stop' });
@@ -198,6 +285,16 @@ export class CoreSupervisor {
   /** True when stopping the core now would lose a Stop All or banner change that is on no disk. */
   get restartLoses(): boolean {
     return this.#proc !== null && this.#restartLoses;
+  }
+
+  /** True while the core restores a backup. */
+  get restoring(): boolean {
+    return this.#restoring;
+  }
+
+  /** The names of the matches that run now. */
+  get running(): readonly string[] {
+    return this.#proc === null ? [] : this.#running;
   }
 
   get gaveUp(): boolean {

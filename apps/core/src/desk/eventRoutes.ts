@@ -1,0 +1,243 @@
+/** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
+
+import type { FieldMode } from '@openarena/event-log';
+import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { packChoices, profileFor } from './catalog.js';
+import type { DeskKit } from './kit.js';
+import type { SwitchTarget } from './eventSwitch.js';
+import { LIBRARY_SAYS } from './library.js';
+import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
+
+/** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
+const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
+
+function cleanTeam(t: Partial<Team>, programId: string): Team {
+  const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return {
+    number: s(t.number),
+    programId,
+    displayName: s(t.displayName),
+    shortName: s(t.shortName),
+    pronunciation: s(t.pronunciation),
+    city: s(t.city),
+    region: s(t.region),
+    pitLocation: s(t.pitLocation),
+    notes: s(t.notes),
+  };
+}
+
+/** Imported rows replace teams with the same number and add the rest. */
+function mergeTeams(existing: Team[], incoming: Team[]): Team[] {
+  const byNumber = new Map(existing.map((t) => [t.number, t]));
+  for (const t of incoming) byNumber.set(t.number, t);
+  return [...byNumber.values()];
+}
+
+export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen, stepUp, configChanged, setupChanged }: DeskKit): void {
+  on('POST', '/api/wizard/finish', (ctx) => {
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    const event = deps.events.event;
+    const missing = wizardMissing(event, deps.access.hasCode());
+    if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
+    if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+    configChanged('wizard', 'admin');
+    setupChanged();
+    json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
+  });
+
+  on('POST', '/api/event/settings', (ctx) => {
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    const patch = (ctx.body.settings ?? {}) as Partial<StoredEvent>;
+    if (typeof patch !== 'object' || patch === null) return refuse(ctx, 400, 'Send the settings to save.');
+    const current = deps.events.event ?? blankEvent();
+    const next: StoredEvent = { ...current };
+    for (const k of EVENT_FIELDS) if (k in patch) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
+    for (const k of Object.keys(patch)) {
+      if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `OpenArena does not know the setting "${k}".`);
+    }
+    if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
+    if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
+    if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
+    if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
+    if (next.pitList !== undefined && typeof next.pitList !== 'boolean') return refuse(ctx, 400, 'The pit list is on or off.');
+    if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
+    if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
+    if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');
+    // Backups are named by event key, so two events with one key would overwrite each other's backup.
+    if (next.eventKey && next.eventKey !== current.eventKey && deps.eventsLib.keyTakenByOther(next.eventKey)) return refuse(ctx, 409, LIBRARY_SAYS.keyTaken(next.eventKey));
+    if (current.wizardCompletedAt) {
+      if (next.eventKey !== current.eventKey) return refuse(ctx, 400, says('setup.eventKeyLocked'));
+      if (next.programId !== current.programId) return refuse(ctx, 400, 'The program cannot change after the wizard, because the event log is written for it.');
+      if (next.fieldSystemMode !== current.fieldSystemMode || next.fieldSystemSource !== current.fieldSystemSource) return refuse(ctx, 400, says('setup.modeUseSwitch'));
+      const problems = eventSettingsProblems(next);
+      if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    }
+    const engineProblems = deps.settingsProblems(next);
+    if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
+    deps.events.saveEvent(next);
+    configChanged('event', 'admin');
+    setupChanged();
+    json(ctx, 200, { ok: true, event: next });
+  });
+
+  on('POST', '/api/event/mode', async (ctx) => {
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    const event = deps.events.event;
+    if (!event?.wizardCompletedAt) return refuse(ctx, 409, 'Finish the first-run wizard first. It sets the mode.');
+    const target = ctx.body.mode as FieldMode;
+    if (target !== 'linked' && target !== 'allInOne') return refuse(ctx, 400, 'Choose linked or all-in-one.');
+    const fieldSystem = target === 'linked' ? str(ctx.body.fieldSystem, 40) || null : null;
+    if (fieldSystem && !profileFor(event.programId)?.fieldSystems.some((f) => f.source === fieldSystem)) return refuse(ctx, 400, 'Choose a field system this program lists.');
+    const reason = str(ctx.body.reason, 400);
+    const refusal = modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason);
+    if (refusal) return refuse(ctx, 409, refusal);
+    if (!(await stepUp(ctx))) return;
+    const state = deps.state();
+    const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
+    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
+    const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    try {
+      write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
+      write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    } catch (err) {
+      try {
+        deps.events.saveEvent(event);
+      } catch {
+        // The log's error is the one to report.
+      }
+      throw err;
+    }
+    setupChanged();
+    json(ctx, 200, { ok: true, event: next });
+  });
+
+  const teamRule = () => {
+    const profile = profileFor(deps.events.event?.programId ?? '');
+    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
+  };
+
+  /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
+  const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number), ctx.body.askPits === true);
+    if (refusal && ctx.body.allowLosing !== true) {
+      refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
+      return null;
+    }
+    return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
+  };
+
+  /** With a pit layout, imported pits are places on it. Says what became of them. */
+  const placeImported = (teams: readonly Team[]): string => {
+    const { pits, schedule } = deps.state();
+    const out = new Set(withdrawnTeams(schedule.edits));
+    const typed = teams.filter((t) => t.pitLocation && !out.has(t.number)).map((t) => ({ team: t.number, pit: t.pitLocation }));
+    if (pits.areas.length === 0 || typed.length === 0) return '';
+    const r = placeTyped(pits, typed);
+    if (r.placed.length > 0) write('desk.pits.set', { action: 'place', areas: r.pits.areas, placements: r.pits.placements, seed: r.pits.seed, teams: r.placed, byRole: 'admin' }, 'private', 'admin');
+    return typedPitWords(r);
+  };
+
+  on('POST', '/api/teams/import', (ctx) => {
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    const rule = teamRule();
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
+    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
+    if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
+    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
+    const listProblems = deps.teamListProblems(merged);
+    if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
+    const pits = pitsAfter(ctx, merged);
+    if (!pits) return;
+    const saved = deps.events.saveTeams(merged);
+    configChanged('teams', 'admin');
+    setupChanged();
+    const text = `${(pits.says as string | undefined) ?? ''}${placeImported(r.teams)}`.trim();
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
+  });
+
+  on('POST', '/api/teams/save', (ctx) => {
+    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    const rule = teamRule();
+    if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
+    if (!Array.isArray(ctx.body.teams)) return refuse(ctx, 400, 'Send the team list.');
+    const teams = (ctx.body.teams as Array<Partial<Team>>).map((t) => cleanTeam(t, rule.programId));
+    // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
+    if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
+    const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
+    const dup = duplicateNumbers(teams);
+    if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
+    problems.push(...deps.teamListProblems(teams));
+    if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    const pits = pitsAfter(ctx, teams);
+    if (!pits) return;
+    const saved = deps.events.saveTeams(teams);
+    configChanged('teams', 'admin');
+    setupChanged();
+    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
+  });
+
+  // Opening, making, and closing an event restart the core.
+  on('GET', '/api/events', (ctx) => {
+    if (!needDesk(ctx)) return;
+    json(ctx, 200, { ok: true, events: deps.eventsLib.list(), library: deps.eventsLib.info() });
+  });
+
+  /** The admin; or, before any admin code is set, this computer (the first event sets the code). */
+  const needEventAdmin = (ctx: Ctx): boolean => {
+    const firstRun = ctx.loopback && (!deps.deskTrust.windowRequired || ctx.deskTrusted) && !deps.access.hasCode();
+    return firstRun || needAdmin(ctx);
+  };
+  const byRoleOf = (ctx: Ctx) => (ctx.session?.roles.includes('admin') ? 'admin' : 'loopback');
+
+  const switchRoute =
+    (kind: SwitchTarget['kind']): Handler =>
+    async (ctx) => {
+      if (!needEventAdmin(ctx)) return;
+      let next: SwitchTarget;
+      if (kind === 'open') {
+        if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to open.');
+        next = { kind: 'open', id: ctx.body.id };
+      } else next = { kind };
+      const r = await deps.eventsLib.switchTo(next, byRoleOf(ctx), ctx.token);
+      if (!r.ok) return refuse(ctx, r.status, r.says);
+      json(ctx, 200, r);
+    };
+  on('POST', '/api/events/new', switchRoute('new'));
+  on('POST', '/api/events/open', switchRoute('open'));
+  on('POST', '/api/events/close', switchRoute('home'));
+
+  // For a browser on this computer. The OpenArena window restarts the core through its own bridge.
+  on('POST', '/api/core/restart', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    if (deps.eventsLib.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
+    // The core may not start again on a log it cannot write, and Stop All goes with it.
+    if (deps.unsaved() > 0) return refuse(ctx, 409, says(deps.unsavedKept() ? 'log.restartWaits' : 'log.restartLoses'));
+    // A chosen event has already stopped the robots and ended any running match.
+    const { byKey } = deps.state().matches;
+    if (!deps.eventsLib.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
+    json(ctx, 200, { ok: true, startedAt: deps.startedAt });
+    deps.restart();
+  });
+
+  on('GET', '/api/events/details', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const details = deps.eventsLib.deleteDetails(ctx.url.searchParams.get('id') ?? '');
+    if (!details) return refuse(ctx, 404, LIBRARY_SAYS.unknown);
+    json(ctx, 200, { ok: true, details });
+  });
+
+  // As strong as a restore: the admin's session, a yes, and the admin code typed again.
+  on('POST', '/api/events/delete', async (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const { pinnedSays } = deps.eventsLib.info();
+    if (pinnedSays) return refuse(ctx, 409, pinnedSays);
+    if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to delete.');
+    if (ctx.body.confirm !== true) return refuse(ctx, 400, LIBRARY_SAYS.deleteConfirm);
+    if (!deps.access.hasCode()) return refuse(ctx, 409, says('access.adminCodeFirst'));
+    if (!(await stepUp(ctx))) return;
+    const r = await deps.eventsLib.deleteEvent(ctx.body.id, byRoleOf(ctx));
+    if (!r.ok) return refuse(ctx, r.status, r.says);
+    json(ctx, 200, r);
+  });
+}

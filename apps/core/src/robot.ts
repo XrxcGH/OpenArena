@@ -21,7 +21,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
-import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type OpenArenaState, type Role } from '@openarena/domain';
+import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   MODE_D_TEST2_NOTE,
   ModeDController,
@@ -135,7 +135,7 @@ export interface RobotServiceDeps {
    * its cause, who pressed it, how, and whether it overrode the Official.
    * Absent (standalone tests): stopAll writes plain match.aborted lines itself.
    */
-  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number };
+  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed', only?: (r: MatchRecord) => boolean) => { aborted: string[]; overrides: string[]; failed: number };
 }
 
 /** The hub status panel, as GET /api/robot serves it. Display only. */
@@ -194,7 +194,7 @@ export interface StopForCloseResult {
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[] }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true }
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -208,6 +208,8 @@ interface Engine {
 }
 
 const RECENT_MAX = 30;
+/** Presses of the desktop Stop All key a late copy can still ask about. */
+const PRESSES_KEPT = 100;
 /** A Wi-Fi read older than this does not decide a practice action. */
 const WIFI_STALE_MS = 15_000;
 const STOPPED_WHILE_CHECKING = 'Robot control was turned off or Stop All was pressed while this was being checked. Turn it on again if you still want it.';
@@ -235,6 +237,11 @@ export class RobotService {
   private bench: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
+  /** The answers to the last presses of the desktop Stop All key, by press id: the app sends copies until one is answered. */
+  private readonly presses = new Map<string, RobotResult>();
+  private readonly startedAt = Date.now();
+  /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
+  private readonly leftRunning: ReadonlyMap<string, string | null>;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
   private stopGen = 0;
   /** A person turned robot control on since this core started. What an older run left in the log never counts. */
@@ -247,6 +254,7 @@ export class RobotService {
   private readonly benchSvc: BenchService | null;
 
   constructor(private readonly deps: RobotServiceDeps) {
+    this.leftRunning = new Map(Object.values(deps.getState().matches.byKey).filter((r) => r.state === 'running').map((r) => [r.match.matchKey, r.startedAt]));
     this.benchSvc = deps.machineDir
       ? new BenchService({
           machineDir: deps.machineDir,
@@ -485,7 +493,7 @@ export class RobotService {
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
-    if (action === 'stop-all') return this.stopAll(actor.label, body.via === 'desktopKey' ? 'desktopKey' : undefined);
+    if (action === 'stop-all') return body.via === 'desktopKey' ? this.stopKeyPress(actor.label, body.press) : this.stopAll(actor.label);
     const c = this.engine?.controller;
     if (action === 'disable') {
       this.stopGen += 1;
@@ -563,16 +571,37 @@ export class RobotService {
   }
 
   /**
+   * One press of the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
+   * stops everything, like the button. Only a later copy that finds a core started after the press looks at the time:
+   * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
+   */
+  private stopKeyPress(byRole: string, raw: unknown): RobotResult {
+    const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
+    if (typeof press.id !== 'string') return this.stopAll(byRole, 'desktopKey');
+    const done = this.presses.get(press.id);
+    if (done) return done.ok ? { ...done, view: this.view() } : done;
+    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
+    const r = this.stopAll(byRole, 'desktopKey', 'stopAll', late ? (press.at as number) : undefined);
+    this.presses.set(press.id, r);
+    if (this.presses.size > PRESSES_KEPT) this.presses.delete(this.presses.keys().next().value!);
+    return r;
+  }
+
+  /**
    * Stop All. Reports, per station, whether the STOP is on the wire or the
    * link refused it (and why). Nothing here claims the robot stopped: the
    * tiles show STOP received and OpMode ended when the robot confirms.
+   * With `before`, a time from before this core started, it stops only the
+   * matches that started by then: robot control is off when a core starts, so
+   * whatever a robot does now came later.
    */
-  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): RobotResult {
-    this.stopGen += 1;
-    const c = this.engine?.controller;
+  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
+    const only = (r: MatchRecord) => before === undefined || this.leftRunning.get(r.match.matchKey) === r.startedAt || !(Date.parse(r.startedAt ?? '') > before);
+    if (before === undefined) this.stopGen += 1;
+    const c = before === undefined ? this.engine?.controller : undefined;
     let matchKey: string | null = null;
     const stops: StationStopResult[] = [];
-    const bench = this.stopBench(byRole);
+    const bench = before === undefined ? this.stopBench(byRole) : { ran: false, queued: false };
     if (bench.ran) {
       stops.push({
         station: 'bench',
@@ -605,7 +634,7 @@ export class RobotService {
     let aborts: { aborted: string[]; overrides: string[] } | null = null;
     if (this.deps.abortRunning) {
       try {
-        const r = this.deps.abortRunning(byRole, via, cause);
+        const r = this.deps.abortRunning(byRole, via, cause, ...(before === undefined ? [] : [only]));
         this.logFailures += r.failed;
         aborts = { aborted: r.aborted, overrides: r.overrides };
       } catch {
@@ -615,7 +644,7 @@ export class RobotService {
     if (!aborts) {
       const matches = this.deps.getState().matches.byKey;
       for (const [key, record] of Object.entries(matches)) {
-        if (record.state !== 'running') continue;
+        if (record.state !== 'running' || !only(record)) continue;
         try {
           this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
         } catch {
@@ -623,7 +652,8 @@ export class RobotService {
         }
       }
     }
-    return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}) };
+    const later = before !== undefined && (Boolean(this.engine) || Boolean(this.bench?.running()) || Object.values(this.deps.getState().matches.byKey).some((r) => r.state === 'running'));
+    return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}), ...(later ? { later } : {}) };
   }
 
   private async setSetting(body: Record<string, unknown>, actor: RobotActor): Promise<RobotResult> {

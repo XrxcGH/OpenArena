@@ -278,6 +278,10 @@ describe('the Alliances and playoffs page', () => {
     const page = html(few);
     expect(page).toContain('3 ranked teams is too few for this season&#x27;s playoffs. The smallest playoff needs 4.');
     expect(page).toContain('Add teams and commit their matches, or run the event without playoffs.');
+    // With one of the three marked out, bringing it back is still too few.
+    few.playoffs.notPlaying = [SEEDS[2]!];
+    expect(html(few)).toContain('2 ranked teams is too few for this season&#x27;s playoffs. The smallest playoff needs 4.');
+    expect(html(few)).toContain('Add teams and commit their matches, or run the event without playoffs.');
   });
 
   it('splits Results into qualification and playoff results once the bracket is played', () => {
@@ -295,6 +299,7 @@ describe('the Alliances and playoffs page', () => {
     expect(reports).toContain('href="/api/export/alliances.csv"');
     expect(reports).toContain('Playoff bracket, with each series and its results');
     expect(reports).toContain('href="/api/export/playoffs.csv"');
+    expect(reports).toContain('href="/api/export/pits.csv"');
   });
 
   it('says it is loading the season pack, never a blank page', () => {

@@ -324,6 +324,14 @@ describe('teams not taking part in the playoffs', () => {
     expect((await mark('1', false)).status).toBe(409);
   });
 
+  it('says the real least number of teams, and to bring one back, when too few take part', async () => {
+    for (const t of seeds.slice(1)) expect((await mark(t, false)).status).toBe(200);
+    const r = await c.desk.post('/api/playoffs/selection/start', {});
+    expect(r.status).toBe(409);
+    expect(r.body.says).toBe("1 ranked team is too few for this season's playoffs. The smallest playoff needs 2. Bring back a team that is marked not taking part, or run the event without playoffs.");
+    for (const t of seeds.slice(1)) expect((await mark(t, true)).status).toBe(200);
+  });
+
   it('leaves an absent captain out, moves the lower captains up, and keeps the bracket size and the ranks', async () => {
     const standings = JSON.stringify(core.state().rankings.standings);
     const r = await mark(seeds[1]!, false);

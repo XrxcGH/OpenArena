@@ -47,9 +47,18 @@ describe('the desktop Stop All key', () => {
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true, says: 'STOP sent.' }] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Watch each robot tile.' });
     // No robot connected (always so on an FRC event): never points at robot tiles.
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). No robot is connected to OpenArena; any running match is stopped.' });
+    // On the Events home: what the press does to the match of the event that waits to open.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], waits: { saved: true, says: 'It stops Practice 1 in Shop A as soon as that event opens again.' } })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). It stops Practice 1 in Shop A as soon as that event opens again.' });
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } })).toEqual({ ok: false, says: 'This Stop All is not saved.' });
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: false, says: 'Red 1 is not linked.' }] }).ok).toBe(false);
     expect(stopAllOutcome('F13', 403, { ok: false, says: 'No.' }).says).toContain('Call for the team STOP');
     expect(stopAllOutcome('F13', 0, null).ok).toBe(false);
+    // A copy that came after a restart, with only a later match to stop.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: [], later: true })).toMatchObject({ ok: false, says: expect.stringContaining('press the key again') });
+    // It stopped the match of the press, and a later one runs on another field.
+    const both = stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['Q1'], later: true });
+    expect(both).toMatchObject({ ok: false, says: expect.stringContaining('It stopped what ran when you pressed the key.') });
+    expect(both.says).toContain('press the key again');
   });
 });
 
@@ -59,6 +68,7 @@ function rig(registerOk = true) {
   const saved: Array<string | null> = [];
   let sends = 0;
   let t = 1000;
+  let set = 0;
   const m = new StopKeyMachine({
     register: (a, cb) => {
       if (!registerOk) return false;
@@ -71,11 +81,12 @@ function rig(registerOk = true) {
       return { ok: true, says: `sent ${a}` };
     },
     focused: () => false,
-    now: () => t,
+    now: () => t + set,
+    elapsed: () => t,
     onPress: (p) => void presses.push(p),
     save: (a) => void saved.push(a),
   });
-  return { m, registered, presses, saved, sends: () => sends, advance: (ms: number) => (t += ms) };
+  return { m, registered, presses, saved, sends: () => sends, advance: (ms: number) => (t += ms), setClock: (by: number) => (set += by) };
 }
 
 describe('the Stop All key state machine', () => {
@@ -99,6 +110,27 @@ describe('the Stop All key state machine', () => {
     expect(r.presses.at(-1)).toMatchObject({ mode: 'armed', ok: true });
   });
 
+  it('tells the person at once when a press waits for its answer, and again when it is done', async () => {
+    const presses: StopKeyPress[] = [];
+    const m = new StopKeyMachine({
+      register: () => true,
+      unregister: () => {},
+      send: async (_a, waiting) => {
+        waiting({ ok: false, says: 'not yet' });
+        return { ok: true, says: 'done' };
+      },
+      focused: () => true,
+      now: () => 1000,
+      elapsed: () => 1000,
+      onPress: (p) => void presses.push(p),
+      save: () => {},
+    });
+    m.learn({ code: 'F13' });
+    m.arm();
+    await m.press();
+    expect(presses).toMatchObject([{ ok: false, says: 'not yet', wait: 'waiting' }, { ok: true, says: 'done', wait: 'over' }]);
+  });
+
   it('counts presses within 500 ms once', async () => {
     const r = rig();
     r.m.learn({ code: 'F14' });
@@ -110,6 +142,18 @@ describe('the Stop All key state machine', () => {
     r.advance(1);
     await r.m.press();
     expect(r.sends()).toBe(2);
+  });
+
+  it('counts a press after the computer clock was set back', async () => {
+    const r = rig();
+    r.m.learn({ code: 'F14' });
+    r.m.arm();
+    await r.m.press();
+    r.setClock(-600_000);
+    r.advance(1000);
+    await r.m.press();
+    expect(r.sends()).toBe(2);
+    expect(r.presses.at(-1)!.at).toBe(1000 - 600_000 + 1000);
   });
 
   it('is refused when another program owns the key', () => {

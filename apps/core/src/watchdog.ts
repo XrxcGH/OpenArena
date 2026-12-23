@@ -1,8 +1,10 @@
 /**
- * Watchdog stub. The core measures its own event-loop lag and sends a
- * heartbeat to the desktop app, which restarts the core if heartbeats stop
- * (see apps/desktop/src/supervisor.ts). Later lanes add per-source health.
+ * The core measures its own event-loop lag and sends a heartbeat to the
+ * desktop app, which restarts the core if heartbeats stop
+ * (apps/desktop/src/supervisor.ts).
  */
+
+import { matchName, type OpenArenaState } from '@openarena/domain';
 
 export interface Heartbeat {
   t: 'heartbeat';
@@ -12,7 +14,14 @@ export interface Heartbeat {
   lastSeq: number;
   /** True when a stop or restart now would lose a Stop All or banner change. */
   restartLoses: boolean;
+  /** The names of the matches that run now, for the question before OpenArena stops. */
+  running: string[];
 }
+
+export const runningMatches = (state: OpenArenaState): string[] =>
+  Object.values(state.matches.byKey)
+    .filter((r) => r.state === 'running')
+    .map((r) => matchName(r.match));
 
 /** How far back the worst lag reaches. */
 export const LAG_WINDOW_MS = 10 * 60_000;
@@ -27,10 +36,7 @@ export class LoopLagMonitor {
   /** The worst lag since the core started. */
   lifetimeMaxLagMs = 0;
 
-  /**
-   * maxLagMs is the worst lag in the last 10 minutes, so one spike at start
-   * or after sleep stops warning.
-   */
+  /** The worst lag in the window, so one spike at start or after sleep stops warning. */
   get maxLagMs(): number {
     const from = this.now() - LAG_WINDOW_MS;
     let max = this.lagMs;
@@ -74,9 +80,9 @@ export class LoopLagMonitor {
   }
 }
 
-export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, everyMs = 1000): () => void {
+export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, running: () => string[], everyMs = 1000): () => void {
   const timer = setInterval(() => {
-    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses() });
+    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running() });
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);

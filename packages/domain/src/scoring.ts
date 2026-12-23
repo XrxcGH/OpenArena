@@ -1,10 +1,6 @@
 /**
- * Score breakdowns and the reference evaluator.
- *
- * Scorers enter a breakdown; the evaluator turns it into points per side by
- * the season pack's declarative scoring schema. Every surface, the head
- * referee panel, rankings, and exports use this one evaluator, so no two
- * places can add up a match differently.
+ * The one evaluator that turns a breakdown into points per side by the season
+ * pack's scoring schema, so no two places can add up a match differently.
  */
 
 import type { Aggregate, FieldSelector, RankingPointRule, ScoringField, SeasonPack } from '@openarena/schemas';
@@ -132,7 +128,6 @@ export function emptyBreakdown(pack: SeasonPack, sides: Array<{ id: string; team
   return breakdown;
 }
 
-/** Checks entered values against the schema: kinds, bounds, and choices. */
 export function checkBreakdown(pack: SeasonPack, breakdown: MatchBreakdown): BreakdownProblem[] {
   const problems: BreakdownProblem[] = [];
   const check = (f: ScoringField, value: EntryValue | undefined, path: string) => {
@@ -194,7 +189,6 @@ export function packParts(pack: SeasonPack): string[] {
   return out;
 }
 
-/** Points, aggregates, contributions, and parts for every side. Pure. */
 export function computeSideScores(pack: SeasonPack, sideIds: string[], breakdown: MatchBreakdown): Record<string, SideScoreDetail> {
   const fields = new Map(pack.scoringSchema.fields.map((f) => [f.id, f]));
   const credited: Record<string, Contribution[]> = Object.fromEntries(sideIds.map((id) => [id, []]));

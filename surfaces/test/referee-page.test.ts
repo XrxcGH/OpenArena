@@ -42,7 +42,7 @@ function review(n: number, red: string[] = ['99901', '99902'], patch: { state?: 
 const nothingWaiting = { ok: true, matchKey: null, candidates: [], view: null, stations: [], reviewWaiting: 'Waiting.' };
 
 /** Runs referee.js against a core whose answer the test sets. */
-async function panel(first: unknown) {
+async function panel(first: unknown, season: unknown = { pack: null, profile: null }) {
   vi.useFakeTimers();
   vi.resetModules();
   const page = new El('body');
@@ -53,7 +53,7 @@ async function panel(first: unknown) {
     page.append(el);
     ids.set(id, el);
   }
-  const core = { answer: first as unknown, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string; http?: number; code?: string }, /** The answer after a right code. */ signedIn: null as unknown };
+  const core = { answer: first as unknown, season, down: false, /** Posts still to be taken with no answer. */ lost: 0, commits: [] as Array<{ matchKey: string; dq: string[] }>, posts: [] as Array<[string, any]>, marks: {} as Record<string, string[]>, returns: [] as Array<{ matchKey: string; reason: string }>, refuse: null as null | { ok: false; says: string; http?: number; code?: string }, /** The answer after a right code. */ signedIn: null as unknown };
   vi.stubGlobal('window', { addEventListener: () => undefined });
   let focused: El | null = null;
   vi.stubGlobal('document', {
@@ -98,7 +98,7 @@ async function panel(first: unknown) {
       if (right) core.answer = core.signedIn ?? core.answer;
       return { ok: right, status: right ? 200 : 403, json: async () => (right ? { ok: true } : { ok: false, says: 'That code is not right.' }) };
     }
-    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : answer) : { pack: null, profile: null };
+    const body = url.startsWith('/api/review') ? (init?.method === 'POST' ? (core.refuse ?? { ok: true }) : answer) : core.season;
     const status = (body as { http?: number }).http ?? 200;
     return { ok: status < 400, status, json: async () => structuredClone(body) };
   });
@@ -130,7 +130,7 @@ async function panel(first: unknown) {
     for (const fn of form!.listeners.get('submit') ?? []) fn({ preventDefault: () => undefined });
     await vi.advanceTimersByTimeAsync(10);
   };
-  return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent };
+  return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent, match: () => ids.get('tb-match')!.textContent };
 }
 
 // The first import of the page and everything it uses is slow on a busy computer.
@@ -241,7 +241,78 @@ describe('the head referee panel after a restore', () => {
   });
 });
 
+describe('the head referee panel when the desk moves on', () => {
+  /** Runs `body` with a public state the test can change. */
+  const withState = async (pub: Record<string, unknown>, body: () => Promise<void>) => {
+    const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
+    vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => pub }));
+    await body();
+    vi.doUnmock('../shared/tablet.js');
+  };
+
+  it('takes the game of the event that is open now', async () => {
+    const game = (packId: string, points: number) => ({ pack: { packId, periods: [], stations: [], scoringFields: [{ id: 'major', label: 'Major fouls', scope: 'side', kind: 'count', entry: 'headReferee', points, credit: { to: 'opponent' } }] }, profile: null });
+    const pub = { meta: { eventKey: 'a' }, event: { seasonPackId: 'one', fields: [] } as Record<string, unknown> };
+    await withState(pub, async () => {
+      const fouls = review(1);
+      Object.assign(fouls.view, { paths: { 's.red.major': { label: 'Major fouls', kind: 'count', side: 'red', entry: 'headReferee', min: 0, max: null } } });
+      const p = await panel(fouls, game('one', 20));
+      expect(p.text()).toContain('20 points');
+      p.core.season = game('two', 15);
+      Object.assign(pub, { meta: { eventKey: 'b' }, event: { seasonPackId: 'two', fields: [] } });
+      await p.poll();
+      expect(p.text()).toContain('15 points');
+      expect(p.text()).not.toContain('20 points');
+    });
+  });
+
+  it('drops a notice once the review has moved on, and not before', async () => {
+    const p = await panel(review(4));
+    p.sendBack.click();
+    p.core.answer = review(4, undefined, { state: 'scoring' });
+    await p.press('Send back');
+    await p.poll();
+    expect(p.text()).toContain('Sent back to the scorers.');
+    const sent = review(4, undefined, { state: 'scoring' });
+    Object.assign(sent.view, { counts: { sentFinal: 1, stations: 2 } });
+    p.core.answer = sent;
+    await p.poll();
+    expect(p.text()).not.toContain('Sent back to the scorers.');
+  });
+
+  it('drops a notice of an event that is no longer open', async () => {
+    const pub = { meta: { eventKey: 'a' }, event: { fields: [] } };
+    await withState(pub, async () => {
+      const p = await panel({ ...nothingWaiting, restoredAwaitingConfirm: true, nextUnplayed: 'qm2', nextUnplayedTitle: 'Qualification 2' });
+      p.core.answer = nothingWaiting;
+      await p.press('Confirm the next match is Qualification 2');
+      await p.poll();
+      expect(p.text()).toContain('Next match confirmed.');
+      pub.meta = { eventKey: 'b' };
+      await p.poll();
+      expect(p.text()).not.toContain('Next match confirmed.');
+    });
+  });
+
+  it('never calls a practice match the event record', async () => {
+    const practice = review(4);
+    Object.assign(practice.view, { practice: true });
+    const p = await panel(practice);
+    const sheet = await p.commit();
+    expect(sheet).toContain('A practice match does not count.');
+    expect(sheet).not.toContain("the event's record");
+    expect(p.text()).toContain('Committed. Practice only, it does not count.');
+    expect(p.text()).not.toContain('event record');
+  });
+});
+
 describe('the head referee panel bar', () => {
+  it('names the match in short on a phone, where the full name does not fit', async () => {
+    expect((await panel(review(4))).match()).toBe('Qualification 4');
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 700px)' }));
+    expect((await panel(review(4))).match()).toBe('Q4');
+  });
+
   it("names the field by the event's label, never by its id", async () => {
     const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
     vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => ({ event: { fields: [{ fieldId: '1', label: 'North field' }] } }) }));

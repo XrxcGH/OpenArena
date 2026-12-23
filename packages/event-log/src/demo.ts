@@ -1,14 +1,10 @@
 /**
- * The demo-mode writer: a simulated all-in-one event on fictional data, with
- * no sources, written through this package's envelope.
+ * The demo-mode writer: a simulated all-in-one event on fictional data. It is
+ * program-neutral. A callback supplies each match's scores; without one, each
+ * side gets a seeded whole-number score and no breakdown.
  *
- * It is program-neutral. A scenario names the program, its sides (alliance
- * colors, or tables for table play), the fictional team numbers, and the
- * pack's periods; a scorer callback supplies each match's scores. With no
- * scorer, each side gets a seeded whole-number score and no breakdown.
- *
- * Output is deterministic: the same scenario and seed give byte-identical
- * NDJSON, so golden logs can be regenerated and compared in CI.
+ * The same scenario and seed give byte-identical NDJSON, so golden logs can be
+ * regenerated and compared in CI.
  */
 
 import { SCHEMA_VERSION, formatAt, type AnyEnvelope, type Confidence, type Visibility } from './envelope.js';
@@ -17,7 +13,7 @@ import { formatMatchKey } from './keys.js';
 import { toNdjsonLine } from './ndjson.js';
 import { createUlidFactory } from './ulid.js';
 
-/** A small seeded generator (mulberry32), so a demo run reproduces exactly. Returns [0, 1). */
+/** mulberry32: seeded numbers in [0, 1). */
 export function createSeededRandom(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -35,7 +31,6 @@ export interface DemoPeriod {
 }
 
 export interface DemoScenario {
-  /** Program profile id. */
   program: string;
   eventKey: string;
   /** Side ids in order: alliance colors, or table ids for table play. */
@@ -107,12 +102,10 @@ export interface DemoCommitted {
   payload: Record<string, unknown>;
 }
 
-/** The stream name OpenArena writes for an event. */
 export function demoStreamName(eventKey: string): string {
   return `openarena:${eventKey}`;
 }
 
-/** Program-neutral default scores: a seeded whole number per side, no breakdown. */
 export const defaultDemoScorer: DemoScorer = (match, random) => {
   const sides = match.sides.map((s) => ({ id: s.id, score: Math.floor(random() * 121) }));
   return { sides, entries: sides.map((s) => ({ side: s.id, pack: { score: s.score } })) };
@@ -131,7 +124,7 @@ function compareTotals(sides: Array<{ id: string; score: number }>): MatchResult
   return { winner: sorted[0]!.id, tie: false };
 }
 
-/** Problems with a scenario, as sentences. The writer refuses a scenario with any. */
+/** The writer refuses a scenario with any problem. */
 export function demoScenarioProblems(s: DemoScenario): string[] {
   const problems: string[] = [];
   const perMatch = s.sides.length * s.teamsPerSide;
@@ -148,7 +141,27 @@ export function demoScenarioProblems(s: DemoScenario): string[] {
   return problems;
 }
 
-/** Writes a whole demo event: setup, a schedule, every match from load to post, one correction, and the close. */
+/** A seeded shuffle of the teams, then a rotation. A demo stand-in, not the event generator. */
+function demoSchedule(scenario: DemoScenario, random: () => number): MatchScheduled[] {
+  const order = [...scenario.teams];
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [order[i], order[j]] = [order[j]!, order[i]!];
+  }
+  const perMatch = scenario.sides.length * scenario.teamsPerSide;
+  return Array.from({ length: scenario.matchCount }, (_, i) => ({
+    matchKey: formatMatchKey({ level: 'qualification', number: i + 1 }),
+    level: 'qualification',
+    number: i + 1,
+    fieldId: scenario.fieldId,
+    scheduledStart: formatAt(new Date(scenario.startMs + i * scenario.cycleSec * 1000), scenario.offsetMinutes),
+    sides: scenario.sides.map((id, s) => ({
+      id,
+      teams: Array.from({ length: scenario.teamsPerSide }, (_, k) => order[(i * perMatch + s * scenario.teamsPerSide + k) % order.length]!),
+    })),
+  }));
+}
+
 export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}): AnyEnvelope[] {
   const problems = demoScenarioProblems(scenario);
   if (problems.length > 0) throw new Error(problems.join(' '));
@@ -196,51 +209,27 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
   emit(setupMs + 1000, 'event.mode.set', { fieldMode: 'allInOne', previous: null, official: false, reason: 'Demo event on fictional teams. No field system runs it.' }, { by: 'admin' });
   emit(setupMs + 1001, 'desk.mode.changed', { byRole: 'admin', afterMatch: null }, { by: 'admin' });
 
-  // Schedule: a seeded shuffle of the teams, then a rotation. A demo stand-in, not the event generator.
-  const order = [...scenario.teams];
-  for (let i = order.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [order[i], order[j]] = [order[j]!, order[i]!];
-  }
-  const perMatch = scenario.sides.length * scenario.teamsPerSide;
-  const matches: DemoMatch[] = [];
-  const scheduled: MatchScheduled[] = [];
-  for (let i = 0; i < scenario.matchCount; i += 1) {
-    const number = i + 1;
-    const matchKey = formatMatchKey({ level: 'qualification', number });
-    const sides: SideTeams[] = scenario.sides.map((id, s) => ({
-      id,
-      teams: Array.from({ length: scenario.teamsPerSide }, (_, k) => order[(i * perMatch + s * scenario.teamsPerSide + k) % order.length]!),
-    }));
-    matches.push({ matchKey, number, sides });
-    scheduled.push({
-      matchKey,
-      level: 'qualification',
-      number,
-      fieldId: scenario.fieldId,
-      scheduledStart: formatAt(new Date(scenario.startMs + i * scenario.cycleSec * 1000), scenario.offsetMinutes),
-      sides,
-    });
-  }
+  const scheduled = demoSchedule(scenario, random);
   const draftId = `draft-${scenario.seed}`;
   emit(setupMs + 2000, 'schedule.generated', {
     level: 'qualification',
     method: 'demo-rotation',
     seed: String(scenario.seed),
-    matchesPerTeam: Math.floor((scenario.matchCount * perMatch) / scenario.teams.length),
+    matchesPerTeam: Math.floor((scenario.matchCount * scenario.sides.length * scenario.teamsPerSide) / scenario.teams.length),
     draftId,
   }, { by: 'admin' });
   emit(setupMs + 3000, 'schedule.published', { level: 'qualification', matches: scheduled }, { by: 'admin' });
 
-  for (const [i, match] of matches.entries()) {
+  for (const [i, { matchKey, number, sides }] of scheduled.entries()) {
+    const match: DemoMatch = { matchKey, number, sides };
     const start = scenario.startMs + i * scenario.cycleSec * 1000;
     const end = start + scenario.matchSeconds * 1000;
-    const key = { matchKey: match.matchKey };
-    emit(start - 30_000, 'match.loaded', { matchKey: match.matchKey, fieldId: scenario.fieldId, sides: match.sides, isReplay: false }, { ...key, by: 'desk' });
-    emit(start, 'match.started', { matchKey: match.matchKey, fieldId: scenario.fieldId }, { ...key, by: 'desk', matchClock: 0 });
+    const key = { matchKey };
+    emit(start - 30_000, 'match.loaded', { ...key, fieldId: scenario.fieldId, sides: match.sides, isReplay: false }, { ...key, by: 'desk' });
+    emit(start, 'match.started', { ...key, fieldId: scenario.fieldId }, { ...key, by: 'desk', matchClock: 0 });
     for (const period of scenario.periods) {
       const at = start + period.startSec * 1000;
-      emit(at, 'match.period', { matchKey: match.matchKey, period: period.id, startsAt: formatAt(new Date(at), scenario.offsetMinutes) }, { ...key, matchClock: period.startSec });
+      emit(at, 'match.period', { ...key, period: period.id, startsAt: formatAt(new Date(at), scenario.offsetMinutes) }, { ...key, matchClock: period.startSec });
     }
     emit(end, 'match.ended', key, { ...key, matchClock: scenario.matchSeconds });
 
@@ -251,13 +240,13 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
       const role = `scorer:${entry.side}`;
       const atMs = end + 10_000 + n * 100;
       const pack = { stationId: entry.side, device: 'demo-tablet', seq: match.number, enteredAt: formatAt(new Date(atMs), scenario.offsetMinutes), ...entry.pack };
-      emit(atMs, 'score.scorer.committed', { matchKey: match.matchKey, side: entry.side, scorerRole: role, rev: 1, pack }, { ...key, by: role });
+      emit(atMs, 'score.scorer.committed', { ...key, side: entry.side, scorerRole: role, rev: 1, pack }, { ...key, by: role });
     });
     (score.fouls ?? []).forEach((foul, n) => {
-      emit(end + 20_000 + n * 100, 'foul.entered', { matchKey: match.matchKey, side: foul.side, foul: foul.foul, count: foul.count, refereeRole: 'headReferee', matchClock: null }, { ...key, by: 'headReferee' });
+      emit(end + 20_000 + n * 100, 'foul.entered', { ...key, side: foul.side, foul: foul.foul, count: foul.count, refereeRole: 'headReferee', matchClock: null }, { ...key, by: 'headReferee' });
     });
-    emit(end + 30_000, 'score.review.started', { matchKey: match.matchKey, reviewerRole: 'headReferee' }, { ...key, by: 'headReferee' });
-    emit(end + 40_000, 'score.review.decided', { matchKey: match.matchKey, decision: 'approved', reviewerRole: 'headReferee' }, { ...key, by: 'headReferee' });
+    emit(end + 30_000, 'score.review.started', { ...key, reviewerRole: 'headReferee' }, { ...key, by: 'headReferee' });
+    emit(end + 40_000, 'score.review.decided', { ...key, decision: 'approved', reviewerRole: 'headReferee' }, { ...key, by: 'headReferee' });
     const final = emit(end + 40_001, 'score.final', finalPayload(scenario, match, score), { ...key, by: 'headReferee' });
     emit(end + 40_002, 'match.committed', key, { ...key, by: 'headReferee' });
     committed.set(match.matchKey, { match, eventId: final.id, payload: final.data });
@@ -268,11 +257,11 @@ export function writeDemoEvent(scenario: DemoScenario, options: DemoOptions = {}
       const fix = correct(match, score, random);
       const side = match.sides[0]!;
       const team = side.teams[0]!;
-      emit(end + 50_000, 'desk.score.dispute', { matchKey: match.matchKey, team, state: 'disputed' }, { ...key, by: 'headReferee' });
+      emit(end + 50_000, 'desk.score.dispute', { ...key, team, state: 'disputed' }, { ...key, by: 'headReferee' });
       const fixed = emit(end + 55_000, 'score.corrected', { ...finalPayload(scenario, match, fix.score), reason: fix.reason, supersedes: final.id }, { ...key, by: 'official' });
       committed.set(match.matchKey, { match, eventId: fixed.id, payload: fixed.data });
       if (options.rank) emit(end + 55_001, 'rankings.updated', { ...options.rank([...committed.values()]) }, { visibility: 'public' });
-      emit(end + 55_002, 'desk.score.dispute', { matchKey: match.matchKey, team, state: 'corrected' }, { ...key, by: 'headReferee' });
+      emit(end + 55_002, 'desk.score.dispute', { ...key, team, state: 'corrected' }, { ...key, by: 'headReferee' });
     }
   }
 
@@ -293,7 +282,6 @@ function finalPayload(scenario: DemoScenario, match: DemoMatch, score: DemoMatch
   };
 }
 
-/** The demo event as NDJSON text, one envelope per line. */
 export function demoEventNdjson(scenario: DemoScenario, options: DemoOptions = {}): string {
   return writeDemoEvent(scenario, options).map(toNdjsonLine).join('');
 }

@@ -1,0 +1,189 @@
+/**
+ * What this computer still knows of an event's log beyond the log file itself: the snapshot beside it, and the backups
+ * of the same event. A disk can leave zeros, or nothing, where saved entries were, and the file alone may then look
+ * whole. Nothing here changes a file, and no copy is used by itself: a person restores a backup.
+ */
+
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { AnyEnvelope } from '@openarena/event-log';
+import { initialState, isPracticeMatch, matchShort, type LogDamage, type OpenArenaState } from '@openarena/domain';
+import { backupFolderName, backupInfo } from './allinone/backup.js';
+import { EventFolder } from './folder.js';
+import { readStreamFile, readStreams, streamFileName, streamName, type LogReadResult } from './log.js';
+import type { Snapshot } from './snapshots.js';
+import { replay } from './state/reduce.js';
+import { endsWithin } from './watchdog.js';
+
+/** A backup folder can be on a drive or a network that does not answer. The start does not wait longer for it. */
+const BACKUP_WAIT_MS = 3000;
+
+export interface KnownLog {
+  /** The last entry known to have been in the log. */
+  throughSeq: number;
+  /** The backup that has the most entries this log lacks, or null. */
+  backup: NonNullable<LogDamage['backup']> | null;
+  /** The ids of every entry in that backup. */
+  inBackup?: ReadonlySet<string>;
+  /** The matches with a result there. */
+  results: Map<string, KnownResult>;
+}
+
+export interface KnownLogs {
+  /** By the name of the log file. */
+  logs: Map<string, KnownLog>;
+  /** The backup folder, or a backup in it, did not answer or could not be read. */
+  backupsUnread: boolean;
+}
+
+interface KnownResult {
+  /** The match, in the short form. */
+  name: string;
+  /** The entry its score is from, or ''. Ids sort by time. */
+  score: string;
+  posted: boolean;
+}
+
+function resultsIn(state: OpenArenaState): KnownLog['results'] {
+  const results: KnownLog['results'] = new Map();
+  for (const [key, r] of Object.entries(state.matches.byKey)) {
+    if (isPracticeMatch(r.match) || (r.state !== 'committed' && r.state !== 'posted')) continue;
+    results.set(key, { name: matchShort(r.match), score: state.scoring.results[key]?.eventId ?? '', posted: r.state === 'posted' });
+  }
+  return results;
+}
+
+const snapshotFile = (folder: EventFolder, stream: string): string => folder.path('snapshots', streamFileName(stream).replace(/\.ndjson$/, '.json'));
+
+/** The snapshot of a stream, whichever version wrote it: here only its last entry and its results count. */
+function fromSnapshot(folder: EventFolder, stream: string): KnownLog | null {
+  try {
+    const snap = JSON.parse(readFileSync(snapshotFile(folder, stream), 'utf8')) as Snapshot;
+    if (snap.stream !== stream || !Number.isInteger(snap.throughSeq)) return null;
+    return { throughSeq: snap.throughSeq, backup: null, results: resultsIn(snap.state) };
+  } catch {
+    return null;
+  }
+}
+
+/** When setup of the event in this folder was finished: its own for every event, also with the same key. */
+function setUpAt(dir: string): string | null {
+  return new EventFolder(dir).readJsonSafe<{ wizardCompletedAt?: string | null }>('event.json')?.wizardCompletedAt ?? null;
+}
+
+/** A log file as it is now, and its size. */
+type LogHere = LogReadResult & { bytes: number };
+
+function logHere(folder: EventFolder, stream: string): LogHere {
+  const file = folder.path('logs', streamFileName(stream));
+  try {
+    return { ...readStreamFile(file, stream), bytes: existsSync(file) ? statSync(file).size : 0 };
+  } catch {
+    // Opening the log says what is wrong with it. Until then no backup has more.
+    return { events: [], damaged: false, tornTail: false, bytes: Infinity };
+  }
+}
+
+/**
+ * A backup's copy of a stream, when it goes on after the last good entry of the log here. An entry's id is its own, so
+ * the same id at the same place means the same log up to there. A log with no good entry goes by the event's setup. The
+ * core logs each backup after it is made, so a log that nothing happened to is never the start of its backup. Throws
+ * when the backup cannot be read.
+ */
+async function fromBackup(folder: EventFolder, base: string, stream: string, here: LogHere, dir: string, name: string): Promise<KnownLog | null> {
+  const file = join('logs', streamFileName(stream));
+  try {
+    const { length } = await readFile(join(dir, file));
+    // The usual case, and a quick one: a whole log with everything its backup has.
+    if (!here.damaged && length <= here.bytes) return null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  const mine = here.events;
+  const theirs = readStreamFile(join(dir, file), stream).events;
+  const last = mine.at(-1);
+  if (theirs.length <= mine.length || (last ? theirs[last.seq - 1]!.id !== last.id : setUpAt(dir) === null || setUpAt(dir) !== setUpAt(folder.root))) return null;
+  const all = readStreams(new EventFolder(dir), base);
+  return {
+    throughSeq: theirs.length,
+    backup: { name, path: dir, writtenAt: backupInfo(dir).writtenAt, throughSeq: theirs.length },
+    inBackup: new Set(all.map((e) => e.id)),
+    results: resultsIn(replay(all, initialState())),
+  };
+}
+
+/** Reads what is known of each stream of an event. `target` null: no backups to look in. */
+export async function knownLogs(folder: EventFolder, base: string, eventKey: string, target: { path: string; isDefault: boolean } | null): Promise<KnownLogs> {
+  const known = new Map<string, KnownLog>();
+  // A log file that is gone leaves its snapshot, and the first one may be only in a backup.
+  const streams = [base];
+  for (let n = 2; [folder.path('logs', streamFileName(streamName(base, n))), snapshotFile(folder, streamName(base, n))].some((f) => existsSync(f)); n += 1) streams.push(streamName(base, n));
+  const add = (stream: string, more: KnownLog | null): void => {
+    const file = streamFileName(stream);
+    const have = known.get(file);
+    if (!more) return;
+    if (!have) return void known.set(file, more);
+    for (const [key, r] of more.results) {
+      const old = have.results.get(key);
+      have.results.set(key, old ? { name: r.name, score: r.score > old.score ? r.score : old.score, posted: r.posted || old.posted } : r);
+    }
+    have.throughSeq = Math.max(have.throughSeq, more.throughSeq);
+    if (more.backup && more.backup.throughSeq > (have.backup?.throughSeq ?? 0)) Object.assign(have, { backup: more.backup, inBackup: more.inBackup });
+  };
+  for (const stream of streams) add(stream, fromSnapshot(folder, stream));
+  if (!target) return { logs: known, backupsUnread: false };
+  const here = new Map(streams.map((s) => [s, logHere(folder, s)]));
+  let late = false;
+  let unread = false;
+  const look = async (): Promise<void> => {
+    const first = backupFolderName(eventKey);
+    const names = await readdir(target.path).catch((err: NodeJS.ErrnoException) => {
+      // The folder on this computer is made with the first backup. Any other one may be on a drive that is not plugged in.
+      unread = !(target.isDefault && err.code === 'ENOENT');
+      return [] as string[];
+    });
+    for (const name of names.filter((x) => x === first || (x.startsWith(`${first}-`) && /^\d+$/.test(x.slice(first.length + 1))))) {
+      for (const stream of streams) {
+        const found = await fromBackup(folder, base, stream, here.get(stream)!, join(target.path, name), name).catch(() => {
+          unread = true;
+          return null;
+        });
+        if (late) return;
+        add(stream, found);
+      }
+    }
+  };
+  late = !(await endsWithin(look(), BACKUP_WAIT_MS));
+  return { logs: known, backupsUnread: unread || late };
+}
+
+/**
+ * What staff enter and a restore of an older backup would take out: matches, scores, fouls, cards, alliances, and the
+ * schedule. Not what a start or the match clock writes by itself.
+ */
+const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(pits|schedule)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
+
+/** The damaged logs, each with what is known to be missing from it and from the results now. At most one says to restore its backup. */
+export function withMissing(damaged: readonly LogDamage[], { logs, backupsUnread }: KnownLogs, state: OpenArenaState, entries: () => readonly AnyEnvelope[]): LogDamage[] {
+  if (damaged.length === 0) return [];
+  const all = entries();
+  const out = damaged.map((damage): LogDamage => {
+    const unread = backupsUnread ? { backupsUnread } : {};
+    const k = logs.get(damage.file);
+    if (!k || k.throughSeq <= damage.lastGoodSeq) return { ...damage, ...unread };
+    const matches: string[] = [];
+    for (const [key, was] of k.results) {
+      const now = state.matches.byKey[key];
+      const there = now?.state === 'posted' || (now?.state === 'committed' && !was.posted);
+      if (!there || (state.scoring.results[key]?.eventId ?? '') < was.score) matches.push(was.name);
+    }
+    const { backup, inBackup } = k;
+    const wentOn = backup !== null && all.some((e) => STAFF_ENTRY.test(e.type) && !inBackup?.has(e.id));
+    return { ...damage, missingThrough: k.throughSeq, missingMatches: matches, backup, ...(wentOn ? { onlyLook: true } : {}), ...(backup ? {} : unread) };
+  });
+  // The newest file's backup also has what was entered after the older damage.
+  const newest = [...out].reverse().find((d) => d.backup);
+  return out.map((d) => (d.backup && d !== newest ? { ...d, onlyLook: true } : d));
+}

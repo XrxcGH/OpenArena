@@ -5,8 +5,10 @@
  * The bus listener only notes the match and sets a timer, so it does no
  * scoring math inside `bus.publish` (which also runs inside the Stop All
  * append). The totals are read and written from this feed's own timer, never
- * from a request or the match timer. A match that closes, stops, or reloads
- * drops its live score and any pending update.
+ * from the match timer, and from a request only at the commit, so the last
+ * change is shown before it. A match that is posted, stops, or reloads
+ * drops its live score and any pending update. A committed match keeps the last
+ * one until its post, so a screen opened then shows what the others show.
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
@@ -29,7 +31,7 @@ export interface LiveScoreDeps {
 const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost']);
 
 /** Events after which a match has no live score. */
-const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.committed', 'desk.practice.closed']);
+const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.posted', 'desk.practice.closed']);
 
 function sameSides(a: LiveSides | undefined, b: LiveSides): boolean {
   return !!a && a.length === b.length && a.every((s, i) => s.id === b[i]!.id && s.score === b[i]!.score);
@@ -50,9 +52,11 @@ export class LiveScoreFeed {
     if (ev.type === 'score.realtime') {
       const sides = (ev.data as unknown as { sides?: unknown }).sides;
       if (Array.isArray(sides)) this.#last.set(k, sides.map((s: { id: string; score: number }) => ({ id: String(s.id), score: Number(s.score) })));
-    } else if (CLEARS.has(ev.type)) {
-      this.#last.delete(k);
-      this.#lastAt.delete(k);
+    } else if (CLEARS.has(ev.type) || ev.type === 'match.committed') {
+      if (ev.type !== 'match.committed') {
+        this.#last.delete(k);
+        this.#lastAt.delete(k);
+      }
       const t = this.#pending.get(k);
       if (t) clearTimeout(t);
       this.#pending.delete(k);
@@ -64,10 +68,20 @@ export class LiveScoreFeed {
     this.track(ev);
     if (!TRIGGERS.has(ev.type)) return;
     const k = (ev.data as { matchKey?: unknown } | undefined)?.matchKey;
-    if (typeof k === 'string') this.#schedule(k);
+    if (typeof k === 'string') this.schedule(k);
   };
 
-  #schedule(k: string): void {
+  /** Writes an update that still waits for its time now. */
+  flush(k: string): void {
+    const t = this.#pending.get(k);
+    if (!t) return;
+    clearTimeout(t);
+    this.#pending.delete(k);
+    this.#emit(k);
+  }
+
+  /** Writes a match's totals after the gap, when they are not the last ones written. */
+  schedule(k: string): void {
     if (this.#stopped || this.#pending.has(k)) return;
     const gap = this.d.gapMs ?? LIVE_SCORE_GAP_MS;
     const wait = Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now());

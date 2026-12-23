@@ -18,7 +18,7 @@ Program profiles and season packs: the data that tells OpenArena how a program p
 
 ## What a pack holds
 
-- `periods`: each with a unique id, start and end in seconds from match start, and the robot phase (`auto`, `teleop`, or `null` when robots must be still).
+- `periods`: each with a unique id, start and end in seconds from match start, and the robot phase (`auto`, `teleop`, or `null` when robots must be still). `scoreLabel` names the points filed under a period when they cover more than that period, such as all of TELEOP.
 - `clockAxis`: whether the displayed clock counts down or up, and which periods it skips. `playSeconds` must equal the periods it counts.
 - `sounds`: one cue per boundary, with the sound described in words. No sound files ship yet.
 - `scoringSchema`: the fields scorers enter (per robot, per side, or per shared field element), the points per unit, who the points go to, and named aggregates that ranking points and tiebreakers read.

@@ -18,6 +18,7 @@ export const SAYS = {
   firstMatchLate: { what: 'No match is loaded yet.', todo: 'The first match is running late.' },
   noEvent: { what: 'No event is open.', todo: 'Open an event, or set one up, in OpenArena on the event computer.' },
   noSchedule: { what: 'No match schedule is published yet.', todo: 'The desk publishes it on the Schedule page.' },
+  allPlayed: { what: 'All matches are played.', todo: '' },
   noRankings: { what: 'Rankings appear after the first match is committed.', todo: '' },
   loaded: { what: 'Teams are setting up for this match.', todo: 'The match starts when the field is ready.' },
   running: { what: 'Match in progress.', todo: '' },
@@ -179,8 +180,11 @@ export const ARENA_WORDS = {
  */
 export const PANEL_SAYS = {
   'review.allSent': { what: 'All {count} stations sent final.', todo: '' },
+  'review.bothSent': { what: 'Both stations sent final.', todo: '' },
   'review.commitNote': { what: 'Commit makes this the event\'s record.', todo: 'A change after this is a correction with a written reason.' },
+  'review.commitPractice': { what: 'A practice match does not count.', todo: '' },
   'review.committed': { what: 'Committed. This result is now the event record.', todo: 'The desk posts it to the screens.' },
+  'review.committedPractice': { what: 'Committed. Practice only, it does not count.', todo: '' },
   'review.diffMany': { what: '{count} values differ between stations.', todo: 'Settle each one, then commit.' },
   'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
   'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
@@ -201,6 +205,7 @@ export const PANEL_SAYS = {
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
+  'review.settledBoth': { what: 'Both differences are settled.', todo: '' },
   'review.settledOne': { what: 'The one difference is settled.', todo: '' },
   'review.unfinished': { what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' },
   'review.unfinishedRest': { what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' },
@@ -255,8 +260,11 @@ export const nextPeriodIn = (label, time) => `${label} in ${time}`;
 /** The center line when a transition comes first: "TELEOP next". @param {string} label */
 export const nextPeriodNext = (label) => `${label} next`;
 
-/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
-export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
+/** Up to this many minutes ahead a countdown says something. */
+const COUNTDOWN_MAX_MIN = 12 * 60;
+
+/** A start time's kind and how soon: "Estimate \u00b7 in 11 min". A time that has passed, or is another day, has no countdown. @param {string} kind ESTIMATE, SCHEDULED, or LATE @param {number} minutes */
+export const startsIn = (kind, minutes) => (kind === LATE ? LATE : minutes > COUNTDOWN_MAX_MIN ? kind : minutes < 1 ? `${kind} \u00b7 under 1 min` : `${kind} \u00b7 in ${minutes} min`);
 
 /** Who plays at a station next: "Estimate \u00b7 Demo Team 6 at Red 2". @param {string} kind @param {string} who @param {string} station */
 export const stationNextLine = (kind, who, station) => `${kind} \u00b7 ${who} at ${station}`;

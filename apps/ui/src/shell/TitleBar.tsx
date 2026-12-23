@@ -3,8 +3,7 @@
  * (File, Edit, View, Event, Help); centered in the window, "OpenArena", a rule,
  * and the page, event, and field mode; right, the beta chip and Settings. On
  * Windows the native window buttons sit over its right end. Everything that is
- * not a control is a drag region. There is no icon until OpenArena has one,
- * and never the Groundwork mark here.
+ * not a control is a drag region. Never the Groundwork mark here.
  * Narrow windows drop center segments, then label text, then the center, and
  * last fold the menus into one Menu button (titlebarLayout.ts).
  * Alt or F10 moves to the menus; Alt plus a menu's underlined letter opens it.

@@ -174,7 +174,7 @@ describe('changing a published schedule', () => {
   });
 
   it('lets the Official correct a mistaken zero no-show away', async () => {
-    const noShows = async () => (await d.admin.get('/api/export/schedule.csv')).text.split(/\r?\n/).find((l) => l.startsWith('qm1,'))!.split(',').at(-2);
+    const noShows = async () => (await d.admin.get('/api/export/schedule.csv')).text.split(/\r?\n/).find((l) => l.startsWith('qm1,'))!.split(',').at(-5);
     expect(await noShows()).toBe(noShowTeam);
     const r = await d.ref.post('/api/correction', { matchKey: 'qm1', dq: [], reason: 'The robot was there after all.' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -221,13 +221,26 @@ describe('changing a published schedule', () => {
     expect(core.state().schedule.edits!.map((e) => e.kind)).toEqual(['swap', 'noShow', 'withdraw', 'lateTeam']);
   });
 
+  it('ranks a team added after a result at once, and writes nothing when the teams are the same', async () => {
+    const ranked = () => core.state().rankings.standings!.rows.map((r) => r.team);
+    const before = ranked();
+    expect(before).toContain('99910');
+    expect((await d.admin.post('/api/teams/import', { csv: 'number,displayName\n99911,Shop Late Team 3' })).status).toBe(200);
+    expect(ranked().sort()).toEqual([...before, '99911'].sort());
+    expect(core.state().rankings.standings!.asOfMatch).toBe('qm1');
+    const writes = () => core.log.events.filter((e) => e.type === 'rankings.updated').length;
+    const n = writes();
+    expect((await d.admin.post('/api/teams/import', { csv: 'number,displayName\n99911,Shop Late Team Three' })).status).toBe(200);
+    expect(writes()).toBe(n);
+  });
+
   it('exports every change with its reason, and marks changed matches in schedule.csv', async () => {
     const changes = await d.admin.get('/api/export/schedule-changes.csv');
     expect(changes.status).toBe(200);
     for (const word of ['Team swapped', 'No-show', 'Team withdrawn', 'Late team added', 'Shop test swap', 'Robot not here', 'Left early', 'Arrived late']) expect(changes.text).toContain(word);
     const schedule = await d.admin.get('/api/export/schedule.csv');
-    expect(schedule.text).toMatch(/surrogates,noShows,changed\r?\n/);
-    expect(schedule.text).toMatch(/^qm1,.*,yes\r?$/m);
+    expect(schedule.text).toMatch(/surrogates,noShows,changed,localDate,localTime,timeZone\r?\n/);
+    expect(schedule.text).toMatch(/^qm1,.*,yes,\d{4}-\d{2}-\d{2},\d{2}:\d{2},[^,]+\r?$/m);
     const bundle = await d.admin.get('/api/export/bundle.json');
     expect(bundle.body.scheduleChanges).toHaveLength(4);
   });

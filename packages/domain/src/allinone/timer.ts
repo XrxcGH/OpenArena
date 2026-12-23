@@ -1,8 +1,4 @@
-/**
- * The match clock, computed from the season pack's periods and clock axis.
- * Pure: the core's runtime timer, every surface's clock, and the sound cues
- * all read the same numbers from here.
- */
+/** The match clock from the season pack's periods and clock axis, shared by the core's timer, every surface, and the sound cues. */
 
 import { matchLengthSec, periodAt, type Period, type SeasonPack, type SoundCue } from '@openarena/schemas';
 

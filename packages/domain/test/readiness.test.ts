@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   initialState,
   nextMatch,
+  matchPace,
   paceWords,
   readinessHeadline,
   readinessItems,
@@ -48,6 +49,8 @@ describe('readinessItems', () => {
     const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null } }));
     expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network']);
     expect(readinessHeadline(items)).toBe('3 things to check before the first match.');
+    expect(readinessHeadline(items, true)).toBe('3 things to check.');
+    expect(readinessHeadline([], true)).toBe('Nothing to check.');
     expect(readinessHeadline(readinessItems(happy({ teams: 0 })))).toBe('1 thing to check before the first match.');
     expect(item(readinessItems(happy({ teams: 1 })), 'teams').says).toBe('1 team.');
     noDashes(items);
@@ -152,6 +155,14 @@ describe('paceWords', () => {
     expect(paceWords(at, t + 6 * 60_000)).toBe('6 min behind');
     expect(paceWords(at, t + 65 * 60_000)).toBe('1 h 5 min behind');
     expect(paceWords(at, t - 10 * 60_000)).toBe('On time');
+  });
+
+  it('says nothing about a playoff match OpenArena timed itself', () => {
+    const match = (level: string) => ({ level, scheduledStart: at }) as MatchRecord['match'];
+    expect(['playoff', 'final'].map((l) => matchPace(match(l), 'allInOne', t + 6 * 60_000))).toEqual([null, null]);
+    expect(matchPace(match('qualification'), 'allInOne', t + 6 * 60_000)).toBe('6 min behind');
+    // A linked field system's playoff times were set by someone.
+    expect(matchPace(match('playoff'), 'linked', t + 6 * 60_000)).toBe('6 min behind');
   });
 });
 

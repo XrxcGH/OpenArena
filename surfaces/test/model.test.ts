@@ -79,6 +79,8 @@ describe('the match on the field', () => {
       expect(line.what.length).toBeGreaterThan(0);
     }
     expect(matchStatusLine(null)).toEqual(SAYS.noMatch);
+    // Committed and waiting for its post: nothing final is on the screen yet.
+    expect(matchStatusLine(record(1, 'committed', [], []))).toEqual(SAYS.committedHeld);
     expect(matchStatusLine(record(1, 'scoring', [], []))).toEqual(SAYS.scoring);
   });
 });
@@ -173,6 +175,46 @@ describe('pace of play', () => {
     const next = stateWith([record(1, 'scheduled', ['99903'], ['99904'])]);
     expect(upcomingWithTimes(next, T0 + 59_000).map((t) => t.label)).toEqual([SCHEDULED]);
     expect(upcomingWithTimes(next, T0 + 60_000).map((t) => [t.label, t.atMs])).toEqual([[LATE, T0]]);
+  });
+
+  it('does not call a playoff match late when OpenArena made its time', () => {
+    const r = record(1, 'scheduled', ['99903'], ['99904']);
+    const s = stateWith([{ ...r, match: { ...r.match, level: 'playoff', set: 1 } }]);
+    const own = { ...s, mode: { ...s.mode, fieldMode: 'allInOne' as const } };
+    const linked = { ...s, mode: { ...s.mode, fieldMode: 'linked' as const } };
+    expect(upcomingWithTimes(own, T0 + 59_000).map((t) => [t.label, t.atMs])).toEqual([[SCHEDULED, T0]]);
+    expect(upcomingWithTimes(own, T0 + 600_000).map((t) => [t.label, t.atMs])).toEqual([[ESTIMATE, T0 + 600_000]]);
+    expect(upcomingWithTimes(linked, T0 + 600_000).map((t) => t.label)).toEqual([LATE]);
+  });
+
+  it('has a pace of play when the schedule plans long gaps between matches', () => {
+    const planned = (n: number, state: string, startedAt: string | null = null) => {
+      const r = record(n, state, ['99901'], ['99902'], { startedAt });
+      return { ...r, match: { ...r.match, scheduledStart: iso(T0 + (n - 1) * 26 * 60_000) } };
+    };
+    const s = stateWith([...[1, 2, 3].map((n) => planned(n, 'posted', iso(T0 + (n - 1) * 26 * 60_000 + 20_000))), planned(4, 'scheduled'), planned(5, 'scheduled')]);
+    expect(cycleSeconds(s)).toBe(26 * 60);
+    expect(upcomingWithTimes(s, T0 + 81 * 60_000).map((t) => t.label)).toEqual([ESTIMATE, ESTIMATE]);
+    // A night between two matches is never a cycle.
+    const next = record(2, 'posted', ['99901'], ['99902'], { startedAt: iso(T0 + 86_400_000) });
+    const night = stateWith([planned(1, 'posted', iso(T0)), { ...next, match: { ...next.match, scheduledStart: iso(T0 + 86_400_000) } }]);
+    expect(cycleSeconds(night)).toBeNull();
+  });
+
+  it('spaces late playoff matches as OpenArena planned them, whatever the pace in qualification was', () => {
+    const at = (n: number, min: number) => {
+      const r = record(n, 'scheduled', ['99901'], ['99902']);
+      return { ...r, match: { ...r.match, matchKey: `sf${n}m1`, level: 'playoff', set: n, number: 1, scheduledStart: iso(T0 + min * 60_000) } };
+    };
+    const qual = (n: number, min: number) => {
+      const r = record(n, 'posted', ['99901'], ['99902'], { startedAt: iso(T0 + min * 60_000) });
+      return { ...r, match: { ...r.match, scheduledStart: iso(T0 + min * 60_000) } };
+    };
+    for (const quals of [[], [qual(1, 0), qual(2, 26), qual(3, 52)]]) {
+      const s = stateWith([...quals, at(1, 90), at(2, 99), at(3, 120)]);
+      expect(upcomingWithTimes(s, T0 + 60 * 60_000).map((t) => [t.label, t.atMs])).toEqual([90, 99, 120].map((m) => [SCHEDULED, T0 + m * 60_000]));
+      expect(upcomingWithTimes(s, T0 + 127 * 60_000).map((t) => [t.label, t.atMs])).toEqual([127, 136, 157].map((m) => [ESTIMATE, T0 + m * 60_000]));
+    }
   });
 
   it('puts a loaded match first', () => {

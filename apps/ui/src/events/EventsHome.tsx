@@ -43,13 +43,14 @@ export function rowBadges(e: EventSummary): ReactNode[] {
   const out: ReactNode[] = [];
   if (e.movedAside) out.push(<span key="aside" className="badge info">{says('events.movedAside')}</span>);
   if (e.status === 'setup') out.push(<span key="setup" className="badge warn">Setup not finished</span>);
-  if (e.status === 'damaged') out.push(<span key="damaged" className="badge err">Cannot read its settings</span>);
+  if (e.repairable) out.push(<span key="damaged" className="badge warn">Settings file damaged, repaired when opened</span>);
+  else if (e.status === 'damaged') out.push(<span key="damaged" className="badge err">Cannot read its settings</span>);
   if (e.keyClash) out.push(<span key="clash" className="badge warn">Same key as another event</span>);
   return out;
 }
 
-/** True when a row cannot be opened: its settings cannot be read, or another event has its key. */
-export const cannotOpen = (e: EventSummary): boolean => e.status === 'damaged' || e.keyClash;
+/** True when a row cannot be opened: its settings cannot be read or repaired, or another event has its key. */
+export const cannotOpen = (e: EventSummary): boolean => (e.status === 'damaged' && !e.repairable) || e.keyClash;
 
 /** The folder to name with an event, when its name and dates or its key do not tell it from another one. */
 export const folderNote = (e: EventSummary): string => ((e.name || e.shortName) && (e.sameName || e.keyClash || e.movedAside) ? `in the folder ${e.id}` : '');
@@ -84,23 +85,27 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
           </tr>
         </thead>
         <tbody>
-          {events.map((e) => (
-            <tr key={e.id}>
-              <td>
-                <div>{e.name || 'Not named yet'}</div>
-                {e.movedAside ? <div className="muted mono">{e.id}</div> : null}
-                {e.shortName ? <div className="muted">{e.shortName}</div> : null}
-                {rowBadges(e).length > 0 ? <div className="row">{rowBadges(e)}</div> : null}
-                {keptLine(e) ? <div className="muted">{keptLine(e)}</div> : null}
-              </td>
-              <td className="mono">{e.eventKey || 'None yet'}</td>
-              <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>
-              <td>{program(e.programId)}</td>
-              <td>{e.fieldSystemMode ? <span className="badge info">{modeWord(e.fieldSystemMode)}</span> : <span className="muted">Not chosen</span>}</td>
-              <td>{lastOpened(e.lastOpenedAt)}</td>
-              <td>{action(e)}</td>
-            </tr>
-          ))}
+          {events.map((e) => {
+            const badges = rowBadges(e);
+            const kept = keptLine(e);
+            return (
+              <tr key={e.id}>
+                <td>
+                  <div>{e.name || 'Not named yet'}</div>
+                  {e.movedAside ? <div className="muted mono">{e.id}</div> : null}
+                  {e.shortName ? <div className="muted">{e.shortName}</div> : null}
+                  {badges.length > 0 ? <div className="row">{badges}</div> : null}
+                  {kept ? <div className="muted">{kept}</div> : null}
+                </td>
+                <td className="mono">{e.eventKey || 'None yet'}</td>
+                <td>{dateRange(e.startDate, e.endDate) || 'Not set'}</td>
+                <td>{program(e.programId)}</td>
+                <td>{e.fieldSystemMode ? <span className="badge info">{modeWord(e.fieldSystemMode)}</span> : <span className="muted">Not chosen</span>}</td>
+                <td>{lastOpened(e.lastOpenedAt)}</td>
+                <td>{action(e)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </TableBox>

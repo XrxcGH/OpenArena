@@ -1,8 +1,7 @@
 /**
- * State snapshots: every 500 events or every 60 seconds, whichever comes
- * first. A snapshot only speeds up a start; the log stays the record. So a
- * snapshot that cannot be written never fails anything, and one from another
- * version is ignored: that version may have computed the state another way.
+ * State snapshots only speed up a start; the log stays the record. So one that
+ * cannot be written never fails anything, and one from another version is
+ * ignored: that version may have computed the state another way.
  */
 
 import { existsSync, readFileSync } from 'node:fs';

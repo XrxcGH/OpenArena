@@ -15,6 +15,7 @@ import {
   PIT_LIST_ROWS,
   PIT_RANK_ROWS,
   PIT_SCHEDULE_ROWS,
+  allPlayed,
   deckRows,
   deckTimesNote,
   dqDecided,
@@ -182,7 +183,7 @@ export function scheduleView(state, nowMs, opts) {
   const field = fields.length === 1 && fields[0] ? fieldLabel(state, fields[0]) : '';
   const full = nowCardLine([field, onDeck ? onDeckNote(matchShort(onDeck.record.match)) : '']);
   // The on-deck card names the match too, so a note with no room keeps the field.
-  const note = field && full.length > NOTE_LINE ? field : full;
+  const note = allPlayed(state) ? SAYS.allPlayed.what : field && full.length > NOTE_LINE ? field : full;
   const ids = shown[0]?.record.match.sides.map((s) => s.id) ?? [];
   const teams = shown.reduce((max, r) => Math.max(max, ...r.record.match.sides.map((s) => s.teams.length)), 0);
   return { rows, note, timesNote: deckTimesNote(shown), sides: ids.map((id) => ({ id, label: sideLabel(id, labels) })), teams };

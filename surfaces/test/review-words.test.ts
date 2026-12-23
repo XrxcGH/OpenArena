@@ -139,6 +139,7 @@ describe('the review band', () => {
 
   it('does not say that no values differed', () => {
     expect(reviewBand(base)).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: '' });
+    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 2 }, settled: 2 })).toMatchObject({ what: 'Both stations sent final. Nothing blocks the commit.', todo: 'Both differences are settled.' });
   });
 
   it('waits for a station that has an entry but has not sent final', () => {
@@ -161,6 +162,7 @@ describe('the review band', () => {
 
   it('says committed once the result is the record', () => {
     expect(reviewBand({ ...base, committed: true }).what).toBe('Committed. This result is now the event record.');
+    expect(reviewBand({ ...base, committed: true, practice: true })).toEqual({ tone: 'go', icon: 'check', what: 'Committed. Practice only, it does not count.', todo: '' });
   });
 
   it('says a commit did not finish, and whether the score is saved', () => {

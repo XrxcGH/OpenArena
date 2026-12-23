@@ -98,7 +98,7 @@ describe('practice matches at the desk', () => {
   });
 
   it('a stopped practice match offers Run again, Score what was played, and Discard', () => {
-    const html = render('matches', practiceState({ ...pm2, state: 'aborted' }));
+    const html = render('matches', practiceState({ ...pm2, state: 'aborted', startedAt: new Date().toISOString() }));
     for (const text of ['Run again', 'Score what was played', 'Discard', 'This practice match was stopped.']) expect(html).toContain(text);
     expect(html).not.toContain('Set for replay');
   });

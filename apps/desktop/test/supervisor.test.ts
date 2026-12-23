@@ -13,6 +13,13 @@ class FakeTimers implements Timers {
   clearTimeout(handle: unknown): void {
     this.#queue = this.#queue.filter((t) => t.id !== handle);
   }
+  clock(): number {
+    return this.now;
+  }
+  /** The whole computer stands still: time passes and no timer runs until it is over. */
+  pause(ms: number): void {
+    this.now += ms;
+  }
   advance(ms: number): void {
     const end = this.now + ms;
     for (;;) {
@@ -20,7 +27,7 @@ class FakeTimers implements Timers {
       const next = this.#queue[0];
       if (!next || next.at > end) break;
       this.#queue.shift();
-      this.now = next.at;
+      this.now = Math.max(this.now, next.at);
       next.fn();
     }
     this.now = end;
@@ -105,6 +112,45 @@ describe('core supervisor', () => {
     expect(procs[0]!.killed).toBe(true);
   });
 
+  it('never ends a core that restores a backup, however long that takes, and watches it again after that', () => {
+    const { timers, procs, events, sup } = setup();
+    sup.start();
+    procs[0]!.say({ t: 'restoring', from: 'usb' });
+    expect(events.at(-1)).toEqual({ t: 'restoring', from: 'usb' });
+    expect(sup.restoring).toBe(true);
+    timers.advance(20 * 60_000);
+    sup.woke();
+    sup.restart();
+    timers.advance(20 * 60_000);
+    expect(procs).toHaveLength(1);
+    expect(procs[0]!.killed).toBe(false);
+    expect(procs[0]!.sent).toEqual([]);
+    procs[0]!.say({ t: 'restored' });
+    expect(sup.restoring).toBe(false);
+    timers.advance(9_000);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1_001);
+    expect(procs[0]!.killed).toBe(true);
+  });
+
+  it('a stop waits for the restore to end, and only then for the core', async () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    procs[0]!.send = () => undefined;
+    procs[0]!.say({ t: 'restoring', from: 'usb' });
+    let stopped = false;
+    const done = sup.stop().then(() => (stopped = true));
+    timers.advance(20 * 60_000);
+    await Promise.resolve();
+    expect([procs[0]!.killed, stopped]).toEqual([false, false]);
+    procs[0]!.say({ t: 'restored' });
+    timers.advance(4_999);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1);
+    expect(procs[0]!.killed).toBe(true);
+    await done;
+  });
+
   it('knows when a stop would lose a Stop All or banner change, until the core says it is kept or is gone', () => {
     const { timers, procs, sup } = setup();
     sup.start();
@@ -118,6 +164,19 @@ describe('core supervisor', () => {
     expect(sup.restartLoses).toBe(false);
     timers.advance(1000);
     expect(sup.restartLoses).toBe(false);
+  });
+
+  it('knows which matches run, until the core says they ended or is gone', () => {
+    const { procs, sup } = setup();
+    sup.start();
+    expect(sup.running).toEqual([]);
+    procs[0]!.say({ t: 'heartbeat', running: ['Qualification 4'] });
+    expect(sup.running).toEqual(['Qualification 4']);
+    procs[0]!.say({ t: 'heartbeat', running: [] });
+    expect(sup.running).toEqual([]);
+    procs[0]!.say({ t: 'heartbeat', running: ['Qualification 5'] });
+    procs[0]!.exit(1);
+    expect(sup.running).toEqual([]);
   });
 
   it('gives up after 3 restarts in 10 minutes', () => {
@@ -140,12 +199,114 @@ describe('core supervisor', () => {
     expect(events.map((e) => e.t)).toEqual(['fatal']);
   });
 
+  it('tries again every 5 seconds when the core could not write its folder, without spending the crash budget', () => {
+    const { timers, procs, events, sup } = setup(1);
+    sup.start();
+    for (let i = 0; i < 20; i += 1) {
+      procs[i]!.say({ t: 'fatal', says: 'OpenArena cannot write to its event folder.', retry: true });
+      procs[i]!.exit(1);
+      timers.advance(4_999);
+      expect(procs).toHaveLength(i + 1);
+      timers.advance(1);
+      expect(procs).toHaveLength(i + 2);
+    }
+    expect(events.every((e) => e.t === 'fatal' && e.retry === true)).toBe(true);
+    expect(sup.restartsInWindow).toBe(0);
+    procs[20]!.say({ t: 'ready', port: 8720 });
+    expect(events.at(-1)).toMatchObject({ t: 'ready' });
+    timers.advance(6_000);
+    expect(procs).toHaveLength(21);
+  });
+
+  it('a restart or a stop asked for while it waits starts one core or none', async () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    procs[0]!.exit(1);
+    sup.restart();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(2);
+    procs[1]!.say({ t: 'fatal', says: 'x', retry: true });
+    procs[1]!.exit(1);
+    sup.restart();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(3);
+    procs[2]!.say({ t: 'fatal', says: 'x', retry: true });
+    procs[2]!.exit(1);
+    await sup.stop();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(3);
+  });
+
   it('stops cleanly without restarting', async () => {
     const { procs, events, sup } = setup();
     sup.start();
     await sup.stop();
     expect(procs[0]!.sent).toEqual([{ t: 'stop' }]);
     expect(events.map((e) => e.t)).toEqual(['stopped']);
+  });
+});
+
+describe('a pause of the whole computer', () => {
+  const beat = (p: FakeProc) => p.say({ t: 'heartbeat' });
+  const start = () => {
+    const s = setup();
+    s.sup.start();
+    s.procs[0]!.say({ t: 'ready', port: 1 });
+    return s;
+  };
+
+  it('does not cost a healthy core, however long and however often', () => {
+    const { timers, procs, events, sup } = start();
+    for (const ms of [12_000, 14_000, 11_000, 3_600_000, 12_000, 10_001]) {
+      beat(procs[0]!);
+      timers.advance(400);
+      timers.pause(ms);
+      // The app's own timer runs before the waiting heartbeats are read.
+      timers.advance(900);
+      beat(procs[0]!);
+      timers.advance(5_000);
+      beat(procs[0]!);
+    }
+    expect(procs[0]!.killed).toBe(false);
+    expect(procs).toHaveLength(1);
+    expect(sup.restartsInWindow).toBe(0);
+    expect(events.map((e) => e.t)).toEqual(['ready']);
+  });
+
+  it('leaves the core its full time to answer after it, and no longer', () => {
+    const { timers, procs } = start();
+    timers.advance(8_000);
+    timers.pause(20_000);
+    timers.advance(9_900);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(1_200);
+    expect(procs[0]!.killed).toBe(true);
+  });
+
+  it('does not save a core that hangs while this app is slow too', () => {
+    const { timers, procs } = start();
+    for (let i = 0; i < 25 && !procs[0]!.killed; i += 1) {
+      timers.pause(3_000);
+      timers.advance(0);
+    }
+    expect(procs[0]!.killed).toBe(true);
+    expect(timers.now).toBeLessThanOrEqual(40_000);
+  });
+
+  it('the system says it woke: the count starts again, but never for a core that is stopping', () => {
+    const { timers, procs, sup } = start();
+    timers.advance(9_500);
+    sup.woke();
+    timers.advance(9_500);
+    expect(procs[0]!.killed).toBe(false);
+    timers.advance(501);
+    expect(procs[0]!.killed).toBe(true);
+    timers.advance(1_000);
+    procs[1]!.send = () => undefined;
+    sup.restart(60_000);
+    sup.woke();
+    timers.advance(30_000);
+    expect(procs[1]!.killed).toBe(false);
   });
 });
 

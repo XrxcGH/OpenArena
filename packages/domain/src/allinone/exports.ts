@@ -8,13 +8,16 @@ import { matchName, type ScheduledMatch } from '../match.js';
 import { DISPUTE_WORDS, DRAW_NOTE, outcomeWords, rankingColumns, rankingValue } from '../labels.js';
 import { RECORD_LINE, type Correction, type CorrectionChange, type Dispute, type MatchResult, type Standings } from '../results.js';
 import type { StationEntry } from '../scoring.js';
+import { isValidTimeZone } from '../wizard.js';
 import { toCsv, type CsvCell } from './csv.js';
 import { flattenBreakdown, type FlatValues } from './review.js';
 import type { TeamRecord } from './teams.js';
 import type { ScheduleEdit } from '../schedule.js';
 import { NO_SHOW_WORDS, SCHEDULE_EDIT_WORDS } from './schedule-edit.js';
 import { addPitLabels, pitSpots, type PitsSlice } from './pits.js';
-import { PLAYOFF_SAYS, type BracketView, type SelectionView } from './playoffs.js';
+import type { SelectionView } from './alliance-selection.js';
+import { PLAYOFF_SAYS } from './playoff-says.js';
+import type { BracketView } from './playoffs.js';
 
 const head = (title: string): CsvCell[][] => [[title], [RECORD_LINE], []];
 
@@ -46,12 +49,23 @@ export function pitsCsv(pits: PitsSlice, teams: readonly string[], teamNames: Re
   ]);
 }
 
-export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number, changed: ReadonlySet<string> = new Set()): string {
+/** A start by the event's clock (this computer's when no zone is set): the date, the time, and the zone. Empty cells when there is none. */
+function localStart(iso: string, timeZone: string | undefined): CsvCell[] {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return ['', '', ''];
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(ms);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  return [`${p.year}-${p.month}-${p.day}`, `${p.hour}:${p.minute}`, zone];
+}
+
+/** `scheduledStart` is the exact instant, for programs. The last three columns say the same by the event's clock, for people. */
+export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsPerSide: number, changed: ReadonlySet<string> = new Set(), timeZone?: string): string {
   const cols: string[] = [];
   for (const s of sideIds) for (let i = 1; i <= teamsPerSide; i += 1) cols.push(`${s}${i}`);
   return toCsv([
     ...head('Schedule'),
-    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates', 'noShows', 'changed'],
+    ['match', 'matchName', 'level', 'number', 'field', 'scheduledStart', ...cols, 'surrogates', 'noShows', 'changed', 'localDate', 'localTime', 'timeZone'],
     ...matches.map((m) => {
       const cells: CsvCell[] = [m.matchKey, matchName(m), m.level, m.number, m.fieldId, m.scheduledStart];
       for (const s of sideIds) {
@@ -61,6 +75,7 @@ export function scheduleCsv(matches: ScheduledMatch[], sideIds: string[], teamsP
       cells.push(m.sides.flatMap((s) => s.surrogates ?? []).join(' '));
       cells.push(m.sides.flatMap((s) => (s.noShows ?? []).map((n) => n.team)).join(' '));
       cells.push(changed.has(m.matchKey) ? 'yes' : '');
+      cells.push(...localStart(m.scheduledStart, timeZone));
       return cells;
     }),
   ]);
@@ -174,11 +189,7 @@ export function heldEntriesCsv(held: StationEntry[]): string {
   ]);
 }
 
-/**
- * The alliances, one row each: captain, picks, any backup, and the lineup that
- * plays. Before selection starts it is the header alone. `picks` sets the
- * pick columns; it defaults to the most picks any alliance has.
- */
+/** Before selection starts it is the header alone. `picks` sets the pick columns; it defaults to the most picks any alliance has. */
 export function alliancesCsv(view: SelectionView | null, teamNames: Record<string, string> = {}, picks?: number): string {
   const alliances = view?.alliances ?? [];
   const count = Math.max(picks ?? 0, ...alliances.map((a) => a.picks.length), 1);
@@ -199,12 +210,7 @@ export function alliancesCsv(view: SelectionView | null, teamNames: Record<strin
 
 type PlayoffResult = Pick<MatchResult, 'sides' | 'outcome'>;
 
-/**
- * The playoff bracket, one row per series in the format's order: the
- * alliances (or where a waiting slot comes from), each match with its score
- * (and the disqualification or tiebreaker, when that decided it), the winner, and the status. Before the bracket is published it is the
- * header alone.
- */
+/** The playoff bracket, one row per series in the format's order. Before the bracket is published it is the header alone. */
 export function playoffsCsv(bracket: BracketView | null, names: Record<string, string> = {}, results: Record<string, PlayoffResult | undefined> = {}): string {
   const score = (k: string): string => {
     const r = results[k];

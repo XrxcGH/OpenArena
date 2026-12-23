@@ -3,7 +3,7 @@
  * desk: the desktop app sends a per-run key in a header the page cannot read.
  * Another browser on this computer is the desk only when the admin trusts
  * browsers here. With no window key (tests, the demo, a standalone core) every
- * plain loopback request is the desk, as before.
+ * plain loopback request is the desk.
  *
  * This never touches the robot routes or the emergency routes: Stop All and
  * Emergency answer every plain request from this computer.
@@ -13,7 +13,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 
-export const DESK_WINDOW_HEADER = 'x-openarena-desk';
+const DESK_WINDOW_HEADER = 'x-openarena-desk';
 
 /** Plain HTTP from this computer; a LAN endpoint or TLS socket never counts. */
 export function isPlainLoopback(req: IncomingMessage): boolean {
@@ -24,7 +24,6 @@ export function isPlainLoopback(req: IncomingMessage): boolean {
 export interface DeskTrust {
   /** True when a window key is set, so a plain browser needs the trust setting to be the desk. */
   windowRequired: boolean;
-  /** The request came from the OpenArena window. */
   window(req: IncomingMessage): boolean;
   /** The request acts as the desk without a session. */
   isDesk(req: IncomingMessage): boolean;

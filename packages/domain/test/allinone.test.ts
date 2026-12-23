@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { ProgramProfile, SeasonPack } from '@openarena/schemas';
 import {
   buildCommit,
   checkScheduleQuality,
@@ -31,11 +29,12 @@ import {
   type ScheduleRequest,
   type StationEntry,
 } from '../src/index.js';
+import { loadPack, loadProfile } from './data.js';
 
-const pack = JSON.parse(readFileSync(new URL('../../schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
-const ftc = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/ftc.json', import.meta.url), 'utf8')) as ProgramProfile;
-const frc = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/frc.json', import.meta.url), 'utf8')) as ProgramProfile;
-const tablePlay = JSON.parse(readFileSync(new URL('../../schemas/data/profiles/table-play.json', import.meta.url), 'utf8')) as ProgramProfile;
+const pack = loadPack('demo-fictional-ftc');
+const ftc = loadProfile('ftc');
+const frc = loadProfile('frc');
+const tablePlay = loadProfile('table-play');
 
 const teams = (n: number, from = 99901) => Array.from({ length: n }, (_, i) => String(from + i));
 

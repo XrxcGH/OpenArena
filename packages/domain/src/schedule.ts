@@ -1,7 +1,4 @@
-/**
- * Schedule generation inputs and outputs. A generated schedule is a private
- * draft until the admin publishes it.
- */
+/** Schedule generation inputs and outputs. A generated schedule is a private draft until the admin publishes it. */
 
 import type { BreakKind, TeamNumber } from '@openarena/event-log';
 import type { MatchLevel } from '@openarena/schemas';
@@ -26,7 +23,6 @@ export interface ScheduleRequest {
   breaks: ScheduleBreakDefinition[];
   /** Minimum matches between one team's appearances. */
   minGapMatches: number;
-  /** Generation is reproducible from this seed. */
   seed: string;
   /** Present when the draft was asked to fit as many matches as the days hold. Absent in older drafts. */
   fit?: ScheduleFitRules;
@@ -50,6 +46,8 @@ export interface ScheduleFitInput {
   fieldIds: string[];
   /** Seconds from one match start to the next on one field. */
   cycleTimeSec: number;
+  /** True: nobody typed that time; OpenArena stretched it over the days (offeredCycleSec). */
+  cycleOffered?: true;
   /** Seconds the match clock runs. */
   matchSec: number;
   /** Seconds to clear and reset the field after a match. */
@@ -69,6 +67,8 @@ export interface ScheduleFitInput {
 
 /** What a fitted draft was checked against, kept with its request. */
 export interface ScheduleFitRules {
+  /** True: nobody typed the request's cycle, so it does not say how fast the field runs. */
+  cycleOffered?: true;
   /** The days as asked, every time with its offset. */
   days: ScheduleDay[];
   matchSec: number;
@@ -138,6 +138,8 @@ export interface ScheduleFitUsed {
   cycleTimeSec: number;
   matchSec: number;
   turnaroundMin: number | null;
+  /** The season's usual limit on matches per team. */
+  matchesPerTeam: number;
 }
 
 export type QualityRuleId =

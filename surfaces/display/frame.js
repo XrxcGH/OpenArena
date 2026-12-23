@@ -31,6 +31,7 @@ import {
   breakdownView,
   upcomingWithTimes,
 } from '../shared/model.js';
+import { championLine } from '../shared/playoffs.js';
 import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn } from '../shared/says.js';
 
 /**
@@ -187,6 +188,8 @@ export function matchFrame(state, record, opts) {
 
   const rail = kind === 'final' ? null : railView(timing, record, opts.nowMs, opts.stoppedAt);
   const isUnofficial = view.kind === 'unofficial';
+  // The final that decides the bracket also says who won the event.
+  const champion = kind === 'final' && isPlayoff(record.match.level) ? championLine(state) : '';
   return {
     kind,
     title: matchTitle(record.match),
@@ -199,7 +202,7 @@ export function matchFrame(state, record, opts) {
     center,
     final: kind === 'final',
     rail: rail && rail.segments.length > 0 ? rail : null,
-    says: saysFor(kind, { practice, state: record.state }),
+    says: champion ? { what: champion, todo: '', icon: 'check' } : saysFor(kind, { practice, state: record.state }),
     rec: practice ? PRACTICE_LINE : kind === 'final' || isUnofficial ? view.label : state.event?.name ?? '',
   };
 }
@@ -281,7 +284,8 @@ export function standbyFrame(state, nowMs, opts) {
     : null;
   return {
     event: state.event?.name ?? '',
-    game: opts.game ?? '',
+    // With no event open, the season is only the default one.
+    game: opts.standby === SAYS.noEvent ? '' : (opts.game ?? ''),
     field: fieldWord(state, fieldId ?? up?.record.match.fieldId ?? null),
     first,
     says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.time) : opts.standby), icon: 'clock' },

@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SeasonPack } from '@openarena/schemas';
 import {
   MATCH_STATES,
   MATCH_STATE_LABELS,
@@ -23,11 +21,11 @@ import {
   type ScheduledMatch,
   type Standings,
 } from '../src/index.js';
+import { loadPack } from './data.js';
 
-const load = (id: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
-const demoFtc = load('demo-fictional-ftc');
-const fictional = load('fictional-demo');
-const frcScore = load('frc-2026-alliance-score');
+const demoFtc = loadPack('demo-fictional-ftc');
+const fictional = loadPack('fictional-demo');
+const frcScore = loadPack('frc-2026-alliance-score');
 
 const side = (id: string, teams: string[], score: number) => ({ id, teams, score, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} });
 const result = (over: Partial<MatchResult> = {}): MatchResult => ({

@@ -11,6 +11,8 @@
 import { basename, dirname } from 'node:path';
 import { message, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
+import { setupFilesMissing } from '../desk/eventStore.js';
+import { EventFolder } from '../folder.js';
 import { compareBackup } from '../log-compare.js';
 import type { ApiRoute } from './api.js';
 import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
@@ -55,7 +57,7 @@ function backupStatus(d: Deps): Reply {
     lastGoodBackup: last,
     ageMs,
     amber: ageMs === null || ageMs > BACKUP_AMBER_MS,
-    says: !t ? says('backup.noLocation') : ageMs === null || ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
+    says: !t ? says('backup.noLocation') : ageMs !== null && ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
     restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
     // The staged restore names its backup by label; the full path stays on this computer.
     staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare } : null,
@@ -115,7 +117,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (refused) return refused;
       const info = backupInfo(path);
       const current = r.currentEventKey();
-      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root) });
+      return ok({ ok: true, label: basename(path), ...info, otherEvent: info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : null, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root), missing: setupFilesMissing(new EventFolder(path)) });
     },
   },
   {
@@ -150,9 +152,10 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     handle: (d) => {
       const r = restoreOf(d);
       if (!r) return ok({ ok: true, says: BACKUP_SAYS.noneStaged });
+      const keptIn = r.stager.lastFailure()?.keptIn;
       const had = r.stager.cancel();
       if (had) r.logChange({ section: 'restore', byRole: 'admin', action: 'cancelled' });
-      return ok({ ok: true, says: had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
+      return ok({ ok: true, says: had && keptIn ? BACKUP_SAYS.cancelledKeptIn(keptIn) : had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
     },
   },
 ];

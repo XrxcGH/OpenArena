@@ -42,7 +42,6 @@ export interface TlsMaterial {
   keyPem: string;
   /** The root that devices install. */
   caDer: Buffer;
-  caPem: string;
   serverFingerprint: string;
   /** The root's fingerprint. */
   caFingerprint: string;
@@ -462,7 +461,6 @@ function common(server: ServerFiles, root: X509Certificate, oldKeyLeft: boolean)
   return {
     keyPem: server.keyPem,
     caDer: root.raw,
-    caPem: toPem(root.raw),
     serverFingerprint: fingerprint256(server.cert.raw),
     caFingerprint: fingerprint256(root.raw),
     authorityName: commonName(root),

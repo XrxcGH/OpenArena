@@ -1,10 +1,7 @@
-/**
- * Words for results: team labels, who won, review requests, and ranking
- * columns. The operator UI and the CSV exports share them, so a score, a
- * tiebreaker, or a request reads the same on screen and in a spreadsheet.
- */
+/** Words for results, shared by the operator UI and the CSV exports so both read the same. */
 
 import type { RankingRules, Tiebreaker } from '@openarena/schemas';
+import { capital } from './capital.js';
 import type { Dispute, DisputeState, MatchResult, RankingRow } from './results.js';
 
 /** A team's name for a table: the short name first, or the full name first. Empty when neither is set. */
@@ -13,8 +10,6 @@ export function teamLabel(t: { displayName?: string; shortName?: string } | null
   const full = t?.displayName?.trim() ?? '';
   return form === 'short' ? short || full : full || short;
 }
-
-const capital = (id: string): string => (id ? id[0]!.toUpperCase() + id.slice(1) : id);
 
 /** The winning side id, or null on a tie or when it cannot tell. A disqualification or a tiebreaker that decided a playoff match comes before the score. */
 export function winningSide(r: Pick<MatchResult, 'result' | 'outcome' | 'sides'>): string | null {
@@ -41,7 +36,6 @@ export function resultWords(r: Pick<MatchResult, 'official' | 'result' | 'outcom
   return words && !r.official ? `${words} (unofficial)` : words;
 }
 
-/** A review request's state, in words. */
 export const DISPUTE_WORDS: Record<DisputeState, string> = {
   disputed: 'Requested',
   upheld: 'Score stands',
@@ -98,7 +92,6 @@ export function rankingColumns(rules: Pick<RankingRules, 'method' | 'rankingPoin
   };
 }
 
-/** One column's value for a row, in that column's fixed format. */
 export function rankingValue(row: RankingRow, c: RankingColumn): string {
   const v = c.id === 'rankingScore' ? row.rankingScore : (row.tiebreakers[c.id] ?? 0);
   return v.toFixed(c.decimals);

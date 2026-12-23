@@ -16,7 +16,8 @@ import { bracketView, initialState, matchName, publicPlayoffs, selectionView } f
 import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { heldFromViewers } from '../src/http.js';
-import { replay, stateDigestInput } from '../src/state/reduce.js';
+import { BUILTIN_PACKS } from '../src/allinone/packs.js';
+import { reduce, replay, stateDigestInput } from '../src/state/reduce.js';
 import { playoffsSlice } from '../src/state/slices/playoffs.js';
 import { Device } from './device.js';
 
@@ -270,12 +271,12 @@ describe('a disqualification, a late correction, and a commit that stops partway
   const teamsOf = (key: string, side: 'red' | 'blue') => core.state().matches.byKey[key]!.match.sides.find((s) => s.id === side)!.teams;
   const text = async (name: string) => (await c.desk.get(`/api/export/${name}`)).text;
 
-  /** Makes the log refuse the nth write from now, once, as a full disk does. */
+  /** Makes the log refuse the nth write from now, once, as a full disk does. A live score, which may go before a commit, is not counted. */
   const failWrite = (nth: number): (() => void) => {
     const real = core.log.append.bind(core.log);
     let n = 0;
     core.log.append = ((input: Parameters<typeof real>[0]) => {
-      n += 1;
+      if (input.type !== 'score.realtime') n += 1;
       if (n === nth) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
     }) as typeof core.log.append;
@@ -481,6 +482,22 @@ describe('a disqualification, a late correction, and a commit that stops partway
   });
 });
 
+describe('the replay of a tie in the last match of a round', () => {
+  it('comes before the next round in the match order of the log', () => {
+    const format = BUILTIN_PACKS.find((p) => p.packId === 'ftc-2026-27-biobuzz')!.playoffFormats.find((f) => f.id === 'double-8')!;
+    let state = initialState();
+    state = { ...state, playoffs: { ...state.playoffs, bracket: { ...state.playoffs.bracket, published: true, format, fieldId: '1' } } };
+    const add = (set: number, number: number) => {
+      const data = { matchKey: `sf${set}m${number}`, level: 'playoff', set, number, fieldId: '1', scheduledStart: '2027-02-06T18:00:00.000Z', sides: [], seriesId: `M${set}`, alliances: { red: 1, blue: 2 } };
+      state = reduce(state, { type: 'match.scheduled', source: 'openarena', at: '2027-02-06T18:00:00.000Z', data } as unknown as AnyEnvelope);
+    };
+    add(5, 1);
+    add(7, 1);
+    add(4, 2);
+    expect(state.matches.order).toEqual(['sf4m2', 'sf5m1', 'sf7m1']);
+  });
+});
+
 describe('FRC alliances of three, with a backup team', () => {
   const FRC_CODE = 'po-frc-admin-71x';
   let core: RunningCore;
@@ -578,6 +595,9 @@ describe('FRC alliances of three, with a backup team', () => {
     await play(core, c, 'sf2m1', 'red', 'allianceScore');
     const lineup = selectionView(core.state().playoffs)!.alliances[1]!;
     const teams = (key: string) => core.state().matches.byKey[key]!.match.sides.map((s) => s.teams);
+    // FRC gives an alliance 15 minutes from its last match to the next one.
+    const { matches, scoring } = core.state();
+    for (const key of ['sf3m1', 'sf4m1']) expect(Date.parse(matches.byKey[key]!.match.scheduledStart) - Date.parse(scoring.results.sf2m1!.committedAt), key).toBeGreaterThanOrEqual(15 * 60_000);
     expect(teams('sf4m1')[1]).toEqual(lineup.lineup);
     const r = await c.ref.post('/api/correction', { matchKey: 'sf2m1', values: { 's.red.allianceScore': 1, 's.blue.allianceScore': 9 }, reason: 'The scores were swapped.', confirm: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);

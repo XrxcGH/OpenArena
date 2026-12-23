@@ -22,10 +22,6 @@
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 
-// ---------------------------------------------------------------------------
-// DER
-// ---------------------------------------------------------------------------
-
 function len(n: number): Buffer {
   if (n < 0x80) return Buffer.from([n]);
   const bytes: number[] = [];
@@ -119,10 +115,6 @@ function keyId(publicKey: KeyObject): Buffer {
   return createHash('sha1').update(spki.subarray(spki.length - 65)).digest();
 }
 
-// ---------------------------------------------------------------------------
-// Certificates
-// ---------------------------------------------------------------------------
-
 export interface CertOptions {
   commonName: string;
   publicKey: KeyObject;
@@ -136,7 +128,6 @@ export interface CertOptions {
   pathLength?: number;
   /** IPv4 addresses for the server certificate. */
   ips?: string[];
-  /** DNS names for the server certificate. */
   dnsNames?: string[];
 }
 
@@ -268,7 +259,6 @@ export function makeAuthority(now: Date, label: string): Authority {
 export interface ServerCert {
   certDer: Buffer;
   keyPem: string;
-  notAfter: Date;
 }
 
 /**
@@ -291,5 +281,5 @@ export function makeServerCert(authority: Omit<Authority, 'rootDer' | 'certDer' 
     ips,
     dnsNames: ['localhost'],
   });
-  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), notAfter };
+  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
 }

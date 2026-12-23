@@ -190,7 +190,10 @@ export function Wizard() {
             </div>
           ) : null}
           <p className="hint">The mode can change later between matches with Switch mode on the Event page, with the admin code and a reason.</p>
-          <Nav busy={busy} onBack={back} onNext={async () => (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) && next()} />
+          <Nav busy={busy} onBack={back} onNext={async () => {
+            if (packs.length > 0 && !draft.seasonPackId) return setProblems(['Choose the season pack.']);
+            if (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) next();
+          }} />
         </>
       );
       break;
@@ -235,20 +238,17 @@ export function Wizard() {
       break;
     case 'teams':
       content = (
-        <>
-          <TeamImport />
-          <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
-          <Problems items={problems} />
-          <div className="actions" style={{ marginTop: 16 }}>
+        <TeamImport
+          next={next}
+          nav={
             <button type="button" className="btn" onClick={back} disabled={busy}>
               Back
             </button>
-            <span className="spacer" />
-            <button type="button" className="btn primary" onClick={next} disabled={busy}>
-              Save and continue
-            </button>
-          </div>
-        </>
+          }
+        >
+          <p className="hint">Teams can be added or changed later on the Teams page. Team numbers and team names only: no people.</p>
+          <Problems items={problems} />
+        </TeamImport>
       );
       break;
     case 'ready':
@@ -284,14 +284,12 @@ export function Wizard() {
   );
 }
 
-function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: (() => void) | null; onNext: () => void | Promise<unknown> }) {
+function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: () => void; onNext: () => void | Promise<unknown> }) {
   return (
     <div className="actions" style={{ marginTop: 16 }}>
-      {onBack ? (
-        <button type="button" className="btn" onClick={onBack} disabled={busy}>
-          Back
-        </button>
-      ) : null}
+      <button type="button" className="btn" onClick={onBack} disabled={busy}>
+        Back
+      </button>
       <span className="spacer" />
       <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
         Save and continue

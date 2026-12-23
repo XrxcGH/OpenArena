@@ -5,6 +5,7 @@
  * start, Stop All, Emergency, Disable, or a team STOP.
  */
 
+import type { FieldMode } from '@openarena/event-log';
 import type { ScreenSeen } from './desk.js';
 import { isPracticeMatch } from './match.js';
 import { says } from './messages.js';
@@ -141,11 +142,11 @@ export function readinessItems(i: ReadinessInput): ReadyItem[] {
   return items;
 }
 
-/** One line over the list. Rows still waiting do not count. */
-export function readinessHeadline(items: ReadyItem[]): string {
+/** One line over the list. Rows still waiting do not count. `started`: a match that counts has started, so the first match is no longer ahead. */
+export function readinessHeadline(items: ReadyItem[], started = false): string {
   const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
-  if (n === 0) return 'Ready for the first match.';
-  return `${n} ${n === 1 ? 'thing' : 'things'} to check before the first match.`;
+  if (n === 0) return started ? 'Nothing to check.' : 'Ready for the first match.';
+  return `${n} ${n === 1 ? 'thing' : 'things'} to check${started ? '' : ' before the first match'}.`;
 }
 
 /** The next scheduled match to play: not practice, scheduled or waiting for a replay, and not on a field now. */
@@ -157,6 +158,12 @@ export function nextMatch(state: OpenArenaState): MatchRecord | null {
     if (r.state === 'scheduled' || r.state === 'replayPending') return r;
   }
   return null;
+}
+
+/** `paceWords` of a match. Null for a playoff match in all-in-one mode: OpenArena made its time, so it is not late for a plan of the event's. */
+export function matchPace(match: MatchRecord['match'], fieldMode: FieldMode | null, nowMs: number): string | null {
+  if (fieldMode === 'allInOne' && (match.level === 'playoff' || match.level === 'final')) return null;
+  return paceWords(match.scheduledStart, nowMs);
 }
 
 /** 'On time' within 2 minutes late (or early), otherwise '6 min behind' or '1 h 5 min behind'. */

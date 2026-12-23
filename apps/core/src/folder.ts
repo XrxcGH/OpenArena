@@ -6,8 +6,6 @@
  *   snapshots/  state snapshots for fast start
  *   audit/      the audit trail for corrections and settings
  *   exports/    result exports
- *
- * Every JSON write is atomic: write a temporary file, flush it, then rename.
  */
 
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
@@ -18,7 +16,6 @@ export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
 export class EventFolder {
   constructor(readonly root: string) {}
 
-  /** Creates the folder and its parts. Throws if the disk refuses. */
   ensure(): void {
     mkdirSync(this.root, { recursive: true });
     for (const part of FOLDER_PARTS) mkdirSync(join(this.root, part), { recursive: true });

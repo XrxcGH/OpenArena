@@ -55,7 +55,7 @@ async function shot(name: string) {
 
 /** A posted final, with three-digit points in every part of the pack. */
 function final(p: any, opts: { level?: string; label?: string; dq?: boolean; points?: number } = {}): Shown {
-  const periods = opts.label ? p.periods.map((x: any) => ({ ...x, label: opts.label })) : p.periods;
+  const periods = opts.label ? p.periods.map((x: any) => ({ ...x, label: opts.label, scoreLabel: undefined })) : p.periods;
   const ids = [...periods.filter((x: any) => x.robotPhase).map((x: any) => x.id), 'penalty'];
   const points = opts.points ?? 123;
   const side = (id: string, teams: string[], score: number, rp: number) => ({ id, teams, score, rankingPoints: { win: rp }, parts: ids.map((period) => ({ period, points })) });
@@ -182,6 +182,17 @@ describe.skipIf(!browser)('the audience display in a browser', () => {
     await display.open(final(pack('frc-2026-rebuilt'), { label: 'A very long period name '.repeat(6), points: 1234 }), HD);
     await shot('final-label-too-long');
     expect((await problems(FINAL)).filter((p) => !p.endsWith('is cut off'))).toEqual([]);
+  });
+
+  it('keeps every foul counter of the head referee panel inside its card on a phone', { timeout: 60_000 }, async () => {
+    const css = ['shared/brand/fonts.css', 'shared/brand/tokens.css', 'shared/tablet.css', 'shared/work.css', 'ref/ref.css'].map((f) => `<link rel="stylesheet" href="/s/${f}">`).join('');
+    const row = (side: string, label: string) => `<div class="frow" data-side="${side}"><span class="fl">${label} by ${side}<small>5 points each</small></span><span class="fs-count"><button>-</button><output>0</output><button>+</button></span></div>`;
+    const rows = ['Minor fouls committed', 'Major fouls committed'].flatMap((l) => [row('red', l), row('blue', l)]).join('');
+    for (const width of [390, 600, 768]) {
+      await display.openHtml(`<!doctype html><meta name="viewport" content="width=device-width">${css}<body class="tablet"><main class="tb-page fs-work"><section class="card"><div class="card-body fgrid">${rows}</div></section></main>`, { width, height: 844 });
+      const outside = await display.run(`[...document.querySelectorAll('.fs-count button')].filter((b) => b.getBoundingClientRect().right > document.querySelector('.card').getBoundingClientRect().right).length`);
+      expect(outside, String(width)).toBe(0);
+    }
   });
 
   const formats = new Map<string, { format: any; teams: number }>();
