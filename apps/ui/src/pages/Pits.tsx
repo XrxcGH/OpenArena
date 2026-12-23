@@ -57,7 +57,7 @@ export function PitsPage(_props: PageProps) {
       const next = r.pits as PitsView;
       setPits(next);
       // One pit marked on the map must not undo a layout that is typed but not saved.
-      if (action === 'layout') setDraft(draft && dialog?.kind === 'cell' ? withCellsOf(draft, next) : null);
+      if (action === 'layout') setDraft(draft && dialog?.kind === 'cell' ? draft : null);
       toast(r.says ?? 'Saved.');
       setRefused(null);
       if (!stay) setDialog(null);
@@ -74,7 +74,8 @@ export function PitsPage(_props: PageProps) {
   };
 
   const hasLayout = pits !== null && pits.areas.length > 0;
-  const drafts = draft ?? (hasLayout ? pits.areas.map(draftOf) : [firstDraft(pits?.counts.teams ?? 0)]);
+  // Closed pits are marked on the map, not typed. Another window may have marked one since.
+  const drafts = (draft && pits ? withCellsOf(draft, pits) : draft) ?? (hasLayout ? pits.areas.map(draftOf) : [firstDraft(pits?.counts.teams ?? 0)]);
   const problems = (at: 'layout' | 'map') => <Problems items={dialog === null && refused?.at === at ? refused.items.slice(0, 8) : []} />;
 
   return (

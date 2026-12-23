@@ -497,6 +497,24 @@ describe('changes that take a pit away', () => {
     expect(field('pit-rows-0').value).toBe('2');
   });
 
+  it('Pits keeps a pit closed that another window closed after the layout was typed', async () => {
+    let pits = placed;
+    core = (path, b) => {
+      if (path === '/api/pits/layout') pits = good(planPitLayout(pits, b!.areas));
+      return Response.json({ ok: true, says: 'Done.', pits: view(pits) });
+    };
+    const page = (at: string) => draw(desk({ teams, event: { ...blankEvent(), eventKey: 'shop' } }), () => (at === 'pits' ? <ui.PitsPage state={state} /> : <p>Teams</p>));
+    await page('pits');
+    await type(field('pit-rows-0'), '4');
+    await page('teams');
+    const inspection = { row: 2, column: 2, use: 'reserved', label: 'Inspection' };
+    pits = good(planPitLayout(pits, [{ areaId: 'gym', name: 'Gym', rows: 2, columns: 2, cells: [inspection] }]));
+    await page('pits');
+    expect(body.textContent).toContain('7 pits for 2 teams.');
+    await act(async () => props(find('form', (e) => e.nodeName === 'FORM')).onSubmit!({ preventDefault() {} }));
+    expect(pits.areas[0]).toMatchObject({ rows: 4, cells: [inspection] });
+  });
+
   it('Pits swaps two teams and places at random without a drag, and asks before it moves placed teams', async () => {
     const asked: Array<[string, unknown]> = [];
     core = (path, b) => {
