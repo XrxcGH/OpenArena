@@ -302,6 +302,20 @@ function retimed(d: ApiDeps, c: Ctx, r: CommandResult): CommandResult {
   return r;
 }
 
+/** Moves the bracket after a commit or a correction, and adds what moved to the answer. */
+function followed(d: ApiDeps, c: Ctx, r: CommandResult, saved = r.ok ? r.says : ''): CommandResult {
+  if (!r.ok || !d.playoffs) return r;
+  // The result is already on record: a bracket that fails to follow never turns the commit into an error.
+  try {
+    const p = d.playoffs.afterResult(c.actor);
+    r.events.push(...p.events);
+    if (p.says) r.says = [saved, p.says].filter(Boolean).join(' ');
+  } catch {
+    r.says = [saved, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
+  }
+  return r;
+}
+
 /** A commit or correction answers with the backup it wrote, so the page can say when that failed. */
 function withBackup(d: ApiDeps, r: CommandResult): Reply {
   const backup = r.ok ? d.backupNow('commit') : null;
@@ -319,17 +333,7 @@ function commit(d: ApiDeps, c: Ctx): Reply {
     if (d.engine.state.meta.lastSeq === before) throw err;
     return fail(500, says('aio.commitUnfinished'));
   }
-  if (r.ok && d.playoffs) {
-    // The result is already on record: a bracket that fails to follow never turns the commit into an error.
-    try {
-      const p = d.playoffs.afterResult(c.actor);
-      r.events.push(...p.events);
-      if (p.says) r.says = [r.says, p.says].filter(Boolean).join(' ');
-    } catch {
-      r.says = [r.says, PLAYOFF_SAYS.bracketBehind].filter(Boolean).join(' ');
-    }
-  }
-  return withBackup(d, r);
+  return withBackup(d, followed(d, c, r));
 }
 
 function correction(d: ApiDeps, c: Ctx): Reply {
@@ -342,7 +346,10 @@ function correction(d: ApiDeps, c: Ctx): Reply {
     if (d.engine.state.meta.lastSeq === before) throw err;
     return fail(500, says('aio.correctionUnfinished'));
   }
-  return withBackup(d, r);
+  const written = r.ok ? r.events.length : 0;
+  const done = followed(d, c, r, (r.ok && r.says) || 'Score corrected.');
+  // Other alliances may need more rest before their next match.
+  return withBackup(d, done.ok && done.events.length > written ? retimed(d, c, done) : done);
 }
 
 function exportFile(d: ApiDeps, c: Ctx): Reply {

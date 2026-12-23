@@ -14,6 +14,7 @@ import {
   allianceCountChoices,
   answerProblem,
   bracketView,
+  correctionInTheWay,
   defaultChoice,
   emptyPlayoffs,
   fewestPlayoffTeams,
@@ -23,7 +24,6 @@ import {
   notSeededSays,
   playoffStarts,
   playoffTeamCount,
-  playoffWinner,
   playoffWrites,
   says,
   selectionCanFinish,
@@ -35,6 +35,7 @@ import {
   takingPartProblem,
   unpostedMatches,
   type MatchRecord,
+  type MatchResult,
   type OpenArenaState,
   type PlayoffPace,
   type PlayoffWrite,
@@ -299,7 +300,7 @@ export class Playoffs {
     return { ok: true, events, says: PLAYOFF_SAYS.backupDone(backup, replaced, alliance) };
   }
 
-  /** After a commit: advance the bracket and schedule what is now known. One line says what moved. */
+  /** After a commit or a correction: advance the bracket and schedule what is now known. One line says what moved. */
   afterResult(actor: Actor): { events: AnyEnvelope[]; says: string } {
     const before = bracketView(this.d.state());
     const format = this.#slice.bracket.format;
@@ -308,19 +309,25 @@ export class Playoffs {
     const events: AnyEnvelope[] = [];
     const lines: string[] = [];
     const next: string[] = [];
+    const changed: string[] = [];
     for (const w of writes) {
       if (w.kind === 'advance') {
         events.push(this.#write(actor, 'playoff.bracket.advanced', { seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey }, w.matchKey));
         lines.push(PLAYOFF_SAYS.advanced(w.winner, seriesTitle(format, w.seriesId)));
       } else if (w.kind === 'drop') {
+        const name = matchName(this.d.state().matches.byKey[w.matchKey]!.match);
         events.push(this.#write(actor, 'playoff.match.dropped', { matchKey: w.matchKey, seriesId: w.seriesId }, w.matchKey));
-        lines.push(PLAYOFF_SAYS.offSchedule(seriesTitle(format, w.seriesId)));
+        lines.push(w.undecided ? PLAYOFF_SAYS.offUntilDecided(name) : PLAYOFF_SAYS.offSchedule(name));
+      } else if (this.d.state().matches.byKey[w.matchKey]) {
+        events.push(this.#schedule(actor, w));
+        changed.push(seriesTitle(format, w.seriesId));
       } else {
         events.push(this.#schedule(actor, w));
         if (w.number > 1) lines.push(PLAYOFF_SAYS.tieReplay(seriesTitle(format, w.seriesId)));
         else next.push(seriesTitle(format, w.seriesId));
       }
     }
+    if (changed.length > 0) lines.push(PLAYOFF_SAYS.otherAlliances(changed));
     if (next.length > 0) lines.push(PLAYOFF_SAYS.scheduledNext(next));
     const after = bracketView(this.d.state());
     if (after?.champion != null && before?.champion == null) lines.push(PLAYOFF_SAYS.champion(after.champion));
@@ -364,16 +371,25 @@ export class Playoffs {
     return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000 };
   }
 
-  /** A correction must not change who won a playoff match the bracket already followed. */
-  correctionProblem(matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }): string | null {
+  /**
+   * What to say to a correction that changes who won a playoff match: a
+   * refusal while a later match that depends on it is loaded or has started,
+   * else the question to confirm. Null when the winner stays.
+   */
+  correctionProblem(matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }): { refuse: string } | { confirm: string } | null {
     const slice = this.#slice;
     if (!slice.bracket.matchSeries[matchKey] || !slice.bracket.format) return null;
-    const before = this.d.state().scoring.results[matchKey];
+    const state = this.d.state();
+    const before = state.scoring.results[matchKey];
     if (!before) return null;
-    const dq = slice.bracket.dqLosesForAlliance;
-    const after = { sides: before.sides.map((s) => ({ ...s, disqualified: next.dq[s.id] ?? [] })), ...(next.result ? { result: next.result } : {}), ...(next.outcome ? { outcome: next.outcome } : {}) };
-    if (playoffWinner(before, dq) === playoffWinner(after, dq)) return null;
-    return PLAYOFF_SAYS.correctionRefused(seriesTitle(slice.bracket.format, slice.bracket.matchSeries[matchKey]!.seriesId));
+    const { result: _result, outcome: _outcome, ...kept } = before;
+    const after: MatchResult = { ...kept, sides: before.sides.map((s) => ({ ...s, disqualified: next.dq[s.id] ?? [] })), ...(next.result ? { result: next.result } : {}), ...(next.outcome ? { outcome: next.outcome } : {}) };
+    const way = correctionInTheWay(state, matchKey, after);
+    if (!way) return null;
+    const nameOf = (k: string) => matchName(state.matches.byKey[k]!.match);
+    if (way.started.length > 0) return { refuse: PLAYOFF_SAYS.correctionStarted(nameOf(matchKey), way.started.map(nameOf)) };
+    if (way.loaded.length > 0) return { refuse: PLAYOFF_SAYS.correctionUnload(nameOf(matchKey), way.loaded.map(nameOf)) };
+    return { confirm: PLAYOFF_SAYS.correctionMoves(nameOf(matchKey)) };
   }
 
   /** The sides of a playoff match: each alliance's lineup, as many as a side holds. */
@@ -389,15 +405,17 @@ export class Playoffs {
   }
 
   #schedule(actor: Actor, w: Extract<PlayoffWrite, { kind: 'schedule' }>): AnyEnvelope {
-    const fieldId = this.#slice.bracket.fieldId ?? this.e.settings()!.fields[0]?.fieldId ?? '1';
-    const at = newPlayoffStart(this.d.state(), this.#pace(), this.d.now().getTime(), w, fieldId);
+    // A match on the schedule keeps its field and time when a correction changes its alliances; retime() moves it later if they need rest.
+    const existing = this.d.state().matches.byKey[w.matchKey]?.match;
+    const fieldId = existing?.fieldId ?? this.#slice.bracket.fieldId ?? this.e.settings()!.fields[0]?.fieldId ?? '1';
+    const scheduledStart = existing?.scheduledStart ?? formatAt(new Date(newPlayoffStart(this.d.state(), this.#pace(), this.d.now().getTime(), w, fieldId)));
     const data = {
       matchKey: w.matchKey,
       level: w.level,
       number: w.number,
       set: w.set,
       fieldId,
-      scheduledStart: formatAt(new Date(at)),
+      scheduledStart,
       sides: this.#sides(w.red, w.blue),
       seriesId: w.seriesId,
       alliances: { red: w.red, blue: w.blue },

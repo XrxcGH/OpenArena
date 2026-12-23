@@ -88,8 +88,8 @@ export interface EngineDeps {
   /** Program and event key from the core's config, used until the event is saved. */
   program: string;
   eventKey: string;
-  /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
-  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => string | null;
+  /** What to say to a correction to this match that changes who won a playoff match: a refusal, or a question to confirm. Null for any other. */
+  resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => { refuse: string } | { confirm: string } | null;
   /** True once this event is closing for another one: nothing new may go on a field. */
   closing?: () => boolean;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
@@ -539,6 +539,8 @@ export class Engine {
     // Loading shows both lineups, and with them who won the match this one follows.
     const waiting = [...unpostedMatches(this.state)].find((k) => unpostedPlayoffMatches(this.state, new Set([k])).has(record.match.matchKey));
     if (waiting) return refuse(PLAYOFF_SAYS.loadAfterPost(matchName(record.match), matchName(this.state.matches.byKey[waiting]!.match)));
+    // A correction whose bracket writes failed leaves the old alliances here until the bracket is updated.
+    if (record.match.level !== 'qualification' && playoffWrites(this.state).some((w) => w.kind !== 'advance' && w.matchKey === record.match.matchKey)) return refuse(PLAYOFF_SAYS.updateFirst(matchName(record.match)));
     // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
     const isReplay = record.state === 'replayPending' || record.startedAt !== null;
     const ev = this.#write(
@@ -1501,11 +1503,13 @@ export class Engine {
     if (unchanged) {
       // The same correction sent again after its rankings write failed: only the rankings are missing.
       const events = this.catchUpRankings();
+      // The same for the bracket, which follows after this.
+      if (record.match.level !== 'qualification' && this.#commitBehind(record)) return { ok: true, events, body: { rankChanges: [] }, says: PLAYOFF_SAYS.bracketCaughtUp };
       return events.length > 0 ? { ok: true, events, body: { rankChanges: [] }, says: says('aio.rankingsCaughtUp') } : refuse('The correction changes nothing.', 422);
     }
     const decided = this.#replayedOldTie(record, before) ? this.#outcomeOf(record.match.matchKey, c, []) : this.#outcomeOf(record.match.matchKey, c);
     const guard = this.d.resultGuard?.(record.match.matchKey, { ...(c.result ? { result: c.result } : {}), ...(decided ? { outcome: decided } : {}), dq: c.pack.dq });
-    if (guard) return refuse(guard);
+    if (guard && 'refuse' in guard) return refuse(guard.refuse);
 
     // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
     const idx = this.state.matches.order.indexOf(record.match.matchKey);
@@ -1514,8 +1518,9 @@ export class Engine {
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
     const playoffs = this.state.playoffs;
     const reseeds = playoffs !== undefined && playoffs.selection.status !== 'none' && rankChanges.length > 0;
-    const needsConfirm = later !== undefined || reseeds;
+    const needsConfirm = later !== undefined || reseeds || guard != null;
     if (needsConfirm && input.confirm !== true) {
+      if (guard) return refuse(guard.confirm, 409, undefined, 'confirm');
       const what = rankChanges.length > 0 ? `It changes the ranking order: ${rankChanges.join('; ')}.` : 'It does not change the ranking order.';
       const alliances = reseeds ? ` ${playoffs.bracket.published ? PLAYOFF_SAYS.correctionStays : PLAYOFF_SAYS.correctionRestart}` : '';
       const since = later ? `${matchName(later.match)} has already started since this match.` : 'Alliance selection has already started.';
