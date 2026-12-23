@@ -74,6 +74,12 @@ export async function deleteEvent(id: string, adminCode: string, onGone: () => v
 export async function restartForSwitch(): Promise<boolean> {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   if (bridge?.restartCore) {
+    // An emergency since then kept this event open, so there is nothing to restart for.
+    const desk = await fetchDesk().catch(() => null);
+    if (desk?.library && !desk.library.restartPending) {
+      notify(says('events.switchCalledOff'), 'err', 0);
+      return false;
+    }
     await bridge.restartCore();
     return true;
   }

@@ -89,6 +89,8 @@ export interface EngineDeps {
   eventKey: string;
   /** A refusal for a correction to this match, or null (playoffs: a correction must not change who won). */
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => string | null;
+  /** True once this event is closing for another one: nothing new may go on a field. */
+  closing?: () => boolean;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
   holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
@@ -505,9 +507,13 @@ export class Engine {
     return this.state.ops.restoredAwaitingConfirm ? refuse(says('backup.restoredConfirm')) : null;
   }
 
+  #fieldGate(): CommandResult<never> | null {
+    return (this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null) ?? this.#scoringGate() ?? this.#restoreGate();
+  }
+
   loadMatch(actor: Actor, input: { matchKey?: unknown; fieldId?: unknown }): CommandResult {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
@@ -563,7 +569,7 @@ export class Engine {
    */
   startCheck(matchKey: string): { missing: Array<{ stationId: string; label: string }>; blockers: string[] } {
     const blockers: string[] = [];
-    for (const gate of [this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
+    for (const gate of [this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null, this.#scoringGate(), this.#restoreGate()]) if (gate && !gate.ok) blockers.push(gate.says);
     const record = this.#match(matchKey);
     if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
     const why = this.#canMove(record, 'start');
@@ -575,7 +581,7 @@ export class Engine {
 
   startMatch(actor: Actor, input: { matchKey?: unknown; override?: unknown }): CommandResult<{ startMs: number }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
@@ -1356,7 +1362,7 @@ export class Engine {
   /** Loads a practice match with no schedule: match.scheduled, desk.practice.opened, then match.loaded. */
   openPractice(actor: Actor, input: { fieldId?: unknown; sides?: unknown }): CommandResult<{ matchKey: string }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const plan = this.#planPractice(input);
     if ('ok' in plan) return plan;
@@ -1367,7 +1373,7 @@ export class Engine {
   /** Closes a practice match (kept from a final score, discarded when stopped) and loads the same teams as the next one. */
   practiceAgain(actor: Actor, input: { matchKey?: unknown }): CommandResult<{ matchKey: string }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
-    const gate = this.#scoringGate() ?? this.#restoreGate();
+    const gate = this.#fieldGate();
     if (gate) return gate;
     const record = this.#practiceRecord(input.matchKey);
     if ('ok' in record) return record;

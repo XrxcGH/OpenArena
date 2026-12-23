@@ -68,6 +68,12 @@ describe('disk and certificate notices', () => {
     expect(bar(stubDesk())).not.toContain('damaged');
   });
 
+  it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
+    const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
+    expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
+    expect(bar(repaired)).toContain('! Event file damaged');
+  });
+
   it('says a start file that failed loses no score', () => {
     const html = flat(sources(stubDesk({ snapshotOk: false })));
     expect(html).toContain('Every score is still in the event log.');

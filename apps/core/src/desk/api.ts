@@ -49,7 +49,7 @@ import {
 } from '@openarena/domain';
 import { NETWORK_DEVICES, SESSION_HOLD_MS, codeDevice, rolesOf, type AccessStore, type CodeSource } from './access.js';
 import { packChoices, profileFor, programChoices } from './catalog.js';
-import type { EventStore } from './eventStore.js';
+import { SetupWriteError, type EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
 import { noteAuthorityTaken, noteDevicesSetUp } from './tls.js';
@@ -336,6 +336,7 @@ export function createDeskApi(deps: DeskDeps) {
         unsaved: deps.unsaved?.() ?? 0,
         unsavedKept: deps.unsavedKept?.() ?? true,
         logDamage: deps.logDamage?.() ?? [],
+        setupRepairs: deps.events.repairs,
         snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),
@@ -523,9 +524,19 @@ export function createDeskApi(deps: DeskDeps) {
     if (!(await stepUp(ctx))) return;
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
-    write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
-    write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
     const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    try {
+      write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
+      write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
+    } catch (err) {
+      try {
+        deps.events.saveEvent(event);
+      } catch {
+        // The log's error is the one to report.
+      }
+      throw err;
+    }
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
@@ -624,6 +635,7 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/core/restart', (ctx) => {
     if (!needEventAdmin(ctx)) return;
     if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    if (deps.eventsLib?.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
     // The core may not start again on a log it cannot write, and Stop All goes with it.
     if (deps.unsaved?.()) return refuse(ctx, 409, says(deps.unsavedKept?.() === false ? 'log.restartLoses' : 'log.restartWaits'));
     // A chosen event has already stopped the robots and ended any running match.
@@ -876,7 +888,7 @@ export function createDeskApi(deps: DeskDeps) {
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
-        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
+        refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError || err instanceof SetupWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },
   };

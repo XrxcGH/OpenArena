@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { DeleteButton, EventTable } from '../src/events/EventsHome.js';
-import { deleteEvent, restartFromBrowser } from '../src/events/eventsApi.js';
+import { DeleteButton, EventsHome, EventTable } from '../src/events/EventsHome.js';
+import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
 import { Wizard } from '../src/wizard/Wizard.js';
@@ -238,6 +238,25 @@ describe('the delete dialog', () => {
     expect(await done).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(['/api/core/restart', '/api/desk', '/api/desk', '/api/desk']);
+  });
+
+  it('in the desktop app, does not restart the core when an emergency kept this event open', async () => {
+    const restartCore = vi.fn(async () => undefined);
+    vi.stubGlobal('window', { openarena: { desktop: { restartCore } } });
+    const answer = (restartPending: boolean) => vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ library: library({ restartPending }) }) }));
+    answer(false);
+    expect(await restartForSwitch()).toBe(false);
+    expect(restartCore).not.toHaveBeenCalled();
+    answer(true);
+    expect(await restartForSwitch()).toBe(true);
+    expect(restartCore).toHaveBeenCalledTimes(1);
+  });
+
+  it('the Events home says why the event of this start did not open', () => {
+    const says = 'OpenArena could not open Shop practice A.';
+    const home = (over: Partial<EventLibraryInfo>) => render(stubDesk({ library: library({ home: true, currentId: null, ...over }) }), <EventsHome onRequest={() => undefined} />);
+    expect(home({ openFailed: says })).toContain(says);
+    expect(home({})).not.toContain('could not open');
   });
 
   it('says so and stays when the core refuses to restart or never comes back', async () => {

@@ -744,6 +744,11 @@ export class AccessStore {
   }
 
   /** Ends every session except the one for `keepToken` (an event switch: roles are proven again for the next event). */
+  /** How many sessions endAllExcept would end. */
+  countExcept(keepToken: string | undefined): number {
+    return this.#sessions.size - (keepToken && this.#sessions.has(sha256(keepToken)) ? 1 : 0);
+  }
+
   endAllExcept(keepToken: string | undefined): number {
     const keep = keepToken ? sha256(keepToken) : null;
     let n = 0;

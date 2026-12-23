@@ -15,8 +15,9 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../config.js';
-import { EventFolder, atomicWrite } from '../folder.js';
+import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
+import { isSettings } from './eventStore.js';
 
 /** The lobby's event key: its stream (openarena:home) never matches a real or an unconfigured event. */
 export const LOBBY_KEY = 'home';
@@ -207,6 +208,8 @@ function localDate(d: Date): string {
 export class EventLibrary {
   readonly root: string;
   readonly machineDir: string;
+  /** The event library.json names, when this start could not open it: it is not open, and the next start tries it again. */
+  notOpen: string | null = null;
   private readonly now: () => Date;
 
   constructor(opts: { root: string; machineDir: string; now?: () => Date }) {
@@ -248,6 +251,11 @@ export class EventLibrary {
   private save(file: LibraryFile): void {
     const roots = { ...this.readAll(), [this.root]: file };
     atomicWrite(this.file, `${JSON.stringify({ version: 1, roots }, null, 2)}\n`);
+  }
+
+  /** Throws when the disk would refuse a change to library.json. Changes nothing. */
+  checkSave(): void {
+    this.save(this.load());
   }
 
   /**
@@ -328,18 +336,21 @@ export class EventLibrary {
   }
 
   private summaryOf(id: string, dir: string, file: LibraryFile, made: Set<string>, always = false): EventSummary | null {
-    const current = file.current === id;
+    const named = file.current === id;
+    const current = named && id !== this.notOpen;
     let stored: StoredEvent | null = null;
     let status: EventSummary['status'] = 'setup';
     const eventFile = join(dir, 'event.json');
     if (existsSync(eventFile)) {
       try {
-        stored = { ...blankEvent(), ...(JSON.parse(readFileSync(eventFile, 'utf8')) as Partial<StoredEvent>) };
+        const read: unknown = JSON.parse(readFileSync(eventFile, 'utf8'));
+        if (!isSettings(read)) throw new Error('damaged');
+        stored = { ...blankEvent(), ...read };
         status = stored.wizardCompletedAt ? 'ready' : 'setup';
       } catch {
         status = 'damaged';
       }
-    } else if (!always && !current && !made.has(id) && !hasLogActivity(dir)) {
+    } else if (!always && !named && !made.has(id) && !hasLogActivity(dir)) {
       return null;
     }
     const e = stored ?? blankEvent();
@@ -404,7 +415,7 @@ export class EventLibrary {
         moved.push(name);
       }
       const { [id]: _opened, ...openedAt } = file.openedAt;
-      this.save({ ...file, openedAt, openMarker: file.openMarker?.id === id ? null : (file.openMarker ?? null), made: (file.made ?? []).filter((m) => m !== id) });
+      this.save({ ...file, current: file.current === id ? null : file.current, openedAt, openMarker: file.openMarker?.id === id ? null : (file.openMarker ?? null), made: (file.made ?? []).filter((m) => m !== id) });
       renameSync(dir, join(aside, id));
     } catch {
       this.putBack(aside, moved, file);
@@ -503,11 +514,29 @@ export class EventLibrary {
     let n = 1;
     while (existsSync(join(this.root, `${date}-${n}`))) n += 1;
     const id = `${date}-${n}`;
-    new EventFolder(join(this.root, id)).ensure();
-    const file = this.load();
-    file.made = [...new Set([...(file.made ?? []), id])];
-    this.save(file);
+    try {
+      new EventFolder(join(this.root, id)).ensure();
+      const file = this.load();
+      file.made = [...new Set([...(file.made ?? []), id])];
+      this.save(file);
+    } catch (err) {
+      this.discard(id);
+      throw err;
+    }
     return id;
+  }
+
+  /** Takes back a folder create() made that did not open. Only empty folders go, so nothing recorded is ever lost. */
+  discard(id: string): void {
+    const dir = join(this.root, id);
+    try {
+      for (const part of FOLDER_PARTS) if (existsSync(join(dir, part))) rmdirSync(join(dir, part));
+      if (existsSync(dir)) rmdirSync(dir);
+      const file = this.load();
+      if (file.made?.includes(id)) this.save({ ...file, made: file.made.filter((m) => m !== id) });
+    } catch {
+      // What is left is an empty event on the list, which can be deleted there.
+    }
   }
 
   /** Names the event that opens at the next start (null: the Events home), with a one-shot marker for its log. */
@@ -611,6 +640,8 @@ export interface DeskEvents {
   list(): EventSummary[];
   /** True when another event on this computer uses the key. */
   keyTakenByOther(eventKey: string): boolean;
+  /** An emergency kept this event open after another one was chosen, and its banner is still up. */
+  calledOff(): boolean;
   switchTo(next: SwitchTarget, byRole: string, keepToken: string | undefined): Promise<SwitchOutcome>;
   /** What deleting a listed event would lose, and its newest backup. Null when it is not listed. */
   deleteDetails(id: string): EventDeleteDetails | null;

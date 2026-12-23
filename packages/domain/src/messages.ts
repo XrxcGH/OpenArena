@@ -126,6 +126,10 @@ export const MESSAGES = {
   'core.closeStuck': m('core.closeStuck', 'OpenArena could not close this event in time, so it stopped.', 'Start OpenArena again. The event log is saved.'),
   'boot.folderInUse': m('boot.folderInUse', 'Another OpenArena on this computer already has this event open.', 'Close the other OpenArena, then start this one again.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
+  // The event of this start did not open, so the Events home did. {event} and {folder} are filled in.
+  'boot.eventNotWritable': m('boot.eventNotWritable', 'OpenArena could not open {event}, because it cannot write to its folder, {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then open the event again.'),
+  'boot.eventDamaged': m('boot.eventDamaged', 'OpenArena could not open {event}. Its settings file, event.json, is damaged, and the event log has no copy of it.', 'Put a good copy of event.json in {folder}, then open the event again.'),
+  'boot.eventFailed': m('boot.eventFailed', 'OpenArena could not open {event}. Its folder is {folder}.', 'Try to open it again. If that fails, send the maintainers its logs folder.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
   // The event log and the disk.
@@ -167,6 +171,11 @@ export const MESSAGES = {
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
+  'setup.notSaved': m('setup.notSaved', 'OpenArena could not save this change, so nothing changed.', 'Free disk space or check the drive, then try again.'),
+  // A setup file that was damaged at start. {kept} is the name it has now.
+  'setup.eventRepaired': m('setup.eventRepaired', 'The event settings file, event.json, was damaged, so OpenArena used the copy in the event log.', 'Check the Event page. The damaged file is kept in the event folder as {kept}.'),
+  'setup.teamsRepaired': m('setup.teamsRepaired', 'The team list file, teams.json, was damaged, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again. The damaged file is kept in the event folder as {kept}.'),
+  'setup.teamsLost': m('setup.teamsLost', 'The team list file, teams.json, was damaged, and the event log has no copy of it.', 'Enter the team list again on the Teams page. The damaged file is kept in the event folder as {kept}.'),
   'setup.saved': m('setup.saved', 'Saved.', ''),
 
   // Access: roles, the admin code, and sessions.
@@ -248,6 +257,12 @@ export const MESSAGES = {
   'auth.locked': m('auth.locked', 'Too many wrong codes from this device.', 'Wait for the lock to end, or ask the admin to clear it on the Roles page.'),
   'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in as that role with the admin code.'),
   'auth.wrongCode': m('auth.wrongCode', 'That is not the admin code.', 'Check the code and try again.'),
+
+  // Opening, closing, or making an event. {event} and {folder} are filled in.
+  'events.staysOpen': m('events.staysOpen', 'OpenArena cannot write to the log of the open event, so that event stays open and nothing changed.', 'Free disk space or check the drive, then try again.'),
+  'events.cannotWrite': m('events.cannotWrite', 'OpenArena cannot write to {event}, so it was not opened. Its folder is {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then try again.'),
+  'events.closingNoMatch': m('events.closingNoMatch', 'This event is closing, so no match can load or start.', 'Wait for OpenArena to restart.'),
+  'events.switchCalledOff': m('events.switchCalledOff', 'The emergency banner went up, so OpenArena did not switch events.', 'When the emergency is over, clear the banner and choose the event again. Other devices must sign in again.'),
 
   // Deleting an event from the Events home or the Open an event dialog. {name} marks a value the page fills in.
   'events.deleteBackup': m('events.deleteBackup', 'Last backup: {when}, in {folder}. It is kept.', ''),

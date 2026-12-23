@@ -8,6 +8,11 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Schedule times**: the Schedule page shows every time on the event's clock, with the weekday when matches run over more than one day. Times typed under Set the matches per team yourself are on the event's clock too.
 - **Pits page**: type the rows and columns, and press one button to place every team at random. Put a team in a pit by hand, lock it, swap two teams, or take one out, with a mouse, a finger, or the keyboard. The map prints on one page. A smaller layout asks before any team loses its pit.
 - **Pits on Teams**: once there is a pit layout, the Teams page shows each team's pit from it, and asks before a team with a pit leaves the list. Pits typed in before stay in the event's team list.
+- **An event that cannot open**: OpenArena checks that it can write to an event before it closes the open one. If an event cannot open at a start, the Events page opens instead and names the event and its folder. Before, OpenArena could not start again.
+- **Emergency during a switch**: an emergency banner that goes up just after someone chooses another event keeps this event open, with the banner on every screen. No match loads or starts while an event is closing.
+- **Damaged event files**: a damaged event.json or teams.json no longer looks like a new event or an empty team list. OpenArena keeps the damaged file, uses the copy in the event log, and says so. If there is no copy, the event stays closed and its file is not changed.
+- **A switch that fails changes nothing**: no one is signed out, no match stops, and no empty event is left behind.
+- **Refused changes**: a team, event, or mode change the disk refuses no longer shows on the desk or the screens, and the message says to check the disk.
 
 ## 0.1.0-beta.8
 
