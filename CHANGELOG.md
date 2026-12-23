@@ -2,6 +2,12 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+**Plan the event**
+
+- **Pit locks stay at the desk**: the "Everything" export (bundle.json) no longer holds which teams are locked to a pit, or why. Files you saved with an older version still do.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.

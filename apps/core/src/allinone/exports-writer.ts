@@ -2,11 +2,11 @@
  * The Reports menu: schedule, results with breakdowns, rankings, the
  * corrections report, held entries, the alliances and the playoff bracket, pits,
  * and a JSON bundle with the log segment
- * that produced them. Written to the event folder's exports/ and served for
+ * that produced them, without pit locks and their reasons. Written to the event folder's exports/ and served for
  * download. Never carries codes or machine settings.
  */
 
-import type { AnyEnvelope } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPitsSet } from '@openarena/event-log';
 import {
   RECORD_LINE,
   alliancesCsv,
@@ -99,13 +99,20 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
             disputes: state.scoring.disputes,
             held: state.scoring.held,
             playoffs: publicPlayoffs(state) ?? null,
-            log: events(),
+            log: events().map(withoutPitReasons),
           },
           null,
           2,
         )}\n`,
       };
   }
+}
+
+/** A pit change with only where each team is. Locks and their reasons stay at the desk, and what was done, and to whom, would show a lock. */
+function withoutPitReasons(e: AnyEnvelope): AnyEnvelope {
+  if (e.type !== 'desk.pits.set') return e;
+  const { action: _action, teams: _teams, ...data } = e.data as unknown as DeskPitsSet;
+  return { ...e, data: { ...data, placements: data.placements.map(({ team, areaId, row, column }) => ({ team, areaId, row, column })) } } as unknown as AnyEnvelope;
 }
 
 /** Writes every export to exports/; returns the names written. */

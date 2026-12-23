@@ -327,6 +327,14 @@ describe('through the day', () => {
     expect(existsSync(join(root, 'one', 'data', 'exports', 'pits.csv'))).toBe(true);
   });
 
+  it('keeps locks and their reasons out of bundle.json', async () => {
+    expect(JSON.stringify(core.log.events)).toContain('powerOrAccess');
+    const bundle = await admin.get('/api/export/bundle.json');
+    const pits = bundle.body.log.filter((e: { type: string }) => e.type === 'desk.pits.set');
+    expect(pits.at(-1).data.placements[0]).toEqual({ team: '99901', areaId: expect.any(String), row: expect.any(Number), column: expect.any(Number) });
+    expect(bundle.text).not.toMatch(/powerOrAccess|"locked"|"reason": "(host|pick|other)"|"action": "(un)?lock"/);
+  });
+
   it('replays to the same pits, and comes back from a backup with the switch as it was', async () => {
     await setPitList(true);
     const pits = canonicalize(core.state().pits);
