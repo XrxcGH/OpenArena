@@ -228,6 +228,20 @@ describe('the sign-in over another dialog', () => {
   });
 });
 
+describe('two desks on the Event page', () => {
+  it('saves only what was typed here, and shows what the other desk saved', async () => {
+    signedIn = true;
+    const page = () => <ui.EventPage state={initialState()} />;
+    const event = desk().event!;
+    await draw(desk(), page);
+    await type(field('ev-host'), 'Shop crew');
+    await draw(desk({ event: { ...event, name: 'Shop finals' } }), page);
+    expect(props(field('ev-name')).value).toBe('Shop finals');
+    await click(button('Save'));
+    expect(sent).toEqual([['/api/event/settings', { settings: { hostName: 'Shop crew' } }]]);
+  });
+});
+
 describe('one dialog', () => {
   it('keeps the keyboard in the field the person is in, and Esc uses the newest onClose', async () => {
     const closed: number[] = [];
@@ -299,6 +313,81 @@ describe('changes that take a pit away', () => {
     // The pit typed in an older version goes along, so nothing is lost.
     expect(saved).toEqual([{ teams: [teams[0]], askPits: true, allowLosing: true }]);
     expect(dialogs()).toEqual([]);
+  });
+
+  it('Teams never saves over another desk, and adds its changes to what was typed', async () => {
+    const saved: Array<Record<string, unknown>> = [];
+    let version = 'v1';
+    core = (path, b) => {
+      if (path !== '/api/teams/save') return Response.json({ ok: true, pits: view(emptyPits()) });
+      if (b!.version !== version) return Response.json({ ok: false, says: 'Someone else changed the team list.', code: 'teamsChanged' }, { status: 409 });
+      saved.push(b!);
+      return Response.json({ ok: true });
+    };
+    const page = () => <ui.TeamsPage state={state} />;
+    const box = (label: string) => find(label, (e) => e.attrs.get('aria-label') === label);
+    await draw(desk({ teams, teamsVersion: 'v1' }), page);
+    await type(box('Pit, row 2'), 'B7');
+    version = 'v2';
+    const theirs = [{ ...teams[0]!, displayName: 'Renamed' }, teams[1]!, emptyTeam('99903', 'ftc')];
+    await draw(desk({ teams: theirs, teamsVersion: 'v2' }), page);
+    await click(button('Save teams'));
+    expect(saved).toEqual([]);
+    expect(dialogs()).toEqual(['The team list changed']);
+    expect(body.textContent).toContain('Team 99901 was changed: team name.');
+    expect(body.textContent).toContain('Team 99903 was added.');
+    await click(button('Go back'));
+    expect(props(box('Pit, row 2')).value).toBe('B7');
+    await click(button('Save teams'));
+    await click(button('Add their changes'));
+    expect(dialogs()).toEqual([]);
+    expect(props(box('Team name, row 1')).value).toBe('Renamed');
+    await click(button('Save teams'));
+    expect(saved).toEqual([{ teams: [theirs[0], { ...teams[1], pitLocation: 'B7' }, theirs[2]], askPits: true, version: 'v2' }]);
+  });
+
+  it('Teams exports the pit from the layout, and the typed pit while there is none', async () => {
+    const files: Blob[] = [];
+    let pits = placed;
+    core = () => Response.json({ ok: true, pits: view(pits) });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (files.push(b as Blob), 'blob:x'));
+    const link = doc.createElement;
+    doc.createElement = (n) => Object.assign(link(n), { click() {} });
+    try {
+      await draw(desk({ teams: [...teams, emptyTeam('99903', 'ftc')] }), () => <ui.TeamsPage state={state} />);
+      await click(button('Export CSV'));
+      pits = emptyPits();
+      await click(button('Export CSV'));
+      core = () => Response.json({ ok: false, says: 'Sign in first.' }, { status: 401 });
+      await click(button('Export CSV'));
+    } finally {
+      doc.createElement = link;
+      vi.restoreAllMocks();
+    }
+    const column = async (f: Blob) => (await f.text()).trim().split('\n').map((l) => l.split(',')[6]);
+    expect(files).toHaveLength(2);
+    expect(await column(files[0]!)).toEqual(['pitLocation', 'A1', 'B1', '']);
+    expect(await column(files[1]!)).toEqual(['pitLocation', 'Old 7', 'Old 7', '']);
+  });
+
+  it('An import that replaces the list asks about every pit it would take away', async () => {
+    const imports: Array<Record<string, unknown>> = [];
+    core = (path, b) => {
+      if (path !== '/api/teams/import') return Response.json({ ok: true, pits: view() });
+      const { refusal } = pitsFreedBy(placed, ['99901'], b!.askPits === true);
+      if (refusal && b!.allowLosing !== true) return Response.json(refusal, { status: 409 });
+      imports.push(b!);
+      return Response.json({ ok: true, imported: 1 });
+    };
+    await draw(desk({ teams }), () => <ui.TeamsPage state={state} />);
+    await type(field('team-csv'), 'number\n99901');
+    await act(async () => props(find('Replace', (e) => e.attrs.get('type') === 'checkbox')).onChange!({ target: { checked: true } }));
+    await click(button('Import'));
+    expect(imports).toEqual([]);
+    expect(dialogs()).toEqual(['Free these pits?']);
+    expect(body.textContent).toContain('Team 99902 would lose pit B1.');
+    await click(button('Remove and free the pits'));
+    expect(imports).toEqual([{ csv: 'number\n99901', replace: true, askPits: true, allowLosing: true }]);
   });
 
   it('Teams keeps the typed pit while there is no layout', async () => {
@@ -398,7 +487,7 @@ describe('setup keeps what was picked', () => {
     await draw(setup(), () => <ui.Wizard />);
     expect(props(replace()).checked).toBe(true);
     await click(button('Import'));
-    expect(sent).toEqual([['/api/teams/import', { csv: 'number\n101', replace: true }]]);
+    expect(sent).toEqual([['/api/teams/import', { csv: 'number\n101', replace: true, askPits: true }]]);
     expect(props(replace()).checked).toBe(false);
   });
 });

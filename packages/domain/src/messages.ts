@@ -168,6 +168,7 @@ export const MESSAGES = {
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
+  'teams.changed': m('teams.changed', 'Someone else changed the team list while you were editing it, so your changes are not saved yet.', 'Add their changes to your list, check it, then press Save teams.'),
   'setup.saved': m('setup.saved', 'Saved.', ''),
 
   // Access: roles, the admin code, and sessions.

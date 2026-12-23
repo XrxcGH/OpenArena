@@ -188,6 +188,8 @@ export interface DeskInfo {
   dataDir: string;
   event: StoredEvent | null;
   teams: Team[];
+  /** Changes with the team list. A save sends the one its page started from. Absent from an older core. */
+  teamsVersion?: string;
   programs: ProgramChoice[];
   packs: PackChoice[];
   app: {
