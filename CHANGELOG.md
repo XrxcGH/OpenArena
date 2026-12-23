@@ -7,7 +7,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Restore a backup**: the question names matches as Q2 and not by an internal key. When the backup is from a different event that uses the same event key, the question says so first.
 - **Join codes on paper**: headings, text, and addresses print black in the dark mode too. Before, they came out pale gray. The cards print white too when the browser prints background colors.
 - **Times by the event clock**: Results, Roles and access, Sources and health, and Reports and backup show times in the time zone of the event, like the clock at the top. Before, they used the time zone of the computer.
-- **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when its program file was changed.
+- **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when the code of the desktop window (`app.asar`) was changed. This does not check the core, the operator UI, or the screens, which are separate files.
 - **Emergency banner**: the question before you raise it says where it shows. The front page and the test card do not show it.
 
 ## 0.1.0-beta.10
