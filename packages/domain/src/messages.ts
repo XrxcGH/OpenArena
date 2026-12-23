@@ -184,6 +184,13 @@ export const MESSAGES = {
   'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so OpenArena does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The OpenArena computer runs no team tools.'),
   'net.certNew': m('net.certNew', 'OpenArena made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
   'net.certRenewsSoon': m('net.certRenewsSoon', 'The first time OpenArena starts after {date}, it makes a new security certificate.', 'Plan time then to set up each tablet and screen again.'),
+  'net.certHeld': m('net.certHeld', 'OpenArena keeps its security certificate for this event. It stops working on {date}.', 'After the event, start OpenArena again and set up each tablet and screen with the new certificate.'),
+  'net.certUpgraded': m('net.certUpgraded', 'OpenArena now uses a safer security certificate. Tablets and screens set up before refuse to connect.', 'Before your event, set up each one again on the Displays page, and remove its old certificate.'),
+  'net.certLost': m('net.certLost', 'The security certificate files were missing or damaged, so OpenArena made a new certificate.', 'Set up each tablet and screen again on the Displays page.'),
+  'net.certOldUntil': m('net.certOldUntil', 'Your tablets keep working with the old security certificate until {date}. A new or changed network address ends it sooner.', 'Keep this computer on the same network. After the event, start OpenArena again, set up each tablet and screen again, and remove its old certificate.'),
+  'net.certOldKeyLeft': m('net.certOldKeyLeft', 'OpenArena could not remove an old certificate key from this computer.', 'Close other programs that may use it, such as a backup, then start OpenArena again.'),
+  'net.certUnreadable': m('net.certUnreadable', 'OpenArena could not read or save its security certificate, so it does not serve the network.', 'Check that the disk is not full, then start OpenArena again.'),
+  'net.certRefused': m('net.certRefused', 'These devices do not trust the certificate yet: {devices}.', 'Set up each one with the steps here.'),
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),

@@ -3,14 +3,21 @@
  * code: DER by hand, keys and signatures from node:crypto (ECDSA P-256 with
  * SHA-256).
  *
- * OpenArena makes one local certificate authority per computer, which each
- * tablet or screen installs once, and a server certificate signed by it for
- * the addresses OpenArena serves on. When an address changes, only the
- * server certificate is remade, so devices keep their trust.
+ * Three levels. Each tablet or screen installs the root once. The root's key
+ * signs one working authority, in memory, and is then dropped: it is never
+ * written anywhere. The working authority signs the server certificate for the
+ * addresses OpenArena serves on, so a new address needs no new device setup.
  *
- * The authority is name-constrained: it can vouch only for private, link-local,
- * and loopback IPv4 addresses and for localhost, never for a public site, and
- * it lasts about one season. A device that installs it trusts nothing else.
+ * The limits (private, link-local, and loopback IPv4 addresses and localhost
+ * only, server use only, an end date, no authority below it) are on the working
+ * authority because Android ignores name constraints and the end date on an
+ * installed root. Tested on an Android 17 emulator with Chrome 145: it took a
+ * public-style name from a limited root, and refused it from a limited second
+ * level. iPad, iPhone, Fire tablets, and physical devices were not tested. The
+ * root carries the limits too, for clients that do check them there.
+ *
+ * What a copied working key can still do, until the end date: pose as a device
+ * on a private address, such as a router's page, to a tablet with this root.
  */
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
@@ -125,13 +132,15 @@ export interface CertOptions {
   notBefore: Date;
   notAfter: Date;
   ca: boolean;
+  /** For an authority: how many levels of authority may sit below it. */
+  pathLength?: number;
   /** IPv4 addresses for the server certificate. */
   ips?: string[];
   /** DNS names for the server certificate. */
   dnsNames?: string[];
 }
 
-/** The only names the local authority may vouch for. */
+/** The only names the working authority may vouch for. */
 export const PERMITTED_RANGES: ReadonlyArray<readonly [string, string]> = [
   ['10.0.0.0', '255.0.0.0'],
   ['172.16.0.0', '255.240.0.0'],
@@ -161,10 +170,15 @@ export function makeCertificateDer(o: CertOptions): Buffer {
   const algorithm = seq(oid(OID.ecdsaWithSha256));
   const exts: Buffer[] = [];
   if (o.ca) {
-    exts.push(extension(OID.basicConstraints, true, seq(bool(true), smallInt(0))));
+    exts.push(extension(OID.basicConstraints, true, seq(bool(true), smallInt(o.pathLength ?? 0))));
     // digitalSignature, keyCertSign, cRLSign
     exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x86]), 1)));
     exts.push(extension(OID.nameConstraints, true, nameConstraints()));
+    // An authority under a root is for servers only.
+    if (o.issuerName !== o.commonName) {
+      exts.push(extension(OID.extKeyUsage, false, seq(oid(OID.serverAuth))));
+      exts.push(extension(OID.authorityKeyId, false, seq(tlv(0x80, keyId(o.issuerPublicKey)))));
+    }
   } else {
     exts.push(extension(OID.basicConstraints, true, seq()));
     exts.push(extension(OID.keyUsage, true, bitString(Buffer.from([0x80]), 7)));
@@ -209,8 +223,13 @@ export function fingerprint256(der: Buffer): string {
     .replace(/(..)(?!$)/g, '$1:');
 }
 
+/** The working authority, with its key, and the root that devices install, which has no key any more. */
 export interface Authority {
+  /** The root certificate that devices install. */
+  rootDer: Buffer;
+  /** The working authority's certificate, signed by the root. */
   certDer: Buffer;
+  /** The working authority's key. */
   keyPem: string;
   commonName: string;
   publicKey: KeyObject;
@@ -222,22 +241,28 @@ const DAY = 86_400_000;
 /** About one season. */
 export const AUTHORITY_DAYS = 400;
 
-/** A new local certificate authority, valid for about one season. */
+/**
+ * A new root and the working authority under it, both valid for about one season. The root's key signs twice here
+ * and goes out of scope when this returns, so nothing can sign with it again.
+ */
 export function makeAuthority(now: Date, label: string): Authority {
-  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const commonName = `OpenArena local authority (${label})`;
+  const root = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const working = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  // The mark tells two roots made on one day apart in a device's list.
+  const mark = `${label} ${keyId(root.publicKey).toString('hex').slice(0, 4).toUpperCase()}`;
+  const rootName = `OpenArena local root (${mark})`;
+  const commonName = `OpenArena working authority (${mark})`;
   const notAfter = new Date(now.getTime() + AUTHORITY_DAYS * DAY);
-  const certDer = makeCertificateDer({
+  const signedByRoot = { signingKey: root.privateKey, issuerName: rootName, issuerPublicKey: root.publicKey, notBefore: new Date(now.getTime() - DAY), notAfter, ca: true };
+  return {
+    rootDer: makeCertificateDer({ ...signedByRoot, commonName: rootName, publicKey: root.publicKey, pathLength: 1 }),
+    certDer: makeCertificateDer({ ...signedByRoot, commonName, publicKey: working.publicKey, pathLength: 0 }),
+    keyPem: working.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
     commonName,
-    publicKey,
-    signingKey: privateKey,
-    issuerName: commonName,
-    issuerPublicKey: publicKey,
-    notBefore: new Date(now.getTime() - DAY),
+    publicKey: working.publicKey,
+    privateKey: working.privateKey,
     notAfter,
-    ca: true,
-  });
-  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), commonName, publicKey, privateKey, notAfter };
+  };
 }
 
 export interface ServerCert {
@@ -247,11 +272,11 @@ export interface ServerCert {
 }
 
 /**
- * A server certificate for the given addresses, signed by the authority.
+ * A server certificate for the given addresses, signed by the working authority.
  * Valid for 397 days, inside the limit Apple devices enforce for TLS server
  * certificates, and never past the authority's own end.
  */
-export function makeServerCert(authority: Authority, ips: string[], now: Date): ServerCert {
+export function makeServerCert(authority: Omit<Authority, 'rootDer' | 'certDer' | 'keyPem'>, ips: string[], now: Date): ServerCert {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const notAfter = new Date(Math.min(now.getTime() + 397 * DAY, authority.notAfter.getTime()));
   const certDer = makeCertificateDer({

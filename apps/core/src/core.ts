@@ -520,7 +520,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   const clients = new Set<object>();
   const screens = new Map<object, ScreenSeen>();
   const startedAt = nowFn().toISOString();
-  let lanState: LanState = { endpoints: [], tls: null, servers: [] };
+  let lanState: LanState = { endpoints: [], tls: null, refused: new Set(), servers: [] };
   let servingPort = 0;
   // The machine port after start, which may save the live port (OPENARENA_PORT_SAVE) below.
   let bootMachinePort = machine.settings.port;
@@ -660,6 +660,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       port,
       bindings: machine.settings.bindings,
       createServer: (tls) => createOpenArenaServer({ ...serverDeps, tls }),
+      eventDays: () => [...(events.event ? [events.event] : []), ...(library?.list() ?? [])],
       ...(options.lanHooks ?? {}),
       ...(options.now ? { now: options.now } : {}),
     });

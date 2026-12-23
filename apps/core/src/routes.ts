@@ -59,6 +59,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },
   { method: 'POST', path: '/api/settings/network', role: 'admin', loopbackOnly: true, says: 'Pick the networks and port to serve on.' },
+  { method: 'POST', path: '/api/settings/devices-set-up', role: 'desk', loopbackOnly: true, says: 'Every device has the new certificate, so its notice goes.' },
   { method: 'POST', path: '/api/settings/desk-trust', role: 'admin', loopbackOnly: true, says: 'Whether every browser on this computer acts as the desk, or only the OpenArena window.' },
   { method: 'POST', path: '/api/settings/experimental', role: 'admin', loopbackOnly: true, says: 'The experimental, unverified FTC robot control switch.' },
   { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (any browser on this computer, or a desk session).' },

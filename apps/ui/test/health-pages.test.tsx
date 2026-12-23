@@ -5,6 +5,7 @@ import { initialState, type DeskInfo } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyStrip } from '../src/App.js';
 import { TeamImport } from '../src/pages/Teams.js';
+import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
@@ -79,6 +80,34 @@ describe('disk and certificate notices', () => {
     expect(certificateNote(desk, NOW)).toContain('OpenArena made a new security certificate');
     expect(flat(sources(desk))).toContain('OpenArena made a new security certificate');
     expect(bar(desk)).toContain('! New certificate');
+  });
+
+  it.each([
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', '! New certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', '! New certificate'],
+    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', '! Old certificate'],
+    [{ authorityHeld: true, authorityExpiresAt: '2027-01-20T12:00:00Z', authorityRenewsAt: '2026-12-21T12:00:00Z' }, 'keeps its security certificate for this event', null],
+  ])('says what changed or ends: %o', (over, words, inBar) => {
+    const desk = tls(over);
+    expect(certificateNote(desk, NOW)).toContain(words);
+    expect(certificateNote(desk, NOW)).not.toContain('{date}');
+    if (inBar) expect(bar(desk)).toContain(inBar);
+  });
+
+  it('says when an old key could not be removed', () => {
+    expect(bar(tls({ oldKeyLeft: true }))).toContain('! Old certificate key');
+  });
+
+  it('shows the root to install, who refused it, and how to remove an old one', () => {
+    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
+    const html = displays({ authorityName: 'OpenArena local root (2027-01-10 AB12)', authorityReplacedAt: '2027-01-09T00:00:00Z', authorityWhy: 'upgraded', refused: ['10.0.0.31', '10.0.0.32'] });
+    expect(html).toContain('<dd>OpenArena local root (2027-01-10 AB12)</dd>');
+    expect(html).toContain('do not trust the certificate yet: 10.0.0.31, 10.0.0.32.');
+    expect(html).toContain('Every device is set up');
+    expect(html).toContain('Keep OpenArena local root (2027-01-10 AB12).');
+    expect(html).toContain('Fire tablet');
+    // While the old certificate still serves the event, nothing asks to remove it.
+    expect(displays({ authorityName: 'OpenArena local authority (old)', oldAuthorityUntil: '2027-01-12T00:00:00Z' })).not.toContain('To remove an old certificate');
   });
 
   it('warns before a new certificate is due, sooner when it falls before the event ends', () => {

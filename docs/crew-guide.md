@@ -37,6 +37,31 @@ OpenArena backs up after every committed score and every 5 minutes. Until you pi
 
 A backup holds the event log, the event settings, and the team list. It does not hold the admin code, network choices, the security certificate, or the exports.
 
+## Set up tablets again after a certificate change
+
+OpenArena makes a new security certificate about once a season. It warns a month before, if you open OpenArena in that month, and does not change it during an event while the old one still works. Coming from beta 7 or older also needs a new one. Until a tablet is set up again, it refuses to connect or shows a warning.
+
+1. Open **Displays** and find **Set up each device once**. If OpenArena made a new certificate, a note there says so.
+2. On each tablet, follow the steps for its kind. Check that the certificate name and fingerprint match the screen.
+3. On the same tablet, remove the old certificate:
+   - **Android:** Settings, Security, Encryption and credentials, Trusted credentials, **User**. Pick the old OpenArena certificate, then **Uninstall**.
+   - **iPad:** Settings, General, VPN and Device Management. Pick the old OpenArena profile, then **Remove Profile**.
+   - **Fire:** in Settings, search for "credentials", open Trusted credentials, **User**, and remove the old OpenArena certificate.
+4. Open the scoring page on the tablet to check it. **Displays** lists the address of each device that tried and refused the certificate. It cannot list a tablet that has not tried yet, so check every one.
+5. Press **Every device is set up**. The note stays until you do.
+
+The menu names differ between devices. The iPad and Fire steps have not been checked on a real device.
+
+**Updating from beta 7 or older before an event:** tablets set up before stop working at once, even if the event is only days away. Set up each one again before the event.
+
+**Updating from beta 7 or older on an event day:** tablets keep working until the event is over. The note on **Displays** gives the date. Keep the laptop on the same network: a new or changed network address ends the old certificate early, and every tablet then needs setup. After the event, start OpenArena again and set up each tablet.
+
+## After the event
+
+1. Open **Reports and backup** and press **Back up now**. Wait for **Backup written**.
+2. Remove the OpenArena certificate from every borrowed or personal tablet and phone. The steps for each kind are in step 3 of the section above. Tablets the event owns can keep the current certificate for next time.
+3. Close OpenArena. Keep the laptop's OpenArena settings folder private: it holds the key behind the current certificate.
+
 ## Move to another laptop
 
 Use this when the event laptop is broken or has to leave. You need the USB drive with the backup.
