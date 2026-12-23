@@ -337,6 +337,7 @@ export class Engine {
       ...(given(input.minGapMatches) ? { minGapMatches: input.minGapMatches } : {}),
       ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin }),
       ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
+      ...(given(input.takeTurns) ? { takeTurns: input.takeTurns } : {}),
       timeZone: s.timeZone,
       seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
     } as ScheduleFitInput;

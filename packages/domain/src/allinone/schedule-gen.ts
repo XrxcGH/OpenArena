@@ -616,6 +616,8 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
     }
   });
 
+  // In a fitted draft the turnaround usually keeps the same teams together, and another seed seldom changes that.
+  const tryNext = req.fit ? 'A shorter turnaround helps most. A different limit on matches per team or a new seed may help too.' : 'Generate again with a new seed.';
   const checks: QualityCheck[] = [];
   const n = req.teams.length;
   const M = req.matchesPerTeam;
@@ -669,7 +671,7 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
           ? 'No team has the same partner twice.'
           : maxPartner <= partnerGoal
             ? `Two teams partner at most ${maxPartner} times, which is as even as ${n} teams allow.`
-            : `Two teams partner ${maxPartner} times; with ${n} teams, ${partnerGoal} should be enough. Generate again with a new seed.`,
+            : `Two teams partner ${maxPartner} times; with ${n} teams, ${partnerGoal} should be enough. ${tryNext}`,
     });
   } else {
     checks.push({ rule: 'partnerRepeats', passed: true, worst: 0, says: 'Each table has one team, so there are no partners to repeat.' });
@@ -685,7 +687,7 @@ export function checkScheduleQuality(matches: ScheduledMatch[], req: Pick<Schedu
         ? 'No team meets the same opponent twice.'
         : maxOpp <= oppGoal
           ? `Two teams meet at most ${maxOpp} times, which is as even as ${n} teams allow.`
-          : `Two teams meet ${maxOpp} times; with ${n} teams, ${oppGoal} should be enough. Generate again with a new seed.`,
+          : `Two teams meet ${maxOpp} times; with ${n} teams, ${oppGoal} should be enough. ${tryNext}`,
   });
 
   // Balanced: every side count is within one match of an even split (7 and 5 of 12 is; 8 and 4 is not).

@@ -60,6 +60,8 @@ export interface ScheduleFitInput {
   turnaroundMin?: number;
   /** Upper limit on matches per team; 20 when absent. */
   maxMatchesPerTeam?: number;
+  /** True: fields never start at the same time, for a crew that serves them all. Otherwise they do when it fits more matches per team. */
+  takeTurns?: boolean;
   /** IANA zone for local times and for the times written out. */
   timeZone?: string;
   seed: string;
@@ -77,6 +79,7 @@ export interface ScheduleFitRules {
   minGapMatches?: number;
   turnaroundMin?: number;
   maxMatchesPerTeam?: number;
+  takeTurns?: boolean;
 }
 
 /** What keeps a team from one more match: the time, the turnaround, the limit asked for, or the most OpenArena allows. */
@@ -95,7 +98,7 @@ export interface ScheduleFitDay {
 export interface FitOneMore {
   matchesPerTeam: number;
   matches: number;
-  /** Start times missing. */
+  /** Start times missing, with fields starting together where the request allows it. */
   startsShort: number;
   /** Minutes to add to the end of the last day. */
   extraMinutes: number;
@@ -103,6 +106,8 @@ export interface FitOneMore {
   cycleTimeSec: number | null;
   /** Seconds that cycle leaves to reset the field after a match. */
   resetSec: number | null;
+  /** True when the request has fields take turns, and starting them together would do it. */
+  fieldsTogether: boolean;
 }
 
 /** The plain facts of a fit, for the page and the draft. */
@@ -115,6 +120,8 @@ export interface ScheduleFitFacts {
   /** Match start times the days hold at this cycle and turnaround. */
   startTimes: number;
   spareStarts: number;
+  /** True when fields start matches at the same time, because that fits more matches per team than taking turns. */
+  fieldsTogether: boolean;
   /** Short waits added from spare time, so teams mix when the turnaround is tight. */
   mixingPauses: number;
   fieldBusySec: number;

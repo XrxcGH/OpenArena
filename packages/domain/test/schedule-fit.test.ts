@@ -71,18 +71,23 @@ function mayStart(input: ScheduleFitInput, t: number): boolean {
   );
 }
 
-/** The most matches the days can hold, by trying every second in turn. */
-function mostMatches(input: ScheduleFitInput, shape: ScheduleShape): number {
-  const spacing = (input.cycleTimeSec / input.fieldIds.length) * 1000;
+/** The most matches the days can hold, by trying every second in turn. Fields start whenever they are free, or in turns. */
+function mostMatches(input: ScheduleFitInput, shape: ScheduleShape, turns: boolean): number {
+  const fields = input.fieldIds.length;
+  const spacing = turns ? (input.cycleTimeSec / fields) * 1000 : 0;
   const atOnce = Math.floor(input.teams.length / (shape.sideIds.length * shape.teamsPerSide));
   const rest = restNeeded(input) * 1000;
   const starts: number[] = [];
   for (const d of input.days) {
     for (let t = ms(d.firstMatchAt); t <= Math.min(ms(d.lastStartBy ?? d.endBy!), ms(d.endBy ?? d.lastStartBy!)); t += 1000) {
-      if (starts.length > 0 && t - starts[starts.length - 1]! < spacing - 1) continue;
-      // More than this many starts inside one turnaround would need a team twice.
-      if (starts.slice(-atOnce).filter((s) => t - s < rest - 1).length >= atOnce) continue;
-      if (mayStart(input, t)) starts.push(t);
+      for (let field = 0; field < fields; field += 1) {
+        if (starts.length > 0 && t - starts[starts.length - 1]! < spacing - 1) break;
+        // Every field is still in its cycle.
+        if (starts.slice(-fields).filter((s) => t - s < input.cycleTimeSec * 1000 - 1).length >= fields) break;
+        // More than this many starts inside one turnaround would need a team twice.
+        if (starts.slice(-atOnce).filter((s) => t - s < rest - 1).length >= atOnce) break;
+        if (mayStart(input, t)) starts.push(t);
+      }
     }
   }
   return starts.length;
@@ -147,12 +152,57 @@ describe('fitting as many matches as the days hold', () => {
         }
         const input = ask(n, extra);
         const f = facts(input, shape);
-        const most = mostMatches(input, shape);
-        expect({ n, starts: f.startTimes, perTeam: f.matchesPerTeam }).toEqual({ n, starts: most, perTeam: Math.min(input.maxMatchesPerTeam ?? 20, Math.floor((most * shape.teamsPerSide * 2) / n)) });
+        const perTeam = (starts: number) => Math.min(input.maxMatchesPerTeam ?? 20, Math.floor((starts * shape.teamsPerSide * 2) / n));
+        const most = mostMatches(input, shape, false);
+        const inTurns = mostMatches(input, shape, true);
+        const together = perTeam(most) > perTeam(inTurns);
+        expect({ n, starts: f.startTimes, perTeam: f.matchesPerTeam, together: f.fieldsTogether }).toEqual({ n, starts: together ? most : inTurns, perTeam: perTeam(most), together });
         expect(f.spareStarts).toBe(f.startTimes - f.matches);
       }
     }, 120_000);
   }
+
+  it('starts fields together only when that gives every team one more match', () => {
+    const input = ask(28, { fieldIds: ['1', '2'], days: [day(SAT, '09:00', '15:00')] });
+    const f = facts(input, FRC);
+    expect(f).toMatchObject({ matchesPerTeam: 18, matches: 84, startTimes: 84, fieldsTogether: true });
+    expect(f.says).toContain('Fields start their matches at the same time. Taking turns would give 17 matches per team.');
+    const draft = fitted(input, FRC, 20_000);
+    expect(brokenRules(input, FRC, draft)).toEqual([]);
+    expect(draft.matches.slice(0, 2).map((m) => [m.fieldId, m.scheduledStart])).toEqual([['1', '2027-02-06T09:00:00.000-08:00'], ['2', '2027-02-06T09:00:00.000-08:00']]);
+
+    // One crew for both fields: the person asks for turns, and the facts say what that costs.
+    const turns = facts({ ...input, takeTurns: true }, FRC);
+    expect(turns).toMatchObject({ matchesPerTeam: 17, startTimes: 83, fieldsTogether: false, oneMore: { matchesPerTeam: 18, startsShort: 1, fieldsTogether: true } });
+    expect(turns.says.join(' ')).toContain('or fields that start their matches at the same time.');
+    expect(problems({ takeTurns: 'yes' as never })).toEqual(['Taking turns must be true or false.']);
+
+    // No gain: the fields take turns, so one crew can follow both.
+    expect(facts(ask(40, { fieldIds: ['1', '2'], maxMatchesPerTeam: 5 }), FRC).fieldsTogether).toBe(false);
+  });
+
+  it('keeps every rule at events of 16 to 72 teams on two fields, together or in turns', () => {
+    let together = 0;
+    for (const shape of [FRC, FTC]) {
+      for (let n = 16; n <= 72; n += 4) {
+        for (const stop of ['15:00', '16:00', '17:00']) {
+          const input = ask(n, { fieldIds: ['1', '2'], cycleTimeSec: 600, days: [day(SAT, '09:00', stop)] });
+          const draft = fitted(input, shape, 300);
+          expect({ n, stop, bad: brokenRules(input, shape, draft) }).toEqual({ n, stop, bad: [] });
+          expect(draft.request.matchesPerTeam).toBe(Math.min(20, Math.floor((mostMatches(input, shape, false) * shape.teamsPerSide * 2) / n)));
+          if (draft.fit!.fieldsTogether) together += 1;
+        }
+      }
+    }
+    expect(together).toBeGreaterThan(5);
+  }, 60_000);
+
+  it('tells a person what helps most when teams repeat too often', () => {
+    const draft = fitted(ask(12, { days: TWO_DAYS }), FRC, 500);
+    const repeats = draft.quality.filter((q) => !q.passed && /Repeats$/.test(q.rule));
+    expect(repeats.length).toBeGreaterThan(0);
+    for (const q of repeats) expect(q.says).toMatch(/should be enough\. A shorter turnaround helps most\. A different limit on matches per team or a new seed may help too\.$/);
+  });
 
   it('fits table play, where each table is a side of one team', () => {
     const tables: ScheduleShape = { sideIds: ['A', 'B', 'C', 'D'], teamsPerSide: 1 };
@@ -165,7 +215,7 @@ describe('fitting as many matches as the days hold', () => {
   it('says exactly how much more time or how short a cycle one more match takes', () => {
     for (const shape of [FRC, FTC]) {
       for (const n of [8, 12, 17, 24, 40, 64]) {
-        for (const extra of [{}, { fieldIds: ['1', '2'], minGapMatches: 4 }, { days: TWO_DAYS }] as Array<Partial<ScheduleFitInput>>) {
+        for (const extra of [{}, { fieldIds: ['1', '2'], minGapMatches: 4 }, { fieldIds: ['1', '2'], takeTurns: true }, { days: TWO_DAYS }] as Array<Partial<ScheduleFitInput>>) {
           const input = ask(n, extra);
           const f = facts(input, shape);
           if (!f.oneMore) continue;

@@ -63,7 +63,9 @@ describe('fitting a schedule to the event days', () => {
     const before = core.state().meta.lastSeq;
     const r = await admin.post('/api/schedule/fit', { days: DAYS, dryRun: true, minGapMatches: '', turnaroundMin: null });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.result).toMatchObject({ dryRun: true, draftId: null, quality: [], fit: { teams: 24, stoppedBy: 'time' } });
+    expect(r.body.result).toMatchObject({ dryRun: true, draftId: null, quality: [], fit: { teams: 24, matchesPerTeam: 20, fieldsTogether: true, stoppedBy: 'most' } });
+    const turns = await admin.post('/api/schedule/fit', { days: DAYS, dryRun: true, takeTurns: true });
+    expect(turns.body.result.fit).toMatchObject({ matchesPerTeam: 19, fieldsTogether: false, stoppedBy: 'time', oneMore: { fieldsTogether: true } });
     // The season pack's 5 minutes from the end of a match, over a 158-second match.
     expect(r.body.result.fit.restSec).toBe(458);
     expect(r.body.says).toContain(`${r.body.result.fit.matchesPerTeam} matches per team`);
@@ -80,6 +82,7 @@ describe('fitting a schedule to the event days', () => {
       'Day 1: the first match time is not a date and time.',
       'Day 1 needs a stop time: when the last match must start, or when it must end.',
     ]);
+    expect((await admin.post('/api/schedule/fit', { days: DAYS, takeTurns: 'yes' })).body.problems).toEqual(['Taking turns must be true or false.']);
     expect((await admin.post('/api/schedule/fit', {})).body.problems).toEqual(['Add at least one day with a first match time and a stop time.']);
     expect((await admin.post('/api/schedule/fit', { days: DAYS, fieldIds: ['9'] })).body.says).toBe('Field "9" is not in the event settings.');
   });
@@ -107,12 +110,12 @@ describe('fitting a schedule to the event days', () => {
   }, 60_000);
 
   it('drafts, publishes, exports, and reads the same from the log', async () => {
-    const r = await admin.post('/api/schedule/fit', { days: DAYS, seed: 'fixture', maxMatchesPerTeam: 18, iterations: 20_000 });
+    const r = await admin.post('/api/schedule/fit', { days: DAYS, seed: 'fixture', maxMatchesPerTeam: 18, takeTurns: true, iterations: 20_000 });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const draft = core.state().schedule.drafts[r.body.result.draftId]!;
     expect(draft.fit).toEqual(r.body.result.fit);
     expect(draft.quality).toEqual(r.body.result.quality);
-    expect(draft.request).toMatchObject({ seed: 'fixture', matchesPerTeam: draft.fit!.matchesPerTeam, fit: { maxMatchesPerTeam: 18, turnaroundMin: 5 } });
+    expect(draft.request).toMatchObject({ seed: 'fixture', matchesPerTeam: draft.fit!.matchesPerTeam, fit: { maxMatchesPerTeam: 18, turnaroundMin: 5, takeTurns: true } });
     const starts = draft.matches.map((m) => m.scheduledStart);
     expect(starts[0]).toBe('2027-03-13T10:00:00.000-08:00');
     expect(starts.find((s) => s.startsWith('2027-03-14'))).toBe('2027-03-14T09:00:00.000-07:00');

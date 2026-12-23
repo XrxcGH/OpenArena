@@ -4,11 +4,14 @@
  * 1. Each day is cut into open stretches between its breaks. A match holds its
  *    field for the match and the reset, and must be off the field before a
  *    break starts or the day ends.
- * 2. Start times are taken as early as they fit. Fields take turns, so with
- *    two fields a match starts every half cycle. Of any K + 1 matches in a row
+ * 2. Start times are taken as early as they fit. Of any K + 1 matches in a row
  *    (K = the matches it takes to use up the team list) some team plays twice,
- *    so match m + K starts no sooner than match m plus the turnaround. Dealing
- *    teams in turn always meets that, so the count is the true maximum.
+ *    so match m + K starts no sooner than match m plus the turnaround. In the
+ *    same way, match m + F starts at least a cycle after match m on F fields.
+ *    Dealing teams and fields in turn always meets both, so the count is the
+ *    true maximum. Fields that start together reach it; fields that take turns
+ *    (with two, a match every half cycle) may lose starts at each opening. So
+ *    fields take turns unless starting together gives every team more matches.
  * 3. The number of start times gives the matches per team, counting surrogates.
  * 4. When the turnaround is so tight that the same teams would always play
  *    together, spare time becomes short waits where everyone is rested.
@@ -117,6 +120,7 @@ function numberProblems(input: ScheduleFitInput): string[] {
   if (rest !== undefined && (!isNumber(rest) || rest < 0 || rest > 600)) problems.push('The turnaround in minutes must be a number from 0 to 600.');
   const most = input.maxMatchesPerTeam;
   if (most !== undefined && (!Number.isInteger(most) || most < 1 || most > MOST_MATCHES_PER_TEAM)) problems.push(`The most matches per team must be a whole number from 1 to ${MOST_MATCHES_PER_TEAM}.`);
+  if (input.takeTurns !== undefined && typeof input.takeTurns !== 'boolean') problems.push('Taking turns must be true or false.');
   if (new Set(input.fieldIds).size !== input.fieldIds.length) problems.push('A field is listed twice.');
   return problems;
 }
@@ -195,6 +199,9 @@ function readDays(clock: Clock, days: unknown): { plans: DayPlan[]; days: Schedu
 /** What the start times depend on besides the days. */
 interface Pace {
   busyMs: number;
+  fields: number;
+  cycleMs: number;
+  /** Least time between any two starts: a share of the cycle when fields take turns, 0 when they may start together. */
   spacingMs: number;
   restMs: number;
   /** Matches in a row that can all have different teams. */
@@ -232,6 +239,7 @@ function startTimes(stretches: Stretch[], pace: Pace, most: number, pauseEvery =
   while (at.length < most) {
     const m = at.length;
     let t = m === 0 ? -Infinity : at[m - 1]! + pace.spacingMs;
+    if (m >= pace.fields) t = Math.max(t, at[m - pace.fields]! + pace.cycleMs);
     if (m >= pace.inTurn) t = Math.max(t, at[m - pace.inTurn]! + pace.restMs);
     if (pauseEvery > 0 && m > 0 && m % pauseEvery === 0) t = Math.max(t, at[m - 1]! + pace.restMs);
     while (i < stretches.length && Math.max(t, stretches[i]!.from) > stretches[i]!.to + SLACK_MS) i += 1;
@@ -277,21 +285,22 @@ function minutes(sec: number): string {
 
 const hours = (min: number): string => (min < 60 ? count(min, 'minute', 'minutes') : [count(Math.floor(min / 60), 'hour', 'hours'), min % 60 > 0 ? count(min % 60, 'minute', 'minutes') : ''].filter(Boolean).join(' '));
 
-function paceFor(input: ScheduleFitInput, cycleSec: number, inTurn: number, turnaround = true): Pace {
-  const spacingSec = cycleSec / input.fieldIds.length;
+function paceFor(input: ScheduleFitInput, cycleSec: number, inTurn: number, together: boolean, turnaround = true): Pace {
+  const fields = input.fieldIds.length;
+  const spacingSec = cycleSec / fields;
   // One field: back to back at best. More fields: also time to walk to the other one.
-  let restSec = input.fieldIds.length > 1 ? Math.max(cycleSec, input.matchSec + FIELD_MOVE_SEC) : cycleSec;
+  let restSec = fields > 1 ? Math.max(cycleSec, input.matchSec + FIELD_MOVE_SEC) : cycleSec;
   if (turnaround) {
     if (input.minGapMatches !== undefined) restSec = Math.max(restSec, (input.minGapMatches + 1) * spacingSec);
     if (input.turnaroundMin !== undefined) restSec = Math.max(restSec, input.turnaroundMin * 60 + input.matchSec);
   }
-  return { busyMs: Math.min(input.matchSec + input.resetSec, cycleSec) * 1000, spacingMs: spacingSec * 1000, restMs: restSec * 1000, inTurn };
+  return { busyMs: Math.min(input.matchSec + input.resetSec, cycleSec) * 1000, fields, cycleMs: cycleSec * 1000, spacingMs: together ? 0 : spacingSec * 1000, restMs: restSec * 1000, inTurn };
 }
 
 /** The longest shorter cycle, in whole seconds, that holds `need` matches; null when none does. */
-function cycleFor(input: ScheduleFitInput, plans: DayPlan[], inTurn: number, need: number): number | null {
+function cycleFor(input: ScheduleFitInput, plans: DayPlan[], inTurn: number, together: boolean, need: number): number | null {
   const fits = (sec: number) => {
-    const pace = paceFor(input, sec, inTurn);
+    const pace = paceFor(input, sec, inTurn, together);
     return startTimes(openStretches(plans, pace.busyMs), pace, need).at.length === need;
   };
   let low = Math.ceil(input.matchSec + Math.min(input.resetSec, LEAST_RESET_SEC));
@@ -305,18 +314,22 @@ function cycleFor(input: ScheduleFitInput, plans: DayPlan[], inTurn: number, nee
   return low;
 }
 
-function oneMoreMatch(input: ScheduleFitInput, plans: DayPlan[], pace: Pace, perMatch: number, matchesPerTeam: number, have: number): FitOneMore {
+/** `pace` is the quickest the request allows, so the answer is the least that does it. */
+function oneMoreMatch(input: ScheduleFitInput, plans: DayPlan[], pace: Pace, together: boolean, perMatch: number, matchesPerTeam: number): FitOneMore {
+  const stretches = openStretches(plans, pace.busyMs);
   const matches = Math.ceil((input.teams.length * matchesPerTeam) / perMatch);
   const last = plans[plans.length - 1]!;
   const until = startTimes(openStretches(withoutLastStop(plans), pace.busyMs), pace, matches).at[matches - 1]!;
-  const cycleTimeSec = cycleFor(input, plans, pace.inTurn, matches);
+  const cycleTimeSec = cycleFor(input, plans, pace.inTurn, together, matches);
+  const unlocked = { ...pace, spacingMs: 0 };
   return {
     matchesPerTeam,
     matches,
-    startsShort: matches - have,
+    startsShort: matches - startTimes(stretches, pace, matches).at.length,
     extraMinutes: Math.max(1, Math.ceil((until - Math.min(last.lastStartBy, last.endBy - pace.busyMs) - SLACK_MS) / 60_000)),
     cycleTimeSec,
     resetSec: cycleTimeSec === null ? null : cycleTimeSec - input.matchSec,
+    fieldsTogether: startTimes(stretches, unlocked, matches).at.length === matches,
   };
 }
 
@@ -326,6 +339,7 @@ function oneMoreWords(more: FitOneMore, stop: FitStop, resetSec: number): string
     const short = more.resetSec! < resetSec ? `, which leaves ${minutes(more.resetSec!)} to reset the field instead of ${minutes(resetSec)}` : '';
     ways.push(`a cycle of ${minutes(more.cycleTimeSec)}${short}`);
   }
+  if (more.fieldsTogether) ways.push('fields that start their matches at the same time');
   if (stop === 'turnaround') ways.push('a shorter turnaround');
   const why = stop === 'turnaround' ? 'The turnaround stops it' : 'Time stops it';
   return `${why} there. ${count(more.matchesPerTeam, 'match', 'matches')} per team needs ${count(more.startsShort, 'more start time', 'more start times')}: ${ways.join(', or ')}.`;
@@ -385,25 +399,31 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
 
   const { plans, days } = read;
   const inTurn = Math.floor(n / perMatch);
-  const pace = paceFor(input, input.cycleTimeSec, inTurn);
-  const stretches = openStretches(plans, pace.busyMs);
-  const all = startTimes(stretches, pace, Infinity);
-  const have = all.at.length;
-  const fits = Math.floor((have * perMatch) / n);
   const limit = input.maxMatchesPerTeam ?? MOST_MATCHES_PER_TEAM;
-  const matchesPerTeam = Math.min(fits, limit);
+  const perTeam = (s: Starts) => Math.min(limit, Math.floor((s.at.length * perMatch) / n));
+  const mayStartTogether = input.fieldIds.length > 1 && input.takeTurns !== true;
+  const turns = paceFor(input, input.cycleTimeSec, inTurn, false);
+  const quickest = paceFor(input, input.cycleTimeSec, inTurn, mayStartTogether);
+  const stretches = openStretches(plans, turns.busyMs);
+  const inTurns = startTimes(stretches, turns, Infinity);
+  const most = mayStartTogether ? startTimes(stretches, quickest, Infinity) : inTurns;
+  const together = perTeam(most) > perTeam(inTurns);
+  const pace = together ? quickest : turns;
+  const all = together ? most : inTurns;
+  const have = all.at.length;
+  const matchesPerTeam = perTeam(all);
   const matches = Math.ceil((n * matchesPerTeam) / perMatch);
 
   let stoppedBy: FitStop = input.maxMatchesPerTeam !== undefined && limit < MOST_MATCHES_PER_TEAM ? 'limit' : 'most';
   let oneMore: FitOneMore | null = null;
-  if (fits < limit) {
-    oneMore = oneMoreMatch(input, plans, pace, perMatch, fits + 1, have);
-    const free = paceFor(input, input.cycleTimeSec, inTurn, false);
+  if (matchesPerTeam < limit) {
+    oneMore = oneMoreMatch(input, plans, quickest, mayStartTogether, perMatch, matchesPerTeam + 1);
+    const free = paceFor(input, input.cycleTimeSec, inTurn, mayStartTogether, false);
     stoppedBy = startTimes(stretches, free, oneMore.matches).at.length === oneMore.matches ? 'turnaround' : 'time';
   }
   if (matchesPerTeam === 0) {
     const needed = Math.ceil(n / perMatch);
-    return { ok: false, problems: [`One match for each of ${n} teams takes ${count(needed, 'match', 'matches')}, and only ${have} fit in the time given. ${oneMoreWords(oneMore!, stoppedBy, input.resetSec)}`] };
+    return { ok: false, problems: [`One match for each of ${n} teams takes ${count(needed, 'match', 'matches')}, and only ${most.at.length} fit in the time given. ${oneMoreWords(oneMore!, stoppedBy, input.resetSec)}`] };
   }
 
   const mixed = mixTeams(stretches, pace, { at: all.at.slice(0, matches), day: all.day.slice(0, matches) });
@@ -417,6 +437,7 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     surrogates: matches * perMatch - n * matchesPerTeam,
     startTimes: have,
     spareStarts: have - matches,
+    fieldsTogether: together,
     mixingPauses: mixed.pauses,
     fieldBusySec,
     restSec,
@@ -425,25 +446,26 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     oneMore,
     says: [],
   };
-  facts.says = factWords(facts, clock, input, limit, mixed.tight);
+  facts.says = factWords(facts, clock, input, limit, mixed.tight, perTeam(inTurns));
 
   const asked = {
     ...(input.minGapMatches !== undefined ? { minGapMatches: input.minGapMatches } : {}),
     ...(input.turnaroundMin !== undefined ? { turnaroundMin: input.turnaroundMin } : {}),
     ...(input.maxMatchesPerTeam !== undefined ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
+    ...(input.takeTurns !== undefined ? { takeTurns: input.takeTurns } : {}),
   };
   const request: ScheduleRequest = {
     ...draft,
     matchesPerTeam,
     startAt: clock.write(at[0]!),
     // Later changes to the schedule note a team's matches closer than this.
-    minGapMatches: Math.max(0, Math.ceil(pace.restMs / pace.spacingMs - 1e-6) - 1),
+    minGapMatches: together ? pace.fields * Math.ceil(pace.restMs / pace.cycleMs - 1e-6) - 1 : Math.max(0, Math.ceil(pace.restMs / pace.spacingMs - 1e-6) - 1),
     fit: { days, matchSec: input.matchSec, fieldBusySec, restSec, ...asked },
   };
   return { ok: true, plan: { request, timing: { starts: at.map((t) => clock.write(t)), nextOk: nextAllowed(at, pace.restMs), rested: restedMatches(at, pace.restMs) }, facts } };
 }
 
-function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, limit: number, tight: boolean): string[] {
+function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, limit: number, tight: boolean, inTurns: number): string[] {
   const out = [`${count(f.matchesPerTeam, 'match', 'matches')} per team, ${count(f.matches, 'match', 'matches')} in all.`];
   if (f.surrogates > 0) out.push(`${count(f.surrogates, 'team plays', 'teams play')} one extra match as a surrogate, because the teams do not divide evenly.`);
   f.days.forEach((d, i) => {
@@ -451,6 +473,7 @@ function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, l
     out.push(d.lastStart && d.lastEnd ? `${name}${count(d.matches, 'match', 'matches')}, the last at ${clock.say(Date.parse(d.lastStart))}, off the field by ${clock.say(Date.parse(d.lastEnd))}.` : `${name}no matches are needed.`);
   });
   out.push(`A match holds its field for ${minutes(f.fieldBusySec)} (the match and the reset), and is off it before a break or the end of the day.`);
+  if (f.fieldsTogether) out.push(`Fields start their matches at the same time. Taking turns would give ${count(inTurns, 'match', 'matches')} per team.`);
   if (f.oneMore) out.push(oneMoreWords(f.oneMore, f.stoppedBy, input.resetSec));
   else out.push(f.stoppedBy === 'limit' ? `The limit of ${count(limit, 'match', 'matches')} per team stops it there.` : `OpenArena schedules at most ${MOST_MATCHES_PER_TEAM} matches per team.`);
   if (f.spareStarts > 0) out.push(`${count(f.spareStarts, 'start time is', 'start times are')} left over.`);
