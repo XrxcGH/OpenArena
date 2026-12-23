@@ -76,18 +76,24 @@ export function placeBracketMatch(order: readonly string[], byKey: Readonly<Reco
  * time. A time that moves is a whole minute.
  */
 export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: number): Record<string, number> {
-  const series = (state.playoffs ?? emptyPlayoffs()).bracket.matchSeries;
+  const { matchSeries: series, format } = (state.playoffs ?? emptyPlayoffs()).bracket;
+  const rounds = format ? roundsOf(format) : new Map<number, number>();
   const fieldFree = new Map<string, number>();
   const rested = new Map<number, number>();
-  /** When the last bracket match so far is over, which starts a break. */
-  let lastOver = -Infinity;
+  const overs: Array<{ match: MatchRecord['match']; over: number }> = [];
+  /** When the last bracket match before this one's round is over, which starts its break. A match of the same round played out of turn does not; each final is a round of its own. */
+  const breakFrom = (match: MatchRecord['match']): number => {
+    const round = rounds.get(rank(match));
+    const sameRound = (m: MatchRecord['match']) => match.level !== 'final' && round !== undefined && rounds.get(rank(m)) === round;
+    return Math.max(-Infinity, ...overs.filter((o) => !sameRound(o.match)).map((o) => o.over));
+  };
   const later = <K>(map: Map<K, number>, key: K, ms: number) => {
     if (Number.isFinite(ms)) map.set(key, Math.max(map.get(key) ?? -Infinity, ms));
   };
   const plays = (r: MatchRecord, at: number, restFrom = at + pace.matchMs, over = restFrom) => {
     later(fieldFree, r.match.fieldId, at + pace.cycleMs);
     const s = series[r.match.matchKey];
-    if (s && Number.isFinite(over)) lastOver = Math.max(lastOver, over);
+    if (s && Number.isFinite(over)) overs.push({ match: r.match, over });
     for (const alliance of s ? [s.red, s.blue] : []) later(rested, alliance, restFrom + pace.restMs);
   };
   for (const [key, r] of Object.entries(state.matches.byKey)) {
@@ -112,7 +118,7 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     const planned = Date.parse(r.match.scheduledStart);
     const isNew = !Number.isFinite(planned);
     const pause = r.match.number === 1 ? pace.breaksMs[s.seriesId] : undefined;
-    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? lastOver + pause : 0);
+    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? breakFrom(r.match) + pause : 0);
     const at = !isNew && planned >= least ? planned : Math.ceil(least / MINUTE) * MINUTE;
     out[key] = at;
     plays(r, at);

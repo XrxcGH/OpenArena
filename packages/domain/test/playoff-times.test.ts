@@ -222,4 +222,14 @@ describe('playoff start times', () => {
     expect(at(ftc, 'double-4', { M6: { start: 0, post: 10, corrected: 11 } }, { M7: { planned: 0 } }).M7).toBeGreaterThanOrEqual(25);
     expect(at(frc, 'double-4', { F1: { start: -30, post: -20 }, F2: { start: 0, post: 10, corrected: 11 } }, { F3: { planned: 0 } }).F3).toBeGreaterThanOrEqual(25);
   });
+
+  it('gives a break once, also when the second match of the round is played first', () => {
+    const before = { M1: { start: -20, post: -15 }, M2: { start: -10, post: -5 } };
+    // M3 waited, or was stopped and waits for its replay, and M4 was played: the break before the round is over.
+    expect(at(ftc, 'double-4', { ...before, M4: { start: 15, post: 19 } }, { M3: { planned: 10 } }).M3).toBeLessThan(25);
+    expect(at(ftc, 'double-4', { ...before, M4: { start: 15, post: 19 } }, { M3: { planned: 10, started: 10 } }).M3).toBeLessThan(25);
+    expect(at(frc, 'double-8', { M10: { start: 0, post: 5 }, M12: { start: 12, post: 16 } }, { M11: { planned: 11 } }).M11).toBeLessThan(20);
+    // The break before the round itself stays.
+    expect(at(ftc, 'double-4', before, { M3: { planned: 0 } }).M3).toBeGreaterThanOrEqual(10);
+  });
 });
