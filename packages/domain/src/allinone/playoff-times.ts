@@ -97,10 +97,11 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     // Stopped and waiting for its replay: only the field needs its time.
     else if (waits(r)) later(fieldFree, r.match.fieldId, Date.parse(r.startedAt) + pace.cycleMs);
     else {
-      // A correction carries its own time, which says nothing about when the match was over.
+      // A correction carries its own time, which says nothing about when the match was over. The post keeps its time.
       const result = state.scoring.results[key];
-      if (!result || result.supersedes) plays(r, Date.parse(r.startedAt));
-      else plays(r, Date.parse(r.startedAt), Date.parse(result.committedAt), Date.parse(r.postedAt ?? result.committedAt));
+      const start = Date.parse(r.startedAt);
+      const over = result && !result.supersedes ? Date.parse(result.committedAt) : start + pace.matchMs;
+      plays(r, start, over, r.postedAt ? Date.parse(r.postedAt) : over);
     }
   }
   const out: Record<string, number> = {};

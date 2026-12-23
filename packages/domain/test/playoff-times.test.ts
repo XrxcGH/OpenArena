@@ -192,4 +192,34 @@ describe('playoff start times', () => {
     s.scoring.results.sf1m1 = { matchKey: 'sf1m1', sides: [], supersedes: 'e1', committedAt: iso(T0 + 39 * MIN) } as unknown as MatchResult;
     expect(playoffStarts(s, paceOf(ftc), T0 + 39 * MIN).sf2m1).toBe(T0 + 40 * MIN);
   });
+
+  /** A bracket at the point where `played` matches have a result, by entry id. Times are minutes after T0; `corrected`: a correction replaced the result. */
+  const at = (pack: SeasonPack, formatId: string, played: Record<string, { start: number; post: number; corrected?: number }>, waiting: Record<string, { planned: number; started?: number }>) => {
+    const s = initialState();
+    const format = pack.playoffFormats.find((f) => f.id === formatId)!;
+    s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format, fieldId: '1' };
+    const add = (id: string, state: 'posted' | 'scheduled' | 'replayPending', planned: number, started: number | null, n: number) => {
+      const matchKey = id;
+      const final = id.startsWith('F') || !/^M(\d+)$/.test(seriesShort(format, id));
+      const set = Number(/\d+$/.exec(seriesShort(format, id))![0]);
+      s.matches.byKey[matchKey] = { match: { matchKey, level: final ? 'final' : 'playoff', set, number: 1, fieldId: '1', scheduledStart: iso(T0 + planned * MIN), sides: [] }, state, isReplay: false, period: null, startedAt: started === null ? null : iso(T0 + started * MIN) };
+      s.matches.order.push(matchKey);
+      s.playoffs.bracket.matchSeries[matchKey] = { seriesId: id, red: n * 2 + 1, blue: n * 2 + 2 };
+    };
+    let n = 0;
+    for (const [id, p] of Object.entries(played)) {
+      add(id, 'posted', p.start, p.start, (n += 1));
+      s.matches.byKey[id]!.postedAt = iso(T0 + p.post * MIN);
+      s.scoring.results[id] = { matchKey: id, sides: [], committedAt: iso(T0 + (p.corrected ?? p.post - 1) * MIN), ...(p.corrected ? { supersedes: 'e1' } : {}) } as unknown as MatchResult;
+    }
+    for (const [id, w] of Object.entries(waiting)) add(id, w.started === undefined ? 'scheduled' : 'replayPending', w.planned, w.started ?? null, (n += 1));
+    const now = Math.max(...Object.values(played).map((p) => p.corrected ?? p.post));
+    return Object.fromEntries(Object.entries(playoffStarts(s, paceOf(pack, formatId), T0 + now * MIN)).map(([k, ms]) => [k, (ms - T0) / MIN]));
+  };
+
+  it('counts a break from the post also when the result was corrected after it', () => {
+    // FTC 13.7.2: a break begins once the results are posted. The post is at 10, so the final is at 25 or later.
+    expect(at(ftc, 'double-4', { M6: { start: 0, post: 10, corrected: 11 } }, { M7: { planned: 0 } }).M7).toBeGreaterThanOrEqual(25);
+    expect(at(frc, 'double-4', { F1: { start: -30, post: -20 }, F2: { start: 0, post: 10, corrected: 11 } }, { F3: { planned: 0 } }).F3).toBeGreaterThanOrEqual(25);
+  });
 });
