@@ -606,6 +606,14 @@ export class EventLibrary {
     return this.list().some((e) => e.id !== exceptId && !e.movedAside && e.eventKey === eventKey);
   }
 
+  /** When a restore moved this folder aside, or null for any other folder. */
+  keptCopy(id: string | null): { at?: string } | null {
+    const at = RESTORE_COPY.exec(id ?? '')?.[1];
+    if (!at) return null;
+    const { keptAt: kept } = keptAt(Number(at));
+    return kept ? { at: kept } : {};
+  }
+
   /** The last events opened, newest first. Reads at most `max` event.json files; never scans the root. */
   recent(max = 5): EventLibraryInfo['recent'] {
     const file = this.load();

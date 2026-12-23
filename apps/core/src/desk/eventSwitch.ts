@@ -259,7 +259,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed() }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, keptCopy: library.keptCopy(currentId), recent: library.recent(), restartPending: switching, switchCalledOff: calledOff, firstEvent, openFailed: deps.openFailed() }
         : { enabled: false, pinnedSays, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,

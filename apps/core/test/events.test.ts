@@ -410,3 +410,13 @@ describe('the Events home', () => {
     rmSync(d, { recursive: true, force: true });
   });
 });
+
+describe('a folder a restore moved aside', () => {
+  it('is named to the desk as a kept copy, with its date, while it is open', async () => {
+    expect((await desk()).library!.keptCopy).toBeNull();
+    writeEvent('shop-c-before-restore-1766000000000', readyEvent('shop-practice-c'));
+    new EventLibrary({ root, machineDir: machine }).setCurrent('shop-c-before-restore-1766000000000', null);
+    await restart();
+    expect((await desk()).library).toMatchObject({ currentId: 'shop-c-before-restore-1766000000000', keptCopy: { at: new Date(1766000000000).toISOString() } });
+  });
+});

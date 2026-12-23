@@ -317,6 +317,7 @@ export const MESSAGES = {
   'events.deleteLastChange': m('events.deleteLastChange', 'The last change was {when}.', ''),
   'events.deleteDetailsFailed': m('events.deleteDetailsFailed', 'OpenArena could not check what this event holds.', 'Close this and try again.'),
   'events.movedAside': m('events.movedAside', 'Kept from before the restore', ''),
+  'events.copyOpen': m('events.copyOpen', 'This is the event as it was before a restore, not the event in use.', 'To go back, open the other one under File, Open event.'),
   'events.deleteAside': m('events.deleteAside', 'This folder was kept from before a restore. It can hold results that the restored event does not have.', ''),
   'events.openAside': m('events.openAside', 'The event kept from before the restore and the restored event stay apart. What you enter in one is not in the other.', ''),
   'events.deleted': m('events.deleted', '{event} is deleted.', ''),

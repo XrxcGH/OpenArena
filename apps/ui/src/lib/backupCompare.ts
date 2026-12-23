@@ -1,4 +1,4 @@
-import type { BackupCompare, EventSummary } from '@openarena/domain';
+import { PRODUCT_NAME, says, type BackupCompare, type EventLibraryInfo, type EventSummary } from '@openarena/domain';
 
 /** Longer lists of matches end in a count. */
 const MAX_NAMED = 8;
@@ -26,6 +26,21 @@ export function compareSays(c: BackupCompare, event: 'The open event' | 'This ev
     else if (c.eventScored !== null) lines.push(`${lead}: changes to the event settings or the team list.`);
   }
   return { alarm: c.behind || c.backupScored === null, lines };
+}
+
+/** The word every page carries while the open event is a folder a restore moved aside. */
+export const KEPT_COPY = 'KEPT COPY';
+
+/** What that word means and since when, for its tooltip. Null for any other event. */
+export function keptCopySays(library: EventLibraryInfo | undefined): string | null {
+  const copy = library?.keptCopy;
+  if (!copy) return null;
+  return `${says('events.copyOpen')}${copy.at ? ` Restore on ${when(copy.at)}.` : ''}`;
+}
+
+/** The window title (taskbar and Alt+Tab). `page` is empty outside the working pages. */
+export function windowTitle(library: EventLibraryInfo | undefined, page: string): string {
+  return [library?.keptCopy ? KEPT_COPY : '', page, PRODUCT_NAME].filter(Boolean).join(' · ');
 }
 
 /** The line under a folder a restore moved aside, and under the event it came from: when that was, and how many matches have scores. */

@@ -1,7 +1,8 @@
 /**
  * The event bar (Kinetic's connection bar; the class names stay Kinetic's).
  * Left, the field link in words (linked mode only; the title bar and the status
- * bar carry the event); middle, the mode word, robot control when it is on, and
+ * bar carry the event); middle, KEPT COPY while the open event is a folder from
+ * before a restore, the mode word, robot control when it is on, and
  * the match on each field with its state badge (the Matches table's); then,
  * after a rule at the right end of the fitted part, the time of day, labeled,
  * so it never reads as part of the match state; right, the theme, Emergency, and
@@ -13,6 +14,7 @@
 
 import { useRef } from 'react';
 import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { KEPT_COPY, keptCopySays } from '../lib/backupCompare.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { timeOf } from '../lib/time.js';
@@ -38,7 +40,8 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const themeLabel = `Switch to the ${theme === 'dark' ? 'light' : 'dark'} mode`;
   const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to clear it.' : 'Opens the dialog to raise the emergency banner.';
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
-  const key = [mode, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');
+  const copySays = keptCopySays(desk.library);
+  const key = [mode, copySays, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   // A program with no robot control (FRC): no robot badge, and the stop slot says what it does. Same slot, same press, no confirm.
   const robotUi = robotUiShown(desk, state);
@@ -60,6 +63,12 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           </>
         ) : null}
         <div className="connbar-group">
+          {copySays ? (
+            <span className="badge warn" title={copySays}>
+              ! {KEPT_COPY}
+              <span className="sr-only">. {copySays}</span>
+            </span>
+          ) : null}
           <span className="badge info mode-badge" title={modeBadge(mode, fieldSystemLabel(desk, state.mode.fieldSystem ?? event?.fieldSystemSource))}>
             {modeWord(mode)}
           </span>

@@ -312,6 +312,8 @@ export interface EventLibraryInfo {
   /** Where backups go, when known. Absent from an older core. */
   backupFolder?: string | null;
   currentId: string | null;
+  /** The open event is a folder a restore moved aside, and when it did. Absent from an older core. */
+  keptCopy?: { at?: string } | null;
   /** The last events opened, newest first, at most 5. */
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate' | 'movedAside'>>;
   /** Another event was chosen; the core restarts to open it. */
