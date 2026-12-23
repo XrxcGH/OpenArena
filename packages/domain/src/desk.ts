@@ -233,6 +233,8 @@ export interface EventSummary {
   path: string;
   /** Hidden copies of this event kept before a restore. Deleting the event deletes them too. Absent from an older core. */
   restoreCopies?: number;
+  /** Another event on this computer has the same name and dates. Absent from an older core. */
+  sameName?: boolean;
 }
 
 /** What the desk knows about the event library without scanning folders. */

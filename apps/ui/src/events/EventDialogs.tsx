@@ -5,11 +5,11 @@ import { dateRange } from '../lib/labels.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
-import { cannotOpen, DeleteButton, EventTable, useEventsList } from './EventsHome.js';
+import { cannotOpen, DeleteButton, EventTable, folderNote, useEventsList } from './EventsHome.js';
 import { deleteEvent, restartForSwitch, switchEvent, type DeleteDone, type SwitchDone } from './eventsApi.js';
 
 /** What the person asked for: open (a picked event, an id from Recent events, or the picker), a new event, close, or delete. */
-export type EventRequest = { kind: 'open'; target?: EventSummary; id?: string } | { kind: 'new' } | { kind: 'close' } | { kind: 'delete'; target: EventSummary; onDeleted: (says: string) => void };
+export type EventRequest = { kind: 'open'; target?: EventSummary; id?: string } | { kind: 'new' } | { kind: 'close' } | { kind: 'delete'; target: EventSummary; onDeleted: (says: string) => void; onGone: () => void };
 
 const EMERGENCY_BLOCKS = 'The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.';
 const BUSY_SAYS = 'Stopping the robot and saving this event.';
@@ -125,11 +125,11 @@ export function ConfirmSwitch({
   );
 }
 
-/** The event as the delete dialog names it: its name, or its folder when it has none, and its dates. */
+/** The event as the delete dialog names it: its name, or its folder when it has none, its dates, and its folder when another event looks the same. */
 export function eventToDelete(e: EventSummary): string {
   const name = nameOf({ name: e.name, shortName: e.name ? '' : e.shortName }, `the event in the folder ${e.id}`);
-  const dates = dateRange(e.startDate, e.endDate);
-  return dates ? `${name} (${dates})` : name;
+  const more = [dateRange(e.startDate, e.endDate), folderNote(e)].filter(Boolean).join(', ');
+  return more ? `${name} (${more})` : name;
 }
 
 /** What the delete dialog says about this event, a line each: what goes, any older copies, and the backups. */
@@ -150,15 +150,15 @@ export function deletedSays(e: EventSummary, r: DeleteDone): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Asks before an event is deleted. Cancel comes first, so it has the focus. */
-export function DeleteEvent({ target, state, onCancel, onDeleted }: { target: EventSummary; state?: OpenArenaState; onCancel: () => void; onDeleted: (says: string) => void }) {
+/** Asks before an event is deleted. Cancel comes first, so it has the focus. onGone reads the list again when the event was already gone. */
+export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { target: EventSummary; state?: OpenArenaState; onCancel: () => void; onDeleted: (says: string) => void; onGone: () => void }) {
   const { desk, refresh } = useDesk();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const go = async () => {
     setBusy(true);
     setProblem(null);
-    const r = await deleteEvent(target.id);
+    const r = await deleteEvent(target.id, onGone);
     if (!r.ok) {
       setBusy(false);
       return setProblem(r.says);
@@ -232,6 +232,7 @@ export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; on
       <DeleteEvent
         target={deleting}
         onCancel={keep}
+        onGone={reload}
         onDeleted={(line) => {
           setDeleting(null);
           setDeleted(line);
@@ -318,6 +319,7 @@ export function EventFlow({ request, state, desk, onClose }: { request: EventReq
         target={request.target}
         state={state}
         onCancel={onClose}
+        onGone={request.onGone}
         onDeleted={(line) => {
           onClose();
           request.onDeleted(line);

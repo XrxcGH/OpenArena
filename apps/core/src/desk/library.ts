@@ -11,7 +11,8 @@
 
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../config.js';
 import { EventFolder, atomicWrite } from '../folder.js';
@@ -27,6 +28,9 @@ const RESTORE_COPY = /-before-restore-\d+$/;
 
 /** Where delete() moves an event before its files go: .deleting-<id>-<six random characters>. Never listed. */
 const DELETING = /^\.deleting-([a-z0-9][a-z0-9-]{0,63})-[A-Za-z0-9]{6}$/;
+
+/** How long clearDeleted() keeps trying a file that is in use, while the person waits for the answer. */
+const CLEAR_FOR_MS = 1000;
 
 /** The folder an install before the Events home always opened. */
 export const DEFAULT_EVENT_ID = 'default';
@@ -224,6 +228,8 @@ export class EventLibrary {
     const counts = new Map<string, number>();
     for (const e of out) if (e.eventKey) counts.set(e.eventKey, (counts.get(e.eventKey) ?? 0) + 1);
     for (const e of out) e.keyClash = Boolean(e.eventKey) && (counts.get(e.eventKey) ?? 0) > 1;
+    const looks = (e: EventSummary) => JSON.stringify([e.name || e.shortName, e.startDate, e.endDate]);
+    for (const e of out) e.sameName = Boolean(e.name || e.shortName) && out.some((o) => o !== e && looks(o) === looks(e));
     return out;
   }
 
@@ -317,17 +323,31 @@ export class EventLibrary {
     }
   }
 
-  /** Removes the files of a deleted event. False when some are still in use; sweepDeleted() tries again at the next start. */
+  /**
+   * Removes the files of a deleted event. False when some are still in use; sweepDeleted() tries again at the
+   * next start. The event's own folder goes last, so while anything is left, it shows that the delete went through.
+   */
   async clearDeleted(aside: string): Promise<boolean> {
-    try {
-      await rm(aside, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-      return true;
-    } catch {
-      return false;
+    const id = DELETING.exec(basename(aside))?.[1];
+    const until = Date.now() + CLEAR_FOR_MS;
+    for (;;) {
+      try {
+        const names = readdirSync(aside);
+        // No maxRetries: on Windows, rm repeats them at every folder level, which can take a minute.
+        for (const name of [...names.filter((n) => n !== id), ...names.filter((n) => n === id)]) await rm(join(aside, name), { recursive: true, force: true });
+        rmdirSync(aside);
+        return true;
+      } catch {
+        if (Date.now() >= until) return false;
+        await sleep(200);
+      }
     }
   }
 
-  /** Removes what an earlier delete could not. A folder whose event is still here came from a delete that failed, so it stays. */
+  /**
+   * Removes what an earlier delete could not. A folder without the event in it, while that event is still here,
+   * came from a delete that failed, so it stays.
+   */
   async sweepDeleted(): Promise<void> {
     let names: string[] = [];
     try {
@@ -337,7 +357,8 @@ export class EventLibrary {
     }
     for (const name of names) {
       const id = DELETING.exec(name)?.[1];
-      if (id && !names.includes(id) && isRealDir(join(this.root, name))) await this.clearDeleted(join(this.root, name));
+      const aside = join(this.root, name);
+      if (id && isRealDir(aside) && (!names.includes(id) || isRealDir(join(aside, id)))) await this.clearDeleted(aside);
     }
   }
 

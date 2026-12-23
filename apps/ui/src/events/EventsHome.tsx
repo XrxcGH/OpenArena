@@ -49,10 +49,14 @@ export function rowBadges(e: EventSummary): ReactNode[] {
 /** True when a row cannot be opened: its settings cannot be read, or another event has its key. */
 export const cannotOpen = (e: EventSummary): boolean => e.status === 'damaged' || e.keyClash;
 
+/** The folder to name with an event, when its name and dates or its key do not tell it from another one. */
+export const folderNote = (e: EventSummary): string => ((e.name || e.shortName) && (e.sameName || e.keyClash) ? `in the folder ${e.id}` : '');
+
 /** A row's Delete button. The open event has none. */
 export function DeleteButton({ event: e, onClick }: { event: EventSummary; onClick: () => void }) {
+  const folder = folderNote(e);
   return (
-    <button type="button" className="btn small danger" data-ack aria-label={`Delete ${e.name || e.shortName || `the event in the folder ${e.id}`}`} onClick={onClick}>
+    <button type="button" className="btn small danger" data-ack aria-label={`Delete ${e.name || e.shortName || `the event in the folder ${e.id}`}${folder ? `, ${folder}` : ''}`} onClick={onClick}>
       Delete
     </button>
   );
@@ -150,7 +154,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
               >
                 {e.status === 'setup' ? 'Finish setup' : 'Open'}
               </button>
-              {e.current ? null : <DeleteButton event={e} onClick={() => onRequest({ kind: 'delete', target: e, onDeleted })} />}
+              {e.current ? null : <DeleteButton event={e} onClick={() => onRequest({ kind: 'delete', target: e, onDeleted, onGone: reload })} />}
             </div>
           )}
         />

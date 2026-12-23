@@ -44,8 +44,12 @@ export interface DeleteDone {
   logged: boolean;
 }
 
-/** Deletes an event that is not open from this computer. The core does not restart. */
-export const deleteEvent = (id: string): Promise<PostResult<DeleteDone>> => post<DeleteDone>('/api/events/delete', { id });
+/** Deletes an event that is not open from this computer. The core does not restart. onGone: it was already gone, so the list is old. */
+export async function deleteEvent(id: string, onGone: () => void): Promise<PostResult<DeleteDone>> {
+  const r = await post<DeleteDone>('/api/events/delete', { id });
+  if (!r.ok && r.status === 404) onGone();
+  return r;
+}
 
 /**
  * Restarts the core to open the next event. Not the shell's restartCore(): that one waits while a match clock

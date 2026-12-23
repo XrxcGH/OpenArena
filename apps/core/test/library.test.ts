@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +19,14 @@ vi.mock('node:fs', async (original) => {
     fs.renameSync(from, to);
   };
   return { ...fs, renameSync: rename };
+});
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  const rm: typeof fs.rm = async (path, options) => {
+    if (path === locked.path) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    await fs.rm(path, options);
+  };
+  return { ...fs, rm };
 });
 
 let dir: string;
@@ -302,11 +312,59 @@ describe('EventLibrary', () => {
     writeEvent('shop-b', readyEvent('shop-b'));
     const l = lib();
     expect(l.delete('shop-a').ok).toBe(true);
-    mkdirSync(join(root, '.deleting-shop-b-abc123'));
+    mkdirSync(join(root, '.deleting-shop-b-abc123', 'shop-b-before-restore-1'), { recursive: true });
     mkdirSync(join(root, '.deleting'));
     expect(l.list().map((e) => e.id)).toEqual(['shop-b']);
     await l.sweepDeleted();
     expect(readdirSync(root).sort()).toEqual(['.deleting', '.deleting-shop-b-abc123', 'shop-b']);
+  });
+
+  it('the next start removes what a delete left behind even when a new event took the folder name', async () => {
+    const l = lib();
+    const id = l.create();
+    writeEvent(id, readyEvent('old'));
+    writeEvent(`${id}-before-restore-1`, readyEvent('old'));
+    const r = l.delete(id) as { aside: string };
+    // Whichever part is stuck, the folder still shows that the delete went through.
+    for (const stuck of [`${id}-before-restore-1`, id]) {
+      locked.path = join(r.aside, stuck);
+      expect(await l.clearDeleted(r.aside), stuck).toBe(false);
+      expect(existsSync(join(r.aside, id)), stuck).toBe(true);
+    }
+    expect(l.create()).toBe(id);
+    writeEvent(id, readyEvent('new'));
+    locked.path = '';
+    await l.sweepDeleted();
+    expect(readdirSync(root)).toEqual([id]);
+    expect(l.list()[0]!.eventKey).toBe('new');
+  });
+
+  // Windows keeps a folder that a program runs in. Other systems let it go.
+  it.runIf(process.platform === 'win32')('a folder still in use deep in the event does not hold the answer up', async () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    const r = lib().delete('shop-a') as { aside: string };
+    const deep = join(r.aside, 'shop-a', 'logs', 'a', 'b');
+    mkdirSync(deep, { recursive: true });
+    const holder = spawn(process.execPath, ['-e', "console.log('in'); setInterval(() => {}, 1000)"], { cwd: deep });
+    try {
+      await once(holder.stdout, 'data');
+      const from = Date.now();
+      expect(await lib().clearDeleted(r.aside)).toBe(false);
+      expect(Date.now() - from).toBeLessThan(4000);
+    } finally {
+      holder.kill();
+      await once(holder, 'exit');
+    }
+    expect(await lib().clearDeleted(r.aside)).toBe(true);
+  }, 90_000);
+
+  it('list() marks events with the same name and dates, so the delete dialog can name their folders', () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    writeEvent('shop-a-copy', readyEvent('shop-b', { name: 'Shop practice shop-a' }));
+    writeEvent('shop-a-later', readyEvent('shop-c', { name: 'Shop practice shop-a', startDate: '2027-02-16', endDate: '2027-02-17' }));
+    writeEvent('no-name', readyEvent('shop-d', { name: '', shortName: '' }));
+    writeEvent('no-name-2', readyEvent('shop-e', { name: '', shortName: '' }));
+    expect(lib().list().filter((e) => e.sameName).map((e) => e.id)).toEqual(['shop-a', 'shop-a-copy']);
   });
 
   it('refusal sentences carry no dash', () => {
