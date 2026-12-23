@@ -432,7 +432,7 @@ export function projectorThen(state: MatchRecord['state'] | null): string {
 }
 
 /** Cycle limits for the pace of play, the same as the screens use: shorter or longer cycles are not real cycles. */
-const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, cycles: 8 };
+const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, longestCycleSec: 45 * 60, cycles: 8 };
 const UPCOMING_STATES = new Set(['scheduled', 'loaded', 'replayPending']);
 
 function medianOf(values: number[]): number {
@@ -441,12 +441,25 @@ function medianOf(values: number[]): number {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
+type Timed = Pick<MatchRecord, 'startedAt' | 'match'>;
+
+/** The pace of play in seconds over these matches, or null: the screens' cycleSeconds. A schedule that plans long gaps has long cycles. */
+function paceOf(records: Timed[]): number | null {
+  const sorted = (times: Array<string | null>) => times.map((t) => Date.parse(t ?? '')).filter(Number.isFinite).sort((a, b) => a - b);
+  const gaps = (ms: number[]) => ms.slice(1).map((t, i) => (t - ms[i]!) / 1000);
+  const planned = gaps(sorted(records.map((r) => r.match.scheduledStart)));
+  const limit = Math.max(PACE.maxCycleSec, Math.min(PACE.longestCycleSec, planned.length ? medianOf(planned) * 1.5 : 0));
+  const recent = gaps(sorted(records.map((r) => r.startedAt))).filter((sec) => sec >= PACE.minCycleSec && sec <= limit).slice(-PACE.cycles);
+  return recent.length ? medianOf(recent) : null;
+}
+
 /**
  * When a match on this field starts, as the audience display, pit, and timer
  * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
  * an estimate from the pace of play once there is one, never earlier than now
  * or the published time; else the published time, or now for a playoff match
- * past its time, because OpenArena made that time itself. Null when the match is not upcoming.
+ * past its time, because OpenArena made that time itself. The playoff matches
+ * after it follow as far apart as they were planned. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
@@ -464,23 +477,28 @@ export function upcomingStart(
     .map((r) => Date.parse(r.startedAt!))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
-  const cycles: number[] = [];
-  for (let i = 1; i < starts.length; i += 1) {
-    const sec = (starts[i]! - starts[i - 1]!) / 1000;
-    if (sec >= PACE.minCycleSec && sec <= PACE.maxCycleSec) cycles.push(sec);
-  }
-  const recent = cycles.slice(-PACE.cycles);
-  const cycle = recent.length ? medianOf(recent) : null;
+  const isBracket = (r: Timed) => (r.match.level === 'playoff' || r.match.level === 'final') && Number.isFinite(Date.parse(r.match.scheduledStart));
+  const here = Object.values(matches.byKey).filter(onField);
+  const pace = paceOf(here);
+  const playoffPace = paceOf(here.filter(isBracket));
+  /** The playoff match listed before. */
+  let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
-    const bracket = record.match.level === 'playoff' || record.match.level === 'final';
-    if ((cycle === null || prev === null) && bracket && nowMs - scheduled >= 60_000) out = { atMs: nowMs, kind: 'estimate' };
+    const bracket = isBracket(record);
+    const cycle = bracket ? playoffPace : pace;
+    let least = bracket && nowMs - scheduled >= 60_000 ? nowMs : scheduled;
+    if (bracket) {
+      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
+      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+    }
+    if ((cycle === null || prev === null) && bracket && least > scheduled) out = { atMs: least, kind: 'estimate' };
     else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
     else {
       let at = Math.max(prev + cycle * 1000, nowMs);
-      if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
+      if (Number.isFinite(least)) at = Math.max(at, least);
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }

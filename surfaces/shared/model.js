@@ -193,24 +193,34 @@ export function median(values) {
 }
 
 /** Cycle limits for the pace of play: shorter or longer cycles are not real cycles. */
-export const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, cycles: 8 };
+export const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, longestCycleSec: 45 * 60, cycles: 8 };
+
+/** The longest gap between two starts that is a cycle: more than usual when the schedule itself plans long ones. @param {MatchRecord[]} records */
+function cycleLimitSec(records) {
+  const planned = records.map((r) => Date.parse(r.match.scheduledStart)).filter(Number.isFinite).sort((a, b) => a - b);
+  const usual = median(planned.slice(1).map((t, i) => (t - (planned[i] ?? t)) / 1000)) || 0;
+  return Math.max(PACE.maxCycleSec, Math.min(PACE.longestCycleSec, usual * 1.5));
+}
 
 /**
  * The pace of play: the median of the last 8 real start-to-start cycles, in
  * seconds, or null before there are any.
  * @param {PublicState} state
  * @param {string | null} [fieldId]
+ * @param {(r: MatchRecord) => boolean} [only]
  */
-export function cycleSeconds(state, fieldId) {
-  const starts = Object.values(state.matches.byKey)
-    .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
+export function cycleSeconds(state, fieldId, only = () => true) {
+  const records = Object.values(state.matches.byKey).filter((r) => (!fieldId || r.match.fieldId === fieldId) && only(r));
+  const limit = cycleLimitSec(records);
+  const starts = records
+    .filter((r) => r.startedAt)
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
   const cycles = [];
   for (let i = 1; i < starts.length; i += 1) {
     const sec = ((starts[i] ?? 0) - (starts[i - 1] ?? 0)) / 1000;
-    if (sec >= PACE.minCycleSec && sec <= PACE.maxCycleSec) cycles.push(sec);
+    if (sec >= PACE.minCycleSec && sec <= limit) cycles.push(sec);
   }
   const recent = cycles.slice(-PACE.cycles);
   return recent.length ? median(recent) : null;
@@ -221,7 +231,9 @@ export function cycleSeconds(state, fieldId) {
  * estimates from the last start; never earlier than now or the published
  * time. Without one they are the published times, or running late once a
  * minute past. A playoff match is never late in all-in-one mode, where
- * OpenArena made its time: it is estimated for now. Every time says which.
+ * OpenArena made its time: it is estimated for now, and the ones after it
+ * follow as far apart as they were planned. Its pace comes from playoff
+ * matches only. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
@@ -229,22 +241,34 @@ export function cycleSeconds(state, fieldId) {
  */
 export function upcomingWithTimes(state, nowMs, fieldId) {
   const upcoming = upcomingMatches(state, fieldId);
-  const cycle = cycleSeconds(state, fieldId);
+  /** @param {MatchRecord} r */
+  const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));
+  const pace = cycleSeconds(state, fieldId);
+  const playoffPace = cycleSeconds(state, fieldId, isOwn);
   const lastStart = Object.values(state.matches.byKey)
     .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
     .filter(Number.isFinite)
     .reduce((max, t) => Math.max(max, t), -Infinity);
   let prev = Number.isFinite(lastStart) ? lastStart : null;
+  /** The playoff match listed before. @type {{ scheduled: number, atMs: number, fieldId: string } | null} */
+  let before = null;
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
+    const own = isOwn(record);
+    const cycle = own ? playoffPace : pace;
+    const late = nowMs - scheduled >= 60_000;
+    let least = own && late ? nowMs : scheduled;
+    if (own) {
+      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
+      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+    }
     if (cycle === null || prev === null) {
-      const late = nowMs - scheduled >= 60_000;
-      if (late && state.mode?.fieldMode === 'allInOne' && isPlayoff(record.match.level)) return { record, atMs: nowMs, label: ESTIMATE };
+      if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
     let at = Math.max(prev + cycle * 1000, nowMs);
-    if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);
+    if (Number.isFinite(least)) at = Math.max(at, least);
     prev = at;
     return { record, atMs: at, label: ESTIMATE };
   });

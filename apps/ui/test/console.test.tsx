@@ -439,6 +439,26 @@ describe('the Up next start time', () => {
     expect(upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')[0]).toMatchObject({ atMs: now, label: 'Estimate' });
   });
 
+  it('spaces late playoff matches and reads long planned gaps as the screens do', () => {
+    const MIN = 60_000;
+    const planned = (n: number, min: number, state: string, set?: number) => {
+      const r = rec(n, state, state === 'posted' ? iso(T0 + min * MIN) : null);
+      return { ...r, match: { ...r.match, matchKey: set ? `sf${set}m1` : `qm${n}`, scheduledStart: iso(T0 + min * MIN), ...(set ? { level: 'playoff', set, number: 1 } : {}) } };
+    };
+    const quals = [planned(1, 0, 'posted'), planned(2, 26, 'posted'), planned(3, 52, 'posted')];
+    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)]];
+    for (const records of lists) {
+      const matches = matchesOf(records);
+      for (const min of [60, 77, 127]) {
+        const now = T0 + min * MIN;
+        for (const t of upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')) {
+          expect(upcomingStart(matches as never, now, '1', t.record.match.matchKey), `${t.record.match.matchKey} at ${min}`).toEqual({ atMs: t.atMs, kind: t.label.toLowerCase() });
+        }
+      }
+    }
+    expect(upcomingStart(matchesOf(lists[1]!) as never, T0 + 127 * MIN, '1', 'sf2m1')).toEqual({ atMs: T0 + 136 * MIN, kind: 'estimate' });
+  });
+
   it('gives the same estimate the projector, pit, and timer show once the event runs late', () => {
     // Three matches started 9 minutes apart, 20 minutes late: the next ones are estimates.
     const late = T0 + 20 * 60_000;
