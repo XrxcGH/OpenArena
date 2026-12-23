@@ -1,5 +1,24 @@
-import { describe, expect, it } from 'vitest';
-import { LoopLagMonitor } from '../src/watchdog.js';
+import { describe, expect, it, vi } from 'vitest';
+import { initialState } from '@openarena/domain';
+import { LoopLagMonitor, runningMatches, startHeartbeat } from '../src/watchdog.js';
+
+describe('the heartbeat', () => {
+  it('names the matches that run, as people read them', () => {
+    const state = initialState();
+    const match = (matchKey: string, number: number, s: string) => ({ match: { matchKey, level: 'qualification', number }, state: s });
+    state.matches.byKey = { qm3: match('qm3', 3, 'posted'), qm4: match('qm4', 4, 'running'), qm5: match('qm5', 5, 'loaded') } as never;
+    vi.useFakeTimers();
+    try {
+      const beats: unknown[] = [];
+      const stop = startHeartbeat((b) => beats.push(b), new LoopLagMonitor(), () => 7, () => false, () => runningMatches(state));
+      vi.advanceTimersByTime(1000);
+      stop();
+      expect(beats).toEqual([expect.objectContaining({ t: 'heartbeat', lastSeq: 7, restartLoses: false, running: ['Qualification 4'] })]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('event loop lag', () => {
   it('lets one spike stop warning after 10 minutes, and keeps the lifetime worst', () => {

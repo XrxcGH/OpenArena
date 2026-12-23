@@ -83,7 +83,7 @@ function summary(over: Partial<EventSummary>): EventSummary {
 function stateWith(robot: 'off' | 'test', matches: Record<string, 'running' | 'loaded'>, emergency = false): OpenArenaState {
   const s = initialState();
   s.robot = { ...s.robot, setting: { ...s.robot.setting, value: robot } } as never;
-  s.matches = { ...s.matches, byKey: Object.fromEntries(Object.entries(matches).map(([k, st]) => [k, { match: { matchKey: k }, state: st }])) } as never;
+  s.matches = { ...s.matches, byKey: Object.fromEntries(Object.entries(matches).map(([k, st]) => [k, { match: { matchKey: k, level: 'practice', number: Number(k.slice(2)) }, state: st }])) } as never;
   if (emergency) s.alerts = { ...s.alerts, emergency: { kind: 'hold', message: 'Hold.', raisedAt: '2026-12-20T00:00:00Z', raisedBy: 'desk' } } as never;
   return s;
 }
@@ -151,12 +151,12 @@ describe('the File menu', () => {
 describe('the confirm dialog', () => {
   it('warns about robot control and a running match, notes a loaded match, and carries Stop All', () => {
     const desk = stubDesk();
-    const state = stateWith('test', { Q3: 'running', Q4: 'loaded' });
+    const state = stateWith('test', { pm3: 'running', pm4: 'loaded' });
     const notes = confirmNotes('open', state, false);
     expect(notes.blocked).toBeNull();
     expect(notes.warn[0]).toMatch(/^Robot control is on\. OpenArena presses Stop All, waits up to 2 seconds/);
-    expect(notes.warn[1]).toBe('Match Q3 is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.');
-    expect(notes.info).toEqual(['Match Q4 is loaded. It waits, as it is, until this event is open again.']);
+    expect(notes.warn[1]).toBe('Practice 3 is running. Stop All aborts it. When this event is open again, a head referee decides whether to replay it.');
+    expect(notes.info).toEqual(['Practice 4 is loaded. It waits, as it is, until this event is open again.']);
     const t = text(render(desk, <ConfirmSwitch kind="open" target={summary({})} state={state} desk={desk} onCancel={() => undefined} onDone={() => undefined} />));
     expect(t).toContain('Open another event');
     expect(t).toContain('OpenArena closes Practice B and opens Shop practice A.');
@@ -178,7 +178,7 @@ describe('the confirm dialog', () => {
   });
 
   it('says nothing about the robot or matches on the Events home', () => {
-    expect(confirmNotes('open', stateWith('test', { Q3: 'running' }), true)).toMatchObject({ warn: [], info: [] });
+    expect(confirmNotes('open', stateWith('test', { pm3: 'running' }), true)).toMatchObject({ warn: [], info: [] });
   });
 
   it('the unconfirmed STOP dialog says to treat the robot as live', () => {

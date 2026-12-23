@@ -17,7 +17,7 @@ import { DEMO_EVENT_KEY, runDemo } from './demo.js';
 import { nextFreePort } from './ports.js';
 import { CoreStartError, type RunningCore } from './core.js';
 import { openCore } from './open.js';
-import { LoopLagMonitor, endsWithin, startHeartbeat } from './watchdog.js';
+import { LoopLagMonitor, endsWithin, runningMatches, startHeartbeat } from './watchdog.js';
 
 interface ParentPort {
   postMessage(message: unknown): void;
@@ -82,7 +82,7 @@ async function main(): Promise<void> {
     console.error(`OpenArena core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
-  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, () => core.restartLoses());
+  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, () => core.restartLoses(), () => runningMatches(core.state()));
 
   const announce = () => {
     toParent({ t: 'ready', port: core.port, url: core.url, dataDir: config.dataDir });

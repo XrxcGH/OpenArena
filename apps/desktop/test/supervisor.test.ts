@@ -127,6 +127,19 @@ describe('core supervisor', () => {
     expect(sup.restartLoses).toBe(false);
   });
 
+  it('knows which matches run, until the core says they ended or is gone', () => {
+    const { procs, sup } = setup();
+    sup.start();
+    expect(sup.running).toEqual([]);
+    procs[0]!.say({ t: 'heartbeat', running: ['Qualification 4'] });
+    expect(sup.running).toEqual(['Qualification 4']);
+    procs[0]!.say({ t: 'heartbeat', running: [] });
+    expect(sup.running).toEqual([]);
+    procs[0]!.say({ t: 'heartbeat', running: ['Qualification 5'] });
+    procs[0]!.exit(1);
+    expect(sup.running).toEqual([]);
+  });
+
   it('gives up after 3 restarts in 10 minutes', () => {
     const { timers, procs, events, sup } = setup();
     sup.start();

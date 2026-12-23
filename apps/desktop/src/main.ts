@@ -12,6 +12,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerMonitor, p
 import { freePath, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
+import { stopQuestion } from './stopQuestion.js';
 import { CORE_UNREACHABLE, SEND_TIMEOUT_MS, StopKeyMachine, mergeUiJson, savedStopKey, stopAllOutcome, type KeyInput, type SendResult, type StopKeyPress } from './stopKey.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
@@ -157,13 +158,14 @@ function onSupervisor(event: SupervisorEvent): void {
 const supervisor = new CoreSupervisor(launchCore, onSupervisor);
 
 /** The open stop question. Asking again takes it down and puts up a new one, so it is never lost behind the main window. */
-let stopQuestion: AbortController | null = null;
+let openQuestion: AbortController | null = null;
 
 /** Not tied to the main window: Stop All there keeps working while the question is up. */
 async function confirmStop(): Promise<boolean> {
   if (!win) return true;
-  stopQuestion?.abort();
-  const question = (stopQuestion = new AbortController());
+  openQuestion?.abort();
+  const question = (openQuestion = new AbortController());
+  const named = supervisor.running;
   const r = await dialog.showMessageBox({
     signal: question.signal,
     type: 'question',
@@ -171,12 +173,11 @@ async function confirmStop(): Promise<boolean> {
     defaultId: 0,
     cancelId: 0,
     title: 'Stop OpenArena?',
-    message: 'Stop OpenArena?',
-    detail: supervisor.restartLoses
-      ? 'Screens and tablets lose their connection until OpenArena starts again. The last Stop All, match end, or emergency banner change is not saved. If OpenArena stops now, a match that stopped or ended shows as running again and the banner change is lost. Free disk space or check the drive first.'
-      : 'Screens and tablets lose their connection until OpenArena starts again. The event log is kept.',
+    ...stopQuestion(named, supervisor.restartLoses),
   });
-  return !question.signal.aborted && r.response === 1;
+  if (question.signal.aborted || r.response !== 1) return false;
+  // A match that started while the question was up was not in it.
+  return supervisor.running.every((name) => named.includes(name)) || confirmStop();
 }
 
 const exportsDir = () => saveFolder([...(eventDir ? [join(eventDir, 'exports')] : []), app.getPath('downloads')]);

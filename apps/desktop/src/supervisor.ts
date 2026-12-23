@@ -84,6 +84,7 @@ export class CoreSupervisor {
   /** The start that waits its turn, or null. */
   #next: unknown = null;
   #restartLoses = false;
+  #running: string[] = [];
 
   constructor(
     private readonly launch: () => CoreProcess,
@@ -105,13 +106,17 @@ export class CoreSupervisor {
     const proc = this.launch();
     this.#proc = proc;
     this.#restartLoses = false;
+    this.#running = [];
     let exited = false;
     let fatal = false;
     let retry = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean };
-      if (msg?.t === 'heartbeat') this.#restartLoses = msg.restartLoses === true;
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[] };
+      if (msg?.t === 'heartbeat') {
+        this.#restartLoses = msg.restartLoses === true;
+        this.#running = msg.running ?? [];
+      }
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       // A browser on this computer asked for it, or an event was chosen there.
@@ -253,6 +258,11 @@ export class CoreSupervisor {
   /** True when stopping the core now would lose a Stop All or banner change that is on no disk. */
   get restartLoses(): boolean {
     return this.#proc !== null && this.#restartLoses;
+  }
+
+  /** The names of the matches that run now. */
+  get running(): readonly string[] {
+    return this.#proc === null ? [] : this.#running;
   }
 
   get gaveUp(): boolean {

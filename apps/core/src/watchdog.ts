@@ -4,6 +4,8 @@
  * (see apps/desktop/src/supervisor.ts). Later lanes add per-source health.
  */
 
+import { matchName, type OpenArenaState } from '@openarena/domain';
+
 export interface Heartbeat {
   t: 'heartbeat';
   at: number;
@@ -12,7 +14,14 @@ export interface Heartbeat {
   lastSeq: number;
   /** True when a stop or restart now would lose a Stop All or banner change. */
   restartLoses: boolean;
+  /** The names of the matches that run now, for the question before OpenArena stops. */
+  running: string[];
 }
+
+export const runningMatches = (state: OpenArenaState): string[] =>
+  Object.values(state.matches.byKey)
+    .filter((r) => r.state === 'running')
+    .map((r) => matchName(r.match));
 
 /** How far back the worst lag reaches. */
 export const LAG_WINDOW_MS = 10 * 60_000;
@@ -74,9 +83,9 @@ export class LoopLagMonitor {
   }
 }
 
-export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, everyMs = 1000): () => void {
+export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, running: () => string[], everyMs = 1000): () => void {
   const timer = setInterval(() => {
-    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses() });
+    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running() });
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);
