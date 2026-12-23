@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { packChoices } from '../src/desk/catalog.js';
 import { BUILTIN, defaultPackFor, loadBuiltinData } from '../src/packs.js';
 
 describe('built-in packs in the core', () => {
@@ -13,6 +14,12 @@ describe('built-in packs in the core', () => {
     expect(defaultPackFor('fictional')?.packId).toBe('fictional-demo');
     expect(defaultPackFor('frc')?.packId).toBe('frc-2026-rebuilt');
     expect(defaultPackFor('nope')).toBeNull();
+  });
+
+  it('offers every real season pack in setup, the 2026-27 FTC pack first', () => {
+    const offered = packChoices().map((p) => p.packId);
+    for (const p of Object.values(BUILTIN.packs)) if (!p.fictional) expect(offered).toContain(p.packId);
+    expect(packChoices().find((p) => p.programId === 'ftc')?.packId).toBe('ftc-2026-27-biobuzz');
   });
 
   it('refuses a broken pack with a sentence instead of loading it', () => {

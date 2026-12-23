@@ -10,12 +10,13 @@ import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
 import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
+import ftc202627Pack from '@openarena/schemas/data/packs/ftc-2026-27-biobuzz.json';
 import demoFictionalFtc from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import frc2026Rebuilt from '@openarena/schemas/data/packs/frc-2026-rebuilt.json';
 import frc2026AllianceScore from '@openarena/schemas/data/packs/frc-2026-alliance-score.json';
 
 export const PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile] as unknown as ProgramProfile[];
-export const PACKS = [demoFictionalFtc, frc2026Rebuilt, frc2026AllianceScore] as unknown as SeasonPack[];
+export const PACKS = [ftc202627Pack, demoFictionalFtc, frc2026Rebuilt, frc2026AllianceScore] as unknown as SeasonPack[];
 
 /**
  * What the UI reads to gate robot pages. `offered` mirrors the core's own

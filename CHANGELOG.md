@@ -39,7 +39,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Status cards from the desk**: put up lunch, a break, a delay, a field reset, or your own line with a return time from the Event menu, and clear it from the top of the window.
 - **Linked mode says what it cannot do**: the wizard, the Event page, and the ready check now say this beta cannot read a field system, so linked screens stay on standby.
 - **No false manual entry**: the Sources page no longer tells the desk to enter results by hand in linked mode.
-- **Setup can finish**: the wizard offers only programs that have a season pack.
+- **Setup can finish**: the wizard offers only programs that have a season pack, and FIRST Tech Challenge now offers the 2026-27 season pack beside the fictional demo game.
 - **Crew guide**: docs/crew-guide.md covers the start of an event day, USB backups, moving to another laptop, and what to do when the core will not start.
 - **Recovery messages**: errors now name the logs folder to send instead of a diagnostics bundle that does not exist.
 
