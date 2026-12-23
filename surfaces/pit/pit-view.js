@@ -109,9 +109,11 @@ export function nowCard(state, nowMs, opts) {
         timeLabel = ARENA_WORDS.timeLeft;
       }
     }
-    // A line too long for the card leaves out the period, never that the score is unofficial or does not count.
-    const line = nowCardLine([ARENA_WORDS.now, field, ...words]);
-    const label = line.length > CARD_LINE && kind === 'live' ? nowCardLine([ARENA_WORDS.now, field, words[1] ?? '']) : line;
+    // A line too long for the card leaves out the period or the state, then the field, never that the score is
+    // unofficial or does not count.
+    const kept = words[1] || (kind === 'live' ? '' : words[0] ?? '');
+    const lines = [[field, ...words], [field, kept], [kept]].map((parts) => nowCardLine([ARENA_WORDS.now, ...parts]));
+    const label = lines.find((line) => line.length <= CARD_LINE) ?? lines[2] ?? '';
     return { kind: 'match', label, short: matchShort(record.match), sides, time, timeLabel, line: '' };
   }
 

@@ -6,7 +6,7 @@
 import type { Display } from './browser.js';
 
 /** Names of teams may end in an ellipsis: the number beside them never does. */
-const MAY_SHORTEN = '.nm, .rank-row .n, .pit td.dim, .idle-game';
+const MAY_SHORTEN = '.nm, .team-nm, .rank-row .n, .pit td.dim, .idle-game';
 /** Rows that leave out a whole label or match that does not fit, and never show half of one. */
 const DROPS_WHOLE = '.seg-l, .mc-seg-l, .ticker';
 
@@ -26,6 +26,18 @@ const CHECK = `(() => {
   const plate = document.querySelector('#emergency:not(.fs-hidden)');
   // While the feed is down the band covers what is behind it, whole.
   const band = document.querySelector('#reconnect:not(.fs-hidden)');
+  // Bars drawn with ::before or ::after, each where it lies on the page. A hit test only names the box that draws one.
+  const bars = [];
+  for (const host of (plate ?? document.body).querySelectorAll('*')) for (const which of ['::before', '::after']) {
+    const c = getComputedStyle(host, which);
+    if (c.content === 'none' || !/absolute|fixed/.test(c.position) || !paints(c) || !host.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    let from = host;
+    while (from && getComputedStyle(from).position === 'static') from = from.parentElement;
+    const b = c.position === 'fixed' || !from ? { left: 0, top: 0 } : from.getBoundingClientRect();
+    const left = b.left + (from?.clientLeft ?? 0) + parseFloat(c.left);
+    const top = b.top + (from?.clientTop ?? 0) + parseFloat(c.top);
+    bars.push({ host, box: { left, top, right: left + parseFloat(c.width), bottom: top + parseFloat(c.height) } });
+  }
   const walk = document.createTreeWalker(plate ?? document.body, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const raw = node.data;
@@ -65,15 +77,7 @@ const CHECK = `(() => {
           if (!el.contains(e) && (e instanceof SVGElement || paints(getComputedStyle(e)))) { cover.add(part(e)); break; }
         }
       }
-      // A bar drawn by its box's ::before or ::after lies on top of the box's own text.
-      for (let a = el; a && a !== document.body; a = a.parentElement) for (const which of ['::before', '::after']) {
-        const c = getComputedStyle(a, which);
-        if (c.content === 'none' || c.position !== 'absolute' || !paints(c)) continue;
-        const b = a.getBoundingClientRect();
-        const left = b.left + a.clientLeft + parseFloat(c.left);
-        const top = b.top + a.clientTop + parseFloat(c.top);
-        if (over(ink, { left, top, right: left + parseFloat(c.width), bottom: top + parseFloat(c.height) })) cover.add('the bar of ' + part(a));
-      }
+      for (const bar of bars) if (over(ink, bar.box)) cover.add('the bar of ' + part(bar.host));
       if (cover.size) out.push(says + ' is under ' + [...cover].join(' and '));
       lines.push({ el, says, ink });
     }
@@ -85,3 +89,23 @@ const CHECK = `(() => {
 
 /** Every line of text on the open page that a person could not read in full. */
 export const textProblems = (page: Display) => page.run<string[]>(CHECK);
+
+/**
+ * The period names a person can read in full on the page's rail. A rail may
+ * leave a name out, so a test says which ones must be there.
+ */
+export const periodNames = (page: Display) =>
+  page.run<string[]>(`[...document.querySelectorAll('.seg-l, .mc-seg-l')].filter((el) => {
+    const word = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    if (!word || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    const [a, b] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+    return a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+  }).map((el) => el.textContent)`);
+
+/** The names each season's rail must show. FRC may leave out its 10 second "TELEOP, transition shift". */
+export const PERIOD_NAMES: Record<string, string[]> = {
+  'frc-2026-rebuilt': ['AUTO', 'SHIFT 1', 'SHIFT 2', 'SHIFT 3', 'SHIFT 4', 'END GAME'],
+  'ftc-2026-27-biobuzz': ['AUTO', 'TELEOP', 'TELEOP, FLOWERS open'],
+};

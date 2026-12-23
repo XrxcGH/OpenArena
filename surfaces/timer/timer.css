@@ -15,7 +15,7 @@
 .arena .timer-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
 .arena .timer-title { min-width: 0; flex: 1; }
 .arena .timer-match { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.arena .timer-match[data-long] { font-size: calc(40 * var(--px)); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.arena .timer-match[data-long] { font-size: calc(40 * var(--px)); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .arena .station {
   position: relative; overflow: hidden; flex: none;
   display: grid; grid-template-columns: auto auto; column-gap: calc(24 * var(--px)); align-items: center;

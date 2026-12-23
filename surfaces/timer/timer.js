@@ -21,7 +21,7 @@ import { CuePlayer, endedFrom } from '../shared/cues.js';
 import { matchLength } from '../shared/match-clock.js';
 import { timerView } from './timer-view.js';
 
-/** A title longer than this takes two smaller lines, beside the sound button and the station chip. */
+/** A title longer than this takes smaller lines, up to three, beside the sound button and the station chip. */
 const LONG_TITLE = 20;
 
 /** Sound cues from the season pack. Cues play only as their moment passes on this screen, never in a burst on reload. */

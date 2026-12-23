@@ -81,6 +81,24 @@ describe('the pit now strip', () => {
     expect(label('committed')).toBe('Now \u00b7 Committed');
   });
 
+  it('says the score is unofficial or practice does not count before it names a state or a long field', () => {
+    const live = { 'demo:qm2': [{ id: 'red', score: 85 }, { id: 'blue', score: 60 }] };
+    const label = (state: string, field: string, level = 'qualification') => {
+      const base = schedule(2, state, { startedAt: iso(start) });
+      base.matches.byKey['demo:qm2']!.match.level = level;
+      base.matches.onField['2'] = 'demo:qm3';
+      base.event = { name: 'Demo Regional', fields: [{ fieldId: '1', label: field }, { fieldId: '2', label: 'Field 2' }] };
+      return nowCard(base, start + 98_000, { timing, live, labels, clockText }).label;
+    };
+    for (const state of ['running', 'scoring', 'underReview', 'committed']) {
+      expect(label(state, 'North practice field')).toBe('Now \u00b7 North practice field \u00b7 Score unofficial');
+      expect(label(state, 'North practice field', 'practice')).toBe('Now \u00b7 Practice \u00b7 does not count');
+      expect(label(state, 'The field beside the north door')).toBe('Now \u00b7 Score unofficial');
+    }
+    expect(label('underReview', 'Field 1')).toBe('Now \u00b7 Field 1 \u00b7 Under review \u00b7 Score unofficial');
+    expect(label('loaded', 'The practice field beside the north door')).toBe('Now \u00b7 Setting up');
+  });
+
   it('shows the last result with Final between matches', () => {
     const card = nowCard(schedule(0, 'scheduled'), T0, { timing, labels, clockText });
     expect(card).toMatchObject({ kind: 'last', label: `${PIT_WORDS.lastResult} \u00b7 ${ARENA_WORDS.final}`, short: 'Q1' });

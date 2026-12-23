@@ -15,9 +15,9 @@
   padding: calc(12 * var(--px)) calc(28 * var(--px));
   min-width: 0; overflow: hidden;
 }
-.pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; line-height: 1.4; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A long line sets its letters close. */
-.pit .nowcard .nl[data-long] { line-height: 1.4; letter-spacing: 0; }
+.pit .nowcard .nl[data-long] { letter-spacing: 0; }
 /* A long short name ("M13 replay") takes two small lines, so the scores and the clock keep their room. */
 .pit .nowcard .qt[data-long] { font-size: var(--d-fine); white-space: normal; max-width: 5em; }
 /* The last result can say who won by disqualification: closer letters keep it on one line. */

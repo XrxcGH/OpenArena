@@ -10,7 +10,7 @@ import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { initialState, type MatchRecord } from '@openarena/domain';
 import { findBrowser, startDisplay, type Display } from '../../../surfaces/test/browser.js';
-import { textProblems } from '../../../surfaces/test/text-fit.js';
+import { PERIOD_NAMES, periodNames, textProblems } from '../../../surfaces/test/text-fit.js';
 
 const ui = fileURLToPath(new URL('..', import.meta.url));
 const readPack = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
@@ -77,7 +77,9 @@ describe.skipIf(!browser)('the Matches page', () => {
           const spill = await page.run<string[]>(`[...document.querySelectorAll('.mc-card, .mc-card .mc-tile, .mc-card .mc-tile-score, .mc-card .btn')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > document.querySelector('.mc-card').getBoundingClientRect().right + 0.5).map((e) => e.className + ' ' + e.textContent.slice(0, 30) + ' runs past the card')`);
           await page.run(`document.querySelector('.mc-card').scrollIntoView()`);
           const texts = (await textProblems(page)).filter((p) => p.includes('.mc-'));
-          found.push(...[...spill, ...texts].map((p) => `${at}, ${size.width}: ${p}`));
+          const seen = at === 'loaded' ? PERIOD_NAMES[id]! : await periodNames(page);
+          const unnamed = PERIOD_NAMES[id]!.filter((p) => !seen.includes(p)).map((p) => `the rail does not name ${p}`);
+          found.push(...[...spill, ...texts, ...unnamed].map((p) => `${at}, ${size.width}: ${p}`));
         }
       }
       expect(found).toEqual([]);
