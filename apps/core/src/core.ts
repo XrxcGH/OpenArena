@@ -39,6 +39,7 @@ import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStage
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
+import { Day } from './allinone/day.js';
 import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
@@ -609,6 +610,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     now: () => nowFn().getTime(),
     playoffs,
     pits: new Pits({ append, state: () => state }, engine),
+    day: new Day({ append, state: () => state, now: nowFn }, engine),
   };
 
   let closed = false;

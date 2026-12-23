@@ -45,6 +45,7 @@ import {
   type Role,
 } from '@openarena/domain';
 import { matchLengthSec } from '@openarena/schemas';
+import { plannedPace, plannedPlayoffStart } from './day.js';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface PlayoffsDeps {
@@ -369,9 +370,10 @@ export class Playoffs {
     const pack = this.e.pack()!;
     const { drafts, latestDraftId } = this.d.state().schedule;
     const matchSec = matchLengthSec(pack);
+    const planned = plannedPace(this.e);
     const request = latestDraftId ? drafts[latestDraftId]?.request : undefined;
     const cycleSec = (request?.fit?.cycleOffered ? undefined : request?.cycleTimeSec) ?? Math.max(matchSec + pack.fieldResetSec, 300);
-    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: playoffBreaks(pack.playoffFormats, this.#slice.bracket.format?.id) };
+    return { cycleMs: planned?.cycleMs ?? cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: planned?.breaksMs ?? playoffBreaks(pack.playoffFormats, this.#slice.bracket.format?.id) };
   }
 
   /**
@@ -415,7 +417,7 @@ export class Playoffs {
     // A match on the schedule keeps its field and time when a correction changes its alliances; retime() moves it later if they need rest.
     const existing = this.d.state().matches.byKey[w.matchKey]?.match;
     const fieldId = existing?.fieldId ?? this.#slice.bracket.fieldId ?? this.e.settings()!.fields[0]?.fieldId ?? '1';
-    const scheduledStart = existing?.scheduledStart ?? formatAt(new Date(newPlayoffStart(this.d.state(), this.#pace(), this.d.now().getTime(), w, fieldId)));
+    const scheduledStart = existing?.scheduledStart ?? formatAt(new Date(Math.max(newPlayoffStart(this.d.state(), this.#pace(), this.d.now().getTime(), w, fieldId), plannedPlayoffStart(this.e, w.seriesId, this.d.now().getTime()))));
     const data = {
       matchKey: w.matchKey,
       level: w.level,

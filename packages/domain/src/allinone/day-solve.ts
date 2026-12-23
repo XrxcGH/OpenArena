@@ -131,6 +131,8 @@ const sumMs = (c: DayContext, blocks: readonly DayBlock[]): number => blocks.red
 
 export interface AfterLive extends PlayoffLive {
   selection: 'none' | 'open' | 'final';
+  /** When the selection ended. */
+  selectionEnd?: number;
 }
 
 export interface After {
@@ -181,8 +183,8 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
     const last = blocks[blocks.length - 1]!;
     if (live && live.selection !== 'none') {
       // It started earlier than worked out, or it runs on.
-      last.start = Math.min(last.start, live.now);
-      last.end = t = live.selection === 'open' ? Math.max(t, live.now) : Math.min(t, live.now);
+      last.start = Math.min(last.start, live.selectionEnd ?? live.now);
+      last.end = t = live.selection === 'open' ? Math.max(t, live.now) : (live.selectionEnd ?? Math.min(t, live.now));
       ends.set(day, t);
     }
     const between = at(plan, 'selection');

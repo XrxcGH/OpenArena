@@ -17,6 +17,7 @@ import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
+import type { DayPlan } from './allinone/day-plan.js';
 import { emptyPits, type PitsSlice } from './allinone/pits.js';
 
 export interface MetaSlice {
@@ -104,6 +105,20 @@ export interface ScheduleSlice {
   publishedLevels: string[];
   /** Changes to the published schedule, oldest first. Absent in states reduced before beta 3. */
   edits?: ScheduleEdit[];
+  /** The day plan. Absent until one is saved. */
+  day?: SavedDay;
+}
+
+export interface SavedDay {
+  plan: DayPlan;
+  /** Counts the changes, so two windows never overwrite each other. */
+  rev: number;
+  change: string;
+  at: string;
+  /** The plan before this change, for one undo. */
+  previous?: DayPlan;
+  /** The draft made from this very plan. */
+  draftId?: string;
 }
 
 export interface BackupStatus {

@@ -431,6 +431,25 @@ export interface DeskPitsSet {
   byRole: string;
 }
 
+/** The day plan, whole, after each change (packages/domain/src/allinone/day-plan.ts). Private: the public times are the matches' own. */
+export interface DeskDaySaved {
+  /** Counts the changes. */
+  rev: number;
+  plan: object;
+  /** What changed, in a few words, for the undo. */
+  change: string;
+  /** The draft schedule made from this plan. */
+  draftId?: string;
+  byRole: string;
+}
+
+/** New start times for matches that wait, all in one line, so a stop in between never leaves half of them. */
+export interface DeskDayTimes {
+  /** The plan they come from. */
+  rev: number;
+  changes: Array<{ matchKey: string; scheduledStart: string }>;
+}
+
 /** The head referee marks a scorer station lost for one match, so commit can go ahead without it. */
 export interface DeskScoreStationLost {
   matchKey: string;
@@ -742,6 +761,8 @@ export interface EventPayloads {
   'desk.event.set': DeskEventSet;
   'desk.teams.set': DeskTeamsSet;
   'desk.pits.set': DeskPitsSet;
+  'desk.day.saved': DeskDaySaved;
+  'desk.day.times': DeskDayTimes;
   'desk.score.stationLost': DeskScoreStationLost;
   'desk.score.dqMarked': DeskScoreDqMarked;
   'desk.score.foulsChecked': DeskScoreFoulsChecked;
@@ -836,6 +857,8 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.event.set': 'private',
   'desk.teams.set': 'private',
   'desk.pits.set': 'private',
+  'desk.day.saved': 'private',
+  'desk.day.times': 'public',
   'desk.score.stationLost': 'private',
   'desk.score.dqMarked': 'private',
   'desk.score.foulsChecked': 'private',
@@ -921,6 +944,8 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.score.dispute': ['matchKey', 'team', 'state'],
   'desk.event.set': ['settings', 'byRole'],
   'desk.teams.set': ['teams', 'byRole'],
+  'desk.day.saved': ['rev', 'plan', 'change', 'byRole'],
+  'desk.day.times': ['rev', 'changes'],
   'desk.pits.set': ['action', 'areas', 'placements', 'seed', 'teams', 'byRole'],
   'desk.score.stationLost': ['matchKey', 'stationId', 'reason', 'byRole'],
   'desk.score.dqMarked': ['matchKey', 'team', 'marked', 'byRole'],

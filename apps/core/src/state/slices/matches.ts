@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDayTimes, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
@@ -56,6 +56,14 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       return schedule(slice, ev.data as unknown as MatchScheduled, ev.source === 'openarena' && typeof (ev.data as { seriesId?: unknown }).seriesId === 'string', format);
     case 'schedule.published':
       return (ev.data as unknown as SchedulePublished).matches.reduce((s, m) => schedule(s, m), slice);
+    case 'desk.day.times': {
+      const byKey = { ...slice.byKey };
+      for (const { matchKey, scheduledStart } of (ev.data as unknown as DeskDayTimes).changes) {
+        const r = byKey[matchKey];
+        if (r?.state === 'scheduled' || r?.state === 'replayPending') byKey[matchKey] = { ...r, match: { ...r.match, scheduledStart } };
+      }
+      return { ...slice, byKey };
+    }
     case 'match.loaded': {
       const data = ev.data as unknown as MatchLoaded;
       const moved = move(slice, data.matchKey, 'load', { isReplay: data.isReplay, period: null, startedAt: null });

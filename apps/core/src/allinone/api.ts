@@ -19,6 +19,8 @@ import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
 import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
+import { DAY_API_ROUTES } from './day-api.js';
+import type { Day } from './day.js';
 import { PITS_API_ROUTES } from './pits-api.js';
 import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
@@ -50,6 +52,8 @@ export interface ApiDeps {
   playoffs?: Playoffs;
   /** The pit layout; absent where the core keeps none. */
   pits?: Pits;
+  /** The day plan; absent where the core keeps none. */
+  day?: Day;
 }
 
 interface Ctx {
@@ -188,6 +192,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   ...PLAYOFF_API_ROUTES,
   ...PITS_API_ROUTES,
+  ...DAY_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
 ];

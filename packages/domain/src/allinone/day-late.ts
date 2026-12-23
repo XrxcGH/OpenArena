@@ -7,6 +7,7 @@
  * What is still missing after that is how much later the day ends.
  */
 
+import { ulidTime } from '@openarena/event-log';
 import type { OpenArenaState } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
 import { blockSec, cutFun, dayFormat, playoffName, type DayBlock, type DayPlan, type DaySeason } from './day-plan.js';
@@ -49,11 +50,14 @@ export function dayFacts(state: OpenArenaState, now: number): DayFacts {
   });
   const playoffs = state.playoffs ?? emptyPlayoffs();
   const played: Record<string, number> = {};
+  const given: Record<string, number> = {};
   for (const [key, series] of Object.entries(playoffs.bracket.matchSeries)) {
-    const at = state.matches.byKey[key]?.startedAt;
+    const r = state.matches.byKey[key];
+    const at = r?.startedAt;
+    if (r && !at) given[series.seriesId] = Date.parse(r.match.scheduledStart);
     if (at) played[series.seriesId] = Math.max(played[series.seriesId] ?? 0, Date.parse(at));
   }
-  return { matches, live: { now, selection: playoffs.selection.status, played, decided: bracketView(state)?.champion != null } };
+  return { matches, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
 }
 
 export interface DayRun extends DayResult {
@@ -211,7 +215,11 @@ function shorterToday(plan: DayPlan, s: DaySeason, run: DayRun, now: number): Sh
   if (lastDay === run.today && plan.awards.length > 0 && (ahead.has('awards') || !run.blocks.some((b) => b.id === 'awards'))) {
     out.push({ name: 'Each award', have: Math.max(...plan.awards.map((a) => a.min)), least: plan.least.awardMin, set: (p, min) => ({ ...p, awards: p.awards.map((a) => ({ ...a, min: Math.min(a.min, min) })) }) });
   }
-  out.push(...plan.blocks.filter((b) => b.kind === 'lunch' && ahead.has(b.id)).map((b) => block(b, plan.least.lunchMin)));
+  // A lunch is held open by the fun matches inside it, so they go out before it gets shorter.
+  for (const b of plan.blocks.filter((x) => x.kind === 'lunch' && ahead.has(x.id))) {
+    const own = block(b, plan.least.lunchMin);
+    out.push({ ...own, have: Math.round(blockSec(plan, b, s) / 60), set: (p, min) => own.set({ ...p, blocks: p.blocks.filter((x) => !(x.place.at === 'lunch' && x.place.block === b.id)) }, min) });
+  }
   return out.filter((x) => x.have > x.least);
 }
 
@@ -258,8 +266,12 @@ export function lateWays(plan: DayPlan, s: DaySeason, facts: DayFacts): DayWay[]
     best = { plan: p, run: r };
     cut.splice(cut.findIndex((x) => x.id === id), 1);
   }
-  const funLines = [...new Set(cut.map((x) => x.title))].map((title) => `${cut.filter((x) => x.title === title).length} fewer: ${title.toLowerCase()}`);
-  if (cut.length > 0) ways.push({ id: 'fun', title: `${lineNumber(cut.length, 'fun match', 'fun matches')} less`, lines: [...funLines, 'Breaks and awards stay'], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
+  const funLines = (p: DayPlan): string[] =>
+    plan.blocks.flatMap((b) => {
+      const less = (b.fun?.count ?? 0) - (p.blocks.find((x) => x.id === b.id)?.fun?.count ?? 0);
+      return less > 0 ? [`${less} fewer: ${b.title.toLowerCase()}`] : [];
+    });
+  if (cut.length > 0) ways.push({ id: 'fun', title: `${lineNumber(cut.length, 'fun match', 'fun matches')} less`, lines: [...funLines(best.plan), 'Breaks and awards stay'], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
 
   // Then breaks, awards and lunch, each only as far as it helps.
   if (past(best.run, today) > 0) {
@@ -278,7 +290,7 @@ export function lateWays(plan: DayPlan, s: DaySeason, facts: DayFacts): DayWay[]
       best = tried;
       lines.push(`${item.name}: ${min} min, was ${item.have}`);
     }
-    if (lines.length > 0) ways.push({ id: 'shorter', title: cut.length > 0 ? 'No fun, shorter breaks' : 'Shorter breaks', lines: [...(cut.length > 0 ? funLines : []), ...lines], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
+    if (lines.length > 0) ways.push({ id: 'shorter', title: funLines(best.plan).length > 0 ? 'Less fun, shorter breaks' : 'Shorter breaks', lines: [...funLines(best.plan), ...lines], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
   }
   return ways;
 }

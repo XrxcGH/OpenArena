@@ -207,6 +207,8 @@ export interface PlayoffLive {
   now: number;
   /** When a bracket match really started, by id. */
   played: Readonly<Record<string, number>>;
+  /** The start its teams were told, for a bracket match that waits. */
+  given?: Readonly<Record<string, number>>;
   /** Decided: what is left is not played. */
   decided: boolean;
 }
@@ -238,7 +240,7 @@ export function playoffTimes(plan: DayPlan, s: DaySeason, startMs: number, block
     const final = finals.indexOf(m.id);
     for (const from of [feeds(m.red), feeds(m.blue), final > 0 ? finals[final - 1]! : null]) if (from && at.has(from)) t = Math.max(t, at.get(from)! + restFromMs + restMs);
     for (const b of blocked) if (t + overMs > b.from && t < b.to) t = b.to;
-    if (live) t = really ?? Math.max(t, live.now);
+    if (live) t = really ?? Math.max(t, live.now, live.given?.[m.id] ?? -Infinity);
     at.set(m.id, t);
     out.push({ id: m.id, start: t, over: t + overMs, ...(breakFrom !== undefined ? { breakFrom } : {}), ifNeeded: finals.length > 1 && final === finals.length - 1 });
   }

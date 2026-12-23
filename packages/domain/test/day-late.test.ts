@@ -86,6 +86,8 @@ describe('the day as it goes', () => {
     expect(last.run.today).toBe(1);
     expect(last.plan.awards.every((a) => a.min >= plan.least.awardMin)).toBe(true);
     expect(last.plan.blocks.find((b) => b.id === 'lunch2')!.min).toBeGreaterThanOrEqual(plan.least.lunchMin);
+    // The fun match inside the lunch goes out before the lunch gets shorter.
+    expect([last.plan.blocks.find((b) => b.id === 'lunch2')!.min < 60, last.plan.blocks.some((b) => b.id === 'hp2')]).toEqual([true, false]);
     const po = last.run.playoffs;
     const start = (id: string) => po.find((m) => m.id === id)!.start;
     for (const [from, to] of [['M11', 'M13'], ['M12', 'M13'], ['M14', 'M15'], ['M15', 'M16']] as const) expect(start(to) - start(from)).toBeGreaterThanOrEqual((FRC.matchSec + 15 * 60) * 1000);
