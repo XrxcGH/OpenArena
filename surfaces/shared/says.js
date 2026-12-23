@@ -180,8 +180,11 @@ export const ARENA_WORDS = {
  */
 export const PANEL_SAYS = {
   'review.allSent': { what: 'All {count} stations sent final.', todo: '' },
+  'review.bothSent': { what: 'Both stations sent final.', todo: '' },
   'review.commitNote': { what: 'Commit makes this the event\'s record.', todo: 'A change after this is a correction with a written reason.' },
+  'review.commitPractice': { what: 'A practice match does not count.', todo: '' },
   'review.committed': { what: 'Committed. This result is now the event record.', todo: 'The desk posts it to the screens.' },
+  'review.committedPractice': { what: 'Committed. Practice only, it does not count.', todo: '' },
   'review.diffMany': { what: '{count} values differ between stations.', todo: 'Settle each one, then commit.' },
   'review.diffOne': { what: 'One value differs between {stations}.', todo: 'Settle it, then commit.' },
   'review.diffOneStations': { what: 'One value differs between stations.', todo: 'Settle it, then commit.' },
@@ -202,6 +205,7 @@ export const PANEL_SAYS = {
   'review.running': { what: 'The match is running. Fouls are open now.', todo: 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.' },
   'review.sentCount': { what: '{sent} of {stations} stations sent final.', todo: '{names} {have} not sent final. The newest entry from each is in the totals.' },
   'review.settledAll': { what: 'All {count} differences are settled.', todo: '' },
+  'review.settledBoth': { what: 'Both differences are settled.', todo: '' },
   'review.settledOne': { what: 'The one difference is settled.', todo: '' },
   'review.unfinished': { what: 'The commit did not finish, so no score is saved.', todo: 'Check any disqualified team below, then commit it again.' },
   'review.unfinishedRest': { what: 'The score is saved, but the commit did not finish.', todo: 'Commit it again to bring the rankings or the bracket up to date.' },

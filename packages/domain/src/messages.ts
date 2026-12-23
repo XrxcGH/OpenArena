@@ -82,8 +82,11 @@ export const MESSAGES = {
 
   // Scorer tablet and head referee panel. {name} marks a value the page fills in.
   'review.allSent': m('review.allSent', 'All {count} stations sent final.', ''),
+  'review.bothSent': m('review.bothSent', 'Both stations sent final.', ''),
   'review.commitNote': m('review.commitNote', 'Commit makes this the event\'s record.', 'A change after this is a correction with a written reason.'),
+  'review.commitPractice': m('review.commitPractice', 'A practice match does not count.', ''),
   'review.committed': m('review.committed', 'Committed. This result is now the event record.', 'The desk posts it to the screens.'),
+  'review.committedPractice': m('review.committedPractice', 'Committed. Practice only, it does not count.', ''),
   'review.diffMany': m('review.diffMany', '{count} values differ between stations.', 'Settle each one, then commit.'),
   'review.diffOne': m('review.diffOne', 'One value differs between {stations}.', 'Settle it, then commit.'),
   'review.diffOneStations': m('review.diffOneStations', 'One value differs between stations.', 'Settle it, then commit.'),
@@ -104,6 +107,7 @@ export const MESSAGES = {
   'review.running': m('review.running', 'The match is running. Fouls are open now.', 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.'),
   'review.sentCount': m('review.sentCount', '{sent} of {stations} stations sent final.', '{names} {have} not sent final. The newest entry from each is in the totals.'),
   'review.settledAll': m('review.settledAll', 'All {count} differences are settled.', ''),
+  'review.settledBoth': m('review.settledBoth', 'Both differences are settled.', ''),
   'review.settledOne': m('review.settledOne', 'The one difference is settled.', ''),
   'review.unfinished': m('review.unfinished', 'The commit did not finish, so no score is saved.', 'Check any disqualified team below, then commit it again.'),
   'review.unfinishedRest': m('review.unfinishedRest', 'The score is saved, but the commit did not finish.', 'Commit it again to bring the rankings or the bracket up to date.'),

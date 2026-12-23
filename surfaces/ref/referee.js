@@ -17,6 +17,7 @@ import { fieldLabel, matchShort, matchTitle, sideLabel, stationLabel } from '../
 import { icon } from '../shared/icons.js';
 import {
   COMMITTED,
+  COMMITTED_PRACTICE,
   DQ_CHANGED,
   DQ_WORDS,
   SCORES_CHANGED,
@@ -890,13 +891,13 @@ commitBtn.addEventListener('click', () => {
  * @param {Node[]} refereeSet the values the head referee set, each with its Drop button
  */
 function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak, refereeSet) {
-  const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak);
+  const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak, Boolean(last?.view?.practice));
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
     const list = confirming?.dq ?? dqList;
     confirming = null;
-    void act(COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));
+    void act(last?.view?.practice ? COMMITTED_PRACTICE : COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));
   });
   const cancel = () => {
     confirming = null;

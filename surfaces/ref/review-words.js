@@ -120,8 +120,9 @@ export function leadWords(totals, side, committed = false, outcome = null) {
  * @param {string[]} [losing] the sides a disqualification makes lose, in a playoff match where the core says it does
  * @param {Array<{ team: string, counts: string }>} [noShows] the teams that did not come, and how each counts
  * @param {{ winner: string, criterion: string } | null} [tiebreak] what decides a tied playoff match
+ * @param {boolean} [practice] a practice match, which is never the record
  */
-export function commitSummary(title, totals, side, dq, losing = [], noShows = [], tiebreak = null) {
+export function commitSummary(title, totals, side, dq, losing = [], noShows = [], tiebreak = null, practice = false) {
   const entries = Object.entries(totals).map(([id, n]) => /** @type {[string, number]} */ ([id, Number(n)]));
   const scores = entries.map(([id, n]) => `${side(id)} ${n}`).join(' \u00b7 ');
   const sorted = [...entries].sort((a, b) => b[1] - a[1]);
@@ -145,7 +146,7 @@ export function commitSummary(title, totals, side, dq, losing = [], noShows = []
     scores: `${scores}.${outcome}`,
     dq: marked.length ? `Disqualified: ${marked.join(', ')}. ${marked.length === 1 ? 'That team gets' : 'Those teams get'} 0 points and 0 ranking points for this match.` : zero.length ? 'No other team disqualified.' : 'No team disqualified.',
     noShows: [...(zero.length ? [noShowLine('review.noShowZero', zero)] : []), ...(uncounted.length ? [noShowLine('review.noShowOut', uncounted)] : [])],
-    note: `${say('review.commitNote').what} ${say('review.commitNote').todo}`,
+    note: practice ? say('review.commitPractice').what : `${say('review.commitNote').what} ${say('review.commitNote').todo}`,
     back: 'Go back',
     yes: 'Commit score',
   };
@@ -177,6 +178,9 @@ export const DQ_CHANGED = 'The disqualified teams changed. Check them and commit
 /** Shown once a commit lands; the desk toast says the same. */
 export const COMMITTED = say('review.committed').what;
 
+/** The same for a practice match, which is never the record. */
+export const COMMITTED_PRACTICE = say('review.committedPractice').what;
+
 /**
  * @typedef {{ tone: 'go' | 'warn' | 'info', icon: 'check' | 'bang' | 'clock', what: string, todo: string }} Band
  * @typedef {{
@@ -204,7 +208,7 @@ export const COMMITTED = say('review.committed').what;
  */
 export function reviewBand(i) {
   if (i.unfinished) return { tone: 'warn', icon: 'bang', ...say(i.committed ? 'review.unfinishedRest' : 'review.unfinished') };
-  if (i.committed) return { tone: 'go', icon: 'check', ...say('review.committed') };
+  if (i.committed) return { tone: 'go', icon: 'check', ...say(i.practice ? 'review.committedPractice' : 'review.committed') };
   if (i.missing.length > 0) {
     const line = say('review.waitingSync');
     // Every station still out is named at once, whether it sent nothing yet or only not its final.
@@ -234,7 +238,7 @@ export function reviewBand(i) {
     return { tone: 'warn', icon: 'bang', what: fill(line.what, { station: lost.station, count: lost.count, values: lost.count === 1 ? 'values is' : 'values are' }), todo: line.todo };
   }
   if (i.blockers.length > 0) return { tone: 'warn', icon: 'bang', what: i.blockers[0] ?? '', todo: '' };
-  const settledLine = i.settled === 1 ? say('review.settledOne').what : i.settled > 1 ? fill(say('review.settledAll').what, { count: numberWord(i.settled) }) : '';
+  const settledLine = i.settled === 1 ? say('review.settledOne').what : i.settled === 2 ? say('review.settledBoth').what : i.settled > 2 ? fill(say('review.settledAll').what, { count: numberWord(i.settled) }) : '';
   if (i.notFinal.length > 0 && i.counts.stations > 0) {
     const line = say('review.sentCount');
     return {
@@ -255,7 +259,7 @@ export function reviewBand(i) {
     ];
     return { tone: lost.length ? 'warn' : 'info', icon: lost.length ? 'bang' : 'clock', what: `${fill(say('review.sentCount').what, { sent: i.counts.sentFinal, stations: i.counts.stations })} ${say('review.ready').what}`, todo: todo.filter(Boolean).join(' ') };
   }
-  const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations > 1 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
+  const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations === 2 ? say('review.bothSent').what : i.counts.stations > 2 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
   return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}${say('review.ready').what}`, todo: settledLine };
 }
 
