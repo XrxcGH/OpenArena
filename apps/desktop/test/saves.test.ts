@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { freePath, safeName, saveFolder } from '../src/saves.js';
+import { freePath, paperFor, safeName, saveFolder } from '../src/saves.js';
 
 describe('where a file is saved', () => {
   it('keeps the name, and never writes over a file', () => {
@@ -29,9 +29,24 @@ describe('where a file is saved', () => {
   });
 });
 
-describe('the desktop app and Stop All', () => {
-  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
 
+describe('the paper of a saved PDF', () => {
+  it('is Letter in the Letter countries and A4 everywhere else', () => {
+    for (const c of ['US', 'CA', 'MX', 'PR', 'PH', 'CL', 'CO']) expect(paperFor(c), c).toBe('Letter');
+    for (const c of ['DE', 'GB', 'AU', 'BR', 'IL', 'TR', 'CN', '']) expect(paperFor(c), c || 'not known').toBe('A4');
+  });
+
+  it('comes from the region of the computer', () => {
+    expect(main).toContain('printToPDF({ pageSize: paperFor(app.getLocaleCountryCode()) })');
+  });
+
+  it('is named by no print page, so the browser and the desktop app both use the paper of the computer', () => {
+    for (const page of ['Join.tsx', 'Join.css', 'Pits.tsx', 'Pits.css']) expect(readFileSync(new URL(`../../ui/src/pages/${page}`, import.meta.url), 'utf8'), page).not.toMatch(/@page[^}]*\b(letter|a4|\d+(mm|cm|in))\b/i);
+  });
+});
+
+describe('the desktop app and Stop All', () => {
   it('gives every download a place before Electron can ask for one', () => {
     expect(main).toMatch(/on\('will-download'[\s\S]*?item\.setSavePath\(/);
   });

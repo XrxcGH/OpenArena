@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { BrowserWindow, Menu, app, dialog, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess } from 'electron';
-import { freePath, saveFolder } from './saves.js';
+import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { Notification, globalShortcut } from 'electron';
 import { stopQuestion } from './stopQuestion.js';
@@ -214,7 +214,7 @@ function setUpFiles(): void {
     if (e.sender !== win?.webContents) return;
     const path = freePath(exportsDir(), typeof name === 'string' ? name : 'page.pdf');
     try {
-      await writeFile(path, await win.webContents.printToPDF({}), { flag: 'wx' });
+      await writeFile(path, await win.webContents.printToPDF({ pageSize: paperFor(app.getLocaleCountryCode()) }), { flag: 'wx' });
       tellSaved(path, true);
     } catch {
       tellSaved(path, false);
