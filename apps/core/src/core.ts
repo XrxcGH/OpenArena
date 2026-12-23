@@ -68,7 +68,6 @@ export interface RunningCore {
   events: EventStore;
   /** The LAN endpoints this core serves, and why any is not serving. */
   lan: () => LanState;
-  /** The all-in-one engine (scoring, schedule, match control). */
   engine: Engine;
   timer: MatchTimer;
   packs: PackRegistry;
@@ -82,7 +81,6 @@ export interface StartOptions {
   liveScoreGapMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
-  /** Season packs and program profiles; the built-in ones when absent. */
   packs?: PackRegistry;
   /**
    * Plain HTTP from this computer counts as the desk role (default true).
@@ -108,12 +106,11 @@ export interface StartOptions {
   defaultBackupDir?: string | null;
   /**
    * The desktop window's per-run key (OPENARENA_DESK_KEY). Absent or null: every plain loopback request is the
-   * desk, as before. Set: a browser on this computer is the desk only with the window header or the trust setting.
+   * desk. Set: a browser on this computer is the desk only with the window header or the trust setting.
    */
   deskWindowKey?: string | null;
 }
 
-/** The `fs_session` cookie's value, if any. */
 function sessionToken(header: string | undefined): string | undefined {
   for (const part of (header ?? '').split(';')) {
     const i = part.indexOf('=');
@@ -231,7 +228,6 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   });
   playoffs = new Playoffs({ append, state: () => state, now: nowFn }, engine);
 
-  // Experimental FTC robot control: off until the machine switch, the admin code, and the event's own gates all allow it.
   const robot = new RobotService({
     program: () => engine.program(),
     eventKey: () => engine.eventKey(),

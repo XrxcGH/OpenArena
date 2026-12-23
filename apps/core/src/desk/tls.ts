@@ -1,6 +1,6 @@
 /**
  * Self-signed local TLS for the LAN pages. One local certificate authority per
- * computer (installed once on each tablet or screen), and a server
+ * computer, and a server
  * certificate for the addresses OpenArena serves on, remade when an address
  * changes, within 30 days of expiry, or when it was made while the clock was
  * ahead. Keys stay in the machine folder.
@@ -22,7 +22,6 @@ export interface TlsMaterial {
   certPem: string;
   keyPem: string;
   caDer: Buffer;
-  caPem: string;
   serverFingerprint: string;
   caFingerprint: string;
   createdAt: string;
@@ -60,7 +59,7 @@ function readReplaced(dir: string, caFingerprint: string): Replaced | null {
   }
 }
 
-const writeReplaced = (dir: string, r: Replaced) => writeFile(join(dir, REPLACED_FILE), `${JSON.stringify(r)}\n`);
+const writeReplaced = (dir: string, r: Replaced) => atomicWrite(join(dir, REPLACED_FILE), `${JSON.stringify(r)}\n`);
 
 /** Notes that a device took the certificate of the authority in use, when that authority took the place of another one. */
 export function noteAuthorityTaken(machineDir: string, caFingerprint: string): void {
@@ -90,14 +89,9 @@ function madeBehind(dir: string, authority: Authority, now: Date): boolean {
   return false;
 }
 
-/** When the authority in use took the place of another one, while that is news. */
 function replacedAt(dir: string, authority: Authority, now: Date): string | null {
   const r = readReplaced(dir, fingerprint256(authority.certDer));
   return r && now.getTime() - Date.parse(r.at) < REPLACED_NOTICE_MS ? r.at : null;
-}
-
-function writeFile(file: string, content: string | Buffer): void {
-  atomicWrite(file, content);
 }
 
 /** The stored authority, or null when it is missing, unreadable, near its end, not valid yet, or from before name constraints (then it is remade). */
@@ -121,7 +115,6 @@ function loadAuthority(dir: string, now: Date, name: 'ca' | 'ca-previous' = 'ca'
   }
 }
 
-/** Loads or makes the TLS material for `ips`. */
 export function ensureTls(machineDir: string, ips: string[], now: Date = new Date()): TlsMaterial {
   const dir = join(machineDir, 'tls');
   mkdirSync(dir, { recursive: true });
@@ -138,8 +131,8 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
       copyFileSync(caKeyFile, join(dir, 'ca-previous-key.pem'));
     }
     authority = previous ?? makeAuthority(now, now.toISOString().slice(0, 10));
-    atomicWriteBinary(caFile, authority.certDer);
-    writeFile(caKeyFile, authority.keyPem);
+    atomicWrite(caFile, authority.certDer);
+    atomicWrite(caKeyFile, authority.keyPem);
     newAuthority = !previous;
     if (replaces && newAuthority) writeReplaced(dir, { at: now.toISOString(), caFingerprint: fingerprint256(authority.certDer) });
   }
@@ -166,15 +159,14 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
     const made = makeServerCert(authority, want, now);
     certDer = made.certDer;
     keyPem = made.keyPem;
-    atomicWriteBinary(certFile, certDer);
-    writeFile(keyFile, keyPem);
+    atomicWrite(certFile, certDer);
+    atomicWrite(keyFile, keyPem);
   }
   const cert = new X509Certificate(certDer);
   return {
     certPem: toPem(certDer),
     keyPem,
     caDer: authority.certDer,
-    caPem: toPem(authority.certDer),
     serverFingerprint: fingerprint256(certDer),
     caFingerprint: fingerprint256(authority.certDer),
     createdAt: new Date(cert.validFrom).toISOString(),
@@ -184,8 +176,4 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
     authorityRenewsAt: new Date(authority.notAfter.getTime() - RENEW_BEFORE_MS).toISOString(),
     authorityReplacedAt: replacedAt(dir, authority, now),
   };
-}
-
-function atomicWriteBinary(file: string, data: Buffer): void {
-  writeFile(file, data);
 }

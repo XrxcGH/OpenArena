@@ -1,15 +1,6 @@
-/**
- * The built-in program profiles and season packs, checked once at load. Game
- * rules come only from these packs: the timer, scorer pages, review, rankings,
- * and exports look a pack up here and never carry rules of their own.
- */
+/** The built-in program profiles and season packs, checked once at load. Game rules come only from these packs. */
 
-import {
-  validatePackForProfile,
-  validateProfile,
-  type ProgramProfile,
-  type SeasonPack,
-} from '@openarena/schemas';
+import { validatePackForProfile, validateProfile, type ProgramProfile, type SeasonPack } from '@openarena/schemas';
 import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';

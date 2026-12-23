@@ -3,7 +3,7 @@
  *
  * - One NDJSON file per stream under logs/. `seq` starts at 1, increases by
  *   exactly 1, and survives restarts: on open the writer resumes after the
- *   last good line.
+ *   last good line and writes `log.opened`.
  * - Every append is validated first (catalog types only) and flushed to disk
  *   before it is acknowledged.
  * - An append that fails part way is cut back off, so the file ends after the
@@ -11,7 +11,6 @@
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
  *   Any other damage is never rewritten: the writer starts a new stream whose
  *   `log.opened` names the old one.
- * - Every open writes `log.opened`.
  */
 
 import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync } from 'node:fs';
@@ -64,15 +63,13 @@ export interface LogOpenOptions {
   fieldMode: FieldMode | null;
   programs?: ProgramRegistry;
   now?: () => Date;
-  /** Offset to the reference clock in ms, when measured. */
-  clockOffsetMs?: number | null;
 }
 
 export interface LogReadResult {
   events: AnyEnvelope[];
   /** True when the file was damaged somewhere other than a torn final line. */
   damaged: boolean;
-  /** True when a torn final line was cut off. */
+  /** True when the final line was torn by a crash. */
   tornTail: boolean;
 }
 
@@ -138,7 +135,6 @@ export class EventLog {
     this.#fd = openSync(this.file, 'a');
   }
 
-  /** Opens (or resumes) the log and writes `log.opened`. */
   static open(opts: LogOpenOptions): EventLog {
     opts.folder.ensure();
     let stream = opts.stream;
@@ -170,7 +166,7 @@ export class EventLog {
               writerVersion: opts.writerVersion,
               mode: opts.mode,
               ...(previousStream ? { previousStream } : {}),
-              clockOffsetMs: opts.clockOffsetMs ?? null,
+              clockOffsetMs: null,
               fieldMode: opts.fieldMode,
             },
           });

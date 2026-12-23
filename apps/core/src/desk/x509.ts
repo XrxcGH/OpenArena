@@ -1,12 +1,6 @@
 /**
- * A small X.509 writer for OpenArena's self-signed local TLS. No third-party
- * code: DER by hand, keys and signatures from node:crypto (ECDSA P-256 with
- * SHA-256).
- *
- * OpenArena makes one local certificate authority per computer, which each
- * tablet or screen installs once, and a server certificate signed by it for
- * the addresses OpenArena serves on. When an address changes, only the
- * server certificate is remade, so devices keep their trust.
+ * A small X.509 writer for OpenArena's local TLS (tls.ts): DER by hand, keys
+ * and signatures from node:crypto (ECDSA P-256 with SHA-256).
  *
  * The authority is name-constrained: it can vouch only for private, link-local,
  * and loopback IPv4 addresses and for localhost, never for a public site, and
@@ -14,10 +8,6 @@
  */
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
-
-// ---------------------------------------------------------------------------
-// DER
-// ---------------------------------------------------------------------------
 
 function len(n: number): Buffer {
   if (n < 0x80) return Buffer.from([n]);
@@ -112,10 +102,6 @@ function keyId(publicKey: KeyObject): Buffer {
   return createHash('sha1').update(spki.subarray(spki.length - 65)).digest();
 }
 
-// ---------------------------------------------------------------------------
-// Certificates
-// ---------------------------------------------------------------------------
-
 export interface CertOptions {
   commonName: string;
   publicKey: KeyObject;
@@ -125,9 +111,8 @@ export interface CertOptions {
   notBefore: Date;
   notAfter: Date;
   ca: boolean;
-  /** IPv4 addresses for the server certificate. */
+  /** For the server certificate: IPv4 addresses and DNS names. */
   ips?: string[];
-  /** DNS names for the server certificate. */
   dnsNames?: string[];
 }
 
@@ -222,7 +207,6 @@ const DAY = 86_400_000;
 /** About one season. */
 export const AUTHORITY_DAYS = 400;
 
-/** A new local certificate authority, valid for about one season. */
 export function makeAuthority(now: Date, label: string): Authority {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const commonName = `OpenArena local authority (${label})`;
@@ -243,7 +227,6 @@ export function makeAuthority(now: Date, label: string): Authority {
 export interface ServerCert {
   certDer: Buffer;
   keyPem: string;
-  notAfter: Date;
 }
 
 /**
@@ -266,5 +249,5 @@ export function makeServerCert(authority: Authority, ips: string[], now: Date): 
     ips,
     dnsNames: ['localhost'],
   });
-  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(), notAfter };
+  return { certDer, keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
 }

@@ -43,7 +43,6 @@ import { benchReportJson, benchReportMarkdown } from './report.js';
 import { BenchStore, hubKeyFor, type BenchRulesRecord } from './store.js';
 import type { WifiInfo } from './wifi.js';
 
-/** What RobotService hands the bench. */
 export interface BenchDeps {
   machineDir: string;
   /** The OpenArena build: the version plus the robot code digest, so a rebuild with robot changes re-locks the gate. */
@@ -155,12 +154,10 @@ export class BenchService {
     return key ? this.store.results(key) : [];
   }
 
-  /** True while a run holds a link to a hub. */
   running(): boolean {
     return this.run?.running() ?? false;
   }
 
-  /** The hub panel's view of the running bench run's link, if any. */
   hubView(): (HubStatusView & { sim: boolean }) | null {
     const v = this.run?.hubView() ?? null;
     return v ? { ...v, sim: this.run?.sim !== null } : null;
@@ -212,14 +209,6 @@ export class BenchService {
     return this.store.selected();
   }
 
-  /** Stop All, Disable, Team STOP: aborts the run and sends STOP. Never gated. */
-  stopAll(byRole: string): boolean {
-    const r = this.run;
-    if (!r || !r.running()) return false;
-    return r.abort(byRole);
-  }
-
-  /** One loop turn (RobotService's pump). */
   tick(now: number): void {
     const r = this.run;
     if (!r) return;

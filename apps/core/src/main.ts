@@ -36,8 +36,7 @@ function onParent(listener: (message: unknown) => void): void {
 
 async function main(): Promise<void> {
   const config = configFromEnv();
-  // Demo mode (OPENARENA_DEMO=1): a fictional scrimmage in its own fresh folder, with its own admin code.
-  // It never opens a real event or this computer's real admin code.
+  // The demo runs in its own fresh folder, so it never opens a real event or this computer's real admin code.
   const demo = process.env.OPENARENA_DEMO === '1';
   if (demo) {
     const dir = mkdtempSync(join(tmpdir(), 'openarena-demo-'));
@@ -52,7 +51,6 @@ async function main(): Promise<void> {
   monitor.start();
   let core: RunningCore;
   try {
-    // The event library picks the folder: the event library.json names, or the Events home's lobby. Pinned runs keep dataDir.
     let opened: ResolvedEvent;
     try {
       opened = resolveEventFolder(config);

@@ -80,7 +80,7 @@ export function parseNetshInterfaces(text: string): WifiInfo {
   };
 }
 
-/** Runs netsh on Windows; null elsewhere, or when it fails. */
+/** Null when it fails, and on any system but Windows. */
 export function readWifi(): Promise<WifiInfo | null> {
   if (process.platform !== 'win32') return Promise.resolve(null);
   return new Promise((resolve) => {

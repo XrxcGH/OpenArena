@@ -1,39 +1,30 @@
 /**
- * LAN serving. The operator UI is served on this computer only (loopback,
- * plain HTTP). Tablets and screens reach OpenArena only on the networks an
+ * LAN serving. Tablets and screens reach OpenArena only on the networks an
  * operator picked, over HTTPS with OpenArena's own local certificate. Nothing
- * listens on 0.0.0.0, nothing opens a router port, and OpenArena never
- * changes firewall settings.
+ * listens on 0.0.0.0, opens a router port, or changes firewall settings.
  */
 
 import { execFileSync } from 'node:child_process';
 import type { Server } from 'node:http';
-import { networkInterfaces } from 'node:os';
 import { isLoopbackAddress, looksLikeFieldNetwork, says, type InterfaceInfo, type LanEndpoint, type NetworkBinding } from '@openarena/domain';
+import { listInterfaces } from '../net.js';
 import { ensureTls, type TlsMaterial } from './tls.js';
 
 /** IPv4 interfaces on this computer, loopback first. */
 export function interfaceInfo(): InterfaceInfo[] {
-  const out: InterfaceInfo[] = [{ name: 'This computer only', address: '127.0.0.1', looksLikeField: false }];
-  for (const [name, addrs] of Object.entries(networkInterfaces())) {
-    for (const a of addrs ?? []) {
-      if (a.family === 'IPv4' && !a.internal) out.push({ name, address: a.address, looksLikeField: looksLikeFieldNetwork(a.address) });
-    }
-  }
-  return out;
+  return listInterfaces().map((i) => ({ ...i, looksLikeField: looksLikeFieldNetwork(i.address) }));
 }
 
 /**
- * Team tools the OpenArena computer must not run while it serves (the
- * current FRC Driver Station and Kinetic Dashboard). Process names are to be
- * verified on each operating system before relying on them.
+ * Team tools the OpenArena computer must not run while it serves (the FRC
+ * Driver Station and Kinetic Dashboard). The process names are unverified.
  */
-export const TEAM_TOOL_PROCESSES = ['driverstation.exe', 'kinetic.exe', 'kinetic dashboard.exe'];
+const TEAM_TOOL_PROCESSES = ['driverstation.exe', 'kinetic.exe', 'kinetic dashboard.exe'];
 
-export function runningTeamTools(list: () => string[] = processNames): string[] {
+function runningTeamTools(): string[] {
   let names: string[];
   try {
-    names = list().map((n) => n.toLowerCase());
+    names = processNames().map((n) => n.toLowerCase());
   } catch {
     return [];
   }
@@ -72,10 +63,6 @@ export interface LanState {
   servers: Server[];
 }
 
-export function lanUrl(address: string, port: number): string {
-  return `https://${address}:${port}/`;
-}
-
 /** Starts one HTTPS server per picked LAN address. Each failure is a sentence on that endpoint, never a crash. */
 export async function startLan(deps: LanDeps): Promise<LanState> {
   const lan = deps.bindings.filter((b) => !isLoopbackAddress(b.address));
@@ -88,7 +75,7 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
     state.tls = ensureTls(deps.machineDir, usable.map((b) => b.address), deps.now?.() ?? new Date());
   }
   for (const b of lan) {
-    const endpoint: LanEndpoint = { address: b.address, category: b.category, url: lanUrl(b.address, deps.port), listening: false, problem: null };
+    const endpoint: LanEndpoint = { address: b.address, category: b.category, url: `https://${b.address}:${deps.port}/`, listening: false, problem: null };
     state.endpoints.push(endpoint);
     if (!present.has(b.address)) {
       endpoint.problem = says('net.addressGone');
@@ -137,7 +124,7 @@ export async function stopLan(state: LanState): Promise<void> {
       (s) =>
         new Promise<void>((resolve) => {
           s.close(() => resolve());
-          (s as Server & { closeAllConnections?: () => void }).closeAllConnections?.();
+          s.closeAllConnections();
         }),
     ),
   );

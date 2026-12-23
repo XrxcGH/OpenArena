@@ -41,8 +41,6 @@ import { BenchService, type BenchView } from './bench/service.js';
 import { readWifi, type WifiInfo } from './bench/wifi.js';
 import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
-export type RobotSettingValue = 'off' | 'test' | 'on';
-
 const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on there first.';
 /** After a restart no engine runs (a restart never re-enables a robot), though the log still says test. */
 export const ROBOT_STOPPED_AT_RESTART = 'Robot control stopped when OpenArena restarted. Turn it off and on again in Settings to reconnect.';
@@ -66,7 +64,6 @@ export function actorLabel(roles: readonly Role[]): string {
   return 'loopback';
 }
 
-/** The result of one Stop All for one station. */
 export interface StationStopResult {
   station: string;
   team: string | null;
@@ -118,7 +115,6 @@ export interface RobotServiceDeps {
   /** Tests drive the loop by hand with `pump`. */
   manualLoop?: boolean;
   openUdp?: typeof openUdpTransport;
-  /** This computer's network interfaces (tests pass their own). */
   interfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
   /** The IANA time zone the hub is told (tests pass their own); absent: this computer's. */
   timeZone?: () => string;
@@ -126,7 +122,6 @@ export interface RobotServiceDeps {
   machineDir?: string;
   /** The OpenArena build the bench gate keys on (the version plus the robot code digest). */
   openArenaVersion?: () => string;
-  /** Reads this computer's Wi-Fi (tests pass their own). */
   readWifi?: () => Promise<WifiInfo | null>;
   /**
    * Aborts every running match through the engine, which logs each abort with
@@ -155,11 +150,9 @@ export interface RobotPanelView {
   modeDNote: string;
   transport: RobotTransportKind | null;
   stations: StationView[];
-  /** Plain sentences on what the operator can do next. */
   says: string[];
   /** Mode D only: bench tests on one hub, or practice matches with a bench-passed hub. */
   purpose: 'bench' | 'practice' | null;
-  /** The hub status panel for the engine's link or a running bench test's link; null when neither runs. */
   hub: HubPanelView | null;
   /** The bench tests; null when this build has no machine folder. */
   bench: BenchView | null;
@@ -185,7 +178,6 @@ export interface BenchRunSlot {
   close(): void;
 }
 
-/** What a close or an event switch did to the robot and the matches. */
 export interface StopForCloseResult {
   robotStop: 'none' | 'confirmed' | 'unconfirmed';
   matchesAborted: string[];
@@ -229,7 +221,6 @@ export class RobotService {
   private retiring: { engine: Engine; until: number } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private logFailures = 0;
-  /** The running bench run, if any. */
   private bench: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
@@ -237,7 +228,7 @@ export class RobotService {
   private stopGen = 0;
   /** OpenArena's own recent robot log lines, for the hub panel. Never a telemetry line. */
   private readonly recent: Array<{ at: number; text: string }> = [];
-  /** The bench test runner; null without a machine folder. */
+  /** Null without a machine folder. */
   private readonly benchSvc: BenchService | null;
 
   constructor(private readonly deps: RobotServiceDeps) {
@@ -526,9 +517,9 @@ export class RobotService {
   }
 
   /**
-   * Stop All. Reports, per station, whether the STOP is on the wire or the
-   * link refused it (and why). Nothing here claims the robot stopped: the
-   * tiles show STOP received and OpMode ended when the robot confirms.
+   * Reports, per station, whether the STOP is on the wire or the link refused
+   * it (and why). Nothing here claims the robot stopped: the tiles show STOP
+   * received and OpMode ended when the robot confirms.
    */
   stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll'): RobotResult {
     this.stopGen += 1;
@@ -848,7 +839,6 @@ export class RobotService {
     this.timer = setInterval(() => this.pump(), LOOP_MS);
   }
 
-  /** At shutdown: stop the robot and close the socket. */
   shutdown(): void {
     this.stopBench('admin');
     this.benchSvc?.close();
@@ -886,7 +876,7 @@ export function robotBuildVersion(version: string): string {
   return `${version}+robot.${digest}`;
 }
 
-/** A fixed verifier for tests. */
+/** For tests. */
 export function adminCodeVerifierFor(code: string): (attempt: string) => boolean {
   const want = createHash('sha256').update(code).digest();
   return (attempt) => typeof attempt === 'string' && timingSafeEqual(createHash('sha256').update(attempt).digest(), want);
