@@ -1,9 +1,6 @@
 /**
  * The program registry. `program` on an envelope is an open string checked
- * against this registry, so a new program (a successor program, a fictional
- * test program) adds a registry entry, never a new schemaVersion.
- *
- * Ids are always the lowercase program profile id, never a display string.
+ * against it, so a new program adds an entry, never a new schemaVersion.
  */
 
 export const PROGRAM_ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
@@ -24,9 +21,5 @@ export class ProgramRegistry {
 
   has(id: string): boolean {
     return this.#ids.has(id);
-  }
-
-  list(): string[] {
-    return [...this.#ids].sort();
   }
 }
