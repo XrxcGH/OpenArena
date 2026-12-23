@@ -318,6 +318,9 @@ describe('a damaged settings file', () => {
     const admin = await again();
     const twin = await admin.post('/api/events/open', { id: 'shop-a' });
     expect(twin).toMatchObject({ status: 409, body: { says: LIBRARY_SAYS.duplicateKey('shop-a') } });
+    // The healthy one, such as a backup restored in its own folder, opens as before.
+    const rows = (await admin.get('/api/events')).body.events as Array<{ id: string; keyClash: boolean }>;
+    expect(rows.map((e) => [e.id, e.keyClash])).toEqual([['shop-a', true], ['shop-b', false], ['shop-c', false]]);
     expect(await admin.post('/api/events/open', { id: 'shop-c' })).toMatchObject({ status: 409, body: { says: LIBRARY_SAYS.damaged } });
     expect((await admin.get('/api/events/details?id=shop-c')).body.details).toMatchObject({ backup: null, backupUnknown: true });
   });

@@ -357,7 +357,8 @@ export class EventLibrary {
     const out = rows.map((r) => r.summary);
     // A folder moved aside has its event's key and opens all the same: one event is open at a time, each folder has its own
     // log, and a backup never writes over one that holds something else.
-    for (const e of out) e.keyClash = Boolean(e.eventKey) && !e.movedAside && out.some((o) => o !== e && o.eventKey === e.eventKey && !o.movedAside);
+    // A damaged event, whose key comes from its log, never closes a healthy one: that may be its backup, restored beside it.
+    for (const e of out) e.keyClash = Boolean(e.eventKey) && !e.movedAside && out.some((o) => o !== e && o.eventKey === e.eventKey && !o.movedAside && (o.status !== 'damaged' || e.status === 'damaged'));
     const looks = (e: EventSummary) => JSON.stringify([e.name || e.shortName, e.startDate, e.endDate]);
     for (const e of out) e.sameName = Boolean(e.name || e.shortName) && out.some((o) => o !== e && looks(o) === looks(e));
     return rows;
