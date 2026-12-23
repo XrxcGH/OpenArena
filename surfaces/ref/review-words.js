@@ -278,7 +278,7 @@ export function commitAction(i) {
 
 /**
  * @typedef {{ id: string, label: string, scope?: string, kind?: string, period?: string, entry?: string, points?: number, credit?: { to: string }, choices?: string[], instances?: number }} FieldInfo
- * @typedef {{ id: string, label: string }} PeriodInfo
+ * @typedef {{ id: string, label: string, scoreLabel?: string }} PeriodInfo
  * @typedef {{ kind: 'side' | 'robot' | 'field', side: string | null, station: string | null, field: string, instance: number | null }} PathParts
  */
 
@@ -308,7 +308,8 @@ export function pathWords(path, ctx) {
   const field = parts ? ctx.fields.find((f) => f.id === parts.field) : undefined;
   if (!parts || !field) return { team: '', label: ctx.fallback ?? 'A value', period: '', owner: '' };
   const label = parts.kind === 'field' && (field.instances ?? 1) > 1 ? `${field.label} ${(parts.instance ?? 0) + 1}` : field.label;
-  const period = field.period && field.period !== 'any' ? (ctx.periods.find((p) => p.id === field.period)?.label ?? '') : '';
+  const at = field.period && field.period !== 'any' ? ctx.periods.find((p) => p.id === field.period) : undefined;
+  const period = at?.scoreLabel ?? at?.label ?? '';
   const owner = parts.kind === 'robot' && parts.station ? stationLabel(parts.station, ctx.labels) : parts.side ? sideLabel(parts.side, ctx.labels) : '';
   return { team: ctx.team ?? '', label, period, owner };
 }

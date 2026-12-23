@@ -83,6 +83,11 @@ describe('selection order and counts', () => {
 
   it('names the fewest teams any playoff needs', () => {
     expect(fewestPlayoffTeams(demoFtc)).toBe(4);
+    // One team an alliance is enough when the pack lets one play short and enough teams played.
+    const short = { ...demoFtc, alliances: { ...demoFtc.alliances!, incompleteAlliances: true } };
+    expect(fewestPlayoffTeams(short, 12)).toBe(2);
+    expect(fewestPlayoffTeams(short, 3)).toBe(4);
+    expect(fewestPlayoffTeams({ ...short, alliances: { ...short.alliances, incompleteAlliances: false } }, 12)).toBe(4);
     expect(fewestPlayoffTeams(frc)).toBe(2 * frc.alliances!.size);
     expect(fewestPlayoffTeams({ alliances: null, playoffFormats: [] })).toBeNull();
   });

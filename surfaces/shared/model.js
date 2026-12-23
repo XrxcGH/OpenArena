@@ -40,7 +40,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -179,6 +179,11 @@ export function upcomingMatches(state, fieldId) {
   return out.sort((a, b) => Number(b.state === 'loaded') - Number(a.state === 'loaded'));
 }
 
+/** The bracket has its champion and nothing is left to play. @param {PublicState} state */
+export function allPlayed(state) {
+  return typeof state.playoffs?.bracket?.champion === 'number' && upcomingMatches(state).length === 0;
+}
+
 /** Middle value; the mean of the middle two for an even count. @param {number[]} values */
 export function median(values) {
   if (values.length === 0) return NaN;
@@ -315,7 +320,7 @@ export function matchStatusLine(record) {
     case 'underReview':
       return SAYS.underReview;
     case 'committed':
-      return SAYS.committed;
+      return SAYS.committedHeld;
     case 'posted':
       return SAYS.posted;
     case 'aborted':
@@ -490,6 +495,7 @@ export function idlePlan(state, fieldId) {
   // 'home' is the Events home's lobby: no event is open.
   if (!state.meta.eventKey || state.meta.eventKey === 'unconfigured' || state.meta.eventKey === 'home') standby = SAYS.noEvent;
   else if (state.matches.order.length === 0) standby = SAYS.noSchedule;
+  else if (allPlayed(state)) standby = SAYS.allPlayed;
   if (state.mode.fieldMode === 'linked' && state.matches.order.length === 0) standby = LINKED_STANDBY;
   return { panels, standby };
 }
@@ -567,8 +573,9 @@ export function resultHoldMs(state, params) {
 }
 
 /**
- * The most recently posted result still inside its hold, for this field.
- * Posting takes a match off the field; this keeps its final score up.
+ * The most recently posted result for this field, while it is inside its hold.
+ * Posting takes a match off the field; this keeps its final score up. The log's
+ * order says which is the latest, never the clock, which may be turned back.
  * @param {PublicState} state
  * @param {Record<string, number>} posted match key to the core time it was posted, in ms
  * @param {number} nowMs
@@ -580,17 +587,19 @@ export function heldResult(state, posted, nowMs, holdMs, fieldId) {
   /** @type {MatchRecord | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, at] of Object.entries(posted)) {
-    if (!(nowMs - at < holdMs) || at > nowMs + 5000) continue;
     const record = state.matches.byKey[key];
     if (!record || record.state !== 'posted' || !state.results[key]) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
-    if (at > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && at > bestAt)) {
       best = record;
       bestAt = at;
+      bestSeq = seq;
     }
   }
-  return best;
+  return nowMs - bestAt < holdMs && bestAt <= nowMs + 5000 ? best : null;
 }
 
 /**
@@ -812,7 +821,10 @@ export function breakdownView(result, timing, level) {
   const ids = [];
   for (const s of result.sides) for (const p of s.parts ?? []) if (!ids.includes(p.period)) ids.push(p.period);
   /** @param {string} id */
-  const word = (id) => (id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : timing?.periods.find((p) => p.id === id)?.label ?? id);
+  const word = (id) => {
+    const period = timing?.periods.find((p) => p.id === id);
+    return id === 'penalty' ? ARENA_WORDS.penalty : id === 'any' ? ARENA_WORDS.points : period?.scoreLabel ?? period?.label ?? id;
+  };
   /** @type {BreakdownRow[]} */
   const rows = ids.map((id) => ({
     id,
@@ -1051,15 +1063,18 @@ export function lastResult(state, fieldId, labels = []) {
   /** @type {{ record: MatchRecord, result: MatchResult } | null} */
   let best = null;
   let bestAt = -Infinity;
+  let bestSeq = -1;
   for (const [key, result] of Object.entries(state.results)) {
     const record = state.matches.byKey[key];
     if (!record || !result.official || isPractice(record.match)) continue;
     if (fieldId && record.match.fieldId !== fieldId) continue;
     const at = Date.parse(record.postedAt ?? record.startedAt ?? result.committedAt ?? '');
     const order = Number.isFinite(at) ? at : state.matches.order.indexOf(key);
-    if (order > bestAt) {
+    const seq = record.postedSeq ?? 0;
+    if (seq > bestSeq || (seq === bestSeq && order > bestAt)) {
       best = { record, result };
       bestAt = order;
+      bestSeq = seq;
     }
   }
   if (!best) return { record: null, line: '' };

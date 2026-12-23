@@ -10,6 +10,8 @@ export interface Period {
   /** Unique within the pack; written as `match.period`. */
   id: string;
   label: string;
+  /** The name of the points filed under this period, when they cover more than the period itself. Absent: the label. The clock never uses it. */
+  scoreLabel?: string;
   /** Elapsed seconds from match start. */
   startSec: number;
   endSec: number;

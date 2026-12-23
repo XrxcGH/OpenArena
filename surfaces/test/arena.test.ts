@@ -12,6 +12,7 @@ import {
   deckRows,
   finalHeadline,
   halfWord,
+  heldResult,
   lastResult,
   matchViewKind,
   nextForStation,
@@ -100,6 +101,11 @@ describe('the center breakdown', () => {
       [ARENA_WORDS.penalty, '+10', '+0', false],
       [ARENA_WORDS.rankPts, '3', '1', true],
     ]);
+  });
+
+  it('names a part by its score label when the pack has one, so all of teleop is not called by its first shift', () => {
+    const shifts = { ...timing, periods: timing.periods.map((p) => (p.id === 'teleop' ? { ...p, label: 'TELEOP, transition shift', scoreLabel: 'TELEOP' } : p)) };
+    expect(breakdownView(result(), shifts)?.rows.map((r) => r.label).slice(0, 2)).toEqual(['AUTO', 'TELEOP']);
   });
 
   it('is absent for a result with no parts, such as one copied from a field system', () => {
@@ -247,6 +253,18 @@ describe('queue rows, the last result, and a station next', () => {
     const posted = (n: number) => ({ ...record(n, 'posted', ['99901', '99902'], ['99903', '99904']), postedAt: iso(T0 + n * 10 * 60_000) });
     const results = (first: string) => ({ 'demo:qm1': { ...result(), committedAt: first }, 'demo:qm2': { ...result(), matchKey: 'demo:qm2', committedAt: iso(T0 + 20 * 60_000) } });
     for (const first of [iso(T0 + 10 * 60_000), after]) expect(lastResult(stateWith([posted(1), posted(2)], { results: results(first) }), '1').line).toContain('Qualification 2');
+  });
+
+  it('goes by the order of the posts, not by a clock turned back an hour', () => {
+    const posted = (n: number, at: number) => ({ ...record(n, 'posted', ['99901', '99902'], ['99903', '99904']), postedAt: iso(at), postedSeq: n * 10 });
+    const results = Object.fromEntries([1, 2, 3].map((n) => [`demo:qm${n}`, { ...result(), matchKey: `demo:qm${n}` }]));
+    const at = { 1: T0, 2: T0 + 600_000, 3: T0 - 3_600_000 };
+    const s = stateWith([posted(1, at[1]), posted(2, at[2]), posted(3, at[3])], { results });
+    expect(lastResult(s, '1').line).toContain('Qualification 3');
+    const times = { 'demo:qm1': at[1], 'demo:qm2': at[2], 'demo:qm3': at[3] };
+    expect(heldResult(s, times, at[3] + 1000, 30_000, null)?.match.number).toBe(3);
+    // Once the clock is back at the time of an older post, that one does not come up again.
+    expect(heldResult(s, times, at[2] + 1000, 30_000, null)).toBeNull();
   });
 
   it('finds who plays next at a station', () => {

@@ -94,6 +94,7 @@ function checkPeriods(add: Add, p: Record<string, unknown>): Periods {
     if (ids.has(raw.id)) add(`periods[${i}].id`, `Period id "${raw.id}" is used twice. Period ids are unique within a pack.`);
     ids.add(raw.id);
     str(add, raw, 'label', `periods[${i}].`);
+    if (raw.scoreLabel !== undefined) str(add, raw, 'scoreLabel', `periods[${i}].`);
     num(add, raw, 'startSec', `periods[${i}].`, 0);
     num(add, raw, 'endSec', `periods[${i}].`, 0);
     if (typeof raw.startSec === 'number' && typeof raw.endSec === 'number') {

@@ -1,5 +1,6 @@
 import { canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput } from '@openarena/event-log';
 import type { EventSettings, OpenArenaState, StoredEvent, Team } from '@openarena/domain';
+import type { Engine } from '../allinone/engine.js';
 import type { EventStore } from './eventStore.js';
 
 /** The settings the log carries for an event: event.json without the wizard stamp. */
@@ -19,6 +20,7 @@ export interface SetupSyncDeps {
   eventKey: string;
   state: () => OpenArenaState;
   append: (input: EnvelopeInput) => AnyEnvelope;
+  engine: Pick<Engine, 'catchUpRankedTeams'>;
 }
 
 /**
@@ -27,7 +29,7 @@ export interface SetupSyncDeps {
  * screens read. Only the event this log is for is copied, and only after the
  * wizard is done.
  */
-export function syncSetup({ events, program, eventKey, state, append }: SetupSyncDeps): void {
+export function syncSetup({ events, program, eventKey, state, append, engine }: SetupSyncDeps): void {
   const stored = events.event;
   if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
   const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const, by: 'admin' };
@@ -45,4 +47,5 @@ export function syncSetup({ events, program, eventKey, state, append }: SetupSyn
   if (canonicalize(teams) !== canonicalize(logged.order.map((n) => logged.byNumber[n]))) {
     append({ ...base, visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
   }
+  engine.catchUpRankedTeams();
 }

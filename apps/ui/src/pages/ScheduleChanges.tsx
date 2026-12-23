@@ -16,10 +16,11 @@ import {
   type ScheduleEdit,
   type ScheduleEditKind,
 } from '@openarena/domain';
+import { timeOf } from '../lib/time.js';
 import { AdminGate } from '../shell/AdminGate.js';
 import { useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
-import { onSeveralDays, timeOf } from './ScheduleFit.js';
+import { onSeveralDays } from './ScheduleFit.js';
 
 const KIND_OPTIONS: Array<[ScheduleEditKind, string]> = [
   ['swap', 'Swap a team in one match'],

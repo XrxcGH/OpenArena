@@ -35,6 +35,12 @@ describe('both FRC packs', () => {
     expect(pack.alliances?.backups).toBe(true);
   });
 
+  it.each(FRC_PACKS)('%s names all of TELEOP in a score, and the first shift on the clock', (file) => {
+    const teleop = (load(`packs/${file}`) as SeasonPack).periods.find((p) => p.id === 'teleop');
+    expect(teleop).toMatchObject({ label: 'TELEOP, transition shift', scoreLabel: 'TELEOP' });
+    expect(validatePackForProfile({ ...rebuilt(), digest: undefined, periods: rebuilt().periods.map((p) => ({ ...p, scoreLabel: '' })) }, frc())).not.toEqual([]);
+  });
+
   it('share the REBUILT timing, sounds, and alliance rules', () => {
     const a = rebuilt();
     const b = allianceScore();

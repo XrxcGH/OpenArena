@@ -105,7 +105,7 @@ export function sideTag(parts, o) {
  * the fields that count in any period. Without a season every field sits on
  * one card.
  * @param {Record<string, PathInfo>} paths
- * @param {{ fields: SeasonField[], periods: Array<{ id: string, label: string, startSec: number }>, sides: Array<{ id: string, teams: string[] }>, stations: string[], labels?: import('../shared/model.js').SideLabel[], teams?: Record<string, string> }} o
+ * @param {{ fields: SeasonField[], periods: Array<{ id: string, label: string, scoreLabel?: string, startSec: number }>, sides: Array<{ id: string, teams: string[] }>, stations: string[], labels?: import('../shared/model.js').SideLabel[], teams?: Record<string, string> }} o
  * @returns {Card[]}
  */
 export function scorerCards(paths, o) {
@@ -145,7 +145,7 @@ export function scorerCards(paths, o) {
   const out = [];
   for (const p of periods) {
     const rows = byPeriod.get(p.id);
-    if (rows) out.push({ id: p.id, label: p.label, rows });
+    if (rows) out.push({ id: p.id, label: p.scoreLabel ?? p.label, rows });
     byPeriod.delete(p.id);
   }
   // Periods the pack does not list, then any period, then a season-less list.

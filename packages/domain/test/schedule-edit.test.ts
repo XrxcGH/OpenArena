@@ -345,11 +345,14 @@ describe('checks and lists', () => {
   it('writes no-shows and changed matches in schedule.csv, and every change in schedule-changes.csv', () => {
     const records = ftc().records;
     records[0] = record(1, [1, 2], [3, 4], 'scheduled', { red: { noShows: [{ team: t(2), counts: 'zero' }] } });
-    const csv = scheduleCsv(records.map((r) => r.match), ['red', 'blue'], 2, new Set(['qm1']));
+    const csv = scheduleCsv(records.map((r) => r.match), ['red', 'blue'], 2, new Set(['qm1']), 'America/New_York');
     const lines = csv.split(/\r?\n/);
-    expect(lines.find((l) => l.startsWith('match,'))).toBe('match,matchName,level,number,field,scheduledStart,red1,red2,blue1,blue2,surrogates,noShows,changed');
-    expect(lines.find((l) => l.startsWith('qm1,'))!.endsWith(`,,${t(2)},yes`)).toBe(true);
-    expect(lines.find((l) => l.startsWith('qm2,'))!.endsWith(',,,')).toBe(true);
+    expect(lines.find((l) => l.startsWith('match,'))).toBe('match,matchName,level,number,field,scheduledStart,red1,red2,blue1,blue2,surrogates,noShows,changed,localDate,localTime,timeZone');
+    expect(lines.find((l) => l.startsWith('qm1,'))!).toMatch(new RegExp(`,,${t(2)},yes,`));
+    expect(lines.find((l) => l.startsWith('qm2,'))!).toMatch(/,,,,\d{4}-\d{2}-\d{2},\d{2}:\d{2},America\/New_York$/);
+    // The exact start stays as it was, and the last columns give it by the event's clock.
+    const late = { ...records[1]!.match, scheduledStart: '2026-12-26T14:05:43.000Z' };
+    expect(scheduleCsv([late], ['red', 'blue'], 2, new Set(), 'America/New_York')).toMatch(/,2026-12-26T14:05:43\.000Z,.*,2026-12-26,09:05,America\/New_York\r\n$/);
 
     const edits: ScheduleEdit[] = [
       { seq: 10, at: '2027-02-06T09:05:00.000-08:00', kind: 'noShow', team: t(2), replacement: null, counts: 'zero', surrogate: false, matchKeys: ['qm1'], reason: 'Robot not here', byRole: 'admin' },

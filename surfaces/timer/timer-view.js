@@ -10,7 +10,7 @@
  */
 
 import { clockView } from '../shared/clock.js';
-import { fieldLabel, isPractice, matchOnField, matchTitle, nextForStation, nextPeriodLine, railView, stationLabel, teamName, timerPlate, upcomingWithTimes } from '../shared/model.js';
+import { allPlayed, fieldLabel, isPractice, matchOnField, matchTitle, nextForStation, nextPeriodLine, railView, stationLabel, teamName, timerPlate, upcomingWithTimes } from '../shared/model.js';
 import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine } from '../shared/says.js';
 
 /**
@@ -118,9 +118,11 @@ export function timerView(state, season, nowMs, opts = {}) {
   };
 
   switch (plate.state) {
-    case 'waiting':
+    case 'waiting': {
+      const line = allPlayed(state) ? SAYS.allPlayed : SAYS.noMatch;
       // A station plate carries no operator line: the desk's step is not the drive team's.
-      return { ...view, word: TIMER_WORDS.waiting, icon: 'clock', tone: 'ink', clock: '', what: SAYS.noMatch.what, todo: station ? '' : SAYS.noMatch.todo, rail: null };
+      return { ...view, word: TIMER_WORDS.waiting, icon: 'clock', tone: 'ink', clock: '', what: line.what, todo: station ? '' : line.todo, rail: null };
+    }
     case 'lost': {
       // The clock runs on this screen's own count of the core's time, so it goes on; only what the desk does since is unknown.
       const skip = clock?.skipText ?? null;

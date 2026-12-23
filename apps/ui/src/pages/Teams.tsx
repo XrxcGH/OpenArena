@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
@@ -31,7 +31,8 @@ export function TeamsPage(_props: PageProps) {
     if (!r.ok) return toast(`${r.says ?? 'OpenArena could not read the pits.'} The team list was not exported.`, 'warn');
     const pits = r.pits as PitsView;
     const pitOf = pits.areas.length > 0 ? pitByTeam(pits) : null;
-    const blob = new Blob([teamsToCsv(pitOf ? desk.teams.map((t) => ({ ...t, pitLocation: pitOf.get(t.number)?.label ?? '' })) : desk.teams)], { type: 'text/csv' });
+    // The mark at the front tells Excel on Windows that the text is UTF-8, so accented names read right.
+    const blob = new Blob(['\ufeff', teamsToCsv(pitOf ? desk.teams.map((t) => ({ ...t, pitLocation: pitOf.get(t.number)?.label ?? '' })) : desk.teams)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${desk.event?.eventKey ?? 'event'}-teams.csv`;
@@ -126,8 +127,11 @@ function TeamsChangedDialog({ theirs, clashes, onAdd, onClose }: { theirs: strin
   );
 }
 
-/** Paste, drop, or open a CSV. Unknown columns are refused by name, before any row is read. */
-export function TeamImport() {
+/**
+ * Paste, drop, or open a CSV. Unknown columns are refused by name, before any row is read.
+ * In setup, `next` adds Save and continue: it imports what is in the box first, and stays here if that is refused.
+ */
+export function TeamImport({ next, nav, children }: { next?: () => void; nav?: ReactNode; children?: ReactNode }) {
   const { desk, refresh, toast } = useDesk();
   const [csv, setCsv] = useKept(setupKey(desk, 'teams'), () => '');
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
@@ -158,13 +162,13 @@ export function TeamImport() {
   const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [losing, setLosing] = useState<{ says: string; items: string[] } | null>(null);
+  const [losing, setLosing] = useState<{ says: string; items: string[]; then?: () => void } | null>(null);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
-  const submit = async (allowLosing = false) => {
+  const submit = async (allowLosing = false, then?: () => void) => {
     setBusy(true);
     const r = await post<{ imported: number; says?: string }>('/api/teams/import', { csv, replace, askPits: true, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
-    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [] });
+    if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [], then });
     setLosing(null);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
@@ -172,10 +176,11 @@ export function TeamImport() {
     setReplace(false);
     toast(`Imported ${r.imported} teams.${r.says ? ` ${r.says}` : ''}`);
     await refresh();
+    then?.();
   };
   return (
     <>
-      {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true)} onClose={() => setLosing(null)} /> : null}
+      {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true, losing.then)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
         Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
         <span className="mono">number,displayName</span>. Paste the list, or drop a CSV file on this page.
@@ -200,6 +205,16 @@ export function TeamImport() {
           Import
         </button>
       </div>
+      {children}
+      {next ? (
+        <div className="actions" style={{ marginTop: 16 }}>
+          {nav}
+          <span className="spacer" />
+          <button type="button" className="btn primary" disabled={busy} onClick={() => (csv.trim() ? void submit(false, next) : next())}>
+            Save and continue
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

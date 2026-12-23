@@ -29,6 +29,7 @@ export const PLAYOFF_SAYS = {
   tooFewTodo: 'Choose fewer alliances.',
   tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
   tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
+  tooFewMarkedTodo: 'Bring back a team that is marked not taking part, or run the event without playoffs.',
   manualCount: (teams: number, count: number) => `The game manual forms ${count} alliances from ${teams} teams. OpenArena has no bracket for ${count} alliances yet, so choose one of these counts.`,
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,

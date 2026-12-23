@@ -361,7 +361,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   undo.push(() => robot.shutdown());
 
-  const afterSetupChange = () => syncSetup({ events, program, eventKey, state: () => state, append });
+  const afterSetupChange = () => syncSetup({ events, program, eventKey, state: () => state, append, engine });
   afterSetupChange();
   robot.turnOffAtStart();
   if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');

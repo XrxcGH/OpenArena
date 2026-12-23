@@ -30,6 +30,7 @@ export const MESSAGES = {
   'surface.firstMatchLate': m('surface.firstMatchLate', 'No match is loaded yet.', 'The first match is running late.'),
   'surface.noEvent': m('surface.noEvent', 'No event is open.', 'Open an event, or set one up, in OpenArena on the event computer.'),
   'surface.noSchedule': m('surface.noSchedule', 'No match schedule is published yet.', 'The desk publishes it on the Schedule page.'),
+  'surface.allPlayed': m('surface.allPlayed', 'All matches are played.', ''),
   'surface.noRankings': m('surface.noRankings', 'Rankings appear after the first match is committed.', ''),
   'surface.loaded': m('surface.loaded', 'Teams are setting up for this match.', 'The match starts when the field is ready.'),
   'surface.running': m('surface.running', 'Match in progress.', ''),
@@ -234,6 +235,8 @@ export const MESSAGES = {
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.blocksStart': m('emergency.blocksStart', 'The emergency banner is up, so no match can start.', 'Clear the banner when it is safe, then start the match.'),
   'emergency.blocksRobot': m('emergency.blocksRobot', 'The emergency banner is up, so no robot can start.', 'Clear the banner when it is safe, then try again.'),
+  'match.neverStarted': m('match.neverStarted', 'This match was stopped before it started, so there is nothing to score.', 'Set it for a replay, or unload it to put it back in the schedule.'),
+  'match.neverStartedPractice': m('match.neverStartedPractice', 'This practice match was stopped before it started, so there is nothing to score.', 'Run it again, or discard it.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.
@@ -287,6 +290,7 @@ export const MESSAGES = {
   'events.deleteBackup': m('events.deleteBackup', 'The backup that holds the most of this event is from {when}, in {folder}. It is kept.', ''),
   'events.deleteNoBackup': m('events.deleteNoBackup', 'OpenArena found no backup of this event.', 'Back it up first if you may need it.'),
   'events.deleteNoBackupIn': m('events.deleteNoBackupIn', 'OpenArena found no backup of this event in {folder}.', 'Back it up first if you may need it.'),
+  'events.deleteBackupUnknown': m('events.deleteBackupUnknown', 'OpenArena could not check for a backup of this event, because it cannot read its settings.', 'Look in the backup folder first if you may need one.'),
   'events.deleteBackupUnproven': m('events.deleteBackupUnproven', "OpenArena found a backup with this event's key ({when}) in {folder}, but could not check that it is this event's.", 'Look at it first if you may need it.'),
   'events.deleteCode': m('events.deleteCode', 'Type the admin code to delete it.', ''),
   'events.deleteConfirm': m('events.deleteConfirm', 'This deletes {event} from this computer: its settings, teams, schedule, scores, event log, and exports folder.', 'This cannot be undone.'),

@@ -15,6 +15,7 @@ import { useRef } from 'react';
 import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
+import { timeOf } from '../lib/time.js';
 import { Icon } from './icons.js';
 import { fieldStatus } from './status.js';
 import { pressStopAll } from './stopPress.js';
@@ -30,7 +31,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const event = desk.event;
   const mode = state.mode.fieldMode ?? event?.fieldSystemMode ?? null;
   const tz = event?.timeZone || undefined;
-  const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }).format(now);
+  const clock = timeOf(now, tz);
   const robotSetting = state.robot.setting?.value ?? 'off';
   const robotBadge = robotControlBadge(robotSetting);
   const field = fieldStatus(state, desk);

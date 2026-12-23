@@ -29,7 +29,9 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
   useEffect(() => {
     if (busy || openDialogs.at(-1) !== id || ref.current?.contains(document.activeElement)) return;
     const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.modal-x):not(.btn.stop):not([data-ack])');
-    (first ?? ref.current)?.focus();
+    // In a list of choices the keyboard starts on the one that is picked.
+    const picked = (first as HTMLInputElement | null)?.type === 'radio' ? ref.current?.querySelector<HTMLElement>('input[type="radio"]:checked') : null;
+    (picked ?? first ?? ref.current)?.focus();
   }, [busy, id]);
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>

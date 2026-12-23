@@ -3,6 +3,8 @@ import {
   addPitLabels,
   emptyPits,
   fillPits,
+  freePitOf,
+  givePitBack,
   initialState,
   lockPit,
   pitsCsv,
@@ -226,6 +228,32 @@ describe('changes by hand', () => {
     expect(where(p)).toEqual({ '99902': 'A1' });
     for (const r of [swapPits(p, '99901', '99902'), removeFromPit(p, '99901'), lockPit(p, '99901', true)]) expect(refusal(r).says).toBe('Team 99901 has no pit.');
     expect(refusal(swapPits(p, '99902', '99902')).says).toBe('Choose two different teams.');
+  });
+});
+
+describe('a team that withdraws and comes back', () => {
+  const start = () => done(placeInPit(layout(), TEAMS, { team: '99901', pit: 'A1', reason: 'host' }));
+
+  it('gets its pit again with its lock and reason, and nothing is kept after that', () => {
+    const before = start();
+    const out = freePitOf(before, '99901');
+    expect(out.says).toBe('This frees its pit A1.');
+    expect(where(out.pits)).toEqual({});
+    const back = givePitBack(out.pits, '99901');
+    expect(back.says).toBe('It has pit A1 again, locked as before.');
+    expect(back.pits).toEqual(before);
+    for (const none of [freePitOf(before, '99902'), givePitBack(before, '99902')]) expect(none).toEqual({ pits: before, says: null });
+  });
+
+  it('is told when the pit is taken or no longer one, and never pushes a team out', () => {
+    const out = freePitOf(start(), '99901').pits;
+    const taken = givePitBack(done(placeInPit(out, TEAMS, { team: '99902', pit: 'A1' })), '99901');
+    expect(taken.says).toBe('Pit A1, which it had, has team 99902 now. Give it another pit on Pits.');
+    expect(where(taken.pits)).toEqual({ '99902': 'A1' });
+    const closed = givePitBack(done(planPitLayout(out, [{ ...GYM, cells: [{ row: 1, column: 1, use: 'blocked' }] }])), '99901');
+    expect(closed.says).toBe('Pit A1, which it had, is not a team pit any more. Give it another pit on Pits.');
+    expect(closed.pits.placements).toEqual([]);
+    expect(closed.pits.freed).toBeUndefined();
   });
 });
 

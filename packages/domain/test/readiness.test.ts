@@ -48,6 +48,8 @@ describe('readinessItems', () => {
     const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null } }));
     expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network']);
     expect(readinessHeadline(items)).toBe('3 things to check before the first match.');
+    expect(readinessHeadline(items, true)).toBe('3 things to check.');
+    expect(readinessHeadline([], true)).toBe('Nothing to check.');
     expect(readinessHeadline(readinessItems(happy({ teams: 0 })))).toBe('1 thing to check before the first match.');
     expect(item(readinessItems(happy({ teams: 1 })), 'teams').says).toBe('1 team.');
     noDashes(items);

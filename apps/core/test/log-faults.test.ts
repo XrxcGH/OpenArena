@@ -200,6 +200,32 @@ describe('the event log on a failing disk', () => {
     expect(again.damaged).toEqual([{ file: 'openarena%3Ademo-event.ndjson', lastGoodSeq: 2, lastGoodAt: log.events[1]!.at }]);
     again.close();
   });
+
+  it('a post in the file that follows a damaged one is newer than every post before it', () => {
+    const add = (log: EventLog, type: string, matchKey: string, data: object = {}) => log.append({ program: 'ftc', eventKey: 'demo-event', source: 'openarena', confidence: 'authoritative', visibility: 'public', type, matchKey, data: { matchKey, ...data } } as unknown as EnvelopeInput);
+    const play = (log: EventLog, number: number) => {
+      const matchKey = `qm${number}`;
+      const sides = [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }];
+      add(log, 'match.scheduled', matchKey, { level: 'qualification', number, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
+      add(log, 'match.loaded', matchKey, { fieldId: '1', sides, isReplay: false });
+      add(log, 'match.started', matchKey, { fieldId: '1' });
+      add(log, 'match.ended', matchKey);
+      add(log, 'score.review.started', matchKey, { reviewerRole: 'official' });
+      add(log, 'match.committed', matchKey);
+      add(log, 'match.posted', matchKey);
+    };
+    const log = open();
+    for (let i = 0; i < 20; i += 1) log.append(note('one'));
+    play(log, 1);
+    log.close();
+    appendFileSync(log.file, 'not json\n');
+    const again = open();
+    play(again, 2);
+    const { qm1, qm2 } = replay([...again.previous, ...again.events]).matches.byKey;
+    expect([qm1!.state, qm2!.state]).toEqual(['posted', 'posted']);
+    expect(qm2!.postedSeq!).toBeGreaterThan(qm1!.postedSeq!);
+    again.close();
+  });
 });
 
 describe('atomicWrite on a failing disk', () => {

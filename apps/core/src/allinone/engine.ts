@@ -18,9 +18,12 @@ import {
   defaultStations,
   droppedUnseen,
   emptyBreakdown,
+  emptyPits,
   entryProblems,
   flattenBreakdown,
+  freePitOf,
   generateSchedule,
+  givePitBack,
   breakdownFromFlat,
   isInProgress,
   isPracticeMatch,
@@ -494,6 +497,10 @@ export class Engine {
       const plays = (state.rankings.standings?.rows ?? []).some((r) => r.team === team && r.matchesCounted > 0);
       plan.notes.push(plays ? 'Restart alliance selection so it can take part.' : 'It has no result that counts, so alliance selection still leaves it out.');
     }
+    // The pits slice does the same with the record below.
+    const pits = state.pits ?? emptyPits();
+    const pit = kind === 'withdraw' ? freePitOf(pits, team).says : kind === 'putBack' || kind === 'lateTeam' ? givePitBack(pits, team).says : null;
+    if (pit) plan.notes.push(pit);
     if (dryRun) {
       return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
     }
@@ -722,7 +729,7 @@ export class Engine {
     return {
       ok: true,
       events: [this.#write('match.aborted', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['official', 'desk']), matchKey: record.match.matchKey })],
-      says: `${matchName(record.match)} is stopped. Next: set it for a replay, score what was played, or unload it.`,
+      says: `${matchName(record.match)} is stopped. Next: set it for a replay, ${record.startedAt === null ? '' : 'score what was played, '}or unload it.`,
     };
   }
 
@@ -753,6 +760,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
     if (why) return refuse(why);
+    if (record.startedAt === null) return refuse(says(this.#practice(record) ? 'match.neverStartedPractice' : 'match.neverStarted'));
     const role = byOf(actor, ['official', 'desk']);
     return {
       ok: true,
@@ -1239,6 +1247,14 @@ export class Engine {
   /** Writes the rankings again when an earlier write of them failed; writes nothing when they are up to date. */
   catchUpRankings(): AnyEnvelope[] {
     return this.state.mode.fieldMode === 'allInOne' && this.#rankingsBehind() ? [this.#writeRankings()] : [];
+  }
+
+  /** Writes the rankings again when the team list has a team they leave out, or lost one they name. Before the first result there are none. */
+  catchUpRankedTeams(): void {
+    const stored = this.state.rankings.standings;
+    if (this.state.mode.fieldMode !== 'allInOne' || !stored || !this.pack()) return;
+    const teams = (rows: Standings['rows']) => rows.map((r) => r.team).sort().join();
+    if (teams(this.standings().rows) !== teams(stored.rows)) this.#writeRankings();
   }
 
   /**

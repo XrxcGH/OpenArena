@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type BackupCompare, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { DeleteButton, EventsHome, EventTable } from '../src/events/EventsHome.js';
+import { cannotOpen, DeleteButton, EventsHome, EventTable, rowBadges } from '../src/events/EventsHome.js';
 import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
@@ -298,6 +298,8 @@ describe('the delete dialog', () => {
     expect(kept).toMatch(/The backup that holds the most of this event is from Jan 17, 2027.*, in E:\/OpenArena \$1 backups\/openarena-backup-shop\. It is kept\./);
     expect(body(details())).toContain('OpenArena found no backup of this event in E:/OpenArena $1 backups. Back it up first if you may need it.');
     expect(body(details({ backupFolder: null }))).toContain('OpenArena found no backup of this event.');
+    expect(body(details({ backupUnknown: true }))).toContain('OpenArena could not check for a backup of this event');
+    expect(body(details({ backupUnknown: true }))).not.toContain('found no backup');
     const unproven = body(details({ backup: { path: 'E:/OpenArena $1 backups/openarena-backup-shop', writtenAt: '2027-01-17T12:05:00.000Z', unproven: true } }));
     expect(unproven).toContain("in E:/OpenArena $1 backups/openarena-backup-shop, but could not check that it is this event's. Look at it first if you may need it.");
     expect(unproven).not.toContain('found no backup');
@@ -336,6 +338,14 @@ describe('the delete dialog', () => {
     expect(open).toContain('What you enter in one is not in the other.');
     const [, , , , item] = eventMenuItems(library({ currentId: null, recent: [{ ...aside }] }), () => undefined);
     expect(item).toMatchObject({ desc: expect.stringContaining('Kept from before the restore') });
+  });
+
+  it('lets an event open when its log can repair its settings, and says so', () => {
+    const e = summary({ status: 'damaged', repairable: true });
+    expect(cannotOpen(e)).toBe(false);
+    expect(cannotOpen(summary({ status: 'damaged' }))).toBe(true);
+    expect(cannotOpen({ ...e, keyClash: true })).toBe(true);
+    expect(renderToString(<>{rowBadges(e)}</>)).toContain('Settings file damaged, repaired when opened');
   });
 
   it('names an event with no name or dates by its folder', () => {

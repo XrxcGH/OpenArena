@@ -6,7 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { blankEvent, initialState, says, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
+import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import type { EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
 import { replay } from '../state/reduce.js';
@@ -29,10 +29,10 @@ export const isSettings = (v: unknown): v is Partial<StoredEvent> => v !== null 
 
 const LOG_FILE = /^(.+)\.ndjson$/;
 
-/** The key of the event whose settings a folder's logs hold, and when they were first logged, or null. The newest settings win. */
-export function eventInLog(folder: EventFolder): { eventKey: string; since: string } | null {
+/** The settings a folder's logs hold, their event key, and when that event was first logged, or null. The newest settings win. */
+export function eventInLog(folder: EventFolder): { eventKey: string; since: string; settings: EventSettings } | null {
   if (!existsSync(folder.path('logs'))) return null;
-  let found: { eventKey: string; at: number } | null = null;
+  let found: { eventKey: string; at: number; settings: EventSettings } | null = null;
   const first = new Map<string, number>();
   for (const name of readdirSync(folder.path('logs'))) {
     const coded = LOG_FILE.exec(name)?.[1];
@@ -45,14 +45,15 @@ export function eventInLog(folder: EventFolder): { eventKey: string; since: stri
     }
     for (const ev of readStreamFile(folder.path('logs', name), stream).events) {
       if (ev.type !== 'desk.event.set') continue;
-      const { eventKey } = ev.data.settings as unknown as StoredEvent;
+      const settings = ev.data.settings as unknown as EventSettings;
+      const { eventKey } = settings;
       if (stream !== `openarena:${eventKey}` && !stream.startsWith(`openarena:${eventKey}:`)) continue;
       const at = Date.parse(ev.at);
       first.set(eventKey, Math.min(first.get(eventKey) ?? at, at));
-      if (!found || at >= found.at) found = { eventKey, at };
+      if (!found || at >= found.at) found = { eventKey, at, settings };
     }
   }
-  return found && { eventKey: found.eventKey, since: new Date(first.get(found.eventKey)!).toISOString() };
+  return found && { eventKey: found.eventKey, since: new Date(first.get(found.eventKey)!).toISOString(), settings: found.settings };
 }
 
 const stateInLog = (folder: EventFolder, eventKey: string): OpenArenaState => replay(readStreams(folder, `openarena:${eventKey}`), initialState());

@@ -125,7 +125,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     if (next.kind === 'open') {
       if (next.id === currentId) return no(LIBRARY_SAYS.current);
       if (!target) return no(LIBRARY_SAYS.unknown, 404);
-      if (target.status === 'damaged') return no(LIBRARY_SAYS.damaged);
+      if (target.status === 'damaged' && !target.repairable) return no(LIBRARY_SAYS.damaged);
       if (target.keyClash) return no(LIBRARY_SAYS.duplicateKey(target.eventKey));
     }
     let made: string | null = null;
@@ -162,7 +162,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
           await other.release();
         }
         try {
-          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' ? target.eventKey : 'unconfigured'}`);
+          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' || target?.repairable ? target.eventKey : 'unconfigured'}`);
         } catch {
           return stay(fillEvent(says('events.cannotWrite'), { name: target?.name || `the event ${next.id}`, folder: dir }));
         } finally {
@@ -264,9 +264,9 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     deleteDetails: (id) => {
       const folders = library?.foldersOf(id);
       if (!folders) return null;
-      const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
+      const { eventKey: key, keyUnknown, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null };
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null, ...(keyUnknown ? { backupUnknown: true } : {}) };
     },
     deleteEvent,
     switching: () => switching,

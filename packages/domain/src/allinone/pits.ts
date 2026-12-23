@@ -68,6 +68,13 @@ export interface PitsSlice {
   placements: PitPlacement[];
   /** The seed of the last random draw. */
   seed: string | null;
+  /** The pits of teams that withdrew, so a team that comes back gets its own again. Absent when there are none. */
+  freed?: FreedPit[];
+}
+
+/** A pit a withdrawal freed, with its label at that time. */
+export interface FreedPit extends PitPlacement {
+  pit: string;
 }
 
 export type PitPlan =
@@ -390,6 +397,34 @@ export function removeFromPit(pits: PitsSlice, team: TeamNumber): PitPlan {
   const pit = labelOf(pits, team);
   if (!pit) return no(`Team ${team} has no pit.`);
   return { ok: true, pits: { ...pits, placements: pits.placements.filter((p) => p.team !== team) }, teams: [team], says: `Pit ${pit} is free.` };
+}
+
+/** The layout with these freed pits, without the key when there are none. */
+export function withFreed(pits: PitsSlice, freed: FreedPit[]): PitsSlice {
+  const { freed: _was, ...rest } = pits;
+  return freed.length > 0 ? { ...rest, freed } : rest;
+}
+
+/** A withdrawal frees the pit of the team, and keeps which one it was. `says` is null for a team with no pit. */
+export function freePitOf(pits: PitsSlice, team: TeamNumber): { pits: PitsSlice; says: string | null } {
+  const now = pits.placements.find((p) => p.team === team);
+  if (!now) return { pits, says: null };
+  const pit = labelOf(pits, team);
+  const freed = [...(pits.freed ?? []).filter((p) => p.team !== team), { ...now, pit }];
+  return { pits: withFreed({ ...pits, placements: pits.placements.filter((p) => p !== now) }, freed), says: `This frees its pit ${pit}.` };
+}
+
+/** Gives a team that comes back the pit its withdrawal freed, with its lock and reason, or says why not. `says` is null for a team that lost none. */
+export function givePitBack(pits: PitsSlice, team: TeamNumber): { pits: PitsSlice; says: string | null } {
+  const was = pits.freed?.find((p) => p.team === team);
+  if (!was) return { pits, says: null };
+  const next = withFreed(pits, pits.freed!.filter((p) => p !== was));
+  const { pit, ...placement } = was;
+  const spot = pitSpots(pits.areas).find((s) => cellKey(s) === cellKey(was));
+  const there = pits.placements.find((p) => cellKey(p) === cellKey(was));
+  if (there) return { pits: next, says: `Pit ${pit}, which it had, has team ${there.team} now. Give it another pit on Pits.` };
+  if (spot?.use !== 'pit') return { pits: next, says: `Pit ${pit}, which it had, is not a team pit any more. Give it another pit on Pits.` };
+  return { pits: { ...next, placements: sorted([...next.placements, placement]) }, says: `It has pit ${spot.label} again${was.locked ? ', locked as before' : ''}.` };
 }
 
 /**
