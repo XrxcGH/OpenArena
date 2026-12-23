@@ -145,8 +145,12 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
   }
 }
 
-/** Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the log. */
-export function checkLogWrites(folder: EventFolder, base: string): void {
+/**
+ * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
+ * log. `really`: also writes a line end to the log and takes it out again, because a lock another program holds on the
+ * file shows only then. Only for a log no core has open.
+ */
+export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
   folder.ensure();
   let last: string | null = null;
   for (let n = 1; ; n += 1) {
@@ -154,7 +158,20 @@ export function checkLogWrites(folder: EventFolder, base: string): void {
     if (!existsSync(file)) break;
     last = file;
   }
-  if (last) closeSync(openSync(last, 'a'));
+  if (last) {
+    const fd = openSync(last, 'a');
+    try {
+      if (really) {
+        const size = fstatSync(fd).size;
+        writeAll(fd, Buffer.from('\n'));
+        fsyncSync(fd);
+        // One that stays is an empty line, which every reader skips.
+        truncateSync(last, size);
+      }
+    } finally {
+      closeSync(fd);
+    }
+  }
   const probe = folder.path('logs', 'write-check');
   atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n');
   rmSync(probe, { force: true });

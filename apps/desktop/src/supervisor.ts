@@ -9,6 +9,8 @@ export const RESTART_LIMIT = 3;
 export const RESTART_WINDOW_MS = 10 * 60_000;
 export const HEARTBEAT_TIMEOUT_MS = 10_000;
 export const RESTART_DELAY_MS = 1_000;
+/** How often a core that could not write its folder is started again. */
+export const FOLDER_RETRY_MS = 5_000;
 /** The watchdog counts the silence in short steps, so it sees when this app stood still too. */
 const WATCH_STEP_MS = 1_000;
 /** A step this much too long means the whole computer slept or stalled, not the core. */
@@ -50,7 +52,7 @@ export type SupervisorEvent =
   | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
   | { t: 'restarting'; reason: string; restarts: number }
   | { t: 'gaveUp'; reason: string }
-  | { t: 'fatal'; says: string; suggestedPort?: number }
+  | { t: 'fatal'; says: string; suggestedPort?: number; retry?: boolean }
   | { t: 'planned' }
   | { t: 'stopped' };
 
@@ -79,6 +81,8 @@ export class CoreSupervisor {
   #budget: RestartBudget;
   #restarts = 0;
   #planned = false;
+  /** The start that waits its turn, or null. */
+  #next: unknown = null;
   #restartLoses = false;
 
   constructor(
@@ -97,23 +101,26 @@ export class CoreSupervisor {
   }
 
   #spawn(): void {
+    this.#dropNext();
     const proc = this.launch();
     this.#proc = proc;
     this.#restartLoses = false;
     let exited = false;
     let fatal = false;
+    let retry = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; restartLoses?: boolean };
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean };
       if (msg?.t === 'heartbeat') this.#restartLoses = msg.restartLoses === true;
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       // A browser on this computer asked for it, or an event was chosen there.
       if (msg?.t === 'restart' && this.#proc === proc && !this.#planned) this.restart();
       if (msg?.t === 'fatal') {
-        // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
+        // A start failure with a reason (port in use, a damaged event) is not fixed by restarting. A disk that refuses writes may work later.
         fatal = true;
-        this.emit({ t: 'fatal', says: msg.says ?? 'The OpenArena core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}) });
+        retry = msg.retry === true;
+        this.emit({ t: 'fatal', says: msg.says ?? 'The OpenArena core could not start.', ...(typeof msg.suggestedPort === 'number' ? { suggestedPort: msg.suggestedPort } : {}), ...(retry ? { retry } : {}) });
       }
     });
     proc.onExit((code) => {
@@ -127,7 +134,10 @@ export class CoreSupervisor {
         this.#planned = false;
         return this.#spawn();
       }
-      if (fatal) return;
+      if (fatal) {
+        if (retry) this.#spawnIn(FOLDER_RETRY_MS);
+        return;
+      }
       this.#restart(`The core stopped with code ${code ?? 'none'}.`);
     });
   }
@@ -141,9 +151,20 @@ export class CoreSupervisor {
     }
     this.#restarts += 1;
     this.emit({ t: 'restarting', reason, restarts: this.#restarts });
-    this.timers.setTimeout(() => {
+    this.#spawnIn(RESTART_DELAY_MS);
+  }
+
+  #spawnIn(ms: number): void {
+    this.#dropNext();
+    this.#next = this.timers.setTimeout(() => {
+      this.#next = null;
       if (!this.#stopping) this.#spawn();
-    }, RESTART_DELAY_MS);
+    }, ms);
+  }
+
+  #dropNext(): void {
+    if (this.#next !== null) this.timers.clearTimeout(this.#next);
+    this.#next = null;
   }
 
   #armWatchdog(proc: CoreProcess): void {
@@ -213,6 +234,7 @@ export class CoreSupervisor {
   stop(graceMs = 5000): Promise<void> {
     this.#stopping = true;
     this.#clearWatchdog();
+    this.#dropNext();
     const proc = this.#proc;
     if (!proc) return Promise.resolve();
     return new Promise((resolve) => {

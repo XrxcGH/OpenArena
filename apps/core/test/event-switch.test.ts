@@ -176,6 +176,79 @@ describe('an event whose log cannot be written', () => {
   });
 });
 
+describe('the Events home that stands in for an event that could not be written', () => {
+  /** Boots on shop-a with its log locked, and counts the restarts the core asks for. */
+  const standIn = async () => {
+    const asked = { times: 0 };
+    lock(logFile('shop-a'));
+    await boot({ requestRestart: () => (asked.times += 1), reopenMs: 40 });
+    expect((await desk()).library).toMatchObject({ home: true });
+    return asked;
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 400));
+
+  it('opens it again by itself once the disk works, with a Stop All and a banner that no log had yet', async () => {
+    await boot();
+    const admin = await signIn();
+    expect((await admin.post('/api/practice/open', { sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: [] }] })).status).toBe(200);
+    expect((await admin.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
+    full.under = join(root, 'shop-a');
+    expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ saved: false });
+    expect((await device().post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).body.ok).toBe(true);
+    await core!.close();
+    full.under = null;
+    const asked = await standIn();
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expect((await desk()).library!.openFailed).toBe(says('boot.eventReturns').replace('{event}', 'Practice shop-a').replace('{folder}', join(root, 'shop-a')));
+    await settle();
+    expect(asked.times).toBe(0);
+    chmodSync(logFile('shop-a'), 0o666);
+    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    await settle();
+    expect(asked.times).toBe(1);
+    await restart();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect(core!.log.damaged).toEqual([]);
+    expect(core!.state().matches.byKey.pm1!.state).not.toBe('running');
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+  });
+
+  it('stays when staff raised a banner there or chose another event, and says to open the event by hand', async () => {
+    await boot();
+    await core!.close();
+    let asked = await standIn();
+    expect((await device().post('/api/emergency/raise', { kind: 'medical', confirm: true })).status).toBe(200);
+    chmodSync(logFile('shop-a'), 0o666);
+    await settle();
+    expect(asked.times).toBe(0);
+    expect((await desk()).library!.openFailed).toContain('then open the event again');
+    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    await core!.close();
+    library().setCurrent('shop-a', null);
+    asked = await standIn();
+    const admin = await signIn();
+    expect((await admin.post('/api/events/open', { id: 'shop-b' })).status).toBe(200);
+    chmodSync(logFile('shop-a'), 0o666);
+    await settle();
+    expect(asked.times).toBe(0);
+    expect(library().current()).toBe('shop-b');
+  });
+
+  it('waits longer each time when the event still does not open', async () => {
+    await boot();
+    await core!.close();
+    const asked = await standIn();
+    chmodSync(logFile('shop-a'), 0o666);
+    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    expect(JSON.parse(readFileSync(join(machine, 'reopen.json'), 'utf8'))).toMatchObject({ id: 'shop-a', tries: 1 });
+    await core!.close();
+    const again = await standIn();
+    chmodSync(logFile('shop-a'), 0o666);
+    await vi.waitFor(() => expect(again.times).toBe(1), 3000);
+    expect(JSON.parse(readFileSync(join(machine, 'reopen.json'), 'utf8'))).toMatchObject({ id: 'shop-a', tries: 2 });
+  });
+});
+
 describe('between choosing another event and the restart', () => {
   it.each(['open', 'new', 'close'])('an emergency keeps this event open with its banner up (%s)', async (kind) => {
     let asked = 0;

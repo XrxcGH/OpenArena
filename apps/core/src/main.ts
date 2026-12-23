@@ -3,7 +3,7 @@
  * or directly with `npm run core` for development.
  *
  * Messages to the parent: {t:'ready', port, url, dataDir}, {t:'heartbeat', ...},
- * {t:'fatal', says}, {t:'restart'} (stop this core and start it again).
+ * {t:'fatal', says, retry?} (retry: only the disk stopped it, so a later start may work), {t:'restart'} (stop this core and start it again).
  * From the parent: {t:'stop'}. With no parent, or one that does not answer,
  * the core restarts inside this process.
  */
@@ -63,7 +63,8 @@ async function main(): Promise<void> {
   const failed = async (err: unknown): Promise<never> => {
     const says = err instanceof CoreStartError ? err.message : sayLine('boot.coreFailed');
     const suggestedPort = err instanceof CoreStartError && err.messageId === 'boot.portInUse' ? await nextFreePort(config.port, config.host) : null;
-    toParent({ t: 'fatal', says, ...(suggestedPort ? { suggestedPort } : {}) });
+    const retry = err instanceof CoreStartError && (err.messageId === 'boot.folderNotWritable' || err.messageId === 'boot.eventNotWritable');
+    toParent({ t: 'fatal', says, ...(suggestedPort ? { suggestedPort } : {}), ...(retry ? { retry } : {}) });
     console.error(says);
     return process.exit(1);
   };

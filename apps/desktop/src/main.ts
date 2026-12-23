@@ -127,6 +127,9 @@ async function offerOtherPort(says: string, suggestedPort: number): Promise<void
   }
 }
 
+/** What the standby page says while the app waits for a disk that refuses writes, or null. */
+let waitsFor: string | null = null;
+
 function onSupervisor(event: SupervisorEvent): void {
   if (event.t === 'ready') {
     portOverride = null;
@@ -139,10 +142,16 @@ function onSupervisor(event: SupervisorEvent): void {
     showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.', 'done');
   } else if (event.t === 'planned') {
     showStandby('Restarting the OpenArena core.', 'It opens the event with the new settings in a few seconds. Screens keep their last picture.');
+  } else if (event.t === 'fatal' && event.retry) {
+    // Said once: the page stays up while the app tries again.
+    if (event.says !== waitsFor) showStandby('OpenArena cannot start yet.', `${event.says} OpenArena tries again every 5 seconds, so leave this window open.`);
+    waitsFor = event.says;
+    return;
   } else if (event.t === 'fatal') {
     showStandby('OpenArena could not start.', event.says, 'done');
     if (event.suggestedPort) void offerOtherPort(event.says, event.suggestedPort);
   }
+  waitsFor = null;
 }
 
 const supervisor = new CoreSupervisor(launchCore, onSupervisor);

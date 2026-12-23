@@ -142,6 +142,7 @@ export const MESSAGES = {
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   // The event of this start did not open, so the Events home did. {event} and {folder} are filled in.
   'boot.eventNotWritable': m('boot.eventNotWritable', 'OpenArena could not open {event}, because it cannot write to its folder, {folder}.', 'Check that the disk is not full and that nothing in that folder is read only, then open the event again.'),
+  'boot.eventReturns': m('boot.eventReturns', 'OpenArena could not open {event}, because it cannot write to its folder, {folder}.', 'Free disk space, and check that nothing in that folder is read only. OpenArena then opens the event by itself.'),
   'boot.eventDamaged': m('boot.eventDamaged', 'OpenArena could not open {event}. Its settings file, event.json, is damaged, and the event log has no copy of it.', 'Put a good copy of event.json in {folder}, then open the event again.'),
   'boot.eventFailed': m('boot.eventFailed', 'OpenArena could not open {event}. Its folder is {folder}.', 'Try to open it again. If that fails, send the maintainers its logs folder.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),

@@ -49,6 +49,13 @@ export const BUILTIN_PROGRAM_IDS = BUILTIN_PROFILES.map((p) => p.programId);
 /** How often a Stop All or banner change the disk refused is tried again. */
 const SAVE_RETRY_MS = 5000;
 
+/** How often the Events home looks whether the event it stands in for can be written again. Each time it could and still did not open doubles this. */
+const REOPEN_MS = 5000;
+const REOPEN_MOST_MS = 60_000;
+/** Those times, so they are known after the restart. Forgotten after 10 minutes. */
+const REOPEN_FILE = 'reopen.json';
+const REOPEN_FORGET_MS = 10 * 60_000;
+
 /** The banner of an event that could not open, once staff cleared it on the Events home that stood in for it. */
 const CLEARED_BANNER = 'cleared-banner.json';
 
@@ -135,7 +142,14 @@ export interface StartOptions {
   /** How long a chosen event waits for the page that chose it to restart the core. After that the core restarts itself. */
   switchRestartMs?: number;
   /** The event of this start could not open, so this is the Events home: what to say, and the banner that event had up. */
-  openFailed?: { says: string; emergency: OpenArenaState['alerts']['emergency'] } | null;
+  openFailed?: {
+    says: string;
+    emergency: OpenArenaState['alerts']['emergency'];
+    /** Only the disk stopped it: this home restarts the core on it once `check` does not throw. */
+    comeBack?: { id: string; says: string; check: () => Promise<void> } | null;
+  } | null;
+  /** The first REOPEN_MS (tests shorten it). */
+  reopenMs?: number;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -695,13 +709,38 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     return { ok: true, cleared: await library.clearDeleted(r.aside), logged };
   };
+  // Standing in for an event the disk refused: it opens again by itself, unless staff raised a banner here or chose something else.
+  const comeBack = options.openFailed?.comeBack ?? null;
+  const comingBack = (): boolean => comeBack !== null && !closed && switching === null && library?.current() === comeBack.id;
+  let reopenTimer: ReturnType<typeof setTimeout> | null = null;
+  const reopenLater = (): void => {
+    if (!comeBack || closed) return;
+    const last = machine.readJson<{ id?: unknown; tries?: unknown; at?: unknown }>(REOPEN_FILE);
+    const tries = last?.id === comeBack.id && nowFn().getTime() - Number(last.at) < REOPEN_FORGET_MS ? Number(last.tries) || 0 : 0;
+    reopenTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          if (!comingBack()) return reopenLater();
+          await comeBack.check();
+          if (!comingBack() || !unsavedFile.holds(log.held)) return reopenLater();
+          machine.writeJson(REOPEN_FILE, { id: comeBack.id, tries: tries + 1, at: nowFn().getTime() });
+        } catch {
+          return reopenLater();
+        }
+        options.requestRestart?.();
+      })();
+    }, Math.min((options.reopenMs ?? REOPEN_MS) * 2 ** tries, REOPEN_MOST_MS));
+    reopenTimer.unref();
+  };
+  reopenLater();
+  undo.push(() => reopenTimer && clearTimeout(reopenTimer));
   // Read once at start: whether any event on this computer has finished setup.
   const firstEvent = library ? library.firstEvent() : false;
   const deskEvents: DeskEvents = {
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, switchCalledOff: calledOff, firstEvent, openFailed: options.openFailed?.says ?? null }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, switchCalledOff: calledOff, firstEvent, openFailed: (comingBack() ? comeBack?.says : options.openFailed?.says) ?? null }
         : { enabled: false, pinnedSays: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
@@ -891,6 +930,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       closed = true;
       engine.stopMakingSchedule();
       if (restartTimer) clearTimeout(restartTimer);
+      if (reopenTimer) clearTimeout(reopenTimer);
       if (undoSwitch) callOffSwitch();
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {

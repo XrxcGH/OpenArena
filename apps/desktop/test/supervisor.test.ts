@@ -147,6 +147,44 @@ describe('core supervisor', () => {
     expect(events.map((e) => e.t)).toEqual(['fatal']);
   });
 
+  it('tries again every 5 seconds when the core could not write its folder, without spending the crash budget', () => {
+    const { timers, procs, events, sup } = setup(1);
+    sup.start();
+    for (let i = 0; i < 20; i += 1) {
+      procs[i]!.say({ t: 'fatal', says: 'OpenArena cannot write to its event folder.', retry: true });
+      procs[i]!.exit(1);
+      timers.advance(4_999);
+      expect(procs).toHaveLength(i + 1);
+      timers.advance(1);
+      expect(procs).toHaveLength(i + 2);
+    }
+    expect(events.every((e) => e.t === 'fatal' && e.retry === true)).toBe(true);
+    expect(sup.restartsInWindow).toBe(0);
+    procs[20]!.say({ t: 'ready', port: 8720 });
+    expect(events.at(-1)).toMatchObject({ t: 'ready' });
+    timers.advance(6_000);
+    expect(procs).toHaveLength(21);
+  });
+
+  it('a restart or a stop asked for while it waits starts one core or none', async () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    procs[0]!.exit(1);
+    sup.restart();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(2);
+    procs[1]!.say({ t: 'fatal', says: 'x', retry: true });
+    procs[1]!.exit(1);
+    sup.restart();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(3);
+    procs[2]!.say({ t: 'fatal', says: 'x', retry: true });
+    procs[2]!.exit(1);
+    await sup.stop();
+    timers.advance(6_000);
+    expect(procs).toHaveLength(3);
+  });
+
   it('stops cleanly without restarting', async () => {
     const { procs, events, sup } = setup();
     sup.start();
