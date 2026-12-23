@@ -8,8 +8,8 @@
  * All, which also stops the match.
  */
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { PRACTICE_LINE, STATE_WORDS, isPracticeMatch, matchName, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
+import { PRACTICE_LINE, STATE_WORDS, isPracticeMatch, matchName, says, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { requestPractice, takePracticeAsk, usePracticeAsk } from '../../lib/practice.js';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
@@ -244,6 +244,8 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
   const key = record.match.matchKey;
   const robotOn = state.robot.setting.value !== 'off';
   const result = state.scoring.results[key];
+  const emergency = Boolean(state.alerts.emergency);
+  const whyId = useId();
 
   const runAgain = async () => {
     const r = await act.run('/api/practice/again', { matchKey: key });
@@ -282,7 +284,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
       <div className="aio-actions">
         {record.state === 'loaded' ? (
           <>
-            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
+            <button type="button" className="btn primary" disabled={act.busy || emergency} aria-describedby={emergency ? whyId : undefined} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
               Start match
             </button>
             {discardButton}
@@ -333,6 +335,11 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
           </>
         ) : null}
       </div>
+      {record.state === 'loaded' && emergency ? (
+        <p id={whyId} className="aio-check fail">
+          {says('emergency.blocksStart')}
+        </p>
+      ) : null}
       {record.state === 'loaded' ? <p className="aio-muted">Practice starts without scorer tablets. Tablets that sign in can score it.</p> : null}
       {record.state === 'scoring' || record.state === 'underReview' ? (
         <>

@@ -6,6 +6,7 @@ import {
   matchName,
   matchShort,
   message,
+  says,
   resultWords,
   sidesPlayed,
   winningSide,
@@ -393,7 +394,8 @@ function FieldConsole({
   // Stations that hold the commit: no entry yet, or an entry not sent final. Either can be marked lost.
   const missing = [...(review?.view?.missing ?? []), ...(review?.view?.notFinal ?? [])];
   const missingTablets = std?.state === 'loaded' ? (view?.start?.missing ?? []) : [];
-  const why = std?.state === 'loaded' ? startWhy(view?.start, view?.stations ?? []) : [];
+  const emergency = Boolean(state.alerts.emergency);
+  const why = std?.state === 'loaded' ? [...(emergency ? [says('emergency.blocksStart')] : []), ...startWhy(view?.start, view?.stations ?? [])] : [];
   const waiting = record?.state === 'scoring' || record?.state === 'underReview';
   const heading =
     waiting && review?.ok && review.view
@@ -650,7 +652,7 @@ function FieldConsole({
                 verb="start"
                 className="btn"
                 needsOfficial={needsOfficial}
-                busy={act.busy}
+                busy={act.busy || emergency}
                 onRun={() => run('/api/match/start', { matchKey: key, override: true })}
               />
             ) : null}

@@ -96,6 +96,37 @@ describe('the match console after a stop', () => {
     expect(html).toContain('Start match');
     expect(html).toContain('>Unload<');
   });
+
+  it('an emergency banner turns every start off and says to clear it first', () => {
+    const start = /<button[^>]*disabled=""[^>]*>Start match<\/button>/;
+    const s = eventState(record('loaded'));
+    s.alerts.emergency = { kind: 'hold', text: 'Hold', raisedAt: '' } as never;
+    const html = matches(s);
+    expect(html).toMatch(start);
+    expect(html).toContain('The emergency banner is up, so no match can start. Clear the banner when it is safe, then start the match.');
+    const practice = record('loaded', 'pm1');
+    practice.match.level = 'practice';
+    const p = eventState(practice);
+    expect(matches(p)).not.toMatch(start);
+    p.alerts.emergency = s.alerts.emergency;
+    expect(matches(p)).toMatch(start);
+    expect(matches(p)).toContain('so no match can start');
+  });
+});
+
+describe('the screens card at an event with two fields', () => {
+  it('a display opened without a field follows the first match on any field', () => {
+    const s = eventState(record('scheduled'));
+    s.event.settings!.fields = [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] as never;
+    const running = { ...record('running', 'qm2', 2), startedAt: new Date().toISOString() };
+    running.match.fieldId = '2';
+    s.matches = { byKey: { qm1: record('scheduled'), qm2: running }, order: ['qm1', 'qm2'], onField: { '1': null, '2': 'qm2' } };
+    const screen = (field: string | null) => ({ id: String(field), kind: 'display', station: null, field, view: null, label: 'Screen' });
+    const html = matches(s, { ...DESK, screens: [screen(null), screen('1')] } as unknown as DeskInfo);
+    // The display with no field shows the match that runs on field 2; the one opened for field 1 does not.
+    expect(html).toContain('Q2, live score');
+    expect(html).toContain('Up next Q1');
+  });
 });
 
 describe('the field card', () => {
