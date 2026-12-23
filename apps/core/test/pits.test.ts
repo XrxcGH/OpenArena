@@ -118,6 +118,47 @@ describe('pit routes', () => {
   });
 });
 
+describe('changes the host did not mean', () => {
+  it('refuses an empty or malformed pit, and never draws one for it', async () => {
+    const before = canonicalize(core.state().pits);
+    for (const pit of ['', ' ', null, { a: 1 }, false]) {
+      const r = await post('place', { team: '99901', pit, move: true });
+      expect(r, JSON.stringify(pit)).toMatchObject({ status: 422, body: { says: 'Choose a pit, or leave the pit out to get a random free one.' } });
+    }
+    expect(canonicalize(core.state().pits)).toBe(before);
+  });
+
+  it('asks before a team list change frees a locked pit, and says which pits it freed', async () => {
+    const before = core.state().pits.placements;
+    const locked = pitOf('99901')!;
+    const short = { csv: csvOf(TEAMS.slice(1, 7)), replace: true };
+    const teams = TEAMS.slice(1, 7).map((number) => ({ number, displayName: 'Fixture Team', shortName: 'Fixture' }));
+    for (const [path, body] of [['/api/teams/import', short], ['/api/teams/save', { teams }]] as const) {
+      const r = await admin.post(path, body);
+      expect(r, path).toMatchObject({ status: 409, body: { code: 'confirm', problems: ['Team 99901 would lose pit D1.'] } });
+    }
+    expect(core.state().pits.placements).toEqual(before);
+    expect(core.state().teams.order).toEqual(TEAMS);
+    const r = await admin.post('/api/teams/import', { ...short, allowLosing: true });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.says).toMatch(/^These teams lost their pits: 99901 \(D1\), 99908 \([DE]\d\)\.$/);
+    expect(r.body.pitsFreed[0]).toEqual({ team: '99901', area: 'East Gym', pit: 'D1', locked: true, reason: locked.reason });
+    expect(core.state().pits.placements).toHaveLength(6);
+    // A list that frees no pit says nothing about pits.
+    const back = await admin.post('/api/teams/import', { csv: csvOf(TEAMS) });
+    expect(back.body).not.toHaveProperty('pitsFreed');
+    expect((await post('place', { team: '99901', pit: 'D1', reason: 'powerOrAccess' })).status).toBe(200);
+    expect((await post('shuffle', { unplacedOnly: true })).body.pits.counts.taken).toBe(8);
+  });
+
+  it('keeps locks, reasons, and the seed out of the full state, which needs no sign-in on this computer', async () => {
+    const r = await new Device(base).get('/api/state');
+    expect(r.status).toBe(200);
+    expect(r.body).not.toHaveProperty('pits');
+    expect(r.text).not.toMatch(/East Gym|pit-seed|powerOrAccess/);
+  });
+});
+
 describe('who can see pits', () => {
   it('shows the public nothing while the pit list is off, in state, feed, live link, and replay', async () => {
     const seq = core.state().meta.lastSeq;

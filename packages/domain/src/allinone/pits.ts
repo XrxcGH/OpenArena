@@ -238,23 +238,34 @@ function readCells(input: unknown, area: PitArea, problems: string[]): void {
 
 /**
  * Sets the areas. Teams stay in their cells. A change that takes a pit away
- * from a team is refused with `code: 'confirm'` and names each one, until
- * `allowLosing` says yes. With `draw`, everyone who is not locked is placed
- * again at random, so only locked teams count as losing a pit.
+ * from a team, or gives its pit a new label, is refused with `code: 'confirm'`
+ * and names each one, until `allowLosing` says yes. With `draw`, everyone who
+ * is not locked is placed again at random, so only locked teams count.
  */
 export function planPitLayout(pits: PitsSlice, input: unknown, opts: { allowLosing?: boolean; draw?: { teams: readonly TeamNumber[]; seed: string } } = {}): PitPlan {
   const { areas, problems } = readAreas(input, pits.areas.map((a) => a.areaId));
   if (problems.length > 0) return no('The pit layout was not changed.', 422, problems);
-  const open = new Set(pitSpots(areas).filter((s) => s.use === 'pit').map(cellKey));
-  const lost = addPitLabels(pits).filter((p) => !open.has(cellKey(p)));
-  const told = opts.draw ? lost.filter((p) => p.locked) : lost;
-  if (told.length > 0 && !opts.allowLosing) {
-    return { ...no(`This change takes away the pit of ${plural(told.length, 'team', 'teams')}. Move them first, or confirm the change.`, 409, told.map((p) => `Team ${p.team} would lose pit ${p.pit}.`)), code: 'confirm' };
+  const open = new Map(pitSpots(areas).filter((s) => s.use === 'pit').map((s) => [cellKey(s), s.label]));
+  const told = addPitLabels(pits).filter((p) => !opts.draw || p.locked);
+  const lost = told.filter((p) => !open.has(cellKey(p)));
+  const relabeled = told.flatMap((p) => {
+    const now = open.get(cellKey(p));
+    return now === undefined || now === p.pit ? [] : [{ team: p.team, was: p.pit, now }];
+  });
+  if (lost.length + relabeled.length > 0 && !opts.allowLosing) {
+    const parts = [
+      ...(lost.length > 0 ? [`takes away the pit of ${plural(lost.length, 'team', 'teams')}`] : []),
+      ...(relabeled.length > 0 ? [`gives ${plural(relabeled.length, 'team', 'teams')} a new pit label`] : []),
+    ];
+    const next = relabeled.length > 0 ? 'Confirm the change to go on.' : 'Move them first, or confirm the change.';
+    const each = [...lost.map((p) => `Team ${p.team} would lose pit ${p.pit}.`), ...relabeled.map((p) => `Team ${p.team} would go from pit ${p.was} to pit ${p.now}.`)];
+    return { ...no(`This change ${parts.join(' and ')}. ${next}`, 409, each), code: 'confirm' };
   }
   const next: PitsSlice = { ...pits, areas, placements: pits.placements.filter((p) => open.has(cellKey(p))) };
-  const gone = told.map((p) => p.team);
+  const gone = lost.map((p) => p.team);
   const losing = gone.length > 0 ? ` These teams have no pit now: ${gone.join(', ')}.` : '';
-  if (!opts.draw) return { ok: true, pits: next, teams: gone, says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}` };
+  const renamed = relabeled.length > 0 ? ` These teams have a new pit label: ${relabeled.map((p) => `${p.team} (${p.now})`).join(', ')}.` : '';
+  if (!opts.draw) return { ok: true, pits: next, teams: [...gone, ...relabeled.map((p) => p.team)], says: `The layout has ${plural(open.size, 'pit', 'pits')} for teams.${losing}${renamed}` };
   // A locked team that lost its pit joins the draw like any other.
   return shufflePits(next, opts.draw.teams, opts.draw.seed);
 }
@@ -376,6 +387,19 @@ export function removeFromPit(pits: PitsSlice, team: TeamNumber): PitPlan {
   const pit = labelOf(pits, team);
   if (!pit) return no(`Team ${team} has no pit.`);
   return { ok: true, pits: { ...pits, placements: pits.placements.filter((p) => p.team !== team) }, teams: [team], says: `Pit ${pit} is free.` };
+}
+
+/**
+ * The pits a new team list frees. Pits of locked teams were chosen by hand, so
+ * `refusal` asks first; the rest can be drawn again.
+ */
+export function pitsFreedBy(pits: PitsSlice, teamList: readonly TeamNumber[]) {
+  const listed = new Set(teamList);
+  const freed = addPitLabels(pits).filter((p) => !listed.has(p.team)).map(({ team, area, pit, locked, reason }) => ({ team, area, pit, locked, reason }));
+  const locked = freed.filter((p) => p.locked);
+  const refusal: Refusal | null =
+    locked.length === 0 ? null : { ...no(`This list takes away the locked pit of ${plural(locked.length, 'team', 'teams')}. Free the pit first, or confirm the change.`, 409, locked.map((p) => `Team ${p.team} would lose pit ${p.pit}.`)), code: 'confirm' };
+  return { freed, refusal, says: `These teams lost their pits: ${freed.map((p) => `${p.team} (${p.pit})`).join(', ')}.` };
 }
 
 /** Locks a team to its pit, with a reason if given, or unlocks it. */

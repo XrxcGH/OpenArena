@@ -448,7 +448,11 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       const t = now();
       return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
     }
-    if (path === '/api/state') return sendJson(res, 200, deps.getState());
+    if (path === '/api/state') {
+      // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
+      const { pits: _pits, ...state } = deps.getState();
+      return sendJson(res, 200, state);
+    }
     if (path === '/api/public-state') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(publicStateBody());

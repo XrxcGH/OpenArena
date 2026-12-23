@@ -80,9 +80,11 @@ export class Pits {
   place(actor: Actor, input: Input): CommandResult {
     const pit = text(input.pit);
     const lock = flag(input.lock);
-    return this.#run(actor, 'place', () =>
-      placeInPit(this.#slice, this.d.state().teams.order, { team: text(input.team), ...(pit ? { pit } : {}), ...(lock === undefined ? {} : { lock }), reason: input.reason, move: input.move === true }, seedOf(undefined)),
-    );
+    return this.#run(actor, 'place', () => {
+      // Only a pit that was left out is drawn. An empty box on a page never moves a team at random.
+      if (input.pit !== undefined && !pit) return { ok: false, status: 422, says: 'Choose a pit, or leave the pit out to get a random free one.' };
+      return placeInPit(this.#slice, this.d.state().teams.order, { team: text(input.team), ...(pit ? { pit } : {}), ...(lock === undefined ? {} : { lock }), reason: input.reason, move: input.move === true }, seedOf(undefined));
+    });
   }
 
   swap(actor: Actor, input: Input): CommandResult {

@@ -84,6 +84,27 @@ describe('a pit layout', () => {
     expect(forced).toMatchObject({ says: expect.stringContaining('99902') });
     expect(refusal(planPitLayout(p, [{ ...GYM, cells: [{ row: 1, column: 1, use: 'reserved', label: 'Inspection' }] }])).problems).toEqual(['Team 99901 would lose pit A1.']);
   });
+
+  it('asks before a change gives a placed team a new pit label, and names each one', () => {
+    const area = { areaId: 'a', name: 'Hall', rows: 1, columns: 4, labels: { style: 'numbers', startNumber: 1, skipClosed: true } };
+    let p = done(placeInPit(layout([area]), TEAMS, { team: '99901', pit: '4' }));
+    p = done(placeInPit(p, TEAMS, { team: '99902', pit: '2', lock: false }));
+    const closed = [{ ...area, cells: [{ row: 1, column: 1, use: 'blocked' }] }];
+    const r = refusal(planPitLayout(p, closed));
+    expect(r).toMatchObject({ status: 409, code: 'confirm', problems: ['Team 99901 would go from pit 4 to pit 3.', 'Team 99902 would go from pit 2 to pit 1.'] });
+    expect(r.says).toBe('This change gives 2 teams a new pit label. Confirm the change to go on.');
+    const forced = planPitLayout(p, closed, { allowLosing: true });
+    expect(where(done(forced))).toEqual({ '99901': '3', '99902': '1' });
+    expect(forced).toMatchObject({ teams: ['99901', '99902'], says: 'The layout has 3 pits for teams. These teams have a new pit label: 99901 (3), 99902 (1).' });
+    // A new draw moves everyone who is not locked anyway, so only locked teams are named.
+    expect(refusal(planPitLayout(p, closed, { draw: { teams: TEAMS.slice(0, 2), seed: 's' } })).problems).toEqual(['Team 99901 would go from pit 4 to pit 3.']);
+    // One change can do both.
+    const both = refusal(planPitLayout(p, [{ ...area, cells: [{ row: 1, column: 2, use: 'blocked' }] }]));
+    expect(both.problems).toEqual(['Team 99902 would lose pit 2.', 'Team 99901 would go from pit 4 to pit 3.']);
+    expect(both.says).toBe('This change takes away the pit of 1 team and gives 1 team a new pit label. Confirm the change to go on.');
+    // A new area name is not a new label.
+    expect(planPitLayout(p, [{ ...area, name: 'Gym' }]).ok).toBe(true);
+  });
 });
 
 describe('random pits', () => {

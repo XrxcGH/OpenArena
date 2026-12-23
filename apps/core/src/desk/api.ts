@@ -32,6 +32,7 @@ import {
   says,
   teamProblems,
   duplicateNumbers,
+  pitsFreedBy,
   wizardMissing,
   type DeskInfo,
   type InterfaceInfo,
@@ -537,6 +538,16 @@ export function createDeskApi(deps: DeskDeps) {
     return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
   };
 
+  /** Null after refusing a list that frees a locked pit without a yes. Otherwise what to add to the answer about freed pits. */
+  const pitsAfter = (ctx: Ctx, teams: Team[]): Record<string, unknown> | null => {
+    const { freed, refusal, says: text } = pitsFreedBy(deps.state().pits, teams.map((t) => t.number));
+    if (refusal && ctx.body.allowLosing !== true) {
+      refuse(ctx, refusal.status, refusal.says, { problems: refusal.problems, code: refusal.code });
+      return null;
+    }
+    return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
+  };
+
   on('POST', '/api/teams/import', (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
@@ -546,10 +557,12 @@ export function createDeskApi(deps: DeskDeps) {
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
     const listProblems = deps.teamListProblems?.(merged) ?? [];
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
+    const pits = pitsAfter(ctx, merged);
+    if (!pits) return;
     const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length });
+    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits });
   });
 
   on('POST', '/api/teams/save', (ctx) => {
@@ -563,10 +576,12 @@ export function createDeskApi(deps: DeskDeps) {
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...(deps.teamListProblems?.(teams) ?? []));
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
+    const pits = pitsAfter(ctx, teams);
+    if (!pits) return;
     const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved });
+    json(ctx, 200, { ok: true, teams: saved, ...pits });
   });
 
   // -------------------------------------------------------------------------
