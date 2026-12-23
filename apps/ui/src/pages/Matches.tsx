@@ -21,7 +21,7 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
-import { startOf } from '../lib/time.js';
+import { stampOf, startOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { useStopLabel } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
@@ -74,10 +74,10 @@ export interface ConsoleReply {
 /** Why Start match is off, in sentences: tablets to sign in, tablets to wake up, and anything else that blocks. */
 export const startWhy = consoleStartWhy;
 
-/** The line that says how a stopped match was stopped. `stop` is the name of the stop button at this event. */
-export function stoppedLine(stopped: ConsoleReply['stopped'] | undefined, stop = 'Stop All'): string {
+/** The line that says how a stopped match was stopped. `stop` is the name of the stop button at this event, `timeZone` its time zone. */
+export function stoppedLine(stopped: ConsoleReply['stopped'] | undefined, stop = 'Stop All', timeZone?: string): string {
   if (!stopped) return 'This match was stopped.';
-  const time = new Date(stopped.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  const time = stampOf(stopped.at, timeZone);
   if (stopped.cause === 'stopAll') {
     return stopped.officialOverride
       ? `Stopped by ${stop} at ${time}. ${stop} never waits for a code, so it is logged as an Official override.`
@@ -178,7 +178,7 @@ export function MatchesPage({ state }: PageProps) {
   return (
     <>
       <PageHeader title="Matches" sub="Run matches on each field. Screens follow what you do here.">
-        {official.has ? <OfficialStatus /> : null}
+        {official.has ? <OfficialStatus timeZone={state.event.settings?.timeZone} /> : null}
       </PageHeader>
       {!allInOne ? <Callout>{message('aio.notAllInOne').what}</Callout> : null}
       {state.ops.restoredAwaitingConfirm ? <RestoreConfirm /> : null}
@@ -473,7 +473,7 @@ function FieldConsole({
   const entries = key ? (state.scoring.entries[key] ?? {}) : {};
   const lostHere = key ? (state.scoring.lost[key] ?? {}) : {};
   const sentFinal = new Set(review?.view?.sentFinal ?? []);
-  const committedAt = committed?.committedAt ? new Date(committed.committedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
+  const committedAt = committed?.committedAt ? stampOf(committed.committedAt, state.event.settings?.timeZone) : '';
 
   return (
     <section className="card mc-card">
@@ -502,7 +502,7 @@ function FieldConsole({
               ) : record.state === 'aborted' ? (
                 <>
                   <div className="mc-phase">Stopped</div>
-                  <div className="mc-sub">{std ? stoppedLine(view?.stopped, stopLabel) : 'This practice match was stopped.'}</div>
+                  <div className="mc-sub">{std ? stoppedLine(view?.stopped, stopLabel, state.event.settings?.timeZone) : 'This practice match was stopped.'}</div>
                 </>
               ) : clock ? (
                 <>
@@ -742,7 +742,7 @@ function FieldConsole({
                 ))}
               </div>
             ) : null}
-            <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked)}</p>
+            <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}</p>
             {(review.view?.dqMarks ?? []).length > 0 ? <p className="mc-sub">{`Marked for disqualification: ${review.view!.dqMarks!.join(', ')}. It takes effect with the commit.`}</p> : null}
             <div className="aio-row">
               <Labeled label="What should the scorers check? (shown on every scorer tablet if you send it back)">

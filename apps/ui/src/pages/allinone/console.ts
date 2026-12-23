@@ -34,6 +34,7 @@ import {
   type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { stampOf } from '../../lib/time.js';
 
 /** A tablet as the console sees it. */
 export interface TabletSeen {
@@ -102,11 +103,9 @@ export function endEarlyWords(name: string): { title: string; body: string } {
   return { title: `End ${name} now?`, body: 'The clock stops and scorers score what was played.' };
 }
 
-const clockOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-
 /** Whether the head referee checked the fouls, for the desk. The review state never says it: it only means the scorers are done. */
-export function foulsLine(checked: { at: string } | null | undefined): string {
-  return checked ? `Fouls checked at ${clockOf(checked.at)}.` : 'The head referee has not checked the fouls yet.';
+export function foulsLine(checked: { at: string } | null | undefined, timeZone?: string): string {
+  return checked ? `Fouls checked at ${stampOf(checked.at, timeZone)}.` : 'The head referee has not checked the fouls yet.';
 }
 
 /** Who committed a score, from the role in the log. A correction replaces it, and only an Official corrects. */

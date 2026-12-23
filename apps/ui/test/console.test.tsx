@@ -221,6 +221,8 @@ describe('the desk commit sheet', () => {
     expect(html).toContain('Commit anyway');
     expect(html).not.toContain('disabled=""');
     expect(foulsLine(null)).toBe('The head referee has not checked the fouls yet.');
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'America/New_York')).toMatch(/at 12:01:00\sPM\./);
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'Asia/Tokyo')).toMatch(/at 2:01:00\sAM\./);
     expect(foulsLine(view.foulsChecked)).toMatch(/^Fouls checked at .+\.$/);
   });
 
