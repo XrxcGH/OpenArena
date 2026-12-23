@@ -34,8 +34,13 @@
 /* A status card with no match on the field: the kind, the message, the return time. */
 .arena .card { display: grid; align-content: center; gap: var(--a-gap); }
 .arena .card p { margin: 0; }
-.arena .card-message { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; letter-spacing: -0.02em; max-width: 24ch; }
-.arena .card-return { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); line-height: 1; }
+.arena .card-message { overflow-wrap: anywhere; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1.05; letter-spacing: -0.02em; max-width: 24ch; }
+/* The desk's 80 characters at the size below take four lines at most, so the label and the return time stay between the rules. */
+.arena .card-message[data-long] { font-size: var(--d-title); max-width: none; }
+.arena .card-return { font-family: var(--theme-font-mono); font-weight: 700; font-size: calc(160 * var(--px)); line-height: 1; white-space: nowrap; }
+/* A status card in the says-why row: the message gives way, never the return time. */
+.arena .sayswhy[data-card] b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.arena .sayswhy[data-card] span { flex: none; }
 
 /* Header slots a view leaves empty (the page dots, the page note, the tag, the field) take no room. */
 .arena .head .right > :empty { display: none; }

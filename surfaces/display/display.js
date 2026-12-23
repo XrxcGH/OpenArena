@@ -28,6 +28,9 @@ import { asPostedPreview, beforeFirstMatch, clockTime, matchFrame, standbyFrame,
 /** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
 
+/** A status card message longer than this steps down a size, so it stays inside the panel. */
+const LONG_MESSAGE = 40;
+
 const panels = {
   match: byId('match-view'),
   next: byId('next-view'),
@@ -93,6 +96,7 @@ function render(live) {
   setText(byId('idle-credit'), credit ? STARTUP_CREDIT : '');
   // Once the feed has been down past the threshold the last picture stays up and the clock dims; surface.js shows the band.
   byId('arena').toggleAttribute('data-stale', showReconnecting(ctx));
+  byId('says').toggleAttribute('data-card', Boolean(state.alerts.statusCard));
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
   const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));
@@ -110,6 +114,7 @@ function render(live) {
     setHead({ title: kind });
     setText(byId('card-kind'), kind);
     setText(byId('card-message'), card.message);
+    byId('card-message').toggleAttribute('data-long', card.message.length > LONG_MESSAGE);
     setText(byId('card-return'), returnLine(card, ctx.now(), wallClock));
     setText(byId('record-line'), '');
     setRows({});

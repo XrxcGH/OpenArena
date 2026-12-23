@@ -26,6 +26,8 @@ import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from './
 
 /** Seconds each rankings page stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
+/** A status card message longer than this takes two smaller lines. */
+const LONG_LINE = 30;
 const rotator = new Rotator(DWELL_MS);
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
@@ -116,7 +118,7 @@ function renderNowCard(el, card) {
   const right = card.time || card.timeLabel ? h('span', { class: 'pt' }, card.time ? h('b', { class: 'mono' }, card.time) : null, card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null;
   el.replaceChildren(
     h('span', { class: 'nl' }, card.label),
-    h('div', { class: 'nr' }, card.short ? h('span', { class: 'qt' }, card.short) : null, mini, card.line ? h('span', { class: 'nline' }, card.line) : null, right),
+    h('div', { class: 'nr' }, card.short ? h('span', { class: 'qt' }, card.short) : null, mini, card.line ? h('span', { class: 'nline', 'data-long': card.line.length > LONG_LINE }, card.line) : null, right),
   );
 }
 

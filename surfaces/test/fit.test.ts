@@ -69,6 +69,23 @@ describe('pit playoff alliances at 1920', () => {
   });
 });
 
+describe('a status card at 1920 by 1080', () => {
+  const display = read('display/display.css');
+
+  it('keeps the return time on one line, and four lines of a long message above it', () => {
+    const px = Number(/\.arena \.card-return \{[^}]*font-size: calc\((\d+) \* var\(--px\)\)[^}]*white-space: nowrap/.exec(display)?.[1]);
+    expect('Back at 11:45 PM'.length * 0.6 * px).toBeLessThanOrEqual(1920 - 2 * 48);
+    expect(display).toMatch(/\.arena \.card-message\[data-long\] \{ font-size: var\(--d-title\)/);
+    // The label, the message at 88 px, and the return time with two gaps, inside the margins, the head, and the foot.
+    expect(36 * 1.3 + 4 * 88 * 1.05 + px + 2 * 24).toBeLessThanOrEqual(1080 - 2 * 48 - 96 - 56);
+  });
+
+  it('shortens the message, never the return time, in the line under a match', () => {
+    expect(display).toMatch(/\.sayswhy\[data-card\] b \{[^}]*min-width: 0;[^}]*text-overflow: ellipsis/);
+    expect(display).toMatch(/\.sayswhy\[data-card\] span \{ flex: none; \}/);
+  });
+});
+
 describe('the pit now strip at 1920', () => {
   it('fits the last result that a disqualification decided on one line', () => {
     const pit = read('pit/pit.css');

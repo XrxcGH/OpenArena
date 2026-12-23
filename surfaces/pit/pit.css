@@ -21,6 +21,7 @@
 .pit .nowcard .pt { display: inline-flex; align-items: baseline; gap: calc(14 * var(--px)); flex: none; }
 .pit .nowcard .pt b { font-family: var(--theme-font-mono); font-size: var(--d-primary); font-weight: 700; line-height: 1; }
 .pit .nowcard .nline { flex: 1; min-width: 0; font-size: var(--d-secondary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.pit .nowcard .nline[data-long] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: var(--pit-head); line-height: 1.1; }
 .pit .mini-score { display: flex; align-items: center; gap: calc(10 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
 .pit .mini-score .chipbar { display: inline-flex; }
 .pit .mini-score .chipbar::before { content: ''; width: calc(12 * var(--px)); height: calc(56 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
