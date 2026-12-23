@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## Unreleased
 
-- **Corrected playoff results**: the public feed no longer shows that a playoff result was first committed another way, when it is corrected before the post.
+- **Corrected playoff results**: when a playoff result is corrected before the post, the public feed no longer shows before the post that it was first committed another way.
 - **Recount after a send back**: OpenArena asks the head referee also when the head referee set a value after the send back and the scorer then sends the old number again.
 - **Correct a disqualification**: a team that a correction said was there no longer shows as a no-show when it is disqualified later. The form no longer offers to disqualify a no-show whose match does not count, and the results table shows both marks when a team has both.
 - **Emergency message on a phone**: a long word or web address in the message wraps on the scorer and head referee pages, and is no longer cut off.
