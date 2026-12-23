@@ -47,7 +47,7 @@ import { packChoices, profileFor, programChoices } from './catalog.js';
 import type { EventStore } from './eventStore.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import { interfaceInfo, type LanState } from './lan.js';
-import { noteAuthorityTaken } from './tls.js';
+import { noteAuthorityTaken, noteDevicesSetUp } from './tls.js';
 import { LogWriteError } from '../log.js';
 import { LIBRARY_SAYS, type DeskEvents, type SwitchTarget } from './library.js';
 import type { MachineSettings, MachineStore } from './machine.js';
@@ -306,7 +306,7 @@ export function createDeskApi(deps: DeskDeps) {
         endpoints: lan.endpoints,
         interfaces: ifaces,
         tls: lan.tls
-          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt, authorityExpiresAt: lan.tls.authorityExpiresAt, authorityRenewsAt: lan.tls.authorityRenewsAt, authorityReplacedAt: lan.tls.authorityReplacedAt }
+          ? { serverFingerprint: lan.tls.serverFingerprint, caFingerprint: lan.tls.caFingerprint, createdAt: lan.tls.createdAt, expiresAt: lan.tls.expiresAt, authorityExpiresAt: lan.tls.authorityExpiresAt, authorityRenewsAt: lan.tls.authorityRenewsAt, authorityReplacedAt: lan.tls.authorityReplacedAt, authorityName: lan.tls.authorityName, authorityWhy: lan.tls.authorityWhy, authorityHeld: lan.tls.authorityHeld, oldAuthorityUntil: lan.tls.oldAuthorityUntil, oldKeyLeft: lan.tls.oldKeyLeft, refused: [...lan.refused] }
           : { serverFingerprint: null, caFingerprint: null, createdAt: null, expiresAt: null },
         restartNeeded: restartReasons.length > 0,
         restartReasons,
@@ -684,6 +684,17 @@ export function createDeskApi(deps: DeskDeps) {
     configChanged('experimental', 'admin');
     deps.onExperimentalChange?.(on);
     json(ctx, 200, { ok: true, experimental: deps.machine.settings.experimental });
+  });
+
+  on('POST', '/api/settings/devices-set-up', (ctx) => {
+    if (!needDesk(ctx)) return;
+    const tls = deps.lan().tls;
+    if (tls) {
+      noteDevicesSetUp(deps.machine.dir, tls.caFingerprint);
+      tls.authorityReplacedAt = null;
+      tls.authorityWhy = null;
+    }
+    json(ctx, 200, { ok: true });
   });
 
   // -------------------------------------------------------------------------

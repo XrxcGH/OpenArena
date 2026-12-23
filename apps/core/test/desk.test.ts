@@ -1,3 +1,4 @@
+import { X509Certificate } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -399,11 +400,20 @@ describe('LAN serving over local TLS', () => {
           req.end();
         });
         expect(JSON.parse(body)).toMatchObject({ ok: true });
+        // The download and the fingerprint on screen are the root, and the server sends the working authority with its own certificate.
+        const downloaded = Buffer.from(await (await fetch(`http://127.0.0.1:${again.port}/cert/openarena-local-ca.cer`)).arrayBuffer());
+        const shown = ((await (await fetch(`http://127.0.0.1:${again.port}/api/desk`)).json()) as DeskInfo).lan.tls;
+        expect(new X509Certificate(downloaded).fingerprint256).toBe(shown.caFingerprint);
+        expect(shown.authorityName).toMatch(/^OpenArena local root/);
+        expect(shown.refused).toEqual([]);
+        expect(lan.tls!.certPem.match(/BEGIN CERTIFICATE/g)).toHaveLength(2);
         // A device that takes the certificate is noted, so a later start keeps this authority.
         const replaced = join(lanDir, 'machine', 'tls', 'ca-replaced.json');
         writeFileSync(replaced, JSON.stringify({ at: new Date().toISOString(), caFingerprint: lan.tls!.caFingerprint }));
         expect((await fetch(`http://127.0.0.1:${again.port}/cert/openarena-local-ca.cer`)).status).toBe(200);
         expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ taken: true });
+        expect((await fetch(`http://127.0.0.1:${again.port}/api/settings/devices-set-up`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status).toBe(200);
+        expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ done: true });
         // The operator UI and setup routes never answer on the LAN.
         const status = await new Promise<number>((resolve, reject) => {
           const req = request({ host: '127.0.0.2', port: again.port, path: '/api/desk', ca: toPem(lan.tls!.caDer) }, (res) => {

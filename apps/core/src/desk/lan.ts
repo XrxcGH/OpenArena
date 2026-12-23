@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import type { Server } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { isLoopbackAddress, looksLikeFieldNetwork, says, type InterfaceInfo, type LanEndpoint, type NetworkBinding } from '@openarena/domain';
-import { ensureTls, type TlsMaterial } from './tls.js';
+import { ensureTls, retireOldAuthority, type EventDays, type TlsMaterial } from './tls.js';
 
 /** IPv4 interfaces on this computer, loopback first. */
 export function interfaceInfo(): InterfaceInfo[] {
@@ -64,11 +64,18 @@ export interface LanDeps {
   interfaces?: () => InterfaceInfo[];
   teamTools?: () => string[];
   now?: () => Date;
+  /** The events on this computer, so a new certificate can wait for one that is on. */
+  eventDays?: () => EventDays[];
 }
+
+/** The most devices the desk lists as not trusting the certificate. */
+const MAX_REFUSED = 50;
 
 export interface LanState {
   endpoints: LanEndpoint[];
   tls: TlsMaterial | null;
+  /** Addresses of devices whose last try refused the certificate since this start. */
+  refused: Set<string>;
   servers: Server[];
 }
 
@@ -76,16 +83,41 @@ export function lanUrl(address: string, port: number): string {
   return `https://${address}:${port}/`;
 }
 
+/** Keeps `refused` to the devices that do not trust the certificate: one that says so goes in, and one that connects comes out. */
+function watchRefusals(server: Server, refused: Set<string>): void {
+  const of = (s: { remoteAddress?: string | undefined }) => s.remoteAddress?.replace(/^::ffff:/, '');
+  server.on('tlsClientError', (err: NodeJS.ErrnoException, socket: { remoteAddress?: string }) => {
+    const address = of(socket);
+    if (address && refused.size < MAX_REFUSED && /ALERT.*(CERTIFICATE|UNKNOWN_CA)/.test(err.code ?? '')) refused.add(address);
+  });
+  server.on('secureConnection', (socket: { remoteAddress?: string }) => {
+    const address = of(socket);
+    if (address) refused.delete(address);
+  });
+}
+
 /** Starts one HTTPS server per picked LAN address. Each failure is a sentence on that endpoint, never a crash. */
 export async function startLan(deps: LanDeps): Promise<LanState> {
   const lan = deps.bindings.filter((b) => !isLoopbackAddress(b.address));
-  const state: LanState = { endpoints: [], tls: null, servers: [] };
+  const state: LanState = { endpoints: [], tls: null, refused: new Set(), servers: [] };
+  const now = deps.now?.() ?? new Date();
+  let events: EventDays[] = [];
+  try {
+    events = deps.eventDays?.() ?? [];
+    retireOldAuthority(deps.machineDir, lan.map((b) => b.address), now, events);
+  } catch (err) {
+    console.warn(`OpenArena could not finish with the old certificate, and tries again at the next start: ${(err as Error).message}`);
+  }
   if (lan.length === 0) return state;
   const present = new Set((deps.interfaces ?? interfaceInfo)().map((i) => i.address));
   const tools = (deps.teamTools ?? runningTeamTools)();
   const usable = lan.filter((b) => present.has(b.address) && b.category !== 'teamFacing');
   if (usable.length > 0 && tools.length === 0) {
-    state.tls = ensureTls(deps.machineDir, usable.map((b) => b.address), deps.now?.() ?? new Date());
+    try {
+      state.tls = ensureTls(deps.machineDir, usable.map((b) => b.address), now, events);
+    } catch (err) {
+      console.warn(`OpenArena could not read or save its certificate: ${(err as Error).message}`);
+    }
   }
   for (const b of lan) {
     const endpoint: LanEndpoint = { address: b.address, category: b.category, url: lanUrl(b.address, deps.port), listening: false, problem: null };
@@ -104,7 +136,12 @@ export async function startLan(deps: LanDeps): Promise<LanState> {
       endpoint.problem = says('net.teamToolRunning');
       continue;
     }
-    const server = deps.createServer({ cert: state.tls!.certPem, key: state.tls!.keyPem });
+    if (!state.tls) {
+      endpoint.problem = says('net.certUnreadable');
+      continue;
+    }
+    const server = deps.createServer({ cert: state.tls.certPem, key: state.tls.keyPem });
+    watchRefusals(server, state.refused);
     try {
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);

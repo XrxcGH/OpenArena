@@ -83,6 +83,9 @@ export interface InterfaceInfo {
   looksLikeField: boolean;
 }
 
+/** Why devices need a new certificate that nobody planned: a safer kind, or the files of the last one were lost. */
+export type CertificateWhy = 'upgraded' | 'lost';
+
 export interface LanInfo {
   port: number;
   /** The desk machine's own address for the operator UI. */
@@ -102,6 +105,18 @@ export interface LanInfo {
     authorityRenewsAt?: string | null;
     /** When a new authority took the place of one devices may have installed, for two weeks after. Absent from an older core. */
     authorityReplacedAt?: string | null;
+    /** The name of the certificate devices install, as they list it. Absent from an older core. */
+    authorityName?: string | null;
+    /** Why a new authority took over when no notice came before it. Absent from an older core. */
+    authorityWhy?: CertificateWhy | null;
+    /** True when the authority is due for renewal but stays for an event. Absent from an older core. */
+    authorityHeld?: boolean;
+    /** While the certificate from beta 7 or older still serves an event: when that ends. Absent from an older core. */
+    oldAuthorityUntil?: string | null;
+    /** True when the old authority key could not be removed from this computer. Absent from an older core. */
+    oldKeyLeft?: boolean;
+    /** Addresses of devices that refused the certificate since OpenArena started. Absent from an older core. */
+    refused?: string[];
   };
   /** True when settings changed and the core must restart to serve them (restartReasons is not empty). */
   restartNeeded: boolean;
