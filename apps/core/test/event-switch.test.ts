@@ -571,6 +571,59 @@ describe('a damaged settings file', () => {
   });
 });
 
+describe('a setup file that is missing or empty at a start', () => {
+  const file = (name: string) => join(root, 'shop-a', name);
+  const withTeams = async () => {
+    await boot();
+    expect((await (await signIn()).post('/api/teams/save', { teams })).status).toBe(200);
+    await core!.close();
+    core = null;
+  };
+  const listsInLog = () => core!.log.events.filter((e) => e.type === 'desk.teams.set').map((e) => (e.data.teams as unknown[]).length);
+
+  it.each([
+    ['event.json missing', 'event.json', null],
+    ['event.json holding {}', 'event.json', '{}'],
+    ['teams.json missing', 'teams.json', null],
+    ['teams.json holding an empty list', 'teams.json', '[]'],
+  ])('%s: it comes back from the event log, and the desk says so', async (_how, name, text) => {
+    await withTeams();
+    if (text === null) rmSync(file(name));
+    else writeFileSync(file(name), text);
+    if (name === 'event.json') expect(library().list().find((e) => e.id === 'shop-a')).toMatchObject({ status: 'damaged', repairable: true, name: 'Practice shop-a' });
+    await boot();
+    const info = await desk();
+    expect(core!.log.stream).toBe('openarena:shop-a');
+    expect(info.wizard.needed).toBe(false);
+    expect(info.event).toMatchObject({ name: 'Practice shop-a' });
+    expect(info.teams.map((t) => t.displayName)).toEqual(['Gear Grinders', 'Torque Turtles']);
+    expect(info.health.setupRepairs).toEqual([{ file: name, keptAs: null, fromLog: true }]);
+    expect(listsInLog()).toEqual([2]);
+    await restart();
+    expect((await desk()).health.setupRepairs).toEqual([]);
+  });
+
+  it('a new event with neither, and an event that never had teams, start as before', async () => {
+    await boot();
+    expect((await desk()).health.setupRepairs).toEqual([]);
+    await core!.close();
+    rmSync(join(root, 'shop-b', 'event.json'));
+    library().setCurrent('shop-b', null);
+    await boot();
+    expect((await desk()).wizard.needed).toBe(true);
+    expect((await desk()).health.setupRepairs).toEqual([]);
+  });
+
+  it('a list a person emptied stays empty', async () => {
+    await withTeams();
+    await boot();
+    expect((await (await again()).post('/api/teams/save', { teams: [] })).status).toBe(200);
+    await restart();
+    expect((await desk()).teams).toEqual([]);
+    expect(listsInLog()).toEqual([2, 0]);
+  });
+});
+
 describe('a disk that refuses writes', () => {
   it.each(['open', 'new', 'close'])('a failed switch changes nothing: no sign-out, no stopped match, and no empty event (%s)', async (kind) => {
     await boot();

@@ -2,6 +2,7 @@
  * event.json and teams.json in the event folder. Writes are atomic. Settings
  * never hold a secret or a person's name. A damaged file never reads as a new
  * event: it is kept under another name, and the event log's copy takes its place.
+ * The same copy takes the place of a file that is missing or empty.
  */
 
 import { createHash } from 'node:crypto';
@@ -58,13 +59,26 @@ export function eventInLog(folder: EventFolder): { eventKey: string; since: stri
 
 const stateInLog = (folder: EventFolder, eventKey: string): OpenArenaState => replay(readStreams(folder, `openarena:${eventKey}`), initialState());
 
+const teamsInLog = (folder: EventFolder, event: Pick<StoredEvent, 'eventKey' | 'programId'>): Team[] => {
+  const { order, byNumber } = stateInLog(folder, event.eventKey).teams;
+  return order.map((n) => ({ ...byNumber[n]!, programId: event.programId, notes: '' }));
+};
+
+/** The setup files a folder with an event log lacks, and whether its log has a copy that takes their place. */
+export function setupFilesMissing(folder: EventFolder): Array<{ file: string; inLog: boolean }> {
+  const missing = ['event.json', 'teams.json'].filter((f) => !existsSync(folder.path(f)));
+  if (missing.length === 0) return [];
+  const logged = eventInLog(folder);
+  return missing.map((file) => ({ file, inLog: logged !== null && (file === 'event.json' || teamsInLog(folder, logged.settings).length > 0) }));
+}
+
 const sorted = (teams: Team[]): Team[] => [...teams].sort((a, b) => a.number.localeCompare(b.number, 'en', { numeric: true }));
 const versionOf = (teams: Team[]): string => createHash('sha256').update(JSON.stringify(teams)).digest('hex').slice(0, 16);
 
 export class EventStore {
   #event: StoredEvent | null;
   #teams: Team[];
-  /** The files this start found damaged and replaced. */
+  /** The files this start found damaged, missing, or empty, and replaced. */
   readonly repairs: SetupRepair[] = [];
 
   /** Throws DamagedEventError when event.json is damaged with no copy in the log, and the disk's error when a file cannot be read or replaced. */
@@ -76,13 +90,19 @@ export class EventStore {
       if (!settings) throw new DamagedEventError();
       event = { ...settings, wizardCompletedAt: known.since };
       this.#replace('event.json', event, true);
+    } else if (!event?.eventKey) {
+      // Only an event whose setup was done has settings in its log, so this is not a new one.
+      const known = eventInLog(folder);
+      if (known) event = this.#putBack('event.json', { ...known.settings, wizardCompletedAt: known.since });
     }
     this.#event = event ? { ...blankEvent(), ...event } : null;
     let teams = this.#read('teams.json', (v): v is Team[] => Array.isArray(v));
     if (teams === 'damaged') {
-      const logged = this.setupComplete ? stateInLog(folder, this.#event!.eventKey).teams : null;
-      teams = (logged?.order ?? []).map((n) => ({ ...logged!.byNumber[n]!, programId: this.#event!.programId, notes: '' }));
+      teams = this.setupComplete ? teamsInLog(folder, this.#event!) : [];
       this.#replace('teams.json', teams, teams.length > 0);
+    } else if (!teams?.length && this.setupComplete) {
+      const logged = teamsInLog(folder, this.#event!);
+      if (logged.length > 0) teams = this.#putBack('teams.json', logged);
     }
     this.#teams = teams ?? [];
   }
@@ -97,6 +117,13 @@ export class EventStore {
     } catch {
       return 'damaged';
     }
+  }
+
+  /** Writes the log's copy of a file that is missing or empty. */
+  #putBack<T>(name: string, value: T): T {
+    this.folder.writeJson(name, value);
+    this.repairs.push({ file: name, keptAs: null, fromLog: true });
+    return value;
   }
 
   /** Puts a good file in place of a damaged one, which stays beside it. When that fails, the damaged file is left as it was. */

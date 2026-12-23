@@ -385,6 +385,15 @@ export class EventLibrary {
     } else if (!always && !named && !made.has(id) && !hasLogActivity(dir)) {
       return null;
     }
+    if (status === 'setup' && !stored?.eventKey) {
+      // The file is missing or empty, and the next start puts the log's copy there. A new event has none.
+      const logged = loggedEvent(dir);
+      if (logged) {
+        stored = { ...blankEvent(), ...logged.settings };
+        status = 'damaged';
+        repairable = true;
+      }
+    }
     const e = stored ?? blankEvent();
     return {
       id,
@@ -420,7 +429,7 @@ export class EventLibrary {
     const changed = folders.map(lastLogChange).filter((t): t is string => t !== null).sort();
     const dir = folders[0]!;
     const lost = existsSync(join(dir, 'event.json')) && typeof readSettings(dir) === 'string';
-    const eventKey = (lost ? loggedEvent(dir)?.eventKey : eventKeyOf(dir)) ?? '';
+    const eventKey = (lost ? null : eventKeyOf(dir)) ?? loggedEvent(dir)?.eventKey ?? '';
     return { eventKey, keyUnknown: lost && !eventKey, matchesScored, lastChangedAt: changed.at(-1) ?? null };
   }
 

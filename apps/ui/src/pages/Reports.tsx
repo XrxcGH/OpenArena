@@ -52,6 +52,18 @@ export interface RestoreCheck {
   compare?: BackupCompare;
   /** On a run with no Events page, the folder the open event is kept in. */
   keptIn?: string | null;
+  /** The setup files the backup lacks, and whether its event log has a copy. Absent from an older core. */
+  missing?: Array<{ file: string; inLog: boolean }>;
+}
+
+const SETUP_FILES: Record<string, { is: string; then: string }> = {
+  'event.json': { is: 'event settings file, event.json', then: 'After the restore the event has to be set up again.' },
+  'teams.json': { is: 'team list file, teams.json', then: 'After the restore the team list is empty, so enter it again on the Teams page.' },
+};
+
+/** One sentence for each setup file the backup lacks. */
+export function missingSays(missing: NonNullable<RestoreCheck['missing']>): string[] {
+  return missing.map(({ file, inLog }) => `This backup has no ${SETUP_FILES[file]?.is ?? file}. ${inLog ? `OpenArena makes it from the event log in the backup${file === 'teams.json' ? ', without the team notes' : ''}.` : (SETUP_FILES[file]?.then ?? '')}`.trim());
 }
 
 export type BackupNote = { kind: 'info' | 'warn' | 'err'; text: string };
@@ -93,6 +105,11 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
     <>
       {compare ? <CompareLines says={compare} /> : null}
       {info.otherEvent ? <Callout kind="warn">{info.otherEvent}</Callout> : null}
+      {missingSays(info.missing ?? []).map((t) => (
+        <Callout key={t} kind="warn">
+          {t}
+        </Callout>
+      ))}
       <p>{info.compare?.behind ? `The open event is kept as it is now. After the restore, find it ${where}.` : 'The current event folder is moved aside and kept.'}</p>
       <p>
         The event goes back to this backup. The head referee confirms the next match before anything starts. The restore runs only when you restart OpenArena from here, never

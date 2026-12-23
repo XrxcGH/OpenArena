@@ -95,6 +95,9 @@ describe('disk and certificate notices', () => {
     const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
     expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
     expect(bar(repaired)).toContain('! Event file damaged');
+    const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
+    expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
+    expect(bar(missing)).toContain('! Event file missing');
   });
 
   it('says a start file that failed loses no score', () => {
@@ -200,6 +203,13 @@ describe('the restore question', () => {
     expect(ask({ missingMatches: ['Q4'] })).toContain('the score of Q4, and everything else');
     expect(ask({ missingMatches: Array.from({ length: 30 }, (_, i) => `Q${i + 1}`) })).toContain('Q6, Q7, and 23 more');
     expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
+  });
+
+  it('names each setup file the backup lacks, and what happens then', () => {
+    expect(ask({})).not.toContain('This backup has no');
+    const html = renderToString(<RestoreSummary info={{ ...info, missing: [{ file: 'event.json', inLog: true }, { file: 'teams.json', inLog: false }] }} />).replace(/<!-- -->/g, '');
+    expect(html).toContain('This backup has no event settings file, event.json. OpenArena makes it from the event log in the backup.');
+    expect(html).toContain('This backup has no team list file, teams.json. After the restore the team list is empty');
   });
 
   it('says when only the settings or the team list are older', () => {

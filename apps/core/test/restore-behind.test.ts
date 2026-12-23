@@ -85,6 +85,20 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+describe('a backup that lacks its setup files', () => {
+  it('is named in the check, and the restored event has its settings and teams from the log', async () => {
+    expect((await admin.post('/api/teams/save', { teams: ['99901', '99902'].map((number) => ({ number, displayName: `Fixture ${number}` })) })).status).toBe(200);
+    expect((await admin.post('/api/backup/now')).status).toBe(200);
+    for (const f of ['event.json', 'teams.json']) rmSync(join(backupDir(), f));
+    const r = (await admin.post('/api/backup/restore/check', { path: backupDir() })).body;
+    expect(r.missing).toEqual([{ file: 'event.json', inLog: true }, { file: 'teams.json', inLog: true }]);
+    await restore();
+    const desk = (await admin.get('/api/desk')).body;
+    expect(desk.event).toMatchObject({ eventKey: KEY });
+    expect(desk.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902']);
+  });
+});
+
 describe('a restore from a backup that is behind the open event', () => {
   it('says what will be missing, keeps the newer results on their own row, and never deletes them with the event', async () => {
     score(1);
