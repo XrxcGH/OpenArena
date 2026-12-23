@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ACCESS_SAYS, ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, SESSION_HOLD_MS, THIS_COMPUTER, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
+import { ACCESS_SAYS, ALL_DEVICES, AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, DOOR_WINDOW_MS, FIRST_LOCK_MS, LOCK_CAP_MS, NETWORK_DEVICES, SESSION_HOLD_MS, SLOW_GAP_MS, THIS_COMPUTER, nextLocalMidnight, sessionExpiry } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-access-'));
@@ -55,18 +55,25 @@ describe('the admin code and lockouts', () => {
 });
 
 describe('limits across devices', () => {
-  it('stops sign-in for the whole network after too many misses from many devices, until the admin clears it', async () => {
-    const door = new AccessStore(new MachineStore(join(dir, 'door')), now, async () => {});
+  it('slows sign-in for the whole network after too many misses from many devices, until the admin clears it', async () => {
+    const waits: number[] = [];
+    const door = new AccessStore(new MachineStore(join(dir, 'door')), now, async (ms) => void waits.push(ms));
     expect(await door.setCode('Heron-Maple-8')).toEqual({ ok: true });
     // A client that drops its cookie looks like a new device each time; only four misses each, so no device lock.
     // Ten addresses, three misses each, so no address lock either.
     for (let i = 0; i < DOOR_MISS_LIMIT; i += 1) expect((await door.check(`fresh-device-${Math.floor(i / 4)}-xxxxxxxx`, `guess-${i}`, { address: `192.0.2.${20 + Math.floor(i / 3)}`, loopback: false })).ok).toBe(false);
-    const refused = await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false });
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.says).toMatch(/Devices on the network cannot sign in until/);
+    waits.length = 0;
+    expect((await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.20', loopback: false })).ok).toBe(true);
+    expect(waits).toEqual([SLOW_GAP_MS]);
+    // An address with no wrong code does not wait for its first one, and waits after it.
+    waits.length = 0;
+    expect((await door.check('fourth-device-xxxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.98', loopback: false })).ok).toBe(true);
+    expect(waits).toEqual([]);
     expect(door.lockouts()).toContainEqual(expect.objectContaining({ device: ALL_DEVICES }));
     expect(door.clearLockouts()).toBeGreaterThan(0);
-    expect((await door.check('another-device-xxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false })).ok).toBe(true);
+    waits.length = 0;
+    expect((await door.check('third-device-xxxxxxxxxx', 'Heron-Maple-8', { address: '192.0.2.99', loopback: false })).ok).toBe(true);
+    expect(waits).toEqual([]);
   });
 
   it('opens again once the window passes, and forgets idle devices', async () => {
@@ -170,12 +177,11 @@ describe('lockouts by device, address, network, and this computer', () => {
     expect((await a.check('cookie-new-xxxxxxxxxxx', CODE, lan('192.0.2.11'))).ok).toBe(true);
   });
 
-  it('stops the network after thirty, and this computer still signs in', async () => {
+  it('slows the network after thirty, and this computer still signs in at once', async () => {
     const a = await withCode('by-network');
     for (let i = 0; i < 30; i += 1) await a.check(`net-${Math.floor(i / 3)}-xxxxxxxxxxxx`, 'wrong', lan(`192.0.2.${30 + Math.floor(i / 10)}`));
-    const refused = await a.check('net-new-xxxxxxxxxxxx', CODE, lan('192.0.2.77'));
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.says).toMatch(/Devices on the network cannot sign in/);
+    expect(a.lockouts().map((l) => l.device)).toContain(NETWORK_DEVICES);
+    expect((await a.check('net-new-xxxxxxxxxxxx', CODE, lan('192.0.2.77'))).ok).toBe(true);
     expect((await a.check('desk-window-xxxxxxxxxx', CODE, { address: '127.0.0.1', loopback: true })).ok).toBe(true);
   });
 

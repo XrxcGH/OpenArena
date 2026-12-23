@@ -16,7 +16,7 @@
  * - Every open writes `log.opened`.
  */
 
-import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -83,6 +83,26 @@ export interface LogReadResult {
 /** File name for a stream; `:` is not allowed in Windows file names. */
 export function streamFileName(stream: string): string {
   return `${encodeURIComponent(stream)}.ndjson`;
+}
+
+/**
+ * The id of a log file's first entry, or null. Every entry's id is its own, so two folders whose logs start with
+ * the same one hold the same event's log: a backup, or a copy a restore moved aside.
+ */
+export function firstEntryId(file: string): string | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(file, 'r');
+    const buf = Buffer.alloc(64 * 1024);
+    const text = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    const end = text.indexOf('\n');
+    const id = end < 0 ? null : (JSON.parse(text.slice(0, end)) as { id?: unknown }).id;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
 }
 
 /** Reads one stream's file: good events in order, stopping at the first damage. */

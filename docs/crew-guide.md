@@ -6,7 +6,7 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 
 - Install OpenArena from the latest release. Releases are not signed yet, so Windows warns on first run. The [README](../README.md#install) says how to check the file.
 - Copy the same installer to a USB drive, so a second laptop can be set up with no internet.
-- Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Tell it only to the crew, because anyone who has it can sign in as any role.
+- Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Everyone can look up 2027, so type your own if others can join the network. Tell it only to the crew, because anyone who has it can sign in as any role.
 - To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
 ## Start of an event day
@@ -85,10 +85,11 @@ The core is the part of OpenArena that runs the event. The window says what is w
 
 - **The core stopped and is restarting.** Wait. Screens keep their last picture. It restarts on its own.
 - **Port in use.** A box offers the next free port. Press **Use port** and the number. Tablets then need the new address from **Displays**.
+- **Another OpenArena already has this event open.** Only one OpenArena can run an event. Close the other window, then open OpenArena again. If you cannot find it, restart the laptop.
 - **Cannot write to its event folder.** Check that the disk is not full and that the folder is not read only. Then close OpenArena and open it again.
 - **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
 - **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.
 
-Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. Its backups are kept.
+Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. The box says what goes and when the last backup was made, and asks for the admin code. Backups are kept. A folder marked **Moved aside by a restore** is what was there before a restore put another event in its place. Open it or delete it on its own.
 
 To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the admin code (scrambled) and the certificate keys.

@@ -515,6 +515,20 @@ describe('the core on a failing disk', () => {
     await core.close();
   });
 
+  it('refuses a restart asked for from a browser while a change is not in the log', async () => {
+    let asked = 0;
+    const core = await startCore(config(), { requestRestart: () => (asked += 1) });
+    const admin = new Device(() => `http://127.0.0.1:${core.port}`);
+    expect((await admin.post('/api/wizard/admin-code', { code: 'fixture-code-1', confirm: 'fixture-code-1' })).status).toBe(200);
+    fault.write = logRefuses;
+    await admin.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+    expect(await health(core.port)).toMatchObject({ unsaved: 1, unsavedKept: true });
+    expect(await admin.post('/api/core/restart', {})).toMatchObject({ status: 409, body: { says: expect.stringMatching(/might not start again/) } });
+    fault.write = full;
+    await core.close();
+    expect(asked).toBe(0);
+  });
+
   it('says a restart would lose the change when no other disk takes it, and keeps it once one does', async () => {
     const core = await startCore(config(), { saveRetryMs: 20 });
     startMatch(core, k, 1);

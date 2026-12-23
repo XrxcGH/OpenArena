@@ -55,8 +55,8 @@ describe('button looks from the type lane', () => {
 describe('Roles lockout rows', () => {
   it('names the network and this computer in words and explains the counts', () => {
     const r = src('pages', 'Roles.tsx');
-    expect(r).toContain("network: 'Every device on the network'");
+    expect(r).toContain("network: 'New devices on the network (slowed, not locked)'");
     expect(r).toContain("'this-computer': 'This computer'");
-    expect(r).toContain('This computer is never locked out by the network.');
+    expect(r).toContain('Signed-in devices and this computer are never locked out by others.');
   });
 });

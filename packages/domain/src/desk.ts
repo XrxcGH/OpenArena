@@ -256,6 +256,19 @@ export interface EventSummary {
   restoreCopies?: number;
   /** Another event on this computer has the same name and dates. Absent from an older core. */
   sameName?: boolean;
+  /** A restore moved this folder aside, and nothing in it proves it is a copy of another listed event, so it is listed on its own. */
+  movedAside?: boolean;
+}
+
+/** What the delete dialog says is lost, and what is kept. */
+export interface EventDeleteDetails {
+  /** Matches with a committed score, in this event and its copies, practice matches included. Null when a log could not be read. */
+  matchesScored: number | null;
+  lastChangedAt: string | null;
+  /** Where backups go now, or null. */
+  backupFolder: string | null;
+  /** The newest backup of this event there, or null when there is none. unproven: it has this event's key, but the event's log is too damaged to match them. */
+  backup: { path: string; writtenAt: string | null; unproven?: boolean } | null;
 }
 
 /** What the desk knows about the event library without scanning folders. */

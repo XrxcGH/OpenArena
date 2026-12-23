@@ -53,12 +53,22 @@ describe('readinessItems', () => {
     noDashes(items);
   });
 
-  it('notes the default admin code without counting it', () => {
+  it('warns about the default admin code while a network is served, and only notes it on this computer alone', () => {
     expect(item(readinessItems(happy()), 'adminCode')).toBeUndefined();
     const items = readinessItems(happy({ defaultCode: true }));
-    expect(item(items, 'adminCode')).toMatchObject({ tone: 'ok', page: 'roles' });
-    expect(item(items, 'adminCode').says).toMatch(/still the default, 2027/);
-    expect(readinessHeadline(items)).toBe('Ready for the first match.');
+    expect(item(items, 'adminCode')).toEqual({
+      id: 'adminCode',
+      label: 'Admin code',
+      page: 'roles',
+      tone: 'warn',
+      says: 'The admin code is still 2027, which is public, so anyone on this network can sign in and change scores. To change it, press Change code on the Roles and access page.',
+    });
+    expect(readinessHeadline(items)).toBe('1 thing to check before the first match.');
+    // In setup, before the saved network is served.
+    expect(item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: ['192.168.1.20'], problem: null } })), 'adminCode').tone).toBe('warn');
+    const alone = item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: [], problem: null } })), 'adminCode');
+    expect(alone.tone).toBe('ok');
+    expect(alone.says).toMatch(/still the default, 2027/);
   });
 
   it('names scorer stations here and missing', () => {

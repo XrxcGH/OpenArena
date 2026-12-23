@@ -97,6 +97,8 @@ export class CoreSupervisor {
       if (msg?.t === 'heartbeat') this.#restartLoses = msg.restartLoses === true;
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
+      // A browser on this computer asked for it, or an event was chosen there.
+      if (msg?.t === 'restart' && this.#proc === proc && !this.#planned) this.restart();
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, folder not writable) is not fixed by restarting.
         fatal = true;

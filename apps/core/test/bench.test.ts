@@ -21,7 +21,7 @@ afterEach(() => {
 
 type Appended = { type: string; data: Record<string, unknown> };
 
-function service(opts: { wifi?: Partial<WifiInfo> | null } = {}) {
+function service(opts: { wifi?: Partial<WifiInfo> | null; gate?: { experimental: boolean; set: boolean; isDefault: boolean; easy: boolean } } = {}) {
   const machineDir = mkdtempSync(join(tmpdir(), 'openarena-bench-'));
   dirs.push(machineDir);
   const { wizardCompletedAt: _w, ...blank } = blankEvent();
@@ -51,6 +51,7 @@ function service(opts: { wifi?: Partial<WifiInfo> | null } = {}) {
     getState: () => state as never,
     programAllowsFtcDs: () => true,
     verifyAdminCode: adminCodeVerifierFor(CODE),
+    ...(opts.gate ? { experimentalOn: () => opts.gate!.experimental, adminCodeSet: () => opts.gate!.set, adminCodeIsDefault: () => opts.gate!.isDefault, adminCodeTooEasy: () => opts.gate!.easy } : {}),
     manualLoop: true,
     timeZone: () => 'America/Chicago',
     interfaces: () => ({ wifi: [{ address: '192.168.43.5', family: 'IPv4', internal: false } as never] }),
@@ -119,6 +120,67 @@ async function saveHubWithRules(svc: RobotService): Promise<string> {
   expect((await svc.act('bench-rules', { items: BENCH_RULES.map((r) => r.id) }, FL)).ok).toBe(true);
   return hubKey;
 }
+
+describe('every bench start is checked', () => {
+  const open = () => ({ experimental: true, set: true, isDefault: false, easy: false });
+  const shut: Array<[string, Partial<ReturnType<typeof open>>, RegExp]> = [
+    ['the experimental switch is off', { experimental: false }, /experimental switch in Settings is off/],
+    ['no admin code is set', { set: false }, /No admin code is set/],
+    ['the admin code is 2027', { isDefault: true }, /the default, 2027/],
+    ['the admin code is easy to guess', { easy: true }, /hard to guess/],
+  ];
+
+  it.each(shut)('refuses on the simulator and on a hub when %s, and nothing is opened', async (_why, patch, says) => {
+    for (const transport of ['sim', 'udp'] as const) {
+      const gate = open();
+      const { svc, bound } = service({ gate });
+      expect((await svc.act('setting', on(transport))).ok).toBe(true);
+      if (transport === 'udp') await saveHubWithRules(svc);
+      Object.assign(gate, patch);
+      expect(await svc.act('bench-start', { test: 'B2', variant: '' }, FL)).toMatchObject({ ok: false, says: expect.stringMatching(says) });
+      if (transport === 'sim') expect(await svc.act('new-match', { matchKey: 'P1' }, FL)).toMatchObject({ ok: false, says: expect.stringMatching(says) });
+      expect(bound).toEqual([]);
+      expect(svc.benchRunning()).toBe(false);
+      // Stops never wait on any of it.
+      expect((await svc.act('stop-all', {}, DESK)).ok).toBe(true);
+      expect((await svc.act('bench-abort', {}, DESK)).ok).toBe(true);
+      Object.assign(gate, open());
+      expect((await svc.act('bench-start', { test: 'B2', variant: '' }, FL)).ok).toBe(true);
+      svc.shutdown();
+    }
+  });
+
+  it('what an earlier run, a backup, or another event left in the log never counts as on', async () => {
+    for (const setting of [{ transport: 'udp', purpose: 'bench' }, { transport: 'sim' }]) {
+      const { svc, state, log, bound } = service({ gate: open() });
+      state.robot = { ...state.robot, setting: { value: 'test', acknowledgedUnverified: true, changedAt: 'before', ...setting } as never };
+      await saveHubWithRules(svc);
+      expect((await svc.act('bench-start', { test: 'B2', variant: '' }, FL)).ok).toBe(false);
+      expect(svc.view().setting.value).toBe('off');
+      svc.turnOffAtStart();
+      expect(log.filter((e) => e.type === 'desk.robot.setting').map((e) => e.data)).toEqual([expect.objectContaining({ value: 'off', byRole: 'core' })]);
+      expect((await svc.act('bench-start', { test: 'B2', variant: '' }, FL)).ok).toBe(false);
+      expect(bound).toEqual([]);
+      svc.shutdown();
+    }
+  });
+
+  it('a stop while a bench test is starting wins, and no socket opens', async () => {
+    const { svc, wifi, bound } = service({ gate: open() });
+    expect((await svc.act('setting', on('udp'))).ok).toBe(true);
+    await saveHubWithRules(svc);
+    let release: () => void = () => {};
+    wifi.hold = new Promise<void>((r) => (release = r));
+    const starting = svc.act('bench-start', { test: 'B2', variant: '' }, FL);
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await svc.act('stop-all', {}, DESK)).ok).toBe(true);
+    release();
+    expect(await starting).toMatchObject({ ok: false, says: expect.stringMatching(/stopped or turned off while the bench test was starting/) });
+    expect(bound).toEqual([]);
+    expect(svc.benchRunning()).toBe(false);
+    svc.shutdown();
+  });
+});
 
 describe('bench tests in the core', () => {
   it('the build version carries the robot code digest', () => {

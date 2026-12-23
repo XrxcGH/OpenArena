@@ -17,6 +17,7 @@ import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder } from './folder.js';
+import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { EventLog, LogAppendError, readStreamFile, streamFileName } from './log.js';
 import { reduce, replay } from './state/reduce.js';
@@ -27,12 +28,12 @@ import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { createDeskTrust } from './desk/trust.js';
 import { EventStore } from './desk/eventStore.js';
-import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, type EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
-import { startLan, stopLan, type LanState } from './desk/lan.js';
+import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
+import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, newestBackupOf, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -49,7 +50,7 @@ const SAVE_RETRY_MS = 5000;
 
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse',
     cause?: unknown,
   ) {
     const m = message(messageId);
@@ -75,6 +76,8 @@ export interface RunningCore {
    * session ended, and desk.event.closed. The caller restarts the core to open the next one.
    */
   switchEvent: (next: SwitchTarget, byRole: string, keepToken?: string) => Promise<SwitchOutcome>;
+  /** Deletes an event that is not open. */
+  deleteEvent: (id: string, byRole: string) => Promise<DeleteDone>;
   /** Machine settings (network, codes, TLS, the backup location), outside the event folder. */
   machine: MachineStore;
   /** event.json and teams.json. */
@@ -88,6 +91,10 @@ export interface RunningCore {
   /** True when a stop or restart now would lose a Stop All or banner change that no disk took. */
   restartLoses: () => boolean;
 }
+
+/** Time for the answer to a restart to reach the page. */
+const RESTART_ANSWER_MS = 250;
+const SWITCH_RESTART_MS = 10_000;
 
 export interface StartOptions {
   now?: () => Date;
@@ -116,6 +123,10 @@ export interface StartOptions {
   home?: boolean;
   /** The open event's folder name in the library. */
   currentId?: string | null;
+  /** Closes this core and starts it again on the event library.json names. Absent: this run cannot be started again. */
+  requestRestart?: () => void;
+  /** How long a chosen event waits for the page that chose it to restart the core. After that the core restarts itself. */
+  switchRestartMs?: number;
   /** The demo: pinned, with its own sentence. */
   demo?: boolean;
   /**
@@ -160,7 +171,24 @@ export function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
   return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
 }
 
+/** Starts a core on an event folder. The folder is this core's until it closes; a second core is refused before it reads or writes anything there. */
 export async function startCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
+  let hold: FolderHold | null;
+  try {
+    hold = await holdFolder(config.dataDir);
+  } catch (err) {
+    throw new CoreStartError('boot.folderNotWritable', err);
+  }
+  if (!hold) throw new CoreStartError('boot.folderInUse');
+  try {
+    return await startHeld(config, options, hold);
+  } catch (err) {
+    await hold.release();
+    throw err;
+  }
+}
+
+async function startHeld(config: CoreConfig, options: StartOptions, hold: FolderHold): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
   const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
   let machine: MachineStore;
@@ -173,6 +201,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
+  // A restore put a new folder here.
+  if (!(await hold.follow())) throw new CoreStartError('boot.folderInUse');
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
   const events = new EventStore(folder);
@@ -320,7 +350,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     },
     ...(options.verifyAdminCode
       ? { verifyAdminCode: options.verifyAdminCode }
-      : { verifyAdminCode: (code, device) => access.check(device, code), adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode() }),
+      : { verifyAdminCode: (code, device) => access.check(device, code), adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode(), adminCodeTooEasy: () => access.codeTooEasy() }),
     experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
     ...(options.robotManualLoop ? { manualLoop: true } : {}),
     // Bench records live in the machine folder, so they survive an event switch. The gate keys on this build.
@@ -354,6 +384,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
   };
   syncSetup();
+  robot.turnOffAtStart();
   if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');
   if (restoreOutcome && !restoreOutcome.ok) {
     engine.writeDesk('desk.config.changed', { section: 'restore', byRole: 'admin', action: 'failed' }, 'admin');
@@ -437,6 +468,15 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
   let switching: SwitchTarget['kind'] | null = null;
   let closed = false;
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Restarts a moment from now, so the answer that says so gets out first. */
+  const restartSoon = (ms: number) => {
+    if (!options.requestRestart) return;
+    if (restartTimer) clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => {
+      if (!closed) options.requestRestart?.();
+    }, ms);
+  };
   const switchEvent = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
@@ -453,6 +493,14 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     }
     switching = next.kind;
     try {
+      if (next.kind === 'open') {
+        const free = await holdFolder(join(library.root, next.id), 0);
+        if (!free) {
+          switching = null;
+          return { ok: false, status: 409, says: LIBRARY_SAYS.inUse };
+        }
+        await free.release();
+      }
       const stop = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
       try {
         backupNow('manual');
@@ -471,6 +519,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       const sessionsEnded = access.endAllExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded }, byRole);
       library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      // A page that closed or lost its connection must not leave this half done. An unconfirmed STOP waits for a person to look at the robot.
+      if (stop.robotStop !== 'unconfirmed') restartSoon(options.switchRestartMs ?? SWITCH_RESTART_MS);
       return { ok: true, restartNeeded: true, robotStop: stop.robotStop, matchesAborted: stop.matchesAborted, sessionsEnded, id };
     } catch (err) {
       switching = null;
@@ -481,13 +531,27 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching || closed) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
     if (id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen };
-    const dir = library.dirOf(id);
+    const folders = library.foldersOf(id);
+    const dir = folders?.[0] ?? null;
     const backupFolder = backups.target()?.path;
-    if (dir && backupFolder && isInside(backupFolder, dir)) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
-    const r = library.delete(id);
+    if (backupFolder && folders?.some((f) => isInside(backupFolder, f))) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
+    const holds: FolderHold[] = [];
+    let r: ReturnType<EventLibrary['delete']>;
+    try {
+      for (const f of folders ?? []) {
+        const free = await holdFolder(f, 0);
+        if (!free) return { ok: false, status: 409, says: LIBRARY_SAYS.inUse };
+        holds.push(free);
+      }
+      // The locks took a moment, and a switch may have started in it.
+      if (switching || closed) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
+      r = library.delete(id);
+    } finally {
+      for (const h of holds) await h.release();
+    }
     if (!r.ok) return r;
     // A later event can get the same folder name; nothing kept for this one is for it.
-    if (dir) new UnsavedFile(machine.dir, dir).remove();
+    for (const f of folders ?? []) new UnsavedFile(machine.dir, f).remove();
     let logged = true;
     try {
       engine.writeDesk('desk.event.deleted', { eventKey: r.eventKey, copies: r.copies, byRole }, byRole);
@@ -514,6 +578,13 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     switchTo: switchEvent,
+    deleteDetails: (id) => {
+      const folders = library?.foldersOf(id);
+      if (!folders) return null;
+      const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
+      const backupFolder = backups.target()?.path ?? null;
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? newestBackupOf(backupFolder, folders[0]!, key) : null };
+    },
     deleteEvent,
   };
 
@@ -556,6 +627,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     deskTrust,
     afterSetupChange: syncSetup,
     eventsLib: deskEvents,
+    restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
     // Turning the experimental switch off turns robot control off with it.
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
@@ -611,7 +683,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),
   };
-  const server = createOpenArenaServer(serverDeps);
+  const server = trackConnections(createOpenArenaServer(serverDeps));
   // An explicit port (the environment, or 0 in tests) wins over machine settings.
   const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
@@ -659,7 +731,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       machineDir: machine.dir,
       port,
       bindings: machine.settings.bindings,
-      createServer: (tls) => createOpenArenaServer({ ...serverDeps, tls }),
+      createServer: (tls) => trackConnections(createOpenArenaServer({ ...serverDeps, tls })),
       eventDays: () => [...(events.event ? [events.event] : []), ...(library?.list() ?? [])],
       ...(options.lanHooks ?? {}),
       ...(options.now ? { now: options.now } : {}),
@@ -685,9 +757,11 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     robot,
     restartLoses: () => !unsavedFile.holds(log.held),
     switchEvent,
+    deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {
       if (closed) return;
       closed = true;
+      if (restartTimer) clearTimeout(restartTimer);
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {
         await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });
@@ -707,11 +781,9 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       liveScores.stop();
       robot.shutdown();
       if (!options.monitor) monitor.stop();
+      access.close();
       await stopLan(lanState);
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      });
+      await endServer(server);
       try {
         append({
           program,
@@ -727,6 +799,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       }
       snapshot(true);
       log.close();
+      await hold.release();
     },
   };
 }

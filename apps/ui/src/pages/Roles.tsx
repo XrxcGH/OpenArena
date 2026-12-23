@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, codeProblems, says, type Role } from '@openarena/domain';
+import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, cleanCode, codeProblems, says, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
@@ -8,7 +8,7 @@ import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
 /** The core's whole-network and this-computer lockout rows, in words. */
-const LOCKOUT_DEVICE_WORDS: Record<string, string> = { network: 'Every device on the network', 'this-computer': 'This computer' };
+const LOCKOUT_DEVICE_WORDS: Record<string, string> = { network: 'New devices on the network (slowed, not locked)', 'this-computer': 'This computer' };
 
 export function RolesPage(_props: PageProps) {
   return (
@@ -131,7 +131,7 @@ function RolesBody() {
         }
       >
         {desk.lockouts.length === 0 ? (
-          <p className="muted">No device is locked out. Five wrong codes lock one device for a minute, longer each time. Fifteen from one address lock that address, and thirty from the network stop sign-in from the network, for up to 10 minutes. This computer is never locked out by the network.</p>
+          <p className="muted">No device is locked out. Five wrong codes lock one device for a minute, longer each time. Fifteen from one address in 10 minutes lock that address. After thirty in an hour from the network, new devices sign in more slowly. Signed-in devices and this computer are never locked out by others.</p>
         ) : (
           <TableBox>
             <table className="table">
@@ -139,7 +139,7 @@ function RolesBody() {
                 <tr>
                   <th>Device</th>
                   <th>Wrong codes</th>
-                  <th>Locked until</th>
+                  <th>Until</th>
                 </tr>
               </thead>
               <tbody>
@@ -170,7 +170,7 @@ export function ChangeCodeDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     const p = codeProblems(code);
-    if (code !== confirm) p.push('The two codes do not match. Type the same code twice.');
+    if (cleanCode(code) !== cleanCode(confirm)) p.push('The two codes do not match. Type the same code twice.');
     if (p.length > 0) return setProblems(p);
     setBusy(true);
     const r = await post<{ says: string }>('/api/codes/change', { code, confirm, adminCode });

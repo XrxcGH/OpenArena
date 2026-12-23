@@ -24,8 +24,9 @@
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
-import { says } from '@openarena/domain';
+import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
+import { firstEntryId, streamFileName } from '../log.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -279,6 +280,25 @@ export function backupInfo(dir: string): { eventKey: string | null; writtenAt: s
   } catch {
     return { eventKey: null, writtenAt: null, throughSeq: null, files: null };
   }
+}
+
+/**
+ * The newest backup under `root` that holds this event's own log, or null. Another event's backup with the same key is
+ * not one. When the event's log is too damaged to tell, the newest one with its key is given as unproven.
+ */
+export function newestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
+  if (!eventKey) return null;
+  const file = join('logs', streamFileName(`openarena:${eventKey}`));
+  const first = firstEntryId(join(eventDir, file));
+  let best: EventDeleteDetails['backup'] = null;
+  for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
+    const path = join(root, n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`);
+    if (first && firstEntryId(join(path, file)) !== first) continue;
+    const { writtenAt, eventKey: key } = backupInfo(path);
+    if (!first && key !== eventKey) continue;
+    if (!best || (writtenAt ?? '') > (best.writtenAt ?? '')) best = { path, writtenAt, ...(first ? {} : { unproven: true }) };
+  }
+  return best;
 }
 
 /**

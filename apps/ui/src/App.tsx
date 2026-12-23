@@ -21,6 +21,7 @@ import { Wizard } from './wizard/Wizard.js';
 import { printRequest } from './lib/printTab.js';
 import { EventsHome } from './events/EventsHome.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
+import { restartFromBrowser } from './events/eventsApi.js';
 import { eventMenuItems } from './events/menu.js';
 import { stopAll } from './pages/robotApi.js';
 import { requestPractice } from './lib/practice.js';
@@ -131,7 +132,7 @@ export function App() {
       toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
       await bridge.restartCore();
     } else {
-      toast('Stop the OpenArena core and start it again to use the new settings.', 'info');
+      await restartFromBrowser();
     }
   }, [toast, matchRunning]);
 

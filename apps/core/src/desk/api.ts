@@ -15,6 +15,8 @@ import { EMERGENCY_KINDS, type AnyEnvelope, type EmergencyKind, type EnvelopeInp
 import {
   CODED_ROLES,
   DEFAULT_ADMIN_CODE,
+  cleanCode,
+  isEasyCode,
   EMERGENCY_DEFAULT_TEXT,
   NO_QR_SIGN_IN,
   ROLES,
@@ -26,6 +28,7 @@ import {
   modeSwitchRefusal,
   networkProblems,
   parseTeamsCsv,
+  robotsMayRun,
   says,
   teamProblems,
   duplicateNumbers,
@@ -99,6 +102,8 @@ export interface DeskDeps {
   deskTrust?: DeskTrust;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange?: () => void;
+  /** Restarts the core once this answer is out. Null: no one can start this run again. */
+  restart?: (() => void) | null;
   /** Called after the experimental robot control switch changes. */
   onExperimentalChange?: (on: boolean) => void;
   /** Problems a change to the team list would cause, such as dropping a scheduled team. */
@@ -263,11 +268,15 @@ export function createDeskApi(deps: DeskDeps) {
   };
 
   /**
-   * 2027 is public, so it is never the code while robot control is on: for
-   * this event, or on this computer, where another event may have it on.
+   * 2027 is public and some other codes are easy to guess, so none is the code
+   * while robot control is on: for this event, or on this computer, where
+   * another event may have it on. The refusal, or null.
    */
-  const defaultCodeBlocked = (code: string): boolean =>
-    code === DEFAULT_ADMIN_CODE && (deps.machine.settings.experimental.ftcRobotControlUnverified || (deps.state().robot.setting?.value ?? 'off') !== 'off');
+  const codeBlocked = (code: string): string | null => {
+    if (!deps.machine.settings.experimental.ftcRobotControlUnverified && (deps.state().robot.setting?.value ?? 'off') === 'off') return null;
+    if (cleanCode(code) === DEFAULT_ADMIN_CODE) return says('robot.noDefaultCode');
+    return isEasyCode(code) ? says('robot.noEasyCode') : null;
+  };
 
   // The cookie outlives the session by the hold, so a session held while a match is on a field keeps working.
   const sessionCookie = (ctx: Ctx, token: string, expiresAt: Date) => {
@@ -434,8 +443,9 @@ export function createDeskApi(deps: DeskDeps) {
     if (deps.access.hasCode()) return refuse(ctx, 409, says('access.adminCodeExists'));
     if (trust.windowRequired && !ctx.deskTrusted) return refuse(ctx, 403, 'Set the admin code in the OpenArena window on this computer.');
     const code = str(ctx.body.code, 256);
-    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
-    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
+    if (cleanCode(code) !== cleanCode(str(ctx.body.confirm, 256))) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    const blocked = codeBlocked(code);
+    if (blocked) return refuse(ctx, 409, blocked);
     const r = await deps.access.setCode(code);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     const s = deps.access.startSession('admin', ctx.device, ctx.req.socket.remoteAddress ?? '');
@@ -593,10 +603,35 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/events/open', switchRoute('open'));
   on('POST', '/api/events/close', switchRoute('home'));
 
+  // For a browser on this computer. The OpenArena window restarts the core through its own bridge.
+  on('POST', '/api/core/restart', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    // The core may not start again on a log it cannot write, and Stop All goes with it.
+    if (deps.unsaved?.()) return refuse(ctx, 409, says(deps.unsavedKept?.() === false ? 'log.restartLoses' : 'log.restartWaits'));
+    // A chosen event has already stopped the robots and ended any running match.
+    const { byKey } = deps.state().matches;
+    if (!deps.eventsLib?.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
+    json(ctx, 200, { ok: true, startedAt: deps.startedAt });
+    deps.restart();
+  });
+
+  on('GET', '/api/events/details', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const details = deps.eventsLib?.deleteDetails(ctx.url.searchParams.get('id') ?? '') ?? null;
+    if (!details) return refuse(ctx, 404, LIBRARY_SAYS.unknown);
+    json(ctx, 200, { ok: true, details });
+  });
+
+  // As strong as a restore: the admin's session, a yes, and the admin code typed again.
   on('POST', '/api/events/delete', async (ctx) => {
     if (!needEventAdmin(ctx)) return;
-    if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
+    const pinned = deps.eventsLib ? deps.eventsLib.info().pinnedSays : LIBRARY_SAYS.pinned;
+    if (!deps.eventsLib || pinned) return refuse(ctx, 409, pinned ?? LIBRARY_SAYS.pinned);
     if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to delete.');
+    if (ctx.body.confirm !== true) return refuse(ctx, 400, LIBRARY_SAYS.deleteConfirm);
+    if (!deps.access.hasCode()) return refuse(ctx, 409, says('access.adminCodeFirst'));
+    if (!(await stepUp(ctx))) return;
     const r = await deps.eventsLib.deleteEvent(ctx.body.id, byRoleOf(ctx));
     if (!r.ok) return refuse(ctx, r.status, r.says);
     json(ctx, 200, r);
@@ -609,9 +644,10 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/codes/change', async (ctx) => {
     if (!needAdmin(ctx)) return;
     const code = str(ctx.body.code, 256);
-    if (code !== str(ctx.body.confirm, 256)) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
+    if (cleanCode(code) !== cleanCode(str(ctx.body.confirm, 256))) return refuse(ctx, 400, 'The two codes do not match. Type the same code twice.');
     if (!(await stepUp(ctx))) return;
-    if (defaultCodeBlocked(code)) return refuse(ctx, 409, says('robot.noDefaultCode'));
+    const blocked = codeBlocked(code);
+    if (blocked) return refuse(ctx, 409, blocked);
     const r = await deps.access.setCode(code, ctx.token);
     if (!r.ok) return refuse(ctx, 400, r.problems.join(' '), { problems: r.problems });
     configChanged('codes', 'admin');
@@ -687,6 +723,7 @@ export function createDeskApi(deps: DeskDeps) {
       if (ctx.body.acknowledgeUnverified !== true) return refuse(ctx, 400, `${says('robot.unverified')} Tick the box that says you read this.`);
       if (deps.access.usesDefaultCode()) return refuse(ctx, 409, says('robot.defaultCode'));
       if (!(await stepUp(ctx))) return;
+      if (deps.access.codeTooEasy()) return refuse(ctx, 409, says('robot.easyCode'));
     }
     deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
     configChanged('experimental', 'admin');
@@ -788,6 +825,8 @@ export function createDeskApi(deps: DeskDeps) {
       const s = deps.access.session(token);
       // Only the plain loopback server is the desk machine; a LAN endpoint is never trusted that way.
       const loopback = isLoopbackAddr(req.socket.remoteAddress) && !(req.socket as TLSSocket).encrypted;
+      const gone = new AbortController();
+      res.once('close', () => gone.abort());
       const ctx: Ctx = {
         req,
         res,
@@ -800,7 +839,7 @@ export function createDeskApi(deps: DeskDeps) {
         token,
         deskTrusted: trust.isDesk(req),
         deskWindow: trust.window(req),
-        source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback },
+        source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal },
       };
       if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
       // Codes never travel in an address or a header.

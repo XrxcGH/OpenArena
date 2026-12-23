@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { message, says, type DeskInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { message, says, type DeskInfo, type EventDeleteDetails, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { dateRange } from '../lib/labels.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
+import { Labeled } from '../pages/allinone/parts.js';
 import { cannotOpen, DeleteButton, EventTable, folderNote, useEventsList } from './EventsHome.js';
-import { deleteEvent, restartForSwitch, switchEvent, type DeleteDone, type SwitchDone } from './eventsApi.js';
+import { deleteEvent, fetchDeleteDetails, restartForSwitch, switchEvent, type DeleteDone, type SwitchDone } from './eventsApi.js';
 
 /** What the person asked for: open (a picked event, an id from Recent events, or the picker), a new event, close, or delete. */
 export type EventRequest = { kind: 'open'; target?: EventSummary; id?: string } | { kind: 'new' } | { kind: 'close' } | { kind: 'delete'; target: EventSummary; onDeleted: (says: string) => void; onGone: () => void };
@@ -132,14 +133,41 @@ export function eventToDelete(e: EventSummary): string {
   return more ? `${name} (${more})` : name;
 }
 
-/** What the delete dialog says about this event, a line each: what goes, any older copies, and the backups. */
-export function deleteNotes(e: EventSummary, backupFolder: string | null): string[] {
+const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/** What the delete dialog says about this event, a line each: what goes, what it holds, and any older copies. */
+export function deleteNotes(e: EventSummary, d: EventDeleteDetails | null): string[] {
   const copies = e.restoreCopies ?? 0;
+  const n = d?.matchesScored ?? null;
+  const matches = n === null ? says('events.deleteMatchesUnknown') : n === 0 ? says('events.deleteNoMatches') : n === 1 ? says('events.deleteMatch') : says('events.deleteMatches').replace('{count}', String(n));
   return [
     says('events.deleteConfirm').replace('{event}', () => eventToDelete(e)),
+    ...(d ? [[matches, ...(d.lastChangedAt ? [says('events.deleteLastChange').replace('{when}', when(d.lastChangedAt))] : [])].join(' ')] : []),
     ...(copies === 1 ? [says('events.deleteCopy')] : copies > 1 ? [says('events.deleteCopies').replace('{count}', String(copies))] : []),
-    backupFolder ? says('events.deleteBackupsIn').replace('{folder}', () => backupFolder) : says('events.deleteBackups'),
   ];
+}
+
+/** The line about the event's newest backup, and whether there is one that is surely its own. */
+export function backupNote(d: EventDeleteDetails): { found: boolean; text: string } {
+  if (d.backup) {
+    const { path, writtenAt, unproven } = d.backup;
+    return { found: !unproven, text: says(unproven ? 'events.deleteBackupUnproven' : 'events.deleteBackup').replace('{when}', writtenAt ? when(writtenAt) : 'time not known').replace('{folder}', () => path) };
+  }
+  const folder = d.backupFolder;
+  return { found: false, text: folder ? says('events.deleteNoBackupIn').replace('{folder}', () => folder) : says('events.deleteNoBackup') };
+}
+
+/** The body of the delete dialog: what is lost, and what backup is left. */
+export function DeleteSummary({ target, details }: { target: EventSummary; details: EventDeleteDetails | null }) {
+  const backup = details ? backupNote(details) : null;
+  return (
+    <>
+      {deleteNotes(target, details).map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+      {backup ? backup.found ? <p>{backup.text}</p> : <Callout kind="warn">{backup.text}</Callout> : null}
+    </>
+  );
 }
 
 /** The line after a delete: done, and anything that is left to do. */
@@ -150,15 +178,30 @@ export function deletedSays(e: EventSummary, r: DeleteDone): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Asks before an event is deleted. Cancel comes first, so it has the focus. onGone reads the list again when the event was already gone. */
+/**
+ * Asks before an event is deleted: it says what is lost, and the admin code is typed again, as for a restore.
+ * onGone reads the list again when the event was already gone.
+ */
 export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { target: EventSummary; state?: OpenArenaState; onCancel: () => void; onDeleted: (says: string) => void; onGone: () => void }) {
-  const { desk, refresh } = useDesk();
+  const { refresh } = useDesk();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [details, setDetails] = useState<EventDeleteDetails | null>(null);
+  const [adminCode, setAdminCode] = useState('');
+  useEffect(() => {
+    const ac = new AbortController();
+    fetchDeleteDetails(target.id, ac.signal)
+      .then(setDetails)
+      .catch(() => {
+        if (!ac.signal.aborted) setProblem(says('events.deleteDetailsFailed'));
+      });
+    return () => ac.abort();
+  }, [target.id]);
   const go = async () => {
     setBusy(true);
     setProblem(null);
-    const r = await deleteEvent(target.id, onGone);
+    const r = await deleteEvent(target.id, adminCode, onGone);
+    setAdminCode('');
     if (!r.ok) {
       setBusy(false);
       return setProblem(r.says);
@@ -178,16 +221,17 @@ export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { ta
           <button type="button" className="btn" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="btn danger" onClick={() => void go()} disabled={busy}>
+          <button type="button" className="btn danger" onClick={() => void go()} disabled={busy || !details || !adminCode}>
             Delete event
           </button>
         </>
       }
     >
       {problem ? <Problems items={[problem]} /> : null}
-      {deleteNotes(target, desk.library?.backupFolder ?? null).map((l) => (
-        <p key={l}>{l}</p>
-      ))}
+      <DeleteSummary target={target} details={details} />
+      <Labeled label={says('events.deleteCode')}>
+        <input className="input" type="password" autoComplete="off" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} disabled={busy} />
+      </Labeled>
       {busy ? (
         <p role="status" className="muted">
           Deleting the event.
