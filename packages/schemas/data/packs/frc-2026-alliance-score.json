@@ -82,6 +82,7 @@
     "captainPromotion": true,
     "declinedCannotBePicked": true,
     "backups": true,
+    "selection": { "pickSec": [45, 90, 90], "breakBeforeSec": 480, "breakSec": 120, "skippedCaptains": false, "captainInMiddle": true },
     "allianceCountByTeams": [
       [6, 12, 2],
       [13, 24, 4],
@@ -177,5 +178,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "3ae523bf58eb95a6b398bf7e798bc894ff449289c3c6abd6ed1edd99091c52bc"
+  "digest": "0c2f2fa579a4ff8bf82e2f67eb7ee1de196030fe4d263f9f716900fa172b0134"
 }

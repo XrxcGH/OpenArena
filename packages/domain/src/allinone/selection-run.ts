@@ -13,22 +13,22 @@ import { playoffTeamCount, selectionSeeds, type AllianceView, type SelectionView
 import { officialAllianceCount, withByes } from './bracket-byes.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
 
-type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'> & Partial<Pick<SeasonPack, 'programId'>>;
+type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
 
 // ------------------------------------------------------------------ settings
 
-/** The season's own values. FTC has no pick clock and no skip, and only FRC refuses a captain whose own time ran out. */
+/** The season's own values. A season without selection rules (FTC) has no pick clock, and may invite a skipped captain. */
 export function officialSelection(pack: Pack): SelectionSettings {
-  const frc = pack.programId === 'frc';
+  const rules = pack.alliances?.selection;
   return {
     size: pack.alliances?.size ?? 2,
     count: null,
     down: [true, false, true],
-    skippedCaptains: !frc,
-    clockOn: frc,
-    pickSec: frc ? [45, 90, 90] : [45, 60, 60],
-    breakBeforeSec: frc ? 480 : 0,
-    breakSec: frc ? 120 : 0,
+    skippedCaptains: rules?.skippedCaptains ?? true,
+    clockOn: rules !== undefined,
+    pickSec: rules?.pickSec ?? [45, 60, 60],
+    breakBeforeSec: rules?.breakBeforeSec ?? 0,
+    breakSec: rules?.breakSec ?? 0,
     warnSec: 5,
     sound: true,
     autoSec: null,

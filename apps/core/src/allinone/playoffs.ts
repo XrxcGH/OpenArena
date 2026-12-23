@@ -464,11 +464,11 @@ export class Playoffs {
     const profile = this.e.profile()!;
     const per = shapeFromProfile(profile, (this.e.settings()?.tables ?? []).map((t) => t.tableId)).teamsPerSide;
     const { run } = this.#slice.selection;
-    const frc = this.e.pack()?.programId === 'frc';
+    const middle = this.e.pack()?.alliances?.selection?.captainInMiddle === true;
     const lineup = (n: number) => {
       const teams = (view?.alliances.find((a) => a.alliance === n)?.lineup ?? []).slice(0, per);
-      // Until the desk sets who plays, FRC puts the captain in the middle: first pick, captain, second pick (M 10.6.4).
-      return run && frc && !this.#slice.lineups?.[n] && teams.length > 1 ? [teams[1]!, teams[0]!, ...teams.slice(2)] : teams;
+      // Until the desk sets who plays: first pick, captain, second pick where the manual puts the captain in the middle.
+      return run && middle && !this.#slice.lineups?.[n] && teams.length > 1 ? [teams[1]!, teams[0]!, ...teams.slice(2)] : teams;
     };
     return [
       { id: 'red', teams: lineup(red) },
