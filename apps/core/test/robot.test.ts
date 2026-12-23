@@ -1,16 +1,23 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { blankEvent, type EventSettings } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { ROBOT_STOPPED_AT_RESTART, adminCodeVerifierFor, hubNetworkAddress, type RobotPanelView } from '../src/robot.js';
 import { Device } from './device.js';
+import { scratch } from './scratch.js';
 
 const CODE = 'bench-only-test-code-7319';
 let dir: string;
 let core: RunningCore;
 let clock = 0;
+const own = scratch();
+
+const config = (root: string, eventKey: string, program = 'ftc') => ({ dataDir: join(root, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey, program, version: 'test', lan: false });
+const FIXED_CODE = { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true };
+/** The machine's experimental switch, as the Settings page sets it with the admin code. */
+const switchOn = (c: RunningCore) => c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
 
 /** A Groundwork in-house FTC event in all-in-one mode, as the wizard would leave it. */
 function inHouseEvent(c: RunningCore, patch: Partial<EventSettings> = {}, fieldMode: 'allInOne' | 'linked' | null = 'allInOne'): void {
@@ -25,12 +32,8 @@ function inHouseEvent(c: RunningCore, patch: Partial<EventSettings> = {}, fieldM
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'openarena-robot-'));
-  core = await startCore(
-    { dataDir: join(dir, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'robot-bench', program: 'ftc', version: 'test' },
-    { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true },
-  );
-  // The machine's experimental switch is set on the Settings page with the admin code; the bench starts with it on.
-  core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+  core = await startCore(config(dir, 'robot-bench'), FIXED_CODE);
+  switchOn(core);
   inHouseEvent(core);
   clock = performance.now();
 });
@@ -145,23 +148,20 @@ describe('experimental FTC robot control in the core', () => {
   });
 
   it('after a restart no robot runs, and the panel says why and how to reconnect', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-restart-'));
-    const cfg = { dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'restart', program: 'ftc', version: 'test', lan: false };
-    const first = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
-    first.machine.update({ experimental: { ...first.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    const cfg = config(own.dir('robot-restart'), 'restart');
+    const first = await own.start(cfg, FIXED_CODE);
+    switchOn(first);
     inHouseEvent(first);
     expect((await first.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true })).ok).toBe(true);
     // A crash, not a planned close (which turns robot control off first): the log still says robot control was on.
     first.robot.stopForClose = async () => ({ robotStop: 'none', matchesAborted: [] });
     await first.close();
-    const second = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
+    const second = await own.start(cfg, FIXED_CODE);
     expect(second.state().robot.setting.value).toBe('test');
     expect(second.robot.view().stations).toEqual([]);
     expect(second.robot.view().says).toContain(ROBOT_STOPPED_AT_RESTART);
     const fl = { roles: ['fieldLead' as const], label: 'fieldLead' };
     for (const action of ['go', 'team-stop', 'disable']) expect(await second.robot.act(action, {}, fl)).toMatchObject({ ok: false, says: ROBOT_STOPPED_AT_RESTART });
-    await second.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('turning off needs no code, stops the robot, and the log never holds the admin code', async () => {
@@ -177,22 +177,15 @@ describe('experimental FTC robot control in the core', () => {
 
 describe('robot control gates', () => {
   it('is not available in a program without the FTC Driver Station link', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-tp-'));
-    const c = await startCore(
-      { dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'tp', program: 'table-play', version: 'test' },
-      { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true },
-    );
+    const c = await own.start(config(own.dir('robot-tp'), 'tp', 'table-play'), FIXED_CODE);
     const r = await c.robot.act('setting', { value: 'test', reason: 'x', acknowledgeUnverified: true, adminCode: CODE });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.says).toMatch(/not available for this program/);
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('enforces the event gates: the wizard done, in-house, all-in-one, never official, and a named field lead', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-gates-'));
-    const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'gates', program: 'ftc', version: 'test', lan: false }, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    const c = await own.start(config(own.dir('robot-gates'), 'gates'), FIXED_CODE);
+    switchOn(c);
     const body = { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
     const says = async () => {
       const r = await c.robot.act('setting', body);
@@ -215,8 +208,6 @@ describe('robot control gates', () => {
     inHouseEvent(c, { fieldLeadRefs: { field1: 'lead-ref-1' } });
     expect((await c.robot.act('setting', { ...body, fieldLeadConfirmed: false })).ok).toBe(true);
     expect(c.state().robot.setting.value).toBe('test');
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('Mode D binds only to this computer\'s address on the hub network, never 0.0.0.0', async () => {
@@ -257,24 +248,20 @@ describe('robot control gates', () => {
   });
 
   it('stays off while the machine experimental switch is off, and takes the admin code from the code store', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-sw-'));
-    const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'sw', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    const c = await own.start(config(own.dir('robot-sw'), 'sw'), { robotManualLoop: true });
     inHouseEvent(c);
     const body = { value: 'test', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
     const off = await c.robot.act('setting', body);
     expect(!off.ok && off.says).toMatch(/experimental and unverified. An admin must turn on the unverified switch/);
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    switchOn(c);
     // OpenArena ships with no codes, so nothing turns robot control on until the admin code is set.
     const noCode = await c.robot.act('setting', body);
     expect(!noCode.ok && noCode.says).toMatch(/No admin code is set/);
     expect(c.robot.view().adminCodeReady).toBe(false);
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('refuses to turn robot control on while the admin code is still 2027, and Stop All still works', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-default-'));
-    const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'default-code', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    const c = await own.start(config(own.dir('robot-default'), 'default-code'), { robotManualLoop: true });
     inHouseEvent(c);
     const says = 'Robot control cannot be turned on while the admin code is the default, 2027. Change the admin code on the Roles and access page first.';
     const admin = new Device(() => `http://127.0.0.1:${c.port}`);
@@ -285,7 +272,7 @@ describe('robot control gates', () => {
     expect(refused.body.says).toBe(says);
     expect(c.machine.settings.experimental.ftcRobotControlUnverified).toBe(false);
     // With the machine switch already on (an older setup), the event's own switch refuses too.
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    switchOn(c);
     const body = { transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, fieldLeadConfirmed: true };
     for (const value of ['test', 'on']) expect((await c.robot.act('setting', { ...body, value, adminCode: '2027' })).ok).toBe(false);
     expect(await c.robot.act('setting', { ...body, value: 'test', adminCode: '2027' })).toMatchObject({ ok: false, says });
@@ -295,13 +282,10 @@ describe('robot control gates', () => {
     expect((await admin.post('/api/codes/change', { code: CODE, confirm: CODE, adminCode: '2027' })).status).toBe(200);
     expect((await flip(CODE)).status).toBe(200);
     expect((await c.robot.act('setting', { ...body, value: 'test', adminCode: CODE })).ok).toBe(true);
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('takes the admin code from the code store, and goes off when the experimental switch goes off', async () => {
-    const d = mkdtempSync(join(tmpdir(), 'openarena-robot-store-'));
-    const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'store', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    const c = await own.start(config(own.dir('robot-store'), 'store'), { robotManualLoop: true });
     inHouseEvent(c);
     const admin = new Device(() => `http://127.0.0.1:${c.port}`);
     expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
@@ -315,8 +299,6 @@ describe('robot control gates', () => {
     expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false })).status).toBe(200);
     await new Promise((r) => setTimeout(r, 20));
     expect(c.state().robot.setting.value).toBe('off');
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 });
 
@@ -328,16 +310,12 @@ describe('robot control and the one admin code', () => {
   const device = () => new Device(() => `http://127.0.0.1:${c.port}`);
 
   beforeEach(async () => {
-    d = mkdtempSync(join(tmpdir(), 'openarena-robot-code-'));
-    c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'one-code', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true });
+    d = own.dir('robot-code');
+    c = await own.start(config(d, 'one-code'), { robotManualLoop: true });
     inHouseEvent(c);
     admin = device();
     expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
     expect((await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE })).status).toBe(200);
-  });
-  afterEach(async () => {
-    await c.close();
-    rmSync(d, { recursive: true, force: true });
   });
 
   it('refuses 2027 as the admin code while robot control is on, for this event or this computer', async () => {
@@ -457,17 +435,15 @@ describe('safe close, the bench run slot, and the hub time zone', () => {
   it('tells the hub this computer\'s time zone, never the link\'s UTC default', async () => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Mode D practice (udp) needs an open bench gate; bench.test.ts checks its time zone.
-    for (const transport of ['sim'] as const) {
-      const { svc } = await standalone();
-      expect((await svc.act('setting', onBody(transport))).ok).toBe(true);
-      const link = (svc as unknown as { engine: { controller: { link: { tz: string } } } }).engine.controller.link;
-      expect(link.tz).toBe(tz);
-      svc.shutdown();
-      const fixed = await standalone({ timeZone: 'America/Chicago' });
-      expect((await fixed.svc.act('setting', onBody(transport))).ok).toBe(true);
-      expect((fixed.svc as unknown as { engine: { controller: { link: { tz: string } } } }).engine.controller.link.tz).toBe('America/Chicago');
-      fixed.svc.shutdown();
-    }
+    const linkTz = (svc: unknown) => (svc as { engine: { controller: { link: { tz: string } } } }).engine.controller.link.tz;
+    const { svc } = await standalone();
+    expect((await svc.act('setting', onBody('sim'))).ok).toBe(true);
+    expect(linkTz(svc)).toBe(tz);
+    svc.shutdown();
+    const fixed = await standalone({ timeZone: 'America/Chicago' });
+    expect((await fixed.svc.act('setting', onBody('sim'))).ok).toBe(true);
+    expect(linkTz(fixed.svc)).toBe('America/Chicago');
+    fixed.svc.shutdown();
   });
 
   it('Stop All, Disable, and team STOP reach a running bench run first, with no session and no engine', async () => {

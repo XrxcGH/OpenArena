@@ -9,6 +9,7 @@ import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
+import { scratch } from './scratch.js';
 
 const ADMIN = 'Kestrel-Harbor-42';
 
@@ -29,15 +30,34 @@ const config = () => ({
   lan: false,
 });
 
-async function call(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: any; setCookie: string | null }> {
-  const res = await fetch(`http://127.0.0.1:${core.port}${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const setCookie = res.headers.get('set-cookie');
-  return { status: res.status, json: await res.json().catch(() => null), setCookie };
+const own = scratch();
+const cfg = (root: string) => ({ ...config(), dataDir: join(root, 'events', 'default'), settingsDir: join(root, 'machine') });
+
+const WINDOW_KEY = 'k'.repeat(43);
+interface Answer {
+  status: number;
+  json: any;
+  setCookie: string | null;
 }
+
+/** Requests to one core, each with only the cookie and window key it is given. */
+const at =
+  (c: RunningCore) =>
+  async (path: string, body?: unknown, opts: { cookie?: string; window?: boolean; headers?: Record<string, string> } = {}): Promise<Answer> => {
+    const res = await fetch(`http://127.0.0.1:${c.port}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'Content-Type': 'application/json', ...(opts.cookie ? { Cookie: opts.cookie } : {}), ...(opts.window ? { 'x-openarena-desk': WINDOW_KEY } : {}), ...opts.headers },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, json: await res.json().catch(() => null), setCookie: res.headers.get('set-cookie') };
+  };
+
+/** The session cookie an answer sets. */
+const sessionOf = (r: Answer): string => /fs_session=[^;]+/.exec(r.setCookie ?? '')![0];
+const setAdminCode = async (c: RunningCore): Promise<string> => sessionOf(await at(c)('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }));
+
+/** A request to the shared core with the session kept by keepSession. */
+const call = (path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> => at(core)(path, body, { cookie, headers });
 
 function keepSession(setCookie: string | null): void {
   const m = /fs_session=([^;]+)/.exec(setCookie ?? '');
@@ -274,20 +294,17 @@ describe('roles and the admin code', () => {
   });
 
   it('signs out one role and keeps the rest', async () => {
-    const own = async (path: string, body: unknown, c: string) => {
-      const res = await fetch(`http://127.0.0.1:${core.port}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(c ? { Cookie: c } : {}) }, body: JSON.stringify(body) });
-      return { status: res.status, json: (await res.json()) as any, setCookie: res.headers.get('set-cookie') };
-    };
-    expect((await own('/api/session/end', { role: 'desk' }, '')).json.says).toBe('This device is not signed in.');
-    const first = await own('/api/session', { role: 'desk', code: ADMIN }, '');
+    const post = (path: string, body: unknown, session: string) => at(core)(path, body, { cookie: session });
+    expect((await post('/api/session/end', { role: 'desk' }, '')).json.says).toBe('This device is not signed in.');
+    const first = await post('/api/session', { role: 'desk', code: ADMIN }, '');
     expect(first.status).toBe(200);
-    const mine = /fs_session=[^;]+/.exec(first.setCookie ?? '')![0];
-    expect((await own('/api/session', { role: 'admin', code: ADMIN }, mine)).status).toBe(200);
-    const out = await own('/api/session/end', { role: 'admin' }, mine);
+    const mine = sessionOf(first);
+    expect((await post('/api/session', { role: 'admin', code: ADMIN }, mine)).status).toBe(200);
+    const out = await post('/api/session/end', { role: 'admin' }, mine);
     expect(out.status).toBe(200);
     expect(out.json).toMatchObject({ ok: true, roles: ['desk'], says: 'Signed out as Admin.' });
     expect(out.setCookie ?? '').not.toMatch(/fs_session=;/);
-    const last = await own('/api/session/end', { role: 'desk' }, mine);
+    const last = await post('/api/session/end', { role: 'desk' }, mine);
     expect(last.json.roles).toEqual(['desk']);
     expect(last.setCookie).toMatch(/fs_session=;/);
   });
@@ -373,288 +390,187 @@ describe('experimental FTC robot control switch', () => {
 });
 
 describe('LAN serving over local TLS', () => {
+  const production = (address: string) => ({ address, category: 'production' as const });
+  const iface = (address: string) => ({ name: 'test', address, looksLikeField: false });
+
+  /** A machine folder with saved networks, as an earlier run left it. */
+  async function savedNetworks(...addresses: string[]): Promise<string> {
+    const root = own.dir('lan');
+    const c = await own.start(cfg(root));
+    c.machine.update({ bindings: addresses.map(production) });
+    await c.close();
+    return root;
+  }
+  const startLan = (root: string, interfaces: () => Array<ReturnType<typeof iface>>, tools: string[] = []) => own.start({ ...cfg(root), lan: true }, { lanHooks: { interfaces, teamTools: () => tools } });
+  const deskOf = async (c: RunningCore) => (await at(c)('/api/desk')).json as DeskInfo;
+
   it('serves a picked address over HTTPS that a device trusting the local authority can open', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
-    const lanCore = await startCore(
-      { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
-      { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
-    );
-    try {
-      lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
-      await lanCore.close();
-      const again = await startCore(
-        { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
-        { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
-      );
-      try {
-        const lan = again.lan();
-        expect(lan.endpoints[0]).toMatchObject({ address: '127.0.0.2', listening: true, problem: null });
-        const body = await new Promise<string>((resolve, reject) => {
-          const req = request({ host: '127.0.0.2', port: again.port, path: '/api/health', ca: toPem(lan.tls!.caDer) }, (res) => {
-            let s = '';
-            res.on('data', (d) => (s += d));
-            res.on('end', () => resolve(s));
-          });
-          req.on('error', reject);
-          req.end();
+    const root = await savedNetworks('127.0.0.1', '127.0.0.2');
+    const c = await startLan(root, () => [iface('127.0.0.2')]);
+    const lan = c.lan();
+    expect(lan.endpoints[0]).toMatchObject({ address: '127.0.0.2', listening: true, problem: null });
+    const get = (path: string) =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = request({ host: '127.0.0.2', port: c.port, path, ca: toPem(lan.tls!.caDer) }, (res) => {
+          let body = '';
+          res.on('data', (d) => (body += d));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
         });
-        expect(JSON.parse(body)).toMatchObject({ ok: true });
-        // A device that takes the certificate is noted, so a later start keeps this authority.
-        const replaced = join(lanDir, 'machine', 'tls', 'ca-replaced.json');
-        writeFileSync(replaced, JSON.stringify({ at: new Date().toISOString(), caFingerprint: lan.tls!.caFingerprint }));
-        expect((await fetch(`http://127.0.0.1:${again.port}/cert/openarena-local-ca.cer`)).status).toBe(200);
-        expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ taken: true });
-        // The operator UI and setup routes never answer on the LAN.
-        const status = await new Promise<number>((resolve, reject) => {
-          const req = request({ host: '127.0.0.2', port: again.port, path: '/api/desk', ca: toPem(lan.tls!.caDer) }, (res) => {
-            res.resume();
-            resolve(res.statusCode ?? 0);
-          });
-          req.on('error', reject);
-          req.end();
-        });
-        expect(status).toBe(403);
-      } finally {
-        await again.close();
-      }
-    } finally {
-      rmSync(lanDir, { recursive: true, force: true });
-    }
+        req.on('error', reject);
+        req.end();
+      });
+    expect(JSON.parse((await get('/api/health')).body)).toMatchObject({ ok: true });
+    // A device that takes the certificate is noted, so a later start keeps this authority.
+    const replaced = join(root, 'machine', 'tls', 'ca-replaced.json');
+    writeFileSync(replaced, JSON.stringify({ at: new Date().toISOString(), caFingerprint: lan.tls!.caFingerprint }));
+    expect((await fetch(`http://127.0.0.1:${c.port}/cert/openarena-local-ca.cer`)).status).toBe(200);
+    expect(JSON.parse(readFileSync(replaced, 'utf8'))).toMatchObject({ taken: true });
+    // The operator UI and setup routes never answer on the LAN.
+    expect((await get('/api/desk')).status).toBe(403);
   });
 
   it('does not serve the network while a team tool runs on this computer', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
-    try {
-      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
-      await c1.close();
-      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }], teamTools: () => ['driverstation.exe'] } });
-      expect(c2.lan().endpoints[0]).toMatchObject({ listening: false });
-      expect(c2.lan().endpoints[0]!.problem).toMatch(/team tool is running/);
-      // The Displays card says why; a restart would not change it, so no restart notice.
-      const d = (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
-      expect(d.lan.restartNeeded).toBe(false);
-      await c2.close();
-    } finally {
-      rmSync(lanDir, { recursive: true, force: true });
-    }
+    const c = await startLan(await savedNetworks('127.0.0.2'), () => [iface('127.0.0.2')], ['driverstation.exe']);
+    expect(c.lan().endpoints[0]).toMatchObject({ listening: false });
+    expect(c.lan().endpoints[0]!.problem).toMatch(/team tool is running/);
+    // The Displays card says why; a restart would not change it, so no restart notice.
+    expect((await deskOf(c)).lan.restartNeeded).toBe(false);
   });
 
   it('names only the network after a network save on a start that saved its own port', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
-    try {
-      const c = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), portExplicit: true, savePort: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }] } });
-      try {
-        expect(c.machine.settings.port).toBe(c.port);
-        const at = async (path: string, body?: unknown, cookieIn = '') => {
-          const res = await fetch(`http://127.0.0.1:${c.port}${path}`, {
-            method: body === undefined ? 'GET' : 'POST',
-            headers: { 'Content-Type': 'application/json', ...(cookieIn ? { Cookie: cookieIn } : {}) },
-            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          });
-          return { status: res.status, json: await res.json(), setCookie: res.headers.get('set-cookie') };
-        };
-        const signIn = await at('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
-        const session = /fs_session=([^;]+)/.exec(signIn.setCookie ?? '')![0];
-        // The save must land after the start stamp.
-        await new Promise((r) => setTimeout(r, 5));
-        const saved = await at('/api/settings/network', { bindings: [{ address: '127.0.0.2', category: 'production' }], port: c.port }, session);
-        expect(saved.status).toBe(200);
-        const d = (await at('/api/desk')).json as DeskInfo;
-        expect(d.lan.restartReasons).toEqual(['network']);
-      } finally {
-        await c.close();
-      }
-    } finally {
-      rmSync(lanDir, { recursive: true, force: true });
-    }
+    const c = await own.start({ ...cfg(own.dir('lan')), portExplicit: true, savePort: true }, { lanHooks: { interfaces: () => [iface('127.0.0.2')] } });
+    expect(c.machine.settings.port).toBe(c.port);
+    const session = await setAdminCode(c);
+    // The save must land after the start stamp.
+    await new Promise((r) => setTimeout(r, 5));
+    const saved = await at(c)('/api/settings/network', { bindings: [production('127.0.0.2')], port: c.port }, { cookie: session });
+    expect(saved.status).toBe(200);
+    expect((await deskOf(c)).lan.restartReasons).toEqual(['network']);
   });
 
   it('offers the restart for a listed network that could not serve yet at start', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
-    try {
-      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
-      await c1.close();
-      // The interface list names it, but the address cannot be bound (a network still coming up).
-      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '203.0.113.9', looksLikeField: false }], teamTools: () => [] } });
-      try {
-        expect(c2.lan().endpoints[0]).toMatchObject({ address: '203.0.113.9', listening: false, goneAtStart: true });
-        const d = (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
-        expect(d.lan.restartReasons).toEqual(['networkBack']);
-      } finally {
-        await c2.close();
-      }
-    } finally {
-      rmSync(lanDir, { recursive: true, force: true });
-    }
+    // The interface list names it, but the address cannot be bound (a network still coming up).
+    const c = await startLan(await savedNetworks('127.0.0.1', '203.0.113.9'), () => [iface('203.0.113.9')]);
+    expect(c.lan().endpoints[0]).toMatchObject({ address: '203.0.113.9', listening: false, goneAtStart: true });
+    expect((await deskOf(c)).lan.restartReasons).toEqual(['networkBack']);
   });
 
   it('asks for no restart while a saved network is gone, and asks once it is back', async () => {
-    const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
-    try {
-      const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
-      await c1.close();
-      let ifaces: Array<{ name: string; address: string; looksLikeField: boolean }> = [];
-      const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => ifaces, teamTools: () => [] } });
-      try {
-        const info = async () => (await (await fetch(`http://127.0.0.1:${c2.port}/api/desk`)).json()) as DeskInfo;
-        expect(c2.lan().endpoints[0]).toMatchObject({ address: '127.0.0.3', listening: false, goneAtStart: true });
-        expect(c2.lan().endpoints[0]!.problem).toMatch(/not on this computer now/);
-        let d = await info();
-        expect(d.lan.restartNeeded).toBe(false);
-        expect(d.lan.restartReasons).toEqual([]);
-        ifaces = [{ name: 't', address: '127.0.0.3', looksLikeField: false }];
-        d = await info();
-        expect(d.lan.restartNeeded).toBe(true);
-        expect(d.lan.restartReasons).toEqual(['networkBack']);
-      } finally {
-        await c2.close();
-      }
-    } finally {
-      rmSync(lanDir, { recursive: true, force: true });
-    }
+    let ifaces: Array<ReturnType<typeof iface>> = [];
+    const c = await startLan(await savedNetworks('127.0.0.1', '127.0.0.3'), () => ifaces);
+    expect(c.lan().endpoints[0]).toMatchObject({ address: '127.0.0.3', listening: false, goneAtStart: true });
+    expect(c.lan().endpoints[0]!.problem).toMatch(/not on this computer now/);
+    let d = await deskOf(c);
+    expect(d.lan.restartNeeded).toBe(false);
+    expect(d.lan.restartReasons).toEqual([]);
+    ifaces = [iface('127.0.0.3')];
+    d = await deskOf(c);
+    expect(d.lan.restartNeeded).toBe(true);
+    expect(d.lan.restartReasons).toEqual(['networkBack']);
   });
 });
 
 describe('desk trust, codes file, and staged restores', () => {
-  const KEY = 'k'.repeat(43);
-  type At = (path: string, body?: unknown, opts?: { cookie?: string; window?: boolean }) => Promise<{ status: number; json: any; setCookie: string | null }>;
-  const at =
-    (c: RunningCore): At =>
-    async (path, body, opts = {}) => {
-      const res = await fetch(`http://127.0.0.1:${c.port}${path}`, {
-        method: body === undefined ? 'GET' : 'POST',
-        headers: { 'Content-Type': 'application/json', ...(opts.cookie ? { Cookie: opts.cookie } : {}), ...(opts.window ? { 'x-openarena-desk': KEY } : {}) },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return { status: res.status, json: await res.json().catch(() => null), setCookie: res.headers.get('set-cookie') };
-    };
-  const cfg = (root: string) => ({ ...config(), dataDir: join(root, 'events', 'default'), settingsDir: join(root, 'machine') });
-
   it('makes only the OpenArena window the desk once browsers are not trusted, and never gates Emergency', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'openarena-trust-'));
-    const c = await startCore(cfg(root), { deskWindowKey: KEY });
-    try {
-      const call = at(c);
-      // Browsers on this computer are the desk by default in this build.
-      expect((await call('/api/desk')).json.deskAccess).toMatchObject({ trusted: true, window: false, trustBrowsers: true, windowRequired: true });
-      c.machine.update({ trustBrowsersOnThisComputer: false });
-      expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).json.says).toBe('Set the admin code in the OpenArena window on this computer.');
-      const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }, { window: true });
-      expect(set.status).toBe(200);
-      const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
-      const card = await call('/api/status-card', { kind: 'lunch' });
-      expect(card.status).toBe(401);
-      expect(card.json.says).toMatch(/not the OpenArena window/);
-      expect((await call('/api/status-card', { kind: 'cleared' }, { window: true })).status).toBe(200);
-      // Emergency answers any plain browser on this computer.
-      expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
-      expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
-      expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
-      expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
-      expect((await call('/api/session')).json.roles).toEqual([]);
-      // The window clears network locks without the admin; a plain browser cannot.
-      expect((await call('/api/codes/clear-lockouts', {}, { window: true })).status).toBe(200);
-      expect((await call('/api/codes/clear-lockouts', {})).status).toBe(401);
-      // Trusting browsers needs the admin code typed again; turning it off does not.
-      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
-      const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });
-      expect(on.json.says).toBe('Every browser on this computer now acts as the desk.');
-      expect((await call('/api/status-card', { kind: 'cleared' })).status).toBe(200);
-      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: false }, { cookie: admin })).status).toBe(200);
-      expect(c.log.events.filter((e) => e.type === 'desk.config.changed').map((e) => (e.data as { section: string }).section)).toContain('deskTrust');
-    } finally {
-      await c.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    const root = own.dir('trust');
+    const c = await own.start(cfg(root), { deskWindowKey: WINDOW_KEY });
+    const call = at(c);
+    // Browsers on this computer are the desk by default in this build.
+    expect((await call('/api/desk')).json.deskAccess).toMatchObject({ trusted: true, window: false, trustBrowsers: true, windowRequired: true });
+    c.machine.update({ trustBrowsersOnThisComputer: false });
+    expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).json.says).toBe('Set the admin code in the OpenArena window on this computer.');
+    const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }, { window: true });
+    expect(set.status).toBe(200);
+    const admin = sessionOf(set);
+    const card = await call('/api/status-card', { kind: 'lunch' });
+    expect(card.status).toBe(401);
+    expect(card.json.says).toMatch(/not the OpenArena window/);
+    expect((await call('/api/status-card', { kind: 'cleared' }, { window: true })).status).toBe(200);
+    // Emergency answers any plain browser on this computer.
+    expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
+    expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
+    expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
+    expect((await call('/api/session')).json.roles).toEqual([]);
+    // The window clears network locks without the admin; a plain browser cannot.
+    expect((await call('/api/codes/clear-lockouts', {}, { window: true })).status).toBe(200);
+    expect((await call('/api/codes/clear-lockouts', {})).status).toBe(401);
+    // Trusting browsers needs the admin code typed again; turning it off does not.
+    expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
+    const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });
+    expect(on.json.says).toBe('Every browser on this computer now acts as the desk.');
+    expect((await call('/api/status-card', { kind: 'cleared' })).status).toBe(200);
+    expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: false }, { cookie: admin })).status).toBe(200);
+    expect(c.log.events.filter((e) => e.type === 'desk.config.changed').map((e) => (e.data as { section: string }).section)).toContain('deskTrust');
   });
 
   it('fails closed on a codes file it cannot read', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'openarena-codes-'));
+    const root = own.dir('codes');
     mkdirSync(join(root, 'machine'), { recursive: true });
     writeFileSync(join(root, 'machine', 'codes.json'), '{ not json');
-    const c = await startCore(cfg(root));
-    try {
-      const call = at(c);
-      const r = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
-      expect(r.status).toBe(409);
-      expect(r.json.says).toMatch(/cannot read its codes file/);
-      expect((await call('/api/desk')).json.accessFault).toMatch(/cannot read its codes file/);
-      expect(c.log.events.some((e) => e.type === 'desk.config.changed' && (e.data as { section: string }).section === 'codesUnreadable')).toBe(true);
-    } finally {
-      await c.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    const c = await own.start(cfg(root));
+    const call = at(c);
+    const r = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
+    expect(r.status).toBe(409);
+    expect(r.json.says).toMatch(/cannot read its codes file/);
+    expect((await call('/api/desk')).json.accessFault).toMatch(/cannot read its codes file/);
+    expect(c.log.events.some((e) => e.type === 'desk.config.changed' && (e.data as { section: string }).section === 'codesUnreadable')).toBe(true);
   });
 
   it('a spare computer that picks the USB folder before it restores leaves the event record there alone, and offers it', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'openarena-spare-'));
+    const root = own.dir('spare');
     const usb = join(root, 'usb');
     const base = join(usb, 'openarena-backup-unconfigured');
-    const signIn = async (c: RunningCore) => /fs_session=[^;]+/.exec((await at(c)('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).setCookie ?? '')![0];
-    const old = await startCore(cfg(join(root, 'old')));
+    const old = await own.start(cfg(join(root, 'old')));
     for (let i = 0; i < 20; i += 1) old.append({ program: 'ftc', eventKey: 'unconfigured', source: 'openarena', confidence: 'authoritative', visibility: 'private', type: 'desk.config.changed', data: { section: 'test', byRole: 'admin' } });
-    expect((await at(old)('/api/backup/location', { path: usb }, { cookie: await signIn(old) })).json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+    expect((await at(old)('/api/backup/location', { path: usb }, { cookie: await setAdminCode(old) })).json).toMatchObject({ ok: true, firstBackup: { ok: true } });
     await old.close();
     const record = readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8');
-    const spare = await startCore(cfg(join(root, 'spare')));
-    try {
-      const set = await at(spare)('/api/backup/location', { path: usb }, { cookie: await signIn(spare) });
-      expect(set.json).toMatchObject({ ok: true, firstBackup: { ok: true } });
-      expect(set.json.warnings.join(' ')).toContain('The folder openarena-backup-unconfigured already holds a different or longer event log');
-      expect(readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8')).toBe(record);
-      const b = (await at(spare)('/api/backup')).json;
-      expect(b.kept).toMatchObject({ path: base, name: 'openarena-backup-unconfigured' });
-      expect(b.lastBackup.ok).toBe(true);
-    } finally {
-      await spare.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    const spare = await own.start(cfg(join(root, 'spare')));
+    const set = await at(spare)('/api/backup/location', { path: usb }, { cookie: await setAdminCode(spare) });
+    expect(set.json).toMatchObject({ ok: true, firstBackup: { ok: true } });
+    expect(set.json.warnings.join(' ')).toContain('The folder openarena-backup-unconfigured already holds a different or longer event log');
+    expect(readFileSync(join(base, 'logs', 'openarena%3Aunconfigured.ndjson'), 'utf8')).toBe(record);
+    const b = (await at(spare)('/api/backup')).json;
+    expect(b.kept).toMatchObject({ path: base, name: 'openarena-backup-unconfigured' });
+    expect(b.lastBackup.ok).toBe(true);
   });
 
   it('backs up to this computer by default, and stages a restore that runs only after a clean stop from here', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'openarena-restore-'));
+    const root = own.dir('restore');
     const opts = { defaultBackupDir: join(root, 'backups') };
-    let c = await startCore(cfg(root), opts);
-    try {
-      let call = at(c);
-      const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN });
-      const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
-      const b = (await call('/api/backup')).json;
-      expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
-      expect(b.warnings[0]).toMatch(/folder on this computer/);
-      expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
-      expect((await call('/api/backup/now', {})).status).toBe(200);
-      const from = join(root, 'backups', 'openarena-backup-unconfigured');
-      const check = await call('/api/backup/restore/check', { path: from }, { cookie: admin });
-      expect(check.json).toMatchObject({ ok: true, eventKey: 'unconfigured', otherEvent: null });
-      expect(typeof check.json.throughSeq).toBe('number');
-      expect((await call('/api/backup/restore', { path: from, adminCode: ADMIN }, { cookie: admin })).json.says).toBe('Confirm the restore in the dialog first.');
-      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: 'Wrong-Code-99' }, { cookie: admin })).status).toBe(403);
-      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
-      expect((await call('/api/backup')).json.staged).toMatchObject({ label: 'openarena-backup-unconfigured', armed: true });
-      expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is cancelled. Nothing was changed.');
-      expect((await call('/api/backup')).json.staged).toBeNull();
+    let c = await own.start(cfg(root), opts);
+    let call = at(c);
+    const admin = await setAdminCode(c);
+    const b = (await call('/api/backup')).json;
+    expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
+    expect(b.warnings[0]).toMatch(/folder on this computer/);
+    expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
+    expect((await call('/api/backup/now', {})).status).toBe(200);
+    const from = join(root, 'backups', 'openarena-backup-unconfigured');
+    const check = await call('/api/backup/restore/check', { path: from }, { cookie: admin });
+    expect(check.json).toMatchObject({ ok: true, eventKey: 'unconfigured', otherEvent: null });
+    expect(typeof check.json.throughSeq).toBe('number');
+    expect((await call('/api/backup/restore', { path: from, adminCode: ADMIN }, { cookie: admin })).json.says).toBe('Confirm the restore in the dialog first.');
+    expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: 'Wrong-Code-99' }, { cookie: admin })).status).toBe(403);
+    expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+    expect((await call('/api/backup')).json.staged).toMatchObject({ label: 'openarena-backup-unconfigured', armed: true });
+    expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is cancelled. Nothing was changed.');
+    expect((await call('/api/backup')).json.staged).toBeNull();
 
-      // A stop that is not the operator's (a crash or a supervisor kill) never applies it.
-      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
-      await c.close();
-      c = await startCore(cfg(root), opts);
-      call = at(c);
-      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
-      expect((await call('/api/backup')).json.staged).toMatchObject({ armed: false });
+    // A stop that is not the operator's (a crash or a supervisor kill) never applies it.
+    expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+    await c.close();
+    c = await own.start(cfg(root), opts);
+    call = at(c);
+    expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
+    expect((await call('/api/backup')).json.staged).toMatchObject({ armed: false });
 
-      // Staged again, then a clean stop from here: the next start restores.
-      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
-      await c.close(undefined, { operator: true });
-      c = await startCore(cfg(root), opts);
-      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(true);
-      expect((await at(c)('/api/backup')).json.staged).toBeNull();
-    } finally {
-      await c.close();
-      rmSync(root, { recursive: true, force: true });
-    }
+    // Staged again, then a clean stop from here: the next start restores.
+    expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+    await c.close(undefined, { operator: true });
+    c = await own.start(cfg(root), opts);
+    expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(true);
+    expect((await at(c)('/api/backup')).json.staged).toBeNull();
   });
 });
