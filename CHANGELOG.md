@@ -10,6 +10,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Pits on Teams**: once there is a pit layout, the Teams page shows each team's pit from it, and asks before a team with a pit leaves the list. Pits typed in before stay in the event's team list.
 - **Match end on a full or failing disk**: a match ends on every screen when its clock runs out, even when the event log cannot be written. OpenArena logs the end, with its own time, once the disk works.
 - **No-show labels**: a team whose no-show was corrected away is no longer labeled as a no-show on Results, Matches, and Schedule, or in schedule.csv.
+- **Fouls from two head referee panels**: when two people add the same foul at the same moment, both count. A tap sent again after a lost answer counts once.
 
 ## 0.1.0-beta.8
 

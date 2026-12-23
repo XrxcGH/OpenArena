@@ -118,6 +118,9 @@ export const CLAIM_LIVE_MS = 30_000;
 /** Kill switch for station claims: false lets any scorer tablet send for any station, as before. */
 export const STATION_CLAIMS = true;
 
+/** How many foul taps a match remembers, so one sent again because its answer was lost counts once. */
+const TAPS_KEPT = 20;
+
 function has(actor: Actor, ...roles: Role[]): boolean {
   return roles.some((r) => actor.roles.includes(r));
 }
@@ -1076,36 +1079,45 @@ export class Engine {
   /**
    * The head referee sets values on the panel, with a reason. A null value clears an earlier adjustment.
    * While the match runs, only the head referee's own values (fouls) are open.
+   * `add` changes a foul count by a number, so the same foul added on two panels at once counts twice. Each has the
+   * tap's own id in `tap`: one sent again, because its answer was lost, counts once.
    */
-  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; reason?: unknown }): CommandResult {
+  adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; add?: unknown; tap?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
     if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
+    const tap = typeof input.tap === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(input.tap) ? input.tap : null;
+    if (tap && prev?.taps?.includes(tap)) return { ok: true, events: [] };
     const closed = this.#reviewClosed(record, 'Values other than fouls can change');
     if (closed && record.state !== 'running') return refuse(closed);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length < 3 || reason.length > 200) return refuse('Type a reason for the change (3 to 200 characters).', 422);
-    const values = input.values;
+    const paths = allPaths(this.pack()!, record.match.sides);
+    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
+    // Zero and not set are the same foul count.
+    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
+    let values = input.values;
+    if (input.add !== undefined) {
+      const add = Object.entries((input.add ?? {}) as Record<string, unknown>);
+      if (!tap || add.length === 0 || !add.every(([k, by]) => Number.isInteger(by) && own(k) && paths.get(k)!.field.kind === 'count')) return refuse('That foul change is not readable. Reload the head referee page.', 422);
+      values = Object.fromEntries(add.map(([k, by]) => [k, Math.max(paths.get(k)!.field.min ?? 0, Number(prev?.flat?.[k] ?? zero[k] ?? 0) + (by as number))]));
+    }
     if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The change has no values.', 422);
     const set: Record<string, unknown> = {};
     const cleared: string[] = [];
     for (const [k, v] of Object.entries(values)) (v === null ? cleared.push(k) : (set[k] = v));
     const problems = entryProblems(this.pack()!, { stationId: HEAD_REFEREE_STATION, side: FIELD_STATION_SIDE, fields: [] }, record.match.sides, set);
     if (problems.length > 0) return refuse('The change was not saved.', 422, problems);
-    const paths = allPaths(this.pack()!, record.match.sides);
-    const own = (k: string) => paths.get(k)?.field.entry === 'headReferee';
     if (closed && !Object.keys(values).every(own)) return refuse(closed);
-    const prev = this.state.scoring.entries[record.match.matchKey]?.[HEAD_REFEREE_STATION];
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];
     const rev = (prev?.rev ?? 0) + 1;
-    // Zero and not set are the same foul count.
-    const zero = flattenBreakdown(emptyBreakdown(this.pack()!, record.match.sides));
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
-    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}) };
+    const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.#nowIso(), reason, ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: FIELD_STATION_SIDE, scorerRole: HEAD_REFEREE_STATION, rev, pack }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
     return { ok: true, events: [ev] };
   }

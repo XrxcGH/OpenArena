@@ -225,7 +225,8 @@ describe('values in words', () => {
     const why = settleReason('Gears scored in TELEOP \u00b7 TELEOP \u00b7 Red', [{ who: 'Red 1', value: '8' }, { who: 'Red 2', value: '7' }], '8');
     expect(why).toBe('Settled a difference on Gears scored in TELEOP \u00b7 TELEOP \u00b7 Red: Red 1 said 8, Red 2 said 7. Set to 8.');
     expect(settleReason('x'.repeat(300), [], '1').length).toBeLessThanOrEqual(200);
-    expect(foulReason('Minor fouls committed by Blue', 2)).toBe('Minor fouls committed by Blue: set to 2 on the head referee panel.');
+    expect(foulReason('Minor fouls committed by Blue', 1)).toBe('Minor fouls committed by Blue: 1 added on the head referee panel.');
+    expect(foulReason('Minor fouls committed by Blue', -2)).toBe('Minor fouls committed by Blue: 2 taken off on the head referee panel.');
   });
 });
 

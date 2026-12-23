@@ -75,6 +75,7 @@ export const MESSAGES = {
   'review.diffOne': m('review.diffOne', 'One value differs between {stations}.', 'Settle it, then commit.'),
   'review.diffOneStations': m('review.diffOneStations', 'One value differs between stations.', 'Settle it, then commit.'),
   'review.elseAgrees': m('review.elseAgrees', 'Everything else agrees.', ''),
+  'review.tapLost': m('review.tapLost', 'The last foul tap got no answer.', 'Check that the count is right, then tap again if it is not.'),
   'review.foulsAsk': m('review.foulsAsk', 'Fouls are not checked yet.', 'Press Fouls checked once the counts and any disqualification are right. The desk sees it.'),
   'review.foulsDone': m('review.foulsDone', 'Fouls checked at {time}.', 'Changing a foul or a disqualification clears this.'),
   'review.lost': m('review.lost', '{station} was marked lost: {count} of its {values} not set.', 'Set them below, or score them as zero with a reason.'),
