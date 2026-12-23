@@ -49,6 +49,9 @@
   --pit-text: calc(40 * var(--px));
   --pit-dim: calc(36 * var(--px));
   --pit-head: calc(28 * var(--px));
+  /* The pit list is read from 5 m: 48 px in 53 px rows. */
+  --pit-list: calc(48 * var(--px));
+  --pit-listrow: calc(53 * var(--px));
 
   /* Program tier (broadcast, inside title safe), for full-screen program plates */
   --p-score: calc(96 * var(--px));

@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
-import { PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
+import { PIT_LIST_ROWS, PIT_RANK_ROWS, PIT_SCHEDULE_ROWS, fieldLabel, type MatchResult } from '../shared/model.js';
 import { ARENA_WORDS, ESTIMATE, PIT_WORDS, SAYS, SCHEDULED, TIMER_WORDS, allianceTag, stationNextLine } from '../shared/says.js';
-import { deckCard, nowCard, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
+import { deckCard, nowCard, pitListPages, rankingsNote, rankingsPages, scheduleView } from '../pit/pit-view.js';
 import { stationChip, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -211,6 +211,33 @@ describe('the pit rankings', () => {
 
   it('is null before the first match is committed', () => {
     expect(rankingsPages(schedule(2, 'loaded'))).toBeNull();
+  });
+});
+
+describe('the pit list', () => {
+  const world = (n: number, area = (_i: number) => 'Gym') =>
+    stateWith([], { teams: { ...Object.fromEntries(Array.from({ length: n }, (_, i) => [String(101 + i), `Team ${i}`])) }, pits: { byTeam: Object.fromEntries(Array.from({ length: n }, (_, i) => [String(100 + n - i), { area: area(i), pit: `A${i + 1}` }])) } });
+
+  it('is empty while the list is off, or no team has a pit', () => {
+    expect(pitListPages(stateWith([]), false).pages).toEqual([]);
+    expect(pitListPages(stateWith([], { pits: { byTeam: {} } }), true).pages).toEqual([]);
+  });
+
+  it('goes by team number, with names while two pages hold them, then twice the teams on a row', () => {
+    const few = pitListPages(world(12), false);
+    expect(few).toMatchObject({ names: true, across: 1, missing: false });
+    expect(few.pages.map((p) => p.teams.length)).toEqual([PIT_LIST_ROWS, 2]);
+    expect(few.pages[0]).toMatchObject({ area: '', teams: [{ team: '101', name: 'Team 0', pit: 'A12' }, { team: '102' }, { team: '103' }, {}, {}, {}, {}, {}, {}, {}] });
+    expect(pitListPages(world(60), false)).toMatchObject({ names: false, across: 2, pages: { length: 3 } });
+    expect(pitListPages(world(40), true)).toMatchObject({ names: true, across: 2, pages: { length: 2 } });
+    expect(pitListPages(world(70), true)).toMatchObject({ names: false, across: 4, pages: { length: 2 } });
+  });
+
+  it('gives each area its own pages, and says when a team is missing', () => {
+    const two = pitListPages(world(14, (i) => (i % 2 ? 'Hall 10' : 'Hall 2')), false);
+    expect(two.pages.map((p) => [p.area, p.teams.length])).toEqual([['Hall 2', 7], ['Hall 10', 7]]);
+    const state = world(5);
+    expect(pitListPages({ ...state, teams: { ...state.teams, '99999': 'Late Team' } }, false).missing).toBe(true);
   });
 });
 

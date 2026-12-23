@@ -2,15 +2,17 @@
 /**
  * What the pit screen shows, as plain data: the now strip (the match on the
  * field, or the last result between matches, or the host's status card),
- * the on-deck card, one page of rankings, and the schedule with the on-deck
- * row marked. Pure functions of public state, so tests run them in Node and
+ * the on-deck card, one page of rankings or of the pit list, and the schedule
+ * with the on-deck row marked. Pure functions of public state, so tests run them in Node and
  * pit.js only turns them into elements.
  *
- * Privacy: team numbers and team names only.
+ * Privacy: team numbers and team names only, plus pits while the host has the
+ * pit list on.
  */
 
 import { clockView } from '../shared/clock.js';
 import {
+  PIT_LIST_ROWS,
   PIT_RANK_ROWS,
   PIT_SCHEDULE_ROWS,
   deckRows,
@@ -28,6 +30,7 @@ import {
   shownScoreView,
   sideLabel,
   statusTag,
+  teamName,
 } from '../shared/model.js';
 import { ARENA_WORDS, PIT_WORDS, SAYS, STATUS_CARD_LABELS, nowCardLine, onDeckNote, pageOf } from '../shared/says.js';
 
@@ -214,4 +217,34 @@ export function rankingsPages(state) {
  */
 export function rankingsNote(asOf, page, total) {
   return nowCardLine([asOf, total > 1 ? pageOf(page + 1, total) : '']);
+}
+
+/** More pages than this, and the pit list leaves out the names to hold twice the teams. */
+const PAGES_WITH_NAMES = 2;
+
+/**
+ * The pit list in pages, by team number, one area at a time. Empty while the
+ * host has the list off or no team has a pit. `across` is how many teams share
+ * a row; a page fills down, then across.
+ * @param {PublicState} state
+ * @param {boolean} wide The list has the whole width of a wide screen.
+ * @returns {{ pages: Array<{ area: string, teams: Array<{ team: string, name: string, pit: string }> }>, names: boolean, across: number, missing: boolean }}
+ */
+export function pitListPages(state, wide) {
+  const byTeam = state.pits?.byTeam ?? {};
+  /** @type {Map<string, Array<{ team: string, name: string, pit: string }>>} */
+  const areas = new Map();
+  for (const [team, { area, pit }] of Object.entries(byTeam)) areas.set(area, [...(areas.get(area) ?? []), { team, name: teamName(state, team), pit }]);
+  /** @param {string} a @param {string} b */
+  const inOrder = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+  const lists = [...areas].sort(([a], [b]) => inOrder(a, b)).map(([area, teams]) => ({ area: areas.size > 1 ? area : '', teams: teams.sort((a, b) => inOrder(a.team, b.team)) }));
+  let across = wide ? 2 : 1;
+  const names = lists.reduce((n, l) => n + Math.ceil(l.teams.length / (across * PIT_LIST_ROWS)), 0) <= PAGES_WITH_NAMES;
+  if (!names) across *= 2;
+  return {
+    pages: lists.flatMap((l) => pages(l.teams, across * PIT_LIST_ROWS).map((teams) => ({ area: l.area, teams }))),
+    names,
+    across,
+    missing: Object.keys(state.teams ?? {}).some((t) => !byTeam[t]),
+  };
 }

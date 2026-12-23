@@ -290,6 +290,8 @@ export const nowCardLine = (parts) => parts.filter(Boolean).join(' \u00b7 ');
 export const PIT_WORDS = {
   lastResult: 'Last result',
   scoreUnofficial: 'Score unofficial',
+  pits: 'Pits',
+  notListed: 'Team not on this list? Ask the event staff.',
 };
 
 /** The pit's small playoff alliance tag beside a side's teams: "A1". @param {number} n */

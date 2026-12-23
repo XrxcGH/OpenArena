@@ -373,8 +373,8 @@ function PitListSwitch() {
   };
   return (
     <>
-      <Switch checked={desk.event?.pitList === true} label="Share the pit list with the screens" disabled={busy} onChange={(v) => void set(v)} />
-      <p className="hint">While it is on, screens on the event network can read each team's area and pit. The pit display does not show them yet. Locks and reasons stay at the desk.</p>
+      <Switch checked={desk.event?.pitList === true} label="Show the pit list on the pit display" disabled={busy} onChange={(v) => void set(v)} />
+      <p className="hint">While it is on, the pit display takes turns between the rankings and each team's pit, and any device on the event network can read the list. Locks and reasons stay at the desk.</p>
       {problem ? <Problems items={[problem]} /> : null}
     </>
   );
