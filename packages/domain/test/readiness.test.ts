@@ -17,7 +17,7 @@ const happy = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({
   qualMatches: 24,
   published: true,
   lan: { listening: ['192.168.1.20'], pending: [], problem: null },
-  codes: { scorer: true, official: true },
+  defaultCode: false,
   scorers: [
     { label: 'Red', here: true },
     { label: 'Blue', here: true },
@@ -45,13 +45,20 @@ describe('readinessItems', () => {
   });
 
   it('counts warnings in the headline', () => {
-    const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null }, codes: { scorer: false, official: false } }));
-    expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network', 'codes']);
-    expect(readinessHeadline(items)).toBe('4 things to check before the first match.');
-    expect(item(items, 'codes').says).toBe('Scorer code not set: scorer tablets cannot sign in. Official code not set: no one can unload a stopped match, set a replay, or correct a score.');
+    const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null } }));
+    expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network']);
+    expect(readinessHeadline(items)).toBe('3 things to check before the first match.');
     expect(readinessHeadline(readinessItems(happy({ teams: 0 })))).toBe('1 thing to check before the first match.');
     expect(item(readinessItems(happy({ teams: 1 })), 'teams').says).toBe('1 team.');
     noDashes(items);
+  });
+
+  it('notes the default admin code without counting it', () => {
+    expect(item(readinessItems(happy()), 'adminCode')).toBeUndefined();
+    const items = readinessItems(happy({ defaultCode: true }));
+    expect(item(items, 'adminCode')).toMatchObject({ tone: 'ok', page: 'roles' });
+    expect(item(items, 'adminCode').says).toMatch(/still the default, 2027/);
+    expect(readinessHeadline(items)).toBe('Ready for the first match.');
   });
 
   it('names scorer stations here and missing', () => {

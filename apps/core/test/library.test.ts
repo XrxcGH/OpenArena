@@ -1,18 +1,40 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../src/config.js';
 import { configFromEnv } from '../src/config.js';
 import { startCore } from '../src/core.js';
 import { EventLibrary, LIBRARY_SAYS, LOBBY_KEY, resolveEventFolder } from '../src/desk/library.js';
 
+// One rename can be made to fail, the way Windows refuses a folder another program has open.
+const locked = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const rename: typeof fs.renameSync = (from, to) => {
+    if (from === locked.path) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+    fs.renameSync(from, to);
+  };
+  return { ...fs, renameSync: rename };
+});
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  const rm: typeof fs.rm = async (path, options) => {
+    if (path === locked.path) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    await fs.rm(path, options);
+  };
+  return { ...fs, rm };
+});
+
 let dir: string;
 let root: string;
 let machine: string;
 
 beforeEach(() => {
+  locked.path = '';
   dir = mkdtempSync(join(tmpdir(), 'openarena-library-'));
   root = join(dir, 'events');
   machine = join(dir, 'machine');
@@ -212,6 +234,137 @@ describe('EventLibrary', () => {
     lib().setCurrent('shop-a', null);
     rmSync(join(root, 'shop-a'), { recursive: true, force: true });
     expect(resolveEventFolder(libConfig()).home).toBe(true);
+  });
+
+  it('delete() removes one event, its restore copies, and its library entry, and nothing else', async () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    writeEvent('shop-a-before-restore-1766000000000', readyEvent('shop-a'));
+    writeEvent('shop-a-2', readyEvent('shop-a-2'));
+    writeEvent('shop-a-2-before-restore-1766000000000', readyEvent('shop-a-2'));
+    const l = lib();
+    const made = l.create();
+    l.setCurrent('shop-a', { fromEventKey: null, byRole: 'admin' });
+    l.setCurrent('shop-a-2', null);
+    expect(l.list().find((e) => e.id === 'shop-a')!.restoreCopies).toBe(1);
+    const r = l.delete('shop-a');
+    expect(r).toMatchObject({ ok: true, eventKey: 'shop-a', copies: 1 });
+    expect(l.list().map((e) => e.id)).toEqual([made, 'shop-a-2']);
+    expect(await l.clearDeleted((r as { aside: string }).aside)).toBe(true);
+    expect(readdirSync(root).sort()).toEqual([made, 'shop-a-2', 'shop-a-2-before-restore-1766000000000']);
+    expect(l.recent().map((e) => e.id)).toEqual(['shop-a-2']);
+    expect(l.delete(made).ok).toBe(true);
+    expect(JSON.parse(readFileSync(join(machine, 'library.json'), 'utf8')).roots[root]).toMatchObject({ current: 'shop-a-2', openedAt: { 'shop-a-2': expect.any(String) }, made: [], openMarker: null });
+  });
+
+  it('delete() takes damaged and unfinished events, and refuses the current one, unknown ids, paths, and restore copies', () => {
+    writeEvent('open', readyEvent('open'));
+    writeEvent('broken', '{ not json');
+    writeEvent('half', readyEvent('', { wizardCompletedAt: null }));
+    writeEvent('open-before-restore-1', readyEvent('open'));
+    mkdirSync(join(root, 'not-an-event'));
+    const l = lib();
+    l.setCurrent('open', null);
+    expect(l.delete('broken')).toMatchObject({ ok: true, eventKey: null });
+    expect(l.delete('half')).toMatchObject({ ok: true, eventKey: null });
+    expect(l.delete('open')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen });
+    for (const bad of ['nope', '..', '../machine', '.', '', 'open-before-restore-1', 'not-an-event', 'Open']) expect(l.delete(bad), bad).toMatchObject({ ok: false, status: 404, says: LIBRARY_SAYS.unknown });
+    expect(existsSync(join(machine, 'library.json'))).toBe(true);
+    expect(existsSync(join(root, 'not-an-event'))).toBe(true);
+    expect(existsSync(join(root, 'open-before-restore-1'))).toBe(true);
+  });
+
+  it('delete() never follows a link: not for the event, and not inside it', async () => {
+    const outside = join(dir, 'outside');
+    mkdirSync(join(outside, 'logs'), { recursive: true });
+    writeFileSync(join(outside, 'event.json'), JSON.stringify(readyEvent('outside')));
+    symlinkSync(outside, join(root, 'linked'), 'junction');
+    writeEvent('shop-a', readyEvent('shop-a'));
+    symlinkSync(outside, join(root, 'shop-a', 'exports'), 'junction');
+    symlinkSync(outside, join(root, 'shop-a-before-restore-1'), 'junction');
+    const l = lib();
+    expect(l.delete('linked')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteLinked });
+    const r = l.delete('shop-a');
+    expect(r).toMatchObject({ ok: true, copies: 0 });
+    expect(await l.clearDeleted((r as { aside: string }).aside)).toBe(true);
+    expect(existsSync(join(root, 'shop-a'))).toBe(false);
+    expect(existsSync(join(outside, 'event.json'))).toBe(true);
+    expect(existsSync(join(outside, 'logs'))).toBe(true);
+  });
+
+  it('a locked folder leaves the event, its copies, and library.json as they were', () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    writeEvent('shop-a-before-restore-1', readyEvent('shop-a'));
+    writeEvent('shop-a-before-restore-2', readyEvent('shop-a'));
+    const l = lib();
+    l.setCurrent('shop-a', null);
+    l.setCurrent(null, null);
+    const before = readFileSync(join(machine, 'library.json'), 'utf8');
+    for (const name of ['shop-a', 'shop-a-before-restore-2']) {
+      locked.path = join(root, name);
+      expect(l.delete('shop-a'), name).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteFailed });
+      expect(readdirSync(root).sort()).toEqual(['shop-a', 'shop-a-before-restore-1', 'shop-a-before-restore-2']);
+      expect(readFileSync(join(machine, 'library.json'), 'utf8')).toBe(before);
+    }
+  });
+
+  it('the next start removes what a delete left behind, but not while that event is still here', async () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    writeEvent('shop-b', readyEvent('shop-b'));
+    const l = lib();
+    expect(l.delete('shop-a').ok).toBe(true);
+    mkdirSync(join(root, '.deleting-shop-b-abc123', 'shop-b-before-restore-1'), { recursive: true });
+    mkdirSync(join(root, '.deleting'));
+    expect(l.list().map((e) => e.id)).toEqual(['shop-b']);
+    await l.sweepDeleted();
+    expect(readdirSync(root).sort()).toEqual(['.deleting', '.deleting-shop-b-abc123', 'shop-b']);
+  });
+
+  it('the next start removes what a delete left behind even when a new event took the folder name', async () => {
+    const l = lib();
+    const id = l.create();
+    writeEvent(id, readyEvent('old'));
+    writeEvent(`${id}-before-restore-1`, readyEvent('old'));
+    const r = l.delete(id) as { aside: string };
+    // Whichever part is stuck, the folder still shows that the delete went through.
+    for (const stuck of [`${id}-before-restore-1`, id]) {
+      locked.path = join(r.aside, stuck);
+      expect(await l.clearDeleted(r.aside), stuck).toBe(false);
+      expect(existsSync(join(r.aside, id)), stuck).toBe(true);
+    }
+    expect(l.create()).toBe(id);
+    writeEvent(id, readyEvent('new'));
+    locked.path = '';
+    await l.sweepDeleted();
+    expect(readdirSync(root)).toEqual([id]);
+    expect(l.list()[0]!.eventKey).toBe('new');
+  });
+
+  // Windows keeps a folder that a program runs in. Other systems let it go.
+  it.runIf(process.platform === 'win32')('a folder still in use deep in the event does not hold the answer up', async () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    const r = lib().delete('shop-a') as { aside: string };
+    const deep = join(r.aside, 'shop-a', 'logs', 'a', 'b');
+    mkdirSync(deep, { recursive: true });
+    const holder = spawn(process.execPath, ['-e', "console.log('in'); setInterval(() => {}, 1000)"], { cwd: deep });
+    try {
+      await once(holder.stdout, 'data');
+      const from = Date.now();
+      expect(await lib().clearDeleted(r.aside)).toBe(false);
+      expect(Date.now() - from).toBeLessThan(4000);
+    } finally {
+      holder.kill();
+      await once(holder, 'exit');
+    }
+    expect(await lib().clearDeleted(r.aside)).toBe(true);
+  }, 90_000);
+
+  it('list() marks events with the same name and dates, so the delete dialog can name their folders', () => {
+    writeEvent('shop-a', readyEvent('shop-a'));
+    writeEvent('shop-a-copy', readyEvent('shop-b', { name: 'Shop practice shop-a' }));
+    writeEvent('shop-a-later', readyEvent('shop-c', { name: 'Shop practice shop-a', startDate: '2027-02-16', endDate: '2027-02-17' }));
+    writeEvent('no-name', readyEvent('shop-d', { name: '', shortName: '' }));
+    writeEvent('no-name-2', readyEvent('shop-e', { name: '', shortName: '' }));
+    expect(lib().list().filter((e) => e.sameName).map((e) => e.id)).toEqual(['shop-a', 'shop-a-copy']);
   });
 
   it('refusal sentences carry no dash', () => {

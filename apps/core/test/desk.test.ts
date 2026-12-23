@@ -81,18 +81,18 @@ describe('route allowlist', () => {
 });
 
 describe('first-run wizard', () => {
-  it('ships with no codes and asks for the wizard', async () => {
+  it('ships with no code set and asks for the wizard', async () => {
     const d = await desk();
     expect(d.wizard.needed).toBe(true);
     expect(d.wizard.missing).toContain('Set the admin code.');
-    expect(d.roles.every((r) => !r.codeSet)).toBe(true);
+    expect(d.adminCode).toEqual({ set: false, isDefault: false });
     const r = await call('/api/event/settings', { settings: { name: 'x' } });
     expect(r.status).toBe(409);
     expect(r.json.says).toBe('Set the admin code first. The admin code is step 1 of the first-run wizard.');
   });
 
   it('refuses weak or mismatched admin codes', async () => {
-    expect((await call('/api/wizard/admin-code', { code: 'short', confirm: 'short' })).json.says).toMatch(/at least 8 characters/);
+    expect((await call('/api/wizard/admin-code', { code: '202', confirm: '202' })).json.says).toMatch(/at least 4 characters/);
     expect((await call('/api/wizard/admin-code', { code: '12345678', confirm: '12345678' })).json.says).toMatch(/straight run/);
     expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: 'other' })).json.says).toMatch(/do not match/);
   });
@@ -250,23 +250,27 @@ describe('teams', () => {
   });
 });
 
-describe('roles and codes', () => {
-  it('sets a desk code with the admin code, and refuses reusing the admin code', async () => {
-    expect((await call('/api/codes/set', { role: 'desk', code: 'Marigold-77', confirm: 'Marigold-77' })).status).toBe(403);
-    const same = await call('/api/codes/set', { role: 'desk', code: ADMIN, confirm: ADMIN, adminCode: ADMIN });
-    expect(same.json.says).toMatch(/already the Admin code/);
-    const ok = await call('/api/codes/set', { role: 'desk', code: 'Marigold-77', confirm: 'Marigold-77', adminCode: ADMIN });
-    expect(ok.status).toBe(200);
-    expect((await desk()).roles.find((r) => r.role === 'desk')?.codeSet).toBe(true);
+describe('roles and the admin code', () => {
+  it('changes the admin code only with the current one, and keeps this device signed in', async () => {
+    const next = 'Marigold-77';
+    expect((await call('/api/codes/change', { code: next, confirm: next })).status).toBe(403);
+    expect((await call('/api/codes/change', { code: next, confirm: next, adminCode: 'not-it' })).status).toBe(403);
+    expect((await call('/api/codes/change', { code: next, confirm: 'other', adminCode: ADMIN })).json.says).toMatch(/do not match/);
+    expect((await call('/api/codes/change', { code: '0000', confirm: '0000', adminCode: ADMIN })).status).toBe(400);
+    expect((await call('/api/codes/change', { code: next, confirm: next, adminCode: ADMIN })).status).toBe(200);
+    expect((await desk()).session?.role).toBe('admin');
+    expect((await call('/api/codes/change', { code: ADMIN, confirm: ADMIN, adminCode: next })).status).toBe(200);
+    // The old route that set a code for each role is gone.
+    expect((await call('/api/codes/set', { role: 'desk', code: next, confirm: next, adminCode: ADMIN })).status).toBe(404);
   });
 
   it('refuses a code in the address and a cross-site POST', async () => {
-    expect((await call('/api/session?code=Marigold-77', { role: 'desk' })).json.says).toBe('Codes are never accepted in an address or a header. Sign in on the sign-in page.');
-    expect((await call('/api/session', { role: 'desk', code: 'Marigold-77' }, { Origin: 'http://evil.example' })).status).toBe(403);
+    expect((await call('/api/session?code=2027', { role: 'desk' })).json.says).toBe('Codes are never accepted in an address or a header. Sign in on the sign-in page.');
+    expect((await call('/api/session', { role: 'desk', code: ADMIN }, { Origin: 'http://evil.example' })).status).toBe(403);
   });
 
   it('refuses QR sign-in for the admin code', async () => {
-    expect((await call('/api/session', { role: 'admin', code: ADMIN, viaQr: true })).json.says).toMatch(/never offered for the Admin or Field lead/);
+    expect((await call('/api/session', { role: 'admin', code: ADMIN, viaQr: true })).json.says).toMatch(/never offered for Admin or Field lead/);
   });
 
   it('signs out one role and keeps the rest', async () => {
@@ -275,7 +279,7 @@ describe('roles and codes', () => {
       return { status: res.status, json: (await res.json()) as any, setCookie: res.headers.get('set-cookie') };
     };
     expect((await own('/api/session/end', { role: 'desk' }, '')).json.says).toBe('This device is not signed in.');
-    const first = await own('/api/session', { role: 'desk', code: 'Marigold-77' }, '');
+    const first = await own('/api/session', { role: 'desk', code: ADMIN }, '');
     expect(first.status).toBe(200);
     const mine = /fs_session=[^;]+/.exec(first.setCookie ?? '')![0];
     expect((await own('/api/session', { role: 'admin', code: ADMIN }, mine)).status).toBe(200);

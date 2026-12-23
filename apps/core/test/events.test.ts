@@ -11,7 +11,6 @@ import { matchRoute } from '../src/routes.js';
 import { Device } from './device.js';
 
 const ADMIN = 'Kestrel-Harbor-42';
-const SCORER = 'scorer-shop-code-8841';
 
 let dir: string;
 let root: string;
@@ -163,11 +162,46 @@ describe('the Events list and the switch refusals', () => {
   });
 });
 
+describe('deleting an event while another is open', () => {
+  it('needs the admin, refuses the open event and bad ids, and keeps every backup and the other events', async () => {
+    expect(matchRoute('POST', '/api/events/delete')).toMatchObject({ role: 'admin', loopbackOnly: true });
+    writeEvent('old-a', readyEvent('shop-practice-old'));
+    writeEvent('old-a-before-restore-1766000000000', readyEvent('shop-practice-old'));
+    const backup = join(dir, 'backups', backupFolderName('shop-practice-old'));
+    mkdirSync(backup, { recursive: true });
+    writeFileSync(join(backup, 'event.json'), '{}');
+    expect((await desk()).library!.backupFolder).toBe(join(dir, 'backups'));
+    // A restore staged in the old event goes with it.
+    new RestoreStager(machine, join(root, 'old-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-old', writtenAt: null, throughSeq: null });
+
+    expect((await stranger.post('/api/events/delete', { id: 'old-a' })).status).toBe(401);
+    expect((await admin.post('/api/events/delete', { id: 'shop-a' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteOpen });
+    expect((await admin.post('/api/events/delete', { id: '../machine' })).status).toBe(404);
+    expect(existsSync(join(root, 'shop-a', 'event.json'))).toBe(true);
+
+    const listed = (await admin.get('/api/events')).body.events as Array<{ id: string; restoreCopies: number }>;
+    expect(listed.find((e) => e.id === 'old-a')!.restoreCopies).toBe(1);
+    expect((await admin.post('/api/events/delete', { id: 'old-a' })).body).toEqual({ ok: true, cleared: true, logged: true });
+    expect(readdirSync(root).sort()).toEqual(['shop-a', 'shop-b']);
+    expect(existsSync(join(backup, 'event.json'))).toBe(true);
+    expect(existsSync(join(machine, 'restore-pending.json'))).toBe(false);
+    expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.deleted', data: { eventKey: 'shop-practice-old', copies: 1, byRole: 'admin' } });
+  });
+
+  it('refuses while the backup folder is inside that event', async () => {
+    writeEvent('old-a', readyEvent('shop-practice-old'));
+    writeFileSync(join(machine, 'backup.json'), JSON.stringify({ path: join(root, 'old-a', 'backups'), label: 'Old' }));
+    expect((await admin.post('/api/events/delete', { id: 'old-a' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
+    expect(existsSync(join(root, 'old-a'))).toBe(true);
+    rmSync(join(machine, 'backup.json'));
+    rmSync(join(root, 'old-a'), { recursive: true, force: true });
+  });
+});
+
 describe('opening another event', () => {
   it('Stop All first, then robot control off, a backup, sessions ended, and desk.event.closed', async () => {
     // A scorer tablet signed in, a backup folder set, and the simulator robot on.
-    expect((await admin.post('/api/codes/set', { role: 'scorer', code: SCORER, confirm: SCORER, adminCode: ADMIN })).status).toBe(200);
-    expect((await scorer.post('/api/session', { role: 'scorer', code: SCORER })).status).toBe(200);
+    expect((await scorer.post('/api/session', { role: 'scorer', code: ADMIN })).status).toBe(200);
     core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
     expect(new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
     const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
@@ -200,6 +234,8 @@ describe('opening another event', () => {
     expect(info.library!.restartPending).toBe(true);
     expect(info.lan.restartReasons).toContain('eventSwitch');
     expect((await admin.post('/api/events/close', {})).body.says).toBe(LIBRARY_SAYS.switching);
+    expect((await admin.post('/api/events/delete', { id: 'shop-b' })).body.says).toBe(LIBRARY_SAYS.switching);
+    expect(existsSync(join(root, 'shop-b'))).toBe(true);
   });
 
   it('after the restart the other event is open, its log says who opened it, and the old log closed with the reason', async () => {
@@ -314,6 +350,20 @@ describe('the Events home', () => {
     await restart();
   });
 
+  it('deletes an old event from the Events home, and writes it in the lobby log', async () => {
+    expect(core.log.stream).toBe('openarena:home');
+    writeEvent('old-b', readyEvent('shop-practice-old'));
+    expect((await stranger.post('/api/events/delete', { id: 'old-b' })).status).toBe(401);
+    expect(existsSync(join(root, 'old-b'))).toBe(true);
+    const r = await admin.post('/api/events/delete', { id: 'old-b' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toEqual({ ok: true, cleared: true, logged: true });
+    expect(existsSync(join(root, 'old-b'))).toBe(false);
+    expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.event.deleted', visibility: 'private', data: { eventKey: 'shop-practice-old', copies: 0, byRole: 'admin' } });
+    expect((await admin.post('/api/events/delete', { id: 'old-b' })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.unknown });
+    expect((await admin.post('/api/events/delete', {})).status).toBe(400);
+  });
+
   it('a pinned run cannot switch, and says why', async () => {
     const d = mkdtempSync(join(tmpdir(), 'openarena-pinned-'));
     const pinned = await startCore({ ...config(), dataDir: join(d, 'event'), settingsDir: join(d, 'machine'), pinned: true });
@@ -321,6 +371,9 @@ describe('the Events home', () => {
     expect(info.library).toMatchObject({ enabled: false, pinnedSays: LIBRARY_SAYS.pinned, home: false });
     const r = await fetch(`http://127.0.0.1:${pinned.port}/api/events/new`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     expect(((await r.json()) as { says: string }).says).toBe(LIBRARY_SAYS.pinned);
+    const del = await fetch(`http://127.0.0.1:${pinned.port}/api/events/delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"id":"shop-a"}' });
+    expect(del.status).toBe(409);
+    expect(((await del.json()) as { says: string }).says).toBe(LIBRARY_SAYS.pinned);
     await pinned.close();
     rmSync(d, { recursive: true, force: true });
   });

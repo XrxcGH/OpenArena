@@ -11,7 +11,7 @@ import { says } from './messages.js';
 import type { MatchRecord, OpenArenaState } from './state.js';
 
 export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait';
-export type ReadyId = 'teams' | 'schedule' | 'network' | 'codes' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem';
 
 export interface ReadyItem {
   id: ReadyId;
@@ -29,7 +29,8 @@ export interface ReadinessInput {
   qualMatches: number;
   published: boolean;
   lan: { listening: string[]; pending: string[]; problem: string | null };
-  codes: { scorer: boolean; official: boolean };
+  /** The admin code is still the default. A note only: it never counts as something to check. */
+  defaultCode: boolean;
   /** Scorer stations and whether a tablet is here; null before the core serves the network. */
   scorers: Array<{ label: string; here: boolean }> | null;
   /** Open live feed sockets; null from an older core or before the network is served. */
@@ -80,14 +81,7 @@ function networkItem(i: ReadinessInput): ReadyItem {
   return { ...base, tone: 'warn', says: 'This computer only. Tablets cannot join until you pick the event network.' };
 }
 
-function codesItem(i: ReadinessInput): ReadyItem {
-  const base = { id: 'codes', label: 'Crew codes', page: 'roles' } as const;
-  if (i.codes.scorer && i.codes.official) return { ...base, tone: 'ok', says: 'Scorer and Official codes are set.' };
-  const parts: string[] = [];
-  if (!i.codes.scorer) parts.push('Scorer code not set: scorer tablets cannot sign in.');
-  if (!i.codes.official) parts.push('Official code not set: no one can unload a stopped match, set a replay, or correct a score.');
-  return { ...base, tone: 'warn', says: parts.join(' ') };
-}
+const DEFAULT_CODE_ITEM: ReadyItem = { id: 'adminCode', label: 'Admin code', page: 'roles', tone: 'ok', says: says('access.defaultCode') };
 
 function scorersItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'scorers', label: 'Scorer tablets', page: 'join' } as const;
@@ -132,8 +126,9 @@ function robotItem(i: ReadinessInput): ReadyItem {
 
 /** The ready check rows, in order. The robot row is there only when the program offers robot control. */
 export function readinessItems(i: ReadinessInput): ReadyItem[] {
-  const items = [teamsItem(i), scheduleItem(i), networkItem(i), codesItem(i), scorersItem(i), screensItem(i), backupItem(i)];
+  const items = [teamsItem(i), scheduleItem(i), networkItem(i), scorersItem(i), screensItem(i), backupItem(i)];
   if (i.robot.offered) items.push(robotItem(i));
+  if (i.defaultCode) items.push(DEFAULT_CODE_ITEM);
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
   return items;
 }

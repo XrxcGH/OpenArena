@@ -1,7 +1,7 @@
 /**
  * The join codes: one address per screen, station, and tablet role on the
  * event network. Pure, so the addresses are tested in Node. An address never
- * carries a code, a token, or a session: tablets ask for their role code on
+ * carries a code, a token, or a session: tablets ask for the admin code on
  * the tablet itself.
  */
 
@@ -44,7 +44,7 @@ export function stationSides(stations: readonly string[]): string[] {
 
 /**
  * Every join code for one network address, the pack's stations, and (with more
- * than one field) the field. Scorer codes name the event's scorer stations
+ * than one field) the field. Scorer join codes name the event's scorer stations
  * (red, blue, and field when the pack has field-wide entries), never driver
  * stations; without a list they name one scorer per side.
  */
@@ -60,9 +60,9 @@ export function joinTargets(baseUrl: string, stations: readonly string[], fieldI
     out.push({ id: `timer-${s}`, group: 'stations', title: `Field timer, ${stationWords(s)}`, purpose: `The match clock with ${stationWords(s)} in the corner.`, ...address(baseUrl, 's/timer/', [['station', s], field]) });
   }
   for (const s of scorers ?? stationSides(stations)) {
-    out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the scorer code on the tablet. Codes never go in a join code.', ...address(baseUrl, 's/score/', [['station', s], field]) });
+    out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the admin code on the tablet. It never goes in a join code.', ...address(baseUrl, 's/score/', [['station', s], field]) });
   }
-  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the Official code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
+  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the admin code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
   return out;
 }
 

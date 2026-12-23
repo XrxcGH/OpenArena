@@ -80,6 +80,7 @@ describe('envelope', () => {
     const samples: Array<{ type: string; visibility: AnyEnvelope['visibility']; data: Record<string, unknown> }> = [
       { type: 'desk.event.closed', visibility: 'private', data: { next: 'open', byRole: 'admin', robotStop: 'confirmed', matchesAborted: ['qm3'], sessionsEnded: 2 } },
       { type: 'desk.event.opened', visibility: 'private', data: { byRole: 'admin', fromEventKey: 'demo-practice-a' } },
+      { type: 'desk.event.deleted', visibility: 'private', data: { eventKey: 'demo-practice-b', copies: 1, byRole: 'admin' } },
       { type: 'desk.practice.opened', visibility: 'private', data: { matchKey: 'pm1', byRole: 'desk', unlisted: ['88801'], repeatOf: null } },
       { type: 'desk.practice.closed', visibility: 'public', data: { matchKey: 'pm1', outcome: 'kept', byRole: 'desk' } },
       { type: 'desk.robot.ftc.hub', visibility: 'private', data: { station: 'S1', team: '1001', kind: 'paired', robocolVersion: 124, sdk: '12.0, built September 2026' } },
@@ -117,6 +118,7 @@ describe('envelope', () => {
       const missing: Record<string, string[]> = {
         'desk.event.closed': ['data.next', 'data.byRole', 'data.robotStop', 'data.matchesAborted', 'data.sessionsEnded'],
         'desk.event.opened': ['data.byRole', 'data.fromEventKey'],
+        'desk.event.deleted': ['data.eventKey', 'data.copies', 'data.byRole'],
         'desk.practice.opened': ['data.matchKey', 'data.byRole', 'data.unlisted', 'data.repeatOf'],
         'desk.practice.closed': ['data.matchKey', 'data.outcome', 'data.byRole'],
         'desk.robot.ftc.hub': ['data.station', 'data.team', 'data.kind'],

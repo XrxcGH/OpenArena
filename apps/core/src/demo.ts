@@ -1,14 +1,14 @@
 /**
  * Demo mode: a fictional FTC scrimmage for training and for trying OpenArena
  * end to end. It sets the event up through the same API the operator UI and
- * the tablets use (codes, event, teams, schedule), then plays the first few
+ * the tablets use (admin code, event, teams, schedule), then plays the first few
  * matches the way a crew would: the desk loads and starts each match, the
  * scorer tablets enter, the head referee commits, and the desk posts.
  *
  * Everything here is fictional: the season pack is the fictional demo game,
  * the team numbers come from the program's fixture range, and the team names
  * are "Demo Team 1" and so on. Demo mode runs in its own folder and never
- * touches a real event or this computer's real codes.
+ * touches a real event or this computer's real admin code.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -18,16 +18,9 @@ import type { RunningCore } from './core.js';
 export const DEMO_PACK_ID = 'demo-fictional-ftc';
 export const DEMO_EVENT_KEY = 'demo-scrimmage';
 
-export interface DemoCodes {
-  admin: string;
-  desk: string;
-  official: string;
-  scorer: string;
-}
-
 export interface DemoOptions {
-  /** Codes to set. Absent: fresh random codes, printed for the person running the demo. */
-  codes?: DemoCodes;
+  /** The admin code to set. Absent: a fresh random one, printed for the person running the demo. */
+  adminCode?: string;
   teamCount?: number;
   matchesPerTeam?: number;
   /** Matches to play and post before handing over, so rankings and displays have something to show. */
@@ -40,7 +33,7 @@ export interface DemoOptions {
 }
 
 export interface DemoSetup {
-  codes: DemoCodes;
+  adminCode: string;
   eventKey: string;
   teams: string[];
   matchKeys: string[];
@@ -69,14 +62,10 @@ class DemoDevice {
 }
 
 /** Three short words and two digits, easy to type on a tablet. */
-function demoCode(): string {
+export function randomDemoCode(): string {
   const words = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fjord', 'grove', 'harbor', 'indigo', 'juniper', 'kestrel', 'lumen', 'maple', 'nimbus', 'orbit', 'pebble'];
   const b = randomBytes(5);
   return `${words[b[0]! % 16]}-${words[b[1]! % 16]}-${words[b[2]! % 16]}-${(b[3]! % 90) + 10}`;
-}
-
-export function randomDemoCodes(): DemoCodes {
-  return { admin: demoCode(), desk: demoCode(), official: demoCode(), scorer: demoCode() };
 }
 
 /** A seeded number source for the demo scores (mulberry32). */
@@ -130,24 +119,23 @@ export function demoEventSettings(date: string, timeZone: string): EventSettings
 }
 
 /**
- * Sets up the demo scrimmage on a freshly started core with no codes and no
+ * Sets up the demo scrimmage on a freshly started core with no admin code and no
  * event, then plays the first matches. Refuses a core that already has an event.
  */
 export async function runDemo(core: RunningCore, options: DemoOptions = {}): Promise<DemoSetup> {
   if (core.state().event.settings) throw new Error('Demo mode needs an empty event folder. This one already has an event.');
   if (core.engine.eventKey() !== DEMO_EVENT_KEY) throw new Error(`Start the core with the event key "${DEMO_EVENT_KEY}" for demo mode.`);
   const base = `http://127.0.0.1:${core.port}`;
-  const codes = options.codes ?? randomDemoCodes();
+  const adminCode = options.adminCode ?? randomDemoCode();
   const timeZone = options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
   const when = nextHour(new Date(), timeZone);
   const startAt = options.startAt ?? when.startAt;
   const date = startAt.slice(0, 10);
   const seed = options.seed ?? 'demo';
 
-  // Codes: the admin code through the wizard, then the crew codes with the admin code typed again.
+  // The admin code, through the wizard. Every demo device signs in with it.
   const admin = new DemoDevice(base);
-  await admin.must('/api/wizard/admin-code', { code: codes.admin, confirm: codes.admin });
-  for (const role of ['desk', 'official', 'scorer'] as const) await admin.must('/api/codes/set', { role, code: codes[role], confirm: codes[role], adminCode: codes.admin });
+  await admin.must('/api/wizard/admin-code', { code: adminCode, confirm: adminCode });
 
   // The event, then the teams, then the schedule.
   await admin.must('/api/event/settings', { settings: demoEventSettings(date, timeZone) });
@@ -166,14 +154,14 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
 
   // The crew: the desk, the head referee, and one tablet per scorer station.
   const desk = new DemoDevice(base);
-  await desk.must('/api/session/sign-in', { role: 'desk', code: codes.desk });
+  await desk.must('/api/session/sign-in', { role: 'desk', code: adminCode });
   const ref = new DemoDevice(base);
-  await ref.must('/api/session/sign-in', { role: 'official', code: codes.official });
+  await ref.must('/api/session/sign-in', { role: 'official', code: adminCode });
   const stations = core.engine.stations();
   const tablets = new Map<string, DemoDevice>();
   for (const st of stations) {
     const t = new DemoDevice(base);
-    await t.must('/api/session/sign-in', { role: 'scorer', code: codes.scorer });
+    await t.must('/api/session/sign-in', { role: 'scorer', code: adminCode });
     tablets.set(st.stationId, t);
   }
 
@@ -206,5 +194,5 @@ export async function runDemo(core: RunningCore, options: DemoOptions = {}): Pro
   // The demo crew's tablets leave, so the first real tablet takes its station at once.
   for (const st of stations) await desk.must('/api/score/release', { stationId: st.stationId });
 
-  return { codes, eventKey: DEMO_EVENT_KEY, teams, matchKeys, played };
+  return { adminCode, eventKey: DEMO_EVENT_KEY, teams, matchKeys, played };
 }

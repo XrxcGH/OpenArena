@@ -10,7 +10,8 @@ import { Engine } from '../src/allinone/engine.js';
 import { PackRegistry } from '../src/allinone/packs.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 const LATE_CSV = ['number,displayName', '99909,Shop Late Team', '99910,Shop Late Team 2'].join('\n');
 
@@ -33,12 +34,8 @@ const EVENT_SETTINGS = {
 };
 
 async function setCodes(admin: Device): Promise<void> {
-  const first = await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin });
+  const first = await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE });
   expect(first.status, JSON.stringify(first.body)).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    const r = await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin });
-    expect(r.status, JSON.stringify(r.body)).toBe(200);
-  }
 }
 
 let root: string;
@@ -70,14 +67,14 @@ async function setUp(core: RunningCore, publish = true) {
     expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
   }
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   const ref = new Device(base);
-  expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+  expect((await ref.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
   const tablets = Object.fromEntries(
     await Promise.all(
       ['red', 'blue', 'field'].map(async (st) => {
         const t = new Device(base);
-        expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+        expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
         return [st, t] as const;
       }),
     ),

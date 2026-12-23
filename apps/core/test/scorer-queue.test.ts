@@ -16,7 +16,8 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { CLAIM_LIVE_MS } from '../src/allinone/engine.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', official: 'ref-q8w2', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
 
 const EVENT_SETTINGS = {
@@ -68,10 +69,7 @@ async function boot(name: string): Promise<RunningCore> {
 async function setUp(core: RunningCore, now = () => core) {
   const base = () => `http://127.0.0.1:${now().port}`;
   const admin = new Device(base);
-  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'official', 'scorer'] as const) {
-    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
-  }
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   expect((await admin.post('/api/event/settings', { settings: EVENT_SETTINGS })).status).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
   expect((await admin.post('/api/teams/import', { csv: TEAMS_CSV })).body.imported).toBe(8);
@@ -79,10 +77,10 @@ async function setUp(core: RunningCore, now = () => core) {
   expect(gen.status).toBe(200);
   expect((await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
   const desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   const scorer = async () => {
     const t = new Device(base);
-    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+    expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
     return t;
   };
   const tablets = { red: await scorer(), blue: await scorer(), field: await scorer() };
@@ -361,7 +359,7 @@ describe('an entry the desk can never save', () => {
         await presence(d.tablets);
         expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
       };
-      expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+      expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
       await play('qm1');
       const firstRun = core.state().matches.byKey.qm1!.startedAt!;
       expect((await send(a, 'tablet-a', 'qm1', 1)).status).toBe(200);
@@ -481,7 +479,7 @@ describe('refusal codes on scorer replies', () => {
     const red = d.tablets.red;
     const first = core.state().matches.byKey.qm1!.startedAt!;
     expect(core.engine.stopAllAborts('desk').aborted).toEqual(['qm1']);
-    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODES.official })).status).toBe(200);
+    expect((await d.desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
     expect((await d.desk.post('/api/match/unload', { matchKey: 'qm1' })).status).toBe(200);
     expect((await d.desk.post('/api/match/load', { matchKey: 'qm1' })).status).toBe(200);
     await new Promise((r) => setTimeout(r, 5));

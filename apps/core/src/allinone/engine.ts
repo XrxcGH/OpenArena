@@ -188,7 +188,7 @@ export class Engine {
   }
 
   /** Writes a private desk record (backups, settings changes) with the event's program and key. */
-  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
+  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.event.deleted' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
     return this.#write(type, data, { visibility: 'private', ...(by ? { by } : {}) });
   }
 
@@ -448,7 +448,7 @@ export class Engine {
     const why = this.#canMove(record, 'unload');
     if (why) return refuse(why);
     if (record.state === 'aborted' && !has(actor, 'official') && !this.#deskDecidesReplays(record)) {
-      return needOfficial('What happens to a stopped match is the Official\'s decision. Sign in with the Official code.');
+      return needOfficial('What happens to a stopped match is the Official\'s decision. Sign in as Official with the admin code.');
     }
     return {
       ok: true,
@@ -500,7 +500,7 @@ export class Engine {
       if (input.override !== true) {
         return refuse(`A start needs every scorer station signed in. Not signed in: ${labels}. ${deskDecides ? 'The desk can start anyway.' : 'An Official can start anyway.'}`);
       }
-      if (!has(actor, 'official') && !(deskDecides && has(actor, 'desk'))) return needOfficial('Starting without every scorer station needs the Official code.');
+      if (!has(actor, 'official') && !(deskDecides && has(actor, 'desk'))) return needOfficial('Starting without every scorer station needs an Official. Sign in as Official with the admin code.');
       const byRole = byOf(actor, ['official', 'desk']);
       events.push(
         this.#write('desk.match.startOverride', { matchKey: record.match.matchKey, missing: missing.map((m) => m.stationId), byRole }, { visibility: 'private', by: byRole, matchKey: record.match.matchKey }),
@@ -597,7 +597,7 @@ export class Engine {
   abortMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const record = this.#match(input.matchKey);
     if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
-      return needOfficial('An abort needs the Official code. At a team-hosted practice the desk may abort.');
+      return needOfficial('An abort needs an Official. Sign in as Official with the admin code. At a team-hosted practice the desk may abort.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'abort');
@@ -614,7 +614,7 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (record && this.#practice(record)) return refuse('A practice match is not replayed. Use Run again.');
     if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
-      return needOfficial('A replay decision needs the Official code. At a team-hosted practice the desk may decide.');
+      return needOfficial('A replay decision needs an Official. Sign in as Official with the admin code. At a team-hosted practice the desk may decide.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'replay');
@@ -631,7 +631,7 @@ export class Engine {
   resumeMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const record = this.#match(input.matchKey);
     if (!has(actor, 'official') && !(this.#deskDecidesReplays(record) && has(actor, 'desk'))) {
-      return needOfficial('Scoring a stopped match from what was played needs the Official code.');
+      return needOfficial('Scoring a stopped match from what was played needs an Official. Sign in as Official with the admin code.');
     }
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
@@ -913,7 +913,7 @@ export class Engine {
 
   startReview(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Review needs the desk or Official code.', 403);
+    if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
@@ -928,7 +928,7 @@ export class Engine {
   /** The head referee sets values on the panel, with a reason. A null value clears an earlier adjustment. */
   adjust(actor: Actor, input: { matchKey?: unknown; values?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Review needs the desk or Official code.', 403);
+    if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
@@ -956,7 +956,7 @@ export class Engine {
 
   markStationLost(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Review needs the desk or Official code.', 403);
+    if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (!this.stations().some((s) => s.stationId === input.stationId)) return refuse('That scorer station is not set up for this event.', 404);
@@ -973,7 +973,7 @@ export class Engine {
    */
   returnToScorers(actor: Actor, input: { matchKey?: unknown; reason?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Review needs the desk or Official code.', 403);
+    if (!role) return refuse('Review needs the desk or an Official. Sign in with the admin code.', 403);
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = record.state === 'scoring' ? null : this.#canMove(record, 'return');
@@ -1034,7 +1034,7 @@ export class Engine {
    */
   commit(actor: Actor, input: { matchKey?: unknown; dq?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Commit needs the desk or Official code.', 403);
+    if (!role) return refuse('Commit needs the desk or an Official. Sign in with the admin code.', 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
@@ -1274,7 +1274,7 @@ export class Engine {
    * needs a second confirmation that names what it changes.
    */
   correct(actor: Actor, input: { matchKey?: unknown; values?: unknown; dq?: unknown; reason?: unknown; confirm?: unknown }): CommandResult<{ rankChanges: string[] }> {
-    if (!has(actor, 'official')) return needOfficial('A correction to a committed score needs the Official code.');
+    if (!has(actor, 'official')) return needOfficial('A correction to a committed score needs an Official. Sign in as Official with the admin code.');
     const gate = this.#scoringGate();
     if (gate) return gate;
     const record = this.#match(input.matchKey);
@@ -1356,7 +1356,7 @@ export class Engine {
   }
 
   dispute(actor: Actor, input: { matchKey?: unknown; team?: unknown; state?: unknown }): CommandResult {
-    if (!has(actor, 'official')) return needOfficial('Requests for review are recorded with the Official code.');
+    if (!has(actor, 'official')) return needOfficial('Recording a request for review needs an Official. Sign in as Official with the admin code.');
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
@@ -1367,7 +1367,7 @@ export class Engine {
   /** After a restore, the head referee confirms the next match before anything starts. */
   confirmRestore(actor: Actor, input: { nextMatch?: unknown }): CommandResult {
     const role = this.#reviewer(actor);
-    if (!role) return refuse('Confirming the next match needs the desk or Official code.', 403);
+    if (!role) return refuse('Confirming the next match needs the desk or an Official. Sign in with the admin code.', 403);
     if (!this.state.ops.restoredAwaitingConfirm) return refuse('Nothing is waiting for a confirmation.');
     const next = typeof input.nextMatch === 'string' ? input.nextMatch : null;
     if (next !== null && !this.#match(next)) return refuse(says('aio.matchNotFound'), 404);

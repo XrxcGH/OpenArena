@@ -70,11 +70,6 @@ export function useReadiness(): ReadinessLive | null {
   return { stations: r.stations as ReadinessLive['stations'], backup: (r.backup ?? null) as ReadinessLive['backup'] };
 }
 
-function codesOf(desk: DeskInfo): ReadinessInput['codes'] {
-  const set = (role: string) => desk.roles.some((r) => r.role === role && r.codeSet);
-  return { scorer: set('scorer'), official: set('official') };
-}
-
 function lanOf(desk: DeskInfo): ReadinessInput['lan'] {
   const listening = desk.lan.endpoints.filter((e) => e.listening).map((e) => e.address);
   const failing = desk.lan.endpoints.find((e) => !e.listening);
@@ -89,7 +84,7 @@ export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: Read
     qualMatches: state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification').length,
     published: state.schedule.publishedLevels.some((l) => l !== 'practice'),
     lan: lanOf(desk),
-    codes: codesOf(desk),
+    defaultCode: desk.adminCode.isDefault,
     scorers: live ? live.stations.map((s) => ({ label: s.label, here: s.here })) : null,
     screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station })) : null,
     backup: live?.backup ? { label: live.backup.label, sameDrive: live.backup.sameDrive, lastOk: live.backup.lastOk } : null,
@@ -107,7 +102,7 @@ export function wizardReadinessInput(desk: DeskInfo): ReadinessInput {
     qualMatches: 0,
     published: false,
     lan: { ...lan, pending },
-    codes: codesOf(desk),
+    defaultCode: desk.adminCode.isDefault,
     scorers: null,
     screens: null,
     backup: null,

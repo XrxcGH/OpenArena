@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import type { DeskInfo, EventSummary, OpenArenaState } from '@openarena/domain';
+import { useCallback, useEffect, useState } from 'react';
+import { message, says, type DeskInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { useDesk } from '../desk.js';
+import { dateRange } from '../lib/labels.js';
 import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
-import { cannotOpen, EventTable, useEventsList } from './EventsHome.js';
-import { restartForSwitch, switchEvent, type SwitchDone } from './eventsApi.js';
+import { cannotOpen, DeleteButton, EventTable, folderNote, useEventsList } from './EventsHome.js';
+import { deleteEvent, restartForSwitch, switchEvent, type DeleteDone, type SwitchDone } from './eventsApi.js';
 
-/** What the person asked for: open (a picked event, an id from Recent events, or the picker), a new event, or close. */
-export type EventRequest = { kind: 'open'; target?: EventSummary; id?: string } | { kind: 'new' } | { kind: 'close' };
+/** What the person asked for: open (a picked event, an id from Recent events, or the picker), a new event, close, or delete. */
+export type EventRequest = { kind: 'open'; target?: EventSummary; id?: string } | { kind: 'new' } | { kind: 'close' } | { kind: 'delete'; target: EventSummary; onDeleted: (says: string) => void; onGone: () => void };
 
 const EMERGENCY_BLOCKS = 'The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.';
 const BUSY_SAYS = 'Stopping the robot and saving this event.';
@@ -123,6 +125,78 @@ export function ConfirmSwitch({
   );
 }
 
+/** The event as the delete dialog names it: its name, or its folder when it has none, its dates, and its folder when another event looks the same. */
+export function eventToDelete(e: EventSummary): string {
+  const name = nameOf({ name: e.name, shortName: e.name ? '' : e.shortName }, `the event in the folder ${e.id}`);
+  const more = [dateRange(e.startDate, e.endDate), folderNote(e)].filter(Boolean).join(', ');
+  return more ? `${name} (${more})` : name;
+}
+
+/** What the delete dialog says about this event, a line each: what goes, any older copies, and the backups. */
+export function deleteNotes(e: EventSummary, backupFolder: string | null): string[] {
+  const copies = e.restoreCopies ?? 0;
+  return [
+    says('events.deleteConfirm').replace('{event}', () => eventToDelete(e)),
+    ...(copies === 1 ? [says('events.deleteCopy')] : copies > 1 ? [says('events.deleteCopies').replace('{count}', String(copies))] : []),
+    backupFolder ? says('events.deleteBackupsIn').replace('{folder}', () => backupFolder) : says('events.deleteBackups'),
+  ];
+}
+
+/** The line after a delete: done, and anything that is left to do. */
+export function deletedSays(e: EventSummary, r: DeleteDone): string {
+  const name = eventToDelete(e);
+  const line = !r.cleared ? says('events.deletedLeftover') : !r.logged ? says('events.deletedNotLogged') : message('events.deleted').what;
+  const text = line.replace('{event}', () => name);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Asks before an event is deleted. Cancel comes first, so it has the focus. onGone reads the list again when the event was already gone. */
+export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { target: EventSummary; state?: OpenArenaState; onCancel: () => void; onDeleted: (says: string) => void; onGone: () => void }) {
+  const { desk, refresh } = useDesk();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setProblem(null);
+    const r = await deleteEvent(target.id, onGone);
+    if (!r.ok) {
+      setBusy(false);
+      return setProblem(r.says);
+    }
+    void refresh();
+    onDeleted(deletedSays(target, r));
+  };
+  return (
+    <Modal
+      title="Delete an event"
+      onClose={onCancel}
+      busy={busy}
+      actions={
+        <>
+          <DialogStopAll {...(state ? { state } : {})} />
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          <button type="button" className="btn danger" onClick={() => void go()} disabled={busy}>
+            Delete event
+          </button>
+        </>
+      }
+    >
+      {problem ? <Problems items={[problem]} /> : null}
+      {deleteNotes(target, desk.library?.backupFolder ?? null).map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+      {busy ? (
+        <p role="status" className="muted">
+          Deleting the event.
+        </p>
+      ) : null}
+    </Modal>
+  );
+}
+
 /** D: the robot did not confirm STOP. One way on: someone checked the robot. */
 export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
   return (
@@ -149,7 +223,24 @@ export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
 
 /** B: pick an event to open. The open event is marked and has no button. */
 export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; onPick: (e: EventSummary) => void; onCancel: () => void }) {
-  const { list, problem } = useEventsList();
+  const { list, problem, reload } = useEventsList();
+  const [deleting, setDeleting] = useState<EventSummary | null>(null);
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const keep = useCallback(() => setDeleting(null), []);
+  if (deleting) {
+    return (
+      <DeleteEvent
+        target={deleting}
+        onCancel={keep}
+        onGone={reload}
+        onDeleted={(line) => {
+          setDeleting(null);
+          setDeleted(line);
+          reload();
+        }}
+      />
+    );
+  }
   return (
     <Modal
       title="Open an event"
@@ -166,6 +257,7 @@ export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; on
       }
     >
       {problem ? <Problems items={[problem]} /> : null}
+      {deleted ? <Callout role="status">{deleted}</Callout> : null}
       {list?.library && !list.library.enabled && list.library.pinnedSays ? <Callout>{list.library.pinnedSays}</Callout> : null}
       {list === null && !problem ? <p className="muted">Reading the events on this computer.</p> : null}
       {list !== null && list.events.length === 0 ? <p>No events on this computer yet. Use New event to set one up.</p> : null}
@@ -177,15 +269,20 @@ export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; on
             e.current ? (
               <span className="badge ok">Open now</span>
             ) : (
-              <button
-                type="button"
-                className="btn small"
-                aria-label={`${e.status === 'setup' ? 'Finish setup' : 'Open'} ${e.name || e.shortName || 'event'}`}
-                disabled={cannotOpen(e)}
-                onClick={() => onPick(e)}
-              >
-                {e.status === 'setup' ? 'Finish setup' : 'Open'}
-              </button>
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                {/* data-ack on the row buttons: back from the delete dialog, the focus goes to Cancel. */}
+                <button
+                  type="button"
+                  className="btn small"
+                  data-ack
+                  aria-label={`${e.status === 'setup' ? 'Finish setup' : 'Open'} ${e.name || e.shortName || 'event'}`}
+                  disabled={cannotOpen(e)}
+                  onClick={() => onPick(e)}
+                >
+                  {e.status === 'setup' ? 'Finish setup' : 'Open'}
+                </button>
+                <DeleteButton event={e} onClick={() => setDeleting(e)} />
+              </div>
             )
           }
         />
@@ -216,6 +313,20 @@ export function EventFlow({ request, state, desk, onClose }: { request: EventReq
     if (!(await restartForSwitch())) onClose();
   };
 
+  if (request.kind === 'delete') {
+    return (
+      <DeleteEvent
+        target={request.target}
+        state={state}
+        onCancel={onClose}
+        onGone={request.onGone}
+        onDeleted={(line) => {
+          onClose();
+          request.onDeleted(line);
+        }}
+      />
+    );
+  }
   if (unconfirmed) return <UnconfirmedStop onContinue={() => void restart()} />;
   if (request.kind === 'open' && needsPick && !target) return <OpenEventPicker desk={desk} onCancel={onClose} onPick={(e) => setTarget(e)} />;
   if (request.kind === 'open' && !target) return null;

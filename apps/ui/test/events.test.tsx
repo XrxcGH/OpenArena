@@ -1,10 +1,11 @@
 // The Events home, its dialogs, and the File menu items, rendered without a browser.
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { confirmNotes, ConfirmSwitch, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { EventTable } from '../src/events/EventsHome.js';
+import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, UnconfirmedStop } from '../src/events/EventDialogs.js';
+import { DeleteButton, EventTable } from '../src/events/EventsHome.js';
+import { deleteEvent } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
 import { Wizard } from '../src/wizard/Wizard.js';
@@ -39,7 +40,8 @@ function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
     programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$' }],
     packs: [],
     app: { port: 8720, bindings: [], experimental: { ftcRobotControlUnverified: false } },
-    roles: [{ role: 'admin', label: 'Admin', codeSet: true, sessions: 1 }],
+    adminCode: { set: true, isDefault: false },
+    roles: [{ role: 'admin', label: 'Admin', sessions: 1 }],
     session: { role: 'admin', expiresAt: '2026-12-21T00:00:00Z' },
     sessions: [],
     lockouts: [],
@@ -186,6 +188,58 @@ describe('the confirm dialog', () => {
     expect(t).toContain('I checked the robot, continue');
     expect(t).toContain('Stop All');
     expect(t).not.toMatch(DASH);
+  });
+});
+
+describe('the delete dialog', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('names the folder when another event looks the same', () => {
+    const copy = summary({ id: 'shop-a-copy', keyClash: true });
+    expect(deleteNotes(copy, null)[0]).toContain('event log of Shop practice A (Jan 16 to 17, 2027, in the folder shop-a-copy) from this computer');
+    expect(renderToString(<DeleteButton event={copy} onClick={() => undefined} />)).toContain('aria-label="Delete Shop practice A, in the folder shop-a-copy"');
+    const undated = summary({ id: 'shop-a-copy', sameName: true, startDate: '', endDate: '' });
+    expect(deletedSays(undated, { cleared: true, logged: true })).toBe('Shop practice A (in the folder shop-a-copy) is deleted.');
+    expect(renderToString(<DeleteButton event={summary({})} onClick={() => undefined} />)).toContain('aria-label="Delete Shop practice A"');
+  });
+
+  it('reads the list again when the event is already gone, and only then', async () => {
+    const reload = vi.fn();
+    const answer = (status: number, body: object) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+    answer(409, { ok: false, says: 'That event is open.' });
+    expect((await deleteEvent('shop-a', reload)).ok).toBe(false);
+    answer(200, { ok: true, cleared: true, logged: true });
+    expect((await deleteEvent('shop-a', reload)).ok).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
+    answer(404, { ok: false, says: 'OpenArena cannot find that event.' });
+    expect((await deleteEvent('shop-a', reload)).ok).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the event and its dates, what goes, what stays, and puts Cancel before Delete event', () => {
+    const desk = stubDesk({ library: library({ backupFolder: 'E:/OpenArena $& backups' }) });
+    const html = render(desk, <DeleteEvent target={summary({ restoreCopies: 1 })} onCancel={() => undefined} onGone={() => undefined} onDeleted={() => undefined} />);
+    const t = text(html);
+    expect(t).toContain('This deletes the settings, teams, schedule, scores, and event log of Shop practice A (Jan 16 to 17, 2027) from this computer. This cannot be undone.');
+    expect(t).toContain('An older copy of this event, kept when a backup was restored, is deleted too.');
+    expect(deleteNotes(summary({}), 'E:/OpenArena $& backups')[1]).toBe('Any backups of this event in E:/OpenArena $& backups are kept.');
+    expect(t).not.toMatch(DASH);
+    // The dialog focuses its first button that is not Stop All, so Cancel must come first.
+    expect(html).toMatch(/>Cancel<\/button><button type="button" class="btn danger">Delete event<\/button>/);
+  });
+
+  it('says nothing of copies when there are none, and still says backups are kept with no known folder', () => {
+    expect(deleteNotes(summary({}), null).slice(1)).toEqual(['Any backups of this event are kept.']);
+    expect(deleteNotes(summary({ restoreCopies: 3 }), null)[1]).toMatch(/^3 older copies/);
+  });
+
+  it('names an event with no name or dates by its folder', () => {
+    const half = summary({ id: '2026-12-21-1', name: '', shortName: '', startDate: '', endDate: '', status: 'damaged' });
+    expect(deleteNotes(half, null)[0]).toContain('event log of the event in the folder 2026-12-21-1 from this computer');
+    expect(renderToString(<DeleteButton event={half} onClick={() => undefined} />)).toContain('aria-label="Delete the event in the folder 2026-12-21-1"');
+    expect(deletedSays(half, { cleared: true, logged: true })).toBe('The event in the folder 2026-12-21-1 is deleted.');
+    expect(deletedSays(summary({}), { cleared: false, logged: true })).toContain('OpenArena removes them the next time it starts.');
+    expect(deletedSays(summary({}), { cleared: true, logged: false })).toContain('could not add that to the event log');
   });
 });
 

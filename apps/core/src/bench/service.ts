@@ -101,7 +101,7 @@ export type BenchResult =
   | { ok: true; report?: { name: string; mime: string; text: string } }
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
-const NEEDS_FIELD_LEAD = 'This bench action needs the field lead. Sign in with the field lead code on this computer first.';
+const NEEDS_FIELD_LEAD = 'This bench action needs the field lead. Sign in as Field lead with the admin code on this computer first.';
 const WIFI_FRESH_MS = 10_000;
 const B2_FIRST = 'Run B2 first. It reads the hub SDK and Robocol versions that every other result is keyed to.';
 

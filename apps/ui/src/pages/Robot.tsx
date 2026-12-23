@@ -287,7 +287,7 @@ function FieldLeadSignIn() {
     <section className="card bench" aria-label="Field lead sign-in">
       <div className="card-head">Field lead sign-in</div>
       <div className="card-body">
-      <p>New match, INIT, and GO need the field lead. Stop All, Disable, and Team STOP work without signing in.</p>
+      <p>New match, INIT, and GO need the field lead. Sign in as Field lead with the admin code. Stop All, Disable, and Team STOP work without signing in.</p>
       {problem ? (
         <Callout kind="err" role="alert" className="robot-reply">
           {problem}
@@ -300,7 +300,7 @@ function FieldLeadSignIn() {
           void signIn();
         }}
       >
-        <input className="input" type="password" autoComplete="current-password" aria-label="Field lead code" value={code} onChange={(e) => setCode(e.target.value)} />
+        <input className="input" type="password" autoComplete="current-password" aria-label="Admin code" value={code} onChange={(e) => setCode(e.target.value)} />
         <button type="submit" className="btn primary" disabled={busy || code.length === 0}>
           Sign in
         </button>

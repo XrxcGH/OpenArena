@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES, MODE_CHOICES, modeSwitchEffects, readinessItems, type ReadinessInput } from '../src/index.js';
 
-const input = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({ teams: 4, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null }, codes: { scorer: true, official: true }, scorers: null, screens: null, backup: null, robot: { offered: false, setting: 'off' }, ...over });
+const input = (over: Partial<ReadinessInput> = {}): ReadinessInput => ({ teams: 4, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null }, defaultCode: false, scorers: null, screens: null, backup: null, robot: { offered: false, setting: 'off' }, ...over });
 
 describe('linked mode words', () => {
   it('has a ready check row in linked mode only', () => {

@@ -2,6 +2,19 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.7
+
+Released 2026-12-22.
+
+- **One admin code**: every device signs in with the one admin code set at the start of setup: the desk, scorer tablets, the head referee, the announcer, the field lead, the judge advisor, and the admin. Robot control and backup restores take it too. The codes for single roles are gone. The page a device signs in at still decides what it may do.
+- **Default code 2027**: the first setup step shows the code filled in as 2027. Keep it, or type your own with at least 4 characters. Nothing accepts 2027 until you finish that step. On a computer that already has a code, the step lets you keep it or change it with the current one.
+- **Updating from an older version**: your admin code stays, the old role codes stop working, and signed-in devices stay signed in. If only role codes were set, setup asks for an admin code.
+- **Roles and access**: change the admin code, see signed-in devices, sign out a role or a device, and clear lockouts in one place. Changing the code signs out every other device, so do it between matches.
+- **Wrong codes**: wrong codes count together wherever they are typed, including robot control and backup restores, so no page gives extra tries. Robot control now says when a device is locked out and until what time, instead of saying the code is wrong.
+- **Robot control and the default code**: robot control cannot be turned on while the admin code is 2027, and the code cannot be set to 2027 while robot control is on. Stop All always works.
+- **Delete an event**: press Delete next to an event you no longer need on the Events home, or in File, then Open event. OpenArena asks first, names the event and its dates, and deletes its settings, teams, schedule, scores, and event log from this computer. This cannot be undone. Backups are kept. Copies of the event that were kept when a backup was restored are deleted with it, and the dialog says so.
+- **What cannot be deleted**: the event that is open. Close it first. Damaged events and events still in setup can be deleted. When two events have the same name and dates, the dialog also names the event's folder. If a file of a deleted event is still in use, OpenArena says so and removes it the next time it starts.
+
 ## 0.1.0-beta.6
 
 Released 2026-12-22.

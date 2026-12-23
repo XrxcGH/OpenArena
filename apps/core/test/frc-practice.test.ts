@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCore, type RunningCore } from '../src/core.js';
 import { Device } from './device.js';
 
-const CODES = { admin: 'gw-admin-71x', desk: 'desk-k3y9', scorer: 'scr-5t7u' };
+/** The one admin code; every device signs in with it. */
+const CODE = 'gw-admin-71x';
 
 /** Fixture teams from the FRC profile's fixture range, never real team numbers. */
 const TEAMS = Array.from({ length: 12 }, (_, i) => String(25500 + i));
@@ -31,10 +32,7 @@ beforeAll(async () => {
   );
   const base = () => `http://127.0.0.1:${core.port}`;
   const admin = new Device(base);
-  expect((await admin.post('/api/wizard/admin-code', { code: CODES.admin, confirm: CODES.admin })).status).toBe(200);
-  for (const role of ['desk', 'scorer'] as const) {
-    expect((await admin.post('/api/codes/set', { role, code: CODES[role], confirm: CODES[role], adminCode: CODES.admin })).status).toBe(200);
-  }
+  expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   const settings = await admin.post('/api/event/settings', {
     settings: {
       eventKey: 'frc-shop-scrimmage',
@@ -57,9 +55,9 @@ beforeAll(async () => {
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
   expect((await admin.post('/api/teams/import', { csv: teamsCsv })).body.imported).toBe(12);
   desk = new Device(base);
-  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODES.desk })).status).toBe(200);
+  expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
   tablets = { red: new Device(base), blue: new Device(base) };
-  for (const t of Object.values(tablets)) expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODES.scorer })).status).toBe(200);
+  for (const t of Object.values(tablets)) expect((await t.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
 }, 60_000);
 
 afterAll(async () => {
