@@ -1,8 +1,4 @@
-/**
- * Rankings from committed results, by the season pack's ranking rules and
- * tiebreakers. Tiebreakers are pack data, never code: this file only knows
- * the kinds of key a pack may name.
- */
+/** Rankings from committed results, by the season pack's ranking rules and tiebreakers. */
 
 import type { SeasonPack, Tiebreaker } from '@openarena/schemas';
 import type { MatchResult, RankingRow, Standings } from '../results.js';
@@ -116,14 +112,4 @@ export function computeStandings(
   });
   rows.forEach((r, i) => (r.rank = i + 1));
   return { asOfMatch: options.asOfMatch, official: options.official, rows, randomSeed: options.seed };
-}
-
-/** Which tiebreaker separated a row from the one above it, in words, for the standings screen. */
-export function separatedBy(pack: Pick<SeasonPack, 'ranking'>, above: RankingRow, row: RankingRow): string | null {
-  if (above.rankingScore !== row.rankingScore) return null;
-  for (const tb of pack.ranking.tiebreakers) {
-    if (tb.key.kind === 'rankingScore') continue;
-    if ((above.tiebreakers[tb.id] ?? 0) !== (row.tiebreakers[tb.id] ?? 0)) return tb.label;
-  }
-  return null;
 }

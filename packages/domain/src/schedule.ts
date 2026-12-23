@@ -1,7 +1,4 @@
-/**
- * Schedule generation inputs and outputs. A generated schedule is a private
- * draft until the admin publishes it.
- */
+/** Schedule generation inputs and outputs. A generated schedule is a private draft until the admin publishes it. */
 
 import type { BreakKind, TeamNumber } from '@openarena/event-log';
 import type { MatchLevel } from '@openarena/schemas';
@@ -26,7 +23,6 @@ export interface ScheduleRequest {
   breaks: ScheduleBreakDefinition[];
   /** Minimum matches between one team's appearances. */
   minGapMatches: number;
-  /** Generation is reproducible from this seed. */
   seed: string;
 }
 

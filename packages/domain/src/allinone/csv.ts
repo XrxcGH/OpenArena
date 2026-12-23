@@ -1,9 +1,4 @@
-/**
- * CSV reading and writing for imports and exports. Reads RFC 4180 CSV
- * (quoted fields, doubled quotes, CRLF or LF, an optional byte order mark).
- * Writes CRLF CSV and guards text cells that a spreadsheet would run as a
- * formula.
- */
+/** Reads RFC 4180 CSV (CRLF or LF, an optional byte order mark). Writes CRLF CSV. */
 
 export type CsvCell = string | number | boolean | null | undefined;
 

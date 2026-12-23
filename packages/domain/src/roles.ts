@@ -34,7 +34,7 @@ export const DEFAULT_ADMIN_CODE = '2027';
 
 export const MIN_CODE_LENGTH = 4;
 
-/** Trivial codes refused at setup. The donor's published defaults are refused by the trivial-sequence rule too. */
+/** Trivial codes refused at setup, besides sequences. */
 const BLOCKED_CODES = new Set(['password', 'openarena', 'changeme', 'letmein', 'qwerty', 'qwertyui', 'admin123', 'abcdef', 'abcdefgh']);
 
 /** Plain sentences for every reason an admin code is refused; empty when the code is acceptable. */
