@@ -18,6 +18,8 @@ import {
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
+  notBackupSays,
+  notSeededSays,
   playoffTeamCount,
   playoffWinner,
   playoffWrites,
@@ -163,7 +165,7 @@ export class Playoffs {
     }
     const view = selectionView(slice)!;
     const problem = answerProblem(view, selectionRules(slice), { alliance, team, response });
-    if (problem) return refuse(problem);
+    if (problem) return refuse(problem === PLAYOFF_SAYS.notInRankings(team) ? notSeededSays(this.d.state(), team) : problem);
     const pickNumber = (view.alliances.find((a) => a.alliance === alliance)?.picks.length ?? 0) + 1;
     const events = [this.#write(actor, 'alliances.selection.pick', { alliance, team, pickNumber, response }), this.#updated(actor)];
     const text =
@@ -182,8 +184,8 @@ export class Playoffs {
     const takingPart = input.takingPart;
     if (!team || typeof takingPart !== 'boolean') return refuse('Name a team, and whether it is taking part.', 422);
     const problem = takingPartProblem(slice, team, takingPart);
-    if (problem) return refuse(problem);
-    if (slice.selection.status === 'none' && !takingPart && !selectionSeeds(this.d.state()).includes(team)) return refuse(PLAYOFF_SAYS.notInRankings(team));
+    if (problem) return refuse(problem === PLAYOFF_SAYS.notInRankings(team) ? notSeededSays(this.d.state(), team) : problem);
+    if (slice.selection.status === 'none' && !takingPart && !selectionSeeds(this.d.state()).includes(team)) return refuse(notSeededSays(this.d.state(), team));
     const events = [this.#write(actor, 'alliances.selection.takingPart', { team, takingPart })];
     if (slice.selection.status === 'open') events.push(this.#updated(actor));
     return { ok: true, events, says: takingPart ? PLAYOFF_SAYS.back(team) : PLAYOFF_SAYS.out(team) };
@@ -275,7 +277,7 @@ export class Playoffs {
     if (!a) return refuse(`There is no alliance ${alliance}.`, 422);
     if (a.backup) return refuse(PLAYOFF_SAYS.backupTwice(alliance));
     if (!a.lineup.includes(replaced)) return refuse(PLAYOFF_SAYS.replacedNotOn(replaced, alliance));
-    if (!view.available.includes(backup)) return refuse(view.alliances.some((x) => x.lineup.includes(backup) || x.backup === backup) ? PLAYOFF_SAYS.backupNotFree(backup) : PLAYOFF_SAYS.notInRankings(backup));
+    if (!view.available.includes(backup)) return refuse(view.alliances.some((x) => x.lineup.includes(backup) || x.backup === backup) ? PLAYOFF_SAYS.backupNotFree(backup) : notBackupSays(this.d.state(), backup));
     const state = this.d.state();
     const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
     if (mine.some((k) => BUSY.has(state.matches.byKey[k]?.state ?? ''))) return refuse(PLAYOFF_SAYS.backupBusy(alliance));

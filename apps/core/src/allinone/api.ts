@@ -129,7 +129,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     path: '/api/schedule/edit',
     roles: ADMIN,
     loopbackOnly: false,
-    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, or a late team, with a reason.',
+    says: 'Changes the published schedule: a swap, a no-show, a withdrawal, a withdrawn team put back, or a late team, with a reason.',
     handle: (d, c) => (c.body.dryRun === true ? fromCommand(d.engine.editSchedule(c.actor, c.body)) : withBackup(d, d.engine.editSchedule(c.actor, c.body))),
   },
 

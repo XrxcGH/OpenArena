@@ -177,6 +177,20 @@ describe('the Alliances and playoffs page', () => {
     expect(page).toContain('<span class="sr-only">Invite</span>');
   });
 
+  it('names the withdrawn teams that were ranked, and where to put one back', () => {
+    const s = ranked();
+    s.schedule.edits = [{ seq: 1, at: '', kind: 'withdraw', team: '99903', replacement: null, counts: 'notCounted', surrogate: false, matchKeys: ['qm6'], reason: 'Left early', byRole: 'admin' }];
+    expect(html(s)).toContain('Withdrawn on Schedule, so not in alliance selection: 99903. If a team is here, put it back under Change the schedule on Schedule.');
+    expect(html(ranked())).not.toContain('Withdrawn on Schedule');
+    // Marked out first and withdrawn after: the reason is the withdrawal, not the rankings.
+    const picking = selecting([]);
+    picking.schedule.edits = s.schedule.edits;
+    picking.playoffs.selection.seedOrder = SEEDS.filter((t) => t !== '99903');
+    picking.playoffs.notPlaying = ['99903'];
+    expect(html(picking)).toContain('Team 99903 is withdrawn on Schedule');
+    expect(html(picking)).not.toContain('is not in the qualification rankings');
+  });
+
   it('says when the rankings changed after selection started', () => {
     const s = selecting([ans(1, '99905')]);
     expect(html(s)).not.toContain('changed after alliance selection started');

@@ -21,6 +21,7 @@ import { message, type MessageId } from '../messages.js';
 import type { MatchResult } from '../results.js';
 import type { OpenArenaState, PlayoffAnswer, PlayoffsSlice } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
+import { withdrawnTeams } from './schedule-edit.js';
 
 // ---------------------------------------------------------------------------
 // Copy
@@ -65,6 +66,12 @@ export const PLAYOFF_SAYS = {
   complete: 'Every alliance is full.',
   notChoosing: (alliance: number, clock: number) => `Alliance ${alliance} is not choosing now. Alliance ${clock} is.`,
   notInRankings: (team: string) => `Team ${team} is not in the qualification rankings.`,
+  withdrawn: (team: string) => line('playoffs.withdrawn', { team }),
+  withdrawnList: (teams: string[]) => line('playoffs.withdrawnList', { teams: teams.join(', ') }),
+  notSeeded: (team: string) => line('playoffs.notSeeded', { team }),
+  backupOut: (team: string) => line('playoffs.backupOut', { team }),
+  backupWithdrawn: (team: string) => line('playoffs.backupWithdrawn', { team }),
+  backupNotSeeded: (team: string) => line('playoffs.backupNotSeeded', { team }),
   onAlliance: (team: string, alliance: number) => `Team ${team} is already on alliance ${alliance}.`,
   declinedBefore: (team: string) => `Team ${team} declined an invitation, so it cannot be picked.`,
   higherCaptain: (team: string, captainOf: number, clock: number) => `Team ${team} is the captain of alliance ${captainOf}, which chooses before alliance ${clock}.`,
@@ -182,20 +189,36 @@ export function selectionOrder(count: number, picks: number): number[] {
 
 /**
  * The teams alliance selection seeds from, in rank order: ranked with at
- * least one counted match, and not withdrawn on Schedule (a later late-team
- * change brings a withdrawn team back).
+ * least one counted match, and not withdrawn on Schedule (a withdrawn team put
+ * back in the schedule since is seeded again).
  */
 export function selectionSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
-  const withdrawn = new Set<string>();
-  for (const e of state.schedule.edits ?? []) {
-    if (e.kind === 'withdraw') withdrawn.add(e.team);
-    else if (e.kind === 'lateTeam') withdrawn.delete(e.team);
-  }
+  const withdrawn = new Set(withdrawnTeams(state.schedule.edits));
   const rows = state.rankings.standings?.rows ?? [];
   return rows
     .filter((r) => r.matchesCounted > 0 && !withdrawn.has(r.team))
     .sort((a, b) => a.rank - b.rank)
     .map((r) => r.team);
+}
+
+/** Withdrawn teams that would be seeded if they were put back, in rank order. */
+export function withdrawnSeeds(state: Pick<OpenArenaState, 'rankings' | 'schedule'>): string[] {
+  const seeds = selectionSeeds(state);
+  return selectionSeeds({ ...state, schedule: { ...state.schedule, edits: [] } }).filter((t) => !seeds.includes(t));
+}
+
+/** Why a team is not among the teams of alliance selection, in words that say what to do next. */
+export function notSeededSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.withdrawn(team);
+  if ((state.playoffs?.selection.status ?? 'none') !== 'none' && selectionSeeds(state).includes(team)) return PLAYOFF_SAYS.notSeeded(team);
+  return PLAYOFF_SAYS.notInRankings(team);
+}
+
+/** Why a team that is neither on an alliance nor in the backup pool cannot be a backup. */
+export function notBackupSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
+  if (state.playoffs?.notPlaying?.includes(team)) return PLAYOFF_SAYS.backupOut(team);
+  if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.backupWithdrawn(team);
+  return selectionSeeds(state).includes(team) ? PLAYOFF_SAYS.backupNotSeeded(team) : PLAYOFF_SAYS.notInRankings(team);
 }
 
 /**

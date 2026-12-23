@@ -7,6 +7,7 @@ import {
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
+  notSeededSays,
   playoffTeamCount,
   playoffWrites,
   promotionPreview,
@@ -20,6 +21,7 @@ import {
   type OpenArenaState,
   type SelectionRules,
   type SelectionView,
+  withdrawnSeeds,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
@@ -197,9 +199,11 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
   const team = free.includes(chosen) ? chosen : '';
   const set = (t: string, takingPart: boolean) => void act.run('/api/playoffs/selection/taking-part', { team: t, takingPart });
   const named = (t: string) => `${t} ${nameOf(state, t)}`.trim();
+  const withdrawn = withdrawnSeeds(state);
   return (
     <Section title="Teams not taking part">
       <p>{PLAYOFF_SAYS.outNote}</p>
+      {withdrawn.length > 0 ? <p>{PLAYOFF_SAYS.withdrawnList(withdrawn)}</p> : null}
       <div className="aio-row">
         <Labeled label="Team">
           <select className="select" value={team} onChange={(e) => setChosen(e.target.value)}>
@@ -223,7 +227,7 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
             <button type="button" className="btn ghost" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
               Bring back
             </button>
-            {problem ? <span className="aio-muted">{problem}</span> : null}
+            {problem ? <span className="aio-muted">{problem === PLAYOFF_SAYS.notInRankings(t) ? notSeededSays(state, t) : problem}</span> : null}
           </div>
         );
       })}
