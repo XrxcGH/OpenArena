@@ -551,7 +551,8 @@ function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; st
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
-    else toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
+    if (r.stillRunning) toast(String(r.stillRunning), 'warn');
+    else if (r.saved !== false) toast(mode === 'raise' ? 'The emergency banner is on every screen.' : 'The emergency banner is cleared.', 'ok');
     onClose();
   };
   if (mode === 'clear') {

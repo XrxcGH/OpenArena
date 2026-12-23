@@ -111,6 +111,17 @@ describe('experimental FTC robot control in the core', () => {
     expect(core.state().robot.setting.value).toBe('off');
   });
 
+  it('starts no robot while the emergency banner is up', async () => {
+    const desk = new Device(() => url(''));
+    expect((await desk.post('/api/session', { role: 'desk', code: CODE })).status).toBe(200);
+    expect((await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
+    const r = await post('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true });
+    expect(r.json.says).toMatch(/no robot can start/);
+    expect(core.state().robot.setting.value).toBe('off');
+    expect((await post('stop-all', {})).status).toBe(200);
+    expect((await desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+  });
+
   it('turns on the simulator, runs a match, and Stop All latches the robot for the match', async () => {
     const on = await post('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, team: '1001', fieldLeadConfirmed: true, byRole: 'scorer' });
     expect(on.status).toBe(200);
