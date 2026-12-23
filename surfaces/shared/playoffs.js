@@ -141,6 +141,10 @@ export function renderBracket(el, columns) {
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   el.dataset.columns = String(columns.length);
+  // The fullest column sets the card height, so every match shows at once, however many the format has.
+  const cards = Math.max(1, ...columns.map((c) => c.cards.length));
+  el.setAttribute('style', `--cards: ${cards}`);
+  el.toggleAttribute('data-roomy', columns.length < 3 && cards < 7);
   el.replaceChildren(
     ...columns.map((col) =>
       h(
