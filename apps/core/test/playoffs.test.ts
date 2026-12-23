@@ -20,6 +20,7 @@ import { BUILTIN_PACKS } from '../src/allinone/packs.js';
 import { reduce, replay, stateDigestInput } from '../src/state/reduce.js';
 import { playoffsSlice } from '../src/state/slices/playoffs.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const SURFACES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'surfaces');
 /** The one admin code; every device signs in with it. */
@@ -122,6 +123,9 @@ describe('alliance selection and a double elimination bracket on the demo scrimm
     const scorer = c.tablets.get('red')!;
     expect((await scorer.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(403);
     const mark = core.log.lastSeq;
+    // Nobody starts as here: roll call is a gate, and the refusal names who is missing.
+    expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).body.says).toContain('12 teams have not answered the roll call');
+    await everyoneHere(c.desk, () => core.state());
     const r = await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4 });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.says).toBe('Alliance selection started with 4 alliances.');
@@ -313,6 +317,7 @@ describe('a disqualification, a late correction, and a commit that stops partway
   });
 
   it('asks again before a correction that changes the ranks once selection has started', async () => {
+    await everyoneHere(c.desk, () => core.state());
     expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
     const seeds = [...core.state().playoffs.selection.seedOrder];
     const quals = core.state().matches.order.filter((k) => core.state().matches.byKey[k]!.match.level === 'qualification');
@@ -552,6 +557,7 @@ describe('FRC alliances of three, with a backup team', () => {
     const open = state.matches.order.filter((k) => state.matches.byKey[k]!.state !== 'committed' && state.matches.byKey[k]!.state !== 'posted').length;
     const asOf = matchName(state.matches.byKey[state.rankings.standings!.asOfMatch!]!.match);
     expect(refused.body.says).toBe(`${open} qualification matches have no committed result yet. Commit them first, or start anyway. Captains come from the rankings after ${asOf}.`);
+    await everyoneHere(c.desk, () => core.state());
     const r = await c.desk.post('/api/playoffs/selection/start', { confirmOpenMatches: true });
     expect(r.body.says).toBe('Alliance selection started with 4 alliances.');
     const seeds = core.state().playoffs.selection.seedOrder;
@@ -595,13 +601,16 @@ describe('FRC alliances of three, with a backup team', () => {
     await play(core, c, 'sf2m1', 'red', 'allianceScore');
     const lineup = selectionView(core.state().playoffs)!.alliances[1]!;
     const teams = (key: string) => core.state().matches.byKey[key]!.match.sides.map((s) => s.teams);
+    // The captain stands in the middle until the desk sets who plays (FRC manual 10.6.4).
+    const [captain, first, ...others] = lineup.lineup;
+    const stations = [first, captain, ...others];
     // FRC gives an alliance 15 minutes from its last match to the next one.
     const { matches, scoring } = core.state();
     for (const key of ['sf3m1', 'sf4m1']) expect(Date.parse(matches.byKey[key]!.match.scheduledStart) - Date.parse(scoring.results.sf2m1!.committedAt), key).toBeGreaterThanOrEqual(15 * 60_000);
-    expect(teams('sf4m1')[1]).toEqual(lineup.lineup);
+    expect(teams('sf4m1')[1]).toEqual(stations);
     const r = await c.ref.post('/api/correction', { matchKey: 'sf2m1', values: { 's.red.allianceScore': 1, 's.blue.allianceScore': 9 }, reason: 'The scores were swapped.', confirm: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(teams('sf3m1')[1]).toEqual(lineup.lineup);
+    expect(teams('sf3m1')[1]).toEqual(stations);
     expect(lineup.lineup).toContain(lineup.backup);
     expect(teams('sf4m1')[1]).not.toContain(lineup.backup);
   });

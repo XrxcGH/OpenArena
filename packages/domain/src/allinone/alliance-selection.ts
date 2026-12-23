@@ -97,6 +97,7 @@ export function notSeededSays(state: Pick<OpenArenaState, 'rankings' | 'schedule
 export function notBackupSays(state: Pick<OpenArenaState, 'rankings' | 'schedule' | 'playoffs'>, team: string): string {
   if (state.playoffs?.notPlaying?.includes(team)) return PLAYOFF_SAYS.backupOut(team);
   if (withdrawnTeams(state.schedule.edits).includes(team)) return PLAYOFF_SAYS.backupWithdrawn(team);
+  if (selectionView(state.playoffs)?.out.includes(team)) return PLAYOFF_SAYS.backupOut(team);
   return selectionSeeds(state).includes(team) ? PLAYOFF_SAYS.backupNotSeeded(team) : PLAYOFF_SAYS.notInRankings(team);
 }
 
