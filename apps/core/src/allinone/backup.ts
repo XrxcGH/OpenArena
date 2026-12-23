@@ -23,7 +23,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { closeSync, copyFileSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
@@ -379,12 +379,14 @@ function carried(dir: string): string {
   return out.join('\n');
 }
 
-/** On the disk itself, so a power cut after the restore cannot leave empty files behind. */
+/** On the disk itself, so a power cut after the restore cannot leave empty files behind. A copy of a read only file is made writable: the event writes to it. */
 function flushFiles(dir: string): void {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const at = join(dir, e.name);
     if (e.isDirectory()) flushFiles(at);
     else {
+      const { mode } = statSync(at);
+      if (!(mode & 0o200)) chmodSync(at, mode | 0o200);
       const fd = openSync(at, 'r+');
       try {
         fsyncSync(fd);

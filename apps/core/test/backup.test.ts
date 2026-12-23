@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -292,6 +292,20 @@ describe('a staged restore', () => {
     expect(existsSync(join(machine, RESTORE_GO))).toBe(false);
     expect(existsSync(join(ev, RESTORE_MARKER))).toBe(true);
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('restored');
+  });
+
+  it('restores a backup with read only files, and the restored files can be written', () => {
+    const ev = eventFolder('protected');
+    const from = backupOf('protected');
+    const files = ['event.json', join('logs', 'openarena-shop.ndjson')];
+    for (const f of files) chmodSync(join(from, f), 0o444);
+    const stager = new RestoreStager(machine, ev);
+    stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 });
+    stager.onCleanClose(true);
+    expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: true });
+    expect(readFileSync(join(ev, files[1]!), 'utf8')).toContain('restored');
+    for (const f of files) accessSync(join(ev, f), constants.W_OK);
+    for (const f of files) chmodSync(join(from, f), 0o666);
   });
 
   it('never applies an older file with no id', () => {
