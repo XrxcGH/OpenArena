@@ -19,6 +19,7 @@ import {
 } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { BackToEvents } from '../events/BackToEvents.js';
+import { clearKept, setupKey, useKept } from '../lib/kept.js';
 import { AdminGate } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
 import { ReadinessList, wizardReadinessInput } from '../shell/Readiness.js';
@@ -41,17 +42,19 @@ export function offeredPrograms<P extends { programId: string }>(programs: P[], 
  * The first-run wizard: seven steps, saved as it goes. Nothing has a default
  * where the person must choose (whose event, the program, and the field
  * system mode); the admin code starts at 2027 and is set only by finishing its
- * step. Every other page opens after Finish.
+ * step. Every other page opens after Finish. The step and what is typed in it
+ * are kept in this window, so a core restart comes back to the same place.
  */
 export function Wizard() {
   const { desk, refresh, restartCore } = useDesk();
   const adminSet = desk.adminCode.set;
-  const [step, setStep] = useState<WizardStep>(adminSet && desk.event && desk.session?.role === 'admin' ? 'host' : 'adminCode');
-  const [draft, setDraft] = useState<StoredEvent>(() => desk.event ?? blankEvent());
+  const [keptStep, setStep] = useKept<WizardStep>(setupKey(desk, 'step'), () => (adminSet && desk.event && desk.session?.role === 'admin' ? 'host' : 'adminCode'));
+  const step = adminSet ? keptStep : 'adminCode';
+  const [draft, setDraft] = useKept<StoredEvent>(setupKey(desk, 'draft'), () => desk.event ?? blankEvent());
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   // Whose event has no default: nothing is picked until the person picks it (event.json exists after the first save).
-  const [hostChosen, setHostChosen] = useState(desk.event !== null);
+  const [hostChosen, setHostChosen] = useKept(setupKey(desk, 'hostChosen'), () => desk.event !== null);
   const index = WIZARD_STEPS.indexOf(step);
   const set = (patch: Partial<StoredEvent>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -81,6 +84,7 @@ export function Wizard() {
     const r = await post<{ says: string }>('/api/wizard/finish', {});
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
+    clearKept();
     // restartCore() posts the one toast for this step.
     await restartCore();
   };

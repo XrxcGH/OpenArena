@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
@@ -53,13 +54,13 @@ export function TeamsPage(_props: PageProps) {
 /** Paste, drop, or open a CSV. Unknown columns are refused by name, before any row is read. */
 export function TeamImport() {
   const { desk, refresh, toast } = useDesk();
+  const [csv, setCsv] = useKept(setupKey(desk, 'teams'), () => '');
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   const openCsv = async () => {
     const r = await bridge?.openCsv?.();
     if (r?.ok) setCsv(r.text);
     else if (r?.says) toast(r.says, 'warn');
   };
-  const [csv, setCsv] = useState('');
   // A browser's file window blocks the whole window, and Stop All with it, so a file is dropped on the page instead.
   useEffect(() => {
     const over = (e: DragEvent) => {
@@ -79,7 +80,7 @@ export function TeamImport() {
       window.removeEventListener('drop', drop);
     };
   }, [toast]);
-  const [replace, setReplace] = useState(false);
+  const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
@@ -90,6 +91,7 @@ export function TeamImport() {
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setCsv('');
+    setReplace(false);
     toast(`Imported ${r.imported} teams.`);
     await refresh();
   };

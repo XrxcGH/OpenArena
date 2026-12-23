@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { withSignIn } from '../../lib/signInAsk.js';
 
 export interface Reply {
   status: number;
@@ -28,8 +29,7 @@ async function read(res: Response): Promise<Reply> {
 
 export async function post(path: string, body: unknown = {}): Promise<Reply> {
   try {
-    const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    return await read(res);
+    return await withSignIn(async () => read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })));
   } catch {
     return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
   }

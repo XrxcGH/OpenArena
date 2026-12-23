@@ -1,0 +1,288 @@
+// Dialogs in a small stand-in DOM, with effects and focus: the operator UI draws again every second, and a sign-in can
+// open over another dialog. The keyboard stays where the person is typing.
+import { act, type ReactNode } from 'react';
+import type { Root } from 'react-dom/client';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { blankEvent, initialState, type DeskInfo } from '@openarena/domain';
+import { DeskContext, type DeskContextValue } from '../src/desk.js';
+
+/** Just enough of a DOM node for react-dom and Modal. */
+class El {
+  nodeType = 1;
+  parentNode: El | null = null;
+  childNodes: El[] = [];
+  style: Record<string, unknown> = {};
+  attrs = new Map<string, string>();
+  options: El[] = [];
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  nodeValue = '';
+  value = '';
+  constructor(public nodeName: string) {}
+  get tagName() { return this.nodeName; }
+  get ownerDocument() { return doc; }
+  get firstChild(): El | null { return this.childNodes[0] ?? null; }
+  get lastChild(): El | null { return this.childNodes.at(-1) ?? null; }
+  get nextSibling(): El | null { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
+  get textContent(): string { return this.nodeType === 3 ? this.nodeValue : this.childNodes.map((c) => c.textContent).join(''); }
+  set textContent(t: string) {
+    this.childNodes = [];
+    if (t) this.appendChild(text(t));
+  }
+  appendChild(c: El) { return this.insertBefore(c, null); }
+  insertBefore(c: El, before: El | null) {
+    c.parentNode?.removeChild(c);
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, c);
+    c.parentNode = this;
+    return c;
+  }
+  removeChild(c: El) {
+    this.childNodes.splice(this.childNodes.indexOf(c), 1);
+    c.parentNode = null;
+    return c;
+  }
+  setAttribute(k: string, v: string) { this.attrs.set(k, String(v)); }
+  removeAttribute(k: string) { this.attrs.delete(k); }
+  addEventListener() {}
+  removeEventListener() {}
+  contains(n: El | null): boolean {
+    for (let e = n; e; e = e.parentNode) if (e === this) return true;
+    return false;
+  }
+  all(): El[] { return this.childNodes.flatMap((c) => [c, ...c.all()]); }
+  /** Only the selector Modal uses. */
+  querySelector(_modalSelector?: string): El | null {
+    const cls = (e: El) => (e.attrs.get('class') ?? '').split(' ');
+    return this.all().find((e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.nodeName) || (e.nodeName === 'BUTTON' && !cls(e).includes('modal-x') && !cls(e).includes('stop') && !e.attrs.has('data-ack'))) ?? null;
+  }
+  focus() {
+    if (doc.documentElement.contains(this) && !this.attrs.has('disabled')) focused = this;
+  }
+}
+const text = (t: string) => Object.assign(new El('#text'), { nodeType: 3, nodeValue: t });
+const html = new El('HTML');
+const body = html.appendChild(new El('BODY'));
+let focused: El = body;
+const doc = {
+  nodeType: 9,
+  nodeName: '#document',
+  documentElement: html,
+  body,
+  addEventListener() {},
+  removeEventListener() {},
+  createElement: (n: string) => new El(n.toUpperCase()),
+  createElementNS: (_ns: string, n: string) => new El(n),
+  createTextNode: text,
+  get activeElement() { return html.contains(focused) && !focused.attrs.has('disabled') ? focused : body; },
+};
+const keys = new Set<(e: { key: string }) => void>();
+const win = {
+  document: doc,
+  HTMLIFrameElement: class {},
+  addEventListener: (t: string, f: (e: { key: string }) => void) => void (t === 'keydown' && keys.add(f)),
+  removeEventListener: (t: string, f: (e: { key: string }) => void) => void (t === 'keydown' && keys.delete(f)),
+};
+
+let root: Root;
+let createRoot: typeof import('react-dom/client').createRoot;
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let signedIn = false;
+const sent: Array<[string, Record<string, unknown>]> = [];
+const kept = new Map<string, string>();
+
+beforeAll(async () => {
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  vi.stubGlobal('fetch', async (path: string, init: { body: string }) => {
+    const b = JSON.parse(init.body) as Record<string, unknown>;
+    sent.push([path, b]);
+    if (path === '/api/session') signedIn = true;
+    return signedIn ? Response.json({ ok: true, says: 'Done.' }) : Response.json({ ok: false, says: 'Sign in with the admin code first.', signIn: 'admin' }, { status: 401 });
+  });
+  // react-dom looks for the DOM when it loads.
+  ({ createRoot } = await import('react-dom/client'));
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+});
+afterAll(() => vi.unstubAllGlobals());
+
+const desk = (over: Partial<DeskInfo> = {}) =>
+  ({
+    dataDir: 'C:/events/shop',
+    event: { ...blankEvent(), name: 'Shop', eventKey: 'shop', programId: 'ftc', fieldSystemMode: 'linked', fieldSystemSource: 'ftc-live', hostKind: 'groundworkInHouse' },
+    teams: [],
+    programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [{ source: 'ftc-live', label: 'FTC Live' }] }],
+    packs: [],
+    app: { port: 8911, bindings: [], experimental: { ftcRobotControlUnverified: false } },
+    adminCode: { set: true, isDefault: false },
+    session: { role: 'admin' },
+    lan: { interfaces: [] },
+    wizard: { needed: false, missing: [] },
+    ...over,
+  }) as unknown as DeskInfo;
+
+/** What the shell does every second: a new desk and a new context. */
+const draw = (d: DeskInfo, page: () => ReactNode) =>
+  act(async () => {
+    const ctx: DeskContextValue = { desk: { ...d }, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+    root.render(
+      <DeskContext.Provider value={ctx}>
+        {page()}
+        <ui.SignInAsk />
+      </DeskContext.Provider>,
+    );
+  });
+const props = (e: El) => (e as unknown as Record<string, Record<string, (e: unknown) => void>>)[Object.keys(e).find((k) => k.startsWith('__reactProps$'))!]!;
+const find = (what: string, by: (e: El) => boolean) => {
+  const e = body.all().filter(by).at(-1);
+  if (!e) throw new Error(`No ${what} on the page`);
+  return e;
+};
+const button = (label: string) => find(label, (e) => e.nodeName === 'BUTTON' && e.textContent === label);
+const field = (id: string) => find(id, (e) => e.attrs.get('id') === id);
+const codeField = () => find('Admin code', (e) => e.attrs.get('aria-label') === 'Admin code');
+const click = (e: El) => {
+  e.focus();
+  return act(async () => props(e).onClick!({}));
+};
+const type = (e: El, value: string) => {
+  e.focus();
+  return act(async () => props(e).onChange!({ target: { value } }));
+};
+/** Where the keyboard is, as a word: a whole element is too big to print. */
+const at = () => doc.activeElement.attrs.get('aria-label') ?? doc.activeElement.attrs.get('id') ?? doc.activeElement.nodeName;
+const dialogs = () => body.all().filter((e) => e.attrs.get('role') === 'dialog').map((e) => e.attrs.get('aria-label'));
+const press = (key: string) => act(async () => [...keys].forEach((f) => f({ key })));
+
+beforeEach(() => {
+  signedIn = false;
+  sent.length = 0;
+  kept.clear();
+  root = createRoot(body.appendChild(new El('DIV')) as unknown as Element);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  body.childNodes = [];
+  focused = body;
+});
+
+describe('the sign-in over another dialog', () => {
+  const state = initialState();
+  const OVER: Array<[string, DeskInfo, () => ReactNode, () => Promise<void>, string, string]> = [
+    [
+      'Switch mode',
+      desk(),
+      () => <ui.EventPage state={state} />,
+      async () => {
+        await click(button('Switch mode'));
+        await type(field('sw-reason'), 'League asked');
+        await type(field('sw-code'), 'Kestrel-Harbor-42');
+        await click(button('Switch mode'));
+      },
+      'Switch to all-in-one mode',
+      '/api/event/mode',
+    ],
+    [
+      'Change the code, in setup',
+      desk({ wizard: { needed: true, missing: [] }, event: null }),
+      () => <ui.Wizard />,
+      async () => {
+        await click(button('Change the code'));
+        await type(field('rc-code'), 'Heron-Cedar-77');
+        await type(field('rc-confirm'), 'Heron-Cedar-77');
+        await type(field('rc-admin'), 'Kestrel-Harbor-42');
+        await click(button('Save code'));
+      },
+      'Change the admin code',
+      '/api/codes/change',
+    ],
+  ];
+  it.each(OVER)('%s: the code field keeps the keyboard while the shell draws again, and the action goes on', async (_name, d, page, fill, title, path) => {
+    await draw(d, page);
+    await fill();
+    expect(dialogs()).toEqual([title, 'Admin sign-in']);
+    for (let i = 0; i < 4; i++) {
+      await draw(d, page);
+      expect(at()).toBe('Admin code');
+    }
+    await type(codeField(), 'Kestrel-Harbor-42');
+    await act(async () => props(find('form', (e) => e.nodeName === 'FORM')).onSubmit!({ preventDefault() {} }));
+    expect(sent.map(([p]) => p)).toEqual([path, '/api/session', path]);
+    expect(sent[2]).toEqual(sent[0]);
+    expect(dialogs()).toEqual([]);
+  });
+
+  it.each(OVER)('%s: Esc closes only the sign-in, and the keyboard goes back to the dialog under it', async (_name, d, page, fill, title) => {
+    await draw(d, page);
+    await fill();
+    await press('Escape');
+    expect(dialogs()).toEqual([title]);
+    expect(find(title, (e) => e.attrs.get('role') === 'dialog').contains(doc.activeElement)).toBe(true);
+    await press('Escape');
+    expect(dialogs()).toEqual([]);
+  });
+});
+
+describe('one dialog', () => {
+  it('keeps the keyboard in the field the person is in, and Esc uses the newest onClose', async () => {
+    const closed: number[] = [];
+    let n = 0;
+    const page = () => {
+      const now = ++n;
+      return (
+        <ui.Modal title="One" onClose={() => closed.push(now)} actions={null}>
+          <input id="a" />
+          <input id="b" />
+        </ui.Modal>
+      );
+    };
+    await draw(desk(), page);
+    expect(at()).toBe('a');
+    field('b').focus();
+    await draw(desk(), page);
+    await draw(desk(), page);
+    expect(at()).toBe('b');
+    await press('Escape');
+    expect(closed).toEqual([3]);
+  });
+
+  it('Esc never reaches the dialog under it, even when that one is not busy', async () => {
+    const closed: string[] = [];
+    await draw(desk(), () => ['under', 'over'].map((t) => <ui.Modal key={t} title={t} onClose={() => closed.push(t)} actions={null}><input id={t} /></ui.Modal>));
+    expect(at()).toBe('over');
+    await press('Escape');
+    expect(closed).toEqual(['over']);
+  });
+});
+
+describe('setup keeps what was picked', () => {
+  const keep = (part: string, v: unknown) => kept.set(`openarena.kept.C:/events/shop|${part}`, JSON.stringify(v));
+  const setup = (over: Partial<DeskInfo> = {}) => desk({ wizard: { needed: true, missing: [] }, lan: { interfaces: [{ address: '192.168.1.172', name: 'Wi-Fi', looksLikeField: false }] } as unknown as DeskInfo['lan'], ...over });
+
+  it('a picked network that is gone has a row, and unchecking it lets the save go', async () => {
+    signedIn = true;
+    keep('step', 'network');
+    keep('networks', [['10.99.99.5', 'production'], ['192.168.1.172', 'production']]);
+    await draw(setup(), () => <ui.Wizard />);
+    await act(async () => props(field('net-10.99.99.5')).onChange!({ target: { checked: false } }));
+    await click(button('Save and continue'));
+    expect(sent).toEqual([['/api/settings/network', { bindings: [{ address: '192.168.1.172', category: 'production' }], port: 8911, acknowledgeField: false }]]);
+  });
+
+  it('the team list comes back with Replace the whole list, and an import clears both', async () => {
+    signedIn = true;
+    keep('step', 'teams');
+    await draw(setup(), () => <ui.Wizard />);
+    const replace = () => find('Replace', (e) => e.attrs.get('type') === 'checkbox');
+    await type(field('team-csv'), 'number\n101');
+    await act(async () => props(replace()).onChange!({ target: { checked: true } }));
+    // The page loads again.
+    await act(async () => root.unmount());
+    root = createRoot(body.appendChild(new El('DIV')) as unknown as Element);
+    await draw(setup(), () => <ui.Wizard />);
+    expect(props(replace()).checked).toBe(true);
+    await click(button('Import'));
+    expect(sent).toEqual([['/api/teams/import', { csv: 'number\n101', replace: true }]]);
+    expect(props(replace()).checked).toBe(false);
+  });
+});
