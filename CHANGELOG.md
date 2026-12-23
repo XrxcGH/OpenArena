@@ -2,6 +2,10 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **Restore a backup**: the question names matches as Q2 and not by an internal key. When the backup is from a different event that uses the same event key, the question says so first.
+
 ## 0.1.0-beta.10
 
 Released 2026-12-23.

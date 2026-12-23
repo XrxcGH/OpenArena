@@ -205,6 +205,16 @@ describe('the restore question', () => {
     expect(ask({ backupScored: 4, missingMatches: [] })).toMatch(/Missing after the restore: everything entered since Jan 17, 2027/);
   });
 
+  it('names matches the way every other page does, not by their keys', () => {
+    expect(ask({ missingMatches: ['qm2', 'qm3', 'sf3m1', 'f1m1'] })).toContain('the scores of Q2, Q3, M3, and F1, and everything else');
+  });
+
+  it('says first that the backup is from a different event', () => {
+    const html = renderToString(<RestoreSummary info={{ ...info, compare, otherEvent: 'A different event.' }} />);
+    expect(html.indexOf('A different event.')).toBeGreaterThan(-1);
+    expect(html.indexOf('A different event.')).toBeLessThan(html.indexOf('This backup has'));
+  });
+
   it('names each setup file the backup lacks, and what happens then', () => {
     expect(ask({})).not.toContain('This backup has no');
     const html = renderToString(<RestoreSummary info={{ ...info, missing: [{ file: 'event.json', inLog: true }, { file: 'teams.json', inLog: false }] }} />).replace(/<!-- -->/g, '');

@@ -1,4 +1,5 @@
 import { PRODUCT_NAME, says, type BackupCompare, type EventLibraryInfo, type EventSummary } from '@openarena/domain';
+import { shortFromKey } from './labels.js';
 
 /** Longer lists of matches end in a count. */
 const MAX_NAMED = 8;
@@ -7,7 +8,8 @@ const when = (iso: string): string => new Date(iso).toLocaleString(undefined, { 
 
 const matches = (n: number): string => (n === 0 ? 'no scored match' : n === 1 ? '1 scored match' : `${n} scored matches`);
 
-function named(keys: string[]): string {
+function named(matchKeys: string[]): string {
+  const keys = matchKeys.map(shortFromKey);
   const more = keys.length > MAX_NAMED ? keys.length - (MAX_NAMED - 1) : 0;
   const parts = more ? [...keys.slice(0, MAX_NAMED - 1), `${more} more`] : keys;
   return parts.length < 3 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;

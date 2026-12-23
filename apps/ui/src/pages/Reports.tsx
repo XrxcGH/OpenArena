@@ -104,8 +104,8 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
   const where = info.keptIn ? `in a folder with "before-restore" in its name, in ${info.keptIn}` : `on the Events page and under File, Open event, marked "${says('events.movedAside')}"`;
   return (
     <>
-      {compare ? <CompareLines says={compare} /> : null}
       {info.otherEvent ? <Callout kind="warn">{info.otherEvent}</Callout> : null}
+      {compare ? <CompareLines says={compare} /> : null}
       {missingSays(info.missing ?? []).map((t) => (
         <Callout key={t} kind="warn">
           {t}
