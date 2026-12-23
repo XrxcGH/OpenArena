@@ -45,11 +45,11 @@ afterEach(async () => {
 });
 
 const boot = async () => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: PORT, portExplicit: true, eventKey: KEY, program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true }));
-function start(n: number): void {
+function start(n: number, fieldId = 'f1'): void {
   const matchKey = `Q${n}`;
-  core!.append({ ...base, type: 'match.scheduled', data: { matchKey, level: 'qualification', number: n, fieldId: 'f1', scheduledStart: '2027-01-16T09:00:00.000-06:00', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99903'] }] } } as EnvelopeInput);
-  core!.append({ ...base, type: 'match.loaded', data: { matchKey, fieldId: 'f1', sides: [], isReplay: false } } as EnvelopeInput);
-  core!.append({ ...base, type: 'match.started', data: { matchKey, fieldId: 'f1' } } as EnvelopeInput);
+  core!.append({ ...base, type: 'match.scheduled', data: { matchKey, level: 'qualification', number: n, fieldId, scheduledStart: '2027-01-16T09:00:00.000-06:00', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99903'] }] } } as EnvelopeInput);
+  core!.append({ ...base, type: 'match.loaded', data: { matchKey, fieldId, sides: [], isReplay: false } } as EnvelopeInput);
+  core!.append({ ...base, type: 'match.started', data: { matchKey, fieldId } } as EnvelopeInput);
 }
 const stateOf = (n: number) => core!.state().matches.byKey[`Q${n}`]?.state;
 const count = (type: string) => core!.log.events.filter((e) => e.type === type).length;
@@ -69,7 +69,9 @@ async function presser() {
   await heard('up');
   return { press: () => worker!.postMessage({ port: PORT }), heard };
 }
-const post = async (press: object) => (await fetch(`http://127.0.0.1:${PORT}/api/robot/stop-all`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ via: 'desktopKey', press }) })).json() as Promise<{ ok: boolean; aborted: string[]; later?: boolean }>;
+const send = (press: object) => fetch(`http://127.0.0.1:${PORT}/api/robot/stop-all`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ via: 'desktopKey', press }) });
+// A connection kept from an earlier core on this port fails once. A second copy of a press counts once.
+const post = async (press: object) => (await send(press).catch(() => send(press))).json() as Promise<{ ok: boolean; aborted: string[]; later?: boolean }>;
 
 describe('the desktop Stop All key', () => {
   it('stops the match once when the core was busy for 5 seconds, and leaves the next match alone', async () => {
@@ -120,5 +122,16 @@ describe('the desktop Stop All key', () => {
     expect(stateOf(2)).toBe('running');
     // A copy of a press this core was up for stops what runs.
     expect(await post({ id: 'c', at: Date.now(), copy: 2 })).toMatchObject({ aborted: ['Q2'] });
+  });
+
+  it('stops a match an earlier core left running, also when the clock was set back after its start', async () => {
+    await boot();
+    start(1);
+    // The clock was set back a minute after the start, so this press is earlier than the start in the log.
+    const at = Date.parse(core!.state().matches.byKey.Q1!.startedAt!) - 60_000;
+    await core!.close();
+    await boot();
+    expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    expect(stateOf(1)).toBe('aborted');
   });
 });

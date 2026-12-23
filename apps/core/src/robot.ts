@@ -240,6 +240,8 @@ export class RobotService {
   /** The answers to the last presses of the desktop Stop All key, by press id: the app sends copies until one is answered. */
   private readonly presses = new Map<string, RobotResult>();
   private readonly startedAt = Date.now();
+  /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
+  private readonly leftRunning: ReadonlyMap<string, string | null>;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
   private stopGen = 0;
   /** A person turned robot control on since this core started. What an older run left in the log never counts. */
@@ -252,6 +254,7 @@ export class RobotService {
   private readonly benchSvc: BenchService | null;
 
   constructor(private readonly deps: RobotServiceDeps) {
+    this.leftRunning = new Map(Object.values(deps.getState().matches.byKey).filter((r) => r.state === 'running').map((r) => [r.match.matchKey, r.startedAt]));
     this.benchSvc = deps.machineDir
       ? new BenchService({
           machineDir: deps.machineDir,
@@ -570,7 +573,7 @@ export class RobotService {
   /**
    * One press of the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
    * stops everything, like the button. Only a later copy that finds a core started after the press looks at the time:
-   * a match that started after the press is another match. In doubt it stops.
+   * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
    */
   private stopKeyPress(byRole: string, raw: unknown): RobotResult {
     const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
@@ -593,7 +596,7 @@ export class RobotService {
    * whatever a robot does now came later.
    */
   stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
-    const only = (r: MatchRecord) => before === undefined || !(Date.parse(r.startedAt ?? '') > before);
+    const only = (r: MatchRecord) => before === undefined || this.leftRunning.get(r.match.matchKey) === r.startedAt || !(Date.parse(r.startedAt ?? '') > before);
     if (before === undefined) this.stopGen += 1;
     const c = before === undefined ? this.engine?.controller : undefined;
     let matchKey: string | null = null;
