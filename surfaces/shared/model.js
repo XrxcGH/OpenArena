@@ -220,7 +220,8 @@ export function cycleSeconds(state, fieldId) {
  * Start times for upcoming matches. With a pace of play the times are
  * estimates from the last start; never earlier than now or the published
  * time. Without one they are the published times, or running late once a
- * minute past. Every time says which.
+ * minute past. A playoff match is never late in all-in-one mode, where
+ * OpenArena made its time: it is estimated for now. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
@@ -238,7 +239,9 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     if (cycle === null || prev === null) {
-      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: nowMs - scheduled >= 60_000 ? LATE : SCHEDULED };
+      const late = nowMs - scheduled >= 60_000;
+      if (late && state.mode?.fieldMode === 'allInOne' && isPlayoff(record.match.level)) return { record, atMs: nowMs, label: ESTIMATE };
+      return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
     let at = Math.max(prev + cycle * 1000, nowMs);
     if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);

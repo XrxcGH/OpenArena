@@ -200,6 +200,8 @@ export interface BracketMatch {
   ifNeeded?: boolean;
   /** True for a final played after Final 3 because no alliance has two wins yet. */
   overtime?: boolean;
+  /** The manual's break before this match, in minutes from the result of the match before it. */
+  breakBeforeMin?: number;
   /** Place awarded to the loser, when the loser is out (for example 3). */
   loserPlace?: number;
 }

@@ -445,7 +445,8 @@ function medianOf(values: number[]): number {
  * When a match on this field starts, as the audience display, pit, and timer
  * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
  * an estimate from the pace of play once there is one, never earlier than now
- * or the published time; else the published time. Null when the match is not upcoming.
+ * or the published time; else the published time, or now for a playoff match
+ * past its time, because OpenArena made that time itself. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
@@ -474,7 +475,9 @@ export function upcomingStart(
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
-    if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
+    const bracket = record.match.level === 'playoff' || record.match.level === 'final';
+    if ((cycle === null || prev === null) && bracket && nowMs - scheduled >= 60_000) out = { atMs: nowMs, kind: 'estimate' };
+    else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
     else {
       let at = Math.max(prev + cycle * 1000, nowMs);
       if (Number.isFinite(scheduled)) at = Math.max(at, scheduled);

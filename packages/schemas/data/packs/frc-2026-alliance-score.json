@@ -121,12 +121,12 @@
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
-        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4, "breakBeforeMin": 15 },
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
-        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
-        { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true },
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3, "breakBeforeMin": 15 },
+        { "id": "F1", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "breakBeforeMin": 15 },
+        { "id": "F2", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "breakBeforeMin": 15 },
+        { "id": "F3", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "breakBeforeMin": 15 },
         { "id": "OT1", "label": "Overtime 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true },
         { "id": "OT2", "label": "Overtime 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true },
         { "id": "OT3", "label": "Overtime 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "overtime": true }
@@ -150,12 +150,12 @@
         { "id": "M8", "label": "Match 8 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
         { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M6" }, "loserPlace": 5 },
         { "id": "M10", "label": "Match 10 (lower)", "red": { "loserOf": "M8" }, "blue": { "winnerOf": "M5" }, "loserPlace": 5 },
-        { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" } },
+        { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" }, "breakBeforeMin": 6 },
         { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
-        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
-        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true },
+        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3, "breakBeforeMin": 15 },
+        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "breakBeforeMin": 15 },
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "breakBeforeMin": 15 },
+        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "breakBeforeMin": 15 },
         { "id": "OT1", "label": "Overtime 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true },
         { "id": "OT2", "label": "Overtime 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true },
         { "id": "OT3", "label": "Overtime 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "overtime": true }
@@ -177,5 +177,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "a41789d054d07de52fc9352f4baa72b228048074f48d1468c4c06e8460efa5b9"
+  "digest": "3ae523bf58eb95a6b398bf7e798bc894ff449289c3c6abd6ed1edd99091c52bc"
 }

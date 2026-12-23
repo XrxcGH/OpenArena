@@ -3,16 +3,16 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
-import { initialState, newPlayoffStart, placeBracketMatch, playoffStarts, playoffWrites, seriesShort, type MatchResult, type OpenArenaState, type PlayoffPace } from '../src/index.js';
+import { initialState, newPlayoffStart, placeBracketMatch, playoffBreaks, playoffStarts, playoffWrites, seriesShort, type MatchResult, type OpenArenaState, type PlayoffPace } from '../src/index.js';
 
 const loadPack = (id: string) => JSON.parse(readFileSync(new URL(`../../schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
 const T0 = Date.parse('2027-02-06T21:00:20.000Z');
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function paceOf(pack: SeasonPack): PlayoffPace {
+function paceOf(pack: SeasonPack, formatId?: string): PlayoffPace {
   const matchSec = matchLengthSec(pack);
-  return { cycleMs: Math.max(matchSec + pack.fieldResetSec, 300) * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * MIN };
+  return { cycleMs: Math.max(matchSec + pack.fieldResetSec, 300) * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * MIN, breaksMs: playoffBreaks(pack.playoffFormats, formatId) };
 }
 
 interface Run {
@@ -25,7 +25,7 @@ interface Run {
 /** Plays a bracket in list order. `late` is how long each match starts after its time, and `tie` the matches that tie once. */
 function run(pack: SeasonPack, formatId: string, o: { fields?: number; late?: (n: number) => number; tie?: string[]; winner?: (n: number) => 'red' | 'blue' } = {}): Run {
   const format = pack.playoffFormats.find((f) => f.id === formatId)!;
-  const pace = paceOf(pack);
+  const pace = paceOf(pack, formatId);
   const s: OpenArenaState = initialState();
   s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format, fieldId: '1', dqLosesForAlliance: true };
   let now = T0;
@@ -68,6 +68,12 @@ function run(pack: SeasonPack, formatId: string, o: { fields?: number; late?: (n
       for (const a of [series[k]!.red, series[k]!.blue]) {
         expect(starts(k) - (alliance.get(a) ?? 0), `alliance ${a} rests before ${short(k)}`).toBeGreaterThanOrEqual(pace.matchMs + pace.restMs);
         alliance.set(a, starts(k));
+      }
+      const r = s.matches.byKey[k]!;
+      const pause = format.matches.find((x) => x.id === series[k]!.seriesId)!.breakBeforeMin;
+      if (pause && r.match.number === 1) {
+        const over = Object.values(s.scoring.results).map((x) => Date.parse(x.committedAt));
+        expect(starts(k) - Math.max(...over), `the break before ${short(k)}`).toBeGreaterThanOrEqual(pause * MIN);
       }
     }
   };
@@ -126,6 +132,13 @@ describe('playoff start times', () => {
         }
       }
     }
+  });
+
+  it("has the breaks of the manuals' brackets in the season data", () => {
+    const breaks = (pack: SeasonPack) => Object.fromEntries(pack.playoffFormats.map((f) => [f.id, Object.fromEntries(f.matches.flatMap((x) => (x.breakBeforeMin ? [[x.id, x.breakBeforeMin]] : [])))]));
+    // FTC Tables 13-3 to 13-6; FRC Table 10-2 and the district table for four alliances.
+    expect(breaks(ftc)).toEqual({ 'final-2': { F2: 15, F3: 15 }, 'double-4': { M3: 15, M5: 15, M6: 15, M7: 15 }, 'double-6': { M9: 15, M10: 15, M11: 15 }, 'double-8': { M13: 15, M14: 15, M15: 15 } });
+    expect(breaks(frc)).toEqual({ 'final-2': {}, 'double-4': { M3: 15, M5: 15, F1: 15, F2: 15, F3: 15 }, 'double-8': { M11: 6, M13: 15, M14: 15, M15: 15, M16: 15 } });
   });
 
   it('puts a replay after the next match, and holds the ones that wait for it', () => {

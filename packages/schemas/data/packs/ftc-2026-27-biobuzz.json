@@ -119,8 +119,8 @@
       "finals": { "endsWhen": "twoWins" },
       "matches": [
         { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
-        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
-        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
+        { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 }, "breakBeforeMin": 15 },
+        { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true, "breakBeforeMin": 15 }
       ],
       "ruleRef": "Competition Manual 13.7.2 and Table 13-3"
     },
@@ -134,11 +134,11 @@
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
-        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4 },
+        { "id": "M3", "label": "Match 3 (lower)", "red": { "loserOf": "M1" }, "blue": { "loserOf": "M2" }, "loserPlace": 4, "breakBeforeMin": 15 },
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
-        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
-        { "id": "M6", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3, "breakBeforeMin": 15 },
+        { "id": "M6", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "breakBeforeMin": 15 },
+        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true, "breakBeforeMin": 15 }
       ],
       "ruleRef": "Competition Manual 13.7.2 and Table 13-4"
     },
@@ -158,9 +158,9 @@
         { "id": "M6", "label": "Match 6 (lower)", "red": { "loserOf": "M4" }, "blue": { "loserOf": "M1" }, "loserPlace": 5 },
         { "id": "M7", "label": "Match 7 (upper)", "red": { "winnerOf": "M3" }, "blue": { "winnerOf": "M4" } },
         { "id": "M8", "label": "Match 8 (lower)", "red": { "winnerOf": "M6" }, "blue": { "winnerOf": "M5" }, "loserPlace": 4 },
-        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M8" }, "loserPlace": 3 },
-        { "id": "M10", "label": "Final 1", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
-        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
+        { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M8" }, "loserPlace": 3, "breakBeforeMin": 15 },
+        { "id": "M10", "label": "Final 1", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "breakBeforeMin": 15 },
+        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true, "breakBeforeMin": 15 }
       ],
       "ruleRef": "Competition Manual 13.7.2 and Table 13-5"
     },
@@ -184,9 +184,9 @@
         { "id": "M10", "label": "Match 10 (lower)", "red": { "loserOf": "M8" }, "blue": { "winnerOf": "M5" }, "loserPlace": 5 },
         { "id": "M11", "label": "Match 11 (upper)", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M8" } },
         { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
-        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
-        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+        { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3, "breakBeforeMin": 15 },
+        { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "breakBeforeMin": 15 },
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true, "breakBeforeMin": 15 }
       ],
       "ruleRef": "Competition Manual 13.7.2 and Table 13-6"
     }
@@ -206,5 +206,5 @@
     "Every alliance needs at least a captain. With fewer teams taking part than the alliances in Table 13-2, OpenArena offers fewer alliances. Manual 13.7.1 keeps the count, gives the opponent of an alliance with 0 teams an automatic win, and skips the match.",
     "No match sound files ship yet: the source and license of the program's sound files are still to be checked."
   ],
-  "digest": "c13e4d1da45858072e1b4f6756caf8251e3fb26ced2c345f0f811a9bca7a48fb"
+  "digest": "a23d1e1c8ff422aab6a9980ba8f166153a40bf418f5fd46e576e84a5c2385633"
 }

@@ -177,6 +177,16 @@ describe('pace of play', () => {
     expect(upcomingWithTimes(next, T0 + 60_000).map((t) => [t.label, t.atMs])).toEqual([[LATE, T0]]);
   });
 
+  it('does not call a playoff match late when OpenArena made its time', () => {
+    const r = record(1, 'scheduled', ['99903'], ['99904']);
+    const s = stateWith([{ ...r, match: { ...r.match, level: 'playoff', set: 1 } }]);
+    const own = { ...s, mode: { ...s.mode, fieldMode: 'allInOne' as const } };
+    const linked = { ...s, mode: { ...s.mode, fieldMode: 'linked' as const } };
+    expect(upcomingWithTimes(own, T0 + 59_000).map((t) => [t.label, t.atMs])).toEqual([[SCHEDULED, T0]]);
+    expect(upcomingWithTimes(own, T0 + 600_000).map((t) => [t.label, t.atMs])).toEqual([[ESTIMATE, T0 + 600_000]]);
+    expect(upcomingWithTimes(linked, T0 + 600_000).map((t) => t.label)).toEqual([LATE]);
+  });
+
   it('puts a loaded match first', () => {
     const s = stateWith([record(1, 'scheduled', ['99901'], ['99902']), record(2, 'loaded', ['99903'], ['99904'])]);
     expect(upcomingWithTimes(s, T0).map((t) => t.record.match.number)).toEqual([2, 1]);

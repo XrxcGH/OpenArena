@@ -19,6 +19,14 @@ export interface PlayoffPace {
   resetMs: number;
   /** An alliance's rest from the end of its match to its next start. */
   restMs: number;
+  /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. */
+  breaksMs: Readonly<Record<string, number>>;
+}
+
+/** A format's breaks, from the season pack: a bracket published by an earlier version does not carry them. */
+export function playoffBreaks(formats: readonly PlayoffFormat[], formatId: string | undefined): Record<string, number> {
+  const entries = formats.find((f) => f.id === formatId)?.matches ?? [];
+  return Object.fromEntries(entries.flatMap((m) => (m.breakBeforeMin ? [[m.id, m.breakBeforeMin * MINUTE]] : [])));
 }
 
 const MINUTE = 60_000;
@@ -71,12 +79,15 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
   const series = (state.playoffs ?? emptyPlayoffs()).bracket.matchSeries;
   const fieldFree = new Map<string, number>();
   const rested = new Map<number, number>();
+  /** When the last bracket match so far is over, which starts a break. */
+  let lastOver = -Infinity;
   const later = <K>(map: Map<K, number>, key: K, ms: number) => {
     if (Number.isFinite(ms)) map.set(key, Math.max(map.get(key) ?? -Infinity, ms));
   };
-  const plays = (r: MatchRecord, at: number, restFrom = at + pace.matchMs) => {
+  const plays = (r: MatchRecord, at: number, restFrom = at + pace.matchMs, over = restFrom) => {
     later(fieldFree, r.match.fieldId, at + pace.cycleMs);
     const s = series[r.match.matchKey];
+    if (s && Number.isFinite(over)) lastOver = Math.max(lastOver, over);
     for (const alliance of s ? [s.red, s.blue] : []) later(rested, alliance, restFrom + pace.restMs);
   };
   for (const [key, r] of Object.entries(state.matches.byKey)) {
@@ -88,7 +99,8 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     else {
       // A correction carries its own time, which says nothing about when the match was over.
       const result = state.scoring.results[key];
-      plays(r, Date.parse(r.startedAt), result && !result.supersedes ? Date.parse(result.committedAt) : undefined);
+      if (!result || result.supersedes) plays(r, Date.parse(r.startedAt));
+      else plays(r, Date.parse(r.startedAt), Date.parse(result.committedAt), Date.parse(r.postedAt ?? result.committedAt));
     }
   }
   const out: Record<string, number> = {};
@@ -98,7 +110,8 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     if (!s || !waits(r)) continue;
     const planned = Date.parse(r.match.scheduledStart);
     const isNew = !Number.isFinite(planned);
-    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0);
+    const pause = r.match.number === 1 ? pace.breaksMs[s.seriesId] : undefined;
+    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? lastOver + pause : 0);
     const at = !isNew && planned >= least ? planned : Math.ceil(least / MINUTE) * MINUTE;
     out[key] = at;
     plays(r, at);

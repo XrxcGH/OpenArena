@@ -431,6 +431,14 @@ describe('the Up next start time', () => {
     expect(upcomingStart(matches as never, T0, '1', 'qm2')).toEqual({ atMs: T0 + 7 * 60_000, kind: 'scheduled' });
   });
 
+  it('estimates a playoff match past its time for now, as the screens do', () => {
+    const first = rec(1, 'scheduled');
+    const matches = matchesOf([{ ...first, match: { ...first.match, level: 'playoff' } }]);
+    const now = T0 + 10 * 60_000;
+    expect(upcomingStart(matches as never, now, '1', 'qm1')).toEqual({ atMs: now, kind: 'estimate' });
+    expect(upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')[0]).toMatchObject({ atMs: now, label: 'Estimate' });
+  });
+
   it('gives the same estimate the projector, pit, and timer show once the event runs late', () => {
     // Three matches started 9 minutes apart, 20 minutes late: the next ones are estimates.
     const late = T0 + 20 * 60_000;
