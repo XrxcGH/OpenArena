@@ -85,6 +85,7 @@
     "matchesPerTeamDefault": 6,
     "matchesPerTeamOptions": [4, 6, 8, 10, 12],
     "minTurnaroundMin": 5,
+    "playoffMinTurnaroundMin": 15,
     "surrogateMatchIndex": 3,
     "priorities": [
       "Keep the minimum time between a team's matches.",
@@ -92,7 +93,8 @@
       "Avoid repeat opponents.",
       "Use as few surrogate appearances as possible.",
       "Balance red and blue."
-    ]
+    ],
+    "ruleRef": "Game Manual 10.6.2 and G208"
   },
   "alliances": {
     "size": 3,
@@ -202,12 +204,12 @@
     "TELEOP TOWER is assessed 3 s after 0:00 or when robots come to rest, whichever is first.",
     "The combined team updates were not read line by line. A later update may change a value here, the RP thresholds in particular.",
     "FUEL limits of 999 are a sanity bound, not a rule.",
-    "The matches per team, turnaround, and field reset time are event choices, not manual values.",
+    "The matches per team, the turnaround in qualifications, and the field reset time are event choices, not manual values. The 15 minutes before a playoff match are the manual's.",
     "Alliance counts by team count are OpenArena's 2, 4 and 8 shapes (2 alliances up to 12 teams, 4 up to 24, then 8), not manual 10.6.6, which forms the most complete 3-team alliances that leave at least 1 backup team (for example 24 teams gives 7 alliances).",
     "The playoff brackets reuse the shapes of the other packs. FRC Finals are first to 2 wins (manual 10.6.2.2), so the 4 and 8 alliance brackets end with Final 1, Final 2, and Final 3 if needed, whatever either alliance lost before the Finals. A tied Finals match stays a tie, and up to 3 Overtime matches follow Final 3.",
     "A tied playoff match before the Finals, or a tied Overtime match, goes to Table 10-3 (manual 10.6.2.1): MAJOR FOUL points from opponent violations, then AUTO FUEL points, then TOWER points. It is replayed only when all three are level.",
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "115d5e4c87effb1b0f0fd557a60a053dfd4fc29656734c9ab2b14dfcecc3765d"
+  "digest": "5b15928edb41360d88d47745c828b3f32504c0f6e2fc2d22b255595a48d1090a"
 }

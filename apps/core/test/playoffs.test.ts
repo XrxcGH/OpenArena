@@ -595,6 +595,9 @@ describe('FRC alliances of three, with a backup team', () => {
     await play(core, c, 'sf2m1', 'red', 'allianceScore');
     const lineup = selectionView(core.state().playoffs)!.alliances[1]!;
     const teams = (key: string) => core.state().matches.byKey[key]!.match.sides.map((s) => s.teams);
+    // FRC gives an alliance 15 minutes from its last match to the next one.
+    const { matches, scoring } = core.state();
+    for (const key of ['sf3m1', 'sf4m1']) expect(Date.parse(matches.byKey[key]!.match.scheduledStart) - Date.parse(scoring.results.sf2m1!.committedAt), key).toBeGreaterThanOrEqual(15 * 60_000);
     expect(teams('sf4m1')[1]).toEqual(lineup.lineup);
     const r = await c.ref.post('/api/correction', { matchKey: 'sf2m1', values: { 's.red.allianceScore': 1, 's.blue.allianceScore': 9 }, reason: 'The scores were swapped.', confirm: true });
     expect(r.status, JSON.stringify(r.body)).toBe(200);

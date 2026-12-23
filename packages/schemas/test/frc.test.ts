@@ -50,7 +50,14 @@ describe('both FRC packs', () => {
   });
 });
 
+/** The rest an alliance gets before a playoff match: FRC manual 10.6.2 and G208, FTC manual T406. */
+const PLAYOFF_REST = { 'frc-2026-rebuilt': 15, 'frc-2026-alliance-score': 15, 'ftc-2026-27-biobuzz': 8 };
+
 describe('the REBUILT 2026 pack', () => {
+  it.each(Object.entries(PLAYOFF_REST))('%s gives an alliance the rest of its manual in the playoffs', (id, min) => {
+    expect((load(`packs/${id}.json`) as SeasonPack).schedule.playoffMinTurnaroundMin).toBe(min);
+  });
+
   it('is a real season pack for the 2026 FRC season', () => {
     const pack = rebuilt();
     expect(pack.fictional).toBe(false);

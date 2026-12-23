@@ -65,6 +65,7 @@
     "matchesPerTeamDefault": 6,
     "matchesPerTeamOptions": [4, 6, 8, 10, 12],
     "minTurnaroundMin": 5,
+    "playoffMinTurnaroundMin": 15,
     "surrogateMatchIndex": 3,
     "priorities": [
       "Keep the minimum time between a team's matches.",
@@ -72,7 +73,8 @@
       "Avoid repeat opponents.",
       "Use as few surrogate appearances as possible.",
       "Balance red and blue."
-    ]
+    ],
+    "ruleRef": "Game Manual 10.6.2 and G208"
   },
   "alliances": {
     "size": 3,
@@ -175,5 +177,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "60154a626ad4a6c18448cd1a4ada74a3fbcdacf3dccd01733e828de890e0c79d"
+  "digest": "a41789d054d07de52fc9352f4baa72b228048074f48d1468c4c06e8460efa5b9"
 }
