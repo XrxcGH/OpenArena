@@ -146,6 +146,7 @@ export const MESSAGES = {
   'net.addressGone': m('net.addressGone', 'The network OpenArena was set to serve on is not on this computer now.', 'Plug the network back in, or pick another one. OpenArena serves this computer only until then.'),
   'net.portReserved': m('net.portReserved', 'That port belongs to a system OpenArena meets at events.', 'Pick another port, such as 8720.'),
   'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so OpenArena does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The OpenArena computer runs no team tools.'),
+  'net.busy': m('net.busy', 'OpenArena is answering too many requests right now.', 'Wait a few seconds and try again.'),
   'net.certNew': m('net.certNew', 'OpenArena made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
   'net.certRenewsSoon': m('net.certRenewsSoon', 'The first time OpenArena starts after {date}, it makes a new security certificate.', 'Plan time then to set up each tablet and screen again.'),
 
