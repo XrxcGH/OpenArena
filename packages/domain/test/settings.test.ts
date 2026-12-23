@@ -91,6 +91,9 @@ describe('what may be saved', () => {
     const rules = { 'goal.energized': 60, 'points.teleopFuel': 2 };
     const p = planChanges(settingRows(frc, event(frc), rules, stateWith([])), rules, [{ key: 'event.tier', value: 'districtChampionship' }]);
     expect(p).toMatchObject({ ok: true, event: { eventTier: 'districtChampionship' }, rules: [{ key: 'goal.energized', from: 60, to: null }] });
+    // Undo sends the level and the bonus together, even when its number is the official one of the level it leaves.
+    const at = settingRows(frc, event(frc, { eventTier: 'districtChampionship' }), undefined, stateWith([]));
+    expect(planChanges(at, undefined, [{ key: 'event.tier', value: 'standard' }, { key: 'goal.energized', value: 240 }])).toMatchObject({ ok: true, rules: [{ key: 'goal.energized', from: null, to: 240 }] });
   });
 });
 

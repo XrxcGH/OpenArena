@@ -30,8 +30,10 @@ export function withDraft(rows: readonly SettingRow[], draft: Draft): SettingRow
 /** What UNDO says: the one setting, or how many. */
 export const undoWords = (rows: readonly SettingRow[], draft: Draft): string => {
   const keys = Object.keys(draft);
-  const row = rows.find((r) => r.key === keys[0]);
-  return keys.length === 1 && row ? `${row.label} ${row.words} to ${settingWords(row, draft[row.key]!)}` : `${keys.length} CHANGES`;
+  // An event level brings its bonus numbers with it, so it is the one change the person made.
+  const key = 'event.tier' in draft ? 'event.tier' : keys.length === 1 ? keys[0] : undefined;
+  const row = rows.find((r) => r.key === key);
+  return row ? `${row.label}, ${row.words} to ${settingWords(row, draft[row.key] ?? row.start)}` : `${keys.length} CHANGES`;
 };
 
 /** The changed settings that a reset puts back, and those it skips because they are locked. */
@@ -98,7 +100,9 @@ export function useRules(): Rules {
     setRows(after);
     // Only what is still as it was sent: a press made while it was on its way stays.
     setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in values) || values[k] !== v)));
-    const was = Object.fromEntries(before.filter((b) => after.find((a) => a.key === b.key)?.value !== b.value).map((b) => [b.key, b.value]));
+    const level = before.find((b) => b.key === 'event.tier')?.value !== after.find((a) => a.key === 'event.tier')?.value;
+    // A bonus that only followed the level follows it back.
+    const was = Object.fromEntries(before.filter((b) => after.find((a) => a.key === b.key)?.value !== b.value && !(level && b.kind === 'goal' && b.value === b.start)).map((b) => [b.key, b.value]));
     if (!isUndo && Object.keys(was).length > 0) setSteps((s) => [...s.slice(-19), { words: undoWords(after, was), values: was }]);
     return null;
   }, []);
@@ -125,7 +129,8 @@ export function useRules(): Rules {
     problem,
     notSaved,
     saving: saving || (Object.keys(draft).length > 0 && !notSaved),
-    undo: steps.at(-1) ?? null,
+    // A step whose setting locked since can only be fixed, not undone.
+    undo: steps.at(-1) && Object.keys(steps.at(-1)!.values).every((k) => rows?.some((r) => r.key === k && r.lockState.open && !r.lockState.needsCode)) ? steps.at(-1)! : null,
     set: (key, value) => {
       setNotSaved(null);
       const saved = rows?.find((r) => r.key === key)?.value;

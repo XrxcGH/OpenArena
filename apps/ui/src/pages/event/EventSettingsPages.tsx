@@ -47,7 +47,7 @@ export function breakRows(rows: readonly SettingRow[], event: Pick<StoredEvent, 
   return all.filter((r) => r.break!.alliances === want);
 }
 
-export function Hub({ rows, event, system, open, footer }: { rows: readonly SettingRow[]; event: StoredEvent; system: string; open: (id: PageId) => void; footer: ReactNode }) {
+export function Hub({ rows, event, system, open, unsaved, footer }: { rows: readonly SettingRow[]; event: StoredEvent; system: string; open: (id: PageId) => void; unsaved: boolean; footer: ReactNode }) {
   return (
     <>
       <div className="evs-hub">
@@ -63,6 +63,7 @@ export function Hub({ rows, event, system, open, footer }: { rows: readonly Sett
               <span>{t.lines[0]}</span>
               <span>{t.lines[1]}</span>
               <span className="chips">
+                {t.id === 'details' && unsaved ? <em className="warn">NOT SAVED</em> : null}
                 {changed > 0 ? <em>{changed} CHANGED</em> : null}
                 {missing > 0 ? <em className="warn">{missing} MISSING</em> : null}
                 {locked ? (
@@ -84,7 +85,7 @@ export function Hub({ rows, event, system, open, footer }: { rows: readonly Sett
 }
 
 /** Saved or not, what was changed, and the lock, on every page of settings. */
-export function Footer({ rules, shown, onReset, resetWords }: { rules: Rules; shown: readonly SettingRow[]; onReset: () => void; resetWords: string }) {
+export function Footer({ rules, shown, onReset, resetWords, lockWords }: { rules: Rules; shown: readonly SettingRow[]; onReset: () => void; resetWords: string; lockWords?: string }) {
   if (rules.notSaved) {
     return (
       <footer className="evs-foot bad" role="alert">
@@ -112,14 +113,14 @@ export function Footer({ rules, shown, onReset, resetWords }: { rules: Rules; sh
           {changed > 0 ? <em>{changed} CHANGED</em> : null}
           {missing > 0 ? <em className="warn">{plural(missing, 'NUMBER')} MISSING. NO POINT IS GIVEN FOR {missing === 1 ? 'IT' : 'THEM'}</em> : null}
         </b>
-        {lock ? <small>{lock.lockState.says}</small> : null}
+        {lock ? <small>{lockWords ?? lock.lockState.says}</small> : null}
       </div>
       {rules.undo ? (
         <button type="button" onClick={rules.undoLast} disabled={rules.saving}>
           <Icon name="undo" /> UNDO: {rules.undo.words}
         </button>
       ) : null}
-      {changed > 0 ? (
+      {resetList(shown).back.length > 0 ? (
         <button type="button" onClick={onReset} disabled={rules.saving}>
           {resetWords}
         </button>
@@ -139,7 +140,7 @@ export function ResetDialog({ rows, areas, rules, onClose }: { rows: readonly Se
   };
   return (
     <Modal
-      title={back.length > 0 ? 'Back to the official values?' : 'These values are locked'}
+      title="Back to the official values?"
       onClose={onClose}
       busy={rules.saving}
       actions={
@@ -147,11 +148,9 @@ export function ResetDialog({ rows, areas, rules, onClose }: { rows: readonly Se
           <button type="button" className="btn" onClick={onClose}>
             KEEP MINE
           </button>
-          {back.length > 0 ? (
-            <button type="button" className="btn primary" disabled={rules.saving} onClick={() => void run()}>
-              RESET {back.length}
-            </button>
-          ) : null}
+          <button type="button" className="btn primary" disabled={rules.saving} onClick={() => void run()}>
+            RESET {back.length}
+          </button>
         </>
       }
     >

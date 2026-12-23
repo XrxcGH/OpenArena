@@ -247,15 +247,17 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
     if (l.pause) number('match.pauseSec', 'times', 'TIMES', { label: 'PAUSE AFTER AUTO', help: programId === 'ftc' ? 'Drivers pick up controllers' : 'Before TELEOP starts' }, 'clock', len(l.pause), 0, 30, 'lengths');
     const n = l.flex.length;
     const min = l.fixedSec + 10 * n;
-    const parts = n > 1 ? `Changes the ${n} shifts, ${n} s a step` : l.fixedSec > 0 ? 'The last part keeps its length' : 'All of driver control';
+    const parts = n > 1 ? `Changes the ${n} shifts, ${n} s a step` : l.fixedSec > 0 ? `The last ${clockWords(l.fixedSec)} stays as it is` : 'All of driver control';
     number('match.teleopSec', 'times', 'TIMES', { label: 'TELEOP', help: parts }, 'clock', l.teleopSec, min, l.fixedSec + Math.floor((300 - l.fixedSec) / n) * n, 'lengths', { step: n });
   }
 
-  const fields = pack.scoringSchema.fields.filter((f) => f.points !== 0);
+  const scored = pack.scoringSchema.fields.filter((f) => f.points !== 0);
   // A pack of one field takes the alliance's score as it stands, so there is no worth to set.
-  if (fields.length > 1) {
-    for (const f of fields) number(`points.${f.id}`, 'scoring', isFoul(f) ? 'FOULS' : 'GAME POINTS', FIELD_WORDS[f.id] ?? { label: f.label.toUpperCase() }, 'points', f.points, 0, 100, 'scoring');
-  }
+  const fields = scored.length > 1 ? scored : [];
+  const points = (list: typeof fields): void => {
+    for (const f of list) number(`points.${f.id}`, 'scoring', isFoul(f) ? 'FOULS' : 'GAME POINTS', FIELD_WORDS[f.id] ?? { label: f.label.toUpperCase() }, 'points', f.points, 0, 100, 'scoring');
+  };
+  points(fields.filter((f) => !isFoul(f)));
 
   if (pack.eventTiers.length > 1) {
     defs.push({ key: 'event.tier', area: 'scoring', tab: 'RANKING BONUS', label: 'EVENT LEVEL', kind: 'choice', choices: pack.eventTiers.map((t) => ({ value: t, label: tierWords(programId, t) })), start: 'standard', official: 'NONE', officialValue: null, lock: 'scoring', home: 'event' });
@@ -268,6 +270,8 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'pro
       kind: 'goal', unit: 'count', min: 1, max: 9999, step: 1, start, official: start === null ? 'NOT YET PUBLISHED' : String(start), officialValue: start, lock: 'scoring',
     });
   }
+
+  points(fields.filter(isFoul));
 
   if (pack.alliances) {
     const own = pack.alliances.size;

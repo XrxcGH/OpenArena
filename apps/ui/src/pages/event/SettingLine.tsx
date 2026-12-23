@@ -16,7 +16,7 @@ export function Stepper({ row, off, on }: { row: SettingRow; off: boolean; on: P
       <button type="button" aria-label={`Lower ${row.label}`} disabled={off || n === null || n - step < row.min!} onClick={() => on.set(row, n! - step)}>
         <Icon name="minus" />
       </button>
-      <button type="button" className="evs-value" aria-label={`Type ${row.label}, now ${row.words}`} disabled={off} onClick={() => on.type(row)}>
+      <button type="button" className={`evs-value${n === null ? ' words' : ''}`} aria-label={`Type ${row.label}, now ${row.words}`} disabled={off} onClick={() => on.type(row)}>
         {n === null && row.value !== GOAL_OFF ? 'TYPE IT' : row.words}
         {off ? null : <Icon name="pencil" />}
       </button>

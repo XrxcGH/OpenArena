@@ -40,6 +40,7 @@ export function planChanges(rows: readonly SettingRow[], rules: EventRules | und
   const out: RuleChange[] = [];
   let event: Partial<EventSettings> = {};
   let needsCode = false;
+  const newLevel = wanted.some((w) => w.key === 'event.tier');
   const seen = new Set<string>();
   for (const w of wanted) {
     const row = rows.find((r) => r.key === w.key);
@@ -51,6 +52,11 @@ export function planChanges(rows: readonly SettingRow[], rules: EventRules | und
     if (fix ? !row.lockState.fix : !row.lockState.open) return { ok: false, says: `${row.label}: ${fix && row.lockState.open ? 'THIS IS NOT LOCKED. CHANGE IT ON ITS PAGE' : row.lockState.says}` };
     needsCode ||= row.lockState.needsCode === true;
     const value = (w.value ?? row.start) as RuleValue | null;
+    // The start value here is the old level's, so a bonus sent with a new level is kept as it was sent.
+    if (newLevel && row.kind === 'goal' && w.value !== null) {
+      out.push({ key: row.key, from: rules?.[row.key] ?? null, to: value });
+      continue;
+    }
     if (value === row.value) continue;
     if (row.home === 'event') {
       event = { ...event, ...eventPatch(row.key, value!) };

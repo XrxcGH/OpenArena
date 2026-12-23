@@ -28,7 +28,11 @@ export function NumberPad({ row, onClose, onDone }: { row: SettingRow; onClose: 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (/^\d$/.test(e.key)) now.current.press(e.key);
       else if (e.key === 'Backspace') setDigits((s) => s.slice(0, -1));
-      else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) now.current.done();
+      else if (e.key === 'Enter' && !(e.target instanceof HTMLElement && e.target.closest('.modal-actions, .modal-head'))) {
+        // A key of the pad has the focus, and Enter would press it.
+        e.preventDefault();
+        now.current.done();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

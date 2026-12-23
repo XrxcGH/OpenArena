@@ -81,7 +81,7 @@ export function FixMistake({ row, rules, onClose }: { row: SettingRow; rules: Ru
         <button type="button" onClick={onClose} disabled={busy}>
           CANCEL
         </button>
-        <button type="button" className="main" onClick={() => void save()} disabled={busy || missing !== null}>
+        <button type="button" className="evs-go" onClick={() => void save()} disabled={busy || missing !== null}>
           {isFix ? 'SAVE THE FIX' : 'SAVE'}
         </button>
       </footer>

@@ -243,6 +243,10 @@
 .goal .evs-value {
   font-size: 32px;
 }
+.evs .evs-value.words {
+  padding-right: 24px;
+  font-size: 18px;
+}
 .evs-value svg {
   position: absolute;
   right: 10px;
@@ -336,6 +340,8 @@
   border-radius: var(--radius);
   background: var(--titlebar-bg);
   color: var(--titlebar-text);
+  /* Rows that scroll under it do not show again below it. */
+  box-shadow: 0 var(--page-pad) 0 0 var(--bg);
 }
 .evs-foot > div {
   display: grid;
@@ -373,7 +379,7 @@
   font-weight: 800;
   text-align: left;
 }
-.evs-foot button.main {
+.evs-foot .evs-go {
   border-color: var(--btn-primary-border);
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);

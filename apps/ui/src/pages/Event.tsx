@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { HOST_KIND_LABELS, modeBadge, modeSwitchEffects, modeSwitchRefusal, says, type StoredEvent } from '@openarena/domain';
 import type { FieldMode } from '@openarena/event-log';
 import { post, useDesk } from '../desk.js';
@@ -43,13 +43,13 @@ export function EventPage({ state }: PageProps) {
       {rules.problem ? <Callout kind="err">{rules.problem}</Callout> : null}
       {open === null ? (
         <>
-          <Hub rows={rows} event={event} system={system} open={setOpen} footer={rules.rows ? <Footer rules={rules} shown={rows} onReset={() => setResetting(true)} resetWords="RESET WHOLE EVENT" /> : null} />
+          <Hub rows={rows} event={event} system={system} open={setOpen} unsaved={Object.keys(keptFor(event)).length > 0} footer={rules.rows ? <Footer rules={rules} shown={rows} onReset={() => setResetting(true)} resetWords="RESET WHOLE EVENT" lockWords="OPEN A PART TO SEE WHEN IT LOCKS" /> : null} />
           {resetting ? <ResetDialog rows={rows} rules={rules} onClose={() => setResetting(false)} /> : null}
         </>
       ) : open === 'details' ? (
         <Card title="Event details">
           <AdminGate what="change the event details">
-            <EventDetails event={event} />
+            <EventDetails key={event.eventKey} event={event} />
           </AdminGate>
         </Card>
       ) : open === 'system' ? (
@@ -89,14 +89,19 @@ function FieldSystem({ state }: PageProps) {
   );
 }
 
+/** What was typed in the event details and not saved, so leaving the page does not lose it. */
+let kept: { eventKey: string; typed: Partial<StoredEvent> } | null = null;
+const keptFor = (event: StoredEvent): Partial<StoredEvent> => (kept?.eventKey === event.eventKey ? kept.typed : {});
+
 function EventDetails({ event }: { event: StoredEvent }) {
   const { refresh, toast } = useDesk();
   // Only what was typed here is kept and sent, so a save never puts back what another desk changed.
-  const [typed, setTyped] = useState<Partial<StoredEvent>>({});
+  const [typed, setTyped] = useState<Partial<StoredEvent>>(() => keptFor(event));
+  kept = { eventKey: event.eventKey, typed };
+  const unsaved = Object.keys(typed).length > 0;
   const draft = { ...event, ...typed };
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setTyped({}), [event.eventKey]);
   const save = async () => {
     setBusy(true);
     const r = await post('/api/event/settings', { settings: typed });
@@ -122,6 +127,7 @@ function EventDetails({ event }: { event: StoredEvent }) {
         </div>
       ))}
       <div className="actions end">
+        {unsaved ? <span className="hint">Not saved yet</span> : null}
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
           Save
         </button>
