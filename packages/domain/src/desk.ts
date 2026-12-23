@@ -231,6 +231,8 @@ export interface EventSummary {
   current: boolean;
   archived: boolean;
   path: string;
+  /** Hidden copies of this event kept before a restore. Deleting the event deletes them too. Absent from an older core. */
+  restoreCopies?: number;
 }
 
 /** What the desk knows about the event library without scanning folders. */
@@ -242,6 +244,8 @@ export interface EventLibraryInfo {
   /** No event is open: the Events home shows. */
   home: boolean;
   root: string | null;
+  /** Where backups go, when known. Absent from an older core. */
+  backupFolder?: string | null;
   currentId: string | null;
   /** The last events opened, newest first, at most 5. */
   recent: Array<Pick<EventSummary, 'id' | 'name' | 'eventKey' | 'startDate' | 'endDate'>>;

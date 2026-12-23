@@ -25,12 +25,12 @@ import { AccessStore, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { createDeskTrust } from './desk/trust.js';
 import { EventStore } from './desk/eventStore.js';
-import { LIBRARY_SAYS, type DeskEvents, type EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
+import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, type EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
 import { startLan, stopLan, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -385,6 +385,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
 
   // Switching events: Stop All first, then a backup, sessions, the log line, and the library. The caller restarts the core.
   let switching: SwitchTarget['kind'] | null = null;
+  let closed = false;
   const switchEvent = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
@@ -425,17 +426,42 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
       throw err;
     }
   };
+  const deleteEvent = async (id: string, byRole: string): Promise<DeleteDone> => {
+    if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
+    if (switching || closed) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
+    if (id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen };
+    const dir = library.dirOf(id);
+    const backupFolder = backups.target()?.path;
+    if (dir && backupFolder && isInside(backupFolder, dir)) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
+    const r = library.delete(id);
+    if (!r.ok) return r;
+    let logged = true;
+    try {
+      engine.writeDesk('desk.event.deleted', { eventKey: r.eventKey, copies: r.copies, byRole }, byRole);
+    } catch {
+      logged = false;
+    }
+    try {
+      // A later event can get the same folder name, and a restore staged for this one must not wait for it.
+      const staged = dir ? new RestoreStager(machine.dir, dir) : null;
+      if (staged?.staged()) staged.cancel();
+    } catch {
+      // The restore stays staged for a folder that is gone; it never runs without a restart from there.
+    }
+    return { ok: true, cleared: await library.clearDeleted(r.aside), logged };
+  };
   // Read once at start: whether any event on this computer has finished setup.
   const firstEvent = library ? library.firstEvent() : false;
   const deskEvents: DeskEvents = {
     home,
     info: () =>
       library
-        ? { enabled: true, pinnedSays: null, home, root: library.root, currentId, recent: library.recent(), restartPending: switching !== null, firstEvent }
+        ? { enabled: true, pinnedSays: null, home, root: library.root, backupFolder: backups.target()?.path ?? null, currentId, recent: library.recent(), restartPending: switching !== null, firstEvent }
         : { enabled: false, pinnedSays: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned, home: false, root: null, currentId: null, recent: [], restartPending: false, firstEvent: false },
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     switchTo: switchEvent,
+    deleteEvent,
   };
 
   const clients = new Set<object>();
@@ -571,7 +597,6 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     });
   }
   const host = config.host.includes(':') ? `[${config.host}]` : config.host;
-  let closed = false;
 
   return {
     config,

@@ -3,8 +3,8 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { confirmNotes, ConfirmSwitch, UnconfirmedStop } from '../src/events/EventDialogs.js';
-import { EventTable } from '../src/events/EventsHome.js';
+import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, UnconfirmedStop } from '../src/events/EventDialogs.js';
+import { DeleteButton, EventTable } from '../src/events/EventsHome.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
 import { Wizard } from '../src/wizard/Wizard.js';
@@ -186,6 +186,34 @@ describe('the confirm dialog', () => {
     expect(t).toContain('I checked the robot, continue');
     expect(t).toContain('Stop All');
     expect(t).not.toMatch(DASH);
+  });
+});
+
+describe('the delete dialog', () => {
+  it('names the event and its dates, what goes, what stays, and puts Cancel before Delete event', () => {
+    const desk = stubDesk({ library: library({ backupFolder: 'E:/OpenArena $& backups' }) });
+    const html = render(desk, <DeleteEvent target={summary({ restoreCopies: 1 })} onCancel={() => undefined} onDeleted={() => undefined} />);
+    const t = text(html);
+    expect(t).toContain('This deletes the settings, teams, schedule, scores, and event log of Shop practice A (Jan 16 to 17, 2027) from this computer. This cannot be undone.');
+    expect(t).toContain('An older copy of this event, kept when a backup was restored, is deleted too.');
+    expect(deleteNotes(summary({}), 'E:/OpenArena $& backups')[1]).toBe('Any backups of this event in E:/OpenArena $& backups are kept.');
+    expect(t).not.toMatch(DASH);
+    // The dialog focuses its first button that is not Stop All, so Cancel must come first.
+    expect(html).toMatch(/>Cancel<\/button><button type="button" class="btn danger">Delete event<\/button>/);
+  });
+
+  it('says nothing of copies when there are none, and still says backups are kept with no known folder', () => {
+    expect(deleteNotes(summary({}), null).slice(1)).toEqual(['Any backups of this event are kept.']);
+    expect(deleteNotes(summary({ restoreCopies: 3 }), null)[1]).toMatch(/^3 older copies/);
+  });
+
+  it('names an event with no name or dates by its folder', () => {
+    const half = summary({ id: '2026-12-21-1', name: '', shortName: '', startDate: '', endDate: '', status: 'damaged' });
+    expect(deleteNotes(half, null)[0]).toContain('event log of the event in the folder 2026-12-21-1 from this computer');
+    expect(renderToString(<DeleteButton event={half} onClick={() => undefined} />)).toContain('aria-label="Delete the event in the folder 2026-12-21-1"');
+    expect(deletedSays(half, { cleared: true, logged: true })).toBe('The event in the folder 2026-12-21-1 is deleted.');
+    expect(deletedSays(summary({}), { cleared: false, logged: true })).toContain('OpenArena removes them the next time it starts.');
+    expect(deletedSays(summary({}), { cleared: true, logged: false })).toContain('could not add that to the event log');
   });
 });
 

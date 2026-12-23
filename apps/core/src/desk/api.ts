@@ -557,26 +557,39 @@ export function createDeskApi(deps: DeskDeps) {
     json(ctx, 200, { ok: true, events: lib ? lib.list() : [], library: lib?.info() ?? null });
   });
 
+  /** The admin; or, before any admin code is set, this computer (the first event sets the code). */
+  const needEventAdmin = (ctx: Ctx): boolean => {
+    const firstRun = ctx.loopback && (!trust.windowRequired || ctx.deskTrusted) && !deps.access.hasCode('admin');
+    return firstRun || needAdmin(ctx);
+  };
+  const byRoleOf = (ctx: Ctx) => (ctx.session?.roles.includes('admin') ? 'admin' : 'loopback');
+
   const switchRoute =
     (kind: SwitchTarget['kind']): Handler =>
     async (ctx) => {
-      // The admin; or, before any admin code is set, this computer (the first event sets the code).
-      const firstRun = ctx.loopback && (!trust.windowRequired || ctx.deskTrusted) && !deps.access.hasCode('admin');
-      if (!firstRun && !needAdmin(ctx)) return;
+      if (!needEventAdmin(ctx)) return;
       if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
       let next: SwitchTarget;
       if (kind === 'open') {
         if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to open.');
         next = { kind: 'open', id: ctx.body.id };
       } else next = { kind };
-      const byRole = ctx.session?.roles.includes('admin') ? 'admin' : 'loopback';
-      const r = await deps.eventsLib.switchTo(next, byRole, ctx.token);
+      const r = await deps.eventsLib.switchTo(next, byRoleOf(ctx), ctx.token);
       if (!r.ok) return refuse(ctx, r.status, r.says);
       json(ctx, 200, r);
     };
   on('POST', '/api/events/new', switchRoute('new'));
   on('POST', '/api/events/open', switchRoute('open'));
   on('POST', '/api/events/close', switchRoute('home'));
+
+  on('POST', '/api/events/delete', async (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
+    if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to delete.');
+    const r = await deps.eventsLib.deleteEvent(ctx.body.id, byRoleOf(ctx));
+    if (!r.ok) return refuse(ctx, r.status, r.says);
+    json(ctx, 200, r);
+  });
 
   // -------------------------------------------------------------------------
   // Roles and codes

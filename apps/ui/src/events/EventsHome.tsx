@@ -4,7 +4,7 @@ import { useDesk } from '../desk.js';
 import { dateRange, modeWord } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
-import { Card, EmptyState, TableBox } from '../shell/pageKit.js';
+import { Callout, Card, EmptyState, TableBox } from '../shell/pageKit.js';
 import { fetchEvents, type EventsList } from './eventsApi.js';
 import type { EventRequest } from './EventDialogs.js';
 
@@ -48,6 +48,15 @@ export function rowBadges(e: EventSummary): ReactNode[] {
 
 /** True when a row cannot be opened: its settings cannot be read, or another event has its key. */
 export const cannotOpen = (e: EventSummary): boolean => e.status === 'damaged' || e.keyClash;
+
+/** A row's Delete button. The open event has none. */
+export function DeleteButton({ event: e, onClick }: { event: EventSummary; onClick: () => void }) {
+  return (
+    <button type="button" className="btn small danger" data-ack aria-label={`Delete ${e.name || e.shortName || `the event in the folder ${e.id}`}`} onClick={onClick}>
+      Delete
+    </button>
+  );
+}
 
 /** The events table, shared by the Events home and the Open an event dialog. `action` draws each row's last cell. */
 export function EventTable({ events, desk, action }: { events: EventSummary[]; desk: DeskInfo; action: (e: EventSummary) => ReactNode }) {
@@ -96,7 +105,12 @@ export function EventTable({ events, desk, action }: { events: EventSummary[]; d
  */
 export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void }) {
   const { desk } = useDesk();
-  const { list, problem } = useEventsList();
+  const { list, problem, reload } = useEventsList();
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const onDeleted = (line: string) => {
+    setDeleted(line);
+    reload();
+  };
   const adminSet = desk.roles.find((r) => r.role === 'admin')?.codeSet ?? false;
   const events = list?.events ?? [];
   const root = list?.library?.root ?? desk.library?.root ?? null;
@@ -104,6 +118,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
   const content = (
     <Card title="Events">
       {problem ? <Problems items={[problem]} /> : null}
+      {deleted ? <Callout role="status">{deleted}</Callout> : null}
       {list === null && !problem ? <p className="muted">Reading the events on this computer.</p> : null}
       {list !== null && events.length === 0 ? (
         <EmptyState
@@ -124,16 +139,19 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
           events={events}
           desk={desk}
           action={(e) => (
-            <button
-              type="button"
-              className="btn small"
-              aria-label={`${e.status === 'setup' ? 'Finish setup' : 'Open'} ${e.name || e.shortName || 'event'}`}
-              disabled={cannotOpen(e)}
-              title={cannotOpen(e) ? 'This event cannot open until its problem is fixed.' : undefined}
-              onClick={() => onRequest({ kind: 'open', target: e })}
-            >
-              {e.status === 'setup' ? 'Finish setup' : 'Open'}
-            </button>
+            <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <button
+                type="button"
+                className="btn small"
+                aria-label={`${e.status === 'setup' ? 'Finish setup' : 'Open'} ${e.name || e.shortName || 'event'}`}
+                disabled={cannotOpen(e)}
+                title={cannotOpen(e) ? 'This event cannot open until its problem is fixed.' : undefined}
+                onClick={() => onRequest({ kind: 'open', target: e })}
+              >
+                {e.status === 'setup' ? 'Finish setup' : 'Open'}
+              </button>
+              {e.current ? null : <DeleteButton event={e} onClick={() => onRequest({ kind: 'delete', target: e, onDeleted })} />}
+            </div>
           )}
         />
       ) : null}
@@ -149,7 +167,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
         </button>
       </PageHeader>
       {adminSet ? (
-        <AdminGate standalone what="open, close, or set up events">
+        <AdminGate standalone what="open, close, set up, or delete events">
           {content}
         </AdminGate>
       ) : (

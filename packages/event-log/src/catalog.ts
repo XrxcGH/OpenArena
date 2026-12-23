@@ -584,6 +584,15 @@ export interface DeskEventOpened {
   fromEventKey: string | null;
 }
 
+/** Another event on this computer was deleted. Carries its key only, never its name. */
+export interface DeskEventDeleted {
+  /** The deleted event's key, or null when it had none or its settings could not be read. */
+  eventKey: string | null;
+  /** Copies kept before a restore of that event, deleted with it. */
+  copies: number;
+  byRole: string;
+}
+
 /** A practice match was set up at the desk. */
 export interface DeskPracticeOpened {
   matchKey: string;
@@ -702,6 +711,7 @@ export interface EventPayloads {
   'desk.robot.bench.result': DeskRobotBenchResult;
   'desk.event.closed': DeskEventClosed;
   'desk.event.opened': DeskEventOpened;
+  'desk.event.deleted': DeskEventDeleted;
   'desk.practice.opened': DeskPracticeOpened;
   'desk.practice.closed': DeskPracticeClosed;
   'desk.schedule.edited': DeskScheduleEdited;
@@ -790,6 +800,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.robot.bench.result': 'private',
   'desk.event.closed': 'private',
   'desk.event.opened': 'private',
+  'desk.event.deleted': 'private',
   'desk.practice.opened': 'private',
   'desk.practice.closed': 'public',
   'desk.schedule.edited': 'private',
@@ -870,6 +881,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.robot.bench.result': ['hubKey', 'test', 'result', 'measured', 'openArenaVersion', 'byRole'],
   'desk.event.closed': ['next', 'byRole', 'robotStop', 'matchesAborted', 'sessionsEnded'],
   'desk.event.opened': ['byRole', 'fromEventKey'],
+  'desk.event.deleted': ['eventKey', 'copies', 'byRole'],
   'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
   'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],

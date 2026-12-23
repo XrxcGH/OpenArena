@@ -63,6 +63,6 @@ The core is the part of OpenArena that runs the event. The window says what is w
 - **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
 - **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.
 
-Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event.
+Do not delete or edit anything in the event folders. They are in your Documents folder, under `OpenArena\events`, one folder per event. To remove an old event, press **Delete** next to it in the **Events** list, or in **File**, then **Open event**. Its backups are kept.
 
 To report the problem, send the maintainers the sentence you wrote down and the `logs` folder from the event's folder. Do not send the `machine` folder from the app's data (`%APPDATA%\OpenArena`): it holds the codes and the certificate keys.
