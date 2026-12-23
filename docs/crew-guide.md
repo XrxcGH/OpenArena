@@ -56,9 +56,13 @@ During the day:
 ## Alliances and playoffs
 
 1. Commit and post every qualification match, then open **Alliances and playoffs**.
-2. Under **Teams not taking part**, mark each team that leaves or is not eligible.
-3. Press **Start alliance selection**. Press a team to invite it, then record its answer. **Undo the last answer** takes one back.
-4. Press **Finish alliance selection**, then **Publish the bracket**. The winner of each match moves on by itself.
+2. **Roll call:** every team starts as **NOT ASKED**. Tap a team when its representative stands at the field. Press **LEFT**, and press it again, for a team that has left the event. **PAGE THESE TEAMS** shows the missing teams on the screens. Selection cannot start before every team is here or has left.
+3. On **Alliances** and **Pick clock**, check the number of alliances, the teams in each, and the times. **START SELECTION** locks the alliance settings.
+4. Press **START CLOCK**, tap the invited team, then press **JOINS** or **SAYS NO**. When the time is up, **SKIP** goes to the next alliance, and OpenArena asks the skipped one again after that pick. **UNDO** takes back the last step.
+5. Press **FINISH**, then **PUBLISH THE BRACKET**. The winner of each match moves on by itself.
+6. In alliances of 4, set who sits out under **Who plays the next match**: tap two teams to swap them. All 4 teams carry the cards and the result.
+
+The pick clock sounds on the audience screen only after somebody clicks that screen once.
 
 If a correction changes who won a playoff match, OpenArena says so and asks you to confirm. The bracket then follows the corrected result.
 

@@ -49,6 +49,7 @@
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   gap: var(--space-4);
   align-items: start;
+  margin-bottom: var(--space-3);
 }
 .po-column h3 {
   margin: 0 0 var(--space-2);
