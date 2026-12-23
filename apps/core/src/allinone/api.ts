@@ -111,6 +111,14 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'GET', path: '/api/pack', roles: ANY, loopbackOnly: false, says: 'The event\'s season pack (game rules, public).', handle: (d) => ok({ pack: d.engine.pack(), stations: d.engine.stations(), sideIds: d.engine.sideIds(), practiceShape: d.engine.practiceShape() }) },
 
   { method: 'POST', path: '/api/schedule/generate', roles: ADMIN, loopbackOnly: false, says: 'Generates a draft schedule.', handle: (d, c) => fromCommand(d.engine.generateSchedule(c.actor, c.body as never)) },
+  {
+    method: 'POST',
+    path: '/api/schedule/fit',
+    roles: ADMIN,
+    loopbackOnly: false,
+    says: 'Drafts as many equal matches as the days hold. A dry run only says how many fit.',
+    handle: async (d, c) => fromCommand(await d.engine.fitSchedule(c.actor, c.body)),
+  },
   { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
   {
     method: 'POST',
