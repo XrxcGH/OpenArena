@@ -2,7 +2,14 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.11
+
+Released 2026-12-23.
+
+**Before you update**
+
+- **Exports made with an older version still hold pit locks.** The "Everything" export (bundle.json) could say which teams were locked to a pit, and the reason. If you shared such a file, make a new one with this version and replace it.
+- **Coming from beta 9 or older?** Read the notes of beta 10 too, and try the Stop All key once at your own field with a practice match.
 
 **Results and scoring**
 
@@ -47,6 +54,13 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Desktop app**: its pages can no longer use the camera, the microphone, the location, or any other browser permission OpenArena does not need. The app also refuses to start when the code of the desktop window (`app.asar`) was changed. This does not check the core, the operator UI, or the screens, which are separate files.
 - **Emergency banner**: the question before you raise it says where it shows. The front page and the test card do not show it.
 - **Edit, Paste** in the desktop app works. In a browser it is off and names the keys, Ctrl+V.
+
+**Known limits**
+
+- **OpenArena does not check its core, operator UI, or screens at start.** Only the code of the desktop window is checked. Install only the file from this page, and compare its SHA-256.
+- **A pit closed in another window less than about 3 seconds before you save a typed layout** can be opened again without a question.
+- **A scorer who was still counting** when the head referee set a value, with nothing sent back, can send the old number as final, and OpenArena does not ask. The value of the head referee counts.
+- The known limits of beta 10 still apply.
 
 ## 0.1.0-beta.10
 

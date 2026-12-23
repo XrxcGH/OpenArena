@@ -1,6 +1,6 @@
 {
   "name": "@openarena/core",
-  "version": "0.1.0-beta.10",
+  "version": "0.1.0-beta.11",
   "private": true,
   "description": "OpenArena core: the event log, state, and the LAN server for surfaces and tablets.",
   "license": "Apache-2.0",
