@@ -8,7 +8,9 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 - **Start match in an emergency**: the Start button is off while the emergency banner is up, and the page says to clear the banner first.
 - **Matches that never started**: OpenArena no longer offers to score a match that was stopped before it started. Set it for a replay, or unload it.
-- **Screens card**: a screen opened without a field now shows the name of the match it follows.
+- **Screens card**: a screen opened without a field now shows the name of the match it follows. The card also names the bracket, the rankings, and an emergency message while a screen shows them.
+- **Practice on Matches**: after the commit, the page no longer promises a post that a practice match does not have.
+- **Stop match**: at an FRC event, the line under a stopped match names that button and not Stop All.
 - **Ready check**: once a match has started, Overview no longer says "before the first match".
 - **Stop OpenArena during a match**: the question names the match that is running, and says that stopping OpenArena does not stop it. The questions before you open, close, or start another event name the match the same way.
 

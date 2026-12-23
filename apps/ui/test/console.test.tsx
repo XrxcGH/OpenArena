@@ -12,6 +12,7 @@ import {
   committedLine,
   foulsLine,
   heldOnField,
+  idleWords,
   lostWords,
   openDialogs,
   refereeRows,
@@ -381,6 +382,23 @@ describe('the screens card', () => {
     expect(screenRows(screens, [field('running', 'TELEOP 1:12')], 'lunch').map((r) => r.shows)).toEqual(['Q14, live score', 'Lunch card, on deck Q15', 'TELEOP 1:12']);
   });
 
+  it('with no match left, names what the audience display shows', () => {
+    const over = { ...field('loaded'), record: null, next: null };
+    const shows = (idle: string, card: 'lunch' | null = null) => screenRows([screen('display', { field: '1' })], [{ ...over, idle }], card)[0]!.shows;
+    const playoffs = (champion: number | null, bracket = true) => ({ selection: { status: 'final' }, bracket: bracket ? { champion } : null }) as unknown as Parameters<typeof idleWords>[0];
+    expect(shows(idleWords(playoffs(1), true))).toBe('Playoff bracket, Alliance 1 wins the playoffs');
+    expect(shows(idleWords(playoffs(null), true))).toBe('Playoff bracket');
+    expect(shows(idleWords(playoffs(null, false), true))).toBe('Alliance selection');
+    expect(shows(idleWords(null, true))).toBe('Rankings');
+    expect(shows(idleWords(null, false))).toBe('Standby');
+    expect(shows(idleWords(playoffs(1), true), 'lunch')).toBe('Lunch card');
+  });
+
+  it('names the emergency message, which covers every screen but the test card', () => {
+    const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1', sound: true }), screen('testcard')];
+    expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
+  });
+
   it('says the final score is still up while the display holds it, unless the next match has started', () => {
     const screens = [screen('display', { field: '1' })];
     const held = { match: { ...match, matchKey: 'qm13', number: 13 } };
@@ -411,6 +429,9 @@ describe('the screens card', () => {
     expect(projectorThen('running')).toBe('Under review, then the final after you post');
     expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
     expect(projectorThen(null)).toBe('');
+    // A practice match has no post: its final is on the screen from the commit.
+    expect(projectorThen('committed', true)).toBe('The final score stays until you clear the field');
+    for (const s of ['running', 'scoring', 'underReview'] as const) expect(projectorThen(s, true)).not.toMatch(/post/);
   });
 });
 

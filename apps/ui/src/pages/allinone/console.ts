@@ -7,6 +7,8 @@
  */
 
 import {
+  EMERGENCY_LABELS,
+  PLAYOFF_SAYS,
   STATUS_CARD_LABELS,
   computeSideScores,
   lostPartWords,
@@ -18,8 +20,10 @@ import {
   formatClock,
   isPlayoffLevel,
   isPracticeMatch,
+  type EmergencyKind,
   type MatchRecord,
   type MatchResult,
+  type PublicPlayoffs,
   type RefereeValue,
   type ScreenSeen,
   type ScorerStationDefinition,
@@ -328,6 +332,8 @@ export interface FieldNow {
   next: Pick<MatchRecord, 'match'> | null;
   /** The posted match whose final score the audience display still holds. */
   held?: Pick<MatchRecord, 'match'> | null;
+  /** What the audience display shows with no match on the field and none next (idleWords). */
+  idle?: string;
 }
 
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
@@ -351,12 +357,20 @@ function stationWord(id: string): string {
   return m ? `${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}` : id;
 }
 
+/** What the audience display shows between matches once none is next: the playoffs, else the rankings. */
+export function idleWords(playoffs: PublicPlayoffs | null, ranked: boolean): string {
+  const champion = playoffs?.bracket?.champion ?? null;
+  if (playoffs?.bracket) return champion === null ? 'Playoff bracket' : `Playoff bracket, ${PLAYOFF_SAYS.champion(champion).replace('.', '')}`;
+  if (playoffs) return 'Alliance selection';
+  return ranked ? 'Rankings' : 'Standby';
+}
+
 function displayWords(f: FieldNow, card: StatusCardKind | null): string {
   const r = f.record;
   // As the display itself does: a held final beats a match that is only loaded, then the card, then up next.
   if (f.held && (!r || r.state === 'loaded')) return `${matchShort(f.held.match)}, final score`;
   if (!r && card) return cardWords(card);
-  if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : 'Standby';
+  if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : (f.idle ?? 'Standby');
   const short = matchShort(r.match);
   if (r.state === 'loaded' || r.state === 'replayPending') return `${short}, setting up`;
   if (r.state === 'running') return `${short}, live score`;
@@ -388,9 +402,10 @@ function soundWords(sound: boolean[]): string {
 
 /**
  * Each connected screen, once per kind, field, and station, with what it
- * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up. Tablets are left out: the stations table names them.
+ * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up.
+ * `emergency` is the message that covers every screen but the test card. Tablets are left out: the stations table names them.
  */
-export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null, any: FieldNow | null = fields[0] ?? null): Array<{ key: string; label: string; shows: string }> {
+export function screenRows(screens: readonly ScreenSeen[], fields: readonly FieldNow[], card: StatusCardKind | null = null, any: FieldNow | null = fields[0] ?? null, emergency: EmergencyKind | null = null): Array<{ key: string; label: string; shows: string }> {
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
@@ -410,7 +425,8 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
-      if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
+      if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
+      else if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
@@ -423,7 +439,11 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
 }
 
 /** The line under the projector preview: what the audience sees next. */
-export function projectorThen(state: MatchRecord['state'] | null): string {
+export function projectorThen(state: MatchRecord['state'] | null, practice = false): string {
+  // A practice match has no post: its final score shows at the commit.
+  if (practice && state === 'running') return 'Under review, then the final score after the commit';
+  if (practice && (state === 'scoring' || state === 'underReview')) return 'The final score after the commit';
+  if (practice && state === 'committed') return 'The final score stays until you clear the field';
   if (state === 'running') return 'Under review, then the final after you post';
   if (state === 'scoring' || state === 'underReview') return 'The final score after the commit and your post';
   if (state === 'committed') return 'After you post: the final score for 30 s, then Up next';
