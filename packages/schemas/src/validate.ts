@@ -457,6 +457,15 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
         if (typeof a.size === 'number' && count * a.size > lo) add(path, `${count} alliances of ${a.size} need at least ${count * a.size} teams.`);
         if (!formatSizes.has(count)) add(path, `No playoff format is for ${count} alliances.`);
       });
+      if (a.manualCountsWithoutBracket !== undefined) {
+        arr(add, a, 'manualCountsWithoutBracket', 'alliances.').forEach((row, i) => {
+          const path = `alliances.manualCountsWithoutBracket[${i}]`;
+          if (!Array.isArray(row) || row.length !== 3 || row.some((n) => typeof n !== 'number' || !Number.isInteger(n) || n < 1)) {
+            return add(path, 'Each row is [fewest teams, most teams, alliances], all whole numbers.');
+          }
+          if (formatSizes.has(row[2])) add(path, `A playoff format is for ${row[2]} alliances, so this row is not needed.`);
+        });
+      }
     }
   }
 

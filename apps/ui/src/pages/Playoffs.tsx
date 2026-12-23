@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  missingManualCount,
   bracketView,
   defaultChoice,
   emptyPlayoffs,
@@ -92,9 +93,9 @@ export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArena
   }
   return (
     <>
-      <PageHeader title={PLAYOFF_SAYS.title} sub={PLAYOFF_SAYS.sub} />
-      {body}
-      <ReplyLine reply={act.reply} onRetry={act.retry} />
+        <PageHeader title={PLAYOFF_SAYS.title} sub={PLAYOFF_SAYS.sub} />
+        {body}
+        <ReplyLine reply={act.reply} onRetry={act.retry} />
     </>
   );
 }
@@ -145,7 +146,8 @@ function useCountChoice(state: OpenArenaState, pack: Pack, start?: CountPick) {
   const { choices, choice, format } = countChoice(pack, state.event.settings, played, teams, [picked, start]);
   const pickCount = (n: number) => setPicked({ count: n, formatId: '' });
   const setFormatId = (formatId: string) => setPicked({ count: choice?.count ?? 0, formatId });
-  return { teams: Math.min(teams, played), choices, choice, format, pickCount, setFormatId };
+  const present = Math.min(teams, played);
+  return { teams: present, manualCount: missingManualCount(pack, present), choices, choice, format, pickCount, setFormatId };
 }
 
 /** Says what to do when no alliance count has enough teams. */
@@ -160,9 +162,10 @@ function TooFew({ teams, pack }: { teams: number; pack: Pack }) {
 }
 
 function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
-  const { choices, choice, format } = c;
+  const { choices, choice, format, manualCount } = c;
   if (!choice || !format) return null;
   return (
+    <>
     <div className="aio-row">
       <Labeled label="Alliances">
         <select className="select" value={String(choice.count)} onChange={(e) => c.pickCount(Number(e.target.value))}>
@@ -187,6 +190,8 @@ function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
         <p className="po-format">{format.label}</p>
       )}
     </div>
+    {manualCount ? <p>{PLAYOFF_SAYS.manualCount(c.teams, manualCount)}</p> : null}
+    </>
   );
 }
 

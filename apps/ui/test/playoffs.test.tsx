@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { foldSelection, initialState, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
+import { foldSelection, initialState, missingManualCount, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { InvitePanel, PlayoffsBoard, countChoice } from '../src/pages/Playoffs.js';
 import { PAGES } from '../src/pages/index.js';
@@ -88,6 +88,12 @@ describe('the Alliances and playoffs page', () => {
     expect(entry.shown!({} as DeskInfo, ranked())).toBe(true);
     expect(entry.shown!({} as DeskInfo, { ...ranked(), mode: { ...ranked().mode, fieldMode: 'linked' } })).toBe(false);
     expect(new Set(PAGES.map((p) => p.label)).size).toBe(PAGES.length);
+  });
+
+  it('says when the game manual forms an alliance count OpenArena has no bracket for', () => {
+    expect(html(ranked(), frc)).toContain('The game manual forms 3 alliances from 12 teams.');
+    expect(html(ranked())).not.toContain('game manual forms');
+    expect([5, 7, 9, 10, 12, 13, 15, 16, 20, 24, 25, 40].map((n) => missingManualCount(rebuilt, n))).toEqual([null, null, null, 3, 3, null, null, 5, 6, 7, null, null]);
   });
 
   it('offers to start selection from the rankings', () => {

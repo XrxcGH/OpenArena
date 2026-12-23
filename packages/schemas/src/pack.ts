@@ -206,6 +206,8 @@ export interface AllianceRules {
   incompleteAlliances?: boolean;
   /** [minTeams, maxTeams, allianceCount] rows. */
   allianceCountByTeams: Array<[number, number, number]>;
+  /** [minTeams, maxTeams, allianceCount] rows where the manual forms a count this pack has no playoff format for. */
+  manualCountsWithoutBracket?: Array<[number, number, number]>;
 }
 
 export type SlotRef = { seed: number } | { winnerOf: string } | { loserOf: string };

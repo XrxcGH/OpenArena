@@ -53,6 +53,7 @@ export const PLAYOFF_SAYS = {
   tooFewTodo: 'Choose fewer alliances.',
   tooFewForAny: (teams: number, need: number) => `${teams} ranked ${plural(teams, 'team is', 'teams is')} too few for this season's playoffs. The smallest playoff needs ${need}.`,
   tooFewForAnyTodo: 'Add teams and commit their matches, or run the event without playoffs.',
+  manualCount: (teams: number, count: number) => `The game manual forms ${count} alliances from ${teams} teams. OpenArena has no bracket for ${count} alliances yet, so choose one of these counts.`,
   noFormat: (count: number) => `This season has no playoff format for ${count} alliances.`,
   started: (count: number) => `Alliance selection started with ${count} alliances.`,
   restarted: (count: number) => `Alliance selection started over with ${count} alliances.`,
@@ -272,6 +273,11 @@ export function allianceCountChoices(pack: Pick<SeasonPack, 'alliances' | 'playo
   if (!pack.alliances || size < 1) return [];
   const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2 && c * size <= teamCount && (pack.alliances!.incompleteAlliances ? c : c * size) <= present).sort((a, b) => a - b);
   return counts.map((count) => ({ count, formats: pack.playoffFormats.filter((f) => f.alliances === count).map((f) => ({ id: f.id, label: f.label })) }));
+}
+
+/** The alliance count the season manual forms from this many teams when OpenArena has no bracket for it, else null. */
+export function missingManualCount(pack: Pick<SeasonPack, 'alliances'>, teamCount: number): number | null {
+  return pack.alliances?.manualCountsWithoutBracket?.find(([min, max]) => teamCount >= min && teamCount <= max)?.[2] ?? null;
 }
 
 /** The count and format the desk starts with: the event settings when they fit, else the pack's row, else the largest allowed. */
