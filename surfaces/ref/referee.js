@@ -754,7 +754,7 @@ function draw() {
     // A score already saved keeps its disqualified teams: committing again only finishes the rest.
     const out = committed ? committed.sides.flatMap((/** @type {any} */ s) => s.disqualified ?? []) : confirming.dq;
     const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
-    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows));
+    app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows, v.tiebreak ?? null));
   } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
 }
 
@@ -832,9 +832,10 @@ commitBtn.addEventListener('click', () => {
  * @param {string[]} dqList
  * @param {string[]} losing
  * @param {Array<{ team: string, counts: string }>} noShows
+ * @param {{ winner: string, criterion: string } | null} tiebreak
  */
-function commitSheet(matchKey, title, totals, dqList, losing, noShows) {
-  const words = commitSummary(title, totals, sideWord, dqList, losing, noShows);
+function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak) {
+  const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak);
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {

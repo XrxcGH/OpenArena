@@ -18,12 +18,14 @@ import { teamName } from './model.js';
  */
 
 /** Words for a bracket card's status. A decided card says nothing: its winner row says Won. */
-const STATUS_WORDS = /** @type {Record<string, string>} */ ({ waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: '', notNeeded: 'Not needed' });
+const STATUS_WORDS = /** @type {Record<string, string>} */ ({ waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: '', tied: 'Tied', notNeeded: 'Not needed' });
 const COLUMN_TITLES = /** @type {Record<string, string>} */ ({ upper: 'Upper bracket', lower: 'Lower bracket', finals: 'Finals' });
 
 export const WON = 'Won';
 /** A decided card's word when a disqualification, not the score, decided it. */
 export const BY_DQ = 'By disqualification';
+/** The same when a tiebreaker decided it. @param {string} criterion */
+export const onTiebreak = (criterion) => `On ${criterion}`;
 
 /** The playoff panels a screen rotates through between matches. @param {PublicState} state @returns {Array<'alliances' | 'bracket'>} */
 export function playoffPanels(state) {
@@ -82,7 +84,7 @@ export function bracketColumns(state) {
       .filter((/** @type {any} */ s) => s.column === col)
       .map((/** @type {any} */ s) => ({
         title: s.title,
-        word: s.decidedBy === 'disqualification' ? BY_DQ : (STATUS_WORDS[s.status] ?? ''),
+        word: s.decidedBy === 'disqualification' ? BY_DQ : s.decidedBy === 'tiebreak' ? onTiebreak(s.criterion ?? 'a tiebreaker') : (STATUS_WORDS[s.status] ?? ''),
         rows: /** @type {const} */ (['red', 'blue']).map((side) => {
           const n = s[side];
           return {

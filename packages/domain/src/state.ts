@@ -179,6 +179,8 @@ export interface PlayoffsSlice {
     captainPromotion: boolean;
     declinedCannotBePicked: boolean;
     backupsAllowed: boolean;
+    /** Set when an alliance may play short of teams (the pack's rule). */
+    incompleteAlliances?: boolean;
     formatId: string | null;
     /** Teams in rank order when selection started. */
     seedOrder: string[];
@@ -187,6 +189,8 @@ export interface PlayoffsSlice {
     finalEventId: string | null;
   };
   backups: Array<{ eventId: string; alliance: number; replaced: string; backup: string }>;
+  /** Teams marked not taking part in the playoffs. They stay in `seedOrder`; the selection fold skips them. */
+  notPlaying?: string[];
   bracket: {
     published: boolean;
     format: PlayoffFormat | null;

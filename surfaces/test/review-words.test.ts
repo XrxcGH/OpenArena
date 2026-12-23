@@ -93,6 +93,8 @@ describe('review words', () => {
     expect(leadWords({ red: 10, blue: 30 }, side, true)).toEqual({ red: 'Red', blue: 'Blue \u00b7 wins by 20' });
     expect(leadWords({ red: 30, blue: 10 }, side, true, { winner: 'blue', tie: false })).toEqual({ red: 'Red', blue: 'Blue \u00b7 wins by disqualification' });
     expect(leadWords({ red: 30, blue: 10 }, side, true, { winner: null, tie: true })).toEqual({ red: 'Red \u00b7 tied', blue: 'Blue \u00b7 tied' });
+    expect(leadWords({ red: 30, blue: 30 }, side, true, { winner: 'blue', tie: false, reason: 'tiebreak', criterion: 'tower points' })).toEqual({ red: 'Red', blue: 'Blue \u00b7 wins on tower points' });
+    expect(commitSummary('Playoff match 1', { red: 30, blue: 30 }, side, [], [], [], { winner: 'blue', criterion: 'tower points' }).scores).toBe('Red 30 \u00b7 Blue 30. Tied. Blue wins on tower points.');
     expect(leadWords({ red: 5, blue: 5 }, side)).toEqual({ red: 'Red \u00b7 tied', blue: 'Blue \u00b7 tied' });
   });
 

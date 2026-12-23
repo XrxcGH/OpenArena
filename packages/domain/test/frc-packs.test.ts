@@ -80,6 +80,8 @@ function oracle(m: MatchIn, a: Alliance) {
     total: noFouls + foulPoints,
     totalNoFouls: noFouls,
     autoPoints,
+    autoFuelPoints: me.autoFuel,
+    majorFoulPoints: 15 * opp.majorFouls,
     autoFuel: me.autoFuel,
     fuel: me.autoFuel + me.teleopFuel,
     towerPoints,

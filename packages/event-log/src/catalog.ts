@@ -36,9 +36,11 @@ export interface MatchResultFlag {
   tie: boolean;
 }
 
-/** Who the bracket says won, when a disqualification and not the score decided a playoff match. */
+/** Who the bracket says won, when a disqualification or a tiebreaker and not the score decided a playoff match. */
 export interface MatchOutcome extends MatchResultFlag {
-  reason: 'disqualification';
+  reason: 'disqualification' | 'tiebreak';
+  /** What broke the tie, in words that follow "Blue wins on", such as "major foul points". Only with `tiebreak`. */
+  criterion?: string;
 }
 
 /** A pack-defined object: breakdowns, ranking points, bonus objectives. */
@@ -356,6 +358,18 @@ export interface AlliancesSelectionPick {
 
 export interface AlliancesSelectionUndone {
   supersedes: string;
+}
+
+/** A team marked not taking part in the playoffs, or taking part again. Its qualification results stay. */
+export interface AlliancesSelectionTakingPart {
+  team: TeamNumber;
+  takingPart: boolean;
+}
+
+/** A scheduled playoff match the bracket does not need, taken off the schedule. */
+export interface PlayoffMatchDropped {
+  matchKey: string;
+  seriesId: string;
 }
 
 export interface PlayoffBracketPublished {
@@ -677,8 +691,10 @@ export interface EventPayloads {
   'alliances.selection.started': AlliancesSelectionStarted;
   'alliances.selection.pick': AlliancesSelectionPick;
   'alliances.selection.undone': AlliancesSelectionUndone;
+  'alliances.selection.takingPart': AlliancesSelectionTakingPart;
   'playoff.bracket.published': PlayoffBracketPublished;
   'playoff.bracket.advanced': PlayoffBracketAdvanced;
+  'playoff.match.dropped': PlayoffMatchDropped;
 
   'queue.status': QueueStatus;
   'queue.call': QueueCall;
@@ -774,8 +790,10 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'alliances.selection.started': 'public',
   'alliances.selection.pick': 'public',
   'alliances.selection.undone': 'public',
+  'alliances.selection.takingPart': 'public',
   'playoff.bracket.published': 'public',
   'playoff.bracket.advanced': 'public',
+  'playoff.match.dropped': 'public',
   'queue.status': null,
   'queue.call': null,
   announcement: null,
@@ -857,8 +875,10 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'alliances.selection.started': ['allianceCount', 'picksPerAlliance', 'rules'],
   'alliances.selection.pick': ['alliance', 'team', 'pickNumber', 'response'],
   'alliances.selection.undone': ['supersedes'],
+  'alliances.selection.takingPart': ['team', 'takingPart'],
   'playoff.bracket.published': ['format', 'series'],
   'playoff.bracket.advanced': ['seriesId', 'winner'],
+  'playoff.match.dropped': ['matchKey', 'seriesId'],
   'queue.status': ['matchKey', 'state'],
   'queue.call': ['matchKeys', 'message'],
   announcement: ['text', 'audience'],

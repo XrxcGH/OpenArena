@@ -7,7 +7,8 @@
  */
 
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
-import { initialState, withPlayoffOutcomes, type OpenArenaState } from '@openarena/domain';
+import { initialState, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
+import { BUILTIN_PACKS } from '../allinone/packs.js';
 import { alertsSlice } from './slices/alerts.js';
 import { matchesSlice } from './slices/matches.js';
 import { metaSlice } from './slices/meta.js';
@@ -40,18 +41,23 @@ export const SLICES: Slices = {
   playoffs: playoffsSlice,
 };
 
+/** The playoff formats of the event's season, for a bracket saved without its finals rule. */
+const seasonFormats = (state: OpenArenaState) => BUILTIN_PACKS.find((p) => p.packId === state.event?.settings?.seasonPackId)?.playoffFormats;
+
 export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   const next = { ...state };
   for (const key of Object.keys(SLICES) as Array<keyof OpenArenaState>) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope) => unknown)(state[key], ev);
   }
+  // A bracket an earlier version published names no finals rule; it is worked out here.
+  if (ev.type === 'playoff.bracket.published') return withPlayoffRules(next, seasonFormats(next));
   // A log from before the outcome was stored names no disqualification that decided a playoff match; it is worked out here.
   return ev.type === 'score.final' || ev.type === 'score.corrected' ? withPlayoffOutcomes(next) : next;
 }
 
 export function replay(events: Iterable<AnyEnvelope>, from: OpenArenaState = initialState()): OpenArenaState {
-  // The same for a snapshot from before it was stored.
-  let state = withPlayoffOutcomes(from);
+  // The same for a snapshot from before they were stored.
+  let state = withPlayoffOutcomes(withPlayoffRules(from, seasonFormats(from)));
   for (const ev of events) state = reduce(state, ev);
   return state;
 }

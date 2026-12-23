@@ -101,6 +101,7 @@
     "captainPromotion": true,
     "declinedCannotBePicked": true,
     "backups": false,
+    "incompleteAlliances": true,
     "allianceCountByTeams": [
       [4, 10, 2],
       [11, 20, 4],
@@ -115,12 +116,13 @@
       "alliances": 2,
       "kind": "bestOf",
       "tiesReplay": true,
+      "finals": { "endsWhen": "twoWins" },
       "matches": [
         { "id": "F1", "label": "Final 1", "red": { "seed": 1 }, "blue": { "seed": 2 } },
         { "id": "F2", "label": "Final 2", "red": { "seed": 1 }, "blue": { "seed": 2 } },
         { "id": "F3", "label": "Final 3", "red": { "seed": 1 }, "blue": { "seed": 2 }, "ifNeeded": true }
       ],
-      "ruleRef": "Competition Manual 13.7 and Table 13-3"
+      "ruleRef": "Competition Manual 13.7.2 and Table 13-3"
     },
     {
       "id": "double-4",
@@ -128,6 +130,7 @@
       "alliances": 4,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "secondLoss" },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 4 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 2 }, "blue": { "seed": 3 } },
@@ -135,10 +138,9 @@
         { "id": "M4", "label": "Match 4 (upper)", "red": { "winnerOf": "M1" }, "blue": { "winnerOf": "M2" } },
         { "id": "M5", "label": "Match 5 (lower)", "red": { "loserOf": "M4" }, "blue": { "winnerOf": "M3" }, "loserPlace": 3 },
         { "id": "M6", "label": "Final 1", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" } },
-        { "id": "M8", "label": "Final 3", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
+        { "id": "M7", "label": "Final 2", "red": { "winnerOf": "M4" }, "blue": { "winnerOf": "M5" }, "ifNeeded": true }
       ],
-      "ruleRef": "Competition Manual 13.7 and Table 13-4"
+      "ruleRef": "Competition Manual 13.7.2 and Table 13-4"
     },
     {
       "id": "double-6",
@@ -146,6 +148,7 @@
       "alliances": 6,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "secondLoss" },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 4 }, "blue": { "seed": 5 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 3 }, "blue": { "seed": 6 } },
@@ -157,10 +160,9 @@
         { "id": "M8", "label": "Match 8 (lower)", "red": { "winnerOf": "M6" }, "blue": { "winnerOf": "M5" }, "loserPlace": 4 },
         { "id": "M9", "label": "Match 9 (lower)", "red": { "loserOf": "M7" }, "blue": { "winnerOf": "M8" }, "loserPlace": 3 },
         { "id": "M10", "label": "Final 1", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
-        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" } },
-        { "id": "M12", "label": "Final 3", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
+        { "id": "M11", "label": "Final 2", "red": { "winnerOf": "M7" }, "blue": { "winnerOf": "M9" }, "ifNeeded": true }
       ],
-      "ruleRef": "Competition Manual 13.7 and Table 13-5"
+      "ruleRef": "Competition Manual 13.7.2 and Table 13-5"
     },
     {
       "id": "double-8",
@@ -168,6 +170,7 @@
       "alliances": 8,
       "kind": "doubleElimination",
       "tiesReplay": true,
+      "finals": { "endsWhen": "secondLoss" },
       "matches": [
         { "id": "M1", "label": "Match 1", "red": { "seed": 1 }, "blue": { "seed": 8 } },
         { "id": "M2", "label": "Match 2", "red": { "seed": 4 }, "blue": { "seed": 5 } },
@@ -183,10 +186,9 @@
         { "id": "M12", "label": "Match 12 (lower)", "red": { "winnerOf": "M10" }, "blue": { "winnerOf": "M9" }, "loserPlace": 4 },
         { "id": "M13", "label": "Match 13 (lower)", "red": { "loserOf": "M11" }, "blue": { "winnerOf": "M12" }, "loserPlace": 3 },
         { "id": "M14", "label": "Final 1", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" } },
-        { "id": "M16", "label": "Final 3", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
+        { "id": "M15", "label": "Final 2", "red": { "winnerOf": "M11" }, "blue": { "winnerOf": "M13" }, "ifNeeded": true }
       ],
-      "ruleRef": "Competition Manual 13.7 and Table 13-6"
+      "ruleRef": "Competition Manual 13.7.2 and Table 13-6"
     }
   ],
   "eventTiers": ["standard", "regionalChampionship", "firstChampionship"],
@@ -201,7 +203,8 @@
     "The 56-element limits are the game's total element count, a sanity bound rather than a rule.",
     "Field reset time is a pace estimate for scheduling, not a game rule.",
     "Bracket places for lower-bracket losers in the 8-alliance format follow from the two-loss rule; only third place is printed in the manual's table.",
+    "Every alliance needs at least a captain. With fewer teams taking part than the alliances in Table 13-2, OpenArena offers fewer alliances. Manual 13.7.1 keeps the count, gives the opponent of an alliance with 0 teams an automatic win, and skips the match.",
     "No match sound files ship yet: the source and license of the program's sound files are still to be checked."
   ],
-  "digest": "5d23fe5d33be9423ea3ffb2377fc7171487b5e3ef46c463073abf3f4c2c2482a"
+  "digest": "c13e4d1da45858072e1b4f6756caf8251e3fb26ced2c345f0f811a9bca7a48fb"
 }

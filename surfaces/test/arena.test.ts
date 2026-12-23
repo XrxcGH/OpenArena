@@ -192,6 +192,14 @@ describe('the match view words', () => {
     expect(finalHeadline(tied, both)).toEqual({ label: ARENA_WORDS.finalScore, headline: ARENA_WORDS.tied, line: 'both sides disqualified' });
   });
 
+  it('names the tiebreaker that decided a tied playoff match', () => {
+    const r = record(1, 'posted', ['99901', '99902'], ['99903', '99904']);
+    const won = result({ outcome: { winner: 'blue', tie: false, reason: 'tiebreak', criterion: 'major foul points' } });
+    const state = stateWith([r], { results: { 'demo:qm1': won } });
+    expect(finalHeadline(scoreView(state, r, {}), won)).toEqual({ label: ARENA_WORDS.finalScore, headline: 'Blue wins', line: 'on major foul points' });
+    expect(lastResult(state, '1').line).toBe('Last result: Qualification 1, Red 87, Blue 64, Blue wins on major foul points');
+  });
+
   it('says in how many minutes a match starts', () => {
     expect(startsIn('Estimate', 11)).toBe('Estimate \u00b7 in 11 min');
   });

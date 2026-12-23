@@ -269,6 +269,9 @@ export const tiedLine = (score) => `${score} each`;
 /** How a playoff match was won or tied when a disqualification, not the score, decided it. */
 export const DQ_OUTCOME = { won: 'by disqualification', tied: 'both sides disqualified' };
 
+/** How a decided playoff match was won, after "Blue wins": "on major foul points" when a tiebreaker decided it, else "by disqualification". @param {{ reason?: string, criterion?: string } | null | undefined} outcome */
+export const wonHow = (outcome) => (outcome?.reason === 'tiebreak' ? `on ${outcome.criterion ?? 'a tiebreaker'}` : DQ_OUTCOME.won);
+
 /** "Blue wins by disqualification", or "Tied, both sides disqualified" with no winner. @param {string | null} side */
 export const dqOutcomeLine = (side) => (side === null ? `Tied, ${DQ_OUTCOME.tied}` : `${winsWord(side)} ${DQ_OUTCOME.won}`);
 

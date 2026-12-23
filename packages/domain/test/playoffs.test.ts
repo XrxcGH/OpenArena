@@ -215,7 +215,7 @@ function published(format: PlayoffFormat, dqLoses = true): OpenArenaState {
 function apply(s: OpenArenaState, writes: PlayoffWrite[]): void {
   for (const w of writes) {
     if (w.kind === 'advance') s.playoffs.bracket.advanced.push({ eventId: `adv-${w.seriesId}`, seriesId: w.seriesId, winner: w.winner, loser: w.loser, matchKey: w.matchKey });
-    else {
+    else if (w.kind === 'schedule') {
       s.playoffs.bracket.matchSeries[w.matchKey] = { seriesId: w.seriesId, red: w.red, blue: w.blue };
       s.matches.byKey[w.matchKey] = {
         match: { matchKey: w.matchKey, level: w.level, set: w.set, number: w.number, fieldId: '1', scheduledStart: '2027-03-06T12:00:00.000-08:00', sides: [] },
@@ -275,9 +275,9 @@ interface WalkPath {
 function walk(format: PlayoffFormat): WalkPath[] {
   const paths: WalkPath[] = [];
   const n = format.alliances;
-  // A double elimination final group is a series: first to most of its entries, whatever was lost before it.
+  // The pack says how the finals end: first to two wins whatever was lost before (FRC manual 10.6.2.2), or at the second loss (FTC manual 13.7.2).
   const finals = finalGroup(format);
-  const majority = Math.floor(finals.length / 2) + 1;
+  const majority = 2;
   const seriesWins = (winners: Map<string, number>, a: number) => finals.filter((id) => winners.get(id) === a).length;
   const step = (i: number, winners: Map<string, number>, losers: Map<string, number>, wins: number[], losses: number[], out: WalkPath['out']) => {
     if (i === format.matches.length) {
@@ -287,7 +287,7 @@ function walk(format: PlayoffFormat): WalkPath[] {
       return;
     }
     const m = format.matches[i]!;
-    const inFinals = format.kind === 'doubleElimination' && finals.includes(m.id);
+    const inFinals = format.finals?.endsWhen === 'twoWins' && format.kind === 'doubleElimination' && finals.includes(m.id);
     const needed =
       format.kind === 'bestOf'
         ? !wins.some((w) => w >= 2)
@@ -351,7 +351,8 @@ describe('playoff brackets', () => {
     }
   });
 
-  it('plays double elimination finals as first to 2 wins, whatever either alliance lost before them', () => {
+  it('plays FRC finals as first to 2 wins, whatever either alliance lost before them (manual 10.6.2.2)', () => {
+    const DOUBLE4 = frc.playoffFormats.find((f) => f.id === 'double-4')!;
     const upper = play(DOUBLE4, (_sid, red) => red);
     expect(upper.keys.slice(-2)).toEqual(['f1m1', 'f2m1']);
     expect(bracketView(upper.state)!.series.find((x) => x.seriesId === 'F3')!.status).toBe('notNeeded');

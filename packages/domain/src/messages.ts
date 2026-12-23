@@ -51,6 +51,21 @@ export const MESSAGES = {
   'surface.upNextEstimated': m('surface.upNextEstimated', 'Times are estimates from the pace of play.', ''),
   'surface.upNextScheduled': m('surface.upNextScheduled', 'Times are from the published schedule.', ''),
 
+  // Alliance selection and playoffs. {name} marks a value the page fills in.
+  'playoffs.alreadyIn': m('playoffs.alreadyIn', 'Team {team} is already taking part.', ''),
+  'playoffs.alreadyOut': m('playoffs.alreadyOut', 'Team {team} is already marked not taking part.', ''),
+  'playoffs.back': m('playoffs.back', 'Team {team} is taking part again.', ''),
+  'playoffs.cannotReturn': m('playoffs.cannotReturn', 'Alliances have already chosen without team {team}, so it cannot come back now.', 'Undo those answers first, or restart alliance selection.'),
+  'playoffs.captainChose': m('playoffs.captainChose', 'Alliance {alliance} has already chosen, so its captain stays.', 'Undo the answers back to its pick first, or restart alliance selection.'),
+  'playoffs.extraFinal': m('playoffs.extraFinal', 'An alliance is out at its second loss, so {matches} is not needed.', 'Update the bracket to take it off the schedule.'),
+  'playoffs.noNextCaptain': m('playoffs.noNextCaptain', 'No team is left to take the place of team {team} as a captain.', 'Invite another team.'),
+  'playoffs.offSchedule': m('playoffs.offSchedule', '{match} is not needed, so it is off the schedule.', ''),
+  'playoffs.out': m('playoffs.out', 'Team {team} is not taking part in the playoffs.', 'Its results and rank stay.'),
+  'playoffs.outNote': m('playoffs.outNote', 'Mark a team that is not eligible or is leaving. Every captain below it moves up one.', 'Its results and rank stay, and it still counts toward the number of alliances.'),
+  'playoffs.pickedAlready': m('playoffs.pickedAlready', 'Team {team} is already on alliance {alliance}.', 'Undo the answers back to that pick first, or restart alliance selection.'),
+  'playoffs.reopenFirst': m('playoffs.reopenFirst', 'The alliances are set.', 'Reopen alliance selection first.'),
+  'playoffs.shortAlliance': m('playoffs.shortAlliance', 'No team is left for alliance {alliance} to pick.', 'Finish alliance selection, and each alliance plays with the teams it has.'),
+
   // Scorer tablet and head referee panel. {name} marks a value the page fills in.
   'review.allSent': m('review.allSent', 'All {count} stations sent final.', ''),
   'review.commitNote': m('review.commitNote', 'Commit makes this the event\'s record.', 'A change after this is a correction with a written reason.'),

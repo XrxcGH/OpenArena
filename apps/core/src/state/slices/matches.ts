@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import { nextMatchState, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
 const LIFECYCLE: Record<string, MatchAction> = {
@@ -72,6 +72,14 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope): MatchesSlice
       delete byKey[data.matchKey];
       const onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === data.matchKey ? null : k]));
       return { ...slice, byKey, order: slice.order.filter((k) => k !== data.matchKey), onField };
+    }
+    case 'playoff.match.dropped': {
+      // Only a match nobody has played leaves the schedule.
+      const { matchKey } = ev.data as unknown as PlayoffMatchDropped;
+      const state = slice.byKey[matchKey]?.state;
+      if (state !== 'scheduled' && state !== 'replayPending') return slice;
+      const { [matchKey]: _dropped, ...byKey } = slice.byKey;
+      return { ...slice, byKey, order: slice.order.filter((k) => k !== matchKey) };
     }
     case 'score.review.decided': {
       const data = ev.data as unknown as ScoreReviewDecided;

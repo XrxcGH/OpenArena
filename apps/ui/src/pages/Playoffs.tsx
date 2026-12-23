@@ -7,11 +7,15 @@ import {
   emptyPlayoffs,
   fewestPlayoffTeams,
   matchName,
+  playoffTeamCount,
   playoffWrites,
   promotionPreview,
+  selectionCanFinish,
   selectionRules,
   selectionSeeds,
   selectionView,
+  seriesTitle,
+  takingPartProblem,
   teamLabel,
   type OpenArenaState,
   type SelectionRules,
@@ -95,8 +99,8 @@ export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArena
 
 const nameOf = (state: OpenArenaState, team: string) => teamLabel(state.teams.byNumber[team]);
 
-function TeamCell({ state, team }: { state: OpenArenaState; team: string }) {
-  if (!team) return <span className="aio-muted">Not yet</span>;
+function TeamCell({ state, team, none = 'Not yet' }: { state: OpenArenaState; team: string; none?: string }) {
+  if (!team) return <span className="aio-muted">{none}</span>;
   return (
     <span className="po-team">
       <span className="num">{team}</span> <span className="aio-muted po-name">{nameOf(state, team)}</span>
@@ -114,20 +118,32 @@ function rankingsLine(state: OpenArenaState): string {
   return asOf ? PLAYOFF_SAYS.rankingsAfter(record ? matchName(record.match) : asOf) : '';
 }
 
-/** The alliance count and playoff format to start with, from the teams selection may seed. Null when no count fits. */
-function useCountChoice(state: OpenArenaState, pack: Pack, start?: { count: number; formatId: string }) {
-  const teams = selectionSeeds(state).length;
-  const choices = allianceCountChoices(pack, teams);
-  const def = start ?? defaultChoice(pack, teams, state.event.settings);
-  const [count, setCount] = useState<number>(def?.count ?? 0);
-  const [formatId, setFormatId] = useState<string>(def?.formatId ?? '');
-  const choice = choices.find((c) => c.count === count) ?? choices[0];
-  const format = choice ? (choice.formats.find((f) => f.id === formatId) ?? choice.formats[0]!) : null;
-  const pickCount = (n: number) => {
-    setCount(n);
-    setFormatId(choices.find((c) => c.count === n)?.formats[0]?.id ?? '');
-  };
-  return { teams, choices, choice, format, pickCount, setFormatId };
+interface CountPick {
+  count: number;
+  formatId: string;
+}
+
+/** The first of these picks whose alliance count is still offered, else the default for the teams there are now. */
+export function countChoice(pack: Pack, settings: OpenArenaState['event']['settings'], played: number, present: number, picks: Array<CountPick | null | undefined>) {
+  const choices = allianceCountChoices(pack, played, present);
+  const offered = (p: CountPick | null | undefined) => choices.find((c) => c.count === p?.count);
+  const pick = picks.find(offered) ?? defaultChoice(pack, played, settings, present);
+  const choice = offered(pick);
+  const format = choice ? (choice.formats.find((f) => f.id === pick?.formatId) ?? choice.formats[0]!) : null;
+  return { choices, choice, format };
+}
+
+/** The alliance count and playoff format to start with, from every team that played and the ones taking part. Null when no count fits. */
+function useCountChoice(state: OpenArenaState, pack: Pack, start?: CountPick) {
+  const played = playoffTeamCount(state);
+  const out = state.playoffs?.notPlaying ?? [];
+  const teams = selectionSeeds(state).filter((t) => !out.includes(t)).length;
+  // Null until the desk picks one: marking a team out changes which counts are offered.
+  const [picked, setPicked] = useState<CountPick | null>(null);
+  const { choices, choice, format } = countChoice(pack, state.event.settings, played, teams, [picked, start]);
+  const pickCount = (n: number) => setPicked({ count: n, formatId: '' });
+  const setFormatId = (formatId: string) => setPicked({ count: choice?.count ?? 0, formatId });
+  return { teams: Math.min(teams, played), choices, choice, format, pickCount, setFormatId };
 }
 
 /** Says what to do when no alliance count has enough teams. */
@@ -172,47 +188,100 @@ function CountPicker({ c }: { c: ReturnType<typeof useCountChoice> }) {
   );
 }
 
+/** Marks a team not taking part in the playoffs, and brings one back, while its slot does not matter yet. */
+function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
+  const slice = state.playoffs ?? emptyPlayoffs();
+  const out = slice.notPlaying ?? [];
+  const free = selectionSeeds(state).filter((t) => takingPartProblem(slice, t, false) === null);
+  const [chosen, setChosen] = useState('');
+  const team = free.includes(chosen) ? chosen : '';
+  const set = (t: string, takingPart: boolean) => void act.run('/api/playoffs/selection/taking-part', { team: t, takingPart });
+  const named = (t: string) => `${t} ${nameOf(state, t)}`.trim();
+  return (
+    <Section title="Teams not taking part">
+      <p>{PLAYOFF_SAYS.outNote}</p>
+      <div className="aio-row">
+        <Labeled label="Team">
+          <select className="select" value={team} onChange={(e) => setChosen(e.target.value)}>
+            <option value="">Choose a team</option>
+            {free.map((t) => (
+              <option key={t} value={t}>
+                {named(t)}
+              </option>
+            ))}
+          </select>
+        </Labeled>
+        <button type="button" className="btn" disabled={act.busy || !team} onClick={() => set(team, false)}>
+          Mark not taking part
+        </button>
+      </div>
+      {out.map((t) => {
+        const problem = takingPartProblem(slice, t, true);
+        return (
+          <div key={t} className="aio-row">
+            <strong>{named(t)}</strong>
+            <button type="button" className="btn ghost" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
+              Bring back
+            </button>
+            {problem ? <span className="aio-muted">{problem}</span> : null}
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
 function StartPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
   const standings = state.rankings.standings;
   const c = useCountChoice(state, pack);
   const [confirm, setConfirm] = useState(false);
   if (!standings?.asOfMatch || standings.rows.length === 0) return <EmptyState icon="results" title={PLAYOFF_SAYS.noRankings} />;
   const { choice, format } = c;
-  if (!choice || !format) return <TooFew teams={c.teams} pack={pack} />;
+  if (!choice || !format) {
+    return (
+      <>
+        <TooFew teams={c.teams} pack={pack} />
+        <TakingPart state={state} act={act} />
+      </>
+    );
+  }
   const open = openQualifications(state);
   const asOf = state.matches.byKey[standings.asOfMatch];
   return (
-    <Section title="Start alliance selection">
-      <p>{rankingsLine(state)}</p>
-      <CountPicker c={c} />
-      {open > 0 ? (
-        <>
-          <Callout kind="warn">
-            <p>{PLAYOFF_SAYS.openMatches(open)}</p>
-            <p>{PLAYOFF_SAYS.openMatchesTodo(asOf ? matchName(asOf.match) : standings.asOfMatch)}</p>
-          </Callout>
-          <label className="po-check">
-            <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> Start with qualification matches still open
-          </label>
-        </>
-      ) : null}
-      <div className="aio-actions">
-        <button
-          type="button"
-          className="btn primary"
-          disabled={act.busy || (open > 0 && !confirm)}
-          onClick={() => void act.run('/api/playoffs/selection/start', { allianceCount: choice.count, formatId: format.id, confirmOpenMatches: confirm })}
-        >
-          Start alliance selection
-        </button>
-      </div>
-    </Section>
+    <>
+      <Section title="Start alliance selection">
+        <p>{rankingsLine(state)}</p>
+        <CountPicker c={c} />
+        {open > 0 ? (
+          <>
+            <Callout kind="warn">
+              <p>{PLAYOFF_SAYS.openMatches(open)}</p>
+              <p>{PLAYOFF_SAYS.openMatchesTodo(asOf ? matchName(asOf.match) : standings.asOfMatch)}</p>
+            </Callout>
+            <label className="po-check">
+              <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> Start with qualification matches still open
+            </label>
+          </>
+        ) : null}
+        <div className="aio-actions">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={act.busy || (open > 0 && !confirm)}
+            onClick={() => void act.run('/api/playoffs/selection/start', { allianceCount: choice.count, formatId: format.id, confirmOpenMatches: confirm })}
+          >
+            Start alliance selection
+          </button>
+        </div>
+      </Section>
+      <TakingPart state={state} act={act} />
+    </>
   );
 }
 
 /** The alliances so far: captain and picks, with the alliance choosing marked. */
-function AllianceTable({ state, view, picks, onInvite }: { state: OpenArenaState; view: SelectionView; picks: number; onInvite?: (team: string) => void }) {
-  const clock = view.onClock;
+function AllianceTable({ state, view, picks, open = false, onInvite }: { state: OpenArenaState; view: SelectionView; picks: number; open?: boolean; onInvite?: (team: string) => void }) {
+  const clock = open ? view.onClock : null;
   const backups = view.alliances.some((a) => a.backup);
   return (
     <div className="table-box">
@@ -246,7 +315,7 @@ function AllianceTable({ state, view, picks, onInvite }: { state: OpenArenaState
                 </td>
                 {Array.from({ length: picks }, (_, i) => (
                   <td key={i}>
-                    <TeamCell state={state} team={a.picks[i] ?? ''} />
+                    <TeamCell state={state} team={a.picks[i] ?? ''} none={open ? 'Not yet' : 'No team'} />
                   </td>
                 ))}
                 {backups ? <td>{a.backup ? <TeamCell state={state} team={a.backup} /> : null}</td> : null}
@@ -341,6 +410,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
   const [fieldId, setFieldId] = useState(state.event.settings?.fields[0]?.fieldId ?? '');
   const open = slice.selection.status === 'open';
   const fields = state.event.settings?.fields ?? [];
+  const canFinish = selectionCanFinish(view, rules);
   const answer = (response: 'accepted' | 'declined') => {
     if (!invite || !view.onClock) return;
     void act.run('/api/playoffs/selection/answer', { alliance: view.onClock.alliance, team: invite, response });
@@ -360,8 +430,14 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
         {open ? (
           view.stuck && view.onClock ? (
             <Callout kind="warn">
-              <p>{PLAYOFF_SAYS.stuck(view.onClock.alliance)}</p>
-              <p>{PLAYOFF_SAYS.stuckTodo}</p>
+              {canFinish ? (
+                <p>{PLAYOFF_SAYS.shortAlliance(view.onClock.alliance)}</p>
+              ) : (
+                <>
+                  <p>{PLAYOFF_SAYS.stuck(view.onClock.alliance)}</p>
+                  <p>{PLAYOFF_SAYS.stuckTodo}</p>
+                </>
+              )}
             </Callout>
           ) : view.onClock ? (
             <p className="po-clock">{PLAYOFF_SAYS.clock(view.onClock)}</p>
@@ -372,17 +448,17 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
           <p className="po-clock">{PLAYOFF_SAYS.finished}</p>
         )}
         {invite ? <InvitePanel view={view} rules={rules} seedOrder={seedOrder} team={invite} onAnswer={answer} onCancel={() => setInvite(null)} /> : null}
-        <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
+        <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} open={open} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
         <div className="aio-actions">
           <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo')}>
             {open ? 'Undo the last answer' : 'Reopen alliance selection'}
           </button>
           {open ? (
             <>
-              <button type="button" className="btn primary" disabled={act.busy || !view.complete} onClick={() => void act.run('/api/playoffs/selection/finish')}>
+              <button type="button" className="btn primary" disabled={act.busy || !canFinish} onClick={() => void act.run('/api/playoffs/selection/finish')}>
                 Finish alliance selection
               </button>
-              {!view.complete && view.onClock ? <span className="aio-muted">{PLAYOFF_SAYS.incomplete(view.onClock.alliance)}</span> : null}
+              {!canFinish && view.onClock ? <span className="aio-muted">{PLAYOFF_SAYS.incomplete(view.onClock.alliance)}</span> : null}
             </>
           ) : (
             <>
@@ -447,6 +523,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
           </div>
         </Section>
       ) : null}
+      {open ? <TakingPart state={state} act={act} /> : null}
     </>
   );
 }
@@ -457,12 +534,15 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
   const sel = selectionView(slice);
   if (!view || !sel) return null;
   const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
-  const behind = playoffWrites(state).length > 0;
+  const writes = playoffWrites(state);
+  const behind = writes.length > 0;
+  // Only an earlier version schedules a final the bracket does not need.
+  const extra = writes.filter((w) => w.kind === 'drop').map((w) => seriesTitle(slice.bracket.format!, w.seriesId));
   return (
     <>
       {behind ? (
         <Callout kind="warn">
-          <p>{PLAYOFF_SAYS.behind}</p>
+          <p>{extra.length > 0 ? PLAYOFF_SAYS.extraFinal(extra) : PLAYOFF_SAYS.behind}</p>
           <div className="aio-actions">
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish')}>
               Update the bracket
