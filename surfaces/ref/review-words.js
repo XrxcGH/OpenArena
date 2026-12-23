@@ -318,9 +318,10 @@ export function pathWords(path, ctx) {
   return { team: ctx.team ?? '', label, period, owner };
 }
 
-/** The words joined with a middle dot, the team number first, skipping the empty ones. @param {{ team?: string, label: string, period: string, owner: string }} w */
+/** The words joined with a middle dot, the team number first, skipping the empty ones and a period its label names. @param {{ team?: string, label: string, period: string, owner: string }} w */
 export function whatLine(w) {
-  return [w.team, w.label, w.period, w.owner].filter(Boolean).join(' \u00b7 ');
+  const named = ` ${w.label} `.toLowerCase().includes(` ${w.period} `.toLowerCase());
+  return [w.team, w.label, named ? '' : w.period, w.owner].filter(Boolean).join(' \u00b7 ');
 }
 
 /**
@@ -372,6 +373,16 @@ export function settleReason(what, said, chosen) {
 /** Who set or sent what: "Head referee 4, Red scorer 6". @param {string} value the head referee's, in words @param {Array<{ who: string, value: string }>} said what each station sent */
 export function setLine(value, said) {
   return [`Head referee ${value}`, ...(said.length ? said.map((s) => `${s.who} ${s.value}`) : ['no scorer sent one'])].join(', ');
+}
+
+/** A lost station whose values the head referee scored as zero, in one line. @param {string} station @param {number} count */
+export function zeroLine(station, count) {
+  return `${station}: ${count} values scored as zero`;
+}
+
+/** The reason logged when those zeros are dropped. @param {string} station */
+export function dropZeroReason(station) {
+  return fit(`Dropped the zeros for ${station}, which was marked lost.`);
 }
 
 /** The reason logged when a head referee value is dropped. @param {string} what @param {string} value */

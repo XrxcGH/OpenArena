@@ -25,6 +25,7 @@ import {
   type MatchResult,
   type PublicPlayoffs,
   type RefereeValue,
+  type StationZeros,
   type ScreenSeen,
   type ScorerStationDefinition,
   type Side,
@@ -149,18 +150,36 @@ export interface ResultFacts {
   sentFinal?: string[];
   entered?: StationEntered[];
   refereeValues?: RefereeValue[];
+  zeroed?: StationZeros[];
 }
 
-/** Each value the head referee set, fouls aside, with who set or sent what: "Head referee 4, Red scorer 6". `saw` goes with Drop, so the core refuses one that changed since. */
-export function refereeRows(values: readonly RefereeValue[] | undefined, station: (id: string) => string, side: (id: string) => string): Array<{ path: string; label: string; who: string; saw: Record<string, RefereeValue['value']>; reason: string }> {
+/** One row of what the head referee set. `saw` has its values by path, and goes with Drop, so the core refuses one that changed since. `over` is true when a scorer sent another value. */
+export interface RefereeRow {
+  label: string;
+  who: string;
+  saw: Record<string, Record<string, RefereeValue['value']>>;
+  over: boolean;
+  reason: string;
+}
+
+/** Each value the head referee set, fouls aside, with who set or sent what: "Head referee 4, Red scorer 6". A lost station scored as zero is one row. */
+export function refereeRows(values: readonly RefereeValue[] | undefined, station: (id: string) => string, side: (id: string) => string, zeroed: readonly StationZeros[] = []): RefereeRow[] {
   const word = (v: RefereeValue['value']) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'number' ? String(v) : v === 'none' ? 'None' : side(v));
-  return (values ?? []).map((x) => ({
-    path: x.path,
+  const rows = (values ?? []).filter((x) => !zeroed.some((z) => x.path in z.values)).map((x) => ({
     label: x.label,
     who: [`Head referee ${word(x.value)}`, ...(x.said.length > 0 ? x.said.map((s) => `${station(s.stationId)} ${word(s.value)}`) : ['no scorer sent one'])].join(', '),
-    saw: Object.fromEntries([['headReferee', x.value], ...x.said.map((s) => [s.stationId, s.value])]),
+    saw: { [x.path]: Object.fromEntries([['headReferee', x.value], ...x.said.map((s) => [s.stationId, s.value])]) },
+    over: x.said.some((s) => s.value !== x.value),
     reason: `Dropped the head referee's value on ${x.label}, which was ${word(x.value)}.`.slice(0, 200),
   }));
+  const zeros = zeroed.map((z) => ({
+    label: `${station(z.stationId)}: ${Object.keys(z.values).length} values scored as zero`,
+    who: 'It was marked lost and sent nothing.',
+    saw: Object.fromEntries(Object.entries(z.values).map(([p, v]) => [p, { headReferee: v }])),
+    over: false,
+    reason: `Dropped the zeros for ${station(z.stationId)}, which was marked lost.`.slice(0, 200),
+  }));
+  return [...rows, ...zeros];
 }
 
 /** The desk's commit sheet: the score, each disqualified team, no-show, and lost station, and the question when the fouls are not checked. */

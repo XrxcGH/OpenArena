@@ -196,7 +196,7 @@ describe('values in words', () => {
 
   it('reads a path as the field, its period, and whose it is', () => {
     expect(parsePath('r.red.red1.park')).toEqual({ kind: 'robot', side: 'red', station: 'red1', field: 'park', instance: null });
-    expect(whatLine(pathWords('s.red.teleopGears', ctx))).toBe('Gears scored in TELEOP \u00b7 TELEOP \u00b7 Red');
+    expect(whatLine(pathWords('s.red.teleopGears', ctx))).toBe('Gears scored in TELEOP \u00b7 Red');
     expect(whatLine(pathWords('r.blue.blue2.park', ctx))).toBe('Parked at the end \u00b7 TELEOP \u00b7 Blue 2');
     expect(whatLine(pathWords('r.blue.blue2.park', { ...ctx, team: '99904' }))).toBe('99904 \u00b7 Parked at the end \u00b7 TELEOP \u00b7 Blue 2');
     expect(whatLine(pathWords('f.planterOwner.0', ctx))).toBe('Planter owner \u00b7 TELEOP');

@@ -301,6 +301,11 @@ describe('scorer stations and head referee review', () => {
     expect(partly.lostUnset[0]!.paths).toHaveLength(5);
     const zeroed = mergeEntries(pack, sides, stations, { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros) }, { field: 'lost' });
     expect(commitBlockers(zeroed)).toEqual([]);
+    expect(zeroed.zeroed).toEqual([{ stationId: 'field', values: merged.lostUnset[0]!.zeros }]);
+    // One the head referee set to something else is not among them, and none are once the station sends.
+    const some = { ...entries, [HEAD_REFEREE_STATION]: entry(HEAD_REFEREE_STATION, { ...merged.lostUnset[0]!.zeros, 'f.planterGears.0': 2 }) };
+    expect(Object.keys(mergeEntries(pack, sides, stations, some, { field: 'lost' }).zeroed[0]!.values)).toHaveLength(5);
+    expect(mergeEntries(pack, sides, stations, { ...some, field: entry('field', {}) }, { field: 'lost' }).zeroed).toEqual([]);
 
     const twoRed = [...stations, { stationId: 'red-b', label: 'Red second', side: 'red', fields: [] }];
     const fieldSet = entry(HEAD_REFEREE_STATION, merged.lostUnset[0]!.zeros);

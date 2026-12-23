@@ -789,8 +789,8 @@ function FieldConsole({
                 words={commitWords(name, review.view, record.match.sides, stationName, sideLabel)}
                 busy={act.busy}
                 blockers={review.view.blockers}
-                set={refereeRows(review.view.refereeValues, stationName, sideLabel)}
-                onDrop={(x) => void run('/api/review/adjust', { matchKey: key, values: { [x.path]: null }, saw: { [x.path]: x.saw }, reason: x.reason })}
+                set={refereeRows(review.view.refereeValues, stationName, sideLabel, review.view.zeroed)}
+                onDrop={(x) => void run('/api/review/adjust', { matchKey: key, values: Object.fromEntries(Object.keys(x.saw).map((p) => [p, null])), saw: x.saw, reason: x.reason })}
                 reply={act.reply}
                 onClose={closeDialogs}
                 onCommit={() => {
