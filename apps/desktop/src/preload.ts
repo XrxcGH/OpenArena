@@ -1,9 +1,4 @@
-/**
- * The only bridge from the operator UI to the desktop app: a version string,
- * the platform, a Stop OpenArena request (which still asks for confirmation),
- * a core restart after a setup change, the theme and color theme for the
- * native title bar buttons, and opening OpenArena's own screens in a window.
- */
+/** The only bridge from the operator UI to the desktop app. Stop OpenArena still asks for confirmation. */
 
 import { contextBridge, ipcRenderer } from 'electron';
 
