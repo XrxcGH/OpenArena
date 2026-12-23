@@ -184,6 +184,17 @@ describe.skipIf(!browser)('the audience display in a browser', () => {
     expect((await problems(FINAL)).filter((p) => !p.endsWith('is cut off'))).toEqual([]);
   });
 
+  it('keeps every foul counter of the head referee panel inside its card on a phone', { timeout: 60_000 }, async () => {
+    const css = ['shared/brand/fonts.css', 'shared/brand/tokens.css', 'shared/tablet.css', 'shared/work.css', 'ref/ref.css'].map((f) => `<link rel="stylesheet" href="/s/${f}">`).join('');
+    const row = (side: string, label: string) => `<div class="frow" data-side="${side}"><span class="fl">${label} by ${side}<small>5 points each</small></span><span class="fs-count"><button>-</button><output>0</output><button>+</button></span></div>`;
+    const rows = ['Minor fouls committed', 'Major fouls committed'].flatMap((l) => [row('red', l), row('blue', l)]).join('');
+    for (const width of [390, 600, 768]) {
+      await display.openHtml(`<!doctype html><meta name="viewport" content="width=device-width">${css}<body class="tablet"><main class="tb-page fs-work"><section class="card"><div class="card-body fgrid">${rows}</div></section></main>`, { width, height: 844 });
+      const outside = await display.run(`[...document.querySelectorAll('.fs-count button')].filter((b) => b.getBoundingClientRect().right > document.querySelector('.card').getBoundingClientRect().right).length`);
+      expect(outside, String(width)).toBe(0);
+    }
+  });
+
   const formats = new Map<string, { format: any; teams: number }>();
   for (const p of packs) for (const f of p.playoffFormats ?? []) formats.set(`${f.alliances}-${f.matches.length}`, { format: f, teams: p.packId.startsWith('frc') ? 3 : 2 });
   for (const { format, teams } of formats.values()) {
