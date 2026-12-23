@@ -181,20 +181,27 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   if (!options.monitor) monitor.start();
 
   const programs = new ProgramRegistry(BUILTIN_PROGRAM_IDS);
-  const log = EventLog.open({
-    folder,
-    stream: `openarena:${eventKey}`,
-    program,
-    eventKey,
-    writerVersion: config.version,
-    mode: 'live',
-    fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
-    programs,
-    ...(options.now ? { now: options.now } : {}),
-  });
+  let log: EventLog;
+  try {
+    log = EventLog.open({
+      folder,
+      stream: `openarena:${eventKey}`,
+      program,
+      eventKey,
+      writerVersion: config.version,
+      mode: 'live',
+      fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
+      programs,
+      ...(options.now ? { now: options.now } : {}),
+    });
+  } catch (err) {
+    if (!options.monitor) monitor.stop();
+    if (err instanceof LogAppendError) throw err;
+    throw new CoreStartError('boot.folderNotWritable', err);
+  }
 
   // Rebuild state: from a snapshot of this stream when one fits, else from the start.
-  const snapshotter = new Snapshotter(folder);
+  const snapshotter = new Snapshotter(folder, config.version, () => nowFn().getTime());
   let state: OpenArenaState = replay(log.previous, initialState());
   const snap = log.previous.length === 0 ? snapshotter.load(log.stream) : null;
   if (snap && snap.throughSeq <= log.events.length && log.events[snap.throughSeq - 1]?.id === snap.state.meta.lastEventId) {
@@ -319,9 +326,14 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     const prev = state.ops.lastBackup;
     // A repeated failure on the timer is logged once, not every 5 minutes.
     if (r.ok || why !== 'interval' || !prev || prev.ok || prev.reason !== r.reason) {
-      engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: state.meta.lastSeq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
+      try {
+        engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: state.meta.lastSeq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
+      } catch {
+        // The commit or the backup already happened. The status bar says the log is not writing.
+      }
     }
-    backedThroughSeq = state.meta.lastSeq;
+    // A failed backup is tried again at the next interval, also when nothing new was logged.
+    backedThroughSeq = r.ok ? state.meta.lastSeq : -1;
     return { ok: r.ok, reason: r.reason };
   };
   // The OpenArena window is the desk; another browser on this computer is the desk only when trusted (desk/trust.ts).
@@ -440,6 +452,8 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     lanEnabled: config.lan !== false,
     ...(options.lanHooks?.interfaces ? { interfaces: options.lanHooks.interfaces } : {}),
     logOk: () => logError === null,
+    logDamage: () => log.damaged,
+    snapshotOk: () => snapshotter.ok,
     loopbackIsDesk,
     deskTrust,
     afterSetupChange: syncSetup,
@@ -586,15 +600,19 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
         server.close(() => resolve());
         server.closeAllConnections();
       });
-      append({
-        program,
-        eventKey,
-        source: 'openarena',
-        confidence: 'authoritative',
-        visibility: 'private',
-        type: 'log.closed',
-        data: { reason },
-      });
+      try {
+        append({
+          program,
+          eventKey,
+          source: 'openarena',
+          confidence: 'authoritative',
+          visibility: 'private',
+          type: 'log.closed',
+          data: { reason },
+        });
+      } catch {
+        // A full disk never stops a close. The log is whole without this line.
+      }
       snapshotter.maybeWrite(state, true);
       log.close();
     },

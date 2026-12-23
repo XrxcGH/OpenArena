@@ -6,13 +6,15 @@
  *   last good line.
  * - Every append is validated first (catalog types only) and flushed to disk
  *   before it is acknowledged.
+ * - An append that fails part way is cut back off, so the file ends after the
+ *   last good event. While it cannot be cut, the log refuses every append.
  * - A torn final line (a crash mid-write, never acknowledged) is cut off.
  *   Any other damage is never rewritten: the writer starts a new stream whose
  *   `log.opened` names the old one.
  * - Every open writes `log.opened`.
  */
 
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, truncateSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -25,7 +27,8 @@ import {
   type LogMode,
   type ProgramRegistry,
 } from '@openarena/event-log';
-import type { EventFolder } from './folder.js';
+import { says, type LogDamage } from '@openarena/domain';
+import { writeAll, type EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -34,6 +37,19 @@ export class LogAppendError extends Error {
   ) {
     super(message);
     this.name = 'LogAppendError';
+  }
+}
+
+/** The disk refused an append. The event is not in the log. */
+export class LogWriteError extends Error {
+  readonly code: string;
+  readonly problems: Array<{ path: string; message: string }>;
+
+  constructor(messageId: 'log.writeFailed' | 'log.notRepaired', cause: unknown) {
+    super(says(messageId), { cause });
+    this.name = 'LogWriteError';
+    this.code = (cause as NodeJS.ErrnoException | undefined)?.code ?? 'write';
+    this.problems = [{ path: '', message: this.message }];
   }
 }
 
@@ -101,12 +117,16 @@ export class EventLog {
   /** Set when the writer had to start a new stream; names the old one. */
   readonly previousStream: string | null;
   readonly tornTailCut: boolean;
+  /** The files earlier streams could not be read to the end of. */
+  readonly damaged: LogDamage[];
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
   #closed = false;
+  /** Where the file must be cut after an append that failed and could not be taken back out; null when it ends clean. */
+  #cutTo: number | null = null;
 
-  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean) {
+  private constructor(opts: LogOpenOptions, stream: string, previous: AnyEnvelope[], events: AnyEnvelope[], previousStream: string | null, torn: boolean, damaged: LogDamage[]) {
     this.#opts = opts;
     this.stream = stream;
     this.file = opts.folder.path('logs', streamFileName(stream));
@@ -114,6 +134,7 @@ export class EventLog {
     this.events = events;
     this.previousStream = previousStream;
     this.tornTailCut = torn;
+    this.damaged = damaged;
     this.#fd = openSync(this.file, 'a');
   }
 
@@ -124,37 +145,45 @@ export class EventLog {
     let previous: AnyEnvelope[] = [];
     let previousStream: string | null = null;
     let torn = false;
+    const damaged: LogDamage[] = [];
     for (let n = 2; ; n += 1) {
       const file = opts.folder.path('logs', streamFileName(stream));
       const read = readStreamFile(file, stream);
       if (read.tornTail) {
         // Cut the unacknowledged partial line so the file ends after the last good event.
-        const good = read.events.map((e) => toNdjsonLine(e)).join('');
-        truncateSync(file, Buffer.byteLength(good, 'utf8'));
+        truncateSync(file, readFileSync(file).lastIndexOf(0x0a) + 1);
         torn = true;
       }
       if (!read.damaged) {
-        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn);
-        log.append({
-          program: opts.program,
-          eventKey: opts.eventKey,
-          source: 'openarena',
-          confidence: 'authoritative',
-          visibility: 'private',
-          type: 'log.opened',
-          data: {
-            writer: 'openarena',
-            writerVersion: opts.writerVersion,
-            mode: opts.mode,
-            ...(previousStream ? { previousStream } : {}),
-            clockOffsetMs: opts.clockOffsetMs ?? null,
-            fieldMode: opts.fieldMode,
-          },
-        });
+        const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
+        try {
+          log.#endLastLine();
+          log.append({
+            program: opts.program,
+            eventKey: opts.eventKey,
+            source: 'openarena',
+            confidence: 'authoritative',
+            visibility: 'private',
+            type: 'log.opened',
+            data: {
+              writer: 'openarena',
+              writerVersion: opts.writerVersion,
+              mode: opts.mode,
+              ...(previousStream ? { previousStream } : {}),
+              clockOffsetMs: opts.clockOffsetMs ?? null,
+              fieldMode: opts.fieldMode,
+            },
+          });
+        } catch (err) {
+          log.close();
+          throw err;
+        }
         return log;
       }
       previous = [...previous, ...read.events];
       previousStream = stream;
+      const last = read.events.at(-1);
+      damaged.push({ file: streamFileName(stream), lastGoodSeq: last?.seq ?? 0, lastGoodAt: last?.at ?? null });
       // The next stream may already exist from an earlier start; it is read the same way.
       stream = `${opts.stream}:${n}`;
     }
@@ -164,7 +193,7 @@ export class EventLog {
     return this.events.length;
   }
 
-  /** Validates, writes, and flushes one event, then returns it. Throws LogAppendError with plain problems. */
+  /** Validates, writes, and flushes one event, then returns it. Throws LogAppendError with plain problems, or LogWriteError when the disk refuses. */
   append(input: EnvelopeInput): AnyEnvelope {
     if (this.#closed) throw new LogAppendError('The event log is closed.', []);
     const now = this.#opts.now?.() ?? new Date();
@@ -181,15 +210,56 @@ export class EventLog {
     }
     const check = validateEnvelope(event, { requireKnownType: true, programs: this.#opts.programs });
     if (!check.ok) throw new LogAppendError(`OpenArena refused to log a ${String(input.type)} event.`, check.problems);
-    writeSync(this.#fd, toNdjsonLine(event));
-    fsyncSync(this.#fd);
+    this.#write(toNdjsonLine(event));
     this.events.push(event);
     return event;
+  }
+
+  /** Writes and flushes `text`, or leaves the file as it was. */
+  #write(text: string): void {
+    this.#cutBack();
+    let size: number;
+    try {
+      size = fstatSync(this.#fd).size;
+    } catch (err) {
+      throw new LogWriteError('log.writeFailed', err);
+    }
+    try {
+      writeAll(this.#fd, Buffer.from(text, 'utf8'));
+      fsyncSync(this.#fd);
+    } catch (err) {
+      this.#cutTo = size;
+      this.#cutBack();
+      throw new LogWriteError('log.writeFailed', err);
+    }
+  }
+
+  /** Takes a failed append back out of the file. Throws while it cannot, so nothing is ever written after a partial line. */
+  #cutBack(): void {
+    if (this.#cutTo === null) return;
+    try {
+      truncateSync(this.file, this.#cutTo);
+      fsyncSync(this.#fd);
+    } catch (err) {
+      throw new LogWriteError('log.notRepaired', err);
+    }
+    this.#cutTo = null;
+  }
+
+  /** A crash can lose only the last line's end. That event is whole, so it stays, and the next one gets its own line. */
+  #endLastLine(): void {
+    const bytes = readFileSync(this.file);
+    if (bytes.length > 0 && bytes[bytes.length - 1] !== 0x0a) this.#write('\n');
   }
 
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    try {
+      this.#cutBack();
+    } catch {
+      // The next open cuts a partial last line.
+    }
     closeSync(this.#fd);
   }
 }

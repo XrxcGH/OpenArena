@@ -5,6 +5,7 @@ import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
+import { certificateNote } from '../shell/status.js';
 import type { PageProps } from './index.js';
 
 /** The QR code for an address, drawn as one SVG path with its quiet zone. */
@@ -183,8 +184,14 @@ function CertificateSteps() {
   const first = desk.lan.endpoints.find((e) => e.listening)!;
   const certUrl = `${first.url}cert/openarena-local-ca.cer`;
   const [device, setDevice] = useState(DEVICE_STEPS[0]!.device);
+  const note = certificateNote(desk);
   return (
     <Card title="Set up each device once">
+      {note ? (
+        <Callout kind="warn" role="status">
+          {note}
+        </Callout>
+      ) : null}
       <p>
         OpenArena serves the event network over HTTPS with its own certificate, made on this computer. The first time a device opens the address, the browser warns that it does not
         know the certificate. Check that the fingerprint it shows matches the one here, then continue and install OpenArena's local certificate authority, so the warning does not
@@ -201,6 +208,12 @@ function CertificateSteps() {
         <dd className="fingerprint">{tls.serverFingerprint}</dd>
         <dt>Server certificate good until</dt>
         <dd className="mono">{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
+        {tls.authorityExpiresAt ? (
+          <>
+            <dt>Authority good until</dt>
+            <dd className="mono">{new Date(tls.authorityExpiresAt).toLocaleDateString()}</dd>
+          </>
+        ) : null}
       </dl>
       <div className="lan-endpoint">
         <QrCode text={certUrl} label={`QR code for ${certUrl}`} />
