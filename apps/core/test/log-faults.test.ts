@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProgramRegistry, type EnvelopeInput } from '@openarena/event-log';
 import { says, type OpenArenaState } from '@openarena/domain';
+import { BACKUP_EVERY_MS } from '../src/allinone/backup.js';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
@@ -430,6 +431,137 @@ describe('the core on a failing disk', () => {
     core = await startCore(config());
     expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
     await core.close();
+  });
+
+  /** Only the event log refuses writes. The settings folder, often on another disk, still works. */
+  const logRefuses: Write = (fd, data, offset, length) => (Buffer.from(data).toString().startsWith('{"schemaVersion"') ? full() : real.write(fd, data, offset, length));
+  const keptFiles = () => readdirSync(join(dir, 'machine')).filter((n) => n.startsWith('unsaved-'));
+  const k = 'demo-event:p1';
+  const stopAndEvacuate = async (core: Awaited<ReturnType<typeof startCore>>) => {
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    expect((await desk.post('/api/robot/stop-all')).body).toMatchObject({ ok: true, aborted: [k], saved: false });
+    expect((await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).body.saved).toBe(false);
+  };
+
+  it.each(['restart', 'crash'])('keeps an unsaved Stop All and banner through a %s, and logs them before the next start', async (how) => {
+    const first = await startCore(config());
+    startMatch(first, k, 1);
+    fault.write = logRefuses;
+    await stopAndEvacuate(first);
+    expect(await health(first.port)).toMatchObject({ unsaved: 3, unsavedKept: true });
+    const held = first.log.held.map((e) => e.id);
+    if (how === 'restart') await first.close();
+    // Working again only after the first core is gone, so nothing but the kept file has them.
+    const kept = keptFiles();
+    expect(kept).toHaveLength(1);
+    const copy = readFileSync(join(dir, 'machine', kept[0]!));
+    fault.write = null;
+    if (how === 'crash') {
+      const log = readFileSync(first.log.file);
+      await first.close();
+      writeFileSync(first.log.file, log);
+      writeFileSync(join(dir, 'machine', kept[0]!), copy);
+    }
+
+    let core = await startCore(config());
+    expect((await pub(core.port)).matches.byKey[k]!.state).toBe('aborted');
+    expect((await pub(core.port)).alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expect(core.timer.active).toEqual([]);
+    expect(types(core.log.events).slice(3)).toEqual(['desk.robot.stopAll', 'match.aborted', 'emergency.raised']);
+    expect(core.log.events.filter((e) => held.includes(e.id))).toHaveLength(3);
+    expect(core.log.events.at(-1)!.type).toBe('log.opened');
+    expect(keptFiles()).toEqual([]);
+    expectWhole(core.log);
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
+    await core.close();
+    // A copy that could not be removed changes nothing.
+    writeFileSync(join(dir, 'machine', kept[0]!), copy);
+    core = await startCore(config());
+    expect(types(core.log.events).slice(3)).toEqual(['desk.robot.stopAll', 'match.aborted', 'emergency.raised']);
+    expect(keptFiles()).toEqual([]);
+    await core.close();
+  });
+
+  it('puts an unsaved Stop All and banner back in force when the log goes on in a new file', async () => {
+    const first = await startCore(config());
+    startMatch(first, k, 1);
+    fault.write = logRefuses;
+    await stopAndEvacuate(first);
+    await first.close();
+    fault.write = null;
+    appendFileSync(first.log.file, 'not json\n');
+    const core = await startCore(config());
+    expect(core.log.previousStream).toBe('openarena:demo-event');
+    expect(core.state().matches.byKey[k]!.state).toBe('aborted');
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expect(core.timer.active).toEqual([]);
+    expect(keptFiles()).toEqual([]);
+    expectWhole(core.log);
+    await core.close();
+  });
+
+  it('keeps the file when the next start cannot write the log either', async () => {
+    const first = await startCore(config());
+    startMatch(first, k, 1);
+    fault.write = logRefuses;
+    await stopAndEvacuate(first);
+    await first.close();
+    await expect(startCore(config())).rejects.toThrow(CoreStartError);
+    expect(keptFiles()).toHaveLength(1);
+    fault.write = null;
+    const core = await startCore(config());
+    expect(core.state().matches.byKey[k]!.state).toBe('aborted');
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    await core.close();
+  });
+
+  it('says a restart would lose the change when no other disk takes it, and keeps it once one does', async () => {
+    const core = await startCore(config(), { saveRetryMs: 20 });
+    startMatch(core, k, 1);
+    fault.write = full;
+    await stopAndEvacuate(core);
+    expect(await health(core.port)).toMatchObject({ unsaved: 3, unsavedKept: false });
+    fault.write = logRefuses;
+    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ unsaved: 3, unsavedKept: true }));
+    fault.write = null;
+    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ unsaved: 0, unsavedKept: true }));
+    expect(keptFiles()).toEqual([]);
+    await core.close();
+  });
+
+  it('starts though the kept file cannot be read', async () => {
+    let core = await startCore(config());
+    startMatch(core, k, 1);
+    fault.write = logRefuses;
+    await stopAndEvacuate(core);
+    const file = join(dir, 'machine', keptFiles()[0]!);
+    await core.close();
+    fault.write = null;
+    writeFileSync(file, '{"events":[{"type":"emergency.raised"},null,7]}');
+    core = await startCore(config());
+    expect(core.state().alerts.emergency).toBeNull();
+    await core.close();
+  });
+
+  it('backs up again after a backup that lacked an unsaved Stop All or banner', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const core = await startCore(config(), { defaultBackupDir: join(dir, 'backups') });
+      const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+      const inBackup = () => types(readStreamFile(join(dir, 'backups', 'openarena-backup-demo-event', 'logs', 'openarena%3Ademo-event.ndjson'), core.log.stream).events);
+      fault.write = logRefuses;
+      await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true });
+      expect((await desk.post('/api/backup/now', {})).status).toBe(200);
+      expect(inBackup()).toEqual([]);
+      fault.write = null;
+      vi.advanceTimersByTime(5000);
+      expect(await health(core.port)).toMatchObject({ unsaved: 0 });
+      vi.advanceTimersByTime(BACKUP_EVERY_MS);
+      expect(inBackup()).toEqual(['emergency.raised']);
+      await core.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('closes on a full disk', async () => {

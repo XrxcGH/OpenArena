@@ -68,6 +68,8 @@ export interface LogOpenOptions {
   now?: () => Date;
   /** Offset to the reference clock in ms, when measured. */
   clockOffsetMs?: number | null;
+  /** Events an earlier run held and could not write (unsaved.ts), oldest first. They go in before `log.opened`. */
+  held?: readonly AnyEnvelope[];
 }
 
 export interface LogReadResult {
@@ -121,6 +123,8 @@ export class EventLog {
   readonly tornTailCut: boolean;
   /** The files earlier streams could not be read to the end of. */
   readonly damaged: LogDamage[];
+  /** Held events of an earlier run that no longer follow the last entry here, so they could not go in as they were. */
+  readonly displaced: AnyEnvelope[] = [];
   #fd: number;
   #opts: LogOpenOptions;
   #ulid = createUlidFactory();
@@ -162,6 +166,7 @@ export class EventLog {
         const log = new EventLog(opts, stream, previous, read.events, previousStream, torn, damaged);
         try {
           log.#endLastLine();
+          log.#putBack(opts.held ?? []);
           log.append({
             program: opts.program,
             eventKey: opts.eventKey,
@@ -225,9 +230,23 @@ export class EventLog {
     }
   }
 
-  /** How many events in force are not in the file. */
-  get unsaved(): number {
-    return this.#held.length;
+  /** Events in force that are not in the file, oldest first. */
+  get held(): readonly AnyEnvelope[] {
+    return this.#held;
+  }
+
+  /** Writes what an earlier run held, unchanged, where it still follows the last entry. An entry the log has is left out. */
+  #putBack(held: readonly AnyEnvelope[]): void {
+    const have = new Set([...this.previous, ...this.events].map((e) => e.id));
+    for (const event of held) {
+      if (have.has(event.id)) continue;
+      if (event.stream !== this.stream || event.seq !== this.events.length + 1) {
+        this.displaced.push(event);
+        continue;
+      }
+      this.#write(toNdjsonLine(event));
+      this.events.push(event);
+    }
   }
 
   #make(input: EnvelopeInput): AnyEnvelope {

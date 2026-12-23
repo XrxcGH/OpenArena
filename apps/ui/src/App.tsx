@@ -10,11 +10,12 @@ import { Icon } from './shell/icons.js';
 import type { MenuEntry } from './shell/Menu.js';
 import { Modal, Problems } from './shell/Modal.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
-import { restartNoticeText } from './shell/status.js';
+import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { TitleBar, type TitleMenu } from './shell/TitleBar.js';
 import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
+import { printRequest } from './lib/printTab.js';
 import { EventsHome } from './events/EventsHome.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { eventMenuItems } from './events/menu.js';
@@ -28,7 +29,7 @@ const DESK_POLL_MS = 3000;
 export function App() {
   const [status, setStatus] = useState<CoreStatus>({ kind: 'connecting' });
   const [desk, setDesk] = useState<DeskInfo | null>(null);
-  const [pageId, setPageId] = useState(HOME_PAGE);
+  const [pageId, setPageId] = useState(() => (printRequest() ? 'join' : HOME_PAGE));
   const { mode: theme, colors } = useAppearance();
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
   const [cardOpen, setCardOpen] = useState(false);
@@ -110,6 +111,15 @@ export function App() {
   const restartCore = useCallback(async () => {
     if (matchRunning) {
       toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
+      return;
+    }
+    const health = await fetchDesk().then(
+      (d) => d.health,
+      () => null,
+    );
+    const wait = restartWaits(health);
+    if (wait) {
+      toast(wait, 'warn');
       return;
     }
     const bridge = window.openarena?.desktop;
@@ -503,7 +513,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
       {desk.health?.unsaved ? (
         <div className="desk-status-card" role="alert">
           <span className="badge err">Not saved</span>
-          <span>{says('log.safetyNotSaved')}</span>
+          <span>{says(desk.health.unsavedKept === false ? 'log.restartLoses' : 'log.safetyNotSaved')}</span>
         </div>
       ) : null}
       {card ? (

@@ -79,7 +79,7 @@ async function main(): Promise<void> {
     console.error(`OpenArena core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
-  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq);
+  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, core.restartLoses);
 
   let stopping = false;
   // operator: a stop the operator chose (quit, or restart from here), so a staged restore runs at the next start.

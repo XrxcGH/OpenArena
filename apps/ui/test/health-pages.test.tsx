@@ -8,7 +8,7 @@ import { TeamImport } from '../src/pages/Teams.js';
 import { ReportsPage, backupNotes, restoreRows } from '../src/pages/Reports.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
-import { certificateNote } from '../src/shell/status.js';
+import { certificateNote, restartWaits } from '../src/shell/status.js';
 
 (globalThis as { window?: unknown }).window ??= {};
 
@@ -130,7 +130,9 @@ describe('files in the desktop app', () => {
 
   it('never opens a file through the page, whose file window blocks Stop All', () => {
     const desk = stubDesk({}, { programs: [] });
-    expect(render(<TeamImport />, desk)).toContain('type="file"');
+    const inBrowser = render(<TeamImport />, desk);
+    expect(inBrowser).not.toContain('type="file"');
+    expect(inBrowser).toContain('drop a CSV file on this page');
     inApp();
     expect(render(<TeamImport />, desk)).not.toContain('type="file"');
   });
@@ -141,5 +143,15 @@ describe('a Stop All or banner the log does not have yet', () => {
     const strip = (unsaved: number) => render(<EmergencyStrip state={initialState()} onClear={() => {}} />, stubDesk({ logOk: unsaved === 0, unsaved }));
     expect(strip(2)).toContain('it is not saved to the event log yet');
     expect(strip(0)).toBe('');
+    const lost = render(<EmergencyStrip state={initialState()} onClear={() => {}} />, stubDesk({ logOk: false, unsaved: 1, unsavedKept: false }));
+    expect(lost).toContain('If OpenArena stops or restarts now');
+  });
+
+  it('holds a restart from the desk, which could leave no core and no Stop All', () => {
+    const wait = (health: Partial<DeskInfo['health']>) => restartWaits(stubDesk(health).health);
+    expect(wait({})).toBeNull();
+    expect(wait({ unsaved: 0, unsavedKept: true })).toBeNull();
+    expect(wait({ unsaved: 1, unsavedKept: true })).toContain('might not start again');
+    expect(wait({ unsaved: 1, unsavedKept: false })).toContain('a stopped match shows as running again');
   });
 });

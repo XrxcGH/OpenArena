@@ -105,6 +105,21 @@ describe('core supervisor', () => {
     expect(procs[0]!.killed).toBe(true);
   });
 
+  it('knows when a stop would lose a Stop All or banner change, until the core says it is kept or is gone', () => {
+    const { timers, procs, sup } = setup();
+    sup.start();
+    expect(sup.restartLoses).toBe(false);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: true });
+    expect(sup.restartLoses).toBe(true);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: false });
+    expect(sup.restartLoses).toBe(false);
+    procs[0]!.say({ t: 'heartbeat', restartLoses: true });
+    procs[0]!.exit(1);
+    expect(sup.restartLoses).toBe(false);
+    timers.advance(1000);
+    expect(sup.restartLoses).toBe(false);
+  });
+
   it('gives up after 3 restarts in 10 minutes', () => {
     const { timers, procs, events, sup } = setup();
     sup.start();

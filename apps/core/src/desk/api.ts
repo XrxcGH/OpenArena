@@ -87,6 +87,8 @@ export interface DeskDeps {
   logOk?: () => boolean;
   /** How many Stop All and banner changes are in force but not in the log yet; none when absent. */
   unsaved?: () => number;
+  /** True when a file beside the machine settings has them all, so a restart puts them back; true when absent. */
+  unsavedKept?: () => boolean;
   /** Log files that could not be read to the end at start; none when absent. */
   logDamage?: () => LogDamage[];
   /** False while the snapshot cannot be written; true when absent. */
@@ -321,6 +323,7 @@ export function createDeskApi(deps: DeskDeps) {
         lastSeq: state.meta.lastSeq,
         logOk: deps.logOk?.() ?? true,
         unsaved: deps.unsaved?.() ?? 0,
+        unsavedKept: deps.unsavedKept?.() ?? true,
         logDamage: deps.logDamage?.() ?? [],
         snapshotOk: deps.snapshotOk?.() ?? true,
         loopLagMs: Math.round(deps.loop().lagMs),

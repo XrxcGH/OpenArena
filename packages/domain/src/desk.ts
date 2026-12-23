@@ -152,6 +152,8 @@ export interface CoreHealth {
   logOk: boolean;
   /** Stop All and emergency banner changes in force but not in the log yet. Absent from an older core. */
   unsaved?: number;
+  /** False when a restart now would lose them: no other disk took a copy. Absent from an older core. */
+  unsavedKept?: boolean;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */
