@@ -29,7 +29,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Playoff corrections**: when a correction would change who won a playoff match, OpenArena says plainly that it cannot apply it and what to do instead, and no longer offers to correct it anyway.
 - **Loading the next match**: when a field is busy, the message says what has to happen first and names the scorers who have not sent final.
 - **Plainer messages**: scoring and correction messages use match and station names instead of codes, and a playoff tie no longer says Tie twice.
-- **Full or failing disk**: When the event log cannot be written, OpenArena takes the partial entry back out and says the action was not recorded, so scores saved later are no longer lost at the next start.
+- **Full or failing disk**: When the event log cannot be written, OpenArena takes the partial entry back out and says the action was not recorded, so scores saved later are no longer lost at the next start. An action that was saved only in part says that instead of saying nothing changed, and setup, the emergency banner, and status cards say when the log was not written.
 - **Damaged event log**: If a log file cannot be read to the end, the status bar and Sources and health name the file and its last good entry.
 - **Actions on a nearly full disk**: A failed snapshot, or a backup line that cannot be logged, no longer makes an action that worked report an error. The status bar shows that a disk write failed.
 - **Backups never replace another record**: If the backup folder already holds a different or longer log for the same event key, OpenArena leaves it alone, backs up to a numbered folder beside it, and offers the older one for a restore on Reports and backup.

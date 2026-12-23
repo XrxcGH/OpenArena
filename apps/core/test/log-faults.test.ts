@@ -14,6 +14,7 @@ import { says } from '@openarena/domain';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile } from '../src/log.js';
+import { Device } from './device.js';
 
 type Write = (fd: number, data: Uint8Array, offset: number, length: number) => number;
 
@@ -272,6 +273,27 @@ describe('the core on a failing disk', () => {
     const r = await fetch(`http://127.0.0.1:${core.port}/api/backup/now`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     expect(r.status).toBe(200);
     fault.write = null;
+    await core.close();
+  });
+
+  it('says a desk action was not recorded, and that a setup save was kept but not logged', async () => {
+    const core = await startCore(config());
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    expect((await desk.post('/api/wizard/admin-code', { code: 'lf-admin-5t9', confirm: 'lf-admin-5t9' })).status).toBe(200);
+    expect((await desk.post('/api/event/settings', { settings: { programId: 'ftc' } })).status).toBe(200);
+    const raise = { kind: 'evacuate', confirm: true };
+    fault.write = (fd, data, offset, length) => (/"type":"(emergency|desk)\./.test(Buffer.from(data).toString()) ? full() : real.write(fd, data, offset, length));
+    for (const r of [await desk.post('/api/emergency/raise', raise), await desk.post('/api/status-card', { kind: 'lunch' })]) {
+      expect(r.status).toBe(500);
+      expect(r.body).toEqual({ ok: false, says: says('log.writeFailed') });
+    }
+    expect(core.state().alerts.emergency).toBeNull();
+    const teams = await desk.post('/api/teams/save', { teams: [{ number: '99901', displayName: 'Gear Grinders' }] });
+    expect(teams.status).toBe(500);
+    expect(teams.body.says).toBe('The change is saved, but OpenArena could not add it to the event log. Free disk space or check the drive, then save it again.');
+    expect((await desk.get('/api/desk')).body.teams).toHaveLength(1);
+    fault.write = null;
+    expect((await desk.post('/api/emergency/raise', raise)).status).toBe(200);
     await core.close();
   });
 
