@@ -98,6 +98,12 @@ export interface LanInfo {
     caFingerprint: string | null;
     createdAt: string | null;
     expiresAt: string | null;
+    /** When the authority devices install ends. Absent from an older core. */
+    authorityExpiresAt?: string | null;
+    /** The first start after this makes a new authority, and every device needs setting up again. Absent from an older core. */
+    authorityRenewsAt?: string | null;
+    /** When a new authority took the place of one devices may have installed, for two weeks after. Absent from an older core. */
+    authorityReplacedAt?: string | null;
   };
   /** True when settings changed and the core must restart to serve them (restartReasons is not empty). */
   restartNeeded: boolean;
@@ -134,10 +140,22 @@ export interface SourceHealthRow {
  */
 export const DISK_LOW_BYTES = 2 * 1024 ** 3;
 
+/** A log file damaged part way. OpenArena never rewrites it: a new file goes on from the last good entry. */
+export interface LogDamage {
+  file: string;
+  /** 0 when no entry in it could be read. */
+  lastGoodSeq: number;
+  lastGoodAt: string | null;
+}
+
 export interface CoreHealth {
   startedAt: string;
   lastSeq: number;
   logOk: boolean;
+  /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
+  logDamage?: LogDamage[];
+  /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */
+  snapshotOk?: boolean;
   loopLagMs: number;
   maxLoopLagMs: number;
   diskFreeBytes: number | null;

@@ -84,6 +84,12 @@ export const MESSAGES = {
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
+  // The event log and the disk.
+  'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
+  'log.notRepaired': m('log.notRepaired', 'A write to the event log failed part way and OpenArena could not take it back out, so it records nothing more until it can.', 'Free disk space or check the drive, then try again.'),
+  'log.damaged': m('log.damaged', 'The event log file {file} is damaged after entry {seq}, so anything recorded in it after that is not in the results.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
+
   // Field system mode.
   'mode.notChosen': m('mode.notChosen', 'This event has no field system mode yet.', 'Choose linked or all-in-one in the event settings.'),
   'mode.officialLinkedOnly': m('mode.officialLinkedOnly', 'All-in-one mode is off at official events, because the official field system is the scorer there.', 'Use linked mode.'),
@@ -128,6 +134,7 @@ export const MESSAGES = {
   'net.portReserved': m('net.portReserved', 'That port belongs to a system OpenArena meets at events.', 'Pick another port, such as 8720.'),
   'net.teamToolRunning': m('net.teamToolRunning', 'A team tool is running on this computer, so OpenArena does not serve the network.', 'Close the Driver Station or Kinetic Dashboard. The OpenArena computer runs no team tools.'),
   'net.certNew': m('net.certNew', 'OpenArena made a new security certificate for this computer.', 'Set it up again on each tablet and screen: open the address and follow the certificate steps.'),
+  'net.certRenewsSoon': m('net.certRenewsSoon', 'The first time OpenArena starts after {date}, it makes a new security certificate.', 'Plan time then to set up each tablet and screen again.'),
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on every screen and tablet until it is cleared.', 'Press Raise banner to confirm.'),
@@ -140,6 +147,7 @@ export const MESSAGES = {
   // Backup.
   'backup.failed': m('backup.failed', 'The last backup could not be written.', 'Check that the backup drive is plugged in and not full, then press Back up now.'),
   'backup.noLocation': m('backup.noLocation', 'No backup location is set, so this event has no second copy.', 'An admin sets a backup folder, such as a USB drive, on the Reports and backup page.'),
+  'backup.keptOther': m('backup.keptOther', 'The folder {kept} already holds a different or longer event log with this event key. OpenArena left it alone and backs up to {used}.', 'If this computer replaces the one that wrote it, restore from that folder on the Reports and backup page.'),
   'backup.restoredConfirm': m('backup.restoredConfirm', 'This event was rebuilt from a backup.', 'The head referee confirms the next match before anything starts.'),
   'backup.stale': m('backup.stale', 'The last backup is more than 10 minutes old.', 'Check that the backup drive is plugged in.'),
 
