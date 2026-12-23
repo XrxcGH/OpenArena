@@ -184,6 +184,16 @@ export const MESSAGES = {
   'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in with the code for that role.'),
   'auth.noCodeForRole': m('auth.noCodeForRole', 'That role has no code yet.', 'The admin sets it on the Roles page.'),
   'auth.wrongCode': m('auth.wrongCode', 'That code is not right for this role.', 'Check the code and try again.'),
+
+  // Deleting an event from the Events home or the Open an event dialog. {name} marks a value the page fills in.
+  'events.deleteBackups': m('events.deleteBackups', 'Any backups of this event are kept.', ''),
+  'events.deleteBackupsIn': m('events.deleteBackupsIn', 'Any backups of this event in {folder} are kept.', ''),
+  'events.deleteConfirm': m('events.deleteConfirm', 'This deletes the settings, teams, schedule, scores, and event log of {event} from this computer.', 'This cannot be undone.'),
+  'events.deleteCopies': m('events.deleteCopies', '{count} older copies of this event, kept when a backup was restored, are deleted too.', ''),
+  'events.deleteCopy': m('events.deleteCopy', 'An older copy of this event, kept when a backup was restored, is deleted too.', ''),
+  'events.deleted': m('events.deleted', '{event} is deleted.', ''),
+  'events.deletedLeftover': m('events.deletedLeftover', '{event} is deleted, but some of its files are still in use and could not be removed.', 'Close any program that uses them. OpenArena removes them the next time it starts.'),
+  'events.deletedNotLogged': m('events.deletedNotLogged', '{event} is deleted, but OpenArena could not add that to the event log.', 'Free disk space or check the drive.'),
 } as const satisfies Record<string, Message>;
 
 /** The status cards the desk can put up, by the names the screens show (surfaces/shared/says.js). */

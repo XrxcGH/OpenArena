@@ -9,8 +9,10 @@
  * Stop All, the emergency banner, and sign-in still work and log somewhere.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../config.js';
 import { EventFolder, atomicWrite } from '../folder.js';
@@ -20,6 +22,15 @@ export const LOBBY_KEY = 'home';
 
 /** Folder names the library makes and accepts. Never a path, never a name with a slash or a dot. */
 export const EVENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** A restore moves the old folder aside as <id>-before-restore-<time>; it is a keepsake, not an event to open. */
+const RESTORE_COPY = /-before-restore-\d+$/;
+
+/** Where delete() moves an event before its files go: .deleting-<id>-<six random characters>. Never listed. */
+const DELETING = /^\.deleting-([a-z0-9][a-z0-9-]{0,63})-[A-Za-z0-9]{6}$/;
+
+/** How long clearDeleted() keeps trying a file that is in use, while the person waits for the answer. */
+const CLEAR_FOR_MS = 1000;
 
 /** The folder an install before the Events home always opened. */
 export const DEFAULT_EVENT_ID = 'default';
@@ -38,6 +49,10 @@ export const LIBRARY_SAYS = {
   switching: 'OpenArena is already closing this event. Wait for the core to restart.',
   alreadyHome: 'No event is open, so there is nothing to close.',
   benchRunning: 'A bench test is running. Press Stop test first.',
+  deleteOpen: 'That event is open. Close it first, then delete it from the Events list.',
+  deleteLinked: "That event's folder is a link to a folder somewhere else, so OpenArena does not delete it. Remove the link from the events folder yourself.",
+  deleteHoldsBackups: "The backup folder is inside that event's folder. Set another backup folder first, so no backup is deleted.",
+  deleteFailed: 'OpenArena could not delete that event, so it is still here. Close any program or window that has its folder open, then try again.',
   cannotMake: 'OpenArena could not make a folder for the new event. Check that the events folder is writable.',
 } as const;
 
@@ -97,6 +112,15 @@ function lastLogChange(dir: string): string | null {
 function isDir(path: string): boolean {
   try {
     return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** True for a folder that is really there: never a symbolic link or a junction to somewhere else. */
+function isRealDir(path: string): boolean {
+  try {
+    return lstatSync(path).isDirectory();
   } catch {
     return false;
   }
@@ -195,16 +219,17 @@ export class EventLibrary {
     }
     const out: EventSummary[] = [];
     for (const id of names.sort()) {
-      // A restore moves the old folder aside as <id>-before-restore-<time>; it is a keepsake, not an event to open.
-      if (!EVENT_ID_PATTERN.test(id) || /-before-restore-\d+$/.test(id)) continue;
+      if (!EVENT_ID_PATTERN.test(id) || RESTORE_COPY.test(id)) continue;
       const dir = join(this.root, id);
       if (!isDir(dir)) continue;
       const summary = this.summaryOf(id, dir, file, made);
-      if (summary) out.push(summary);
+      if (summary) out.push({ ...summary, restoreCopies: this.restoreCopies(id, names).length });
     }
     const counts = new Map<string, number>();
     for (const e of out) if (e.eventKey) counts.set(e.eventKey, (counts.get(e.eventKey) ?? 0) + 1);
     for (const e of out) e.keyClash = Boolean(e.eventKey) && (counts.get(e.eventKey) ?? 0) > 1;
+    const looks = (e: EventSummary) => JSON.stringify([e.name || e.shortName, e.startDate, e.endDate]);
+    for (const e of out) e.sameName = Boolean(e.name || e.shortName) && out.some((o) => o !== e && looks(o) === looks(e));
     return out;
   }
 
@@ -242,6 +267,99 @@ export class EventLibrary {
       archived: false,
       path: dir,
     };
+  }
+
+  /** The folders among `names` that a restore of this event moved aside. */
+  private restoreCopies(id: string, names: string[]): string[] {
+    return names.filter((n) => n.startsWith(`${id}-before-restore-`) && n.replace(RESTORE_COPY, '') === id && isRealDir(join(this.root, n)));
+  }
+
+  /**
+   * Takes an event off this computer, with the copies its restores moved aside. The folders move into one
+   * hidden folder first, the event last, so a failure part way puts them back and never leaves half an event
+   * listed. The caller then removes the files with clearDeleted().
+   */
+  delete(id: string): DeleteOutcome {
+    const dir = this.dirOf(id);
+    const file = this.load();
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.root);
+    } catch {
+      // No events folder: the id is unknown.
+    }
+    const summary = dir && names.includes(id) && !RESTORE_COPY.test(id) ? this.summaryOf(id, dir, file, new Set(file.made ?? [])) : null;
+    if (!dir || !summary) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
+    if (summary.current) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen };
+    if (!isRealDir(dir)) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteLinked };
+    const copies = this.restoreCopies(id, names);
+    const moved: string[] = [];
+    let aside: string | null = null;
+    try {
+      aside = mkdtempSync(join(this.root, `.deleting-${id}-`));
+      for (const name of copies) {
+        renameSync(join(this.root, name), join(aside, name));
+        moved.push(name);
+      }
+      const { [id]: _opened, ...openedAt } = file.openedAt;
+      this.save({ ...file, openedAt, openMarker: file.openMarker?.id === id ? null : (file.openMarker ?? null), made: (file.made ?? []).filter((m) => m !== id) });
+      renameSync(dir, join(aside, id));
+    } catch {
+      this.putBack(aside, moved, file);
+      return { ok: false, status: 409, says: LIBRARY_SAYS.deleteFailed };
+    }
+    return { ok: true, eventKey: summary.eventKey || null, copies: copies.length, aside };
+  }
+
+  /** Undoes a delete that failed part way. Each step stands alone; sweepDeleted() leaves anything stuck while the event is here. */
+  private putBack(aside: string | null, moved: string[], file: LibraryFile): void {
+    const steps = [() => this.save(file), ...(aside ? [...moved.map((name) => () => renameSync(join(aside, name), join(this.root, name))), () => rmdirSync(aside)] : [])];
+    for (const step of steps) {
+      try {
+        step();
+      } catch {
+        // The event itself never moved, so it is whole.
+      }
+    }
+  }
+
+  /**
+   * Removes the files of a deleted event. False when some are still in use; sweepDeleted() tries again at the
+   * next start. The event's own folder goes last, so while anything is left, it shows that the delete went through.
+   */
+  async clearDeleted(aside: string): Promise<boolean> {
+    const id = DELETING.exec(basename(aside))?.[1];
+    const until = Date.now() + CLEAR_FOR_MS;
+    for (;;) {
+      try {
+        const names = readdirSync(aside);
+        // No maxRetries: on Windows, rm repeats them at every folder level, which can take a minute.
+        for (const name of [...names.filter((n) => n !== id), ...names.filter((n) => n === id)]) await rm(join(aside, name), { recursive: true, force: true });
+        rmdirSync(aside);
+        return true;
+      } catch {
+        if (Date.now() >= until) return false;
+        await sleep(200);
+      }
+    }
+  }
+
+  /**
+   * Removes what an earlier delete could not. A folder without the event in it, while that event is still here,
+   * came from a delete that failed, so it stays.
+   */
+  async sweepDeleted(): Promise<void> {
+    let names: string[] = [];
+    try {
+      names = readdirSync(this.root);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const id = DELETING.exec(name)?.[1];
+      const aside = join(this.root, name);
+      if (id && isRealDir(aside) && (!names.includes(id) || isRealDir(join(aside, id)))) await this.clearDeleted(aside);
+    }
   }
 
   /** Makes a new, empty event folder named by today's date and a count, and returns its id. */
@@ -330,6 +448,7 @@ export function resolveEventFolder(config: CoreConfig, now?: () => Date): Resolv
   const settingsDir = config.settingsDir ?? join(dirname(config.eventsDir), 'machine');
   const library = new EventLibrary({ root: config.eventsDir, machineDir: settingsDir, ...(now ? { now } : {}) });
   library.migrate();
+  void library.sweepDeleted();
   const id = library.current();
   if (id) return { dataDir: join(config.eventsDir, id), eventKey: config.eventKey, settingsDir, home: false, library, currentId: id };
   return { dataDir: library.lobbyDir(), eventKey: LOBBY_KEY, settingsDir, home: true, library, currentId: null };
@@ -342,6 +461,12 @@ export type SwitchOutcome =
   | { ok: true; restartNeeded: true; robotStop: 'none' | 'confirmed' | 'unconfirmed'; matchesAborted: string[]; sessionsEnded: number; id: string | null }
   | { ok: false; status: number; says: string };
 
+/** What EventLibrary.delete() did: the event is off the list, and its files wait in `aside`. */
+export type DeleteOutcome = { ok: true; eventKey: string | null; copies: number; aside: string } | { ok: false; status: number; says: string };
+
+/** cleared: every file is gone. logged: the open event's log (or the lobby's) has a line for it. */
+export type DeleteDone = { ok: true; cleared: boolean; logged: boolean } | { ok: false; status: number; says: string };
+
 /** What the desk API needs from the library and the running core. */
 export interface DeskEvents {
   /** No event is open (the lobby). */
@@ -352,4 +477,6 @@ export interface DeskEvents {
   /** True when another event on this computer uses the key. */
   keyTakenByOther(eventKey: string): boolean;
   switchTo(next: SwitchTarget, byRole: string, keepToken: string | undefined): Promise<SwitchOutcome>;
+  /** Deletes an event that is not open. No restart. */
+  deleteEvent(id: string, byRole: string): Promise<DeleteDone>;
 }

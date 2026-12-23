@@ -54,6 +54,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/events/new', role: 'admin', loopbackOnly: true, says: 'Makes a new event folder and opens it; the core restarts.' },
   { method: 'POST', path: '/api/events/open', role: 'admin', loopbackOnly: true, says: 'Closes this event and opens another; the core restarts.' },
   { method: 'POST', path: '/api/events/close', role: 'admin', loopbackOnly: true, says: 'Closes this event and shows the Events home; the core restarts.' },
+  { method: 'POST', path: '/api/events/delete', role: 'admin', loopbackOnly: true, says: 'Deletes an event that is not open from this computer. Backups are kept.' },
   { method: 'POST', path: '/api/codes/set', role: 'admin', loopbackOnly: true, says: 'Set or change a role code.' },
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },

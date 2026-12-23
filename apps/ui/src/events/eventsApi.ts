@@ -37,6 +37,20 @@ export function switchEvent(kind: SwitchKind, id?: string): Promise<PostResult<S
   return post<SwitchDone>('/api/events/close', {});
 }
 
+export interface DeleteDone {
+  /** False when some files are still in use; the core removes them at a later start. */
+  cleared: boolean;
+  /** False when the event log took no line for it. */
+  logged: boolean;
+}
+
+/** Deletes an event that is not open from this computer. The core does not restart. onGone: it was already gone, so the list is old. */
+export async function deleteEvent(id: string, onGone: () => void): Promise<PostResult<DeleteDone>> {
+  const r = await post<DeleteDone>('/api/events/delete', { id });
+  if (!r.ok && r.status === 404) onGone();
+  return r;
+}
+
 /**
  * Restarts the core to open the next event. Not the shell's restartCore(): that one waits while a match clock
  * runs, and the switch has already aborted any running match, so the shell's view can be a second behind.

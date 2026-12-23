@@ -188,7 +188,7 @@ export class Engine {
   }
 
   /** Writes a private desk record (backups, settings changes) with the event's program and key. */
-  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
+  writeDesk(type: 'desk.backup.written' | 'desk.config.changed' | 'desk.backup.restored' | 'desk.event.opened' | 'desk.event.closed' | 'desk.event.deleted' | 'desk.practice.opened', data: object, by?: string): AnyEnvelope {
     return this.#write(type, data, { visibility: 'private', ...(by ? { by } : {}) });
   }
 

@@ -33,6 +33,8 @@ export function App() {
   const [emergencyOpen, setEmergencyOpen] = useState<null | 'raise' | 'clear'>(null);
   const [cardOpen, setCardOpen] = useState(false);
   const [eventRequest, setEventRequest] = useState<EventRequest | null>(null);
+  // One function for the dialog's life, so a live update never moves the focus back to Cancel.
+  const closeEventFlow = useCallback(() => setEventRequest(null), []);
   const [now, setNow] = useState(() => new Date());
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
@@ -345,7 +347,7 @@ export function App() {
           {body}
           {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
           {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
-          {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={() => setEventRequest(null)} /> : null}
+          {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
         </DeskContext.Provider>
       ) : (
