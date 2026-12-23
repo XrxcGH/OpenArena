@@ -13,14 +13,14 @@
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "33.4.11",
-    "electron-builder": "25.1.8"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "org.groundworkrobotics.openarena",
     "productName": "OpenArena",
     "copyright": "Copyright 2026 Eric Dean",
-    "electronVersion": "33.4.11",
+    "electronVersion": "45.8.2",
     "npmRebuild": false,
     "asar": true,
     "directories": {
