@@ -18,6 +18,9 @@ class FakeSocket {
   receive(msg: unknown) {
     for (const fn of this.listeners.get('message') ?? []) fn({ data: JSON.stringify(msg) });
   }
+  drop() {
+    for (const fn of this.listeners.get('close') ?? []) fn({});
+  }
 }
 
 afterEach(() => {
@@ -67,8 +70,8 @@ describe('client.js hello', () => {
     ws.receive({ t: 'hello', stream: 'openarena:unconfigured', lastSeq: 10, version: 'test', startedAt: '2026-12-21T09:00:00.000Z' });
     await vi.advanceTimersByTimeAsync(100);
     expect(fetches).toBe(1);
-    // A reconnect to the same core resumes without a reload.
-    ws.receive({ t: 'hello', stream: 'openarena:unconfigured', lastSeq: 12, version: 'test', startedAt: '2026-12-21T09:00:00.000Z' });
+    // A reconnect to the same core, with nothing new, resumes without a reload.
+    ws.receive({ t: 'hello', stream: 'openarena:unconfigured', lastSeq: 10, version: 'test', startedAt: '2026-12-21T09:00:00.000Z' });
     await vi.advanceTimersByTimeAsync(100);
     expect(fetches).toBe(1);
     expect(ws.sent.at(-1)).toEqual({ t: 'resume', stream: 'openarena:unconfigured', afterSeq: 10 });
@@ -77,6 +80,121 @@ describe('client.js hello', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(fetches).toBe(2);
     expect(ws.sent.at(-1)).toEqual({ t: 'resume', stream: 'openarena:unconfigured', afterSeq: 25 });
+  });
+});
+
+/** A core the test can take down: each state fetch is counted, and fails while `down`. */
+function core() {
+  const c = { seq: 10, down: false, fetches: 0, seen: [] as number[], held: null as null | Array<() => void> };
+  vi.useFakeTimers();
+  vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('fetch', async () => {
+    c.fetches += 1;
+    const seq = c.seq;
+    if (c.held) await new Promise<void>((done) => c.held!.push(done));
+    if (c.down) throw new Error('offline');
+    return { ok: true, json: async () => ({ meta: { lastSeq: seq } }) };
+  });
+  connect({ onState: (s: { meta: { lastSeq: number } }) => c.seen.push(s.meta.lastSeq) });
+  return c;
+}
+const hello = (lastSeq: number) => ({ t: 'hello', stream: 'openarena:demo', lastSeq, version: 'test' });
+const event = (seq: number) => ({ t: 'event', event: { stream: 'openarena:demo', seq, type: 'emergency.raised', data: {} } });
+
+describe('client.js when a state fetch fails', () => {
+  it('asks again while the socket is up, waiting longer each time', async () => {
+    const c = core();
+    const ws = FakeSocket.last!;
+    ws.receive(hello(10));
+    await vi.advanceTimersByTimeAsync(100);
+    c.seq = 11;
+    c.down = true;
+    ws.receive(event(11));
+    await vi.advanceTimersByTimeAsync(60_000);
+    // Never a storm: a handful of tries in a minute, at most 10 s apart.
+    expect(c.fetches).toBeGreaterThan(7);
+    expect(c.fetches).toBeLessThan(20);
+    c.down = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(c.seen).toEqual([10, 11]);
+    const after = c.fetches;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(c.fetches).toBe(after);
+  });
+
+  it('spreads the retries of many screens apart', async () => {
+    const waits: number[] = [];
+    for (const roll of [0, 0.99]) {
+      vi.spyOn(Math, 'random').mockReturnValue(roll);
+      const c = core();
+      c.down = true;
+      FakeSocket.last!.receive(hello(10));
+      await vi.advanceTimersByTimeAsync(50);
+      let ms = 0;
+      while (c.fetches < 2 && ms < 20_000) {
+        await vi.advanceTimersByTimeAsync(10);
+        ms += 10;
+      }
+      waits.push(ms);
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+    expect(waits[1]! - waits[0]!).toBeGreaterThan(100);
+  });
+
+  it('loads it after a reconnect, though the resume brings no new event', async () => {
+    const c = core();
+    const ws = FakeSocket.last!;
+    ws.receive(hello(10));
+    await vi.advanceTimersByTimeAsync(100);
+    c.seq = 11;
+    c.down = true;
+    ws.receive(event(11));
+    await vi.advanceTimersByTimeAsync(100);
+    ws.drop();
+    c.down = false;
+    const failed = c.fetches;
+    await vi.advanceTimersByTimeAsync(5_000);
+    // No retry while the socket is down.
+    expect(c.fetches).toBe(failed);
+    const next = FakeSocket.last!;
+    next.receive(hello(11));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(next.sent.at(-1)).toEqual({ t: 'resume', stream: 'openarena:demo', afterSeq: 11 });
+    expect(c.seen).toEqual([10, 11]);
+  });
+
+  it('loads what changed out of the feed while it was away, such as a setup change', async () => {
+    const c = core();
+    FakeSocket.last!.receive(hello(10));
+    await vi.advanceTimersByTimeAsync(100);
+    FakeSocket.last!.drop();
+    c.seq = 12;
+    await vi.advanceTimersByTimeAsync(1000);
+    FakeSocket.last!.receive(hello(12));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.seen).toEqual([10, 12]);
+  });
+
+  it('never goes back to an answer older than the one shown', async () => {
+    const c = core();
+    const ws = FakeSocket.last!;
+    ws.receive(hello(10));
+    await vi.advanceTimersByTimeAsync(100);
+    c.held = [];
+    c.seq = 11;
+    ws.receive(event(11));
+    await vi.advanceTimersByTimeAsync(100);
+    c.seq = 12;
+    ws.receive(event(12));
+    await vi.advanceTimersByTimeAsync(100);
+    const [older, newer] = c.held;
+    newer!();
+    await vi.advanceTimersByTimeAsync(10);
+    older!();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(c.seen).toEqual([10, 12]);
   });
 });
 
