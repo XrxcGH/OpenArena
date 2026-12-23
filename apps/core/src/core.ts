@@ -25,12 +25,12 @@ import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { createDeskTrust } from './desk/trust.js';
 import { EventStore } from './desk/eventStore.js';
-import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, type EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
+import { LIBRARY_SAYS, type DeleteDone, type DeskEvents, EventLibrary, type SwitchOutcome, type SwitchTarget } from './desk/library.js';
 import { startLan, stopLan, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RestoreStager, applyStagedRestore, backupInfo, isInside, newestBackupOf, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -431,9 +431,10 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     if (!library) return { ok: false, status: 409, says: options.demo ? LIBRARY_SAYS.demo : LIBRARY_SAYS.pinned };
     if (switching || closed) return { ok: false, status: 409, says: LIBRARY_SAYS.switching };
     if (id === currentId) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen };
-    const dir = library.dirOf(id);
+    const folders = library.foldersOf(id);
+    const dir = folders?.[0] ?? null;
     const backupFolder = backups.target()?.path;
-    if (dir && backupFolder && isInside(backupFolder, dir)) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
+    if (backupFolder && folders?.some((f) => isInside(backupFolder, f))) return { ok: false, status: 409, says: LIBRARY_SAYS.deleteHoldsBackups };
     const r = library.delete(id);
     if (!r.ok) return r;
     let logged = true;
@@ -462,6 +463,13 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
     list: () => library?.list() ?? [],
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     switchTo: switchEvent,
+    deleteDetails: (id) => {
+      const folders = library?.foldersOf(id);
+      if (!folders) return null;
+      const { eventKey: key, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
+      const backupFolder = backups.target()?.path ?? null;
+      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? newestBackupOf(backupFolder, folders[0]!, key) : null };
+    },
     deleteEvent,
   };
 

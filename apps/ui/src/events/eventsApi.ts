@@ -4,7 +4,7 @@
  * the desktop app then restarts the core to open the next one.
  */
 
-import type { EventLibraryInfo, EventSummary } from '@openarena/domain';
+import type { EventDeleteDetails, EventLibraryInfo, EventSummary } from '@openarena/domain';
 import { post, type PostResult } from '../desk.js';
 import { clearKept } from '../lib/kept.js';
 import { withSignIn } from '../lib/signInAsk.js';
@@ -24,6 +24,17 @@ export async function fetchEvents(signal?: AbortSignal): Promise<EventsList> {
   });
   if (status !== 200) throw new Error(`events ${status}`);
   return { events: body.events ?? [], library: body.library ?? null };
+}
+
+/** What deleting an event would lose, and its newest backup, for the delete dialog. */
+export async function fetchDeleteDetails(id: string, signal?: AbortSignal): Promise<EventDeleteDetails> {
+  const { status, body } = await withSignIn(async () => {
+    const res = await fetch(`/api/events/details?id=${encodeURIComponent(id)}`, { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
+    const body = (await res.json()) as { details?: EventDeleteDetails; signIn?: string };
+    return { status: res.status, body, signIn: body.signIn };
+  });
+  if (status !== 200 || !body.details) throw new Error(`event details ${status}`);
+  return body.details;
 }
 
 export type SwitchKind = 'open' | 'new' | 'close';
@@ -49,9 +60,9 @@ export interface DeleteDone {
   logged: boolean;
 }
 
-/** Deletes an event that is not open from this computer. The core does not restart. onGone: it was already gone, so the list is old. */
-export async function deleteEvent(id: string, onGone: () => void): Promise<PostResult<DeleteDone>> {
-  const r = await post<DeleteDone>('/api/events/delete', { id });
+/** Deletes an event that is not open from this computer, with the admin code typed again. The core does not restart. onGone: it was already gone, so the list is old. */
+export async function deleteEvent(id: string, adminCode: string, onGone: () => void): Promise<PostResult<DeleteDone>> {
+  const r = await post<DeleteDone>('/api/events/delete', { id, confirm: true, adminCode });
   if (!r.ok && r.status === 404) onGone();
   return r;
 }

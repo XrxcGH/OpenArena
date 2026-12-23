@@ -592,10 +592,22 @@ export function createDeskApi(deps: DeskDeps) {
   on('POST', '/api/events/open', switchRoute('open'));
   on('POST', '/api/events/close', switchRoute('home'));
 
+  on('GET', '/api/events/details', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const details = deps.eventsLib?.deleteDetails(ctx.url.searchParams.get('id') ?? '') ?? null;
+    if (!details) return refuse(ctx, 404, LIBRARY_SAYS.unknown);
+    json(ctx, 200, { ok: true, details });
+  });
+
+  // As strong as a restore: the admin's session, a yes, and the admin code typed again.
   on('POST', '/api/events/delete', async (ctx) => {
     if (!needEventAdmin(ctx)) return;
-    if (!deps.eventsLib) return refuse(ctx, 409, LIBRARY_SAYS.pinned);
+    const pinned = deps.eventsLib ? deps.eventsLib.info().pinnedSays : LIBRARY_SAYS.pinned;
+    if (!deps.eventsLib || pinned) return refuse(ctx, 409, pinned ?? LIBRARY_SAYS.pinned);
     if (typeof ctx.body.id !== 'string' || ctx.body.id.length === 0) return refuse(ctx, 400, 'Choose an event to delete.');
+    if (ctx.body.confirm !== true) return refuse(ctx, 400, LIBRARY_SAYS.deleteConfirm);
+    if (!deps.access.hasCode()) return refuse(ctx, 409, says('access.adminCodeFirst'));
+    if (!(await stepUp(ctx))) return;
     const r = await deps.eventsLib.deleteEvent(ctx.body.id, byRoleOf(ctx));
     if (!r.ok) return refuse(ctx, r.status, r.says);
     json(ctx, 200, r);

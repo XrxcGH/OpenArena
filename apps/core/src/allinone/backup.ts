@@ -26,6 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameS
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { says } from '@openarena/domain';
 import { atomicWrite } from '../folder.js';
+import { firstEntryId, streamFileName } from '../log.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -279,6 +280,21 @@ export function backupInfo(dir: string): { eventKey: string | null; writtenAt: s
   } catch {
     return { eventKey: null, writtenAt: null, throughSeq: null, files: null };
   }
+}
+
+/** The newest backup under `root` that holds this event's own log, or null. Another event's backup with the same key is not one. */
+export function newestBackupOf(root: string, eventDir: string, eventKey: string): { path: string; writtenAt: string | null } | null {
+  const file = join('logs', streamFileName(`openarena:${eventKey}`));
+  const first = eventKey ? firstEntryId(join(eventDir, file)) : null;
+  if (!first) return null;
+  let best: { path: string; writtenAt: string | null } | null = null;
+  for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
+    const path = join(root, n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`);
+    if (firstEntryId(join(path, file)) !== first) continue;
+    const { writtenAt } = backupInfo(path);
+    if (!best || (writtenAt ?? '') > (best.writtenAt ?? '')) best = { path, writtenAt };
+  }
+  return best;
 }
 
 /**
