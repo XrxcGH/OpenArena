@@ -137,9 +137,15 @@ describe('schedule generator', () => {
     if (!r.ok) return;
     const q = Object.fromEntries(r.draft.quality.map((x) => [x.rule, x]));
     expect(q.minTurnaround!.passed).toBe(false);
-    expect(q.minTurnaround!.says).toMatch(/2 is the most that fits, not the 3 the turnaround rule needs\. Lengthen the cycle time or use one field/);
+    expect(q.minTurnaround!.says).toMatch(/2 is the most that fits, not the 3 that team rest needs\. Set more Minutes between starts on one field, use one field, or accept/);
     const ok = generateSchedule(request(12, { minGapMatches: 2 }), shape);
     expect(ok.ok && Object.fromEntries(ok.draft.quality.map((x) => [x.rule, x])).minTurnaround!.passed).toBe(true);
+  });
+
+  it('names the box with a wrong time between starts, and nothing without a box', () => {
+    // The core works the gap out from the time, so 0 minutes asks for an endless one.
+    expect(generateSchedule(request(12, { cycleTimeSec: 0, minGapMatches: Infinity }), shape)).toEqual({ ok: false, problems: ['Minutes between starts on one field must be a number more than 0.'] });
+    expect(generateSchedule(request(12, { minGapMatches: -1 }), shape)).toMatchObject({ ok: false, problems: [expect.stringContaining('minimum gap')] });
   });
 
   it('is reproducible from its seed', () => {

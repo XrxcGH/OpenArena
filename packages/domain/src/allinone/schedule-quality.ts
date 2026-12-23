@@ -142,7 +142,7 @@ function minTurnaround(t: Tally, matches: ScheduledMatch[], req: Request, shape:
       worstGap >= req.minGapMatches
         ? `Every team has at least ${gapWords} between its own matches.`
         : worstGap >= gapGoal
-          ? `Every team has at least ${gapWords} between its own matches. With ${n} teams, ${gapGoal} is the most that fits, not the ${req.minGapMatches} the turnaround rule needs. Lengthen the cycle time or use one field, or accept this check when publishing.`
+          ? `Every team has at least ${gapWords} between its own matches. With ${n} teams, ${gapGoal} is the most that fits, not the ${req.minGapMatches} that team rest needs. Set more Minutes between starts on one field, use one field, or accept this check when publishing.`
           : `Only ${gapWords} for ${worstAt}; the minimum is ${req.minGapMatches}.`,
   };
 }

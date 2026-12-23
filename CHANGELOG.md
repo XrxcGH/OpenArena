@@ -8,7 +8,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 - **Pit locks stay at the desk**: the "Everything" export (bundle.json) no longer holds which teams are locked to a pit, or why. It says where each team is now, but not where teams were before a random draw, because that would show who is locked. Files you saved with an older version still do.
 - **Schedule advice you can type**: the shorter time between starts that would fit one more match is now in minutes like the box, such as 5.11, and works as typed.
-- **Schedule page words**: the errors use the name of the box they are about, and an empty time box says so. The page says that team rest runs from the end of one match to the start of the next.
+- **Schedule page words**: the errors use the name of the box they are about, also under **Set the matches per team yourself**, and an empty time box says so. The page says that team rest runs from the end of one match to the start of the next.
 - **Pits**: a layout you typed but did not save stays when you look at another page. A smaller layout names each pit it drops that was kept for something else, such as Inspection, and asks first. A long Hebrew or Arabic team name on the pit map, on paper, and in the alliance table is cut at its end, not at its start.
 - **Team list**: when one scheduled team is missing from the list, the sentence is about one team.
 
