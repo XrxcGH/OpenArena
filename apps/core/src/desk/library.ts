@@ -348,7 +348,12 @@ export class EventLibrary {
       const current = id === file.current;
       const owner = opened(id) || !isRealDir(dir) ? undefined : rows.find((r) => from(r.summary.id) === from(id) && sameEvent(r.summary.path, dir) && addsNothing(dir, r.summary.path, fresh));
       if (owner) owner.copies.push(id);
-      else if (current || !holdsNothing(dir)) rows.push({ summary: { ...this.summaryOf(id, dir, file, made, true)!, movedAside: true, ...keptAt(time(id)) }, copies: [] });
+      else if (current || !holdsNothing(dir)) {
+        const summary = this.summaryOf(id, dir, file, made, true)!;
+        const at = keptAt(time(id));
+        // It was the open event until the restore moved it.
+        rows.push({ summary: { ...summary, lastOpenedAt: summary.lastOpenedAt ?? at.keptAt ?? null, movedAside: true, ...at }, copies: [] });
+      }
     }
     // Next to a folder moved aside, a person needs to see which one has the results.
     const kept = new Set(rows.filter((r) => r.summary.movedAside).map((r) => from(r.summary.id)));

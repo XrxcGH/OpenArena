@@ -179,11 +179,11 @@ describe('Reports, backup and restore', () => {
   });
 });
 
-describe('the staged restore', () => {
+describe('the prepared restore', () => {
   it('tells one that ran and failed apart from one that never ran', () => {
     expect(stagedSays({ label: 'usb', armed: true }, true)).toContain('It runs when you restart OpenArena from here.');
-    expect(stagedSays({ label: 'usb', armed: false }, false)).toContain('so the staged restore did not run.');
-    expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Stage it again, or cancel it.');
+    expect(stagedSays({ label: 'usb', armed: false }, false)).toBe('OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.');
+    expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Prepare it again, or cancel it.');
   });
 });
 

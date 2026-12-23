@@ -122,8 +122,8 @@ export function RestoreSummary({ info }: { info: RestoreCheck }) {
 
 /** What the staged restore waits for. One that ran and failed is told apart from one that never ran. */
 export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean): string {
-  if (staged.armed) return `A restore from ${staged.label} is staged. It runs when you restart OpenArena from here.`;
-  return failed ? `The restore from ${staged.label} did not finish. Stage it again, or cancel it.` : 'OpenArena restarted on its own, so the staged restore did not run. Stage it again, or cancel it.';
+  if (staged.armed) return `A restore from ${staged.label} is ready. It runs when you restart OpenArena from here.`;
+  return failed ? `The restore from ${staged.label} did not finish. Prepare it again, or cancel it.` : 'OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.';
 }
 
 /** Result exports, the backup location and status, and staging a restore. */
@@ -317,7 +317,7 @@ export function ReportsPage(_props: PageProps) {
                   Keep the current event
                 </button>
                 <button type="button" className="btn warn" disabled={restore.busy || adminCode.length === 0} onClick={() => void stage()}>
-                  Stage the restore
+                  Prepare the restore
                 </button>
               </>
             }

@@ -301,6 +301,7 @@ export class Engine {
         .flatMap((m) => m.sides.flatMap((x) => x.teams)),
     );
     const dropped = [...scheduled].filter((t) => !keep.has(t));
+    if (dropped.length === 1) return [`Team ${dropped[0]} is in the published schedule but not in this list. Keep it in the list. To take it out of its remaining matches, use Withdraw a team on Schedule.`];
     return dropped.length > 0 ? [`Teams ${dropped.join(', ')} are in the published schedule but not in this list. Keep them in the list. To take a team out of its remaining matches, use Withdraw a team on Schedule.`] : [];
   }
 
