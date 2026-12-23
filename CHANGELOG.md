@@ -15,6 +15,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 **Scores and screens**
 
 - **Same score everywhere**: between the commit and the post, every screen keeps the last live score, marked Unofficial, also one that is opened or reloaded then.
+- **Live score**: the last entry or foul before a commit, or before OpenArena restarts, shows in the live score. Before, a change in the last second could be missing until the post.
 - **Latest result**: screens pick the last posted result by the order of the event log, so a computer clock that was set back no longer shows an older one.
 - **End of the playoffs**: the final score and the bracket name the winning alliance. The timer and the pit display say that all matches are played.
 - **FRC score tables**: every part of teleop is under the name TELEOP.

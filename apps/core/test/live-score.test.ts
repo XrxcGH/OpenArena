@@ -171,10 +171,10 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function boot(name: string): Promise<RunningCore> {
+function boot(name: string, liveScoreGapMs = 50): Promise<RunningCore> {
   return startCore(
     { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-live', program: 'ftc', version: 'test' },
-    { loopbackIsDesk: false, liveScoreGapMs: 50 },
+    { loopbackIsDesk: false, liveScoreGapMs },
   );
 }
 
@@ -249,6 +249,47 @@ describe('the live score in a practice match', () => {
     const live = { pm1: [{ id: 'red', score: 1 }] };
     expect(publicState(replayed, live)).toEqual(publicState(core.state(), live));
   });
+});
+
+describe('an entry the live score still waits with', () => {
+  /** A practice match with one entry shown, and a second that waits for the next live score. */
+  const waiting = async (name: string) => {
+    const core = await boot(name, 60_000);
+    const d = await setUp(core);
+    expect((await d.desk.post('/api/practice/open', { sides: [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }] })).status).toBe(200);
+    expect((await d.desk.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
+    const enter = async (seq: number, gears: number) => expect((await d.red.post('/api/score/entry', { matchKey: 'pm1', stationId: 'red', device: 'tablet-red', seq, values: { 's.red.autoGears': gears } })).status).toBe(200);
+    await enter(1, 1);
+    await vi.waitFor(() => expect(realtime(core, 'pm1')).toHaveLength(1));
+    await enter(2, 3);
+    expect(realtime(core, 'pm1')).toHaveLength(1);
+    return { core, d };
+  };
+  const newest = (core: RunningCore) => (realtime(core, 'pm1').at(-1)!.data as { sides: LiveSides }).sides;
+
+  it('is shown after a restart', async () => {
+    await (await waiting('restarted')).core.close();
+    const core = await boot('restarted');
+    await vi.waitFor(() => expect(newest(core)).toEqual([{ id: 'red', score: 12 }, { id: 'blue', score: 0 }]));
+    const count = realtime(core, 'pm1').length;
+    await core.close();
+    // Shown already, it is not written again.
+    const again = await boot('restarted');
+    await new Promise((res) => setTimeout(res, 150));
+    expect(realtime(again, 'pm1')).toHaveLength(count);
+    await again.close();
+  }, 60_000);
+
+  it('is shown before the commit', async () => {
+    const { core, d } = await waiting('committed');
+    expect((await d.desk.post('/api/match/end', { matchKey: 'pm1' })).status).toBe(200);
+    const c = await d.desk.post('/api/review/commit', { matchKey: 'pm1' });
+    expect(c.status, JSON.stringify(c.body)).toBe(200);
+    expect(newest(core)).toEqual([{ id: 'red', score: 12 }, { id: 'blue', score: 0 }]);
+    const types = core.log.events.map((e) => e.type);
+    expect(types.lastIndexOf('score.realtime')).toBeLessThan(types.indexOf('score.final'));
+    await core.close();
+  }, 60_000);
 });
 
 describe('the live score in a qualification match at a team-hosted practice', () => {

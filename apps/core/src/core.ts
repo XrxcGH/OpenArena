@@ -359,6 +359,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let switching = (): boolean => false;
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
+  let liveScores: LiveScoreFeed | null = null;
   const engine = new Engine({
     append,
     appendSafety,
@@ -369,6 +370,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     eventKey,
     closing: () => switching(),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
+    beforeCommit: (k) => liveScores?.flush(k),
     // Beside the sign-ins, not in the log: which tablet holds each scorer station, for this event only.
     holders: {
       load: () => {
@@ -487,14 +489,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       // Tried again with the save timer. The answer to the Stop All says it is not saved.
     }
   };
-  if (home) {
-    bus.subscribe((ev) => {
   let waiting = options.openFailed?.stops ?? null;
   /** The matches a Stop All here at `at` stops in the event that waits to open. null: its log could not be read, so any. */
   const stoppedThere = (at: number): MatchRecord[] | null => {
     const left = waiting?.state;
     return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
   };
+  if (home) {
+    bus.subscribe((ev) => {
       if (ev.type !== 'desk.robot.stopAll' || !waiting) return;
       const running = stoppedThere(Date.parse(ev.at));
       if (running?.length === 0) return;
@@ -540,10 +542,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => timer.stopAll());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
-  const liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => void engine.writeLiveScore(k, s), now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) });
-  undo.push(() => liveScores.stop());
-  for (const ev of log.events.slice(-bus.size)) liveScores.track(ev);
-  bus.subscribe(liveScores.onEvent);
+  const feed = (liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => void engine.writeLiveScore(k, s), now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) }));
+  undo.push(() => feed.stop());
+  for (const ev of log.events.slice(-bus.size)) feed.track(ev);
+  bus.subscribe(feed.onEvent);
+  // The last run may have stopped before it showed the newest entry or foul.
+  for (const [k, r] of Object.entries(state.matches.byKey)) if (['running', 'scoring', 'underReview'].includes(r.state) && state.scoring.entries[k]) feed.schedule(k);
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
@@ -744,7 +748,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     uiDir: config.uiDir,
     bus,
     getState: () => state,
-    getLive: () => liveScores.snapshot(),
+    getLive: () => feed.snapshot(),
     getStream: () => log.stream,
     startedAt,
     clients,
@@ -855,7 +859,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       clearInterval(saveTimer);
       clearInterval(backupTimer);
       timer.stopAll();
-      liveScores.stop();
+      feed.stop();
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       access.close();

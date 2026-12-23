@@ -5,7 +5,8 @@
  * The bus listener only notes the match and sets a timer, so it does no
  * scoring math inside `bus.publish` (which also runs inside the Stop All
  * append). The totals are read and written from this feed's own timer, never
- * from a request or the match timer. A match that is posted, stops, or reloads
+ * from the match timer, and from a request only at the commit, so the last
+ * change is shown before it. A match that is posted, stops, or reloads
  * drops its live score and any pending update. A committed match keeps the last
  * one until its post, so a screen opened then shows what the others show.
  */
@@ -67,10 +68,20 @@ export class LiveScoreFeed {
     this.track(ev);
     if (!TRIGGERS.has(ev.type)) return;
     const k = (ev.data as { matchKey?: unknown } | undefined)?.matchKey;
-    if (typeof k === 'string') this.#schedule(k);
+    if (typeof k === 'string') this.schedule(k);
   };
 
-  #schedule(k: string): void {
+  /** Writes an update that still waits for its time now. */
+  flush(k: string): void {
+    const t = this.#pending.get(k);
+    if (!t) return;
+    clearTimeout(t);
+    this.#pending.delete(k);
+    this.#emit(k);
+  }
+
+  /** Writes a match's totals after the gap, when they are not the last ones written. */
+  schedule(k: string): void {
     if (this.#stopped || this.#pending.has(k)) return;
     const gap = this.d.gapMs ?? LIVE_SCORE_GAP_MS;
     const wait = Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now());

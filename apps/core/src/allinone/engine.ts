@@ -98,6 +98,8 @@ export interface EngineDeps {
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => { refuse: string } | { confirm: string } | null;
   /** True once this event is closing for another one: nothing new may go on a field. */
   closing?: () => boolean;
+  /** Called once a commit is certain, before its first write: the live score catches up with the last entry. */
+  beforeCommit?: (matchKey: string) => void;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
   holders?: { load: () => Record<string, unknown>; save: (stations: Record<string, string>) => void };
 }
@@ -1314,6 +1316,7 @@ export class Engine {
     const matchKey = record.match.matchKey;
     // It asks, and never locks: one person at one computer can commit anyway. Practice counts for nothing, so it does not ask.
     if (fromDesk && !view.practice && !unfinished && !view.foulsChecked && input.confirm !== true) return refuse(says('aio.foulsNotChecked'), 409, undefined, 'confirm');
+    this.d.beforeCommit?.(matchKey);
     const events: AnyEnvelope[] = [];
     if (record.state === 'scoring') events.push(this.#write('score.review.started', { matchKey, reviewerRole: role }, { visibility: 'public', by: role, matchKey }));
     const ns = noShowCommit(record.match.sides);
