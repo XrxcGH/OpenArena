@@ -7,7 +7,9 @@
  *
  * A wrong clock can make a good authority look expired or not yet valid. The
  * one that was replaced is kept aside, and comes back when it fits the clock
- * again, so the devices that trust it need nothing.
+ * again, so the devices that trust it need nothing. One made while the clock
+ * was behind still looks good once the clock is right, so it gives way too,
+ * unless it was in use long enough that devices were set up on it.
  */
 
 import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto';
@@ -40,14 +42,48 @@ const REPLACED_NOTICE_MS = 14 * 86_400_000;
 
 const REPLACED_FILE = 'ca-replaced.json';
 
-/** When the authority in use took the place of another one, while that is news. */
-function replacedAt(dir: string, authority: Authority, now: Date): string | null {
+/** When the authority in use took the place of another one, and the last start before the one it replaced was valid. */
+interface Replaced {
+  at: string;
+  caFingerprint: string;
+  usedAt?: string;
+}
+
+function readReplaced(dir: string, authority: Authority): Replaced | null {
   try {
-    const r = JSON.parse(readFileSync(join(dir, REPLACED_FILE), 'utf8')) as { at: string; caFingerprint: string };
-    return r.caFingerprint === fingerprint256(authority.certDer) && now.getTime() - Date.parse(r.at) < REPLACED_NOTICE_MS ? r.at : null;
+    const r = JSON.parse(readFileSync(join(dir, REPLACED_FILE), 'utf8')) as Replaced;
+    return r.caFingerprint === fingerprint256(authority.certDer) ? r : null;
   } catch {
     return null;
   }
+}
+
+const writeReplaced = (dir: string, r: Replaced) => writeFile(join(dir, REPLACED_FILE), `${JSON.stringify(r)}\n`);
+
+/**
+ * True when the authority was made by a clock that was behind: before the start of the one it replaced, which the
+ * clock has now passed, and used for less than the notice. Until then each start is noted.
+ */
+function madeBehind(dir: string, authority: Authority, now: Date): boolean {
+  const r = readReplaced(dir, authority);
+  if (!r) return false;
+  let previousFrom: number;
+  try {
+    previousFrom = new Date(new X509Certificate(readFileSync(join(dir, 'ca-previous.der'))).validFrom).getTime();
+  } catch {
+    return false;
+  }
+  if (Date.parse(r.at) >= previousFrom) return false;
+  const used = Date.parse(r.usedAt ?? r.at);
+  if (now.getTime() >= previousFrom) return used - Date.parse(r.at) < REPLACED_NOTICE_MS;
+  if (now.getTime() > used) writeReplaced(dir, { ...r, usedAt: now.toISOString() });
+  return false;
+}
+
+/** When the authority in use took the place of another one, while that is news. */
+function replacedAt(dir: string, authority: Authority, now: Date): string | null {
+  const r = readReplaced(dir, authority);
+  return r && now.getTime() - Date.parse(r.at) < REPLACED_NOTICE_MS ? r.at : null;
 }
 
 function writeFile(file: string, content: string | Buffer): void {
@@ -81,6 +117,7 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
   mkdirSync(dir, { recursive: true });
   let authority = loadAuthority(dir, now);
   let newAuthority = false;
+  if (authority && madeBehind(dir, authority, now) && loadAuthority(dir, now, 'ca-previous')) authority = null;
   if (!authority) {
     const caFile = join(dir, 'ca.der');
     const caKeyFile = join(dir, 'ca-key.pem');
@@ -94,7 +131,7 @@ export function ensureTls(machineDir: string, ips: string[], now: Date = new Dat
     atomicWriteBinary(caFile, authority.certDer);
     writeFile(caKeyFile, authority.keyPem);
     newAuthority = !previous;
-    if (replaces && newAuthority) writeFile(join(dir, REPLACED_FILE), `${JSON.stringify({ at: now.toISOString(), caFingerprint: fingerprint256(authority.certDer) })}\n`);
+    if (replaces && newAuthority) writeReplaced(dir, { at: now.toISOString(), caFingerprint: fingerprint256(authority.certDer) });
   }
   const want = [...new Set(['127.0.0.1', ...ips])].sort();
   const certFile = join(dir, 'server.der');

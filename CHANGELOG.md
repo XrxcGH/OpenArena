@@ -35,7 +35,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 - **Backups never replace another record**: If the backup folder already holds a different or longer log for the same event key, OpenArena leaves it alone, backs up to a numbered folder beside it, and offers the older one for a restore on Reports and backup.
 - **Backups that failed**: OpenArena tries a failed backup again every 5 minutes, even when nothing new happened.
 - **Updates**: After an update, OpenArena rebuilds the event from its log instead of reusing what the older version worked out.
-- **Certificates**: OpenArena now says when it made a new certificate and warns before one is due, so you can plan time to set up tablets and screens again. It also replaces a certificate made while the computer's clock was wrong.
+- **Certificates**: OpenArena now says when it made a new certificate and warns before one is due, so you can plan time to set up tablets and screens again. It also replaces a certificate made while the computer's clock was wrong, and goes back to the one your devices trust once the clock is right.
 - **Status cards from the desk**: put up lunch, a break, a delay, a field reset, or your own line with a return time from the Event menu, and clear it from the top of the window.
 - **Linked mode says what it cannot do**: the wizard, the Event page, and the ready check now say this beta cannot read a field system, so linked screens stay on standby.
 - **No false manual entry**: the Sources page no longer tells the desk to enter results by hand in linked mode.

@@ -58,4 +58,19 @@ describe('the local certificate over time', () => {
     expect(back).toMatchObject({ caFingerprint: trusted.caFingerprint, newAuthority: false, authorityReplacedAt: null });
     expect(at(2).caFingerprint).toBe(trusted.caFingerprint);
   });
+
+  it.each([20, 100, 300])('goes back to the trusted authority after a start with the clock %s days behind', (behind) => {
+    const trusted = at(0);
+    expect(at(-behind).caFingerprint).not.toBe(trusted.caFingerprint);
+    expect(at(1)).toMatchObject({ caFingerprint: trusted.caFingerprint, authorityReplacedAt: null });
+    expect(at(2).caFingerprint).toBe(trusted.caFingerprint);
+  });
+
+  it('keeps the authority devices were set up on after a clock that was ahead, once that date comes', () => {
+    at(200);
+    const real = at(0);
+    at(5);
+    at(60);
+    expect(at(201)).toMatchObject({ caFingerprint: real.caFingerprint, authorityReplacedAt: null });
+  });
 });
