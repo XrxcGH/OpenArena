@@ -15,7 +15,7 @@ import { Pace } from '../simulator/pace.mjs';
 import { has, routesIn } from '../simulator/routes.mjs';
 import { planMatch, stationValues, strengths } from '../simulator/scores.mjs';
 import { createControl } from '../simulator/server.mjs';
-import { Simulation, eventKeyOf } from '../simulator/sim.mjs';
+import { Simulation, eventKeyOf, eventZone } from '../simulator/sim.mjs';
 import { STEPS } from '../simulator/steps.mjs';
 
 const data = (path) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/${path}.json`, import.meta.url), 'utf8'));
@@ -74,6 +74,17 @@ describe('the pace', () => {
     pace.setPaused(false);
     await waits;
     expect(ended).toBe(2);
+  });
+});
+
+describe('the time zone of the event', () => {
+  it('is the one here early in the day, and else one where it is morning, so the whole day fits', () => {
+    expect(eventZone(Date.parse('2027-02-06T16:30:00Z'), 'America/Los_Angeles')).toBe('America/Los_Angeles');
+    for (let h = 0; h < 24; h += 1) {
+      const at = Date.parse('2027-02-06T00:30:00Z') + h * 3_600_000;
+      const time = new Intl.DateTimeFormat('en-GB', { timeZone: eventZone(at, 'UTC'), hour: '2-digit', minute: '2-digit' }).format(at);
+      expect(time >= '05:00' && time < '09:00', `${h}: ${time}`).toBe(true);
+    }
   });
 });
 
@@ -186,6 +197,13 @@ describe('one small event', () => {
     expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
     expect(bracketView(s).champion).toBe(sim.champion.alliance);
     expect(s.alerts.emergency).toBeNull();
+    // The crew's own way: tablets with a seat, a thumb from each, cards, a plan that made the schedule, and roll call.
+    const types = core.log.events.map((e) => e.type);
+    const named = ['desk.crew.placed', 'desk.day.saved', 'alliances.rollCall', 'alliances.selection.clock', 'desk.emergency.answered', 'card.issued'];
+    expect(named.filter((t) => !types.includes(t))).toEqual([]);
+    expect(core.log.events.filter((e) => e.type === 'card.issued').map((e) => e.data.card)).toEqual(['yellow', 'red']);
+    expect(s.calls.every((c) => c.answeredAt !== null)).toBe(true);
+    expect(s.crew.setup.headReferee).toBe('tablet');
     expect(readdirSync(join(dir, 'event', 'exports')).length).toBeGreaterThan(0);
   }, 120_000);
 });

@@ -1,8 +1,40 @@
 // Things that go wrong, or not as planned, in the qualification matches. Add a
 // row to add one. `nth`: the match, counted from 1. `moment`: before, during,
-// review, or after. `needs`: a route the core must have. Each happens once.
+// review, desk (the score is at the desk), or after. `needs`: a route the core must have. Each happens once.
+
+const giveCard = async (sim, m, card) => {
+  const [side] = m.sides;
+  await sim.ref.must('/api/card/give', { cardId: `c-${card}-${m.nth}-${m.attempt}`, version: 1, matchKey: m.matchKey, side: side.id, team: side.teams[0], card, rule: 'Simulated card', matchClock: 30 });
+};
 
 export const INCIDENTS = [
+  {
+    id: 'emergency-call',
+    nth: 1,
+    moment: 'during',
+    who: 'Referee',
+    title: 'A referee presses EMERGENCY. It calls the desk, and the match goes on.',
+    needs: '/api/emergency/call',
+    run: async (sim, m) => {
+      const [tablet] = Object.values(m.places);
+      await tablet.must('/api/emergency/call', { callId: `sim-call-${m.nth}-${m.attempt}` });
+      const { calls } = await sim.desk.get('/api/emergency/calls');
+      if (calls.length === 0) throw new Error('The desk did not get the emergency call.');
+      for (const c of calls) {
+        sim.say('Desk', `The desk answers ${c.label}.`);
+        await sim.desk.must('/api/emergency/answer', { callId: c.callId });
+      }
+    },
+  },
+  {
+    id: 'yellow-card',
+    nth: 1,
+    moment: 'review',
+    who: 'Head referee',
+    title: 'One team gets a yellow card.',
+    needs: '/api/card/give',
+    run: (sim, m) => giveCard(sim, m, 'yellow'),
+  },
   {
     id: 'no-show',
     nth: 2,
@@ -27,11 +59,29 @@ export const INCIDENTS = [
   {
     id: 'send-back',
     nth: 4,
+    moment: 'desk',
+    who: 'Desk',
+    title: 'The desk sends the score back to the head referee.',
+    needs: '/api/review/send-back',
+    run: async (sim, m) => void (await sim.desk.must('/api/review/send-back', { matchKey: m.matchKey, fingerprint: (await sim.ref.get(`/api/review?match=${encodeURIComponent(m.matchKey)}`)).crew.submit.fingerprint, reason: 'card' })),
+  },
+  {
+    id: 'talk-first',
+    nth: 5,
+    moment: 'review',
+    who: 'Referee',
+    title: 'One referee wants to talk first.',
+    needs: '/api/referee/vote',
+    run: async (_sim, m) => void (m.talk = true),
+  },
+  {
+    id: 'red-card',
+    nth: 6,
     moment: 'review',
     who: 'Head referee',
-    title: 'The score goes back to the scorers.',
-    needs: '/api/review/return',
-    run: async (sim, m) => void (await sim.ref.must('/api/review/return', { matchKey: m.matchKey, reason: 'Count the last ten seconds again' })),
+    title: 'One team gets a red card.',
+    needs: '/api/card/give',
+    run: (sim, m) => giveCard(sim, m, 'red'),
   },
   {
     id: 'delay',
