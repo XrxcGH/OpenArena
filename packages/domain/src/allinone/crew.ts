@@ -69,7 +69,7 @@ export interface CrewRotation {
   playoff: number;
   /**
    * Which way around the field the referees move. Clockwise is the order of `places`, seen from above with the scoring
-   * table at the bottom and blue on the left: BLUE NEAR, BLUE FAR, RED FAR, RED NEAR. Absent: clockwise.
+   * table at the bottom and blue on the left: BLUE NEAR, BLUE FAR, RED FAR, RED NEAR. Absent in a saved rotation: clockwise.
    */
   direction?: 'clockwise' | 'counterclockwise';
 }
@@ -82,6 +82,8 @@ interface CrewShape {
   minScorers: number;
   rotation: CrewRotation;
   countOnly: boolean;
+  /** The most scorers for one alliance. With two, the head referee picks where their numbers differ. */
+  scorersEach: 1 | 2;
 }
 
 const CREW_SHAPES: Record<string, CrewShape> = {
@@ -95,8 +97,10 @@ const CREW_SHAPES: Record<string, CrewShape> = {
     ],
     placesFixed: true,
     minScorers: 0,
-    rotation: { qualification: 2, playoff: 2 },
+    // H3: RED NEAR, RED FAR, BLUE FAR, BLUE NEAR, and back to RED NEAR.
+    rotation: { qualification: 2, playoff: 2, direction: 'counterclockwise' },
     countOnly: true,
+    scorersEach: 2,
   },
 };
 const OTHER_CREW: CrewShape = {
@@ -108,11 +112,15 @@ const OTHER_CREW: CrewShape = {
   minScorers: 2,
   rotation: { qualification: 0, playoff: 0 },
   countOnly: false,
+  scorersEach: 1,
 };
 const shapeOf = (programId: string): CrewShape => CREW_SHAPES[programId] ?? OTHER_CREW;
 
 /** Whether an event of this program may save only how many fouls there were. */
 export const countsFoulsOnly = (programId: string): boolean => shapeOf(programId).countOnly;
+
+/** How many scorers an alliance may have in this program. */
+export const mostScorersEach = (programId: string): 1 | 2 => shapeOf(programId).scorersEach;
 
 /** The rotation of a field until its head referee sets one. */
 export function startingRotation(programId: string): CrewRotation {

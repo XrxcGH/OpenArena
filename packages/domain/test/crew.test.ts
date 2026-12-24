@@ -14,7 +14,7 @@ describe('crew setup', () => {
     expect(crew('frc').fields[0]!.places.map((p) => p.label).sort()).toEqual(['BLUE FAR', 'BLUE NEAR', 'RED FAR', 'RED NEAR']);
     expect(crew('ftc').fields[0]!.places).toHaveLength(2);
     expect(crew('ftc').fields[0]!.scorers).toHaveLength(2);
-    expect(startingRotation('frc')).toEqual({ qualification: 2, playoff: 2 });
+    expect(startingRotation('frc')).toEqual({ qualification: 2, playoff: 2, direction: 'counterclockwise' });
     for (const p of ['frc', 'ftc'] as const) for (const fields of [['1'], ['1', '2']]) expect(check(p, crew(p, fields), fields)).toEqual([]);
   });
 
@@ -113,6 +113,14 @@ describe('moves and carried cards', () => {
   const field = crew('frc').fields[0]!;
   it('moves each referee to the next place, and keeps an empty place empty', () => {
     expect(movedPlaces(field, startPlaces(field))).toEqual({ blueNear: 'ref4', blueFar: 'ref1', redFar: 'ref2', redNear: 'ref3' });
+    // The first direction is the owner's: red near, red far, blue far, blue near, and back to red near.
+    let at = startPlaces(field);
+    const from = at.redNear;
+    const walk = Array.from({ length: 4 }, () => {
+      at = movedPlaces(field, at, startingRotation('frc').direction);
+      return Object.keys(at).find((p) => at[p] === from);
+    });
+    expect(walk).toEqual(['redFar', 'blueFar', 'blueNear', 'redNear']);
     // The other way around, back where they came from.
     expect(movedPlaces(field, movedPlaces(field, startPlaces(field)), 'counterclockwise')).toEqual(startPlaces(field));
     expect(rotationProblem({ qualification: 2, playoff: 2, direction: 'left' })).toBe('The referees move clockwise or counterclockwise.');
