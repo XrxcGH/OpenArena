@@ -27,10 +27,14 @@ export interface StopNews {
   said: ({ id: string } & SendResult) | null;
 }
 
+/** After this the answer is old: a page that loads during a later match must not show it as new. */
+export const SAID_MS = 60_000;
+
 export class StopButton {
   #sending = new Map<string, AbortController>();
   #waiting = new Set<string>();
   #said: StopNews['said'] = null;
+  #saidAt = 0;
   /** A press failed for good, and no page has loaded since. */
   #failed: string | null = null;
 
@@ -60,6 +64,7 @@ export class StopButton {
     this.#sending.delete(id);
     if (!r) return;
     this.#said = { id, ...r };
+    this.#saidAt = performance.now();
     this.answered(id, r);
     this.deps.say(r, 'over');
   }
@@ -87,7 +92,7 @@ export class StopButton {
   }
 
   news(): StopNews {
-    return { waiting: this.#waiting.size > 0, said: this.#said };
+    return { waiting: this.#waiting.size > 0, said: performance.now() - this.#saidAt < SAID_MS ? this.#said : null };
   }
 
   /** The standby page's words: a Stop All that is not confirmed, or that failed, comes before everything else there. */

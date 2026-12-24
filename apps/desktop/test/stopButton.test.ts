@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { StopButton, restartWords } from '../src/stopButton.js';
+import { SAID_MS, StopButton, restartWords } from '../src/stopButton.js';
 import { SEND_TIMEOUT_MS } from '../src/stopLoop.js';
 
 const sent: Array<{ via?: string; press: { id: string; at: number; copy: number } }> = [];
@@ -56,6 +56,24 @@ describe('the Stop All button in the desktop app', () => {
     expect(button.news()).toMatchObject({ waiting: false, said: { id: 'p1', ok: true } });
     expect(button.standby('A', 'B')).toEqual({ title: 'A', body: 'B' });
     expect(changes).toBe(2);
+  });
+
+  it('gives its answer to a page that loads soon after, and not to one that loads during a later match', async () => {
+    void button.press(press);
+    await later(SEND_TIMEOUT_MS);
+    up = true;
+    await later(1000);
+    button.pageLoaded();
+    expect(button.news().said).toMatchObject({ id: 'p1', ok: true });
+    await later(SAID_MS);
+    expect(button.news()).toEqual({ waiting: false, said: null });
+    void button.press({ id: 'p2', at: 2000 });
+    up = false;
+    await later(SEND_TIMEOUT_MS);
+    expect(button.news()).toEqual({ waiting: true, said: null });
+    up = true;
+    await later(1000);
+    expect(button.news().said).toMatchObject({ id: 'p2' });
   });
 
   it('keeps a press that failed for good on the standby page', async () => {
