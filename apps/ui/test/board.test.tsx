@@ -2,10 +2,10 @@
 import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { crewSetupProblems, initialState, startingCrew, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { crewSetupProblems, initialState, startingCrew, startingRotation, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { CREW_EXAMPLES } from '../../../packages/domain/test/crew-examples.js';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { crewPresets, presetOf, withPreset } from '../src/lib/crew.js';
+import { crewPresets, moveOrder, presetOf, scorersEach, withPreset, withScorers } from '../src/lib/crew.js';
 import { MatchesPage } from '../src/pages/Matches.js';
 import { SEND_BACK_SCORERS, crewCanPost, headRefereeLost, overAt, savedHere, sendBackText, sinceClock } from '../src/pages/allinone/board.js';
 import { CardPanel, WaitingLine } from '../src/pages/allinone/MatchBoard.js';
@@ -101,6 +101,36 @@ describe('the match board', () => {
     expect(overAt(pack, record(1, 'running'), start)).toBeNull();
     expect(sinceClock('2027-02-06T10:42:00.000-08:00', start + 3_850_000)).toBe('1:04:10');
     expect(SEND_BACK_SCORERS.map((c) => sendBackText(c, ' Blue tower '))).toEqual(['A number looks wrong.', 'Something is missing.', 'Blue tower']);
+  });
+});
+
+describe('a second scorer for each alliance', () => {
+  const pack = readPack('frc-2026-rebuilt');
+  const fieldIds = ['1', '2'];
+  const full = startingCrew('frc', pack, fieldIds);
+  const two = { ...full, fields: withScorers(full.fields, 2) };
+
+  it('gives each scorer a twin with the same boxes, and takes it away again', () => {
+    expect(crewSetupProblems(two, { programId: 'frc', pack, sideIds: ['red', 'blue'], fieldIds })).toEqual([]);
+    expect(two.fields.map((f) => f.scorers.map((s) => s.stationId))).toEqual([['redScorer', 'redScorer2', 'blueScorer', 'blueScorer2'], ['redScorer-2', 'redScorer2-2', 'blueScorer-2', 'blueScorer2-2']]);
+    expect(two.fields[0]!.scorers[1]).toMatchObject({ label: 'RED SCORER 2', sides: full.fields[0]!.scorers[0]!.sides, boxes: full.fields[0]!.scorers[0]!.boxes });
+    expect(withScorers(two.fields, 1)).toEqual(full.fields);
+    expect(withScorers(two.fields, 2)).toEqual(two.fields);
+    expect([scorersEach(full), scorersEach(two)]).toEqual([1, 2]);
+  });
+
+  it('stays through another crew size, and is no crew of its own', () => {
+    const presets = crewPresets('frc', pack, ['red', 'blue'], fieldIds);
+    expect(presetOf(two, presets)).toBe('6');
+    const single = withPreset(two, presets.find((p) => p.id === '5')!);
+    expect([presetOf(single, presets), scorersEach(single)]).toEqual(['5', null]);
+    expect(crewSetupProblems(single, { programId: 'frc', pack, sideIds: ['red', 'blue'], fieldIds })).toEqual([]);
+  });
+
+  it('names the way the referees move', () => {
+    const places = full.fields[0]!.places;
+    expect(moveOrder(places, startingRotation('frc').direction)).toBe('RED NEAR, RED FAR, BLUE FAR, BLUE NEAR');
+    expect(moveOrder(places, 'clockwise')).toBe('RED NEAR, BLUE NEAR, BLUE FAR, RED FAR');
   });
 });
 

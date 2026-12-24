@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { FOUL_RECORD, crewSetupProblems, says, type CrewSetup, type CrewView, type HeadJob, type SeatView } from '@openarena/domain';
+import { FOUL_RECORD, crewSetupProblems, mostScorersEach, says, type CrewSetup, type CrewView, type HeadJob, type SeatView } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
-import { crewPresets, isDeskOnly, moveWords, presetOf, seatWords, withPreset } from '../lib/crew.js';
+import { crewPresets, isDeskOnly, moveOrder, moveWords, presetOf, scorersEach, seatWords, withPreset, withScorers } from '../lib/crew.js';
 import { Icon } from '../shell/icons.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout, UrlText } from '../shell/pageKit.js';
@@ -107,6 +107,7 @@ export function CrewPage({ state }: PageProps) {
   const preset = presetOf(setup, presets);
   const deskOnly = isDeskOnly(setup);
   const { countOnlyAllowed } = view;
+  const each = mostScorersEach(settings.programId ?? '') > 1 ? scorersEach(setup) : null;
   const change = (next: CrewSetup, words: string) => void save(next, words);
 
   return (
@@ -116,6 +117,17 @@ export function CrewPage({ state }: PageProps) {
         <Row title="Crew" sub={deskOnly ? 'One person, no tablets' : 'Referees and scorers on each field'}>
           <Pick label="Crew" value={preset} options={presets} disabled={act.busy} onPick={(id) => change(withPreset(setup, presets.find((p) => p.id === id)!), `Crew ${presets.find((p) => p.id === preset)?.label ?? 'as it was'}`)} />
         </Row>
+        {each ? (
+          <Row title="Scorers for each alliance" sub={each === 2 ? 'The head referee picks where the two differ' : 'With 2, OpenArena shows where they differ'}>
+            <Pick
+              label="Scorers for each alliance"
+              value={String(each) as '1' | '2'}
+              disabled={act.busy}
+              options={[{ id: '1', label: '1' }, { id: '2', label: '2' }]}
+              onPick={(n) => change({ ...setup, fields: withScorers(setup.fields, n === '2' ? 2 : 1) }, n === '2' ? '1 scorer each' : '2 scorers each')}
+            />
+          </Row>
+        ) : null}
         <Row title="Head referee" locked={deskOnly} sub={deskOnly ? 'Set by desk only' : undefined}>
           <Pick
             label="Head referee"
@@ -291,6 +303,19 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
                   ) : null}
                 </div>
               ))}
+              {field.now.length > 2 ? (
+                <div>
+                  <small>Direction, seen with the scoring table in front</small>
+                  <b>{moveOrder(field.now, field.rotation.direction)}</b>
+                  {mayMove ? (
+                    <span>
+                      <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/crew/rotation', { fieldId: field.fieldId, ...field.rotation, direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
+                        Turn it around
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
               {mayMove ? null : <p>The head referee changes this on their tablet.</p>}
             </div>
           </div>
