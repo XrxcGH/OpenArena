@@ -8,7 +8,8 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import WebSocket from 'ws';
 import { initialState, type MatchRecord } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { RobotService } from '../src/robot.js';
@@ -234,8 +235,17 @@ describe('a stopped match on the core computer', () => {
     expect(abort.body.says).toMatch(/is stopped\. Next: set it for a replay, score what was played, or unload it\./);
     const view = await d.desk.get('/api/match/console?match=qm1');
     expect(view.body.stopped).toMatchObject({ cause: 'abort', officialOverride: false });
+    // A screen that shows the match as stopped is told to look again.
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?surface=display`);
+    const got: string[] = [];
+    ws.on('message', (m) => got.push(String(m)));
+    await new Promise((r) => ws.once('open', r));
+    ws.send(JSON.stringify({ t: 'resume', stream: core.log.stream, afterSeq: core.state().meta.lastSeq }));
+    await vi.waitFor(() => expect(got.some((m) => m.startsWith('{"t":"events"'))).toBe(true));
     const resume = await d.desk.post('/api/match/resume', { matchKey: 'qm1' });
     expect(resume.status).toBe(200);
+    await vi.waitFor(() => expect(got.some((m) => m.includes('"t":"reload"'))).toBe(true));
+    ws.close();
     expect(resume.body.says).toMatch(/goes to the scorers with what was played\./);
     expect(core.state().matches.byKey.qm1!.state).toBe('scoring');
   });

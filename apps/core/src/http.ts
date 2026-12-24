@@ -306,11 +306,14 @@ export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean 
 const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
 
 /** Private events that may change where a team's pit is. */
-const PIT_CHANGES = new Set(['desk.pits.set', 'desk.teams.set', 'desk.schedule.edited']);
+const PIT_CHANGES = new Set(['desk.pits.set', 'desk.schedule.edited']);
 
-/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), and pits while the pit list is on. */
+/** Private events that always change what public state shows: setup, team names, and a stopped match that goes on to scoring. */
+const PUBLIC_CHANGES = new Set(['desk.event.set', 'desk.teams.set', 'desk.match.resumed']);
+
+/** Whether a private event changes what public state shows. Pits count only while the pit list is on. */
 function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return e.type === 'desk.event.set' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+  return PUBLIC_CHANGES.has(e.type) || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */

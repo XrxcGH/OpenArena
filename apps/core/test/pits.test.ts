@@ -235,6 +235,17 @@ describe('who can see pits', () => {
     expect((await new Device(base).get('/api/export/pits.csv')).status).toBe(401);
   });
 
+  it('tells screens to look again when a team name changes, also while the pit list is off', async () => {
+    const l = await link(core.state().meta.lastSeq);
+    const name = async (nameShort: string) => expect((await admin.post('/api/teams/import', { csv: csvOf(TEAMS).replace(/^(99901,)[^,\n]*/m, `$1${nameShort}`) })).status).toBe(200);
+    await name('Fixed name');
+    await vi.waitFor(() => expect(l.reloads()).toBe(1));
+    expect((await new Device(base).get('/api/public-state')).text).toContain('Fixed name');
+    await name('Fixture Team 1');
+    await vi.waitFor(() => expect(l.reloads()).toBe(2));
+    l.ws.close();
+  });
+
   it('shows area and pit only while it is on, tells screens to look again, and hides them at once when it goes off', async () => {
     const l = await link(core.state().meta.lastSeq);
     await setPitList(true);
