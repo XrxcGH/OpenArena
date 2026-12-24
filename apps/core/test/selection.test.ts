@@ -1,0 +1,261 @@
+/** Alliance selection through the API: roll call first, one press at a time, alliances of 4, and who sits out. */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bracketView, clockNow, initialState, publicPlayoffs, rollCallView, runView, selectionView } from '@openarena/domain';
+import { startCore, type RunningCore } from '../src/core.js';
+import { replay, stateDigestInput } from '../src/state/reduce.js';
+import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
+
+const CODE = 'sel-admin-k7q';
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-selection-'));
+});
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+interface Desk {
+  core: RunningCore;
+  admin: Device;
+  desk: Device;
+  ref: Device;
+  tablets: Map<string, Device>;
+  clock: { ms: number };
+  seq: number;
+}
+
+/** A practice event with every qualification played, so the ranks are there. */
+async function open(name: string, program: 'frc' | 'ftc', pack: string, teams: number): Promise<Desk> {
+  const clock = { ms: Date.parse('2027-02-06T17:00:00.000Z') };
+  const core = await startCore(
+    { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: `sel-${name}`, program: 'ftc', version: 'test' },
+    { loopbackIsDesk: false, now: () => new Date(clock.ms) },
+  );
+  const device = () => new Device(() => `http://127.0.0.1:${core.port}`);
+  const admin = device();
+  await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE });
+  const settings = { eventKey: `sel-${name}`, name: 'Shop scrimmage', shortName: 'Shop scrim', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: program, seasonPackId: pack, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] };
+  await ok(admin, '/api/event/settings', { settings });
+  await ok(admin, '/api/wizard/finish');
+  await ok(admin, '/api/teams/import', { csv: ['number,displayName', ...Array.from({ length: teams }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n') });
+  const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 0, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 200 });
+  await ok(admin, '/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });
+  const signIn = async (role: string) => {
+    const d = device();
+    await ok(d, '/api/session/sign-in', { role, code: CODE });
+    return d;
+  };
+  const tablets = new Map<string, Device>();
+  for (const st of core.engine.stations()) tablets.set(st.stationId, await signIn('scorer'));
+  const d: Desk = { core, admin, desk: await signIn('desk'), ref: await signIn('official'), tablets, clock, seq: 0 };
+  for (const k of core.state().matches.order.slice()) await play(d, k);
+  return d;
+}
+
+async function ok(d: Device, path: string, body: Record<string, unknown> = {}): Promise<any> {
+  const r = await d.post(path, body);
+  expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBe(200);
+  return r.body;
+}
+const no = async (d: Device, path: string, body: Record<string, unknown> = {}): Promise<string> => {
+  const r = await d.post(path, body);
+  expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBeGreaterThanOrEqual(400);
+  return r.body.says as string;
+};
+
+async function play(d: Desk, matchKey: string, winner: 'red' | 'blue' = 'red'): Promise<void> {
+  await ok(d.desk, '/api/match/load', { matchKey });
+  for (const [stationId, t] of d.tablets) await ok(t, '/api/score/presence', { stationId });
+  await ok(d.desk, '/api/match/start', { matchKey });
+  await ok(d.desk, '/api/match/end', { matchKey });
+  d.seq += 1;
+  const frc = d.core.engine.pack()!.programId === 'frc';
+  const n = (side: string) => (winner === side ? 9 : 2);
+  const values: Record<string, Record<string, unknown>> = frc
+    ? { red: { 's.red.allianceScore': n('red') }, blue: { 's.blue.allianceScore': n('blue') } }
+    : { red: { 's.red.teleopGears': n('red') }, blue: { 's.blue.teleopGears': n('blue') }, field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 } };
+  for (const st of d.core.engine.stations()) await ok(d.tablets.get(st.stationId)!, '/api/score/entry', { matchKey, stationId: st.stationId, device: `sel-${st.stationId}`, seq: d.seq, values: values[st.stationId] ?? {}, final: true });
+  await ok(d.ref, '/api/review/commit', { matchKey });
+  await ok(d.desk, '/api/match/post', { matchKey });
+}
+
+const S = '/api/playoffs/selection/';
+const count = (s: Parameters<typeof rollCallView>[0], st: string) => rollCallView(s).teams.filter((t) => t.st === st).length;
+const rebuilt = (core: RunningCore) => stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()));
+
+describe('FRC alliances of 4', () => {
+  let d: Desk;
+  beforeAll(async () => {
+    d = await open('four', 'frc', 'frc-2026-alliance-score', 18);
+  }, 120_000);
+  afterAll(async () => {
+    await d.core.close();
+  });
+  const slice = () => d.core.state().playoffs;
+  const run = () => slice().selection.run!;
+  const view = () => runView(slice().selection.seedOrder, run());
+  const now = () => clockNow(run().clock, d.clock.ms);
+  const seed = (rank: number) => slice().selection.seedOrder[rank - 1]!;
+  const invite = async (team: string, action = 'joins') => {
+    await ok(d.desk, `${S}invite`, { team, rev: run().rev });
+    return ok(d.desk, `${S}step`, { action, rev: run().rev });
+  };
+
+  it('takes the settings from the desk only, before selection', async () => {
+    expect((await d.tablets.get('red')!.post(`${S}settings`, { size: 4 })).status).toBe(403);
+    expect((await d.desk.post(`${S}settings`, { size: 9 })).status).toBe(422);
+    await ok(d.desk, `${S}settings`, { size: 4, count: 4 });
+  });
+
+  it('starts with nobody here, pages who is missing, and takes LEFT only at the second press', async () => {
+    const teams = rollCallView(d.core.state()).missing;
+    expect(teams).toHaveLength(18);
+    expect(await no(d.desk, `${S}start`)).toContain('18 teams have not answered the roll call');
+    await ok(d.desk, '/api/playoffs/roll-call', { team: teams[0], state: 'here' });
+    await ok(d.desk, '/api/playoffs/roll-call/page');
+    expect(publicPlayoffs(d.core.state(), d.core.engine.pack())!.screen!.phase).toBe('rollCall');
+    expect(rollCallView(d.core.state()).paged).toHaveLength(17);
+    expect(await no(d.desk, '/api/playoffs/roll-call', { team: teams[17], state: 'left' })).toBeTruthy();
+    expect(count(d.core.state(), 'left')).toBe(0);
+    await ok(d.desk, '/api/playoffs/roll-call', { team: teams[17], state: 'left', confirm: true });
+    await everyoneHere(d.desk, () => d.core.state());
+    expect([count(d.core.state(), 'here'), count(d.core.state(), 'left'), rollCallView(d.core.state()).missing.length]).toEqual([17, 1, 0]);
+    await ok(d.desk, `${S}start`);
+    expect(run()).toMatchObject({ size: 4, playing: 3, count: 4, absent: [teams[17]] });
+  });
+
+  it('runs the pick clock: start, pause, more time, and a skip only at 0:00', async () => {
+    expect(now()).toMatchObject({ mode: 'next', leftMs: 45_000 });
+    expect(await no(d.desk, `${S}invite`, { team: seed(5) })).toBeTruthy();
+    await ok(d.desk, `${S}clock`, { action: 'start' });
+    d.clock.ms += 20_000;
+    await ok(d.desk, `${S}clock`, { action: 'pause' });
+    d.clock.ms += 60_000;
+    expect(now()).toMatchObject({ mode: 'pause', leftMs: 25_000 });
+    await ok(d.desk, `${S}clock`, { action: 'more15' });
+    await ok(d.desk, `${S}clock`, { action: 'go' });
+    d.clock.ms += 10_000;
+    expect(now()).toMatchObject({ mode: 'run', leftMs: 30_000 });
+    expect(await no(d.desk, `${S}step`, { action: 'skip' })).toBeTruthy();
+    d.clock.ms += 31_000;
+    expect(now().leftMs).toBe(0);
+    await ok(d.desk, `${S}step`, { action: 'skip' });
+    expect(view()).toMatchObject({ now: 2, wait: [1] });
+  });
+
+  it('undoes a press, and the clock stands where it stood', async () => {
+    await ok(d.desk, `${S}undo`, { rev: run().rev });
+    expect(view()).toMatchObject({ now: 1, wait: [] });
+    expect(now()).toMatchObject({ mode: 'run', leftMs: 0 });
+    await ok(d.desk, `${S}step`, { action: 'skip' });
+  });
+
+  it('refuses a second desk that pressed on an older screen', async () => {
+    const rev = run().rev;
+    await ok(d.desk, `${S}clock`, { action: 'start', rev });
+    expect(await no(d.desk, `${S}clock`, { action: 'pause', rev })).toBeTruthy();
+    expect(now().mode).toBe('run');
+  });
+
+  it('never invites a team again after its no, and the alliance gets its full time back', async () => {
+    d.clock.ms += 12_000;
+    const team = seed(9);
+    await invite(team, 'saysNo');
+    expect(now()).toMatchObject({ mode: 'run', leftMs: 45_000 });
+    expect(await no(d.desk, `${S}invite`, { team })).toContain('declined');
+    d.clock.ms += 5_000;
+    await ok(d.desk, `${S}invite`, { team: seed(10) });
+    d.clock.ms += 5_000;
+    await ok(d.desk, `${S}step`, { action: 'wrongTap' });
+    expect(now()).toMatchObject({ mode: 'run', leftMs: 40_000 });
+    await invite(seed(10));
+  });
+
+  it('asks the skipped alliance again, with no clock, before the next one', async () => {
+    expect(view()).toMatchObject({ now: 1, asked: true });
+    await ok(d.desk, `${S}clock`, { action: 'start' });
+    expect(now().mode).toBe('off');
+    expect(await no(d.desk, `${S}invite`, { team: seed(2) })).toContain('already has a partner');
+    await invite(seed(11));
+    expect(view()).toMatchObject({ now: 3, asked: false });
+  });
+
+  it('goes on to four alliances of four, and saves all four of each', async () => {
+    for (let i = 0; i < 60 && !view().done; i += 1) {
+      const c = now();
+      if (c.mode === 'break') await ok(d.desk, `${S}clock`, { action: 'endBreak' });
+      else if (c.mode === 'next' || c.mode === 'ask') await ok(d.desk, `${S}clock`, { action: 'start' });
+      else await invite(view().best!.team);
+    }
+    expect(view().done).toBe(true);
+    await ok(d.desk, `${S}finish`);
+    const alliances = selectionView(slice())!.alliances;
+    expect(alliances.map((a) => a.members!.length)).toEqual([4, 4, 4, 4]);
+    expect(new Set(alliances.flatMap((a) => a.members)).size).toBe(16);
+    await ok(d.desk, '/api/playoffs/bracket/publish');
+  });
+
+  it('plays three of the four, as the desk sets, and carries the setting to the next match', async () => {
+    const a = selectionView(slice())!.alliances[0]!;
+    const [cap, one, two, three] = a.members!;
+    const sideOf1 = (k: string) => d.core.state().matches.byKey[k]!.match.sides.find((s) => s.teams.includes(cap!))!.teams;
+    expect(sideOf1('sf1m1')).toEqual([one, cap, two]);
+    expect(await no(d.desk, '/api/playoffs/lineup', { alliance: 1, teams: [cap, one] })).toBeTruthy();
+    expect((await d.tablets.get('red')!.post('/api/playoffs/lineup', { alliance: 1, teams: [cap, one, three] })).status).toBe(403);
+    await ok(d.desk, '/api/playoffs/lineup', { alliance: 1, teams: [three, cap, one] });
+    expect(sideOf1('sf1m1')).toEqual([three, cap, one]);
+    const pub = publicPlayoffs(d.core.state(), d.core.engine.pack())!;
+    expect(pub.byMatch.sf1m1!.sitsOut!.red).toEqual([two]);
+    expect(pub.selection.alliances[0]!.members).toHaveLength(4);
+    await ok(d.desk, '/api/match/load', { matchKey: 'sf1m1' });
+    expect(await no(d.desk, '/api/playoffs/lineup', { alliance: 1, teams: [cap, one, two] })).toBeTruthy();
+    await ok(d.desk, '/api/match/unload', { matchKey: 'sf1m1', code: CODE });
+    await play(d, 'sf1m1');
+    await play(d, 'sf2m1');
+    const next = Object.entries(slice().bracket.matchSeries).find(([k, s]) => k !== 'sf1m1' && (s.red === 1 || s.blue === 1))![0];
+    expect(sideOf1(next)).toEqual([three, cap, one]);
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
+});
+
+describe('FTC with three alliances', () => {
+  it('has no clock, takes every pick back in one press, and plays a bracket with a bye', async () => {
+    const d = await open('three', 'ftc', 'demo-fictional-ftc', 8);
+    try {
+      const slice = () => d.core.state().playoffs;
+      await ok(d.desk, `${S}settings`, { count: 3 });
+      await everyoneHere(d.desk, () => d.core.state());
+      await ok(d.desk, `${S}start`);
+      const seeds = slice().selection.seedOrder;
+      expect(slice().selection.run).toMatchObject({ size: 2, count: 3, clock: { mode: 'off' } });
+      await ok(d.desk, `${S}invite`, { team: seeds[7] });
+      await ok(d.desk, `${S}step`, { action: 'notHere' });
+      await ok(d.desk, `${S}restart`);
+      expect(slice().selection.status).toBe('none');
+      // The team that was not here is asked again; the others keep their answer.
+      expect(rollCallView(d.core.state()).missing).toEqual([seeds[7]]);
+      await ok(d.desk, '/api/playoffs/roll-call', { team: seeds[7], state: 'here' });
+      await ok(d.desk, `${S}start`);
+      for (let i = 0; i < 3; i += 1) {
+        await ok(d.desk, `${S}invite`, { team: seeds[5 + i] });
+        await ok(d.desk, `${S}step`, { action: 'joins' });
+      }
+      await ok(d.desk, `${S}finish`);
+      await ok(d.desk, '/api/playoffs/bracket/publish');
+      for (let i = 0; i < 12 && bracketView(d.core.state())!.champion === null; i += 1) {
+        const key = d.core.state().matches.order.find((k) => k in slice().bracket.matchSeries && d.core.state().matches.byKey[k]!.state === 'scheduled')!;
+        const s = slice().bracket.matchSeries[key]!;
+        d.clock.ms += 20 * 60_000;
+        await play(d, key, s.red < s.blue ? 'red' : 'blue');
+      }
+      expect(bracketView(d.core.state())).toMatchObject({ champion: 1, finalist: 2 });
+      expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+    } finally {
+      await d.core.close();
+    }
+  }, 120_000);
+});

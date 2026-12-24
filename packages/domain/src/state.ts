@@ -180,9 +180,75 @@ export interface PlayoffAnswer {
   response: 'accepted' | 'declined';
 }
 
+/** One clock for a pick or a break. It moves from `at` in the modes run and break; the others stand still. */
+export interface PickClock {
+  /** `hold` is a break that stands still, `ask` an alliance that was skipped before and is asked again. */
+  mode: 'next' | 'ask' | 'break' | 'hold' | 'run' | 'pause' | 'stop' | 'off';
+  leftMs: number;
+  ofMs: number;
+  at: string;
+  /** With `next`: it starts by itself after this wait. */
+  autoMs?: number;
+}
+
+export type SelectionStepKind = 'join' | 'no' | 'notHere' | 'here' | 'skip' | 'notReady' | 'noTeam';
+
+export interface SelectionStep {
+  kind: SelectionStepKind;
+  team?: string;
+  alliance?: number;
+  /** The desk gave the best team left to this alliance. */
+  given?: boolean;
+  eventId?: string;
+  /** What UNDO goes back to: the clock before this step. */
+  back?: PickClock;
+}
+
+export interface SelectionRun {
+  size: number;
+  /** Teams of an alliance that play a match. */
+  playing: number;
+  count: number;
+  /** For each round: 1 to 8, or 8 to 1 when false. */
+  down: boolean[];
+  skippedCaptains: boolean;
+  /** Teams that had left when selection started. */
+  absent: string[];
+  steps: SelectionStep[];
+  clock: PickClock;
+  invite: { team: string; alliance: number; at: string; clock: PickClock } | null;
+  /** Counts every press, so a press made on an older screen is refused. */
+  rev: number;
+}
+
+/** What the desk may set for alliance selection. */
+export interface SelectionSettings {
+  size: number;
+  /** Null: the official number for the teams that played. */
+  count: number | null;
+  down: boolean[];
+  skippedCaptains: boolean;
+  clockOn: boolean;
+  pickSec: number[];
+  breakBeforeSec: number;
+  breakSec: number;
+  warnSec: number;
+  sound: boolean;
+  /** Seconds until the next clock starts by itself. Null: by hand. */
+  autoSec: number | null;
+}
+
 /** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
 export interface PlayoffsSlice {
+  /** Only what the desk changed from the season's own values. */
+  settings?: Partial<SelectionSettings>;
+  /** Who answered the roll call before alliance selection. Absent until the first answer; a team that left is in `notPlaying`. */
+  rollCall?: { here: string[]; paged: string[]; clock: PickClock | null };
+  /** The teams that play the next match, in station order, for alliances the desk set. */
+  lineups?: Record<number, string[]>;
   selection: {
+    /** Set when selection runs step by step, with the rules of selection-run.ts. */
+    run?: SelectionRun;
     status: 'none' | 'open' | 'final';
     startedEventId: string | null;
     allianceCount: number;

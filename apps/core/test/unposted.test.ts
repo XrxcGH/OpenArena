@@ -15,6 +15,7 @@ import { initialState, type OpenArenaState } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'gw-admin-71x';
 const TEAMS_CSV = ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
@@ -257,6 +258,7 @@ describe('a committed result that is not posted yet', () => {
       await score(k, 5);
       await post(k);
     }
+    await everyoneHere(desk, () => core.state());
     await good(start());
   }, 60_000);
 

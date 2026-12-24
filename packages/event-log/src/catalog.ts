@@ -396,6 +396,38 @@ export interface AlliancesSelectionTakingPart {
   takingPart: boolean;
 }
 
+/** One press of alliance selection: a join, a no, a skip, a team that is not here, and so on, with the clock that follows. */
+export interface AlliancesSelectionStep {
+  kind: string;
+  team?: TeamNumber;
+  alliance?: number;
+  clock: object;
+}
+
+/** The pick clock was started, paused, or changed, or a team was invited. */
+export interface AlliancesSelectionClock {
+  clock: object;
+}
+
+/** What the desk changed for alliance selection: its sizes, its order, and its times. */
+export interface AlliancesSelectionSettings {
+  set: object;
+}
+
+/** Roll call before alliance selection: who is here, who is called to the field, and the clock. */
+export interface AlliancesRollCall {
+  here?: TeamNumber[];
+  notAsked?: TeamNumber[];
+  paged?: TeamNumber[];
+  clock?: object | null;
+}
+
+/** The teams of an alliance that play its next match, in station order. The others sit out. */
+export interface AlliancesLineupSet {
+  alliance: number;
+  teams: TeamNumber[];
+}
+
 /** A scheduled playoff match the bracket does not need, taken off the schedule. */
 export interface PlayoffMatchDropped {
   matchKey: string;
@@ -947,6 +979,11 @@ export interface EventPayloads {
   'alliances.selection.pick': AlliancesSelectionPick;
   'alliances.selection.undone': AlliancesSelectionUndone;
   'alliances.selection.takingPart': AlliancesSelectionTakingPart;
+  'alliances.selection.step': AlliancesSelectionStep;
+  'alliances.selection.clock': AlliancesSelectionClock;
+  'alliances.selection.settings': AlliancesSelectionSettings;
+  'alliances.rollCall': AlliancesRollCall;
+  'alliances.lineup.set': AlliancesLineupSet;
   'playoff.bracket.published': PlayoffBracketPublished;
   'playoff.bracket.advanced': PlayoffBracketAdvanced;
   'playoff.match.dropped': PlayoffMatchDropped;
@@ -1067,6 +1104,11 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'alliances.selection.pick': 'public',
   'alliances.selection.undone': 'public',
   'alliances.selection.takingPart': 'public',
+  'alliances.selection.step': 'public',
+  'alliances.selection.clock': 'public',
+  'alliances.selection.settings': 'public',
+  'alliances.rollCall': 'public',
+  'alliances.lineup.set': 'public',
   'playoff.bracket.published': 'public',
   'playoff.bracket.advanced': 'public',
   'playoff.match.dropped': 'public',
@@ -1173,6 +1215,11 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'alliances.selection.pick': ['alliance', 'team', 'pickNumber', 'response'],
   'alliances.selection.undone': ['supersedes'],
   'alliances.selection.takingPart': ['team', 'takingPart'],
+  'alliances.selection.step': ['kind', 'clock'],
+  'alliances.selection.clock': ['clock'],
+  'alliances.selection.settings': ['set'],
+  'alliances.rollCall': [],
+  'alliances.lineup.set': ['alliance', 'teams'],
   'playoff.bracket.published': ['format', 'series'],
   'playoff.bracket.advanced': ['seriesId', 'winner'],
   'playoff.match.dropped': ['matchKey', 'seriesId'],

@@ -12,6 +12,7 @@ import { formatAt, type AnyEnvelope, type EnvelopeInput, type MatchOutcome } fro
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  allianceMembers,
   answerProblem,
   bracketView,
   correctionInTheWay,
@@ -20,6 +21,7 @@ import {
   fewestPlayoffTeams,
   matchName,
   newPlayoffStart,
+  nextClock,
   playoffBreaks,
   notBackupSays,
   notSeededSays,
@@ -27,10 +29,14 @@ import {
   playoffTeamCount,
   playoffWinner,
   playoffWrites,
+  rollCallView,
+  runView,
   says,
   selectionCanFinish,
+  selectionPack,
   selectionRules,
   selectionSeeds,
+  selectionSettings,
   selectionView,
   seriesTitle,
   shapeFromProfile,
@@ -44,8 +50,9 @@ import {
   type PlayoffsSlice,
   type Role,
 } from '@openarena/domain';
-import { matchLengthSec } from '@openarena/schemas';
+import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+import { SelectionDesk } from './selection-desk.js';
 
 export interface PlayoffsDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -61,7 +68,19 @@ export class Playoffs {
   constructor(
     private readonly d: PlayoffsDeps,
     private readonly e: Engine,
-  ) {}
+  ) {
+    this.desk = new SelectionDesk({ state: d.state, now: d.now, pack: () => e.pack(), gate: (a) => this.#gate(a), write: (a, type, data) => this.#write(a, type, data), updated: (a) => this.#updated(a) });
+  }
+
+  /** The presses of roll call and of a selection that runs step by step. */
+  readonly desk: SelectionDesk;
+
+  /** The season with this event's alliance size and a bracket for every number of alliances. */
+  #season(): SeasonPack {
+    const pack = this.e.pack()!;
+    const { run } = this.#slice.selection;
+    return selectionPack(pack, { size: run?.size ?? selectionSettings(this.d.state(), pack).size });
+  }
 
   get #slice(): PlayoffsSlice {
     return this.d.state().playoffs ?? emptyPlayoffs();
@@ -118,16 +137,17 @@ export class Playoffs {
     const state = this.d.state();
     const standings = state.rankings.standings;
     if (!standings || !standings.asOfMatch || standings.rows.length === 0) return refuse(PLAYOFF_SAYS.noRankings);
-    const pack = this.e.pack()!;
+    const set = selectionSettings(state, this.e.pack()!);
+    const pack = selectionPack(this.e.pack()!, set);
     const rules = pack.alliances!;
     // A withdrawn team, or one with no counted match, is never seated as a captain or offered as a pick.
     const seedOrder = selectionSeeds(state);
     // Every team that played counts toward the bracket size; only the teams taking part fill the alliances.
     const teams = playoffTeamCount(state);
-    const out = slice.notPlaying ?? [];
+    const out = slice.selection.run ? selectionView(slice)!.out : (slice.notPlaying ?? []);
     const present = seedOrder.filter((t) => !out.includes(t)).length;
     const choices = allianceCountChoices(pack, teams, present);
-    const fallback = defaultChoice(pack, teams, this.e.settings(), present);
+    const fallback = defaultChoice(pack, teams, { allianceCount: set.count, playoffFormat: this.e.settings()!.playoffFormat }, present);
     const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
     const choice = choices.find((c) => c.count === count);
     if (!choice) {
@@ -143,7 +163,14 @@ export class Playoffs {
       const asOf = state.matches.byKey[standings.asOfMatch];
       return refuse(`${PLAYOFF_SAYS.openMatches(open.length)} ${PLAYOFF_SAYS.openMatchesTodo(asOf ? matchName(asOf.match) : standings.asOfMatch)}`);
     }
+    // Every team has a person at the field, or the desk marked it as left. The last gate, so a refusal before it says what else is wrong.
+    const missing = rollCallView(state).missing.filter((t) => !out.includes(t));
+    if (missing.length > 0) return refuse(PLAYOFF_SAYS.rollCallOpen(missing), 409, missing);
+    const run = { size: set.size, playing: this.e.pack()!.alliances!.size, count, down: set.down, skippedCaptains: set.skippedCaptains, absent: seedOrder.filter((t) => out.includes(t)) };
+    const at = this.d.now().toISOString();
+    const clock = nextClock(runView(seedOrder, { ...run, steps: [], clock: { mode: 'off', leftMs: 0, ofMs: 0, at }, invite: null, rev: 0 }), set, at);
     const ev = this.#write(actor, 'alliances.selection.started', {
+      run: { ...run, clock },
       allianceCount: count,
       picksPerAlliance: rules.picksPerAlliance,
       rules: 'serpentine',
@@ -171,6 +198,7 @@ export class Playoffs {
     if (typeof alliance !== 'number' || !Number.isInteger(alliance) || !team || (response !== 'accepted' && response !== 'declined')) {
       return refuse('The answer names an alliance, a team, and accepted or declined.', 422);
     }
+    if (slice.selection.run) return this.desk.answer(actor, { alliance, team, response });
     const view = selectionView(slice)!;
     const problem = answerProblem(view, selectionRules(slice), { alliance, team, response });
     if (problem) return refuse(problem === PLAYOFF_SAYS.notInRankings(team) ? notSeededSays(this.d.state(), team) : problem);
@@ -191,6 +219,7 @@ export class Playoffs {
     const team = typeof input.team === 'string' || typeof input.team === 'number' ? String(input.team).trim() : '';
     const takingPart = input.takingPart;
     if (!team || typeof takingPart !== 'boolean') return refuse('Name a team, and whether it is taking part.', 422);
+    if (slice.selection.run && slice.selection.status === 'open') return this.desk.takingPart(actor, team, takingPart);
     const problem = takingPartProblem(slice, team, takingPart);
     if (problem) return refuse(problem === PLAYOFF_SAYS.notInRankings(team) ? notSeededSays(this.d.state(), team) : problem);
     if (slice.selection.status === 'none' && !takingPart && !selectionSeeds(this.d.state()).includes(team)) return refuse(notSeededSays(this.d.state(), team));
@@ -199,7 +228,7 @@ export class Playoffs {
     return { ok: true, events, says: takingPart ? PLAYOFF_SAYS.back(team) : PLAYOFF_SAYS.out(team) };
   }
 
-  undo(actor: Actor): CommandResult {
+  undo(actor: Actor, input: { rev?: unknown } = {}): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
     const slice = this.#slice;
@@ -207,6 +236,7 @@ export class Playoffs {
     if (slice.selection.status === 'final' && slice.selection.finalEventId) {
       return { ok: true, events: [this.#write(actor, 'alliances.selection.undone', { supersedes: slice.selection.finalEventId })], says: PLAYOFF_SAYS.undoneFinal };
     }
+    if (slice.selection.run) return this.desk.undo(actor, input);
     const last = slice.selection.answers[slice.selection.answers.length - 1];
     if (slice.selection.status !== 'open' || !last) return refuse(PLAYOFF_SAYS.nothingToUndo);
     const events = [this.#write(actor, 'alliances.selection.undone', { supersedes: last.eventId }), this.#updated(actor)];
@@ -225,7 +255,8 @@ export class Playoffs {
       const alliance = view.onClock?.alliance ?? 1;
       return refuse(view.stuck ? `${PLAYOFF_SAYS.stuck(alliance)} ${PLAYOFF_SAYS.stuckTodo}` : PLAYOFF_SAYS.incomplete(alliance));
     }
-    const ev = this.#write(actor, 'alliances.final', { alliances: view.alliances.map((a) => ({ alliance: a.alliance, teams: a.lineup })), backupPool: view.available });
+    const pool = slice.selection.run ? view.available.filter((t) => !view.declined.includes(t)) : view.available;
+    const ev = this.#write(actor, 'alliances.final', { alliances: view.alliances.map((a) => ({ alliance: a.alliance, teams: allianceMembers(a) })), backupPool: pool });
     return { ok: true, events: [ev], says: PLAYOFF_SAYS.finished };
   }
 
@@ -244,7 +275,7 @@ export class Playoffs {
     const settings = this.e.settings()!;
     const fieldId = typeof input.fieldId === 'string' && input.fieldId ? input.fieldId : settings.fields[0]?.fieldId;
     if (!fieldId || !settings.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${String(input.fieldId ?? '')}" is not in the event settings.`, 422);
-    const pack = this.e.pack()!;
+    const pack = this.#season();
     const format = pack.playoffFormats.find((f) => f.id === slice.selection.formatId && f.alliances === slice.selection.allianceCount);
     if (!format) return refuse(PLAYOFF_SAYS.noFormat(slice.selection.allianceCount));
     const series = format.matches
@@ -274,8 +305,8 @@ export class Playoffs {
   callBackup(actor: Actor, input: { alliance?: unknown; replaced?: unknown; backup?: unknown }): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
-    if (!this.e.pack()!.alliances!.backups) return refuse(PLAYOFF_SAYS.noBackups);
     const slice = this.#slice;
+    if (!this.#season().alliances!.backups) return refuse(PLAYOFF_SAYS.noBackups);
     if (!slice.bracket.published) return refuse(PLAYOFF_SAYS.notFinished);
     const alliance = input.alliance;
     const replaced = typeof input.replaced === 'string' ? input.replaced : '';
@@ -287,6 +318,8 @@ export class Playoffs {
     if (a.backup) return refuse(PLAYOFF_SAYS.backupTwice(alliance));
     if (!a.lineup.includes(replaced)) return refuse(PLAYOFF_SAYS.replacedNotOn(replaced, alliance));
     if (!view.available.includes(backup)) return refuse(view.alliances.some((x) => x.lineup.includes(backup) || x.backup === backup) ? PLAYOFF_SAYS.backupNotFree(backup) : notBackupSays(this.d.state(), backup));
+    // A team that said no cannot come in as a backup either (FRC T606).
+    if (slice.selection.run && view.declined.includes(backup)) return refuse(PLAYOFF_SAYS.declinedBefore(backup));
     const state = this.d.state();
     const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
     if (mine.some((k) => BUSY.has(state.matches.byKey[k]?.state ?? ''))) return refuse(PLAYOFF_SAYS.backupBusy(alliance));
@@ -300,6 +333,32 @@ export class Playoffs {
       events.push(this.#reschedule(actor, record, { sides: this.#sides(s.red, s.blue) }));
     }
     return { ok: true, events, says: PLAYOFF_SAYS.backupDone(backup, replaced, alliance) };
+  }
+
+  /** Who of an alliance plays its next matches, in station order. The others sit out and stay on the alliance. */
+  setLineup(actor: Actor, input: { alliance?: unknown; teams?: unknown }): CommandResult {
+    const gate = this.#gate(actor);
+    if (gate) return gate;
+    const slice = this.#slice;
+    if (!slice.selection.run || slice.selection.status !== 'final') return refuse(PLAYOFF_SAYS.notFinished);
+    const { alliance } = input;
+    const teams = Array.isArray(input.teams) ? input.teams.map(String) : [];
+    if (typeof alliance !== 'number') return refuse('A lineup names the alliance and its teams.', 422);
+    const problem = this.desk.lineupProblem(alliance, teams);
+    if (problem) return refuse(problem);
+    const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
+    const record = (k: string) => this.d.state().matches.byKey[k];
+    if (mine.some((k) => BUSY.has(record(k)?.state ?? ''))) return refuse(PLAYOFF_SAYS.lineupBusy(alliance));
+    const events = [this.#write(actor, 'alliances.lineup.set', { alliance, teams })];
+    // A replay after a field fault keeps its teams (FRC T614, FTC C301).
+    const waiting = mine.map(record).filter((r) => r?.state === 'scheduled' && !r.isReplay);
+    for (const r of waiting) {
+      const s = slice.bracket.matchSeries[r!.match.matchKey]!;
+      events.push(this.#reschedule(actor, r!, { sides: this.#sides(s.red, s.blue) }));
+    }
+    const members = allianceMembers(selectionView(this.#slice)!.alliances.find((a) => a.alliance === alliance)!);
+    const replay = mine.some((k) => record(k)?.state === 'replayPending') ? ` ${PLAYOFF_SAYS.lineupReplay}` : '';
+    return { ok: true, events, says: `${PLAYOFF_SAYS.lineupSet(alliance, teams, members.filter((t) => !teams.includes(t)))}${replay}` };
   }
 
   /** After a commit or a correction: advance the bracket and schedule what is now known. One line says what moved. */
@@ -371,7 +430,7 @@ export class Playoffs {
     const matchSec = matchLengthSec(pack);
     const request = latestDraftId ? drafts[latestDraftId]?.request : undefined;
     const cycleSec = (request?.fit?.cycleOffered ? undefined : request?.cycleTimeSec) ?? Math.max(matchSec + pack.fieldResetSec, 300);
-    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: playoffBreaks(pack.playoffFormats, this.#slice.bracket.format?.id) };
+    return { cycleMs: cycleSec * 1000, matchMs: matchSec * 1000, resetMs: pack.fieldResetSec * 1000, restMs: (pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin) * 60_000, breaksMs: playoffBreaks(this.#season().playoffFormats, this.#slice.bracket.format?.id) };
   }
 
   /**
@@ -404,7 +463,13 @@ export class Playoffs {
     const view = selectionView(this.#slice);
     const profile = this.e.profile()!;
     const per = shapeFromProfile(profile, (this.e.settings()?.tables ?? []).map((t) => t.tableId)).teamsPerSide;
-    const lineup = (n: number) => (view?.alliances.find((a) => a.alliance === n)?.lineup ?? []).slice(0, per);
+    const { run } = this.#slice.selection;
+    const middle = this.e.pack()?.alliances?.selection?.captainInMiddle === true;
+    const lineup = (n: number) => {
+      const teams = (view?.alliances.find((a) => a.alliance === n)?.lineup ?? []).slice(0, per);
+      // Until the desk sets who plays: first pick, captain, second pick where the manual puts the captain in the middle.
+      return run && middle && !this.#slice.lineups?.[n] && teams.length > 1 ? [teams[1]!, teams[0]!, ...teams.slice(2)] : teams;
+    };
     return [
       { id: 'red', teams: lineup(red) },
       { id: 'blue', teams: lineup(blue) },

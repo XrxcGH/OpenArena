@@ -17,6 +17,8 @@ export * from './exports.js';
 export * from './schedule-edit.js';
 export * from './playoff-says.js';
 export * from './alliance-selection.js';
+export * from './bracket-byes.js';
+export * from './selection-run.js';
 export * from './playoffs.js';
 export * from './playoff-times.js';
 export * from './unposted.js';

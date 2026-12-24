@@ -23,6 +23,8 @@ import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPane
 import { ARENA_WORDS, LATE, STATUS_CARD_LABELS, withDay } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, renderBreakdown, renderHalf, renderQueueRow, renderRail, renderSaysWhy, renderSteps, renderTag, renderTicker, showPanel } from '../shared/views.js';
+import { hideSelection, renderSelection } from './selection.js';
+import { selectionOf } from './selection-view.js';
 import { asPostedPreview, beforeFirstMatch, clockTime, dayTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
 
 /** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
@@ -108,7 +110,10 @@ function render(live) {
   byId('says').toggleAttribute('data-long', (state.alerts.statusCard?.message.length ?? 0) > LONG_MESSAGE);
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
-  const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));
+  // Once selection has started, a posted score no longer holds the screen.
+  const holdMs = selectionOf(state)?.phase === 'pick' ? 0 : resultHoldMs(state, params);
+  const shown = displayRecord(state, ctx.posted, ctx.now(), holdMs, params.get('field'));
+  if (shown || state.alerts.statusCard) hideSelection();
   if (shown) {
     renderMatch(ctx, shown, labels);
     return;
@@ -127,6 +132,12 @@ function render(live) {
     setText(byId('card-return'), returnLine(card, ctx.now(), wallClock));
     setText(byId('record-line'), '');
     setRows({});
+    return;
+  }
+
+  // Roll call and alliance selection hold the screen with a page of their own.
+  if (renderSelection(ctx)) {
+    byId('standby').classList.add('fs-hidden');
     return;
   }
 

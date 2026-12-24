@@ -350,6 +350,13 @@ function checkAlliances(add: Add, a: unknown, playoffFormats: unknown): void {
   }
   for (const key of ['captainPromotion', 'declinedCannotBePicked', 'backups']) bool(add, a, key, 'alliances.');
   if (a.incompleteAlliances !== undefined && typeof a.incompleteAlliances !== 'boolean') add('alliances.incompleteAlliances', 'incompleteAlliances must be true or false when present.');
+  if (a.selection !== undefined) {
+    const s = a.selection;
+    const seconds = (n: unknown): boolean => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    if (!isObject(s) || !Array.isArray(s.pickSec) || s.pickSec.length === 0 || ![...s.pickSec, s.breakBeforeSec, s.breakSec].every(seconds) || typeof s.skippedCaptains !== 'boolean' || typeof s.captainInMiddle !== 'boolean') {
+      add('alliances.selection', 'selection needs pickSec, breakBeforeSec, and breakSec in whole seconds, and skippedCaptains and captainInMiddle as true or false.');
+    }
+  }
   let lastMax = 0;
   arr(add, a, 'allianceCountByTeams', 'alliances.').forEach((row, i) => {
     const path = `alliances.allianceCountByTeams[${i}]`;

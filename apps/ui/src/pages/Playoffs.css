@@ -21,8 +21,14 @@
   max-width: 100%;
 }
 /* Team numbers never shorten; names do. */
-.po-team .num,
+/* Four numbers and a result are wider than a card: they go on a second line. */
+.po-alliance {
+  white-space: nowrap;
+}
 .po-teams {
+  min-width: 0;
+}
+.po-team .num {
   white-space: nowrap;
   flex: none;
 }
@@ -43,6 +49,7 @@
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   gap: var(--space-4);
   align-items: start;
+  margin-bottom: var(--space-3);
 }
 .po-column h3 {
   margin: 0 0 var(--space-2);
