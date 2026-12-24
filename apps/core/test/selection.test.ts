@@ -1,5 +1,5 @@
 /** Alliance selection through the API: roll call first, one press at a time, alliances of 4, and who sits out. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { boardSides } from '../../../surfaces/shared/board-view.js';
 import { findBrowser, startDisplay } from '../../../surfaces/test/browser.js';
 import { Device } from './device.js';
+import { disk, until, useHeldDisk, within } from './held-disk.js';
 import { everyoneHere } from './roll-call.js';
 
 const CODE = 'sel-admin-k7q';
@@ -323,6 +324,72 @@ describe('FRC alliances of 4', () => {
     } finally {
       await page.close();
     }
+  });
+});
+
+describe('a pick on a disk that refuses, hangs, or loses its power', () => {
+  let d: Desk;
+  let undo: () => void;
+  beforeAll(async () => {
+    undo = useHeldDisk();
+    d = await open('saves', 'ftc', 'demo-fictional-ftc', 8);
+    await ok(d.admin, '/api/event/rules', { changes: [{ key: 'selection.allianceCount', value: 3 }] });
+    await everyoneHere(d.desk, () => d.core.state());
+    await ok(d.desk, `${S}start`);
+  }, 120_000);
+  afterAll(async () => {
+    disk.reset();
+    await d.core.close();
+    undo();
+  });
+  const run = () => d.core.state().playoffs.selection.run!;
+  const seed = (rank: number) => d.core.state().playoffs.selection.seedOrder[rank - 1]!;
+  /** What a page that opens now shows of the first alliance. */
+  const shown = async () => JSON.stringify((await d.desk.get('/api/public-state')).body.playoffs);
+
+  it('is not there after a refusal, and takes the same press again', async () => {
+    await ok(d.desk, `${S}invite`, { team: seed(5), rev: run().rev });
+    const was = [run().rev, await shown()];
+    const joins = { action: 'joins', rev: run().rev };
+    disk.refuse = () => true;
+    expect((await d.desk.post(`${S}step`, joins)).status).toBe(500);
+    disk.reset();
+    expect([run().rev, await shown()]).toEqual(was);
+    await ok(d.desk, `${S}step`, joins);
+    expect(run().steps).toHaveLength(1);
+  });
+
+  it('shows on the screens once it is saved, and counts once when it is pressed twice', async () => {
+    await ok(d.desk, `${S}invite`, { team: seed(6), rev: run().rev });
+    const was = await shown();
+    const joins = { action: 'joins', rev: run().rev };
+    disk.hold = true;
+    const first = d.desk.post(`${S}step`, joins);
+    await until(() => run().steps.length === 2);
+    const second = d.desk.post(`${S}step`, joins);
+    expect(await within(Promise.race([first, second]), 1000)).toBe('pending');
+    expect(await shown()).toBe(was);
+    disk.release();
+    expect([(await first).status, (await second).status]).toEqual([200, 409]);
+    expect(run().steps).toHaveLength(2);
+    expect(await shown()).not.toBe(was);
+  });
+
+  it('goes on after a power cut between the pick and the list of the alliances', async () => {
+    await ok(d.desk, `${S}invite`, { team: seed(7), rev: run().rev });
+    await ok(d.desk, `${S}step`, { action: 'joins', rev: run().rev });
+    const { port } = d.core;
+    const log = join(root, 'saves', 'data', 'logs', `${encodeURIComponent('openarena:sel-saves')}.ndjson`);
+    const lines = readFileSync(log, 'utf8').split('\n');
+    const pick = lines.map((l) => l.includes('"type":"alliances.selection.step"')).lastIndexOf(true);
+    await d.core.close();
+    writeFileSync(log, `${lines.slice(0, pick + 1).join('\n')}\n`);
+    rmSync(join(root, 'saves', 'data', 'snapshots'), { recursive: true, force: true });
+    d.core = await startCore({ dataDir: join(root, 'saves', 'data'), settingsDir: join(root, 'saves', 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port, eventKey: 'sel-saves', program: 'ftc', version: 'test' }, { loopbackIsDesk: false, now: () => new Date(d.clock.ms) });
+    expect(run().steps).toHaveLength(3);
+    await ok(d.desk, `${S}finish`);
+    expect(selectionView(d.core.state().playoffs)!.alliances.map((a) => a.members)).toEqual([[seed(1), seed(5)], [seed(2), seed(6)], [seed(3), seed(7)]]);
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
   });
 });
 

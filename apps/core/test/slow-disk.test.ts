@@ -70,6 +70,8 @@ let port = 0;
 let child: ChildProcess;
 let out = '';
 let stood: unknown[] = [];
+/** When each heartbeat came. The desktop app ends a core that sends none for 10 s. */
+let beats: number[] = [];
 let sent = 0;
 let admin: Device;
 let tablet: Device;
@@ -99,7 +101,7 @@ async function start(): Promise<void> {
   });
   child.stdout!.on('data', (b) => (out += b));
   child.stderr!.on('data', (b) => (out += b));
-  child.on('message', (m: { t?: string }) => void (m.t === 'stood' && stood.push(m)));
+  child.on('message', (m: { t?: string }) => void (m.t === 'stood' ? stood.push(m) : m.t === 'heartbeat' && beats.push(performance.now())));
   for (const end = Date.now() + 20_000; !out.includes('is serving'); await wait(20)) {
     if (Date.now() > end || child.exitCode !== null) throw new Error(`The core did not start. ${out}`);
   }
@@ -199,6 +201,7 @@ describe('a disk that hangs', () => {
     await until((s) => s.opMode?.state === 'running');
     const tv = await screen();
     stood = [];
+    beats = [performance.now()];
 
     // Scores go in all the time, and each answer is kept with the moment it came.
     const entries: Array<{ seq: number; status: number; at: number; says: string }> = [];
@@ -251,11 +254,14 @@ describe('a disk that hangs', () => {
     if (inHang) expect(answer.body.saved, say).toBe(false);
     expect((await admin.get('/api/public-state')).body.matches.byKey[matchKey].state).toBe('aborted');
 
+    // It never goes quiet, so the desktop app never restarts a core that only waits for the disk.
+    const quiet = () => Math.max(...[...beats, performance.now()].map((at, i, all) => (i === 0 ? 0 : at - all[i - 1]!)));
     if (round.kill) await wait(random(Math.min(round.ms, 2000)) + (round.only === 'log' ? 300 : 0));
     else await wait(Math.max(0, hungAt + round.ms - performance.now()) + 300);
     // Without a kill the stop gets on the disk by itself, however busy the computer is.
     const stopLogged = () => logEvents().events.some((e) => e.type === 'match.aborted' && (e.data as { matchKey?: string }).matchKey === matchKey);
     if (!round.kill) for (const end = performance.now() + 5000; !stopLogged() && performance.now() < end; ) await wait(50);
+    expect(quiet(), `the longest time without a heartbeat in ms, ${say}`).toBeLessThan(3000);
     if (round.kill) await kill();
     going = false;
     await Promise.all([scorer, reader]);

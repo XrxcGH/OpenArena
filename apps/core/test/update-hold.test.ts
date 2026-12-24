@@ -10,6 +10,7 @@ import { EventLibrary } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
 import { updateHold, updateRefusal, type HoldFacts } from '../src/update-hold.js';
 import { Device } from './device.js';
+import { disk, until, useHeldDisk, within } from './held-disk.js';
 
 const EVENT = { startDate: '2027-01-16', endDate: '2027-01-17', timeZone: 'America/Los_Angeles' };
 const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, restore: false, tablets: 0, backedUp: true, backsUp: true, others: [], now: new Date('2027-01-10T18:00:00Z'), ...over });
@@ -148,6 +149,24 @@ describe('a running core', () => {
     expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
     expect(core.updateHold().backedUp).toBe(true);
     expect(existsSync(join(dir, 'events', 'shop-a', 'event.json'))).toBe(true);
+  });
+
+  it('refuses when a match is loaded while the backup waits for the disk', async () => {
+    const undo = useHeldDisk();
+    try {
+      const base = { program: 'ftc', eventKey: 'shop-a', source: 'openarena', confidence: 'authoritative', visibility: 'public' } as const;
+      const sides = [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99903'] }];
+      core.append({ ...base, type: 'match.scheduled', data: { matchKey: 'Q1', level: 'qualification', number: 1, fieldId: '1', scheduledStart: '2027-01-16T09:00:00.000-08:00', sides } } as never);
+      disk.hold = true;
+      const answer = core.prepareUpdate(true);
+      expect(await within(answer, 200)).toBe('pending');
+      core.append({ ...base, type: 'match.loaded', data: { matchKey: 'Q1', fieldId: '1', isReplay: false, sides } } as never);
+      disk.release();
+      expect(await answer).toContain('Qualification 1');
+      await until(() => core.updateHold().match);
+    } finally {
+      undo();
+    }
   });
 
   it('sees the other events in the folder, and one it cannot read only while it is new', async () => {
