@@ -11,7 +11,7 @@ import ftc from '@openarena/schemas/data/packs/ftc-2026-27-biobuzz.json';
 import { barView, boardSides, cardFrame, clockTime, fieldTag, goLine, plateOf } from '../shared/board-view.js';
 import type { Timing } from '../shared/clock.js';
 import type { MatchRecord, MatchResult, PublicState } from '../shared/model.js';
-import { asPostedPreview, beforeFirstMatch, comingUp, matchFrame, nextFrame, type BoardFrame, type NextFrame, type ResultFrame } from '../display/frame.js';
+import { asPostedPreview, beforeFirstMatch, comingUp, firstMatchWords, matchFrame, nextFrame, type BoardFrame, type NextFrame, type ResultFrame } from '../display/frame.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
 const pack = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
@@ -191,6 +191,9 @@ describe('up next', () => {
     expect(beforeFirstMatch(stateWith([record(1, 'scheduled', red, blue)]))).toBe(true);
     expect(beforeFirstMatch(stateWith([record(1, 'posted', red, blue)]))).toBe(false);
     expect(beforeFirstMatch(stateWith([]))).toBe(false);
+    const morning = stateWith([record(1, 'scheduled', red, blue)]);
+    expect(firstMatchWords(morning, T0 - 60_000, null)).toBe(`First match: ${clockTime(T0)}`);
+    expect(firstMatchWords(morning, T0 + 12 * 60_000, null)).toBe('The first match comes soon.');
   });
 });
 

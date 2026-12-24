@@ -26,7 +26,7 @@ import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
-import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, finalsLine, matchFrame, nextFrame } from './frame.js';
+import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, finalsLine, firstMatchWords, matchFrame, nextFrame } from './frame.js';
 import { renderBracket } from './bracket.js';
 
 const PARAMS = new URLSearchParams(location.search);
@@ -175,7 +175,7 @@ function render(live) {
   } else {
     show('idle', 'calm', null, event);
     const el = byId('idle');
-    const lines = [event || 'OpenArena', event ? plan.standby.what : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
+    const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
     if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
   }
 }

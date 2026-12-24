@@ -143,6 +143,12 @@ export function comingUp(state, nowMs, fieldId, labels) {
   return up ? { code: codeOf(up.record.match), time: up.atMs === null ? '' : dayTime(up.atMs, nowMs).toUpperCase(), sides: rowSides(state, up.record, labels) } : null;
 }
 
+/** What the audience reads under the event's name before the first match. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId */
+export function firstMatchWords(state, nowMs, fieldId) {
+  const up = upcomingWithTimes(state, nowMs, fieldId)[0];
+  return up && up.atMs !== null && up.atMs > nowMs ? `First match: ${dayTime(up.atMs, nowMs)}` : 'The first match comes soon.';
+}
+
 /** The part of the event a delay card stands in: QUALIFICATION or PLAYOFFS. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId @param {MatchRecord} [record] The match that is loaded. */
 export function delayPart(state, nowMs, fieldId, record) {
   return partOf(state, (record ?? upcomingWithTimes(state, nowMs, fieldId)[0]?.record)?.match.level);
