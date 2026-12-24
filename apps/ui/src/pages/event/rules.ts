@@ -143,7 +143,9 @@ export function useRules(): Rules {
     from.current = { ...from.current, ...valuesOf(after, Object.keys(from.current).filter((k) => k in values || (k.startsWith('goal.') && 'event.tier' in values))) };
     // Only what is still as it was sent: a press made while it was on its way stays.
     setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in values) || values[k] !== v)));
-    const step = undoStep(before, after, values);
+    // A value that another desk had set to the same already is not this page's to take back.
+    const changed = r.changed as string[] | undefined;
+    const step = undoStep(before, after, changed ? Object.fromEntries(Object.entries(values).filter(([k]) => changed.includes(k))) : values);
     if (isUndo) setSteps((s) => s.slice(0, -1));
     else if (step) setSteps((s) => [...s.slice(-19), step]);
     return null;

@@ -199,10 +199,93 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     expect(core.state().schedule.day!.plan.crewLunchMin).toBe(60);
   });
 
+  it('has no undo for what another desk had just set to the same', { timeout: 60_000 }, async () => {
+    const crew = (await first.get('/api/crew')).body;
+    const setup = crew.setup ?? crew.starting;
+    await good(first, '/api/crew/setup', { setup: { ...setup, headReferee: 'tablet' } });
+    await open();
+    await press('Crew');
+    await until(button('At the desk'));
+    await good(first, '/api/crew/setup', { setup: { ...setup, headReferee: 'desk' }, from: { ...setup, headReferee: 'tablet' } });
+    await press('At the desk');
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(await page.run(`Boolean(${button('Undo: back to')})`)).toBe(false);
+    // The same for a setting of the event.
+    await press('Event');
+    await press('MATCH TIMES');
+    const plus = `document.querySelector('[aria-label="Raise AUTO"]')`;
+    await until(plus);
+    await page.run(`${plus}.click()`);
+    await good(first, '/api/event/rules', { changes: [{ key: 'match.autoSec', value: 22 }], keepTimes: true });
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(core.state().event.rules).toMatchObject({ 'match.autoSec': 22 });
+    expect(await page.run(`Boolean(${button('UNDO')})`)).toBe(false);
+  });
+
+  it('a save whose answer was lost does not hold the page, and is not taken for a change of another desk', { timeout: 90_000 }, async () => {
+    await open();
+    await press('Day plan');
+    await press('Questions');
+    await press('More');
+    const rest = 'document.querySelector(\'[aria-label="Rest between matches: more"]\')';
+    await until(rest);
+    const before = core.state().schedule.day!;
+    // The core saves this one, and its answer never comes.
+    relay.swallow = '{"ok":true,"seq":';
+    await page.run(`${rest}.click()`);
+    for (const from = performance.now(); core.state().schedule.day!.rev === before.rev && performance.now() - from < 5000; ) await new Promise((r) => setTimeout(r, 20));
+    expect(core.state().schedule.day!.rev).toBe(before.rev + 1);
+    relay.cut();
+    await until("document.querySelector('.standby')?.checkVisibility()", 9000);
+    relay.mend();
+    // The browser first tries its other old connections, which this relay never brings back.
+    await until(`${rest}?.checkVisibility()`, 30_000);
+    await until("document.body.innerText.toUpperCase().includes('NOT SAVED YET')", 9000);
+    await shot('second-desk-answer-lost');
+    await page.run(`${rest}.click()`);
+    for (const from = performance.now(); core.state().schedule.day!.rev < before.rev + 2 && performance.now() - from < 8000; ) await new Promise((r) => setTimeout(r, 20));
+    const step = core.state().schedule.day!.previous!.restMin - before.plan.restMin;
+    expect(step).toBeGreaterThan(0);
+    expect(core.state().schedule.day!.plan.restMin).toBe(before.plan.restMin + 2 * step);
+    expect(await page.run('document.body.innerText')).not.toContain('changed in another window');
+    await until(button('Undo'));
+  });
+
   it('sends the pit areas just as the core has them', async () => {
     const labels = { style: 'letters', startRow: 'A', startNumber: 1, skipClosed: false };
     const cells = [{ row: 2, column: 3, use: 'blocked', label: '' }, { row: 1, column: 2, use: 'reserved', label: 'Machine shop' }];
     const { pits } = await good(first, '/api/pits/layout', { areas: [{ name: 'Pits', rows: 4, columns: 8, labels, cells }] });
     await good(second, '/api/pits/layout', { areas: areasOf(pits.areas.map(draftOf)), from: areasOf(pits.areas.map(draftOf)) });
+  });
+
+  it('first setup: a later step still tells of what another desk typed there', { timeout: 60_000 }, async () => {
+    const other = await startCore({ dataDir: join(root, 'data-new'), settingsDir: join(root, 'machine-new'), lan: false, surfacesDir: null, uiDir: join(root, 'ui'), host: '127.0.0.1', port: 0, eventKey: 'two-new', program: 'frc', version: 'test' });
+    try {
+      const base = () => `http://127.0.0.1:${other.port}`;
+      const [one, two] = [new Device(base), new Device(base)];
+      await good(one, '/api/wizard/admin-code', { code: CODE, confirm: CODE });
+      await good(one, '/api/event/settings', { settings: { hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', programId: 'frc', seasonPackId: 'frc-2026-rebuilt', fieldSystemMode: 'allInOne' } });
+      await good(two, '/api/session/sign-in', { role: 'admin', code: CODE });
+      await page.visit(`${base()}/app/`, SIZE, "document.querySelector('#host-name')", two.cookies);
+      const day = new Date().toISOString().slice(0, 10);
+      const typed = { name: 'First name', eventKey: 'first-key', startDate: day, endDate: day, timeZone: TZ };
+      await good(one, '/api/event/settings', { settings: typed });
+      await press('Save and continue');
+      await until("document.querySelector('#program')");
+      await press('Save and continue');
+      await until("document.querySelector('#ev-name')");
+      await page.run('new Promise((r) => setTimeout(r, 100))');
+      await type('#ev-name', 'Second name');
+      await type('#ev-short', 'Second');
+      for (const id of ['#ev-start', '#ev-end']) await type(id, day);
+      await type('#ev-tz', TZ);
+      await press('Save and continue');
+      await until("document.querySelector('.problems')");
+      expect(await page.run("document.querySelector('.problems').textContent")).toContain('event name, now "First name"');
+      await shot('second-desk-setup');
+      expect(JSON.parse(readFileSync(join(root, 'data-new', 'event.json'), 'utf8')).name).toBe('First name');
+    } finally {
+      await other.close();
+    }
   });
 });

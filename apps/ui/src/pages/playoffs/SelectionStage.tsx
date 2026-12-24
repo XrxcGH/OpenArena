@@ -25,7 +25,8 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const now = useNow(200);
   /** The steps pressed in this window. To take back one of another desk, UNDO asks first. */
   const [mine, setMine] = useKept<string[]>(`selectionMine|${selection.startedEventId}`, () => []);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  /** `rev`: the step it was opened on. Another desk's step meanwhile makes its answer an old press, which the core refuses. */
+  const [dialog, setDialog] = useState<(Dialog & { rev: number }) | null>(null);
   const s = selectionSettings(state, pack);
   const v = runView(seeds, run);
   const c = clockNow(run.clock, now);
@@ -34,7 +35,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const send = (path: string, body: Record<string, unknown> = {}) => {
     if (act.busy || !settled()) return;
     setDialog(null);
-    void act.run(`${S}${path}`, { ...body, rev: run.rev }).then((r) => {
+    void act.run(`${S}${path}`, { ...body, rev: dialog?.rev ?? run.rev }).then((r) => {
       const id = (r.result as { stepId?: string } | undefined)?.stepId;
       if (r.ok && id) setMine((m) => [...m, id]);
     });
@@ -42,7 +43,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const clock = (action: string, more: object = {}) => send('clock', { action, ...more });
   const step = (action: string, more: object = {}) => send('step', { action, ...more });
   const ask = (d: Dialog) => {
-    if (!act.busy && settled()) setDialog(d);
+    if (!act.busy && settled()) setDialog({ ...d, rev: run.rev });
   };
   const nameOf = (team: string) => state.teams.byNumber[team]?.displayName ?? '';
   const own = v.now > 0 ? v.alliances[v.now - 1]! : [];

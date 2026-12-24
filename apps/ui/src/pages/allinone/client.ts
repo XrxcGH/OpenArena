@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coreNow } from '../../lib/coreClock.js';
-import { linkBack, linkDown, readSignal } from '../../lib/link.js';
+import { linkBack, linkDown, readSignal, saveSignal } from '../../lib/link.js';
 import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
@@ -35,7 +35,7 @@ const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not
 export async function post(path: string, body: unknown = {}): Promise<Reply> {
   try {
     if (linkDown.get()) return NO_ANSWER();
-    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what) })));
+    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: saveSignal() })));
     return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch {
     return NO_ANSWER();

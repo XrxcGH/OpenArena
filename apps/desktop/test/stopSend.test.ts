@@ -67,6 +67,18 @@ describe('sending one press of the Stop All key', () => {
     expect([most, first]).toEqual([3, true]);
   });
 
+  it('sends from a browser that has no AbortSignal.any', async () => {
+    const any = AbortSignal.any;
+    (AbortSignal as { any?: unknown }).any = undefined;
+    try {
+      const c = await core((n) => (n < 2 ? null : { ok: true, stops: [] }));
+      expect((await sendStopAll('F13', deps(() => c.origin), () => undefined)).ok).toBe(true);
+      expect(c.got).toHaveLength(2);
+    } finally {
+      AbortSignal.any = any;
+    }
+  });
+
   it('keeps on while the core restarts on another port, and gives up only when it is gone', async () => {
     let origin: string | null = null;
     const waits: SendResult[] = [];

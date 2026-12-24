@@ -70,6 +70,7 @@ export function ruleRoutes(kit: DeskKit): void {
       if (tight) return refuse(ctx, 409, tight, { ask: 'keepTimes' });
     }
     const follow = deps.watchRules();
+    const before = new Map(rows()!.map((r) => [r.key, r.value]));
     const level = p.event.eventTier === undefined ? [] : [{ key: 'event.tier', from: eventValue('event.tier', settings!), to: p.event.eventTier }];
     if (Object.keys(p.event).length > 0) {
       const event = { ...deps.events.event!, ...p.event };
@@ -82,7 +83,9 @@ export function ruleRoutes(kit: DeskKit): void {
     // A fix is always on record with its reason, also one of the event level, which is kept with the event.
     if (p.rules.length > 0 || (fix && level.length > 0)) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], ...(fix && level.length > 0 ? { event: level } : {}), byRole: by, ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', by);
     follow(by);
-    answer(ctx);
+    // Only what this save changed: a value that was so already is no change of this page, and not its to undo.
+    const after = new Map(rows()!.map((r) => [r.key, r.value]));
+    answer(ctx, { changed: wanted.map((w) => w.key).filter((k) => before.get(k) !== after.get(k)) });
   };
 
   on('POST', '/api/event/rules', (ctx) => save(ctx, false));

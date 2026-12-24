@@ -67,15 +67,17 @@ export function Wizard() {
       settings[f] = draft[f];
       from[f] = base[f] ?? null;
     }
+    // Only the fields of this step: what another desk changed in a later one is still told there.
+    const seen = (now: StoredEvent) => setBase((b) => ({ ...b, ...Object.fromEntries(fields.map((f) => [f, now[f]])) }));
     setBusy(true);
     const r = await post<{ event: StoredEvent }>('/api/event/settings', { settings, from });
     setBusy(false);
     if (!r.ok) {
-      if (r.code === 'settingsChanged') setBase(r.body!.event as StoredEvent);
+      if (r.code === 'settingsChanged') seen(r.body!.event as StoredEvent);
       setProblems(r.problems ?? [r.says]);
       return false;
     }
-    setBase(r.event);
+    seen(r.event);
     setProblems([]);
     await refresh();
     return true;

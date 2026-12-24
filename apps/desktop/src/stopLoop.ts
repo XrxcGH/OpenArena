@@ -19,7 +19,8 @@ export const STOP_ALL_WAITING = 'OpenArena does not answer yet, so Stop All is n
 
 export interface Press {
   id: string;
-  at: number;
+  /** Null when the sender does not know the core's time yet. The core then stops everything. */
+  at: number | null;
 }
 
 export interface StopLoopDeps<T> {
@@ -48,6 +49,7 @@ export function sendPress<T>(press: Press, deps: StopLoopDeps<T>, sent = false, 
       if (ended.signal.aborted) return;
       clearTimeout(timer);
       ended.abort();
+      for (const c of open) c.abort();
       resolve(r);
     };
     const tell = () => {
@@ -80,7 +82,7 @@ export function sendPress<T>(press: Press, deps: StopLoopDeps<T>, sent = false, 
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...deps.extra, press: { ...press, copy } }),
-        signal: AbortSignal.any([ended.signal, copyEnd.signal]),
+        signal: copyEnd.signal,
       })
         .then(async (res) => settle(deps.read(res.status, await res.json().catch(() => null))))
         .catch(() => {

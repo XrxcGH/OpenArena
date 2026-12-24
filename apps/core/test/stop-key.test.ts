@@ -123,6 +123,9 @@ describe('the desktop Stop All key', () => {
     expect(stateOf(2)).toBe('running');
     // A copy of a press this core was up for stops what runs.
     expect(await post({ id: 'c', at: Date.now(), copy: 2 })).toMatchObject({ aborted: ['Q2'] });
+    // So does a copy from a page that does not know the core's time yet.
+    start(3);
+    expect(await post({ id: 'd', at: null, copy: 2 })).toMatchObject({ aborted: ['Q3'] });
   });
 
   it('stops a match an earlier core left running, also when the clock was set back after its start', async () => {

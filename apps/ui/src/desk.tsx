@@ -6,7 +6,7 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { linkDown, readSignal } from './lib/link.js';
+import { linkDown, readSignal, saveSignal } from './lib/link.js';
 import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(): Promise<DeskInfo> {
@@ -27,6 +27,7 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body ?? {}),
+        signal: saveSignal(),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       return { res, data, status: res.status, signIn: data.signIn };

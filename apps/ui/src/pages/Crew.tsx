@@ -72,7 +72,7 @@ export function CrewPage({ state }: PageProps) {
     if (!r.ok) return r;
     const next = r as unknown as CrewView;
     show(next);
-    if (!names) setUndo(before && words && next.setup ? { words, setup: before, after: next.setup } : null);
+    if (!names) setUndo(before && words && next.setup && r.changed !== false ? { words, setup: before, after: next.setup } : null);
     act.clear();
     return r;
   };

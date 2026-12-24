@@ -1,5 +1,5 @@
 import type { OpenArenaState } from '@openarena/domain';
-import { LINK_MS } from './lib/link.js';
+import { LINK_MS, endAfter } from './lib/link.js';
 
 export type CoreStatus =
   | { kind: 'connecting' }
@@ -9,7 +9,7 @@ export type CoreStatus =
 
 /** Reads full state from the core, with the core's own time at the answer (to the second). This page may run on a computer with another clock. */
 export async function fetchState(): Promise<{ state: OpenArenaState; coreNow: number }> {
-  const res = await fetch('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(LINK_MS) });
+  const res = await fetch('/api/state', { cache: 'no-store', signal: endAfter(LINK_MS) });
   if (!res.ok) throw new Error(`state ${res.status}`);
   return { state: (await res.json()) as OpenArenaState, coreNow: Date.parse(res.headers.get('date') ?? '') };
 }

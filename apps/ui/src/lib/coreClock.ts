@@ -4,10 +4,16 @@
  * it does not fit, somebody set one of the two clocks and the core is asked for its exact time.
  */
 
+import { endAfter } from './link.js';
+
 let offset = 0;
 /** The core's exact time was read at least once. */
 let measured = false;
 let measuring = false;
+
+/** An answer of the core gave its time, at least to a second or two. */
+let known = false;
+export const coreTimeKnown = (): boolean => known;
 
 /** The core's time, in ms. */
 export const coreNow = (): number => Date.now() + offset;
@@ -25,11 +31,12 @@ export async function followCore(answeredAt: number): Promise<void> {
   if (measuring || (measured && !(behind < -FITS_MS.ahead || behind > FITS_MS.behind))) return;
   // The state answer is right to a second or two: far better than another computer's own clock while the exact time is read.
   if (Number.isFinite(answeredAt) && (!measured || Math.abs(behind) > ROUGH_MS)) offset = answeredAt + 500 - Date.now();
+  known ||= Number.isFinite(answeredAt);
   measuring = true;
   try {
     const sent = Date.now();
     const tick = performance.now();
-    const res = await fetch('/api/time', { cache: 'no-store', signal: AbortSignal.timeout(SLOW_MS) });
+    const res = await fetch('/api/time', { cache: 'no-store', signal: endAfter(SLOW_MS) });
     const { now } = (await res.json()) as { now: number };
     const took = performance.now() - tick;
     if (!Number.isFinite(now) || took > SLOW_MS) return;

@@ -288,6 +288,14 @@ describe('two desks on one schedule and one selection', () => {
     expect(runs).toEqual([]);
     await click(button('TAKE IT BACK'));
     expect(runs).toEqual([['/api/playoffs/selection/undo', { rev: 2 }]]);
+    // That desk presses one more while the question is open: the answer still names the step that was asked about.
+    await click(tile('UNDO'));
+    const { selection } = s.playoffs;
+    s.playoffs.selection = { ...selection, run: { ...selection.run!, steps: [...selection.run!.steps, { kind: 'join', team: '99904', alliance: 2, eventId: 'theirs too' }], rev: 3 } } as never;
+    await draw(desk(), page);
+    await new Promise((r) => setTimeout(r, 450));
+    await click(button('TAKE IT BACK'));
+    expect(runs[1]).toEqual(['/api/playoffs/selection/undo', { rev: 2 }]);
   });
 });
 

@@ -1,7 +1,7 @@
 /** Two desks that change the same thing at once: the second hears of it and nothing is lost, and an undo takes back only what its own desk did. */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { firstDayPlan, type DayPlan } from '@openarena/domain';
+import { firstDayPlan, selectionChanges, selectionChangesFrom, selectionSettings, type DayPlan } from '@openarena/domain';
 import { seasonOf } from '../src/allinone/day.js';
 import { CODE, Event, ok, useRoot } from './crew-event.js';
 import type { Device } from './device.js';
@@ -46,6 +46,33 @@ describe('two desks at once', () => {
     ok(await a.post('/api/event/rules', { ...set(22, 20), keepTimes: true }));
     expect(await refused(b, '/api/event/rules', { ...set(25, 20), keepTimes: true })).toMatchObject({ code: 'settingsChanged', says: 'AUTO WAS CHANGED IN ANOTHER WINDOW. IT IS 0:22 NOW' });
     ok(await b.post('/api/event/rules', { ...set(20, 22), keepTimes: true }));
+  });
+
+  it('event settings: names every one that changed, so saving again never covers one unseen', async () => {
+    const value = (key: string) => e.state.event.rules?.[key];
+    const both = (autoSec: number, teleopSec: number) => [{ key: 'match.autoSec', value: autoSec }, { key: 'match.teleopSec', value: teleopSec }];
+    const rows = ok(await e.on('desk').get('/api/event/rules')).settings as Array<{ key: string; value: number }>;
+    const was = (key: string) => rows.find((r) => r.key === key)!.value;
+    const [auto, teleop] = [was('match.autoSec'), was('match.teleopSec')];
+    ok(await a.post('/api/event/rules', { changes: both(auto + 1, teleop + 4), keepTimes: true }));
+    const r = await refused(b, '/api/event/rules', { changes: both(auto + 2, teleop + 8).map((c) => ({ ...c, from: was(c.key) })), keepTimes: true });
+    expect(r.says).toContain('AUTO WAS CHANGED IN ANOTHER WINDOW');
+    expect(r.says).toContain('TELEOP WAS CHANGED IN ANOTHER WINDOW');
+    // The same change from both desks is one change, of the first desk. The second one hears that it changed nothing.
+    const same = ok(await b.post('/api/event/rules', { changes: both(auto + 1, teleop + 4).map((c) => ({ ...c, from: was(c.key) })), keepTimes: true }));
+    expect(same.changed).toEqual([]);
+    const back = ok(await a.post('/api/event/rules', { changes: both(auto, teleop + 4), keepTimes: true }));
+    expect(back.changed).toEqual(['match.autoSec']);
+    ok(await a.post('/api/event/rules', { changes: both(auto, teleop), keepTimes: true }));
+    expect([value('match.autoSec') ?? auto, value('match.teleopSec') ?? teleop]).toEqual([auto, teleop]);
+  });
+
+  it('crew: the same setup from both desks is the change of the first one', async () => {
+    const { setup } = ok(await b.get('/api/crew'));
+    const next = { ...setup, headReferee: setup.headReferee === 'desk' ? 'tablet' : 'desk' };
+    expect(ok(await a.post('/api/crew/setup', { setup: next, from: setup })).changed).toBe(true);
+    expect(ok(await b.post('/api/crew/setup', { setup: next, from: setup })).changed).toBe(false);
+    ok(await a.post('/api/crew/setup', { setup, from: next }));
   });
 
   it('crew: a setup made from an older one is refused, and so is its undo', async () => {
@@ -131,4 +158,19 @@ describe('the day plan', () => {
     await f.core.close();
   }, 30_000);
 
+});
+
+describe('the settings of alliance selection', () => {
+  it('a page compares with the very values the core has, and one round never puts back another', async () => {
+    const pack = e.core.engine.pack()!;
+    const shown = selectionSettings(e.state, pack);
+    const rows = new Map((ok(await e.on('desk').get('/api/event/rules')).settings as Array<{ key: string; value: unknown }>).map((r) => [r.key, r.value]));
+    for (const c of selectionChanges(shown)) if (rows.has(c.key)) expect([c.key, c.value]).toEqual([c.key, rows.get(c.key)]);
+    // The first desk changes round 1, and the second one, which has not read that yet, round 2.
+    const [one, two] = shown.pickSec as [number, number];
+    ok(await a.post('/api/event/rules', { changes: selectionChangesFrom(shown, { pickSec: [one + 5, two] }) }));
+    ok(await b.post('/api/event/rules', { changes: selectionChangesFrom(shown, { pickSec: [one, two + 5] }) }));
+    expect(selectionSettings(e.state, pack).pickSec.slice(0, 2)).toEqual([one + 5, two + 5]);
+    expect(await refused(b, '/api/event/rules', { changes: selectionChangesFrom(shown, { pickSec: [one + 10] }) })).toMatchObject({ code: 'settingsChanged' });
+  });
 });
