@@ -25,7 +25,12 @@ export function ruleRoutes(kit: DeskKit): void {
 
   /** Checks the list and saves all of it, or says why none of it was saved. */
   const save = async (ctx: Ctx, fix: boolean): Promise<void> => {
-    if (noEventOpen(ctx) || !needAdmin(ctx)) return;
+    if (noEventOpen(ctx)) return;
+    // The pick clock is changed while selection runs, so the desk may do it. Everything else is the admin's.
+    const keys: unknown[] = !fix && Array.isArray(ctx.body.changes) ? ctx.body.changes.map((c: { key?: unknown } | null) => c?.key) : [];
+    const byDesk = keys.length > 0 && keys.every((k) => rows()?.find((r) => r.key === k)?.byDesk);
+    if (!(byDesk && !ctx.session?.roles.includes('admin') ? needDesk(ctx) : needAdmin(ctx))) return;
+    const by = ctx.session?.roles.includes('admin') ? 'admin' : 'desk';
     const wanted = (fix ? [ctx.body.change] : ctx.body.changes) as Array<{ key: string; value: unknown }>;
     if (!Array.isArray(wanted) || wanted.length === 0 || wanted.length > 200 || wanted.some((w) => typeof w !== 'object' || w === null || typeof w.key !== 'string')) return refuse(ctx, 400, 'Send the settings to change.');
     /** Null once it has refused. Asked again after the code check, because a match may have been loaded while it ran. */
@@ -68,7 +73,7 @@ export function ruleRoutes(kit: DeskKit): void {
       configChanged('event', 'admin');
       setupChanged();
     }
-    if (p.rules.length > 0) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], byRole: 'admin', ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', 'admin');
+    if (p.rules.length > 0) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], byRole: by, ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', by);
     answer(ctx);
   };
 

@@ -28,6 +28,15 @@ describe('the Event page', () => {
     expect(undoWords(rows, { 'event.tier': 'firstChampionship', 'goal.energized': 60 })).toBe('EVENT LEVEL, REGIONAL OR DISTRICT to FIRST CHAMP');
   });
 
+  it('has the alliances, the pick clock and the foul record, each once', () => {
+    const rows = rowsOf();
+    const labels = (area: string, tab: string) => rows.filter((r) => r.area === area && r.tab === tab).map((r) => r.key);
+    expect(labels('alliances', 'ALLIANCES')).toEqual(expect.arrayContaining(['selection.teamsPerAlliance', 'selection.allianceCount', 'selection.order1', 'selection.order2', 'selection.skippedCaptains']));
+    expect(labels('alliances', 'PICK CLOCK')).toEqual(expect.arrayContaining(['selection.clock', 'selection.pickSec1', 'selection.pickSec2', 'selection.breakSec']));
+    expect(rows.filter((r) => r.key === 'crew.foulRecord')).toMatchObject([{ area: 'scoring', tab: 'FOULS', changed: false, lockState: { open: true } }]);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+  });
+
   it('resets only what is changed and open', () => {
     const rows = rowsOf({ 'points.teleopFuel': 2, 'match.autoSec': 22 }).map((r) => (r.key === 'match.autoSec' ? { ...r, lockState: { open: false, says: 'LOCKED' } } : r));
     const { back, locked } = resetList(rows);

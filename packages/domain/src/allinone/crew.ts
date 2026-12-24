@@ -60,8 +60,6 @@ export interface CrewSetup {
   /** `automatic` is refused until a counter exists. */
   counting: 'byHand' | 'automatic';
   missingTablet: 'doNotStart' | 'askDesk';
-  /** `countOnly` is for programs whose starting crew allows it. */
-  foulRecord: 'full' | 'countOnly';
   /** One for each field of the event. Ids are unique over all fields. No places and no scorers: the desk does it all. */
   fields: CrewField[];
 }
@@ -113,6 +111,9 @@ const OTHER_CREW: CrewShape = {
 };
 const shapeOf = (programId: string): CrewShape => CREW_SHAPES[programId] ?? OTHER_CREW;
 
+/** Whether an event of this program may save only how many fouls there were. */
+export const countsFoulsOnly = (programId: string): boolean => shapeOf(programId).countOnly;
+
 /** The rotation of a field until its head referee sets one. */
 export function startingRotation(programId: string): CrewRotation {
   return { ...shapeOf(programId).rotation };
@@ -131,7 +132,6 @@ export function startingCrew(programId: string, pack: SeasonPack, fieldIds: read
     headReferee: 'tablet',
     counting: 'byHand',
     missingTablet: 'doNotStart',
-    foulRecord: 'full',
     fields: fieldIds.map((fieldId, i) => {
       const id = (base: string) => (i === 0 ? base : `${base}-${i + 1}`);
       return {
@@ -160,8 +160,6 @@ export function crewSetupProblems(setup: unknown, c: { programId: string; pack: 
   if (s.counting === 'automatic') out.push('No counter is set up, so counting is by hand.');
   else if (s.counting !== 'byHand') out.push('Counting is by hand or automatic.');
   if (s.missingTablet !== 'doNotStart' && s.missingTablet !== 'askDesk') out.push('With a tablet missing: do not start, or ask the desk.');
-  if (s.foulRecord !== 'full' && s.foulRecord !== 'countOnly') out.push('The foul record is full details or count only.');
-  if (s.foulRecord === 'countOnly' && !shape.countOnly) out.push('This program saves the full details of each foul.');
   const fields = list(s.fields);
   if (fields.map((f) => String(f.fieldId)).sort().join() !== [...c.fieldIds].sort().join()) return [...out, 'Set up a crew for each field of the event.'];
   const used = new Set<string>([HEAD_PLACE, DESK_PLACE]);

@@ -11,17 +11,25 @@ import {
   nextClock,
   officialAllianceCount,
   officialSelection,
+  packWithRules,
+  planChanges,
   playoffWrites,
   runView,
+  selectionChanges,
   selectionPack,
+  selectionSettings,
   selectionView,
-  settingsChange,
+  settingDefs,
+  settingRows,
   sitsOutOf,
   stepProblem,
+  type EventSettings,
   type OpenArenaState,
   type SelectionRun,
+  type SelectionSettings,
   type SelectionStep,
 } from '../src/index.js';
+import type { SeasonPack } from '@openarena/schemas';
 import { loadPack } from './data.js';
 
 const frc = loadPack('frc-2026-rebuilt');
@@ -143,13 +151,51 @@ describe('the clock', () => {
 });
 
 describe('settings', () => {
+  const event = (p: SeasonPack) => ({ programId: p.programId, seasonPackId: p.packId, eventTier: 'standard', allianceCount: null }) as EventSettings;
+  const of = (p: SeasonPack, rules: Record<string, string | number>, allianceCount: number | null = null) => selectionSettings({ event: { settings: { ...event(p), allianceCount }, rules } as never }, packWithRules(p, rules));
+  const change = (p: SeasonPack, s: OpenArenaState, key: string, value: unknown) => planChanges(settingRows(p, event(p), undefined, s), undefined, [{ key: `selection.${key}`, value }]);
+
+  it('reads every value from the event settings, and the season gives the rest', () => {
+    for (const p of [frc, ftc]) expect(of(p, {})).toEqual(officialSelection(p));
+    expect(of(frc, { 'selection.teamsPerAlliance': 4, 'selection.order2': 'first', 'selection.skippedCaptains': 'on', 'selection.pickSec2': 60, 'selection.clock': 'off', 'selection.sound': 'off', 'selection.autoSec': 10, 'selection.breakSec': 30 }, 5)).toEqual({ ...officialSelection(frc), size: 4, count: 5, down: [true, true, true], skippedCaptains: true, pickSec: [45, 60, 90], clockOn: false, sound: false, autoSec: 10, breakSec: 30 });
+    // Three of the four play, and the season's own size stays the official one.
+    expect(packWithRules(frc, { 'selection.teamsPerAlliance': 4 }).alliances).toMatchObject({ size: 4, playing: 3 });
+    expect(officialSelection(packWithRules(frc, { 'selection.teamsPerAlliance': 4 })).size).toBe(3);
+  });
+
+  it('sends every value the way the Event page takes it', () => {
+    const s = initialState();
+    for (const p of [frc, ftc]) {
+      const want = { ...officialSelection(p), size: p.alliances!.size + 1, count: 4, down: [false, false, false], skippedCaptains: true, clockOn: true, pickSec: [30, 35, 40], breakBeforeSec: 120, breakSec: 60, warnSec: 10, sound: false, autoSec: 15 } satisfies SelectionSettings;
+      // Rounds the event can not play have no row.
+      const sent = selectionChanges({ ...want, down: want.down.slice(0, p.alliances!.size), pickSec: want.pickSec.slice(0, p.alliances!.size) });
+      const r = planChanges(settingRows(p, event(p), undefined, s), undefined, sent);
+      expect(r).toMatchObject({ ok: true });
+      if (!r.ok) continue;
+      const got = of(p, Object.fromEntries(r.rules.filter((c) => c.to !== null).map((c) => [c.key, c.to!])), r.event.allianceCount ?? null);
+      expect({ ...got, down: got.down.slice(0, p.alliances!.size), pickSec: got.pickSec.slice(0, p.alliances!.size) }).toEqual({ ...want, down: want.down.slice(0, p.alliances!.size), pickSec: want.pickSec.slice(0, p.alliances!.size) });
+    }
+  });
+
+  it('starts every row of the Event page at the value selection plays by', () => {
+    for (const p of [frc, ftc]) {
+      const rules = Object.fromEntries(settingDefs(p, event(p)).filter((d) => d.key.startsWith('selection.') && d.home !== 'event').map((d) => [d.key, d.start!]));
+      expect(of(p, rules), p.packId).toEqual(officialSelection(p));
+    }
+  });
+
   it('takes only values that fit, and locks the alliance part once selection started', () => {
-    expect(settingsChange({ size: 4 }, frc, false)).toEqual({ ok: true, set: { size: 4 } });
-    expect(settingsChange({ size: 5 }, frc, false).ok).toBe(false);
-    expect(settingsChange({ count: 9 }, frc, false).ok).toBe(false);
-    expect(settingsChange({ skippedCaptains: true }, frc, true).ok).toBe(false);
-    expect(settingsChange({ pickSec: [30, 60, 60] }, frc, true).ok).toBe(true);
-    expect(settingsChange({}, frc, false).ok).toBe(false);
+    const s = initialState();
+    expect(change(frc, s, 'teamsPerAlliance', 4).ok).toBe(true);
+    expect(change(frc, s, 'teamsPerAlliance', 5).ok).toBe(false);
+    for (const n of [2, 3, 4, 5, 6, 7, 8]) expect(change(frc, s, 'allianceCount', n).ok, String(n)).toBe(true);
+    expect(change(frc, s, 'allianceCount', 9).ok).toBe(false);
+    expect(change(frc, s, 'pickSec1', 3).ok).toBe(false);
+    s.playoffs.selection.status = 'open';
+    for (const [key, value] of [['teamsPerAlliance', 4], ['allianceCount', 4], ['order1', 'last'], ['skippedCaptains', 'on']] as const) expect(change(frc, s, key, value)).toMatchObject({ ok: false, says: expect.stringContaining('LOCKED SINCE ALLIANCE SELECTION STARTED') });
+    expect(change(frc, s, 'pickSec1', 30).ok).toBe(true);
+    s.playoffs.bracket.published = true;
+    expect(change(frc, s, 'pickSec1', 30).ok).toBe(false);
   });
 });
 

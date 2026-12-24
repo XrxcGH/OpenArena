@@ -1,7 +1,7 @@
 /** The six questions. The result shows from the first answer. */
 
 import { useState, type ReactNode } from 'react';
-import { awardPlaces, formatForTeams, funCount, lunchOf, placeAwards, placeFunAgain, setDayCount, setFunCount, setPlayoffs, type DayPlan, type DaySeason } from '@openarena/domain';
+import { awardPlaces, eventFormat, formatForTeams, funCount, lunchOf, placeAwards, placeFunAgain, setDayCount, setFunCount, setPlayoffs, type DayPlan, type DaySeason } from '@openarena/domain';
 import { Choices, OnOff, Step, TimeBox } from './parts.js';
 
 export type Change = (what: string, plan: DayPlan) => void;
@@ -23,19 +23,14 @@ const Box = ({ name, children }: { name: string; children: ReactNode }) => (
   </label>
 );
 
-export function Questions({ plan, season: s, listed, empty, badDay, locked, change }: { plan: DayPlan; season: DaySeason; listed: number; empty: boolean; badDay: number | null; locked: boolean; change: Change }) {
+export function Questions({ plan, season: s, listed, empty, badDay, locked, change, onEvent }: { plan: DayPlan; season: DaySeason; listed: number; empty: boolean; badDay: number | null; locked: boolean; change: Change; onEvent: () => void }) {
   const [more, setMore] = useState(false);
   const days = plan.days.length;
   const official = formatForTeams(plan.teams, s);
   const format = s.formats.find((f) => f.id === plan.playoffs?.formatId);
   const day = (i: number, what: string, patch: Partial<DayPlan['days'][number]>) => change(`Day ${i + 1}: ${what}`, { ...plan, days: plan.days.map((d, j) => (j === i ? { ...d, ...patch } : d)) });
-  const teams = (n: number) => {
-    const next = { ...plan, teams: n };
-    const now = formatForTeams(n, s);
-    // The bracket follows the number of teams for as long as it is the official one.
-    const follows = plan.playoffs && plan.selection && plan.playoffs.formatId === official?.id && now;
-    change(`${n} teams`, follows ? setPlayoffs(next, s, now.id, plan.playoffs!.day, plan.selection!.day) : next);
-  };
+  // The bracket goes by the event settings, or by the number of teams (followSettings).
+  const teams = (n: number) => change(`${n} teams`, { ...plan, teams: n });
   const lunch = (i: number, patch: { time?: string; min?: number }) => {
     const b = lunchOf(plan, i);
     if (b) change(`Lunch day ${i + 1}`, { ...plan, blocks: plan.blocks.map((x) => (x === b ? { ...b, ...(patch.min ? { min: patch.min } : {}), ...(patch.time ? { place: { at: 'time' as const, day: i, time: patch.time } } : {}) } : x)) });
@@ -146,18 +141,14 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
           items={[...plan.days.map((_, i): [number, string] => [i, days === 1 ? 'Yes' : i === days - 1 ? 'Last day' : `Day ${i + 1}`]).reverse(), [-1, 'None']]}
           value={empty ? null : (plan.playoffs?.day ?? -1)}
           disabled={off || s.formats.length === 0}
-          onChange={(d) => change('Playoffs', setPlayoffs(plan, s, d < 0 ? null : (plan.playoffs?.formatId ?? official?.id ?? s.formats[0]!.id), d, Math.min(plan.selection?.day ?? d, d)))}
+          onChange={(d) => change('Playoffs', setPlayoffs(plan, s, d < 0 ? null : (plan.playoffs?.formatId ?? eventFormat(plan.teams, s)?.id ?? s.formats[0]!.id), d, Math.min(plan.selection?.day ?? d, d)))}
         />
         {plan.playoffs && plan.selection && !empty ? (
           <>
             <Box name={format === official ? `Official for ${plan.teams} teams` : official ? `Official is ${official.alliances}` : 'Alliances'}>
-              <select value={plan.playoffs.formatId} disabled={off} onChange={(e) => change('Alliances', setPlayoffs(plan, s, e.target.value, plan.playoffs!.day, plan.selection!.day))}>
-                {s.formats.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.alliances} alliances{s.formats.filter((x) => x.alliances === f.alliances).length > 1 ? `, ${f.label}` : ''}
-                  </option>
-                ))}
-              </select>
+              <button type="button" className="day-soft" onClick={onEvent}>
+                {format?.alliances} alliances. Change it on the Event page
+              </button>
             </Box>
             {plan.playoffs.day > 0 ? (
               <Box name="Selection">

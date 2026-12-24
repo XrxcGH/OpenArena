@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LATE_FROM_MIN, dayFacts, dayFixes, daySeason, firstDayPlan, lateWays, newTimes, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type SavedDay } from '@openarena/domain';
+import { LATE_FROM_MIN, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, newTimes, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type SavedDay } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
@@ -19,22 +19,25 @@ import type { PageProps } from './index.js';
 import './DayPlan.css';
 
 /** The season and event as the planner takes them; null until the pack is here. */
-function useSeason(): { season: DaySeason | null; problem: string | null } {
+function useSeason(state: OpenArenaState): { season: DaySeason | null; problem: string | null } {
   const { desk } = useDesk();
   const [got, setGot] = useState<Reply | null>(null);
   const packId = desk.event?.seasonPackId;
   useEffect(() => {
     void get('/api/pack').then(setGot);
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
   const fields = JSON.stringify(desk.event?.fields ?? []);
   const timeZone = desk.event?.timeZone;
+  const { selection, bracket } = state.playoffs ?? emptyPlayoffs();
+  // Only what the planner reads of the state, so a new copy of it does not plan the day again.
+  const from = useSame({ event: { rules: state.event.rules, settings: state.event.settings }, playoffs: { selection: { run: selection.run && { count: selection.run.count }, formatId: selection.formatId }, bracket: { format: bracket.format } } } as Pick<OpenArenaState, 'event' | 'playoffs'>);
   return useMemo(() => {
     const pack = got?.pack as SeasonPack | null | undefined;
     if (!got || !timeZone) return { season: null, problem: null };
     if (!pack) return { season: null, problem: got.says ?? 'This event has no season pack yet. Choose one on the Event page.' };
     const shape = { sideIds: got.sideIds as string[], teamsPerSide: (got.practiceShape as { teamsPerSide: number }).teamsPerSide };
-    return { season: daySeason(pack, shape, { fields: JSON.parse(fields) as Array<{ fieldId: string }>, timeZone }), problem: null };
-  }, [got, fields, timeZone]);
+    return { season: daySeason(pack, shape, { fields: JSON.parse(fields) as Array<{ fieldId: string }>, timeZone }, from), problem: null };
+  }, [got, fields, timeZone, from]);
 }
 
 /** The same object for as long as it says the same: every event at the desk brings a new copy of the state, and the day takes a moment to work out. */
@@ -101,7 +104,7 @@ type Tab = 'today' | 'ask' | 'awards' | 'print' | number;
 /** The day plan: six questions, the day as blocks, the late day, and the printed schedules. */
 export function DayPlanPage({ state }: PageProps) {
   const { desk, go, toast, matchRunning } = useDesk();
-  const { season, problem } = useSeason();
+  const { season, problem } = useSeason(state);
   const printing = printPage() === 'day';
   const event = desk.event;
   const published = state.schedule.publishedLevels.includes('qualification');
@@ -112,7 +115,8 @@ export function DayPlanPage({ state }: PageProps) {
   // Before MAKE MY DAY the answers are kept in this window.
   const [first, setFirst] = useKept<DayPlan | null>(event ? `day|${event.eventKey}` : null, () => null);
   const start = useMemo(() => (season && event ? firstDayPlan(season, { startDate: event.startDate, endDate: event.endDate, teams: listed }) : null), [season, event?.startDate, event?.endDate, listed]);
-  const plan = savedPlan ?? first ?? start;
+  const answers = savedPlan ?? first ?? start;
+  const plan = useMemo(() => (answers && season ? followSettings(answers, season) : null), [answers, season]);
   const empty = !savedPlan && !first && listed === 0;
   const change = useCallback((what: string, next: DayPlan) => (savedPlan ? save(what, next) : setFirst(next)), [savedPlan !== null, save]);
 
@@ -283,7 +287,7 @@ export function DayPlanPage({ state }: PageProps) {
       ) : view === 'today' && run ? (
         <Today plan={plan} season={season} run={run} ways={ways} waiting={late && matchRunning} times={times} now={now} onChoose={setWay} />
       ) : view === 'ask' ? (
-        <Questions plan={plan} season={season} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={change} />
+        <Questions plan={plan} season={season} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={change} onEvent={() => go('event')} />
       ) : view === 'awards' && shown ? (
         <Awards plan={plan} season={season} result={shown} times={times} now={run ? now : null} change={change} />
       ) : view === 'print' && shown ? (
@@ -298,7 +302,7 @@ export function DayPlanPage({ state }: PageProps) {
           <Sheet sheet={sheet} plan={plan} season={season} result={shown} matches={sheetMatches(state, day)} published={published} version={day?.rev ?? 1} event={event.name} times={times} now={now} />
         </section>
       ) : typeof view === 'number' && shown ? (
-        <Blocks key={view} plan={plan} season={season} result={shown} day={view} times={times} now={run ? now : null} matchRunning={matchRunning} change={change} onAwards={() => show('awards')} />
+        <Blocks key={view} plan={plan} season={season} result={shown} day={view} times={times} now={run ? now : null} matchRunning={matchRunning} change={change} onAwards={() => show('awards')} onEvent={() => go('event')} />
       ) : null}
       <footer className="day-foot">
         <div className={status[0]} role="status">

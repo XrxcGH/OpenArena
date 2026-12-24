@@ -409,11 +409,6 @@ export interface AlliancesSelectionClock {
   clock: object;
 }
 
-/** What the desk changed for alliance selection: its sizes, its order, and its times. */
-export interface AlliancesSelectionSettings {
-  set: object;
-}
-
 /** Roll call before alliance selection: who is here, who is called to the field, and the clock. */
 export interface AlliancesRollCall {
   here?: TeamNumber[];
@@ -1000,7 +995,6 @@ export interface EventPayloads {
   'alliances.selection.takingPart': AlliancesSelectionTakingPart;
   'alliances.selection.step': AlliancesSelectionStep;
   'alliances.selection.clock': AlliancesSelectionClock;
-  'alliances.selection.settings': AlliancesSelectionSettings;
   'alliances.rollCall': AlliancesRollCall;
   'alliances.lineup.set': AlliancesLineupSet;
   'playoff.bracket.published': PlayoffBracketPublished;
@@ -1127,7 +1121,6 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'alliances.selection.takingPart': 'public',
   'alliances.selection.step': 'public',
   'alliances.selection.clock': 'public',
-  'alliances.selection.settings': 'public',
   'alliances.rollCall': 'public',
   'alliances.lineup.set': 'public',
   'playoff.bracket.published': 'public',
@@ -1240,7 +1233,6 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'alliances.selection.takingPart': ['team', 'takingPart'],
   'alliances.selection.step': ['kind', 'clock'],
   'alliances.selection.clock': ['clock'],
-  'alliances.selection.settings': ['set'],
   'alliances.rollCall': [],
   'alliances.lineup.set': ['alliance', 'teams'],
   'playoff.bracket.published': ['format', 'series'],

@@ -20,7 +20,7 @@ const result = solveDay(plan, s);
 const html = (el: JSX.Element) => renderToString(el).replace(/<!-- -->/g, '');
 
 describe('the questions', () => {
-  const ask = (listed: number, locked: boolean) => html(<Questions plan={plan} season={s} listed={listed} empty={false} badDay={null} locked={locked} change={() => {}} />);
+  const ask = (listed: number, locked: boolean) => html(<Questions plan={plan} season={s} listed={listed} empty={false} badDay={null} locked={locked} change={() => {}} onEvent={() => {}} />);
   it('offers the team list when the numbers differ, and names every box', () => {
     expect(ask(30, false)).toContain('Use the 30 in the team list');
     expect(ask(24, false)).not.toContain('Use the');

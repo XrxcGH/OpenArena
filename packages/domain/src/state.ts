@@ -236,7 +236,7 @@ export interface SelectionRun {
   rev: number;
 }
 
-/** What the desk may set for alliance selection. */
+/** The values alliance selection goes by: the season's, with what the Event page changed. Worked out by selectionSettings(), kept nowhere else. */
 export interface SelectionSettings {
   size: number;
   /** Null: the official number for the teams that played. */
@@ -255,8 +255,6 @@ export interface SelectionSettings {
 
 /** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
 export interface PlayoffsSlice {
-  /** Only what the desk changed from the season's own values. */
-  settings?: Partial<SelectionSettings>;
   /** Who answered the roll call before alliance selection. Absent until the first answer; a team that left is in `notPlaying`. */
   rollCall?: { here: string[]; paged: string[]; clock: PickClock | null };
   /** The teams that play the next match, in station order, for alliances the desk set. */

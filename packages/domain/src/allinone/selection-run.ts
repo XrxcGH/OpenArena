@@ -21,7 +21,7 @@ type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
 export function officialSelection(pack: Pack): SelectionSettings {
   const rules = pack.alliances?.selection;
   return {
-    size: pack.alliances?.size ?? 2,
+    size: pack.alliances?.playing ?? pack.alliances?.size ?? 2,
     count: null,
     down: [true, false, true],
     skippedCaptains: rules?.skippedCaptains ?? true,
@@ -36,15 +36,51 @@ export function officialSelection(pack: Pack): SelectionSettings {
 }
 
 /**
- * The values in use: the season's, then the event settings, then what the desk changed. The one place that reads
- * them, so another store for event settings connects here.
+ * The values in use: the season's, with what this event changed on the Event page over them. The event settings are
+ * the only place they are kept, so no page can show another one.
  */
-export function selectionSettings(state: Pick<OpenArenaState, 'event' | 'playoffs'>, pack: Pack): SelectionSettings {
-  return { ...officialSelection(pack), count: state.event.settings?.allianceCount ?? null, ...(state.playoffs?.settings ?? {}) };
+export function selectionSettings(state: Pick<OpenArenaState, 'event'>, pack: Pack): SelectionSettings {
+  const own = officialSelection(pack);
+  const rules = state.event.rules ?? {};
+  const num = (key: string, start: number): number => (typeof rules[`selection.${key}`] === 'number' ? (rules[`selection.${key}`] as number) : start);
+  const yes = (key: string, start: boolean, on = 'on'): boolean => (rules[`selection.${key}`] === undefined ? start : rules[`selection.${key}`] === on);
+  const auto = rules['selection.autoSec'];
+  return {
+    size: num('teamsPerAlliance', own.size),
+    count: state.event.settings?.allianceCount ?? null,
+    down: own.down.map((d, i) => yes(`order${i + 1}`, d, 'first')),
+    skippedCaptains: yes('skippedCaptains', own.skippedCaptains),
+    clockOn: yes('clock', own.clockOn),
+    pickSec: own.pickSec.map((sec, i) => num(`pickSec${i + 1}`, sec)),
+    breakBeforeSec: num('breakBeforeSec', own.breakBeforeSec),
+    breakSec: num('breakSec', own.breakSec),
+    warnSec: num('warnSec', own.warnSec),
+    sound: yes('sound', own.sound),
+    autoSec: typeof auto === 'number' ? auto : null,
+  };
+}
+
+/** The same values as the list the event settings take (POST /api/event/rules). */
+export function selectionChanges(set: Partial<SelectionSettings>): Array<{ key: string; value: number | string }> {
+  const onOff = (v: boolean) => (v ? 'on' : 'off');
+  const out: Record<string, number | string | undefined> = {
+    teamsPerAlliance: set.size,
+    allianceCount: set.count === null ? 'auto' : set.count,
+    ...Object.fromEntries((set.down ?? []).map((d, i) => [`order${i + 1}`, d ? 'first' : 'last'])),
+    skippedCaptains: set.skippedCaptains === undefined ? undefined : onOff(set.skippedCaptains),
+    clock: set.clockOn === undefined ? undefined : onOff(set.clockOn),
+    ...Object.fromEntries((set.pickSec ?? []).map((sec, i) => [`pickSec${i + 1}`, sec])),
+    breakBeforeSec: set.breakBeforeSec,
+    breakSec: set.breakSec,
+    warnSec: set.warnSec,
+    sound: set.sound === undefined ? undefined : onOff(set.sound),
+    autoSec: set.autoSec === null ? 'hand' : set.autoSec,
+  };
+  return Object.entries(out).flatMap(([key, value]) => (value === undefined ? [] : [{ key: `selection.${key}`, value }]));
 }
 
 /** G6: may an alliance invite a captain below it whose own time ran out? Not in FRC, unless this event says so. */
-export function skippedCaptainsAllowed(state: Pick<OpenArenaState, 'event' | 'playoffs'>, pack: Pack): boolean {
+export function skippedCaptainsAllowed(state: Pick<OpenArenaState, 'event'>, pack: Pack): boolean {
   return selectionSettings(state, pack).skippedCaptains;
 }
 
@@ -54,49 +90,6 @@ export function selectionPack<P extends Pack>(pack: P, settings: Pick<SelectionS
   if (!full.alliances) return full;
   const bigger = settings.size > full.alliances.size;
   return { ...full, alliances: { ...full.alliances, size: settings.size, picksPerAlliance: settings.size - 1, incompleteAlliances: true, backups: full.alliances.backups && !bigger } };
-}
-
-const LIMITS = { pickSec: [5, 600], breakBeforeSec: [0, 3600], breakSec: [0, 3600], warnSec: [0, 60], autoSec: [5, 30] } as const;
-const ALLIANCE_KEYS = ['size', 'count', 'down', 'skippedCaptains'] as const;
-
-/** A change to the settings as the desk sent it: the clean values, or why it is refused. */
-export function settingsChange(input: Record<string, unknown>, pack: Pack, started: boolean): { ok: true; set: Partial<SelectionSettings> } | { ok: false; says: string } {
-  const set: Partial<SelectionSettings> = {};
-  const whole = (v: unknown, [lo, hi]: readonly [number, number]): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
-  const bad = { ok: false as const, says: PLAYOFF_SAYS.badSetting };
-  if (started && ALLIANCE_KEYS.some((k) => k in input)) return { ok: false, says: PLAYOFF_SAYS.settingsLocked };
-  const play = pack.alliances?.size ?? 2;
-  if ('size' in input) {
-    if (!whole(input.size, [play, play + 1])) return bad;
-    set.size = input.size;
-  }
-  if ('count' in input) {
-    if (input.count !== null && !whole(input.count, [2, 8])) return bad;
-    set.count = input.count as number | null;
-  }
-  if ('down' in input) {
-    if (!Array.isArray(input.down) || input.down.length !== 3 || input.down.some((d) => typeof d !== 'boolean')) return bad;
-    set.down = input.down as boolean[];
-  }
-  if ('pickSec' in input) {
-    if (!Array.isArray(input.pickSec) || input.pickSec.length !== 3 || input.pickSec.some((s) => !whole(s, LIMITS.pickSec))) return bad;
-    set.pickSec = input.pickSec as number[];
-  }
-  for (const k of ['skippedCaptains', 'clockOn', 'sound'] as const) {
-    if (!(k in input)) continue;
-    if (typeof input[k] !== 'boolean') return bad;
-    set[k] = input[k] as boolean;
-  }
-  for (const k of ['breakBeforeSec', 'breakSec', 'warnSec'] as const) {
-    if (!(k in input)) continue;
-    if (!whole(input[k], LIMITS[k])) return bad;
-    set[k] = input[k] as number;
-  }
-  if ('autoSec' in input) {
-    if (input.autoSec !== null && !whole(input.autoSec, LIMITS.autoSec)) return bad;
-    set.autoSec = input.autoSec as number | null;
-  }
-  return Object.keys(set).length > 0 ? { ok: true, set } : bad;
 }
 
 // ------------------------------------------------------------------ the pick clock

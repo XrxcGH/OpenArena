@@ -14,6 +14,7 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'gw-admin-71x';
 const PIN = '64813';
@@ -241,7 +242,8 @@ describe('an FRC event with a head referee tablet', () => {
     // Secrets are only hashes on disk, and nothing of a device is in the log.
     const dir = join(root, 'frc', 'machine');
     const disk = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => readFileSync(join(f.parentPath, f.name), 'utf8')).join('\n');
-    expect(disk).not.toContain(PIN);
+    // Not as a value of its own. Five digits in a row can turn up inside a hash.
+    expect(disk).not.toMatch(new RegExp(`(?<![0-9a-zA-Z+/])${PIN}(?![0-9a-zA-Z+/])`));
     expect(disk).not.toContain(token);
     const log = JSON.stringify(e.core.log.events);
     for (const secret of [PIN, token, ...e.on('head').cookies.values(), ...e.on('ref1').cookies.values()]) expect(log).not.toContain(secret);
@@ -516,11 +518,13 @@ describe('an FRC event that only counts fouls', () => {
   beforeAll(async () => {
     await e.setUp('frc', 'frc-2026-rebuilt', 6, 2);
     await e.crew((s) => {
-      s.foulRecord = 'countOnly';
       s.missingTablet = 'askDesk';
       // Two people score blue.
       s.fields[0].scorers.push({ ...s.fields[0].scorers[1], stationId: 'blueScorer2', label: 'BLUE SCORER 2' });
     });
+    expect(ok(await e.on('admin').get('/api/crew'))).toMatchObject({ foulRecord: 'full', countOnlyAllowed: true, foulRecordLocked: false });
+    ok(await e.on('admin').post('/api/event/rules', { changes: [{ key: 'crew.foulRecord', value: 'countOnly' }] }));
+    expect(ok(await e.on('admin').get('/api/crew'))).toMatchObject({ foulRecord: 'countOnly' });
     ok(await e.on('admin').post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
     for (const seat of ['ref1', 'ref2', 'ref3', 'ref4', 'redScorer', 'blueScorer', 'blueScorer2']) await e.join(seat);
     await e.signIn('head', 'official');
@@ -534,6 +538,9 @@ describe('an FRC event that only counts fouls', () => {
     const matchKey = e.state.matches.order[0]!;
     await e.run(matchKey);
     no(await e.foul('ref1', matchKey, 'red', 'minor'), 'countOnly');
+    const back = await e.on('admin').post('/api/event/rules', { changes: [{ key: 'crew.foulRecord', value: 'full' }] });
+    expect(back.status, JSON.stringify(back.body)).toBe(409);
+    expect(ok(await e.on('admin').get('/api/crew'))).toMatchObject({ foulRecord: 'countOnly', foulRecordLocked: true });
     const same = id('t');
     ok(await tap('ref1', matchKey, 'minor', 1, same));
     ok(await tap('ref1', matchKey, 'minor', 1, same));
@@ -576,6 +583,7 @@ describe('red cards in playoffs', () => {
     await runDemo(e.core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
     const desk = await e.signIn('desk', 'desk');
     await e.signIn('admin', 'admin');
+    await everyoneHere(desk, () => e.state);
     ok(await desk.post('/api/playoffs/selection/start', { allianceCount: 4 }));
     for (let i = 0; i < 4; i += 1) {
       const view = selectionView(e.state.playoffs)!;

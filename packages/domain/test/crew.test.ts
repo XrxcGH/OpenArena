@@ -41,13 +41,11 @@ describe('crew setup', () => {
     }
   });
 
-  it('refuses an id used twice, automatic counting, and count only outside FRC', () => {
+  it('refuses an id used twice, and automatic counting', () => {
     const twice = crew('frc');
     twice.fields[0]!.scorers[0]!.stationId = 'redNear';
     expect(check('frc', twice)).toContain('"redNear" is used twice.');
     expect(check('frc', { ...crew('frc'), counting: 'automatic' })).toEqual(['No counter is set up, so counting is by hand.']);
-    expect(check('frc', { ...crew('frc'), foulRecord: 'countOnly' })).toEqual([]);
-    expect(check('ftc', { ...crew('ftc'), foulRecord: 'countOnly' })).toEqual(['This program saves the full details of each foul.']);
     for (const junk of [null, 'x', { fields: 'x' }, { ...crew('frc'), fields: [{ fieldId: '1', places: [{}], scorers: [null] }] }]) expect(check('frc', junk).length).toBeGreaterThan(0);
   });
 

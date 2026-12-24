@@ -46,7 +46,6 @@ export const PLAYOFF_API_ROUTES: readonly ApiRoute[] = [
   route('/api/playoffs/selection/undo', 'Undoes the last answer, or reopens the alliances before the bracket.', (p, c) => p.undo(c.actor, c.body)),
   route('/api/playoffs/selection/finish', 'Sets the alliances.', (p, c) => p.finish(c.actor)),
   route('/api/playoffs/bracket/publish', 'Publishes the playoff bracket and schedules its first matches.', (p, c) => p.publish(c.actor, c.body)),
-  route('/api/playoffs/selection/settings', 'Changes the alliance sizes, the pick order, or the pick clock.', (p, c) => p.desk.set(c.actor, c.body)),
   route('/api/playoffs/selection/invite', 'Invites a team and stops the clock.', (p, c) => p.desk.invite(c.actor, c.body)),
   route('/api/playoffs/selection/step', "Records the invited team's answer, a skip, or a team that is not here.", (p, c) => p.desk.step(c.actor, c.body)),
   route('/api/playoffs/selection/clock', 'Starts, pauses, or changes the pick clock or the break.', (p, c) => p.desk.clock(c.actor, c.body)),

@@ -1,5 +1,5 @@
 import type { AnyEnvelope } from '@openarena/event-log';
-import { emptyPlayoffs, runView, type PickClock, type PlayoffsSlice, type SelectionRun, type SelectionSettings, type SelectionStep } from '@openarena/domain';
+import { emptyPlayoffs, runView, type PickClock, type PlayoffsSlice, type SelectionRun, type SelectionStep } from '@openarena/domain';
 import type { BracketMatch, FinalsRule, PlayoffFormat } from '@openarena/schemas';
 
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -86,8 +86,6 @@ export function playoffsSlice(slice: PlayoffsSlice = emptyPlayoffs(), ev: AnyEnv
       const invite = d.invite && typeof d.invite === 'object' ? (d.invite as SelectionRun['invite']) : null;
       return { ...slice, selection: { ...sel, run: { ...run, clock: d.clock as PickClock, invite, rev: run.rev + 1 } } };
     }
-    case 'alliances.selection.settings':
-      return d.set && typeof d.set === 'object' ? { ...slice, settings: { ...slice.settings, ...(d.set as Partial<SelectionSettings>) } } : slice;
     case 'alliances.rollCall': {
       if (sel.status !== 'none') return slice;
       const was = slice.rollCall ?? { here: [], paged: [], clock: null };

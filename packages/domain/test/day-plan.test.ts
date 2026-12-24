@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, funCount, funSec, missingMinutes, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
+import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, missingMinutes, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -47,6 +47,43 @@ const answer = (plan: DayPlan, s = FRC) => {
   return [r.each, say(r.days[r.days.length - 1]!.ends)];
 };
 const DAY1_END = { at: 'dayEnd', day: 0 } as const;
+
+describe('the event settings in the day plan', () => {
+  const season = (over: (s: ReturnType<typeof initialState>) => void) => {
+    const state = initialState();
+    over(state);
+    return daySeason(frcPack, FRC.shape, { fields: [{ fieldId: '1' }], timeZone: TZ }, state);
+  };
+  const plan = event({ teams: 48, days: [['09:00', '17:00']] });
+
+  it('changes nothing in a plan that agrees', () => {
+    expect(followSettings(plan, season(() => {}))).toEqual(plan);
+    expect(followSettings(plan, FRC)).toBe(plan);
+  });
+
+  it('gives the plan the count and the pick clock of the event, and official breaks for the new bracket', () => {
+    const s = season((x) => {
+      x.event.settings = { allianceCount: 5 } as never;
+      x.event.rules = { 'selection.pickSec1': 60 };
+    });
+    const got = followSettings(plan, s);
+    expect(s.formats.find((f) => f.id === got.playoffs!.formatId)!.alliances).toBe(5);
+    expect(got.selection!.pickSec).toEqual([60, 90]);
+    expect(got.playoffs!.day).toBe(plan.playoffs!.day);
+    expect(solveDay(got, s).each).toBeGreaterThan(0);
+    // The number of teams decides again once the count is official.
+    expect(followSettings(got, season(() => {}))).toMatchObject({ playoffs: { formatId: 'double-8' }, selection: { pickSec: [45, 90] } });
+  });
+
+  it('goes by the selection that runs, and keeps an event without playoffs that way', () => {
+    const s = season((x) => {
+      x.playoffs.selection.run = { count: 4 } as never;
+    });
+    expect(s.formats.find((f) => f.id === followSettings(plan, s).playoffs!.formatId)!.alliances).toBe(4);
+    const none = setPlayoffs(plan, FRC, null, 0, 0);
+    expect(followSettings(none, s)).toBe(none);
+  });
+});
 
 describe('lengths of the day plan', () => {
   const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;

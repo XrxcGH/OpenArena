@@ -179,7 +179,7 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
   let playoffs: PlayoffTime[] = [];
   if (sel && plan.playoffs && format) {
     if (hasMatches) t += sel.beforeMin * MIN;
-    put('selection', 'selection', 'Alliance selection', selectionSec(format.alliances, sel.pickSec) * 1000, sel.at ? { fixed: true } : {}, Math.max(time(day, sel.at), live?.selection === 'none' ? live.now : -Infinity));
+    put('selection', 'selection', 'Alliance selection', selectionSec(format.alliances, sel.pickSec, s.event?.breakSec) * 1000, sel.at ? { fixed: true } : {}, Math.max(time(day, sel.at), live?.selection === 'none' ? live.now : -Infinity));
     const last = blocks[blocks.length - 1]!;
     if (live && live.selection !== 'none') {
       // It started earlier than worked out, or it runs on.

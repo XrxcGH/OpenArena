@@ -11,6 +11,7 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'day-admin-k7q';
 const TZ = 'America/Los_Angeles';
@@ -134,6 +135,7 @@ describe('playoffs of an event with a day plan', () => {
       const saved = await desk.post('/api/day/save', { plan, rev: 0, change: 'First' });
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);
       clock = new Date('2027-03-06T12:00:00-08:00');
+      await everyoneHere(desk, () => core.state());
       expect((await desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
       clock = new Date('2027-03-06T12:10:00-08:00');
       const { seedOrder } = core.state().playoffs.selection;

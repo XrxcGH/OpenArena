@@ -78,6 +78,11 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
       const lock = settingLock({ lock: 'scoring' }, deps.state());
       if (!lock.open) return refuse(ctx, 409, `${next.eventTier !== current.eventTier ? 'EVENT LEVEL' : 'SEASON'}: ${lock.says}`);
     }
+    // The same lock as on the Event page, so this older way in cannot change the count of a selection that runs.
+    if (current.wizardCompletedAt && (next.allianceCount ?? null) !== (current.allianceCount ?? null)) {
+      const lock = settingLock({ lock: 'selection' }, deps.state());
+      if (!lock.open) return refuse(ctx, 409, `ALLIANCES: ${lock.says}`);
+    }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
     deps.events.saveEvent(next);

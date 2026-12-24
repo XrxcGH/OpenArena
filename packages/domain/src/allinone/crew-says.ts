@@ -20,7 +20,6 @@ export const CREW_REFUSALS = {
   noPlace: no(403, 'This tablet has no place on the crew now. Ask the head referee.'),
 
   matchOpen: no(409, '{match} is still open on this field. The crew and the places change only between matches.'),
-  foulRecordLocked: no(409, 'The foul record is locked since the first match was loaded.'),
 
   foulsClosed: no(409, '{match} is {state}, so no fouls can be added.'),
   earlierRun: no(409, 'This call is from an earlier run of {match}, so it does not count.'),

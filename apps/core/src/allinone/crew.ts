@@ -26,12 +26,14 @@ import {
   crewRefusal,
   crewRules,
   crewSetupProblems,
+  countsFoulsOnly,
   crewStations,
   flattenBreakdown,
   foulCounts,
   foulFlat,
   foulPoints,
   foulProblem,
+  foulRecordOf,
   formatClock,
   isPlayoffLevel,
   isPracticeMatch,
@@ -45,6 +47,7 @@ import {
   rotationKind,
   rotationProblem,
   says,
+  settingLock,
   startPlaces,
   startingCrew,
   startingRotation,
@@ -124,7 +127,6 @@ function cleanSetup(s: CrewSetup): CrewSetup {
     headReferee: s.headReferee,
     counting: s.counting,
     missingTablet: s.missingTablet,
-    foulRecord: s.foulRecord,
     fields: s.fields.map((f) => ({
       fieldId: f.fieldId,
       referees: f.referees.map((r) => ({ refereeId: r.refereeId })),
@@ -189,6 +191,11 @@ export class Crew {
 
   get setup(): CrewSetup | null {
     return this.slice?.setup ?? null;
+  }
+
+  /** What this event saves of a foul. An event setting, so the crew keeps no copy. */
+  get foulRecord(): 'full' | 'countOnly' {
+    return foulRecordOf(this.d.state().event.rules);
   }
 
   #record(matchKey: unknown): MatchRecord | null {
@@ -389,7 +396,9 @@ export class Crew {
       setup,
       starting: startingCrew(s.programId, pack, s.fields.map((f) => f.fieldId)),
       pinSet: this.d.crewAccess.pinSet(),
-      foulRecordLocked: this.#foulRecordLocked(),
+      foulRecord: this.foulRecord,
+      countOnlyAllowed: countsFoulsOnly(s.programId),
+      foulRecordLocked: !settingLock({ lock: 'foulRecord' }, this.d.state()).open,
       fields: (setup?.fields ?? []).map((f) => {
         const open = this.#openOn(f.fieldId);
         return {
@@ -407,11 +416,6 @@ export class Crew {
     };
   }
 
-  /** The foul record is one of the two for the whole event, from its first match with a crew on. */
-  #foulRecordLocked(): boolean {
-    return this.setup !== null && (Object.keys(this.slice!.matches).length > 0 || (this.d.state().practice?.lastNumber ?? 0) > 0);
-  }
-
   saveSetup(actor: Actor, input: Input): CommandResult {
     const s = this.e.settings();
     const pack = this.e.pack();
@@ -427,7 +431,6 @@ export class Crew {
     if (!before || canonicalize(before) !== canonicalize(setup)) {
       const open = s.fields.map((f) => this.#openOn(f.fieldId)).find((r) => r !== null);
       if (open) return no('matchOpen', { match: matchName(open.match) });
-      if (before && before.foulRecord !== setup.foulRecord && this.#foulRecordLocked()) return no('foulRecordLocked');
       events.push(this.#write('desk.crew.set', { setup, byRole: 'admin' }, 'admin'));
     }
     for (const f of setup.fields) {
@@ -555,7 +558,7 @@ export class Crew {
   // -------------------------------------------------------------------------
 
   #countOnly(): boolean {
-    return this.setup?.foulRecord === 'countOnly';
+    return this.foulRecord === 'countOnly';
   }
 
   /** Who calls: a referee from the place it stands at in this match, or the head referee. */
@@ -1358,7 +1361,7 @@ export class Crew {
     return {
       ok: true,
       now: this.e.nowIso(),
-      foulRecord: this.setup.foulRecord,
+      foulRecord: this.foulRecord,
       you: place && def ? { ...place, sides: [...def.sides], stationId: def.boxes.length > 0 ? def.placeId : null, boxes: [...def.boxes] } : null,
       next: next && goes && goes.placeId !== place?.placeId ? { inMatches: next.inMatches, placeId: goes.placeId, label: goes.label } : null,
       match: m ? this.#matchView(m) : null,
@@ -1381,7 +1384,7 @@ export class Crew {
     const back = m.cm.takenBack;
     return {
       head: this.#headJob(actor, fieldId),
-      foulRecord: this.setup!.foulRecord,
+      foulRecord: this.foulRecord,
       match: this.#matchView(m),
       now: this.#placeViews(m.field, this.#now(fieldId)),
       next: this.#next(m.field),

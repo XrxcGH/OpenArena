@@ -7,6 +7,8 @@
  */
 
 import type { Period, RankingPointRule, SeasonPack } from '@openarena/schemas';
+import { withByes } from '../allinone/bracket-byes.js';
+import { countsFoulsOnly } from '../allinone/crew.js';
 import type { EventSettings } from '../event.js';
 
 export type RuleValue = number | string;
@@ -17,7 +19,7 @@ export type EventRules = Readonly<Record<string, RuleValue>>;
 export const GOAL_OFF = 'off';
 
 export type SettingArea = 'times' | 'scoring' | 'alliances' | 'schedule' | 'playoffs' | 'screens';
-export type SettingLock = 'lengths' | 'scoring' | 'selection' | 'schedule' | 'rest' | 'break' | 'none';
+export type SettingLock = 'lengths' | 'scoring' | 'selection' | 'schedule' | 'rest' | 'break' | 'pickClock' | 'foulRecord' | 'none';
 export type SettingUnit = 'clock' | 'min' | 'points' | 'count';
 
 export interface SettingDef {
@@ -41,6 +43,8 @@ export interface SettingDef {
   lock: SettingLock;
   /** Kept in event.json, not in the rules of the log, because it was there first. */
   home?: 'event';
+  /** The desk may change it without the admin sign-in, because it is needed while selection runs. */
+  byDesk?: boolean;
   /** Playoff breaks: which bracket and which match. */
   break?: { formatId: string; matchId: string; alliances: number };
 }
@@ -201,6 +205,7 @@ export function packWithRules(pack: SeasonPack, rules: EventRules | undefined, t
       const from = (i: number): number => Math.max(table[i]![0], table[i]![2] * size);
       out.alliances.allianceCountByTeams = table.map(([, max, count], i) => [from(i), i + 1 < table.length ? from(i + 1) - 1 : Math.max(max, from(i)), count]);
       delete out.alliances.manualCountsWithoutBracket;
+      out.alliances.playing = pack.alliances!.size;
     }
     // FRC: a fourth team on the alliance is its backup, so none is called from outside.
     if (size > 3) out.alliances.backups = false;
@@ -228,6 +233,40 @@ const ON_OFF = [
   { value: 'on', label: 'ON' },
   { value: 'off', label: 'OFF' },
 ];
+
+/** What the event saves of each foul: `full` or `countOnly`. */
+export const FOUL_RECORD = 'crew.foulRecord';
+export const foulRecordOf = (rules: EventRules | undefined): 'full' | 'countOnly' => (rules?.[FOUL_RECORD] === 'countOnly' ? 'countOnly' : 'full');
+
+/** Seconds the next pick clock may wait before it starts by itself. */
+const AUTO_START = [5, 10, 15, 20, 30];
+
+/** Who picks when, the rule about skipped captains, and the pick clock. Read back by selectionSettings(). */
+function selectionDefs(pack: SeasonPack, own: number): SettingDef[] {
+  const s = pack.alliances!.selection;
+  const defs: SettingDef[] = [];
+  // Alliances may have one team more than the season's, so that round is here too.
+  const rounds = Array.from({ length: own }, (_, i) => ({ n: i + 1, help: i === own - 1 ? `With ${own + 1} teams in an alliance` : undefined }));
+  const choice = (key: string, tab: string, label: string, help: string | undefined, choices: SettingDef['choices'], start: RuleValue, official: string | null, lock: SettingLock): void => {
+    defs.push({ key: `selection.${key}`, area: 'alliances', tab, label, ...(help ? { help } : {}), kind: 'choice', choices: choices!, start, official: official ?? 'NONE', officialValue: official === null ? null : start, lock, ...(lock === 'pickClock' ? { byDesk: true } : {}) });
+  };
+  const time = (key: string, label: string, help: string | undefined, start: number, min: number, max: number, step: number, ruled: boolean): void => {
+    defs.push({ key: `selection.${key}`, area: 'alliances', tab: 'PICK CLOCK', label, ...(help ? { help } : {}), kind: 'number', unit: 'clock', min, max, step, start, official: ruled ? clockWords(start) : 'NONE', officialValue: ruled ? start : null, lock: 'pickClock', byDesk: true });
+  };
+  // The manuals turn the order around in round 2 only.
+  for (const { n, help } of rounds) choice(`order${n}`, 'ALLIANCES', `ROUND ${n} STARTS WITH`, help, [{ value: 'first', label: 'ALLIANCE 1' }, { value: 'last', label: 'THE LAST' }], n === 2 ? 'last' : 'first', n === 2 ? 'THE LAST' : 'ALLIANCE 1', 'selection');
+  const may = s?.skippedCaptains ?? true;
+  choice('skippedCaptains', 'ALLIANCES', 'SKIPPED MAY INVITE A SKIPPED CAPTAIN', 'A captain below it that was skipped too', [{ value: 'off', label: 'NO' }, { value: 'on', label: 'YES' }], may ? 'on' : 'off', may ? 'YES' : 'NO', 'selection');
+
+  choice('clock', 'PICK CLOCK', 'PICK CLOCK', undefined, ON_OFF, s ? 'on' : 'off', s ? 'ON' : 'OFF', 'pickClock');
+  for (const { n, help } of rounds) time(`pickSec${n}`, `ROUND ${n}, EACH PICK`, help, s?.pickSec[n - 1] ?? [45, 60, 60][n - 1] ?? 60, 5, 600, 5, s?.pickSec[n - 1] !== undefined);
+  time('breakBeforeSec', 'BREAK BEFORE SELECTION', undefined, s?.breakBeforeSec ?? 0, 0, 3600, 60, s !== undefined);
+  time('breakSec', 'BREAK BETWEEN ROUNDS', undefined, s?.breakSec ?? 0, 0, 3600, 30, s !== undefined);
+  time('warnSec', 'WARNING, TIME LEFT', undefined, 5, 0, 60, 5, false);
+  choice('sound', 'PICK CLOCK', 'WARNING SOUND', 'On the audience screen, after one click on it', ON_OFF, 'on', null, 'pickClock');
+  choice('autoSec', 'PICK CLOCK', 'NEXT CLOCK STARTS', undefined, [{ value: 'hand', label: 'BY HAND' }, ...AUTO_START.map((n) => ({ value: n, label: `AFTER ${n} S` }))], 'hand', null, 'pickClock');
+  return defs;
+}
 
 /** Every setting this event has, in page order. `pack` is the season's own pack, not the event's. Only settings something reads are here. */
 export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eventTier'>): SettingDef[] {
@@ -268,6 +307,9 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eve
   }
 
   points(fields.filter(isFoul));
+  if (countsFoulsOnly(pack.programId) && fields.some(isFoul)) {
+    defs.push({ key: FOUL_RECORD, area: 'scoring', tab: 'FOULS', label: 'FOUL RECORD', help: 'With a referee crew', kind: 'choice', choices: [{ value: 'full', label: 'EVERY DETAIL' }, { value: 'countOnly', label: 'ONLY HOW MANY' }], start: 'full', official: 'NONE', officialValue: null, lock: 'foulRecord' });
+  }
 
   if (pack.alliances) {
     const own = pack.alliances.size;
@@ -275,10 +317,11 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eve
     // Both manuals give an alliance one team more at the FIRST Championship.
     const official = tier === 'firstChampionship' ? own + 1 : own;
     defs.push({ key: 'selection.teamsPerAlliance', area: 'alliances', tab: 'ALLIANCES', label: 'TEAMS IN AN ALLIANCE', help: 'With the captain', kind: 'choice', unit: 'count', choices: sizes.map((n) => ({ value: n, label: String(n) })), start: own, official: String(official), officialValue: official, lock: 'selection' });
-    const counts = [...new Set(pack.playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2).sort((a, b) => a - b);
+    const counts = [...new Set(withByes(pack).playoffFormats.map((f) => f.alliances))].filter((c) => c >= 2).sort((a, b) => a - b);
     if (counts.length > 1) {
       defs.push({ key: 'selection.allianceCount', area: 'alliances', tab: 'ALLIANCES', label: 'ALLIANCES', help: 'BY TEAMS: the count the rules give', kind: 'choice', choices: [{ value: 'auto', label: 'BY TEAMS' }, ...counts.map((c) => ({ value: c, label: String(c) }))], start: 'auto', official: 'BY TEAMS', officialValue: 'auto', lock: 'selection', home: 'event' });
     }
+    defs.push(...selectionDefs(pack, own));
   }
 
   const s = pack.schedule;

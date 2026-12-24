@@ -53,7 +53,17 @@ export function settingLock(def: Pick<SettingDef, 'lock' | 'break'>, state: Open
       return state.schedule.publishedLevels.includes('qualification') ? { open: false, says: 'LOCKED SINCE THE SCHEDULE WAS PUBLISHED' } : { open: true, says: 'LOCKS WHEN THE SCHEDULE IS PUBLISHED' };
     case 'selection':
       if (state.playoffs?.bracket.published) return { open: false, says: 'LOCKED SINCE THE BRACKET WAS PUBLISHED' };
-      return { open: true, says: (state.playoffs?.selection.status ?? 'none') === 'none' ? 'LOCKS WHEN THE BRACKET IS PUBLISHED' : 'COUNTS WHEN YOU RESTART ALLIANCE SELECTION' };
+      // The running selection keeps the values it started with, so a change now would only make two pages disagree.
+      if ((state.playoffs?.selection.status ?? 'none') !== 'none') return { open: false, says: 'LOCKED SINCE ALLIANCE SELECTION STARTED. RESTART SELECTION OPENS IT AGAIN' };
+      return { open: true, says: 'LOCKS WHEN ALLIANCE SELECTION STARTS' };
+    case 'pickClock':
+      if (state.playoffs?.bracket.published) return { open: false, says: 'LOCKED SINCE THE BRACKET WAS PUBLISHED' };
+      return { open: true, says: 'STAYS OPEN. CHANGES START WITH THE NEXT CLOCK' };
+    case 'foulRecord':
+      // One of the two for the whole event, from its first match with a crew on.
+      return state.crew?.setup && (Object.keys(state.crew.matches).length > 0 || (state.practice?.lastNumber ?? 0) > 0)
+        ? { open: false, says: 'LOCKED SINCE THE FIRST MATCH WITH A REFEREE CREW' }
+        : { open: true, says: 'LOCKS WITH THE FIRST MATCH THAT HAS A REFEREE CREW' };
     case 'rest': {
       const started = Object.values(state.matches.byKey).some((r) => (r.match.level === 'playoff' || r.match.level === 'final') && !idle(r));
       return started ? { open: true, needsCode: true, says: 'NEEDS THE ADMIN CODE AND A REASON. COUNTS FOR THE NEXT MATCHES' } : { open: true, says: 'STAYS OPEN. NEEDS THE ADMIN CODE ONCE THE PLAYOFFS START' };

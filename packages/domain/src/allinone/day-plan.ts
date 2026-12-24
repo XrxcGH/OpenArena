@@ -5,7 +5,10 @@
  */
 
 import { matchLengthSec, type SlotRef, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
+import type { OpenArenaState } from '../state.js';
+import { withByes } from './bracket-byes.js';
 import type { ScheduleShape } from './schedule-gen.js';
+import { selectionSettings } from './selection-run.js';
 
 export type FunWho = 'robots' | 'people';
 export type DayBlockKind = 'ceremony' | 'fieldOpen' | 'practice' | 'lunch' | 'break' | 'fun' | 'packUp' | 'own';
@@ -93,9 +96,12 @@ export interface DaySeason {
   countByTeams: Array<[number, number, number]>;
   fieldIds: string[];
   timeZone: string;
+  /** What the event settings, or the selection that runs, say about alliance selection. The plan keeps no other answer. */
+  event?: { alliances: number | null; formatId: string | null; pickSec: number[] | null; breakSec: number };
 }
 
-export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { fields: Array<{ fieldId: string }>; timeZone: string }): DaySeason {
+export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { fields: Array<{ fieldId: string }>; timeZone: string }, state?: Pick<OpenArenaState, 'event' | 'playoffs'>): DaySeason {
+  const now = state && pack.alliances ? selectionSettings(state, pack) : null;
   return {
     small: shape.teamsPerSide < 3,
     matchSec: matchLengthSec(pack),
@@ -103,11 +109,22 @@ export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { field
     shape,
     perMatch: shape.sideIds.length * shape.teamsPerSide,
     playoffRestMin: pack.schedule.playoffMinTurnaroundMin ?? pack.schedule.minTurnaroundMin,
-    formats: pack.playoffFormats,
+    formats: withByes(pack).playoffFormats,
     picks: pack.alliances?.picksPerAlliance ?? 0,
     countByTeams: pack.alliances?.allianceCountByTeams ?? [],
     fieldIds: event.fields.length > 0 ? event.fields.map((f) => f.fieldId) : ['1'],
     timeZone: event.timeZone,
+    ...(now
+      ? {
+          event: {
+            alliances: state!.playoffs?.bracket.format?.alliances ?? state!.playoffs?.selection.run?.count ?? now.count,
+            formatId: state!.playoffs?.bracket.format?.id ?? state!.playoffs?.selection.formatId ?? state!.event.settings?.playoffFormat ?? null,
+            // With no pick clock the plan's own seconds are only a guess of how long a pick takes.
+            pickSec: now.clockOn ? now.pickSec : null,
+            breakSec: now.breakSec,
+          },
+        }
+      : {}),
   };
 }
 
@@ -127,9 +144,9 @@ export function funSec(who: FunWho, count: number, small: boolean): number {
   return count <= 0 ? 0 : (f.setEach ? count * (f.set + f.each) : f.set + count * f.each) + f.close + f.spare;
 }
 
-/** Each round is alliances x (pick clock + 0:15), with 2:00 between rounds. */
-export function selectionSec(alliances: number, pickSec: readonly number[]): number {
-  return pickSec.reduce((sum, clock) => sum + alliances * (clock + 15), 0) + Math.max(0, pickSec.length - 1) * 120;
+/** Each round is alliances x (pick clock + 0:15), with a break between rounds. */
+export function selectionSec(alliances: number, pickSec: readonly number[], breakSec = 120): number {
+  return pickSec.reduce((sum, clock) => sum + alliances * (clock + 15), 0) + Math.max(0, pickSec.length - 1) * breakSec;
 }
 
 export function blockSec(plan: DayPlan, block: DayBlock, s: DaySeason): number {
@@ -150,6 +167,22 @@ export function funInLunchSec(plan: DayPlan, lunchId: string, s: DaySeason): num
 
 export function dayFormat(plan: DayPlan, s: DaySeason): PlayoffFormat | null {
   return (plan.playoffs && s.formats.find((f) => f.id === plan.playoffs!.formatId)) ?? null;
+}
+
+/** The bracket the event settings ask for, or the official one for this many teams. */
+export function eventFormat(teams: number, s: DaySeason): PlayoffFormat | null {
+  const own = s.event?.alliances ? s.formats.filter((f) => f.alliances === s.event!.alliances) : [];
+  return own.find((f) => f.id === s.event!.formatId) ?? own[0] ?? formatForTeams(teams, s);
+}
+
+/** The plan with the alliances and the pick clock of the event settings, so the two never say different things. The same object when they agree. */
+export function followSettings(plan: DayPlan, s: DaySeason): DayPlan {
+  if (!s.event || !plan.playoffs || !plan.selection) return plan;
+  const format = eventFormat(plan.teams, s);
+  const next = format && format.id !== plan.playoffs.formatId ? setPlayoffs(plan, s, format.id, plan.playoffs.day, plan.selection.day) : plan;
+  const want = s.event.pickSec;
+  const pickSec = want && Array.from({ length: s.picks }, (_, i) => want[i] ?? want[want.length - 1] ?? 45);
+  return !pickSec || pickSec.join() === next.selection!.pickSec.join() ? next : { ...next, selection: { ...next.selection!, pickSec } };
 }
 
 /** The season's bracket for this many teams, or the largest it has below that. */

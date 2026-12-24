@@ -45,6 +45,10 @@ export interface CrewView {
   /** What START WITH THE FULL CREW fills in. */
   starting: CrewSetup;
   pinSet: boolean;
+  /** From the event settings (FOUL_RECORD), like everywhere else. */
+  foulRecord: 'full' | 'countOnly';
+  /** False where the program saves every detail. */
+  countOnlyAllowed: boolean;
   foulRecordLocked: boolean;
   fields: Array<{
     fieldId: string;

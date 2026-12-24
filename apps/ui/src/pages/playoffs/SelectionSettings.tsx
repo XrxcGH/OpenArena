@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { officialCountNow, officialSelection, rollCallView, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
+import { officialCountNow, officialSelection, rollCallView, selectionChanges, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { useAction } from '../allinone/client.js';
 import { Ico, mmss } from './stage.js';
@@ -12,11 +12,12 @@ interface Props {
 }
 const COUNTS = [2, 3, 4, 5, 6, 7, 8];
 
+/** The event settings: the same values, and the same save, as the Event page. */
 function useSetting({ state, pack, act }: Props) {
   const s = selectionSettings(state, pack);
   const off = officialSelection(pack);
   const set = (change: Partial<Values>) => {
-    if (!act.busy) void act.run('/api/playoffs/selection/settings', change);
+    if (!act.busy) void act.run('/api/event/rules', { changes: selectionChanges(change) });
   };
   return { s, off, set };
 }
@@ -41,7 +42,7 @@ export function AllianceSettings(p: Props) {
   const { s, off, set } = useSetting(p);
   const lock = state.playoffs.selection.status !== 'none';
   const run = state.playoffs.selection.run;
-  const play = pack.alliances?.size ?? 2;
+  const play = off.size;
   const official = officialCountNow(state, pack) ?? 2;
   const count = run?.count ?? s.count ?? official;
   const teams = rollCallView(state).teams.filter((t) => t.st !== 'left').length;
@@ -100,7 +101,7 @@ export function AllianceSettings(p: Props) {
         {Array.from({ length: s.size - 1 }, (_, i) => (
           <div key={i} className="round">
             <span>{`ROUND ${i + 1}`}</span>
-            <Pick value={s.down[i]!} official={off.down[i]!} disabled={lock} onPick={(d) => set({ down: s.down.map((x, j) => (j === i ? d : x)) })} options={[[true, order(true)], [false, order(false)]]} />
+            <Pick value={s.down[i]!} official={off.down[i]!} disabled={lock} onPick={(d) => set({ down: s.down.map((x, j) => (j === i ? d : x)).slice(0, play) })} options={[[true, order(true)], [false, order(false)]]} />
             <small>{`OFFICIAL ${order(off.down[i]!)}`}</small>
           </div>
         ))}
@@ -175,7 +176,7 @@ export function ClockSettings(p: Props) {
       </Row>
       {Array.from({ length: s.size - 1 }, (_, i) => (
         <Row key={i} name={s.size > 2 ? `ROUND ${i + 1}, EACH PICK` : 'EACH PICK'} changed={s.clockOn && !none && s.pickSec[i] !== off.pickSec[i]} official={time(off.pickSec[i]!)}>
-          <Stepper label={`Round ${i + 1}, each pick`} value={s.pickSec[i]!} step={5} min={5} max={600} disabled={!s.clockOn} onSet={(v) => set({ pickSec: s.pickSec.map((x, j) => (j === i ? v : x)) })} />
+          <Stepper label={`Round ${i + 1}, each pick`} value={s.pickSec[i]!} step={5} min={5} max={600} disabled={!s.clockOn} onSet={(v) => set({ pickSec: s.pickSec.map((x, j) => (j === i ? v : x)).slice(0, off.size) })} />
         </Row>
       ))}
       <Row name="BREAK BEFORE SELECTION" changed={s.breakBeforeSec !== off.breakBeforeSec} official={off.breakBeforeSec ? mmss(off.breakBeforeSec * 1000) : 'NONE'}>
@@ -194,12 +195,12 @@ export function ClockSettings(p: Props) {
       </Row>
       <Row name="NEXT CLOCK STARTS" changed={s.autoSec !== null} official={none ? 'NONE' : 'BY HAND'}>
         <Pick value={s.autoSec === null} official disabled={!s.clockOn} onPick={(hand) => set({ autoSec: hand ? null : 10 })} options={[[true, 'BY HAND'], [false, 'BY ITSELF']]} />
-        {s.autoSec !== null ? <Stepper label="Wait before the next clock" value={s.autoSec} step={5} min={5} max={30} onSet={(v) => set({ autoSec: v })} /> : null}
+        {s.autoSec !== null ? <Stepper label="Wait before the next clock" value={s.autoSec} step={s.autoSec >= 20 ? 10 : 5} min={5} max={30} onSet={(v) => set({ autoSec: v })} /> : null}
       </Row>
       <footer className="ps-foot">
         <span>{s.clockOn ? 'CHANGES START WITH THE NEXT CLOCK' : 'THE SCREEN SHOWS WHO PICKS, WITH NO TIME'}</span>
         <span className="end">
-          <button type="button" onClick={() => set({ clockOn: off.clockOn, pickSec: off.pickSec, breakBeforeSec: off.breakBeforeSec, breakSec: off.breakSec, warnSec: off.warnSec, sound: off.sound, autoSec: off.autoSec })}>
+          <button type="button" onClick={() => set({ clockOn: off.clockOn, pickSec: off.pickSec.slice(0, off.size), breakBeforeSec: off.breakBeforeSec, breakSec: off.breakSec, warnSec: off.warnSec, sound: off.sound, autoSec: off.autoSec })}>
             USE THE OFFICIAL VALUES
           </button>
         </span>

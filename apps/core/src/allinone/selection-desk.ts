@@ -18,7 +18,6 @@ import {
   selectionSeeds,
   selectionSettings,
   selectionView,
-  settingsChange,
   stepProblem,
   type OpenArenaState,
   type PickClock,
@@ -56,15 +55,7 @@ export class SelectionDesk {
     return selectionSettings(this.d.state(), this.d.pack()!);
   }
 
-  // ---------------------------------------------------------------- settings and roll call
-
-  set(actor: Actor, input: Input): CommandResult {
-    const gate = this.d.gate(actor);
-    if (gate) return gate;
-    const r = settingsChange(input, this.d.pack()!, this.#slice.selection.status !== 'none');
-    if (!r.ok) return refuse(r.says, 422);
-    return { ok: true, events: [this.d.write(actor, 'alliances.selection.settings', { set: r.set })], says: PLAYOFF_SAYS.settingsSaved };
-  }
+  // ---------------------------------------------------------------- roll call
 
   /** HERE, LEFT, or back to NOT ASKED for one team. LEFT needs its second press (`confirm`). */
   rollCall(actor: Actor, input: Input): CommandResult {

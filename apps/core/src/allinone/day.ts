@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { breakContentSec, dayFacts, daySeason, lateWays, newTimes, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { breakContentSec, dayFacts, daySeason, followSettings, lateWays, newTimes, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -20,13 +20,19 @@ const refuse = (text: string, status = 409, problems?: string[]): CommandResult<
 /** What the planner needs of the open event, or null without one. */
 export function seasonOf(e: Engine): DaySeason | null {
   const [settings, pack, profile] = [e.settings(), e.pack(), e.profile()];
-  return settings && pack && profile ? daySeason(pack, shapeFromProfile(profile, settings.tables.map((t) => t.tableId)), settings) : null;
+  return settings && pack && profile ? daySeason(pack, shapeFromProfile(profile, settings.tables.map((t) => t.tableId)), settings, e.state) : null;
 }
+
+/** The saved plan with the alliances and the pick clock of the event settings. */
+const planOf = (e: Engine, season: DaySeason | null): DayPlan | undefined => {
+  const plan = e.state.schedule.day?.plan;
+  return plan && season ? followSettings(plan, season) : plan;
+};
 
 /** The cycle and breaks the plan gives the bracket that is being played, or null without a plan for it. */
 export function plannedPace(e: Engine): { cycleMs: number; breaksMs: Record<string, number> } | null {
-  const plan = e.state.schedule.day?.plan;
   const season = seasonOf(e);
+  const plan = planOf(e, season);
   if (!plan?.playoffs || !season || plan.playoffs.formatId !== e.state.playoffs?.bracket.format?.id) return null;
   const { breaks, cycleSec } = plan.playoffs;
   const ids = new Set([...Object.keys(breaks), ...plan.awards.flatMap((a) => a.before ?? []), ...plan.blocks.flatMap((b) => (b.place.at === 'playoff' ? b.place.before : []))]);
@@ -35,8 +41,8 @@ export function plannedPace(e: Engine): { cycleMs: number; breaksMs: Record<stri
 
 /** The earliest start the plan gives the first playoff match: after lunch, or the next morning. */
 export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): number {
-  const plan = e.state.schedule.day?.plan;
   const season = seasonOf(e);
+  const plan = planOf(e, season);
   if (!plan?.playoffs || !season || plan.playoffs.formatId !== e.state.playoffs?.bracket.format?.id) return -Infinity;
   const run = runDay(plan, season, dayFacts(e.state, now));
   const first = 'problem' in run ? undefined : run.playoffs[0];
@@ -79,14 +85,15 @@ export class Day {
     if (old) return old;
     const r = readDayPlan(input.plan, season);
     if (!r.ok) return refuse('The plan was not saved.', 422, r.problems);
-    const before = this.d.state().schedule.day?.plan;
+    const plan = followSettings(r.plan, season);
+    const before = planOf(this.e, season);
     if (before) {
-      const problem = this.#lockProblem(before, r.plan, season);
+      const problem = this.#lockProblem(before, plan, season);
       if (problem) return refuse(problem);
     }
     const byRole = byOf(actor, ['admin', 'desk']);
     const change = typeof input.change === 'string' ? input.change.trim().slice(0, 80) : '';
-    return { ok: true, events: [this.#write('desk.day.saved', { rev: (this.d.state().schedule.day?.rev ?? 0) + 1, plan: r.plan, change: change || 'Change', byRole }, byRole)] };
+    return { ok: true, events: [this.#write('desk.day.saved', { rev: (this.d.state().schedule.day?.rev ?? 0) + 1, plan, change: change || 'Change', byRole }, byRole)] };
   }
 
   /** What may no longer change: the schedule's own numbers once it is published, selection once it runs, and what has begun. */
@@ -113,7 +120,8 @@ export class Day {
     const saved = this.d.state().schedule.day;
     if (!saved) return refuse('Make the day plan first.');
     if (this.#published()) return refuse('The schedule is already published.');
-    const { plan, rev } = saved;
+    const { rev } = saved;
+    const plan = followSettings(saved.plan, season);
     const teams = this.d.state().teams.order.length;
     if (teams !== plan.teams) return refuse(`The plan is for ${plan.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
     const day = solveDay(plan, season);
@@ -147,7 +155,8 @@ export class Day {
     // Working out the ways takes up to a second, and Stop All must never wait for it.
     if (input.way !== 'plan' && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A match is running. Choose after it ends.');
     const facts = this.#facts();
-    const way = input.way === 'plan' ? { plan: saved.plan, run: runDay(saved.plan, season, facts), title: '' } : lateWays(saved.plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
+    const plan = followSettings(saved.plan, season);
+    const way = input.way === 'plan' ? { plan, run: runDay(plan, season, facts), title: '' } : lateWays(plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
     if (!way) return refuse('The day has changed. Look at the ways again.', 409);
     if ('problem' in way.run) return refuse(way.run.problem);
     const changes = newTimes(facts, way.run).map((c) => ({ matchKey: c.matchKey, scheduledStart: formatAt(new Date(c.start)) }));

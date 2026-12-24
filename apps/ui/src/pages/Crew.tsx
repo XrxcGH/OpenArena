@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { crewSetupProblems, says, type CrewSetup, type CrewView, type HeadJob, type SeatView } from '@openarena/domain';
+import { FOUL_RECORD, crewSetupProblems, says, type CrewSetup, type CrewView, type HeadJob, type SeatView } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { crewPresets, isDeskOnly, moveWords, presetOf, seatWords, withPreset } from '../lib/crew.js';
@@ -74,6 +74,15 @@ export function CrewPage({ state }: PageProps) {
     return true;
   };
 
+  // An event setting: the Event page has the same one, under Scoring.
+  const saveFoulRecord = async (value: CrewView['foulRecord']) => {
+    const r = await act.run('/api/event/rules', { changes: [{ key: FOUL_RECORD, value }] });
+    if (!r.ok) return;
+    setSaved({ ...view, foulRecord: value });
+    setUndo(null);
+    act.clear();
+  };
+
   const setup = view.setup;
   if (!setup)
     return (
@@ -97,7 +106,7 @@ export function CrewPage({ state }: PageProps) {
   const presets = pack ? crewPresets(settings.programId ?? '', pack, sideIds, fieldIds) : [];
   const preset = presetOf(setup, presets);
   const deskOnly = isDeskOnly(setup);
-  const countOnlyAllowed = pack !== null && check({ ...view.starting, foulRecord: 'countOnly' }).length === 0;
+  const { countOnlyAllowed } = view;
   const change = (next: CrewSetup, words: string) => void save(next, words);
 
   return (
@@ -137,10 +146,10 @@ export function CrewPage({ state }: PageProps) {
         <Row title="Foul record" locked={view.foulRecordLocked} sub={view.foulRecordLocked ? 'Locked since the first match was loaded' : countOnlyAllowed ? 'Locks at the first load, practice too' : 'This program saves every detail'}>
           <Pick
             label="Foul record"
-            value={setup.foulRecord}
+            value={view.foulRecord}
             disabled={act.busy || view.foulRecordLocked}
             options={[{ id: 'full', label: 'Full details' }, { id: 'countOnly', label: 'Count only', ...(countOnlyAllowed ? {} : { off: 'This program saves the full details of each foul.' }) }]}
-            onPick={(foulRecord) => change({ ...setup, foulRecord }, foulRecord === 'countOnly' ? 'Full details' : 'Count only')}
+            onPick={(value) => void saveFoulRecord(value)}
           />
         </Row>
         <Row title="Head referee PIN" sub="For cards, and to use another tablet">

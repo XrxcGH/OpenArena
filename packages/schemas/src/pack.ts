@@ -176,6 +176,8 @@ export interface ScheduleRules {
 export interface AllianceRules {
   /** Teams on an alliance, including the captain. */
   size: number;
+  /** How many of them play in a match, at an event whose alliances are bigger than the season's. Never in a pack file. Absent: all of them. */
+  playing?: number;
   picksPerAlliance: number;
   captainPromotion: boolean;
   /** A team that declines cannot be picked later. */

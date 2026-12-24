@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { bracketView, clockNow, initialState, publicPlayoffs, rollCallView, runView, selectionView } from '@openarena/domain';
+import { bracketView, clockNow, initialState, publicPlayoffs, rollCallView, runView, selectionSettings, selectionView } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
@@ -105,10 +105,19 @@ describe('FRC alliances of 4', () => {
     return ok(d.desk, `${S}step`, { action, rev: run().rev });
   };
 
-  it('takes the settings from the desk only, before selection', async () => {
-    expect((await d.tablets.get('red')!.post(`${S}settings`, { size: 4 })).status).toBe(403);
-    expect((await d.desk.post(`${S}settings`, { size: 9 })).status).toBe(422);
-    await ok(d.desk, `${S}settings`, { size: 4, count: 4 });
+  const set = (who: Device, changes: Record<string, unknown>) => who.post('/api/event/rules', { changes: Object.entries(changes).map(([key, value]) => ({ key: `selection.${key}`, value })) });
+
+  it('goes by the event settings: the admin sets the alliances, the desk the pick clock too', async () => {
+    expect((await set(d.tablets.get('red')!, { teamsPerAlliance: 4 })).status).toBe(401);
+    expect((await set(d.tablets.get('red')!, { pickSec1: 60 })).status).toBe(401);
+    expect((await set(d.desk, { teamsPerAlliance: 4 })).status).toBe(401);
+    expect((await set(d.desk, { pickSec1: 60, teamsPerAlliance: 4 })).status).toBe(401);
+    expect((await set(d.admin, { teamsPerAlliance: 9 })).status).toBe(409);
+    expect((await set(d.desk, { pickSec1: 60 })).status).toBe(200);
+    expect(selectionSettings(d.core.state(), d.core.engine.pack()!).pickSec[0]).toBe(60);
+    expect((await set(d.desk, { pickSec1: 45 })).status).toBe(200);
+    expect((await set(d.admin, { teamsPerAlliance: 4, allianceCount: 4 })).status).toBe(200);
+    expect(d.core.engine.pack()!.alliances).toMatchObject({ size: 4, playing: 3 });
   });
 
   it('starts with nobody here, pages who is missing, and takes LEFT only at the second press', async () => {
@@ -126,6 +135,9 @@ describe('FRC alliances of 4', () => {
     expect([count(d.core.state(), 'here'), count(d.core.state(), 'left'), rollCallView(d.core.state()).missing.length]).toEqual([17, 1, 0]);
     await ok(d.desk, `${S}start`);
     expect(run()).toMatchObject({ size: 4, playing: 3, count: 4, absent: [teams[17]] });
+    // While it runs, no way in changes what it started with.
+    expect((await set(d.admin, { teamsPerAlliance: 3 })).body.says).toContain('LOCKED SINCE ALLIANCE SELECTION STARTED');
+    expect((await d.admin.post('/api/event/settings', { settings: { allianceCount: 2 } })).body.says).toContain('LOCKED SINCE ALLIANCE SELECTION STARTED');
   });
 
   it('runs the pick clock: start, pause, more time, and a skip only at 0:00', async () => {
@@ -227,7 +239,9 @@ describe('FTC with three alliances', () => {
     const d = await open('three', 'ftc', 'demo-fictional-ftc', 8);
     try {
       const slice = () => d.core.state().playoffs;
-      await ok(d.desk, `${S}settings`, { count: 3 });
+      await ok(d.admin, '/api/event/rules', { changes: [{ key: 'selection.allianceCount', value: 3 }] });
+      await everyoneHere(d.desk, () => d.core.state());
+      expect(await no(d.desk, `${S}start`, { allianceCount: 2 })).toBe('This event is set to 3 alliances. Change it on the Event page.');
       await everyoneHere(d.desk, () => d.core.state());
       await ok(d.desk, `${S}start`);
       const seeds = slice().selection.seedOrder;

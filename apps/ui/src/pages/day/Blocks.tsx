@@ -28,9 +28,10 @@ interface Props {
   matchRunning: boolean;
   change: Change;
   onAwards: () => void;
+  onEvent: () => void;
 }
 
-export function Blocks({ plan, season: s, result, day, times, now, matchRunning, change, onAwards }: Props) {
+export function Blocks({ plan, season: s, result, day, times, now, matchRunning, change, onAwards, onEvent }: Props) {
   const blocks = result.blocks.filter((b) => b.day === day);
   const rows = blocks.filter((b) => !b.inside);
   const [picked, setPicked] = useState<string | null>(null);
@@ -91,14 +92,14 @@ export function Blocks({ plan, season: s, result, day, times, now, matchRunning,
             ) : null}
             {rows.length === 0 ? <p className="day-none">Nothing is on this day. Give it more time in the questions, or make it a day less.</p> : null}
           </div>
-          {chosen && view === 'where' ? <Where plan={plan} season={s} block={chosen} before={result} times={times} change={change} onClose={() => setView('block')} /> : chosen ? <Panel key={chosen.id} plan={plan} season={s} result={result} block={chosen} times={times} now={now} matchRunning={matchRunning} change={change} onAwards={onAwards} onWhere={() => setView('where')} onPick={pick} blocks={blocks} /> : null}
+          {chosen && view === 'where' ? <Where plan={plan} season={s} block={chosen} before={result} times={times} change={change} onClose={() => setView('block')} /> : chosen ? <Panel key={chosen.id} plan={plan} season={s} result={result} block={chosen} times={times} now={now} matchRunning={matchRunning} change={change} onAwards={onAwards} onEvent={onEvent} onWhere={() => setView('where')} onPick={pick} blocks={blocks} /> : null}
         </div>
       )}
     </>
   );
 }
 
-function Panel({ plan, season: s, result, block, blocks, times, now, matchRunning, change, onAwards, onWhere, onPick }: Omit<Props, 'day'> & { block: TimedBlock; blocks: TimedBlock[]; onWhere: () => void; onPick: (id: string) => void }) {
+function Panel({ plan, season: s, result, block, blocks, times, now, matchRunning, change, onAwards, onEvent, onWhere, onPick }: Omit<Props, 'day'> & { block: TimedBlock; blocks: TimedBlock[]; onWhere: () => void; onPick: (id: string) => void }) {
   const own = plan.blocks.find((b) => b.id === block.id);
   const begun = now !== null && block.start <= now;
   const fixAt = times.box(block.start);
@@ -151,7 +152,13 @@ function Panel({ plan, season: s, result, block, blocks, times, now, matchRunnin
           </Line>
           {sel.pickSec.map((sec, i) => (
             <Line key={i} name={sel.pickSec.length > 1 ? `Pick ${i + 1}` : 'A pick'}>
+              {s.event?.pickSec ? (
+                <button type="button" className="day-soft" title="Change it on the Event page" onClick={onEvent}>
+                  {sec} sec
+                </button>
+              ) : (
               <Step label={`Seconds for pick ${i + 1}`} unit="sec" value={sec} min={15} max={600} by={15} disabled={begun} onChange={(n) => set({ pickSec: sel.pickSec.map((x, j) => (i === j ? n : x)) })} />
+              )}
             </Line>
           ))}
           {!plan.blocks.some((b) => b.place.at === 'selection') && plan.playoffs?.day === sel.day ? (

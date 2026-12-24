@@ -150,6 +150,8 @@ export class Playoffs {
     const choices = allianceCountChoices(pack, teams, present);
     const fallback = defaultChoice(pack, teams, { allianceCount: set.count, playoffFormat: this.e.settings()!.playoffFormat }, present);
     const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
+    // A count set for the event is the only one, unless there are too few teams for it.
+    if (set.count !== null && count !== set.count && fallback?.count === set.count) return refuse(PLAYOFF_SAYS.countIsSet(set.count));
     const choice = choices.find((c) => c.count === count);
     if (!choice) {
       const need = fewestPlayoffTeams(pack, teams);
@@ -167,7 +169,7 @@ export class Playoffs {
     // Every team has a person at the field, or the desk marked it as left. The last gate, so a refusal before it says what else is wrong.
     const missing = rollCallView(state).missing.filter((t) => !out.includes(t));
     if (missing.length > 0) return refuse(PLAYOFF_SAYS.rollCallOpen(missing), 409, missing);
-    const run = { size: set.size, playing: this.e.pack()!.alliances!.size, count, down: set.down, skippedCaptains: set.skippedCaptains, absent: seedOrder.filter((t) => out.includes(t)) };
+    const run = { size: set.size, playing: this.e.pack()!.alliances!.playing ?? this.e.pack()!.alliances!.size, count, down: set.down, skippedCaptains: set.skippedCaptains, absent: seedOrder.filter((t) => out.includes(t)) };
     const at = this.d.now().toISOString();
     const clock = nextClock(runView(seedOrder, { ...run, steps: [], clock: { mode: 'off', leftMs: 0, ofMs: 0, at }, invite: null, rev: 0 }), set, at);
     const ev = this.#write(actor, 'alliances.selection.started', {
