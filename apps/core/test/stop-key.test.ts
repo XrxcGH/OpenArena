@@ -4,6 +4,7 @@
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -15,12 +16,19 @@ import { openCore } from '../src/open.js';
 import { stopWords } from '../src/stop-words.js';
 
 const KEY = 'shop-a';
-const PORT = 46210;
+// One free port for the whole file: a restarted core must come back on the same one.
+let PORT = 0;
 const base = { program: 'ftc', eventKey: KEY, source: 'openarena', confidence: 'authoritative', visibility: 'public' } as const;
 type Said = { ok: boolean; says: string; afterMs: number };
 
 let app = '';
 beforeAll(async () => {
+  PORT = await new Promise<number>((done) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => done(port));
+    });
+  });
   const out = await build({ entryPoints: [resolve(import.meta.dirname, '../../desktop/src/stopSend.ts')], bundle: true, write: false, platform: 'node', format: 'cjs' });
   app = `${out.outputFiles[0]!.text}
 const { parentPort } = require('node:worker_threads');
