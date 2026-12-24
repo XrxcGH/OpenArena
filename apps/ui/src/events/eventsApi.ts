@@ -44,6 +44,8 @@ export interface SwitchDone {
   matchesAborted: string[];
   sessionsEnded: number;
   id: string | null;
+  /** The event closed without a backup of its newest results: what to say. */
+  backupMissing?: string;
 }
 
 /** Closes this event in the core (Stop All first) and names the next one. The caller restarts the core. */

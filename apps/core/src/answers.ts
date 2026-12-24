@@ -13,14 +13,28 @@ export interface Asking {
   reads: boolean;
   /** What this request asked to save: log entries, and files it says are saved (machine.ts). */
   saves: Array<Promise<void>>;
-  /** The state this request last looked at (core.ts). */
+  /** The state this request last looked at (core.ts), and what resolves once that is saved. */
   seen?: object;
+  looked?: Promise<void>;
+  /** It logged something. From then on its answer waits for that alone, and for no change of someone else that it looks at later. */
+  wrote?: boolean;
   /** A setup file was saved, and the log only says so. */
   fileFirst?: boolean;
 }
 
 /** The request the running code answers, if any. */
 export const asking = new AsyncLocalStorage<Asking>();
+
+/**
+ * How the saves behind an answer went: `none` also when it only looked at a change that was then refused. `part`: the
+ * disk took some of what this request asked for and refused the rest.
+ */
+export async function savedOf(request: Asking): Promise<{ saved: 'all' } | { saved: 'none' | 'part'; why: unknown }> {
+  const ends = await Promise.allSettled([...request.saves, ...(!request.wrote && request.looked ? [request.looked] : [])]);
+  const lost = ends.find((e) => e.status === 'rejected');
+  if (!lost) return { saved: 'all' };
+  return { saved: ends.slice(0, request.saves.length).some((e) => e.status === 'fulfilled') ? 'part' : 'none', why: lost.reason };
+}
 
 /** Keeps the answer a handler gives until `decide` settles, which may give another one to send in its place. It gets the answer's own body. */
 export function holdAnswer(res: ServerResponse, decide: (body: string) => Promise<{ status?: number; body: unknown } | null>): void {

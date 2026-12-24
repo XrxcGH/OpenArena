@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
 import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/domain';
+import { asking } from '../answers.js';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
@@ -506,12 +507,11 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
         return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
       }
     }
-    const before = d.engine.state.meta.lastSeq;
     try {
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
       // Part of it is in the log, so "Nothing was changed" would be false.
-      if (d.engine.state.meta.lastSeq !== before) return finish(fail(500, says('aio.partlySaved')));
+      if (asking.getStore()?.wrote) return finish(fail(500, says('aio.partlySaved')));
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
       finish(fail(500, 'OpenArena could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
     }

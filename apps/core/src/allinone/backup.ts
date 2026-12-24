@@ -56,6 +56,7 @@ export const BACKUP_SAYS = {
   cancelledKeptIn: (folder: string) => `The restore is cancelled. The event is still in the folder ${folder}, beside its own. Open it from the Events page.`,
   noneStaged: 'No restore is waiting.',
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
+  noAnswer: 'The backup drive does not answer, so this backup is missing.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   swapFailed: 'OpenArena could not put the backup in place of the event. Close any program or window that has the event folder open.',
   cutOff: 'OpenArena or the computer stopped in the middle of it.',
@@ -143,7 +144,8 @@ function copyTree(src: string, dest: string): number {
 }
 
 /** copyFile for a running core, which goes on meanwhile. `saved`: the log it is writing (BackupStore.write). */
-async function copyLater(from: string, to: string, saved?: SavedLog): Promise<number> {
+async function copyLater(from: string, to: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
+  if (stopped()) throw new Error('The core is closing.');
   if (!existsSync(from)) return 0;
   const tmp = `${to}.${process.pid}.tmp`;
   if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), createWriteStream(tmp));
@@ -157,23 +159,23 @@ async function copyLater(from: string, to: string, saved?: SavedLog): Promise<nu
   return 1;
 }
 
-async function copyTreeLater(src: string, dest: string, saved?: SavedLog): Promise<number> {
+async function copyTreeLater(src: string, dest: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
   let files = 0;
   if (!existsSync(src)) return 0;
   await fs.mkdir(dest, { recursive: true });
   for (const name of await fs.readdir(src)) {
     const from = join(src, name);
     const to = join(dest, name);
-    if ((await fs.stat(from)).isDirectory()) files += await copyTreeLater(from, to, saved);
-    else if (!name.endsWith('.tmp')) files += await copyLater(from, to, saved);
+    if ((await fs.stat(from)).isDirectory()) files += await copyTreeLater(from, to, stopped, saved);
+    else if (!name.endsWith('.tmp')) files += await copyLater(from, to, stopped, saved);
   }
   return files;
 }
 
-const logNames = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.ndjson'));
+const logNames = async (dir: string): Promise<string[]> => (await fs.readdir(dir)).filter((n) => n.endsWith('.ndjson'));
 
-function fileStamp(file: string): string {
-  const s = statSync(file);
+async function fileStamp(file: string): Promise<string> {
+  const s = await fs.stat(file);
   return `${s.size}:${s.mtimeMs}`;
 }
 
@@ -185,6 +187,7 @@ export class BackupStore {
   readonly #defaultPath: string | null;
   readonly #line: Line;
   #kept: { backup: KeptBackup; used: string } | null = null;
+  #stopped = false;
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
@@ -243,7 +246,7 @@ export class BackupStore {
   /** True when every complete entry in the backup log `to` is also in the event's log `from`, at the same place. */
   async #contains(from: string, to: string): Promise<boolean> {
     const key = `${from}|${to}`;
-    if (this.#checked.get(key) === fileStamp(to)) return true;
+    if (this.#checked.get(key) === (await fileStamp(to))) return true;
     const kept = await fs.readFile(to);
     const end = kept.lastIndexOf(0x0a) + 1;
     if (end === 0) return true;
@@ -254,7 +257,7 @@ export class BackupStore {
   async #mayReplace(eventDir: string, dest: string): Promise<boolean> {
     let names: string[];
     try {
-      names = logNames(join(dest, 'logs'));
+      names = await logNames(join(dest, 'logs'));
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === 'ENOENT';
     }
@@ -288,6 +291,11 @@ export class BackupStore {
     return this.#line.add(() => this.#write(eventDir, eventKey, saved));
   }
 
+  /** A backup still on its way ends at its next step: the event folder is soon another core's. */
+  stop(): void {
+    this.#stopped = true;
+  }
+
   async #write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
     const target = this.target();
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
@@ -295,14 +303,14 @@ export class BackupStore {
       if (target.isDefault) await fs.mkdir(target.path, { recursive: true });
       const { dest, kept } = await this.#destination(target.path, eventDir, eventKey);
       this.#kept = kept ? { backup: kept, used: basename(dest) } : null;
+      const stopped = () => this.#stopped;
       let files = 0;
-      for (const part of BACKUP_PARTS) files += await copyTreeLater(join(eventDir, part), join(dest, part), saved);
+      for (const part of BACKUP_PARTS) files += await copyTreeLater(join(eventDir, part), join(dest, part), stopped, saved);
       await fs.mkdir(dest, { recursive: true });
-      for (const name of BACKUP_FILES) files += await copyLater(join(eventDir, name), join(dest, name));
+      for (const name of BACKUP_FILES) files += await copyLater(join(eventDir, name), join(dest, name), stopped);
+      if (stopped()) throw new Error('The core is closing.');
       await atomicWriteLater(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(saved ? { throughSeq: saved.seq } : {}) }, null, 2)}\n`);
-      if (existsSync(join(dest, 'logs'))) {
-        for (const name of logNames(join(dest, 'logs'))) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, fileStamp(join(dest, 'logs', name)));
-      }
+      for (const name of await logNames(join(dest, 'logs')).catch(() => [])) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, await fileStamp(join(dest, 'logs', name)));
       return { ok: true, reason: null, label: target.label, files };
     } catch {
       return { ok: false, reason: 'The backup folder could not be written.', label: target.label, files: 0 };

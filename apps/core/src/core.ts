@@ -17,7 +17,7 @@ import type { CoreConfig } from './config.js';
 import { EventFolder, Line } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
-import { asking, holdAnswer, type Asking } from './answers.js';
+import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
 import { reduce, replay } from './state/reduce.js';
@@ -34,9 +34,9 @@ import { fillEvent, type EventLibrary } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
-import { LoopLagMonitor } from './watchdog.js';
+import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -53,6 +53,12 @@ const SAVE_RETRY_MS = 5000;
 const SAFETY_ANSWER_MS = 250;
 /** A Stop All or banner change that is not saved after this goes in a file of its own too (unsaved.ts). */
 const KEEP_AFTER_MS = 50;
+/** What the core does with a save goes on in steps of this, so a stop never waits for a long one. */
+const TELL_MS = 8;
+/** An answer and an event switch wait this long for a backup. The drive it goes to may never answer. */
+const BACKUP_WAIT_MS = 10_000;
+/** A quit waits this long. The desktop app ends a core that takes 5 s. */
+const CLOSE_BACKUP_MS = 2000;
 /** An entry that waits this long for the disk makes the desk say that the log is not writing. */
 const SLOW_SAVE_MS = 3000;
 
@@ -176,6 +182,8 @@ export interface StartOptions {
     /** Only the disk stopped it: this home restarts the core on it once `check` does not throw. */
     comeBack?: { id: string; says: string; check: () => Promise<void> } | null;
   } | null;
+  /** BACKUP_WAIT_MS (tests shorten it). */
+  backupWaitMs?: number;
   /** The first REOPEN_MS (tests shorten it). */
   reopenMs?: number;
   /** Called before this start copies a backup, with its name, and with null after it. The copy can take minutes and gives no sign of life, so it waits for this. */
@@ -350,11 +358,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const request = asking.getStore();
     if (!live || !request) return state;
     if (request.reads) return inView;
-    if (request.seen !== state) waitFor(request);
+    if (!request.wrote && request.seen !== state) {
+      request.seen = state;
+      request.looked = log.settled();
+      request.looked.catch(() => undefined);
+    }
     return state;
   };
-  const waitFor = (request: Asking): void => {
-    request.seen = state;
+  const wrote = (request: Asking): void => {
+    request.wrote = true;
     const saved = log.settled();
     saved.catch(() => undefined);
     request.saves.push(saved);
@@ -367,7 +379,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       state = reduce(state, ev);
       after.set(ev, state);
       const request = asking.getStore();
-      if (request && !request.reads) waitFor(request);
+      if (request && !request.reads) wrote(request);
       return ev;
     }
     try {
@@ -420,7 +432,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (live) snapshotter.maybeWrite(savedState, force);
     else if (log.held.length === 0) snapshotter.maybeWrite(state, force);
   };
-  const withHeld = (first: readonly AnyEnvelope[] = []): OpenArenaState => [...first, ...log.held].reduce((s, ev) => reduce(s, ev), savedState);
+  const withHeld = (): OpenArenaState => log.held.reduce((s, ev) => reduce(s, ev), savedState);
   /** Whether a held stop still has something to stop in `s`. */
   const applies = (s: OpenArenaState, ev: AnyEnvelope): boolean => {
     const match = s.matches.byKey[(ev.data as { matchKey?: string }).matchKey ?? ''];
@@ -443,15 +455,24 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     snapshotter.runLater(slowLine);
     machine.runLater();
     log.runLater({
-      saved: (entries) => {
+      saved: async (entries) => {
         logError = null;
-        entries.forEach(({ event, safety }, i) => {
+        // A held event went out when it happened, and stays on top of what is saved until its own turn.
+        const stops = entries.filter((e) => e.safety).map((e) => e.event);
+        let held = log.held;
+        let from = performance.now();
+        for (const { event, safety } of entries) {
+          if (performance.now() - from > TELL_MS) {
+            await new Promise((done) => setImmediate(done));
+            from = performance.now();
+            held = log.held;
+          }
           savedState = after.get(event) ?? reduce(savedState, event);
           after.delete(event);
-          // A held event went out when it happened, and stays on top of what is saved until its own turn.
-          inView = withHeld(entries.slice(i + 1).flatMap((e) => (e.safety ? [e.event] : [])));
+          if (safety) stops.shift();
+          inView = stops.length === 0 && held.length === 0 ? savedState : [...stops, ...held].reduce((s, ev) => reduce(s, ev), savedState);
           if (!safety) bus.publish(event);
-        });
+        }
         void keepHeld();
         snapshot();
       },
@@ -682,23 +703,48 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
-  const backupNow = async (why: 'commit' | 'manual' | 'interval') => {
+  /** The drive has not answered a backup for BACKUP_WAIT_MS. Until it does, no other waits behind that one. */
+  let driveStuck = false;
+  /** Backups still going, with the log line about each. */
+  const backing = new Set<Promise<unknown>>();
+  type BackupReason = 'commit' | 'manual' | 'interval';
+  /** Whoever asks waits for the backup, and for nothing the backup looks at. */
+  const backupNow = (why: BackupReason) =>
+    asking.exit(() => {
+      const going = backup(why);
+      backing.add(going);
+      going.catch(() => undefined).finally(() => backing.delete(going));
+      return going;
+    });
+  const backup = async (why: BackupReason): Promise<{ ok: boolean; reason: string | null } | null> => {
     // The Events home's lobby is not an event, so it has nothing to back up.
     // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
     if (home || (library && !events.setupComplete) || !backups.target()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
-    // The result or change it is for has to be in it.
-    await log.settled();
+    // The result or change it is for has to be in it. What the disk refuses never happened, and its own answer says so.
+    await log.settled().catch(() => undefined);
     const whole = log.held.length === 0;
     const { saved } = log;
-    const r = await backups.write(config.dataDir, engine.eventKey(), saved);
+    if (driveStuck) return { ok: false, reason: BACKUP_SAYS.noAnswer };
+    const written = backups.write(config.dataDir, engine.eventKey(), saved);
+    if (await endsWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
+    driveStuck = true;
+    // It may still end, and then it is as good as any.
+    void written.then((r) => {
+      driveStuck = false;
+      return closed ? undefined : record(why, whole, saved, r);
+    });
+    return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: backups.target()?.label ?? 'none' });
+  };
+  /** Logs how a backup went. */
+  const record = async (why: BackupReason, whole: boolean, saved: SavedLog, r: Omit<BackupWritten, 'files'>) => {
     const prev = state.ops.lastBackup;
     let through = saved.seq;
     // A repeated failure on the timer is logged once, not every 5 minutes.
     if (r.ok || why !== 'interval' || !prev || prev.ok || prev.reason !== r.reason) {
       try {
         // The commit or the backup already happened, so its answer does not wait for this line. The status bar says when the log is not writing.
-        asking.exit(() => engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: saved.seq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) }));
+        engine.writeDesk('desk.backup.written', { locationLabel: r.label, throughSeq: saved.seq, ok: r.ok, ...(r.reason ? { reason: r.reason } : {}) });
         through += 1;
         await log.settled();
       } catch {
@@ -871,15 +917,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         return asking.run(request, run);
       }
       holdAnswer(res, async () => {
-        try {
-          await Promise.all(request.saves);
-          return null;
-        } catch (err) {
-          const { problems } = err as { problems?: Array<{ message: string }> };
-          if (!isDesk) return { status: 500, body: { ok: false, says: 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
-          const why = !(err instanceof LogWriteError) ? 'OpenArena hit an error answering this request. Try again.' : request.fileFirst ? says('log.savedNotLogged') : err.message;
-          return { status: 500, body: { ok: false, says: why } };
-        }
+        const end = await savedOf(request);
+        if (end.saved === 'all') return null;
+        const { problems } = end.why as { problems?: Array<{ message: string }> };
+        if (!isDesk) return { status: 500, body: { ok: false, says: end.saved === 'part' ? says('aio.partlySaved') : 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
+        const why = !(end.why instanceof LogWriteError) ? 'OpenArena hit an error answering this request. Try again.' : request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('log.partlySaved') : end.why.message;
+        return { status: 500, body: { ok: false, says: why } };
       });
       // Setup pages save their own files on this thread, so they wait while the disk is busy with the log.
       if (isDesk && !path.startsWith('/api/session/')) await log.settled().catch(() => undefined);
@@ -1048,6 +1091,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       access.close();
       await stopLan(lanState);
       await endServer(server);
+      // A backup on its way logs a line, and that goes before the last one. One on a drive that does not answer ends here.
+      const stuck = driveStuck || !(await endsWithin(Promise.all([...backing, slowLine.empty()]), CLOSE_BACKUP_MS));
+      backups.stop();
+      await log.settled().catch(() => undefined);
       try {
         append({
           program,
@@ -1058,16 +1105,19 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
           type: 'log.closed',
           data: { reason },
         });
+        log.seal();
         await log.settled();
       } catch {
         // A full disk never stops a close. The log is whole without this line.
+        log.seal();
       }
       if (!(await log.heldSettled())) await keepHeld();
-      await slowLine.empty();
-      snapshot(true);
-      await slowLine.empty();
+      if (!stuck) {
+        snapshot(true);
+        await slowLine.empty();
+      }
       await machine.line.empty();
-      log.close();
+      await log.close();
       await hold.release();
     },
   };

@@ -5,6 +5,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { says } from '@openarena/domain';
+import { asking } from '../answers.js';
 import { LogWriteError } from '../log.js';
 import { alertRoutes } from './alertRoutes.js';
 import { eventRoutes } from './eventRoutes.js';
@@ -44,12 +45,11 @@ export function createDeskApi(deps: DeskDeps) {
         if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
       }
-      const before = deps.state().meta.lastSeq;
       try {
         await handler(ctx);
       } catch (err) {
         if (res.headersSent) throw err;
-        const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
+        const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;
         refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError || err instanceof SetupWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },

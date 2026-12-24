@@ -307,6 +307,7 @@ export const MESSAGES = {
   'events.switchCalledOff': m('events.switchCalledOff', 'The emergency banner went up, so OpenArena did not switch events.', 'When the emergency is over, clear the banner and choose the event again. Other devices must sign in again.'),
 
   // Deleting an event from the Events home or the Open an event dialog. {name} marks a value the page fills in.
+  'events.closedNoBackup': m('events.closedNoBackup', 'OpenArena could not write a backup as it closed this event, so the newest results have no second copy.', 'Check the backup drive, open the event again, and press Back up now on Reports.'),
   'events.deleteBackup': m('events.deleteBackup', 'The backup that holds the most of this event is from {when}, in {folder}. It is kept.', ''),
   'events.deleteNoBackup': m('events.deleteNoBackup', 'OpenArena found no backup of this event.', 'Back it up first if you may need it.'),
   'events.deleteNoBackupIn': m('events.deleteNoBackupIn', 'OpenArena found no backup of this event in {folder}.', 'Back it up first if you may need it.'),

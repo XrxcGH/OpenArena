@@ -19,7 +19,7 @@ export type SwitchTarget = { kind: 'open'; id: string } | { kind: 'new' } | { ki
 type Refusal = { ok: false; status: number; says: string };
 
 export type SwitchOutcome =
-  | { ok: true; restartNeeded: true; robotStop: 'none' | 'confirmed' | 'unconfirmed'; matchesAborted: string[]; sessionsEnded: number; id: string | null }
+  | { ok: true; restartNeeded: true; robotStop: 'none' | 'confirmed' | 'unconfirmed'; matchesAborted: string[]; sessionsEnded: number; id: string | null; backupMissing?: string }
   | Refusal;
 
 /** cleared: every file is gone. logged: the open event's log (or the lobby's) has a line for it. */
@@ -66,7 +66,7 @@ export interface EventSwitchDeps {
   access: AccessStore;
   engine: Engine;
   backups: BackupStore;
-  backupNow: () => Promise<unknown>;
+  backupNow: () => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
   saved: () => Promise<void>;
   /** Restarts the core by itself when the page that chose the event does not. */
@@ -200,11 +200,8 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
         }
       }
       const { robotStop, matchesAborted } = await robot.stopForClose({ abortMatches: true, actor: { roles: ['admin'], label: byRole }, reason: 'The event was closed.' });
-      try {
-        await deps.backupNow();
-      } catch {
-        // A failed backup is logged by backupNow when it can be; the close goes on.
-      }
+      // A failed backup is logged by backupNow when it can be; the close goes on, and its answer says so.
+      const backup = await deps.backupNow().catch(() => ({ ok: false, reason: null }));
       // One may have gone up while the robot stopped.
       if (deps.state().alerts.emergency) return stay(LIBRARY_SAYS.emergency);
       engine.stopMakingSchedule();
@@ -223,7 +220,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       }
       // A page that closed or lost its connection must not leave this half done. An unconfirmed STOP waits for a person to look at the robot.
       if (robotStop !== 'unconfirmed') deps.restartSoon();
-      return { ok: true, restartNeeded: true, robotStop, matchesAborted, sessionsEnded, id };
+      return { ok: true, restartNeeded: true, robotStop, matchesAborted, sessionsEnded, id, ...(backup && !backup.ok ? { backupMissing: says('events.closedNoBackup') } : {}) };
     } catch (err) {
       stay('');
       throw err;
