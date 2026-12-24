@@ -142,6 +142,44 @@ describe.skipIf(!browser)('two people say yes at the desk', () => {
     await expect.poll(() => core.state().scoring.recounts![0]!.told).toBe(true);
   });
 
+  it('says so and closes when the other yes came from another device', { timeout: 60_000 }, async () => {
+    await openResults();
+    await showSection();
+    await press('Count again');
+    await press('EVENT LEVEL: REGIONAL OR DISTRICT to DISTRICT CHAMP', '.modal');
+    await type('Reason', 'This is a district championship');
+    await type('Admin code', CODE);
+    await press('Yes', box('Event lead'));
+    await says('with the admin code');
+    const [q] = (await desk.get('/api/agree')).body.questions;
+    await ok('/api/agree/yes', { kind: 'recount', id: q.id, who: 'headReferee', pin: PIN });
+    await wait(1500);
+    await shot('recount-other-device');
+    await expect.poll(() => b.run("Boolean(document.querySelector('.modal'))")).toBe(false);
+    await says('The ranking points are counted again.');
+  });
+
+  it('says that a match runs, and keeps the reason when one answer is missing', { timeout: 60_000 }, async () => {
+    await openResults();
+    await showSection();
+    await press('Count again');
+    await press('EVENT LEVEL: DISTRICT CHAMP to REGIONAL OR DISTRICT', '.modal');
+    await type('Reason', 'It was no championship');
+    const reason = () => b.run<string>("[...document.querySelectorAll('.modal label')].find((x) => x.textContent.trim() === 'Reason')?.querySelector('input').value ?? 'gone'");
+    await b.run("window.realFetch = window.fetch; window.fetch = (url, o) => (String(url).includes('/api/recount') ? Promise.reject(new TypeError('no link')) : window.realFetch(url, o))");
+    await wait(6000);
+    expect(await reason()).toBe('It was no championship');
+    await b.run('window.fetch = window.realFetch');
+    const matchKey = core.state().matches.order[3]!;
+    await ok('/api/match/load', { matchKey });
+    for (const st of ['red', 'blue']) await ok('/api/score/presence', { stationId: st });
+    await ok('/api/match/start', { matchKey });
+    await expect.poll(() => b.run<string>("document.querySelector('.modal').innerText"), { timeout: 8000 }).toContain('is running. Count again when it is over.');
+    await shot('recount-match-runs');
+    expect(await reason()).toBe('It was no championship');
+    await ok('/api/match/abort', { matchKey });
+  });
+
   it('calls results lost only after both', { timeout: 60_000 }, async () => {
     await ok('/api/backup/now');
     await core.close();
@@ -165,8 +203,9 @@ describe.skipIf(!browser)('two people say yes at the desk', () => {
     await says('with the PIN');
     await shot('lost-one-yes');
     expect(await b.run("Boolean(document.querySelector('.modal'))")).toBe(true);
-    await type('Admin code', CODE);
-    await press('Yes', box('Event lead'));
+    // The event lead answers at another desk.
+    const [q] = (await desk.get('/api/agree')).body.questions;
+    await ok('/api/agree/yes', { kind: 'lostResults', id: q.id, who: 'eventLead', adminCode: CODE });
     await says('on record');
     await expect.poll(async () => (await desk.get('/api/desk')).body.health.logDamage[0].confirmedLost).toBe(true);
     await expect.poll(() => b.run("Boolean(document.querySelector('.modal'))")).toBe(false);

@@ -20,7 +20,7 @@ export function useAgree(): AgreeView | null {
 
 const HOW: Record<Yes['how'], string> = { adminCode: 'with the admin code', pin: 'with the PIN', tablet: 'on their tablet' };
 
-/** `ask`: what a first yes is about, when nobody has said yes yet. `missing`: what the desk still has to choose before anybody can. */
+/** `ask`: what a first yes is about, when nobody has said yes yet. `missing`: why nobody can say yes now, such as a choice the desk still has to make. */
 export function TwoYes({ kind, ask, missing = null, timeZone, onDecided }: { kind: YesKind; ask?: { change: RecountChange; reason: string }; missing?: string | null; timeZone: string | undefined; onDecided: (says: string) => void }) {
   const view = useAgree();
   const act = useAction();
@@ -32,7 +32,9 @@ export function TwoYes({ kind, ask, missing = null, timeZone, onDecided }: { kin
   const yes = q?.yes ?? {};
   const any = Boolean(yes.eventLead ?? yes.headReferee);
   const no = any ? undefined : view.no[kind];
-  const stopped = !any && missing !== null;
+  const stopped = missing !== null;
+  // Answered on another device: the page around this follows in a moment.
+  if (kind === 'lostResults' && !q) return <p className="two-wait">Nothing waits for a yes any more.</p>;
 
   const send = async (who: YesWho, secret: object) => {
     const r = await act.run('/api/agree/yes', { kind, ...(q ? { id: q.id } : ask), who, ...secret });
@@ -81,7 +83,7 @@ export function TwoYes({ kind, ask, missing = null, timeZone, onDecided }: { kin
           'headReferee',
           'Head referee',
           <>
-            {view.tablet === 'none' ? null : <p>{view.tablet === 'away' ? 'Their tablet has no link. They can type the PIN here.' : yes.eventLead ? 'Their tablet asks them now. Or they type the PIN here.' : 'Their tablet asks them after the event lead said yes. Or they type the PIN here.'}</p>}
+            {view.tablet === 'none' ? null : <p>{view.tablet === 'away' ? 'Their tablet has no link. They can type the PIN here.' : yes.eventLead ? 'Their tablet asks them now, or after the match when one is loaded. Or they type the PIN here.' : 'Their tablet asks them after the event lead said yes. Or they type the PIN here.'}</p>}
             {view.pinSet ? (
               typed('Head referee PIN', pin, setPin, () => void send('headReferee', { pin }), true)
             ) : (

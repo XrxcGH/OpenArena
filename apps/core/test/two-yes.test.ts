@@ -7,13 +7,14 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { YES_LIVE_MS, blankEvent, type AgreeView, type LogDamage } from '@openarena/domain';
+import { YES_LIVE_MS, blankEvent, selectionView, type AgreeView, type LogDamage } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
 import { LogWriteError } from '../src/log.js';
 import { openCore } from '../src/open.js';
 import { Device } from './device.js';
 import { CODE, Event, PIN, no, ok, root, useRoot } from './crew-event.js';
+import { everyoneHere } from './roll-call.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -311,4 +312,79 @@ describe('counting the ranking again', () => {
   it('answers a tablet that asks for a question nobody has any more', async () => {
     no(await headTap(e.on('head'), { kind: 'recount', id: 'gone' }), 'changed');
   });
+});
+
+describe('counting again at an event without a crew', () => {
+  useRoot();
+  let e: Event;
+  afterEach(() => e.core.close());
+  const open = async (program: 'frc' | 'ftc', pack: string, teams: number, each: number, changes: object[]) => {
+    e = new Event(`plain-${program}`);
+    await e.setUp(program, pack, teams, each);
+    ok(await e.on('admin').post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
+    ok(await e.on('admin').post('/api/event/rules', { changes }));
+    await e.signIn('scorer', 'scorer');
+    await e.signIn('ref', 'official');
+  };
+  const play = async (matchKey: string, values: Record<string, object>, post = true) => {
+    const stations = e.core.engine.stations().map((s) => s.stationId);
+    ok(await e.on('desk').post('/api/match/load', { matchKey }));
+    for (const stationId of stations) await e.on('scorer').post('/api/score/presence', { stationId });
+    ok(await e.on('desk').post('/api/match/start', { matchKey }));
+    await e.end(matchKey);
+    for (const s of stations) ok(await e.score('scorer', matchKey, s, { ...values[s] }));
+    ok(await e.on('ref').post('/api/review/commit', { matchKey }));
+    if (post) ok(await e.on('desk').post('/api/match/post', { matchKey }));
+  };
+  const both = async (q: object) => {
+    ok(await lead(e.on('desk'), q));
+    expect(ok(await headPin(e.on('ref'), q))).toMatchObject({ decided: true });
+    e.sound();
+  };
+
+  it('counts once when both press at once and twice, and keeps alliances of 4 and the bracket', async () => {
+    await open('frc', 'frc-2026-rebuilt', 16, 3, [{ key: 'goal.energized', value: 60 }, { key: 'selection.teamsPerAlliance', value: 4 }]);
+    const quals = [...e.state.matches.order];
+    for (const [i, k] of quals.entries()) await play(k, { red: { 's.red.teleopFuel': 50 + i * 12 }, blue: { 's.blue.teleopFuel': 130 - i * 9 } }, k !== quals.at(-1));
+    const goal = { kind: 'recount', change: { key: 'goal.energized', value: 100 }, reason: 'Typed as 60' };
+    const all = await Promise.all([lead(e.on('desk'), goal), headPin(e.on('ref'), goal), lead(e.on('desk'), goal), headPin(e.on('ref'), goal)]);
+    expect(all.filter((r) => r.body.decided === true)).toHaveLength(1);
+    expect(e.state.scoring.recounts).toHaveLength(1);
+    // The last match is saved, and not posted: the public does not hear of it.
+    expect((await e.public()).state.results).not.toHaveProperty(quals.at(-1)!);
+    e.sound();
+    ok(await e.on('desk').post('/api/match/post', { matchKey: quals.at(-1) }));
+
+    await everyoneHere(e.on('desk'), () => e.state);
+    ok(await e.on('desk').post('/api/playoffs/selection/start', { allianceCount: 4 }));
+    const pick = async () => {
+      const v = selectionView(e.state.playoffs)!;
+      if (v.onClock) ok(await e.on('desk').post('/api/playoffs/selection/answer', { alliance: v.onClock.alliance, team: v.available[0], response: 'accepted' }));
+      return Boolean(v.onClock);
+    };
+    await pick();
+    const chosen = JSON.stringify(e.state.playoffs);
+    await both({ kind: 'recount', change: { key: 'event.tier', value: 'districtChampionship' }, reason: 'The level was wrong' });
+    expect(JSON.stringify(e.state.playoffs)).toBe(chosen);
+    while (await pick());
+    ok(await e.on('desk').post('/api/playoffs/selection/finish'));
+    ok(await e.on('desk').post('/api/playoffs/bracket/publish'));
+    const first = e.state.matches.order.find((k) => !quals.includes(k))!;
+    await play(first, { red: { 's.red.teleopFuel': 300 } });
+    const bracket = () => JSON.stringify([e.state.playoffs, e.state.scoring.results[first]]);
+    const before = bracket();
+    expect(ok(await e.on('desk').get('/api/recount')).alliances).toContain('alliances stay');
+    await both({ kind: 'recount', change: { key: 'event.tier', value: 'standard' }, reason: 'It was right before' });
+    expect(bracket()).toBe(before);
+  }, 60_000);
+
+  it('gives back an FTC bonus that was switched off', async () => {
+    await open('ftc', 'ftc-2026-27-biobuzz', 8, 4, [{ key: 'goal.swarm', value: 'off' }, { key: 'goal.pollinator1', value: 1 }]);
+    await play(e.state.matches.order[0]!, {});
+    const { choices } = ok(await e.on('desk').get('/api/recount'));
+    // The FIRST Championship has no numbers yet.
+    expect(choices.map((c: { key: string; value: unknown }) => [c.key, c.value])).toEqual([['event.tier', 'regionalChampionship'], ['goal.swarm', 16], ['goal.pollinator1', 4]]);
+    await both({ kind: 'recount', change: { key: 'goal.swarm', value: 16 }, reason: 'It was off' });
+    expect(e.state.event.rules).toEqual({ 'goal.pollinator1': 1 });
+  }, 60_000);
 });

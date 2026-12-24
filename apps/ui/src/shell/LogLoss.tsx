@@ -17,6 +17,13 @@ export function LogLossNotice({ page }: { page: string }) {
   const { desk, go, refresh, toast } = useDesk();
   const [asking, setAsking] = useState(false);
   const open = (desk.health?.logDamage ?? []).filter(lossOpen);
+  // The second yes may come from the head referee's tablet or another desk.
+  const over = asking && open.length === 0;
+  useEffect(() => {
+    if (!over) return;
+    setAsking(false);
+    toast('The loss is on record.', 'ok');
+  }, [over]);
   if (open.length === 0 || !PAGES_WITH_NOTICE.includes(page)) return null;
   const backup = open.find(lossRestores)?.backup ?? null;
   const lost = async (says: string) => {

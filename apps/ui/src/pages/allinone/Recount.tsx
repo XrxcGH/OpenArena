@@ -1,6 +1,6 @@
 /** Counting the ranking points of every qualification match again, back to the official number (core: two-yes.ts). */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { OpenArenaState, RankMove, RecountChoice } from '@openarena/domain';
 import { stampOf } from '../../lib/time.js';
 import { Modal } from '../../shell/Modal.js';
@@ -53,7 +53,20 @@ export function Recount({ state }: { state: OpenArenaState }) {
   const timeZone = state.event.settings?.timeZone;
   const recounts = state.scoring.recounts ?? [];
   const last = recounts.at(-1);
-  const view = polled?.ok ? (polled as unknown as RecountView) : null;
+  // The last good answer stays, so a moment without the core never closes the dialog.
+  const [view, setView] = useState<RecountView | null>(null);
+  useEffect(() => {
+    if (polled?.ok) setView(polled as unknown as RecountView);
+  }, [polled]);
+  // The second yes may come from the head referee's tablet or another desk.
+  const decided = useRef(last?.eventId);
+  useEffect(() => {
+    if (decided.current === last?.eventId) return;
+    decided.current = last?.eventId;
+    if (!asking) return;
+    setAsking(false);
+    setDone('The ranking points are counted again.');
+  }, [last?.eventId, asking]);
   if (!view || (recounts.length === 0 && !open && view.waits === null && view.choices.length === 0)) return null;
   return (
     <Section title="Count the ranking again">
@@ -129,7 +142,7 @@ function CountAgain({ view, timeZone, onClose, onDone }: { view: RecountView; ti
     setReason(q.reason ?? '');
   }, [q?.id]);
   const choice = view.choices.find((c) => idOf(c) === picked) ?? null;
-  const missing = !choice ? 'Choose what was wrong first.' : reason.trim().length < 3 ? 'Type the reason first.' : null;
+  const missing = view.waits ?? (q ? null : !choice ? 'Choose what was wrong first.' : reason.trim().length < 3 ? 'Type the reason first.' : null);
   return (
     <Modal
       title="Count the ranking again?"
@@ -141,18 +154,20 @@ function CountAgain({ view, timeZone, onClose, onDone }: { view: RecountView; ti
         </button>
       }
     >
-      <fieldset className="rc-list" disabled={Boolean(q)}>
-        <legend>What was wrong?</legend>
-        {view.choices.filter((c) => !q || idOf(c) === picked).map((c) => (
-          <label key={idOf(c)}>
-            <input type="radio" name="recount" checked={picked === idOf(c)} onChange={() => setPicked(idOf(c))} />
-            <span>
-              <b>{`${c.label}: ${c.from} to ${c.to}`}</b>
-              {c.numbers ? <small>{`Its official numbers: ${c.numbers}`}</small> : null}
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      {view.waits ? null : (
+        <fieldset className="rc-list" disabled={Boolean(q)}>
+          <legend>What was wrong?</legend>
+          {view.choices.filter((c) => !q || idOf(c) === picked).map((c) => (
+            <label key={idOf(c)}>
+              <input type="radio" name="recount" checked={picked === idOf(c)} onChange={() => setPicked(idOf(c))} />
+              <span>
+                <b>{`${c.label}: ${c.from} to ${c.to}`}</b>
+                {c.numbers ? <small>{`Its official numbers: ${c.numbers}`}</small> : null}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       {choice ? (
         <>
           <p>{`${choice.counted} ${choice.counted === 1 ? 'match is' : 'matches are'} counted again. The ranking points change in ${choice.changed}. Scores and winners stay.`}</p>
