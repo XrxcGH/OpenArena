@@ -11,11 +11,12 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicCards, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
+import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
@@ -233,7 +234,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cardPoints: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
   }
   return out;
 }
@@ -246,6 +247,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const pits = publicPits(state);
+  const cards = publicCards(state);
   const waiting = unpostedMatches(full);
   const openLive: Record<string, Array<{ id: string; score: number }>> = {};
   for (const [k, sides] of Object.entries(live)) {
@@ -260,7 +262,7 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     rankings: state.rankings,
     alerts: state.alerts,
     event: state.event.settings
-      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields }
+      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}) }
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
@@ -268,9 +270,11 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
-    playoffs: publicPlayoffs(state),
+    playoffs: publicPlayoffs(state, pack),
     // Each team's area and pit label, only while the host has the pit list on. Absent otherwise.
     ...(pits ? { pits } : {}),
+    // The yellow cards posted results left. Absent without a crew.
+    ...(cards ? { cards } : {}),
   };
 }
 
@@ -515,7 +519,10 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/state') {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
-      const { pits: _pits, ...state } = deps.getState();
+      // The crew's fouls, answers, and cards stay out too.
+      const { pits: _pits, crew: _crew, ...state } = deps.getState();
+      // The desk page counts its clocks by the core's own time.
+      res.setHeader('Date', now().toUTCString());
       return sendJson(res, 200, state);
     }
     if (path === '/api/public-state') {

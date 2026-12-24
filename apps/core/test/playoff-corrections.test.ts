@@ -14,6 +14,7 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'pc-admin-k7q';
 const REASON = 'The scores were swapped.';
@@ -92,6 +93,7 @@ async function open(allianceCount: number, name?: string): Promise<void> {
   core = await start(name);
   await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
   await signIn();
+  await everyoneHere(desk, state);
   ok(await desk.post('/api/playoffs/selection/start', { allianceCount }));
   for (let i = 0; i < allianceCount; i += 1) {
     const view = selectionView(state().playoffs)!;

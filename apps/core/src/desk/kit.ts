@@ -1,7 +1,8 @@
 /** What every desk route file shares: the dependencies, the route table, the refusals, and the log writes. */
 
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
-import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LockoutInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import type { SeasonPack } from '@openarena/schemas';
 import { asking } from '../answers.js';
 import { codeDevice, type AccessStore } from './access.js';
 import type { EventStore } from './eventStore.js';
@@ -12,6 +13,7 @@ import { LogWriteError } from '../log.js';
 import type { MachineStore } from './machine.js';
 import { refuse, type Ctx, type Handler } from './request.js';
 import type { DeskTrust } from './trust.js';
+import type { UpdateHold } from '../update-hold.js';
 
 export interface DeskDeps {
   version: string;
@@ -20,6 +22,8 @@ export interface DeskDeps {
   eventKey: () => string;
   machine: MachineStore;
   access: AccessStore;
+  /** The locks of the head referee PIN, counted apart from those of the admin code. */
+  pinDoor: { lockouts: () => LockoutInfo[]; clearLockouts: (deviceRef?: string) => number };
   events: EventStore;
   state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];
@@ -55,6 +59,8 @@ export interface DeskDeps {
   unsavedKept: () => boolean;
   /** Log files that could not be read to the end at start. */
   logDamage: () => LogDamage[];
+  /** True while this event was not compared with its backups: their folder could not be read. */
+  backupsUnread: () => boolean;
   snapshotOk: () => boolean;
   deskTrust: DeskTrust;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
@@ -68,6 +74,12 @@ export interface DeskDeps {
   teamListProblems: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
   settingsProblems: (event: StoredEvent) => string[];
+  /** The open event's season pack as the season has it, without this event's own values. */
+  seasonPack: () => SeasonPack | null;
+  /** Called before this event's own values are saved. The answer is called after, when the day plan, the waiting playoff matches, and the live scores follow them. */
+  watchRules: () => (by: Role) => void;
+  /** What an update of OpenArena has to wait for. */
+  updateHold: () => UpdateHold;
   eventsLib: DeskEvents;
   now: () => Date;
 }

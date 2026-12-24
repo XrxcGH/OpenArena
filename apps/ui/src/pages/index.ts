@@ -20,8 +20,10 @@ import { PlayoffsPage } from './Playoffs.js';
 import { ResultsPage } from './Results.js';
 import { ReportsPage } from './Reports.js';
 import { SourcesPage } from './Sources.js';
+import { DayPlanPage } from './DayPlan.js';
 import { TeamsPage } from './Teams.js';
 import { PitsPage } from './Pits.js';
+import { CrewPage } from './Crew.js';
 import { JoinPage } from './Join.js';
 import { FieldToolsPage } from './FieldTools.js';
 import { robotUiShown } from '../lib/program.js';
@@ -49,8 +51,10 @@ export const PAGES: readonly PageEntry[] = [
   { id: 'event', label: 'Event', component: EventPage, section: 'Setup' },
   { id: 'teams', label: 'Teams', component: TeamsPage, section: 'Setup' },
   { id: 'pits', label: 'Pits', component: PitsPage, section: 'Setup' },
+  { id: 'day', label: 'Day plan', component: DayPlanPage, section: 'Setup', icon: 'day', shown: (_d, s) => s.mode.fieldMode !== 'linked' },
   { id: 'schedule', label: 'Schedule', component: SchedulePage, section: 'Setup' },
   { id: 'displays', label: 'Displays', component: DisplaysPage, section: 'Setup' },
+  { id: 'crew', label: 'Crew', component: CrewPage, section: 'Setup', icon: 'clipboard', shown: (_d, s) => s.mode.fieldMode === 'allInOne' },
   { id: 'join', label: 'Join codes', component: JoinPage, section: 'Setup', icon: 'qr' },
   { id: 'roles', label: 'Roles and access', component: RolesPage, section: 'Setup' },
   { id: 'settings', label: 'Settings', component: SettingsPage, section: 'Setup', icon: 'gear' },

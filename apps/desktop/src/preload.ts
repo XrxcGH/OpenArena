@@ -25,6 +25,31 @@ contextBridge.exposeInMainWorld('openarena', {
     // A page may not read the clipboard by itself, so Edit, Paste asks the app.
     paste: () => ipcRenderer.invoke('openarena:paste') as Promise<void>,
     openCsv: () => ipcRenderer.invoke('openarena:open-csv') as Promise<unknown>,
+    // Updates of OpenArena. The main process checks who asks, and an install needs the admin's sign-in at the core.
+    updates: {
+      get: () => ipcRenderer.invoke('openarena:update:get') as Promise<unknown>,
+      check: () => ipcRenderer.invoke('openarena:update:check') as Promise<unknown>,
+      load: () => ipcRenderer.invoke('openarena:update:load') as Promise<void>,
+      now: () => ipcRenderer.invoke('openarena:update:now') as Promise<unknown>,
+      set: (patch: { byItself?: boolean; betas?: boolean }) => ipcRenderer.invoke('openarena:update:set', patch) as Promise<unknown>,
+      whatsNew: () => ipcRenderer.invoke('openarena:update:whats-new') as Promise<void>,
+      onChanged: (cb: (view: unknown) => void) => {
+        const listener = (_e: unknown, view: unknown) => cb(view);
+        ipcRenderer.on('openarena:update:changed', listener);
+        return () => void ipcRenderer.removeListener('openarena:update:changed', listener);
+      },
+    },
+    // The Stop All button: the app goes on with a press when this page has no answer or is taken away.
+    stopAll: {
+      press: (press: { id: string; at: number }) => ipcRenderer.invoke('openarena:stop-all:press', press) as Promise<void>,
+      done: (id: string) => ipcRenderer.invoke('openarena:stop-all:done', id) as Promise<void>,
+      get: () => ipcRenderer.invoke('openarena:stop-all:get') as Promise<unknown>,
+      onNews: (cb: (news: unknown) => void) => {
+        const listener = (_e: unknown, news: unknown) => cb(news);
+        ipcRenderer.on('openarena:stop-all:news', listener);
+        return () => void ipcRenderer.removeListener('openarena:stop-all:news', listener);
+      },
+    },
     // The desktop Stop All key (F13 to F24): learn, test, arm, and turn off. Presses come back through onPressed.
     stopKey: {
       get: () => ipcRenderer.invoke('openarena:stop-key:get') as Promise<unknown>,

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { coreNow } from '../lib/coreClock.js';
 import { eventNow, eventTimeToIso, timeOf } from '../lib/time.js';
 import { Modal, Problems } from './Modal.js';
 
@@ -169,7 +170,7 @@ export function StatusCardDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
-    const q = statusCardRequest(kind, text, time, new Date(), desk.event?.timeZone || undefined);
+    const q = statusCardRequest(kind, text, time, new Date(coreNow()), desk.event?.timeZone || undefined);
     if ('problem' in q) return setProblems([q.problem]);
     setBusy(true);
     const r = await post('/api/status-card', q.body);

@@ -145,6 +145,7 @@ export const MESSAGES = {
   'core.restarting': m('core.restarting', 'Restarting the OpenArena core.', 'This page comes back on its own.'),
   'core.restartLost': m('core.restartLost', 'The OpenArena core has not come back to this page.', 'Look at the OpenArena window on this computer. If OpenArena is not running, start it again.'),
   'core.closeStuck': m('core.closeStuck', 'OpenArena could not close this event in time, so it stopped.', 'Start OpenArena again. The event log is saved.'),
+  'boot.restoreRuns': m('boot.restoreRuns', 'A restore of this event is still running, though its window is closed.', 'Wait a few minutes, then start OpenArena again. Do not turn off this computer.'),
   'boot.folderInUse': m('boot.folderInUse', 'Another OpenArena on this computer already has this event open.', 'Close the other OpenArena, then start this one again.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   // The event of this start did not open, so the Events home did. {event} and {folder} are filled in.
@@ -153,6 +154,16 @@ export const MESSAGES = {
   'boot.eventDamaged': m('boot.eventDamaged', 'OpenArena could not open {event}. Its settings file, event.json, is damaged, and the event log has no copy of it.', 'Put a good copy of event.json in {folder}, then open the event again.'),
   'boot.eventFailed': m('boot.eventFailed', 'OpenArena could not open {event}. Its folder is {folder}.', 'Try to open it again. If that fails, send the maintainers its logs folder.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
+
+  // An update of OpenArena itself.
+  'update.match': m('update.match', '{match} is loaded or running, so OpenArena does not update now.', 'Update after it ends and is off the field.'),
+  'update.emergency': m('update.emergency', 'The emergency banner is up, so OpenArena does not update now.', 'Update after the emergency is over and the banner is cleared.'),
+  'update.event': m('update.event', 'An event is in progress, so the update waits.', 'It installs by itself after the event.'),
+  'update.post': m('update.post', '{match} is saved and not posted yet, so the update waits.', 'Post it first.'),
+  'update.tablets': m('update.tablets', 'A tablet is connected, so the update waits.', 'It installs by itself once the tablets are closed.'),
+  'update.restore': m('update.restore', 'A restore is under way, so OpenArena does not update now.', 'Restart OpenArena to finish the restore, or cancel it. Then update.'),
+  'update.notSaved': m('update.notSaved', 'The last Stop All, match end, or emergency banner change is not saved yet, so OpenArena does not update now.', 'Free disk space or check the drive, then try again.'),
+  'update.noBackup': m('update.noBackup', 'OpenArena could not back up this event first, so it did not update.', 'Check the backup folder on the Reports and backup page, then try again.'),
 
   // The event log and the disk.
   'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
@@ -166,10 +177,18 @@ export const MESSAGES = {
   'log.missing': m('log.missing', 'The event log file {file} is damaged after entry {seq}. It had entries up to {through}, and what was in them is not in the results.', ''),
   'log.missingResults': m('log.missingResults', 'These results are missing or older: {matches}.', ''),
   'log.missingBackup': m('log.missingBackup', 'The backup in {path} still has entries up to {through}.', 'Before the next match, open Reports, check that backup, and restore it. OpenArena keeps the damaged file.'),
+  'log.missingSetup': m('log.missingSetup', 'The team list or the event settings are not the same as in that backup, and the restore brings the old ones back.', 'Write down what changed, and make those changes again after the restore.'),
   'log.missingWentOn': m('log.missingWentOn', 'The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Check the results against the paper score sheets, enter any missing match again, and keep that backup and that file.'),
   'log.missingEntered': m('log.missingEntered', 'Every match with a result in it has a result again. The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Keep that backup and that file.'),
   'log.backupsUnread': m('log.backupsUnread', 'OpenArena could not read the backup folder, so there may be a backup that has more.', 'Connect the backup drive, then open Reports before the next match and check the backup there.'),
   'log.missingNoBackup': m('log.missingNoBackup', 'OpenArena found no backup that has them.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.parted': m('log.parted', 'A backup of this event has entries that the event log lacks. The two are the same up to entry {seq}.', ''),
+  'log.askMissing': m('log.askMissing', 'The event log lost results: {matches}.', ''),
+  'log.askDamaged': m('log.askDamaged', 'The event log is damaged, so results may be missing.', ''),
+  'log.askBackup': m('log.askBackup', 'A backup still has them. Once another match starts, a restore would take that match out again.', 'Restore the backup first, or start without the lost results and enter them again later.'),
+  'log.askUnread': m('log.askUnread', 'OpenArena could not read the backup folder, so a backup may still have them.', 'Connect the backup drive and restart OpenArena first, or start without them and enter them again later.'),
+  'log.askPaper': m('log.askPaper', 'OpenArena knows no backup that has them.', 'You can start now. Enter them again from the paper score sheets.'),
+  'log.backupsNotCompared': m('log.backupsNotCompared', 'OpenArena could not read the backup folder when this event opened, so it does not know whether a backup has results that are missing here.', 'Connect the backup drive, then press Back up now.'),
   'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
 
   // Field system mode.
@@ -353,6 +372,11 @@ export function says(id: MessageId): string {
   const msg = MESSAGES[id];
   return msg.todo ? `${msg.what} ${msg.todo}` : msg.what;
 }
+
+/** Why an update waits for a match, by the name of that match. */
+/** A saved match that was not posted holds an update that nobody asked for. */
+export const updateWaitsForPost = (match: string): string => says('update.post').replace('{match}', () => match);
+export const updateWaitsFor = (match: string): string => says('update.match').replace('{match}', () => match);
 
 // ---------------------------------------------------------------------------
 // Badges. Shown on every operator screen; audience surfaces carry no badge.

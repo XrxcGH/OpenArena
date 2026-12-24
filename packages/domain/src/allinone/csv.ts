@@ -53,11 +53,16 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+const isFormula = (text: string): boolean => /^[=+@\t\r]/.test(text) || (text.startsWith('-') && !/^-\d+(\.\d+)?$/.test(text));
+
 /** A text cell a spreadsheet would treat as a formula gets a leading apostrophe. */
-function guardFormula(text: string): string {
-  if (/^[=+@\t\r]/.test(text)) return `'${text}`;
-  if (text.startsWith('-') && !/^-\d+(\.\d+)?$/.test(text)) return `'${text}`;
-  return text;
+export function guardFormula(text: string): string {
+  return isFormula(text) ? `'${text}` : text;
+}
+
+/** Takes off the apostrophe an export put before such a cell, so its own file imports back unchanged. */
+export function unguardFormula(text: string): string {
+  return text.startsWith("'") && isFormula(text.slice(1)) ? text.slice(1) : text;
 }
 
 function cellText(value: CsvCell): string {

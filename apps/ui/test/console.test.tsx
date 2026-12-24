@@ -91,6 +91,12 @@ describe('the heading while a match waits for its result', () => {
     expect(reviewHeading({ sentFinal: [], stations: 0 })).toBe('Ready for the head referee to commit');
   });
 
+  it('says who is next at an event with a crew: the head referee sends, the desk posts', () => {
+    expect(reviewHeading({ sentFinal: ['red'], stations: 2, crew: 'open' })).toBe('1 of 2 stations sent final');
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 2, crew: 'open' })).toBe('Ready for the head referee to send');
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 2, crew: 'submitted' })).toBe('Ready for the desk to post');
+  });
+
   it('never says waiting for scorers', () => {
     for (const h of [reviewHeading({ sentFinal: [], stations: 2 }), reviewHeading({ sentFinal: ['a', 'b'], stations: 2 })]) expect(h).not.toMatch(/waiting for scorers/i);
   });
@@ -406,6 +412,13 @@ describe('the screens card', () => {
     expect(shows(idleWords(playoffs(1), true), 'lunch')).toBe('Lunch card');
   });
 
+  it('says all matches are played on the timer row once the bracket is over, as the timer does', () => {
+    const timer = (over: object) => screenRows([screen('timer', { field: '1' })], [{ ...field('loaded'), record: null, next: null, ...over }])[0]!.shows;
+    expect(timer({ allPlayed: true })).toBe('All matches are played');
+    expect(timer({})).toBe('Waiting for the next match');
+    expect(timer({ allPlayed: true, next: field('loaded').next })).toBe('Waiting for the next match');
+  });
+
   it('names the emergency message, which covers every screen but the test card', () => {
     const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1', sound: true }), screen('testcard')];
     expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
@@ -479,7 +492,7 @@ describe('the Up next start time', () => {
       return { ...r, match: { ...r.match, matchKey: set ? `sf${set}m1` : `qm${n}`, scheduledStart: iso(T0 + min * MIN), ...(set ? { level: 'playoff', set, number: 1 } : {}) } };
     };
     const quals = [planned(1, 0, 'posted'), planned(2, 26, 'posted'), planned(3, 52, 'posted')];
-    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)]];
+    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 0, 'posted', 1), planned(1, 9, 'posted', 2), planned(1, 32, 'posted', 3), planned(1, 80, 'scheduled', 4), planned(1, 98, 'scheduled', 5)]];
     for (const records of lists) {
       const matches = matchesOf(records);
       for (const min of [60, 77, 127]) {
@@ -490,6 +503,27 @@ describe('the Up next start time', () => {
       }
     }
     expect(upcomingStart(matchesOf(lists[1]!) as never, T0 + 127 * MIN, '1', 'sf2m1')).toEqual({ atMs: T0 + 136 * MIN, kind: 'estimate' });
+  });
+
+  it('starts nothing before the return time of a delay card, as the screens do', () => {
+    const MIN = 60_000;
+    const played = [rec(1, 'posted', iso(T0)), rec(2, 'posted', iso(T0 + 9 * MIN)), rec(3, 'posted', iso(T0 + 18 * MIN))];
+    const next = [rec(4, 'scheduled'), rec(5, 'scheduled'), rec(6, 'scheduled')];
+    const playoff = [1, 2, 3].map((set) => ({ ...rec(set, 'scheduled'), match: { ...rec(set, 'scheduled').match, matchKey: `sf${set}m1`, level: 'playoff', set, number: 1 } }));
+    const now = T0 + 20 * MIN;
+    for (const records of [next, [...played, ...next], playoff]) {
+      const matches = matchesOf(records);
+      for (const back of [-5, 3, 12, 45]) {
+        const card = { kind: 'technicalDelay', message: '', returnAt: iso(now + back * MIN) };
+        const screens = upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard: card } } as never, now, '1') as Array<{ record: { match: { matchKey: string } }; atMs: number }>;
+        expect(screens).toHaveLength(3);
+        for (const t of screens) {
+          const desk = upcomingStart(matches as never, now, '1', t.record.match.matchKey, card)!;
+          expect(desk.atMs, `${t.record.match.matchKey}, back in ${back}`).toBe(t.atMs);
+          if (back > 0) expect(desk.atMs).toBeGreaterThanOrEqual(now + back * MIN);
+        }
+      }
+    }
   });
 
   it('gives the same estimate the projector, pit, and timer show once the event runs late', () => {

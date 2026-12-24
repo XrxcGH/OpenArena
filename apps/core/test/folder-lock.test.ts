@@ -45,6 +45,23 @@ describe('the event folder lock', () => {
     await third.close();
   }, 20_000);
 
+  it('says that a restore still runs when the core that holds the folder is in the middle of one', async () => {
+    const event = join(dir, 'event');
+    const m = join(dir, 'machine');
+    mkdirSync(event);
+    mkdirSync(m);
+    const hold = await holdFolder(event);
+    const why = () => startCore(config(event)).then(() => null, (err: CoreStartError) => err.messageId);
+    const pending = (dataDir: string, run?: object) => writeFileSync(join(m, 'restore-pending.json'), JSON.stringify({ id: 'a', path: join(dir, 'usb'), dataDir, ...(run ? { run } : {}) }));
+    const said: unknown[] = [];
+    for (const [dataDir, run] of [[event, { step: 'copy', movedTo: null }], [event, undefined], [join(dir, 'other'), { step: 'copy', movedTo: null }]] as const) {
+      pending(dataDir, run);
+      said.push(await why());
+    }
+    await hold!.release();
+    expect(said).toEqual(['boot.restoreRuns', 'boot.folderInUse', 'boot.folderInUse']);
+  }, 20_000);
+
   it('a start that fails lets the folder go', async () => {
     const other = await startCore(config(join(dir, 'other'), 'machine-2'));
     await expect(startCore({ ...config(join(dir, 'event')), port: other.port })).rejects.toMatchObject({ messageId: 'boot.portInUse' });

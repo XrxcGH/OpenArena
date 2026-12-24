@@ -12,7 +12,7 @@ import { says } from './messages.js';
 import type { MatchRecord, OpenArenaState } from './state.js';
 
 export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait';
-export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem' | 'eventLog';
 
 export interface ReadyItem {
   id: ReadyId;
@@ -36,6 +36,8 @@ export interface ReadinessInput {
   scorers: Array<{ label: string; here: boolean }> | null;
   /** Open live feed sockets; null from an older core or before the network is served. */
   screens: Array<Pick<ScreenSeen, 'kind' | 'station' | 'sound'>> | null;
+  /** Results the event log lost, or an event that was not compared with its backups. */
+  logLoss?: { tone: 'err' | 'warn'; says: string } | null;
   backup: { label: string; sameDrive: boolean; lastOk: boolean | null } | null;
   /** offered is false for a program with no robot control (FRC), so that row never shows. */
   robot: { offered: boolean; setting: 'off' | 'test' | 'on' };
@@ -139,6 +141,7 @@ export function readinessItems(i: ReadinessInput): ReadyItem[] {
   if (i.robot.offered) items.push(robotItem(i));
   if (i.defaultCode) items.push(defaultCodeItem(i));
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
+  if (i.logLoss) items.unshift({ id: 'eventLog', label: 'Event log', page: 'reports', ...i.logLoss });
   return items;
 }
 

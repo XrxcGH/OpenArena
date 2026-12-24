@@ -13,6 +13,7 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'pr-admin-k7q';
 
@@ -131,6 +132,7 @@ describe('FRC playoff ties by the manual', () => {
       await toReview(core, c, key, fuel(20, 10));
       await commit(c, key);
     }
+    await everyoneHere(c.desk, () => core.state());
     expect((await c.desk.post('/api/playoffs/selection/start', { confirmOpenMatches: true })).status).toBe(200);
     await pickAll(core, c);
     expect((await c.desk.post('/api/playoffs/selection/finish')).status).toBe(200);
@@ -294,7 +296,8 @@ describe('the bracket size', () => {
         if (key === first) await edit({ kind: 'withdraw', team: '99911', reason: 'Never came' });
       }
       expect(core.state().rankings.standings!.rows.find((r) => r.team === '99911')!.matchesCounted).toBe(1);
-      expect((await c.desk.post('/api/playoffs/selection/start', {})).body.says).toBe('Alliance selection started with 2 alliances.');
+      await everyoneHere(c.desk, () => core.state());
+    expect((await c.desk.post('/api/playoffs/selection/start', {})).body.says).toBe('Alliance selection started with 2 alliances.');
     } finally {
       await core.close();
     }
@@ -305,7 +308,7 @@ describe('teams not taking part in the playoffs', () => {
   let core: RunningCore;
   let c: Crew;
   let seeds: string[];
-  const mark = (team: string, takingPart: boolean) => c.desk.post('/api/playoffs/selection/taking-part', { team, takingPart });
+  const mark = (team: string, takingPart: boolean) => c.desk.post('/api/playoffs/selection/taking-part', { team, takingPart, ...(takingPart ? {} : { confirm: true }) });
   const captains = () => selectionView(core.state().playoffs)!.alliances.map((a) => a.captain);
 
   beforeAll(async () => {
@@ -338,11 +341,12 @@ describe('teams not taking part in the playoffs', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.says).toBe(`Team ${seeds[1]} is not taking part in the playoffs. Its results and rank stay.`);
     // Twelve teams played, so there are still 4 alliances (FTC manual Table 13-2).
+    await everyoneHere(c.desk, () => core.state());
     expect((await c.desk.post('/api/playoffs/selection/start', {})).body.says).toBe('Alliance selection started with 4 alliances.');
     expect(captains()).toEqual([seeds[0], seeds[2], seeds[3], seeds[4]]);
-    // Before anyone chooses it can come back, and go again.
+    // It can come late, but then it is last in line for captain: nobody already seated moves down.
     expect((await mark(seeds[1]!, true)).status).toBe(200);
-    expect(captains()).toEqual(seeds.slice(0, 4));
+    expect(captains()).toEqual([seeds[0], seeds[2], seeds[3], seeds[4]]);
     expect((await mark(seeds[1]!, false)).status).toBe(200);
     expect(JSON.stringify(core.state().rankings.standings)).toBe(standings);
   });
@@ -379,6 +383,7 @@ describe('a double elimination bracket an earlier version published', () => {
     let core = await demoCore('old');
     await playDemo(core);
     let c = await crew(core);
+    await everyoneHere(c.desk, () => core.state());
     expect((await c.desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
     await pickAll(core, c);
     expect((await c.desk.post('/api/playoffs/selection/finish')).status).toBe(200);

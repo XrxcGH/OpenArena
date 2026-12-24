@@ -1,0 +1,99 @@
+/**
+ * When a setting may still change. The core checks every change with this, and
+ * the Event page prints the same words, so the two never disagree.
+ */
+
+import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
+import { isPracticeMatch, matchShort } from '../match.js';
+import type { MatchRecord, OpenArenaState } from '../state.js';
+import { clockWords, type SettingDef } from './rules.js';
+
+export interface LockState {
+  open: boolean;
+  /** What locks it, or what it waits for. In capitals, as the page shows it. */
+  says: string;
+  /** Locked, and FIX A MISTAKE may still change it: with the admin code, a reason, and the head referee's yes. */
+  fix?: boolean;
+  /** Open, but only with the admin code and a reason. */
+  needsCode?: boolean;
+}
+
+const idle = (r: MatchRecord): boolean => r.state === 'scheduled' || r.state === 'replayPending';
+const onField = (r: MatchRecord): boolean => r.state === 'loaded' || r.state === 'running';
+const short = (r: MatchRecord): string => matchShort(r.match).toUpperCase();
+
+/** The first match that counts and is loaded, played, or saved. */
+function firstCounted(state: OpenArenaState): MatchRecord | null {
+  return state.matches.order.map((k) => state.matches.byKey[k]!).find((r) => !isPracticeMatch(r.match) && !idle(r)) ?? null;
+}
+
+const LATER = 'LOCKS WHEN THE FIRST QUALIFICATION MATCH IS LOADED';
+
+function gameLock(state: OpenArenaState, scoring: boolean): LockState {
+  const all = Object.values(state.matches.byKey);
+  const practice = all.find((r) => isPracticeMatch(r.match) && onField(r));
+  const first = firstCounted(state);
+  if (!first) return practice ? { open: false, says: 'WAIT UNTIL THE PRACTICE MATCH IS OVER' } : { open: true, says: LATER };
+  const name = short(first);
+  if (!scoring) return { open: false, says: first.state === 'loaded' ? `UNLOAD ${name} TO CHANGE THIS` : `LOCKED SINCE ${name} WAS LOADED` };
+  if (Object.values(state.scoring.results).some((r) => r && !isPracticeMatch({ level: state.matches.byKey[r.matchKey]?.match.level ?? '' }))) return { open: false, says: `LOCKED SINCE THE FIRST RESULT WAS SAVED` };
+  const running = all.find((r) => r.state === 'running');
+  if (running) return { open: false, says: `LOCKED WHILE ${short(running)} RUNS` };
+  return { open: false, fix: true, says: first.state === 'loaded' ? `UNLOAD ${name}, OR FIX A MISTAKE` : `LOCKED SINCE ${name} WAS LOADED. FIX A MISTAKE UNTIL THE FIRST RESULT IS SAVED` };
+}
+
+export function settingLock(def: Pick<SettingDef, 'lock' | 'break'>, state: OpenArenaState): LockState {
+  switch (def.lock) {
+    case 'none':
+      return { open: true, says: 'STAYS OPEN' };
+    case 'lengths':
+      return gameLock(state, false);
+    case 'scoring':
+      return gameLock(state, true);
+    case 'schedule':
+      return state.schedule.publishedLevels.includes('qualification') ? { open: false, says: 'LOCKED SINCE THE SCHEDULE WAS PUBLISHED' } : { open: true, says: 'LOCKS WHEN THE SCHEDULE IS PUBLISHED' };
+    case 'selection':
+      if (state.playoffs?.bracket.published) return { open: false, says: 'LOCKED SINCE THE BRACKET WAS PUBLISHED' };
+      // The running selection keeps the values it started with, so a change now would only make two pages disagree.
+      if ((state.playoffs?.selection.status ?? 'none') !== 'none') return { open: false, says: 'LOCKED SINCE ALLIANCE SELECTION STARTED. RESTART SELECTION OPENS IT AGAIN' };
+      return { open: true, says: 'LOCKS WHEN ALLIANCE SELECTION STARTS' };
+    case 'pickClock':
+      if (state.playoffs?.bracket.published) return { open: false, says: 'LOCKED SINCE THE BRACKET WAS PUBLISHED' };
+      return { open: true, says: 'STAYS OPEN. CHANGES START WITH THE NEXT CLOCK' };
+    case 'foulRecord':
+      // One of the two for the whole event, from its first match with a crew on.
+      return state.crew?.setup && (Object.keys(state.crew.matches).length > 0 || (state.practice?.lastNumber ?? 0) > 0)
+        ? { open: false, says: 'LOCKED SINCE THE FIRST MATCH WITH A REFEREE CREW' }
+        : { open: true, says: 'LOCKS WITH THE FIRST MATCH THAT HAS A REFEREE CREW' };
+    case 'rest': {
+      const started = Object.values(state.matches.byKey).some((r) => (r.match.level === 'playoff' || r.match.level === 'final') && !idle(r));
+      return started ? { open: true, needsCode: true, says: 'NEEDS THE ADMIN CODE AND A REASON. COUNTS FOR THE NEXT MATCHES' } : { open: true, says: 'STAYS OPEN. NEEDS THE ADMIN CODE ONCE THE PLAYOFFS START' };
+    }
+    case 'break': {
+      const b = state.playoffs?.bracket;
+      if (b?.published && b.format?.id === def.break?.formatId && Object.entries(b.matchSeries).some(([k, at]) => at.seriesId === def.break!.matchId && state.matches.byKey[k] !== undefined && !idle(state.matches.byKey[k]!))) return { open: false, says: 'THIS MATCH HAS STARTED' };
+      return { open: true, says: 'EACH BREAK LOCKS WHEN ITS MATCH STARTS' };
+    }
+  }
+}
+
+/**
+ * What to ask before longer matches are saved once the schedule is published: a match and its field reset no longer
+ * fit between two starts on one field, so every match would run later. Null when they fit, or get no longer.
+ */
+export function tightSays(state: OpenArenaState, was: SeasonPack, now: Pick<SeasonPack, 'periods' | 'fieldResetSec'>): string | null {
+  const takes = (p: Pick<SeasonPack, 'periods' | 'fieldResetSec'>): number => matchLengthSec(p) + p.fieldResetSec;
+  if (takes(now) <= takes(was)) return null;
+  const last = new Map<string, number>();
+  let gap = Infinity;
+  const starts = Object.values(state.matches.byKey)
+    .filter((r) => r.match.level === 'qualification')
+    .map((r) => ({ field: r.match.fieldId, at: Date.parse(r.match.scheduledStart) }))
+    .filter((x) => Number.isFinite(x.at))
+    .sort((a, b) => a.at - b.at);
+  for (const { field, at } of starts) {
+    gap = Math.min(gap, (at - (last.get(field) ?? -Infinity)) / 1000);
+    last.set(field, at);
+  }
+  return takes(now) > gap ? `A MATCH AND ITS FIELD RESET WOULD TAKE ${clockWords(takes(now))}. THE PUBLISHED MATCHES START ${clockWords(Math.floor(gap))} APART, SO EACH ONE WOULD RUN LATER` : null;
+}

@@ -3,6 +3,7 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
 
@@ -248,15 +249,15 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
 
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
-    const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string } };
+    const json = (await sendStopAll()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string }; later?: boolean; note?: string };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    const stopped = `${stoppedMatchesLine(json.aborted ?? [], json.overrides ?? [])}${json.note ? ` ${json.note}` : ''}`;
+    if (json.later) return { refused: [`Stop All arrived late, after a restart.${stopped} What runs now started after you pressed it, so it was not stopped. To stop it, press Stop All again.`], says: '' };
     // The Events home, while an event with a running match waits to open.
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
-    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena.${stopped}`}` };
+    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.${stopped}`}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

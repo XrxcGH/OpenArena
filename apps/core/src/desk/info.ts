@@ -66,7 +66,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
       roles: deps.access.roleStatus(),
       session: ctx.session,
       sessions: deps.access.sessions(),
-      lockouts: deps.access.lockouts(),
+      lockouts: [...deps.access.lockouts(), ...deps.pinDoor.lockouts().map((l) => ({ ...l, pin: true as const }))],
       lan: {
         port,
         loopbackUrl: `http://127.0.0.1:${port}/`,
@@ -86,6 +86,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
         unsaved: deps.unsaved(),
         unsavedKept: deps.unsavedKept(),
         logDamage: deps.logDamage(),
+        backupsUnread: deps.backupsUnread(),
         setupRepairs: deps.events.repairs,
         snapshotOk: deps.snapshotOk(),
         loopLagMs: Math.round(deps.loop().lagMs),

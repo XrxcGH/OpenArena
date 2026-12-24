@@ -1,6 +1,6 @@
-import type { AnyEnvelope, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDaySaved, DeskDayTimes, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
 import { noShowsBefore, type ScheduleEditChange } from '@openarena/domain';
-import type { QualityCheck, ScheduleDraft, ScheduleEdit, ScheduleFitFacts, ScheduleRequest, ScheduleSlice, ScheduledMatch, Side } from '@openarena/domain';
+import type { DayPlan, QualityCheck, ScheduleDraft, ScheduleEdit, ScheduleFitFacts, ScheduleRequest, ScheduleSlice, ScheduledMatch, Side } from '@openarena/domain';
 
 /** Drafts kept in state; older ones stay in the log. */
 export const DRAFTS_KEPT = 5;
@@ -12,13 +12,14 @@ interface GeneratedBody extends ScheduleGenerated {
   quality?: QualityCheck[];
   /** Only on a draft made to fit its days. */
   fit?: ScheduleFitFacts;
+  madeWith?: ScheduleDraft['madeWith'];
 }
 
 export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSlice {
   if (ev.type === 'schedule.generated') {
     const data = ev.data as unknown as GeneratedBody;
     if (!data.request || !data.matches) return slice;
-    const draft: ScheduleDraft = { draftId: data.draftId, seed: data.seed, method: data.method, request: data.request, matches: data.matches, quality: data.quality ?? [], ...(data.fit ? { fit: data.fit } : {}) };
+    const draft: ScheduleDraft = { draftId: data.draftId, seed: data.seed, method: data.method, request: data.request, matches: data.matches, quality: data.quality ?? [], ...(data.fit ? { fit: data.fit } : {}), ...(data.madeWith ? { madeWith: data.madeWith } : {}) };
     const ids = [...Object.keys(slice.drafts).filter((id) => id !== draft.draftId), draft.draftId].slice(-DRAFTS_KEPT);
     const drafts: Record<string, ScheduleDraft> = {};
     for (const id of ids) drafts[id] = id === draft.draftId ? draft : slice.drafts[id]!;
@@ -27,6 +28,17 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
   if (ev.type === 'schedule.published') {
     const data = ev.data as unknown as SchedulePublished;
     return slice.publishedLevels.includes(data.level) ? slice : { ...slice, publishedLevels: [...slice.publishedLevels, data.level] };
+  }
+  if (ev.type === 'desk.day.saved') {
+    const d = ev.data as unknown as DeskDaySaved;
+    const before = slice.day;
+    // A draft made from the plan is not a change to undo.
+    const previous = d.draftId ? before?.previous : before?.plan;
+    return { ...slice, day: { plan: d.plan as DayPlan, rev: d.rev, change: d.change, at: ev.at, ...(previous ? { previous } : {}), ...(d.draftId ? { draftId: d.draftId } : {}) } };
+  }
+  if (ev.type === 'desk.day.times') {
+    const { rev } = ev.data as unknown as DeskDayTimes;
+    return slice.day && rev > slice.day.rev ? { ...slice, day: { ...slice.day, rev } } : slice;
   }
   if (ev.type === 'desk.schedule.edited') {
     // The matches slice takes the new sides from match.scheduled; this keeps the record of the change.

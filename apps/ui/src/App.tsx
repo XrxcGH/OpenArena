@@ -7,6 +7,7 @@ import { EventsHome } from './events/EventsHome.js';
 import { eventMenuItems } from './events/menu.js';
 import { restartFromBrowser } from './events/eventsApi.js';
 import { windowTitle } from './lib/backupCompare.js';
+import { coreNow, followCore } from './lib/coreClock.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -16,7 +17,11 @@ import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
+import { CallStrip } from './shell/Calls.js';
+import { ClockBackNotice } from './shell/ClockBack.js';
 import { EventBar } from './shell/EventBar.js';
+import { DialogFault, Fault, PageFault } from './shell/Fault.js';
+import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
@@ -24,6 +29,7 @@ import { SideNav } from './shell/SideNav.js';
 import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { pressStopAll } from './shell/stopPress.js';
+import { StopWaiting } from './shell/StopWaiting.js';
 import { TitleBar } from './shell/TitleBar.js';
 import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
@@ -41,7 +47,7 @@ export function App() {
   const [eventRequest, setEventRequest] = useState<EventRequest | null>(null);
   // One function for the dialog's life, so a live update never moves the focus back to Cancel.
   const closeEventFlow = useCallback(() => setEventRequest(null), []);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date(coreNow()));
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
   const narrow = useNarrowWindow();
@@ -74,12 +80,13 @@ export function App() {
     let cancelled = false;
     const tick = async () => {
       try {
-        const state = await fetchState();
-        if (!cancelled) setStatus({ kind: 'up', state });
+        const up = await fetchState();
+        void followCore(up.coreNow);
+        if (!cancelled) setStatus({ kind: 'up', ...up });
       } catch {
         if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
       }
-      if (!cancelled) setNow(new Date());
+      if (!cancelled) setNow(new Date(coreNow()));
     };
     void tick();
     const timer = setInterval(tick, POLL_MS);
@@ -250,9 +257,12 @@ export function App() {
       <>
         {eventBar}
         <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+        <CallStrip state={state} />
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Events">
-            <EventsHome onRequest={setEventRequest} />
+            <Fault fallback={(again) => <PageFault again={again} />}>
+              <EventsHome onRequest={setEventRequest} />
+            </Fault>
           </main>
         </div>
       </>
@@ -263,7 +273,9 @@ export function App() {
         {eventBar}
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
-            <Wizard />
+            <Fault fallback={(again) => <PageFault again={again} />}>
+              <Wizard />
+            </Fault>
           </main>
         </div>
       </>
@@ -284,6 +296,8 @@ export function App() {
         <div className="main">
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+          <CallStrip state={state} />
+          <ClockBackNotice state={state} now={status.kind === 'up' ? status.coreNow : undefined} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>
@@ -295,7 +309,10 @@ export function App() {
           ) : null}
           <div className="page-wrap">
             <main className="page page-anim" key={page.id} tabIndex={-1} aria-label={page.label}>
-              <Page state={state} />
+              <Fault fallback={(again) => <PageFault again={again} />}>
+                <LogLossNotice page={page.id} />
+                <Page state={state} />
+              </Fault>
             </main>
           </div>
           <ToastHost />
@@ -308,14 +325,29 @@ export function App() {
   return (
     <div className="shell">
       <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
+      <StopWaiting />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
-          {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
-          {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
-          {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
+          <Fault
+            fallback={(again) => (
+              <DialogFault
+                onClose={() => {
+                  setEmergencyOpen(null);
+                  setCardOpen(false);
+                  closeEventFlow();
+                  again();
+                }}
+              />
+            )}
+          >
+            {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
+            {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
+            {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
+            <LogLossAsk />
+            <SignInAsk />
+          </Fault>
           {inShell && state ? <FieldKeys state={state} /> : null}
-          <SignInAsk />
         </DeskContext.Provider>
       ) : (
         body

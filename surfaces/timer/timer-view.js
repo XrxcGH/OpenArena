@@ -1,70 +1,63 @@
 // @ts-check
 /**
- * What the field timer shows, as plain data: the field and match title, the
- * station chip when the timer is bound to a station, the word and its
- * glyph, the clock, the next match while waiting, the says line, and the
- * period rail. Pure, so tests run it in Node; timer.js only draws it.
+ * What the field timer shows, as plain data: the match, the clock with its
+ * period, the period bar, and, when the timer is bound to a station, that
+ * station and its team. Pure, so tests run it in Node; timer.js only draws it.
  *
- * The plate state comes from timerPlate (model.js), unchanged: this adds
- * the arena look's pieces around it.
+ * With the link down during a match the clock is dashes: this screen cannot
+ * know whether the match still runs, so it never shows a time that may be wrong.
  */
 
+import { barView, boardTitle, codeOf, fieldTag, isAgain, kindOf, plateOf } from '../shared/board-view.js';
 import { clockView } from '../shared/clock.js';
 import { laterDay } from '../shared/event-time.js';
-import { allPlayed, fieldLabel, isPractice, matchOnField, matchTitle, nextForStation, nextPeriodLine, railView, stationLabel, teamName, timerPlate, upcomingWithTimes } from '../shared/model.js';
-import { ARENA_WORDS, SAYS, TIMER_WORDS, stationNextLine, withDay } from '../shared/says.js';
+import { allPlayed, isPractice, matchOnField, nextForStation, stationLabel, teamName, timerPlate, upcomingWithTimes } from '../shared/model.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
+ * @typedef {import('../shared/model.js').MatchRecord} MatchRecord
  * @typedef {import('../shared/model.js').SideLabel} SideLabel
- * @typedef {import('../shared/icons.js').IconName} IconName
  * @typedef {import('../shared/clock.js').Timing} Timing
- * @typedef {{ side: string, label: string, team: string, name: string, noShow?: true }} StationChip
- * @typedef {{ label: string, title: string, atMs: number | null, line: string }} NextMatch
+ * @typedef {{ side: string, label: string, position: string, team: string, name: string, noShow?: true }} StationView
  * @typedef {{
  *   state: ReturnType<typeof timerPlate>['state'],
- *   record: import('../shared/model.js').MatchRecord | null,
- *   field: string,
+ *   record: MatchRecord | null,
  *   title: string,
- *   chip: StationChip | null,
- *   word: string,
- *   icon: IconName | null,
- *   tone: 'accent' | 'ink' | 'quiet',
- *   clock: string,
- *   clockQuiet: boolean,
- *   clockLabel: string,
- *   next: NextMatch | null,
- *   what: string,
- *   todo: string,
- *   rail: import('../shared/model.js').RailView | null,
+ *   round: string,
+ *   tag: string,
+ *   field: string,
+ *   starts: string,
+ *   station: StationView | null,
+ *   plate: import('../shared/board-view.js').PlateView,
+ *   bar: import('../shared/board-view.js').BarPart[],
  * }} TimerView
  */
 
 /**
- * The station chip: "Red 2", the team at that position in this match (or,
- * while waiting, in the next match there), its name, and whether the desk
- * marked it a no-show.
+ * The station: "RED 2", the team at that position in this match (or, while
+ * waiting, in the next match there), its name, and whether the desk marked
+ * it a no-show.
  * @param {PublicState} state
  * @param {string} station Such as red2.
- * @param {import('../shared/model.js').MatchRecord | null} record
- * @param {{ team: string, record: import('../shared/model.js').MatchRecord } | null} next
+ * @param {MatchRecord | null} record
+ * @param {{ team: string, record: MatchRecord } | null} next
  * @param {SideLabel[]} labels
- * @returns {StationChip | null}
+ * @returns {StationView | null}
  */
-export function stationChip(state, station, record, next, labels) {
+export function stationView(state, station, record, next, labels) {
   const m = /^(.*?)(\d+)$/.exec(station);
   if (!m) return null;
   const side = m[1] ?? '';
   const team = record ? record.match.sides.find((s) => s.id === side)?.teams[Number(m[2]) - 1] ?? '' : next?.team ?? '';
   const noShow = Boolean(team) && (record ?? next?.record)?.match.sides.some((s) => s.id === side && s.noShows?.some((n) => n.team === team));
-  return { side, label: stationLabel(station, labels), team, name: team ? teamName(state, team) : '', ...(noShow ? { noShow: true } : {}) };
+  return { side, label: stationLabel(station, labels).toUpperCase(), position: m[2] ?? '', team, name: team ? teamName(state, team) : '', ...(noShow ? { noShow: true } : {}) };
 }
 
 /**
  * @param {PublicState} state
  * @param {{ pack: Timing | null, profile: { sides: SideLabel[] } | null }} season
  * @param {number} nowMs
- * @param {{ fieldId?: string | null, station?: string | null, stoppedAt?: Record<string, number>, lostForMs?: number }} [opts]
+ * @param {{ fieldId?: string | null, station?: string | null, stoppedAt?: Record<string, number>, lostForMs?: number, clockText?: (ms: number) => string }} [opts]
  * @returns {TimerView}
  */
 export function timerView(state, season, nowMs, opts = {}) {
@@ -73,78 +66,40 @@ export function timerView(state, season, nowMs, opts = {}) {
   const station = opts.station ?? null;
   const record = matchOnField(state, fieldId);
   const stoppedAt = record ? opts.stoppedAt?.[record.match.matchKey] : undefined;
-  const clock = record ? clockView(season.pack, record, nowMs, stoppedAt) : null;
-  const plate = timerPlate(record, clock, opts.lostForMs ?? 0);
+  const now = timerPlate(record, record ? clockView(season.pack, record, nowMs, stoppedAt) : null, opts.lostForMs ?? 0).state;
+  const lost = now === 'lost';
 
-  // The field: this match's, else the one this timer is set to, else the event's first.
-  const fields = Array.isArray(state.event?.fields) ? /** @type {Array<{ fieldId?: string }>} */ (state.event.fields) : [];
-  const fid = record?.match.fieldId ?? fieldId ?? fields[0]?.fieldId ?? '';
-  const field = fid ? fieldLabel(state, fid) : '';
-  const title = record ? matchTitle(record.match) + (record.isReplay ? ' (replay)' : '') : state.event?.name ?? '';
-
-  /** @type {NextMatch | null} */
-  let next = null;
-  /** @type {ReturnType<typeof nextForStation>} */
-  let stationNext = null;
+  /** @param {number | null} ms */
+  const time = (ms) => (ms === null ? '' : [laterDay(ms, nowMs).split(',')[0], opts.clockText?.(ms) ?? ''].filter(Boolean).join(' ').toUpperCase());
   if (!record) {
-    if (station) {
-      const n = nextForStation(state, nowMs, station, fieldId, labels);
-      if (n) {
-        stationNext = n;
-        next = { label: ARENA_WORDS.nextOnStation, title: n.title, atMs: n.atMs, line: stationNextLine(withDay(n.label, laterDay(n.atMs, nowMs)), n.name || n.team, n.station) };
-      }
-    } else {
-      const up = upcomingWithTimes(state, nowMs, fieldId)[0];
-      if (up) next = { label: ARENA_WORDS.upNext, title: matchTitle(up.record.match), atMs: up.atMs, line: withDay(up.label, laterDay(up.atMs, nowMs)) };
-    }
+    const due = station ? nextForStation(state, nowMs, station, fieldId, labels) : null;
+    const up = due ?? upcomingWithTimes(state, nowMs, fieldId)[0] ?? null;
+    const none = allPlayed(state) ? 'ALL MATCHES PLAYED' : 'NO MATCH LOADED';
+    return {
+      state: 'waiting',
+      record: null,
+      title: 'UP NEXT',
+      round: up ? codeOf(up.record.match) : '',
+      tag: '',
+      field: fieldTag(state, fieldId ?? up?.record.match.fieldId ?? ''),
+      starts: up ? time(up.atMs) : '',
+      station: station ? stationView(state, station, null, due, labels) : null,
+      plate: { clock: up ? codeOf(up.record.match) : '', icon: 'clock', per: up ? kindOf(state, up.record) : none, sec: '', dark: false, dead: false },
+      bar: [],
+    };
   }
 
-  /** @type {TimerView} */
-  const view = {
-    state: plate.state,
+  const playing = now === 'running' || now === 'skip' || now === 'over' || now === 'stop' || lost;
+  return {
+    state: now,
     record,
-    field,
-    title,
-    chip: station ? stationChip(state, station, record, stationNext, labels) : null,
-    word: plate.word,
-    icon: null,
-    tone: 'accent',
-    clock: clock?.text ?? '',
-    clockQuiet: false,
-    clockLabel: '',
-    next,
-    what: plate.line.what,
-    todo: plate.line.todo,
-    rail: record ? railView(season.pack, record, nowMs, stoppedAt) : null,
+    title: boardTitle(record.match),
+    round: isAgain(record) ? 'REPLAY' : '',
+    tag: isPractice(record.match) ? 'PRACTICE' : '',
+    field: fieldTag(state, record.match.fieldId),
+    starts: '',
+    station: station ? stationView(state, station, record, null, labels) : null,
+    plate: plateOf(season.pack, record, nowMs, { stoppedAt, lost }),
+    bar: playing ? barView(season.pack, record, nowMs, stoppedAt) : [],
   };
-
-  switch (plate.state) {
-    case 'waiting': {
-      const line = allPlayed(state) ? SAYS.allPlayed : SAYS.noMatch;
-      // A station plate carries no operator line: the desk's step is not the drive team's.
-      return { ...view, word: TIMER_WORDS.waiting, icon: 'clock', tone: 'ink', clock: '', what: line.what, todo: station ? '' : line.todo, rail: null };
-    }
-    case 'lost': {
-      // The clock runs on this screen's own count of the core's time, so it goes on; only what the desk does since is unknown.
-      const skip = clock?.skipText ?? null;
-      const label = [clock?.periodLabel ?? '', skip === null ? TIMER_WORDS.matchClock : `${TIMER_WORDS.matchClock} ${view.clock}`].filter(Boolean).join(' \u00b7 ');
-      return { ...view, word: TIMER_WORDS.linkLost, icon: 'bang', tone: 'ink', clock: skip ?? view.clock, clockLabel: label, rail: null };
-    }
-    case 'stop':
-      return { ...view, word: ARENA_WORDS.stop, icon: 'x', tone: 'ink', clockLabel: view.clock ? ARENA_WORDS.timeLeft : '' };
-    case 'pre':
-      return { ...view, icon: 'clock', tone: 'quiet', clockQuiet: true, clockLabel: ARENA_WORDS.matchLength };
-    case 'over':
-      return { ...view, word: ARENA_WORDS.matchOver, tone: 'quiet', clockQuiet: true };
-    case 'skip':
-    case 'running': {
-      const coming = record ? nextPeriodLine(season.pack, record, nowMs) : '';
-      const practice = record ? isPractice(record.match) : false;
-      const todo = [coming, practice ? plate.line.todo : ''].filter(Boolean).join(' \u00b7 ');
-      if (plate.state === 'skip' && clock) return { ...view, clock: clock.skipText ?? '', clockLabel: `${TIMER_WORDS.matchClock} ${clock.text}`, todo };
-      return { ...view, todo };
-    }
-    default:
-      return view;
-  }
 }

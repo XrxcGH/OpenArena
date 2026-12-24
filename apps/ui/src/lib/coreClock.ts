@@ -1,0 +1,39 @@
+/**
+ * The core's time on this page. The desk may run on a second computer whose clock differs, so every clock, estimate,
+ * and warning here goes by the core, never by this computer. The state poll brings the core's time to the second; when
+ * it does not fit, somebody set one of the two clocks and the core is asked for its exact time.
+ */
+
+let offset = 0;
+/** The core's exact time was read at least once. */
+let measured = false;
+let measuring = false;
+
+/** The core's time, in ms. */
+export const coreNow = (): number => Date.now() + offset;
+
+/** How far the answer's whole second may lie behind the time this page counts, with the way here. */
+const FITS_MS = { ahead: 500, behind: 2500 };
+/** An answer that took longer says too little about the time. */
+const SLOW_MS = 2000;
+
+/** Call with the core's time from each state answer. Reads the exact time at the start, and again after a clock was set. */
+export async function followCore(answeredAt: number): Promise<void> {
+  const behind = coreNow() - answeredAt;
+  if (measuring || (measured && !(behind < -FITS_MS.ahead || behind > FITS_MS.behind))) return;
+  measuring = true;
+  try {
+    const sent = Date.now();
+    const tick = performance.now();
+    const res = await fetch('/api/time', { cache: 'no-store' });
+    const { now } = (await res.json()) as { now: number };
+    const took = performance.now() - tick;
+    if (!Number.isFinite(now) || took > SLOW_MS) return;
+    offset = now - (sent + took / 2);
+    measured = true;
+  } catch {
+    // The next state answer asks again.
+  } finally {
+    measuring = false;
+  }
+}

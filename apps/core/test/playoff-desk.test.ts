@@ -12,6 +12,7 @@ import { initialState, selectionView, withdrawnTeams, type OpenArenaState } from
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'pd-admin-k7q';
 const MIN = 60_000;
@@ -128,6 +129,7 @@ describe('a team withdrawn by mistake', () => {
     await edit({ kind: 'withdraw', team: gone });
     await edit({ kind: 'clearNoShow', matchKey: last(), team: back });
     await play(d, last());
+    await everyoneHere(d.desk, () => d.core.state());
     await ok(d.desk, '/api/playoffs/selection/start', {});
     const { seedOrder } = d.core.state().playoffs.selection;
     expect(seedOrder).toContain(back);
@@ -162,6 +164,7 @@ describe('a team withdrawn by mistake', () => {
     for (const k of all.slice(0, -1)) await play(d, k);
     await edit({ kind: 'withdraw', team });
     await play(d, last());
+    await everyoneHere(d.desk, () => d.core.state());
     await ok(d.desk, '/api/playoffs/selection/start', {});
     expect(d.core.state().playoffs.selection.seedOrder).not.toContain(team);
     const pick = await d.desk.post('/api/playoffs/selection/answer', { alliance: 1, team, response: 'accepted' });
@@ -170,7 +173,11 @@ describe('a team withdrawn by mistake', () => {
     // Everything else about the schedule stays closed.
     expect((await d.admin.post('/api/schedule/edit', { kind: 'lateTeam', team, reason: 'Shop test' })).status).toBe(409);
     expect(await edit({ kind: 'putBack', team })).toBe(`Team ${team} is back. No match changes. Restart alliance selection so it can take part.`);
-    await ok(d.desk, '/api/playoffs/selection/start', { restart: true });
+    // It has not answered the roll call, so a restart takes every pick back and asks it first.
+    expect((await d.desk.post('/api/playoffs/selection/start', { restart: true })).body.says).toContain(team);
+    await ok(d.desk, '/api/playoffs/selection/restart', {});
+    await everyoneHere(d.desk, () => d.core.state());
+    await ok(d.desk, '/api/playoffs/selection/start', {});
     expect(d.core.state().playoffs.selection.seedOrder).toContain(team);
     expect(withdrawnTeams(d.core.state().schedule.edits)).toEqual([]);
     expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
@@ -185,6 +192,7 @@ describe('a team that is out of the playoffs', () => {
     await ok(d.admin, '/api/schedule/edit', { kind: 'withdraw', team: withdrawn, reason: 'Left early' });
     const marked = await d.desk.post('/api/playoffs/selection/taking-part', { team: withdrawn, takingPart: false });
     expect(marked.body.says).toContain(`Team ${withdrawn} is withdrawn on Schedule`);
+    await everyoneHere(d.desk, () => d.core.state());
     await ok(d.desk, '/api/playoffs/selection/start', { allianceCount: 2, confirmOpenMatches: true });
     const out = selectionView(d.core.state().playoffs)!.available.at(-1)!;
     await ok(d.desk, '/api/playoffs/selection/taking-part', { team: out, takingPart: false });
@@ -220,6 +228,7 @@ describe('the times of playoff matches', () => {
   };
   const toBracket = async () => {
     for (const k of quals(d.core.state())) await play(d, k);
+    await everyoneHere(d.desk, () => d.core.state());
     await ok(d.desk, '/api/playoffs/selection/start', {});
     for (let i = 0; i < 4; i += 1) {
       const view = selectionView(d.core.state().playoffs)!;

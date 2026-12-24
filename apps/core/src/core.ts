@@ -2,7 +2,7 @@
  * Composes the core: event folder, log, state, bus, snapshots, and server.
  * Every write goes through `append`, which logs first and only then updates
  * state and tells listeners, so state is always what the log says. The one
- * exception is `appendSafety`: Stop All, a match clock that ran out, and the emergency banner act first.
+ * exception is `appendSafety`: Stop All, a match clock that ran out, the emergency banner, and an emergency call act first.
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, says, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -20,10 +20,12 @@ import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
+import { withChoices } from './log-loss.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { UnsavedFile } from './unsaved.js';
+import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
@@ -36,10 +38,13 @@ import { MachineStore } from './desk/machine.js';
 import { logTeams, settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
+import { Crew } from './allinone/crew.js';
+import { CrewAccess } from './allinone/crew-access.js';
 import { Playoffs } from './allinone/playoffs.js';
+import { Day } from './allinone/day.js';
 import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
@@ -100,7 +105,7 @@ interface HomeStop {
 
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.restoreRuns' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
     cause?: unknown,
     event?: { name: string; folder: string },
   ) {
@@ -137,7 +142,14 @@ export interface RunningCore {
   packs: PackRegistry;
   /** True when a stop or restart now would lose a Stop All or banner change that no disk took. */
   restartLoses: () => boolean;
+  /** What an update of OpenArena has to wait for. */
+  updateHold: () => UpdateHold;
+  /** Checks that an update may start and backs up the open event. Why it may not, or null. */
+  prepareUpdate: (asked: boolean) => Promise<string | null>;
 }
+
+/** The desktop app stops waiting for the answer about an update after 60 seconds (UPDATE_ANSWER_MS), so a later yes would stop the core for nothing. */
+const PREPARE_UPDATE_MS = 45_000;
 
 /** Time for the answer to a restart to reach the page. */
 const RESTART_ANSWER_MS = 250;
@@ -228,7 +240,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
-  if (!hold) throw new CoreStartError('boot.folderInUse');
+  if (!hold) throw new CoreStartError(restoreRuns(config.settingsDir ?? join(dirname(config.dataDir), 'machine'), config.dataDir) ? 'boot.restoreRuns' : 'boot.folderInUse');
   const undo: Array<() => unknown> = [];
   try {
     return await startHeld(config, options, hold, undo);
@@ -300,7 +312,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const slowLine = new Line();
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir, line: slowLine });
   // After a restore the event is meant to have less than its newest backup.
-  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
+  let known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
   let log: EventLog;
   try {
     log = EventLog.open({
@@ -530,6 +542,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
   });
   playoffs = new Playoffs({ append, state: readable, now: nowFn }, engine);
+  const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn });
+  undo.push(() => crewAccess.close());
+  engine.crew = new Crew({ state: readable, now: nowFn, events: () => log.all(), access, crewAccess, machine, folder, scoreChanged: (k) => liveScores?.schedule(k) }, engine);
 
   /** The robot service's last log entry. */
   let robotLogged: AnyEnvelope | null = null;
@@ -539,6 +554,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     matchTiming: () => {
       const pack = engine.pack();
       return pack ? matchTimingFromPack(pack) : null;
+    },
+    matchMs: () => {
+      const pack = engine.pack();
+      return pack ? matchLengthSec(pack) * 1000 : null;
     },
     append: (input) => (robotLogged = input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     saved: () => log.settled(),
@@ -652,10 +671,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     return keeping;
   };
   let waiting = options.openFailed?.stops ?? null;
+  /** The pack another event plays by, with its own match lengths. */
+  const playedPack = (s: OpenArenaState): SeasonPack | null => {
+    const base = packs.pack(s.event.settings?.seasonPackId);
+    return base && packWithRules(base, s.event.rules, s.event.settings?.eventTier);
+  };
   /** The matches a Stop All here at `at` stops in the event that waits to open. null: its log could not be read, so any. */
   const stoppedThere = (at: number): MatchRecord[] | null => {
     const left = waiting?.state;
-    return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
+    return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, playedPack(left), at)) : null;
   };
   if (home) {
     bus.subscribe((ev) => {
@@ -709,10 +733,27 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   for (const ev of log.events.slice(-bus.size)) feed.track(ev);
   bus.subscribe(feed.onEvent);
   // The last run may have stopped before it showed the newest entry or foul.
-  for (const [k, r] of Object.entries(state.matches.byKey)) if (['running', 'scoring', 'underReview'].includes(r.state) && state.scoring.entries[k]) feed.schedule(k);
+  for (const [k, r] of Object.entries(state.matches.byKey)) if (['running', 'scoring', 'underReview'].includes(r.state) && (state.scoring.entries[k] || state.crew?.matches[k])) feed.schedule(k);
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
+  // The Events home's lobby is not an event, so it has nothing to back up.
+  // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
+  const canBackUp = (): boolean => !(home || (library && !events.setupComplete) || !backups.target());
+  /** What the event log lost, and what people decided about it. */
+  const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, state, () => log.all()), () => log.all());
+  let comparing = false;
+  /** The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all. */
+  const compareAgain = (): void => {
+    if (comparing) return;
+    comparing = true;
+    void knownLogs(folder, `openarena:${eventKey}`, eventKey, backups.target())
+      .then((now) => {
+        if (!now.backupsUnread) known = now;
+      })
+      .catch(() => undefined)
+      .finally(() => (comparing = false));
+  };
   /** The drive has not answered a backup for BACKUP_WAIT_MS. Until it does, no other waits behind that one. */
   let driveStuck = false;
   /** Backups still going, with the log line about each. */
@@ -727,9 +768,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       return going;
     });
   const backup = async (why: BackupReason): Promise<{ ok: boolean; reason: string | null } | null> => {
-    // The Events home's lobby is not an event, so it has nothing to back up.
-    // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
-    if (home || (library && !events.setupComplete) || !backups.target()) return null;
+    if (!canBackUp()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
     // The result or change it is for has to be in it. What the disk refuses never happened, and its own answer says so.
     await log.settled().catch(() => undefined);
@@ -763,8 +802,35 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     // A failed backup, or one taken before a Stop All or banner change was saved, is made again at the next interval, also when nothing new was logged. So is one during which more was logged.
     backedThroughSeq = r.ok && whole && state.meta.lastSeq === through ? through : -1;
+    if (r.ok && known.backupsUnread) compareAgain();
     return { ok: r.ok, reason: r.reason };
   };
+  /** The other events on this computer, read again after a minute: every heartbeat asks. */
+  let others: { at: number; days: readonly OtherEvent[] | null } | null = null;
+  const otherEvents = (fresh: boolean): readonly OtherEvent[] | null => {
+    if (!library) return [];
+    const at = performance.now();
+    if (!others || fresh || at - others.at > 60_000) {
+      try {
+        others = { at, days: library.otherDays(options.openFailed ? null : currentId) };
+      } catch {
+        others = { at, days: null };
+      }
+    }
+    return others.days;
+  };
+  const holdNow = (fresh = false): UpdateHold =>
+    updateHold(state, {
+      home: home && !options.openFailed,
+      event: events.setupComplete ? events.event : null,
+      benchRunning: robot.benchRunning(),
+      restore: stager.staged() !== null,
+      tablets: engine.tabletsHere(),
+      backedUp: backedThroughSeq === state.meta.lastSeq,
+      backsUp: canBackUp(),
+      others: otherEvents(fresh),
+      now: nowFn(),
+    });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
   const restoreDeps: RestoreDeps = {
     stager,
@@ -796,6 +862,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     now: () => nowFn().getTime(),
     playoffs,
     pits: new Pits({ append, state: readable }, engine),
+    loss: { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) },
+    crewAccess,
+    day: new Day({ append, state: readable, now: nowFn }, engine),
   };
 
   let closed = false;
@@ -878,6 +947,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     eventKey: () => eventKey,
     machine,
     access,
+    pinDoor: crewAccess,
     events,
     state: readable,
     recent: () => log.events,
@@ -899,10 +969,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logOk: () => logError === null && log.waitedMs < SLOW_SAVE_MS,
     unsaved,
     unsavedKept: () => unsavedFile.holds(log.held),
-    logDamage: () => withMissing(log.damaged, known, state, () => log.all()),
+    logDamage: losses,
+    backupsUnread: () => known.backupsUnread,
     snapshotOk: () => snapshotter.ok,
     deskTrust,
     afterSetupChange,
+    updateHold: () => holdNow(),
     eventsLib: eventSwitch,
     restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
     onExperimentalChange: (on) => {
@@ -911,6 +983,17 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logTeams: (teams) => logTeams({ events, program, eventKey, state: readable, append }, teams),
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
+    seasonPack: () => engine.seasonPack(),
+    watchRules: () => {
+      const after = [apiDeps.day.watchBreaks(), playoffs!.watchPace(), () => feed.pointsChanged()];
+      return (by) => {
+        try {
+          for (const run of after) run({ roles: [by] });
+        } catch {
+          // The setting is on record. The next match sets the times again.
+        }
+      };
+    },
     now: nowFn,
   });
   const api = {
@@ -982,8 +1065,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     clients,
     screens,
     api,
-    // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
-    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
+    // With this event's own lengths and points. The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
+    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),
@@ -1065,6 +1148,22 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     packs,
     robot,
     restartLoses: () => !unsavedFile.holds(log.held) || eventSwitch.undoPending() || stopsToKeep.length > 0,
+    updateHold: () => holdNow(),
+    prepareUpdate: async (asked) => {
+      const refusal = () => updateRefusal(holdNow(true), asked) ?? (log.held.length > 0 || stopsToKeep.length > 0 || eventSwitch.undoPending() ? says('update.notSaved') : null);
+      const first = refusal();
+      if (first) return first;
+      try {
+        const going = backupNow('manual');
+        if (!(await endsWithin(going, PREPARE_UPDATE_MS))) return says('update.noBackup');
+        const r = await going;
+        if (r && !r.ok) return says('update.noBackup');
+      } catch {
+        return says('update.noBackup');
+      }
+      // The core went on meanwhile, so a match may be loaded by now, or a stop not saved.
+      return refusal();
+    },
     switchEvent: eventSwitch.switchTo,
     deleteEvent: eventSwitch.deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {
@@ -1098,6 +1197,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       access.close();
+      crewAccess.close();
       await stopLan(lanState);
       await endServer(server);
       // A backup on its way logs a line, and that goes before the last one. One on a drive that does not answer ends here.

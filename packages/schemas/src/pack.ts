@@ -176,6 +176,8 @@ export interface ScheduleRules {
 export interface AllianceRules {
   /** Teams on an alliance, including the captain. */
   size: number;
+  /** How many of them play in a match, at an event whose alliances are bigger than the season's. Never in a pack file. Absent: all of them. */
+  playing?: number;
   picksPerAlliance: number;
   captainPromotion: boolean;
   /** A team that declines cannot be picked later. */
@@ -187,6 +189,17 @@ export interface AllianceRules {
   allianceCountByTeams: Array<[number, number, number]>;
   /** [minTeams, maxTeams, allianceCount] rows where the manual forms a count this pack has no playoff format for. */
   manualCountsWithoutBracket?: Array<[number, number, number]>;
+  /** The pick clock and the skip rules of the manual. Absent: no pick clock, and a team has no skip rule to break (FTC). */
+  selection?: {
+    /** Seconds for each pick, by round. */
+    pickSec: number[];
+    breakBeforeSec: number;
+    breakSec: number;
+    /** False: a captain whose own time ran out in this round cannot be invited by another skipped alliance (FRC T605). */
+    skippedCaptains: boolean;
+    /** The captain stands in the middle until its alliance says otherwise (FRC 10.6.4). */
+    captainInMiddle: boolean;
+  };
 }
 
 export type SlotRef = { seed: number } | { winnerOf: string } | { loserOf: string };

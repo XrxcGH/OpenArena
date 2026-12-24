@@ -1,0 +1,90 @@
+/* The alliance selection screen. One page, laid out at 1920 by 1080 and scaled to the screen.
+   It is not transparent and it covers the frame; the safety plate (100) and the reconnect band (50) stay above it. */
+.as {
+  /* The colors of the board (shared/brand/board.css), and two of its own for a team that is out. */
+  --as-ink: var(--b-ink); --as-mute: var(--b-mute); --as-paper: var(--b-paper); --as-card: var(--b-paper); --as-panel: var(--b-panel); --as-line: var(--b-line);
+  --as-vio: var(--b-vio); --as-lil: var(--b-lil); --as-gold: var(--b-gold); --as-dim: #d5d0e4; --as-dim-ink: #5f587c; --as-green: var(--b-green);
+  position: fixed; inset: 0; z-index: 40; overflow: hidden;
+  background: var(--b-mid) url('/s/shared/brand/art/field.svg') center / cover;
+  color: var(--as-ink); font-family: var(--theme-font-display); font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums; word-spacing: 0.1em;
+}
+.as * { box-sizing: border-box; margin: 0; padding: 0; }
+.as-stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform: translate(-50%, -50%) scale(var(--as-scale, 1)); }
+.as .ic { display: block; flex: none; width: 1em; height: 1em; }
+
+.as-head { position: absolute; inset: 0 0 auto; height: 84px; padding: 0 60px; display: flex; align-items: center; justify-content: space-between; gap: 40px; background: var(--as-ink); color: var(--as-paper); white-space: nowrap; }
+.as-head h1 { font: inherit; font-size: 40px; }
+.as-head > div { display: flex; align-items: center; gap: 26px; min-width: 0; }
+.as-head .ev { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--as-lil); text-transform: uppercase; }
+.as-head .brand { display: flex; align-items: center; gap: 0.4em; font-size: 26px; }
+.as-head .brand svg { width: 28px; height: 28px; }
+
+.as-card { position: absolute; top: 112px; bottom: 36px; background: var(--as-card); box-shadow: 0 16px 22px -12px rgba(8, 6, 30, 0.6); letter-spacing: -0.02em; }
+
+/* the alliances */
+.as-board { left: 50px; width: var(--board); padding: 0 22px 22px; display: grid; grid-template-rows: 62px repeat(var(--rows), minmax(0, 1fr)); gap: 10px; }
+.as-board .r { display: grid; grid-template-columns: 86px repeat(var(--size), minmax(0, 1fr)); gap: 12px; background: var(--as-panel); font-size: 58px; }
+.as-board .hd { margin: 0 -22px; padding: 0 22px; background: none; border-bottom: 4px solid var(--as-ink); font-size: 25px; color: var(--as-mute); }
+.as-board .hd div { display: flex; align-items: center; justify-content: center; gap: 10px; letter-spacing: 0.03em; }
+.as-board .hd .cur { background: var(--as-ink); color: var(--as-paper); }
+.as-board .a { display: grid; place-items: center; background: var(--as-ink); color: var(--as-paper); font-size: 56px; }
+.as-board .t { position: relative; display: grid; place-items: center; }
+.as-board .mv { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; background: var(--as-green); font-size: 22px; }
+.as-board .e { margin: 12px 10px; border: 3px dashed #a59dc2; display: grid; place-items: center; }
+.as-board .e.none { border: 0; font-size: 44px; color: var(--as-dim-ink); }
+.as-board .e.later { border: 0; background: var(--as-ink); color: var(--as-gold); font-size: 27px; letter-spacing: 0.03em; white-space: nowrap; }
+.as-board .now { background: var(--as-gold); box-shadow: 0 0 0 5px var(--as-gold); }
+.as-board .now .e { border-color: rgba(18, 13, 43, 0.5); }
+.as-board .now .e.on { border: 5px solid var(--as-ink); background: var(--as-card); font-size: 42px; }
+.as-board .now .e.iv { margin: 4px; border: 0; background: var(--as-ink); color: var(--as-paper); align-content: center; gap: 9px; }
+.as-board .e.iv b { font-size: 50px; line-height: 0.75; }
+.as-board .e.iv small { font-size: 24px; line-height: 0.75; letter-spacing: 0.05em; color: var(--as-gold); }
+.as-board .soon { box-shadow: 0 0 0 5px var(--as-vio); }
+.as-board .soon .e.on { border: 0; background: var(--as-vio); color: var(--as-paper); font-size: 34px; letter-spacing: 0.03em; }
+
+/* the teams */
+.as-list { right: 50px; width: calc(1800px - var(--board)); padding: 240px 22px 22px; }
+.as-list .hl { position: absolute; inset: 192px 0 auto; height: 44px; padding: 0 22px; display: flex; align-items: center; gap: 10px; font-size: 27px; color: var(--as-mute); letter-spacing: 0.04em; white-space: nowrap; }
+.as-list .hl > :first-child { margin-right: auto; }
+.as-list .key { padding: 9px 12px; border-radius: 4px; font-size: 24px; line-height: 0.9; letter-spacing: 0.02em; }
+.as-list .g { height: 100%; display: grid; grid-auto-flow: column; gap: 7px 10px; }
+.as-list .g div { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 0.28em; background: var(--as-panel); font-size: var(--f); }
+.as-list small { width: 1.22em; text-align: right; font-size: var(--r); font-weight: 700; color: var(--as-mute); }
+.as-list .g .cap, .as-list .key.cap { background: var(--as-ink); color: var(--as-paper); }
+.as-list .g .cap small { color: var(--as-lil); }
+.as-list .g :is(.no, .may, .stay), .as-list .key.no { background: var(--as-dim); color: var(--as-dim-ink); }
+.as-list .g :is(.no, .may, .stay) small { color: inherit; }
+.as-list .g .no span, .as-list .key.no { text-decoration: line-through; text-decoration-thickness: 3px; }
+.as-list .g .iv { background: var(--as-gold); }
+.as-list .g .iv small { color: inherit; }
+.as-list .g .nxc, .as-list .key.next { box-shadow: inset 0 0 0 4px var(--as-vio); }
+.as-list .key.next { color: var(--as-vio); }
+/* The teams the desk calls to the field. */
+.as-list.page .hl { inset: 180px 0 auto; height: 52px; justify-content: center; background: var(--as-ink); color: var(--as-gold); font-size: 34px; }
+.as-list.page .hl > :first-child { margin-right: 0; }
+.as-list.page .g div { background: var(--as-gold); }
+.as-list.page .g small { color: inherit; }
+.as-list.picked { padding: 0 0 31px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; font-size: 50px; letter-spacing: 0.01em; }
+.as-list.picked .ic { font-size: 190px; color: var(--as-vio); }
+
+/* the clock plate */
+.as-plate { position: absolute; left: calc(970px + var(--board) / 2); top: 204px; width: 430px; height: 180px; transform: translate(-50%, -50%); isolation: isolate; filter: drop-shadow(0 6px 14px rgba(8, 6, 30, 0.45)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; white-space: nowrap; }
+.as-plate::before, .as-plate::after { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--as-ink); clip-path: polygon(55px 0, calc(100% - 55px) 0, 100% 50%, calc(100% - 55px) 100%, 55px 100%, 0 50%); }
+.as-plate::after { inset: 5px; background: var(--as-card); clip-path: polygon(52px 0, calc(100% - 52px) 0, 100% 50%, calc(100% - 52px) 100%, 52px 100%, 0 50%); }
+.as-plate .to { display: flex; align-items: center; gap: 0.4em; font-size: 46px; line-height: 0.72; letter-spacing: 0.01em; }
+.as-plate .wd { font-size: 32px; line-height: 0.72; letter-spacing: 0.03em; color: var(--as-vio); }
+.as-plate.timed > * { position: absolute; }
+.as-plate.timed .to { top: 26px; height: 26px; font-size: 36px; }
+.as-plate.timed .ck { top: 66px; height: 51px; line-height: 51px; font-size: 72px; letter-spacing: -0.02em; transform: translateX(-2px); }
+.as-plate.timed .br { top: 138px; display: flex; width: 236px; height: 11px; background: var(--as-line); }
+.as-plate .br i { background: var(--as-vio); }
+.as-plate.timed .wd { top: 133px; font-size: 28px; color: inherit; }
+.as-plate.hold::before { background: var(--as-mute); }
+.as-plate.hold .ck { color: #7b7596; }
+.as-plate.timed.hold .wd { top: 124px; padding: 8px 14px; background: var(--as-ink); color: var(--as-paper); font-size: 25px; line-height: 0.8; }
+.as-plate.gold::after { background: var(--as-gold); }
+.as-plate.rest { color: var(--as-paper); }
+.as-plate.rest::after { background: var(--as-vio); }
+.as-plate.rest .br { background: rgba(255, 255, 255, 0.3); }
+.as-plate.rest .br i { background: var(--as-paper); }

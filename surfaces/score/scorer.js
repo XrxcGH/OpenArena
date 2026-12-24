@@ -219,8 +219,10 @@ async function refresh() {
   }
   offline = false;
   context = r;
-  if ((r.packName ?? '') !== seasonFor) {
-    seasonFor = r.packName ?? '';
+  // Another season, or this event's own points changed.
+  const seasonIs = `${r.packName ?? ''} ${r.rulesSeq ?? 0}`;
+  if (seasonIs !== seasonFor) {
+    seasonFor = seasonIs;
     fetchSeason().then((v) => {
       season = v;
       render();
@@ -456,7 +458,7 @@ actions.prepend(sheet);
 
 /** Draws in place. Nothing a scorer is touching or typing in is rebuilt; it draws when the focus leaves or the tap lands. */
 function render() {
-  if (pressedAt > 0 && Date.now() - pressedAt < PRESS_MS) return;
+  if (pressedAt > 0 && performance.now() - pressedAt < PRESS_MS) return;
   draw();
 }
 
@@ -1054,10 +1056,10 @@ setInterval(tick, 250);
 window.addEventListener('online', () => void flush());
 // A draw waits for a tap in progress, so the tap lands on what was under the finger.
 app.addEventListener('pointerdown', () => {
-  pressedAt = Date.now();
+  pressedAt = performance.now();
 });
 actions.addEventListener('pointerdown', () => {
-  pressedAt = Date.now();
+  pressedAt = performance.now();
   pressedFooter = footer;
 });
 for (const type of ['pointerup', 'pointercancel']) {

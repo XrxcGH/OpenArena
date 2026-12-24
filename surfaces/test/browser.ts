@@ -30,15 +30,21 @@ export interface Shown {
   season: unknown;
   /** Feed events the core sends once the page is linked, such as a stop. */
   events?: Array<{ type: string; at: string; data: Record<string, unknown> }>;
+  /** What the core answers to a tablet. Null: the link is down. */
+  api?(path: string, body: any): { status: number; body: unknown } | null;
 }
 
-/** The pages with no operator, by their folder. */
-export type Page = 'display' | 'pit' | 'timer';
+/** The pages by their folder: three with no operator, and the tablets. */
+export type Page = 'display' | 'pit' | 'timer' | 'ref' | 'score';
 type Size = { width: number; height: number };
 
 export interface Display {
   /** Opens a page on `shown` at a screen size, and waits until its fonts are in and it has drawn. */
   open(shown: Shown, size: Size, query?: string, page?: Page): Promise<void>;
+  /** Opens a page of a real core as the device with these cookies, and waits until `ready` is true in it. */
+  visit(url: string, size: Size, ready: string, cookies: ReadonlyMap<string, string>): Promise<void>;
+  /** The cookies the page has now. */
+  cookies(): Promise<Map<string, string>>;
   /** Opens a page made of this HTML. */
   openHtml(html: string, size: Size): Promise<void>;
   /** Changes the screen size of the open page. */
@@ -61,6 +67,16 @@ export async function startDisplay(browser: string): Promise<Display> {
     if (path === '/api/public-state') return json(shown.state);
     if (path === '/api/public-season') return json(shown.season);
     if (path === '/api/time') return json({ now: Date.now() });
+    if (path.startsWith('/api/') && shown.api) {
+      let text = '';
+      req.on('data', (d) => (text += String(d)));
+      req.on('end', () => {
+        const a = shown.api!(req.url!, text ? JSON.parse(text) : null);
+        if (!a) return void req.socket.destroy();
+        res.writeHead(a.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(a.body));
+      });
+      return;
+    }
     if (path === '/html') return void res.writeHead(200, { 'Content-Type': TYPES.html! }).end(html);
     const file = join(SURFACES, path.replace(/^\/s\//, '').replace(/\/$/, '/index.html'));
     if (!path.startsWith('/s/') || path.includes('..') || !existsSync(file)) return void res.writeHead(404).end();
@@ -140,7 +156,25 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('.arena')].some((el) => !el.classList.contains('fs-hidden'))`);
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb' : '.arena, #selection';
+      await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
+    },
+    async visit(url, size, ready, cookies) {
+      await send('Page.navigate', { url: 'about:blank' });
+      await until("location.href === 'about:blank'");
+      await send('Network.clearBrowserCookies');
+      if (cookies.size > 0) await send('Network.setCookies', { cookies: [...cookies].map(([name, value]) => ({ name, value, url: new URL(url).origin })) });
+      await setSize(size);
+      await send('Page.navigate', { url });
+      // A page may go to another one first, which ends whatever runs in it.
+      for (let left = 100; !(await run(`Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      await run('document.fonts.ready.then(() => true)');
+    },
+    async cookies() {
+      return new Map((await send('Network.getCookies')).cookies.map((c: { name: string; value: string }) => [c.name, c.value]));
     },
     async openHtml(next, size) {
       html = next;

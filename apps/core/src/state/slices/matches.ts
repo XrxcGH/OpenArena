@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskPracticeClosed, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDayTimes, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
@@ -23,6 +23,7 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, for
     isReplay: existing?.isReplay ?? false,
     period: existing?.period ?? null,
     startedAt: existing?.startedAt ?? null,
+    ...(existing?.stopped ? { stopped: existing.stopped } : {}),
   };
   return {
     ...slice,
@@ -56,11 +57,19 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       return schedule(slice, ev.data as unknown as MatchScheduled, ev.source === 'openarena' && typeof (ev.data as { seriesId?: unknown }).seriesId === 'string', format);
     case 'schedule.published':
       return (ev.data as unknown as SchedulePublished).matches.reduce((s, m) => schedule(s, m), slice);
+    case 'desk.day.times': {
+      const byKey = { ...slice.byKey };
+      for (const { matchKey, scheduledStart } of (ev.data as unknown as DeskDayTimes).changes) {
+        const r = byKey[matchKey];
+        if (r?.state === 'scheduled' || r?.state === 'replayPending') byKey[matchKey] = { ...r, match: { ...r.match, scheduledStart } };
+      }
+      return { ...slice, byKey };
+    }
     case 'match.loaded': {
       const data = ev.data as unknown as MatchLoaded;
       const moved = move(slice, data.matchKey, 'load', { isReplay: data.isReplay, period: null, startedAt: null });
       if (moved === slice) return slice;
-      const record = moved.byKey[data.matchKey]!;
+      const { stopped: _stopped, ...record } = moved.byKey[data.matchKey]!;
       const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
       return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
     }
@@ -69,6 +78,12 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const record = slice.byKey[data.matchKey];
       if (!record || record.state !== 'running') return slice;
       return { ...slice, byKey: { ...slice.byKey, [data.matchKey]: { ...record, period: data.period } } };
+    }
+    case 'desk.match.driversTold': {
+      const { matchKey } = ev.data as { matchKey: string };
+      const record = slice.byKey[matchKey];
+      if (!record?.stopped) return slice;
+      return { ...slice, byKey: { ...slice.byKey, [matchKey]: { ...record, stopped: { ...record.stopped, driversTold: ev.at } } } };
     }
     case 'desk.practice.closed': {
       // A discarded practice match leaves every list and screen. The log keeps its events.
@@ -97,6 +112,8 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
       if (typeof matchKey !== 'string') return slice;
       const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at, postedSeq: lastPost(slice) + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
+      const by = action === 'abort' ? (ev.data as unknown as MatchAborted).stoppedBy : undefined;
+      if (by) patch.stopped = { ...by, at: ev.at };
       return move(slice, matchKey, action, patch);
     }
   }

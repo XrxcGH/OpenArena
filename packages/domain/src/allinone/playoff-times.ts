@@ -19,7 +19,7 @@ export interface PlayoffPace {
   resetMs: number;
   /** An alliance's rest from the commit of its match (from the end of the match once the result is corrected) to its next start. FTC manual 13.7.2 counts from the end of the match and T406 from the post. */
   restMs: number;
-  /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. */
+  /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. The bracket's first match has none before it, so its break starts when it is scheduled. */
   breaksMs: Readonly<Record<string, number>>;
 }
 
@@ -74,8 +74,15 @@ export function placeBracketMatch(order: readonly string[], byKey: Readonly<Reco
  * The start of every waiting bracket match, in ms, by match key. A match that
  * has a time keeps it or moves later, never earlier: its teams were told that
  * time. A time that moves is a whole minute.
+ *
+ * `was`: the desk has just changed the pace. A match then also moves earlier,
+ * by the time that the change frees, but never into the field reset.
  */
-export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: number): Record<string, number> {
+export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: number, was?: PlayoffPace): Record<string, number> {
+  return walk(state, pace, nowMs, was && walk(state, was, nowMs).least).starts;
+}
+
+function walk(state: OpenArenaState, pace: PlayoffPace, nowMs: number, leastBefore?: Record<string, number>): { starts: Record<string, number>; least: Record<string, number> } {
   const { matchSeries: series, format } = (state.playoffs ?? emptyPlayoffs()).bracket;
   const rounds = format ? roundsOf(format) : new Map<number, number>();
   const fieldFree = new Map<string, number>();
@@ -111,6 +118,7 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     }
   }
   const out: Record<string, number> = {};
+  const leasts: Record<string, number> = {};
   for (const key of state.matches.order) {
     const r = state.matches.byKey[key]!;
     const s = series[key];
@@ -118,12 +126,15 @@ export function playoffStarts(state: OpenArenaState, pace: PlayoffPace, nowMs: n
     const planned = Date.parse(r.match.scheduledStart);
     const isNew = !Number.isFinite(planned);
     const pause = r.match.number === 1 ? pace.breaksMs[s.seriesId] : undefined;
-    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? breakFrom(r.match) + pause : 0);
-    const at = !isNew && planned >= least ? planned : Math.ceil(least / MINUTE) * MINUTE;
+    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? Math.max(breakFrom(r.match), isNew && overs.length === 0 ? nowMs : -Infinity) + pause : 0);
+    leasts[key] = least;
+    const freed = leastBefore?.[key] === undefined ? 0 : leastBefore[key] - least;
+    const wanted = freed > 0 ? Math.min(planned, Math.max(planned - freed, nowMs + pace.resetMs)) : planned;
+    const at = !isNew && wanted >= least ? (wanted === planned ? planned : Math.ceil(wanted / MINUTE) * MINUTE) : Math.ceil(least / MINUTE) * MINUTE;
     out[key] = at;
     plays(r, at);
   }
-  return out;
+  return { starts: out, least: leasts };
 }
 
 /** The start of a match the bracket is about to schedule, among the ones already waiting. */

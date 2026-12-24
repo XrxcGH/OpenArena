@@ -137,8 +137,17 @@ describe('playoff start times', () => {
   it("has the breaks of the manuals' brackets in the season data", () => {
     const breaks = (pack: SeasonPack) => Object.fromEntries(pack.playoffFormats.map((f) => [f.id, Object.fromEntries(f.matches.flatMap((x) => (x.breakBeforeMin ? [[x.id, x.breakBeforeMin]] : [])))]));
     // FTC Tables 13-3 to 13-6; FRC Table 10-2 and the district table for four alliances.
-    expect(breaks(ftc)).toEqual({ 'final-2': { F2: 15, F3: 15 }, 'double-4': { M3: 15, M5: 15, M6: 15, M7: 15 }, 'double-6': { M9: 15, M10: 15, M11: 15 }, 'double-8': { M13: 15, M14: 15, M15: 15 } });
+    expect(breaks(ftc)).toEqual({ 'final-2': { F1: 15, F2: 15, F3: 15 }, 'double-4': { M3: 15, M5: 15, M6: 15, M7: 15 }, 'double-6': { M9: 15, M10: 15, M11: 15 }, 'double-8': { M13: 15, M14: 15, M15: 15 } });
     expect(breaks(frc)).toEqual({ 'final-2': {}, 'double-4': { M3: 15, M5: 15, F1: 15, F2: 15, F3: 15 }, 'double-8': { M11: 6, M13: 15, M14: 15, M15: 15, M16: 15 } });
+  });
+
+  it('gives an FTC final of two alliances its break from the moment the bracket is published, once', () => {
+    // T0 is 20 seconds past the minute, and a new time is a whole minute.
+    expect(Math.floor(at(ftc, 'final-2', {}, { F1: { planned: null } }).F1!)).toBe(15);
+    // A time it has already stays, whenever the times are looked at again.
+    expect(at(ftc, 'final-2', {}, { F1: { planned: 15 } }).F1).toBe(15);
+    expect(at(ftc, 'final-2', {}, { F1: { planned: -1 } }).F1).toBeLessThan(1);
+    expect(at(frc, 'final-2', {}, { F1: { planned: null } }).F1).toBeLessThan(5);
   });
 
   it('puts a replay after the next match, and holds the ones that wait for it', () => {
@@ -213,7 +222,7 @@ describe('playoff start times', () => {
       s.scoring.results[id] = { matchKey: id, sides: [], committedAt: iso(T0 + (p.corrected ?? p.post - 1) * MIN), ...(p.corrected ? { supersedes: 'e1' } : {}) } as unknown as MatchResult;
     }
     for (const [id, w] of Object.entries(waiting)) add(id, w.started === undefined ? 'scheduled' : 'replayPending', w.planned, w.started ?? null, (n += 1));
-    const now = Math.max(...Object.values(played).map((p) => p.corrected ?? p.post));
+    const now = Math.max(...(Object.keys(played).length ? [] : [0]), ...Object.values(played).map((p) => p.corrected ?? p.post));
     return Object.fromEntries(Object.entries(playoffStarts(s, paceOf(pack, formatId), T0 + now * MIN)).map(([k, ms]) => [k, (ms - T0) / MIN]));
   };
 
@@ -236,5 +245,40 @@ describe('playoff start times', () => {
   it('gives a final that a second correction brings back the time it had', () => {
     const told = at(ftc, 'double-4', { M6: { start: 0, post: 10 } }, { M7: { planned: null } });
     expect(at(ftc, 'double-4', { M6: { start: 0, post: 10, corrected: 12 } }, { M7: { planned: null } })).toEqual(told);
+  });
+});
+
+describe('a changed break or rest', () => {
+  /** M1 of a small bracket is over, and M2 waits for its time. */
+  const waiting = (pace: PlayoffPace, planned: string, now: number) => {
+    const s: OpenArenaState = initialState();
+    const format = ftc.playoffFormats.find((f) => f.id === 'final-2')!;
+    s.playoffs.bracket = { ...s.playoffs.bracket, published: true, format, fieldId: '1', dqLosesForAlliance: true, matchSeries: { f1m1: { seriesId: 'F1', red: 1, blue: 2 }, f2m1: { seriesId: 'F2', red: 1, blue: 2 } } };
+    s.matches.order = ['f1m1', 'f2m1'];
+    s.matches.byKey.f1m1 = { match: { matchKey: 'f1m1', level: 'final', set: 1, number: 1, fieldId: '1', scheduledStart: iso(now), sides: [] }, state: 'posted', isReplay: false, period: null, startedAt: iso(now), postedAt: iso(now + 5 * MIN) } as never;
+    s.scoring.results.f1m1 = { matchKey: 'f1m1', sides: [], result: { winner: 'red', tie: false }, committedAt: iso(now + 5 * MIN) } as unknown as MatchResult;
+    s.matches.byKey.f2m1 = { match: { matchKey: 'f2m1', level: 'final', set: 2, number: 1, fieldId: '1', scheduledStart: planned, sides: [] }, state: 'scheduled', isReplay: false, period: null, startedAt: null };
+    return (next: PlayoffPace, at: number, was?: PlayoffPace) => (playoffStarts(s, next, at, was).f2m1! - now) / MIN;
+  };
+  const base = paceOf(ftc, 'final-2');
+  const start = Date.parse('2027-02-06T18:00:00.000Z');
+  const min = (n: number) => iso(start + n * MIN);
+  const pause = (n: number): PlayoffPace => ({ ...base, breaksMs: { ...base.breaksMs, F2: n * MIN } });
+
+  it('moves the waiting match later, and earlier only when the desk changed it', () => {
+    const at = waiting(base, min(20), start);
+    const now = start + 5 * MIN;
+    expect(at(base, now)).toBe(20);
+    expect(at(pause(40), now, base)).toBe(45);
+    expect(at(pause(1), now)).toBe(20);
+    // The rest of 8 minutes is what is left to wait for.
+    expect(at(pause(1), now, base)).toBe(13);
+    expect(at({ ...pause(1), restMs: 0 }, now, base)).toBe((now + base.resetMs - start) / MIN);
+  });
+
+  it('keeps a time that something else set, less what the change frees', () => {
+    // Planned for 60 minutes, 40 after the break would end: 5 minutes less break is 5 minutes earlier.
+    expect(waiting(base, min(60), start)(pause(10), start + 5 * MIN, base)).toBe(55);
+    expect(waiting(base, min(60), start)(base, start + 5 * MIN, base)).toBe(60);
   });
 });

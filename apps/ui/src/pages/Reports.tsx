@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { message, says, type BackupCompare } from '@openarena/domain';
+import { lossRestores, message, says, type BackupCompare } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { CompareLines } from '../events/EventDialogs.js';
 import { compareSays } from '../lib/backupCompare.js';
@@ -140,7 +140,8 @@ export function ReportsPage(_props: PageProps) {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop;
   const [path, setPath] = useState('');
   const [label, setLabel] = useState('');
-  const [restorePath, setRestorePath] = useState('');
+  // The backup that still has lost results, so nobody has to type its path.
+  const [restorePath, setRestorePath] = useState(() => desk.health?.logDamage?.find(lossRestores)?.backup?.path ?? '');
   const [checked, setChecked] = useState<{ path: string; info: RestoreCheck } | null>(null);
   const [adminCode, setAdminCode] = useState('');
   const closeCheck = () => {
@@ -277,7 +278,7 @@ export function ReportsPage(_props: PageProps) {
         <ReplyLine reply={cancel.reply} />
         <AdminGate what="restore from a backup">
           <p className="aio-muted">
-            Use this when the desk computer is replaced. Type the backup folder and check it. The restore runs when you restart OpenArena from here, and the head referee confirms
+            Use this when the desk computer is replaced, or when the event log lost results. Type the backup folder and check it. The restore runs when you restart OpenArena from here, and the head referee confirms
             the next match before anything starts.
           </p>
           <div className="field-grid">

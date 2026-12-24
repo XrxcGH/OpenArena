@@ -5,10 +5,10 @@
  */
 import type { Display } from './browser.js';
 
-/** Names of teams may end in an ellipsis: the number beside them never does. */
-const MAY_SHORTEN = '.nm, .team-nm, .rank-row .n, .pit td.dim, .idle-game';
-/** Rows that leave out a whole label or match that does not fit, and never show half of one. */
-const DROPS_WHOLE = '.seg-l, .mc-seg-l, .ticker';
+/** Names of teams may end in an ellipsis: the number beside them never does. So may a period name longer than any season has. */
+const MAY_SHORTEN = '.plist .nm, .own .nick';
+/** The desk's period rail leaves out a whole label that does not fit, and never shows half of one. */
+const DROPS_WHOLE = '.mc-seg-l';
 
 const CHECK = `(() => {
   const out = [];
@@ -30,7 +30,8 @@ const CHECK = `(() => {
   const bars = [];
   for (const host of (plate ?? document.body).querySelectorAll('*')) for (const which of ['::before', '::after']) {
     const c = getComputedStyle(host, which);
-    if (c.content === 'none' || !/absolute|fixed/.test(c.position) || !paints(c) || !host.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    // One with a negative z-index is the ground its own box draws under the text.
+    if (c.content === 'none' || Number(c.zIndex) < 0 || !/absolute|fixed/.test(c.position) || !paints(c) || !host.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
     let from = host;
     while (from && getComputedStyle(from).position === 'static') from = from.parentElement;
     const b = c.position === 'fixed' || !from ? { left: 0, top: 0 } : from.getBoundingClientRect();
@@ -44,6 +45,7 @@ const CHECK = `(() => {
     const el = node.parentElement;
     if (!raw.trim() || el.closest('script, style, option') || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
     const css = getComputedStyle(el);
+    const long = el.matches('.per span, .tper span, .seg span') && raw.length > 14;
     const text = css.textTransform === 'uppercase' ? raw.trim().toUpperCase() : raw.trim();
     pen.font = [css.fontStyle, css.fontWeight, css.fontSize, css.fontFamily].join(' ');
     const m = pen.measureText(text);
@@ -55,6 +57,7 @@ const CHECK = `(() => {
       if (r.width < 1) continue;
       const base = r.top + m.fontBoundingBoxAscent;
       const ink = { left: r.left, right: r.right - Math.max(0, parseFloat(css.letterSpacing) || 0), top: base - m.actualBoundingBoxAscent, bottom: base + m.actualBoundingBoxDescent };
+      let cut = '';
       let gone = false;
       for (let a = el; a && a !== document.body; a = a.parentElement) {
         const c = getComputedStyle(a);
@@ -62,13 +65,13 @@ const CHECK = `(() => {
         const b = a.getBoundingClientRect();
         const box = { left: b.left + a.clientLeft, top: b.top + a.clientTop, right: b.right - a.clientLeft, bottom: b.bottom - a.clientTop };
         if (inside(ink, box, 1)) continue;
-        if (a.closest(${JSON.stringify(DROPS_WHOLE)}) && !over(ink, box)) gone = true;
-        else if (!el.closest(${JSON.stringify(MAY_SHORTEN)})) { out.push(says + ' is cut by ' + part(a)); gone = true; }
-        if (gone) break;
+        if (a.closest(${JSON.stringify(DROPS_WHOLE)}) && !over(ink, box)) { gone = true; break; }
+        if (!long && !el.closest(${JSON.stringify(MAY_SHORTEN)})) { cut = part(a); break; }
         for (const k of ['left', 'top']) ink[k] = Math.max(ink[k], box[k]);
         for (const k of ['right', 'bottom']) ink[k] = Math.min(ink[k], box[k]);
       }
-      if (gone || (band && !band.contains(el) && inside(ink, band.getBoundingClientRect(), 2))) continue;
+      if (cut) out.push(says + ' is cut by ' + cut);
+      if (cut || gone || (band && !band.contains(el) && inside(ink, band.getBoundingClientRect(), 2))) continue;
       if (!inside(ink, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, 0.5)) { out.push(says + ' is off the screen'); continue; }
       const cover = new Set();
       for (const fx of [0.03, 0.25, 0.5, 0.75, 0.97]) for (const fy of [0.1, 0.5, 0.9]) {
@@ -89,6 +92,9 @@ const CHECK = `(() => {
 
 /** Every line of text on the open page that a person could not read in full. */
 export const textProblems = (page: Display) => page.run<string[]>(CHECK);
+
+/** The words on the page's period bar that can be read in full. */
+export const barNames = (page: Display) => page.run<string[]>(`[...document.querySelectorAll('#bar span, #strip-bar span')].filter((el) => el.checkVisibility()).map((el) => el.textContent).filter(Boolean)`);
 
 /**
  * The period names a person can read in full on the page's rail. A rail may

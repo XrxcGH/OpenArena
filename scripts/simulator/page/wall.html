@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SIMULATION wall</title>
+  <link rel="icon" href="/brand/openarena-icon.svg">
+  <link rel="stylesheet" href="/brand/fonts.css">
+  <link rel="stylesheet" href="/brand/tokens.css">
+  <link rel="stylesheet" href="/sim.css">
+  <script type="module" src="/wall.js"></script>
+</head>
+<body class="wall">
+  <header class="mark">
+    <b>SIMULATION</b>
+    <span id="name">Starting</span>
+    <span id="now" class="grow"></span>
+    <a class="btn" href="/" target="control">Control page</a>
+    <button type="button" class="stop" data-action="stop">STOP MATCH</button>
+  </header>
+  <p id="lost" class="lost" hidden>The simulator does not answer. It may have ended.</p>
+  <main id="tiles"></main>
+</body>
+</html>

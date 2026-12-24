@@ -1,12 +1,11 @@
 /**
- * The arena frame's shared views: the period rail, the stopped clock, the
- * center breakdown, the says-why line, status tags, review steps, queue
- * rows, rankings flags, and the renderers that draw them.
+ * The shared match views: the period rail, the stopped clock, the
+ * breakdown, the says-why line, status tags, review steps, queue rows, and
+ * rankings flags.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import { clockView, type Timing } from '../shared/clock.js';
-import { ICON_SHAPES, icon } from '../shared/icons.js';
 import {
   breakdownView,
   deckRows,
@@ -28,7 +27,6 @@ import {
   type MatchResult,
 } from '../shared/model.js';
 import { ARENA_WORDS, LATE, REVIEW_STEPS, SAYS, byPoints, startsIn } from '../shared/says.js';
-import { renderBreakdown, renderHalf, renderQueueRow, renderRail, renderRankTable, renderSaysWhy, renderSteps, renderTicker } from '../shared/views.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
 const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
@@ -287,154 +285,5 @@ describe('queue rows, the last result, and a station next', () => {
 
   it('marks the first upcoming match on deck in the pit deck', () => {
     expect(deckRows(state, T0, '1').filter((r) => r.onDeck).map((r) => r.record.match.number)).toEqual([2]);
-  });
-});
-
-// A small fake DOM: enough for h(), dataset, and SVG icons.
-class FakeEl {
-  tagName: string;
-  ns: string | null;
-  attrs: Record<string, string> = {};
-  children: FakeEl[] = [];
-  text = '';
-  style: Record<string, string> = {};
-  hidden = false;
-  dataset: Record<string, string>;
-  classList = {
-    add: (c: string) => this.setAttribute('class', [...new Set([...(this.attrs.class ?? '').split(' ').filter(Boolean), c])].join(' ')),
-    toggle: (c: string, on: boolean) => {
-      const set = new Set((this.attrs.class ?? '').split(' ').filter(Boolean));
-      if (on) set.add(c);
-      else set.delete(c);
-      this.attrs.class = [...set].join(' ');
-    },
-  };
-  constructor(tag: string, ns: string | null = null) {
-    this.tagName = tag;
-    this.ns = ns;
-    const attrs = this.attrs;
-    const name = (k: string) => `data-${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`;
-    this.dataset = new Proxy({} as Record<string, string>, {
-      get: (_t, k: string) => attrs[name(k)],
-      set: (_t, k: string, v: string) => ((attrs[name(k)] = String(v)), true),
-      deleteProperty: (_t, k: string) => (delete attrs[name(k)], true),
-    });
-  }
-  setAttribute(k: string, v: string) {
-    this.attrs[k] = v;
-  }
-  getAttribute(k: string) {
-    return this.attrs[k] ?? null;
-  }
-  toggleAttribute(k: string, on: boolean) {
-    if (on) this.attrs[k] = '';
-    else delete this.attrs[k];
-  }
-  hasAttribute(k: string) {
-    return k in this.attrs;
-  }
-  append(...c: FakeEl[]) {
-    this.children.push(...c);
-  }
-  replaceChildren(...c: FakeEl[]) {
-    this.children = [...c];
-  }
-  querySelector(sel: string): FakeEl | null {
-    const cls = sel.slice(1);
-    for (const c of this.children) {
-      if ((c.attrs.class ?? '').split(' ').includes(cls)) return c;
-      const deep = c.querySelector(sel);
-      if (deep) return deep;
-    }
-    return null;
-  }
-  get textContent(): string {
-    return this.text + this.children.map((c) => c.textContent).join('');
-  }
-}
-const textNode = (t: string) => Object.assign(new FakeEl('#text'), { text: t });
-const all = (el: FakeEl, cls: string): FakeEl[] => el.children.flatMap((c) => [...((c.attrs.class ?? '').split(' ').includes(cls) ? [c] : []), ...all(c, cls)]);
-
-describe('the arena renderers', () => {
-  beforeEach(() => {
-    (globalThis as { document?: unknown }).document = {
-      createElement: (t: string) => new FakeEl(t),
-      createElementNS: (ns: string, t: string) => new FakeEl(t, ns),
-      createTextNode: textNode,
-    };
-  });
-  afterEach(() => {
-    delete (globalThis as { document?: unknown }).document;
-  });
-
-  it('draws icons as hidden inline SVG in currentColor', () => {
-    const svg = icon('check') as unknown as FakeEl;
-    expect(svg.ns).toBe('http://www.w3.org/2000/svg');
-    expect(svg.attrs).toMatchObject({ class: 'ic', 'aria-hidden': 'true', stroke: 'currentColor', viewBox: '0 0 24 24' });
-    expect(Object.keys(ICON_SHAPES).sort()).toEqual(['arrow', 'bang', 'check', 'clock', 'dot', 'equal', 'lock', 'star', 'up', 'x']);
-  });
-
-  it('fills a half with the side word, the score, and position chips, marking winner and plain', () => {
-    const el = new FakeEl('section');
-    const side = { id: 'red', label: 'Red', teams: [{ number: '99901', name: 'Gearheads', surrogate: false }, { number: '99902', name: 'Bolt Brigade', surrogate: true }], score: 87, word: 'Winner' } as never;
-    renderHalf(el as unknown as HTMLElement, side, { score: true, plain: false, pill: { word: 'Winner', icon: 'star' } });
-    expect(el.attrs).toMatchObject({ 'data-side': 'red', 'data-teams': '2', 'data-word': 'winner', 'aria-label': 'Red' });
-    expect(el.hasAttribute('data-plain')).toBe(false);
-    expect(all(el, 'score')[0]?.textContent).toBe('87');
-    expect(all(el, 'st').map((s) => s.attrs['aria-label'])).toEqual(['Red 1', 'Red 2']);
-    expect(all(el, 'sur')).toHaveLength(1);
-    renderHalf(el as unknown as HTMLElement, { ...(side as object), word: 'Leading' } as never, { score: true, plain: true });
-    expect(el.attrs['data-word']).toBeUndefined();
-    expect(el.hasAttribute('data-plain')).toBe(true);
-  });
-
-  it('draws the rail and moves only the fill on a tick', () => {
-    const el = new FakeEl('div');
-    renderRail(el as unknown as HTMLElement, railView(timing, running, start + 98_000));
-    const segs = el.children;
-    expect(segs.map((s) => s.style.flexGrow)).toEqual(['30', '8', '120']);
-    expect(segs.map((s) => s.hasAttribute('data-gap'))).toEqual([false, true, false]);
-    expect(segs[2]?.querySelector('.seg-f')?.style.width).toBe('50.00%');
-    renderRail(el as unknown as HTMLElement, railView(timing, running, start + 158_000 - 30_000));
-    expect(el.children[2]).toBe(segs[2]);
-    expect(el.children[2]?.querySelector('.seg-f')?.style.width).toBe('75.00%');
-  });
-
-  it('writes the says-why row, the steps, and the breakdown as text', () => {
-    const says = new FakeEl('div');
-    renderSaysWhy(says as unknown as HTMLElement, saysFor('stopped'));
-    expect(says.textContent).toBe(SAYS.aborted.what + SAYS.aborted.todo);
-    const steps = new FakeEl('ol');
-    renderSteps(steps as unknown as HTMLElement, reviewSteps('underReview'));
-    expect(steps.children.map((li) => [li.hasAttribute('data-done'), li.hasAttribute('data-now')])).toEqual([
-      [true, false],
-      [false, true],
-      [false, false],
-    ]);
-    const bk = new FakeEl('div');
-    renderBreakdown(bk as unknown as HTMLElement, breakdownView(result(), timing), ['blue', 'red']);
-    expect(bk.children.slice(0, 3).map((c) => c.textContent)).toEqual(['20', 'AUTO', '30']);
-    renderBreakdown(bk as unknown as HTMLElement, null, ['red', 'blue']);
-    expect(bk.hidden).toBe(true);
-  });
-
-  it('builds the ticker and queue rows with side markers, never inline color', () => {
-    const recs = [record(2, 'scheduled', ['99905', '99906'], ['99907', '99908'])];
-    const rows = queueRows(stateWith(recs), T0);
-    const ticker = new FakeEl('div');
-    renderTicker(ticker as unknown as HTMLElement, rows, () => '9:07');
-    expect(ticker.textContent).toBe(`${ARENA_WORDS.upNext}Q29:0799905 9990699907 99908`);
-    expect(all(ticker, 'sd').map((s) => s.attrs['data-side'])).toEqual(['red', 'blue']);
-    const q = renderQueueRow(rows[0]!, [], () => '9:07') as unknown as FakeEl;
-    expect(q.children.map((c) => c.attrs['data-side'] ?? c.attrs.class)).toEqual(['red', 'qc', 'blue']);
-    expect(q.textContent).toBe(`Red9990599906${ARENA_WORDS.onDeck}Q29:079990799908Blue`);
-  });
-
-  it('flags the rankings rows', () => {
-    const table = new FakeEl('table');
-    renderRankTable(table as unknown as HTMLTableElement, [{ rank: 1, team: '99901', name: 'Gearheads', score: '2.00', record: '1-0-0', matchesCounted: 1, top: true, played: true }]);
-    const tr = table.children[2]!.children[0]!;
-    expect(tr.hasAttribute('data-played')).toBe(true);
-    expect(tr.children[0]?.hasAttribute('data-top')).toBe(true);
   });
 });

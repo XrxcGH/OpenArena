@@ -9,6 +9,18 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 - Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Everyone can look up 2027, so type your own if others can join the network. Tell it only to the crew, because anyone who has it can sign in as any role.
 - To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
+## Updates of OpenArena
+
+OpenArena updates itself. You can see how on the **Settings** page, under **Updates**.
+
+- Connect the laptop to the internet a day or more before the event, open OpenArena, and wait until **Updates** says **Up to date** or **Ready**.
+- If it says **Ready**, close OpenArena while the laptop is online, and leave it on. The update installs, and OpenArena opens again in about a minute.
+- During an event an update waits by itself. Do not press **Update now** at an event unless the maintainers tell you to.
+- Keep the first and last day of each event right. OpenArena uses them to know when an event is on, also when you close the event for the night.
+- If OpenArena is gone after an update, run the file in `%APPDATA%\OpenArena\updates`, or download it again. Your events are safe.
+- To stop updates, turn off **Update by itself**. That needs the admin code.
+- Beta 11 and older cannot update themselves. Install the next version once by hand.
+
 ## Set up a new event
 
 Do this before the event day. It is for an event that OpenArena scores (all-in-one).
@@ -56,9 +68,13 @@ During the day:
 ## Alliances and playoffs
 
 1. Commit and post every qualification match, then open **Alliances and playoffs**.
-2. Under **Teams not taking part**, mark each team that leaves or is not eligible.
-3. Press **Start alliance selection**. Press a team to invite it, then record its answer. **Undo the last answer** takes one back.
-4. Press **Finish alliance selection**, then **Publish the bracket**. The winner of each match moves on by itself.
+2. **Roll call:** every team starts as **NOT ASKED**. Tap a team when its representative stands at the field. Press **LEFT**, and press it again, for a team that has left the event. **PAGE THESE TEAMS** shows the missing teams on the screens. Selection cannot start before every team is here or has left.
+3. On **Alliances** and **Pick clock**, check the number of alliances, the teams in each, and the times. **START SELECTION** locks the alliance settings.
+4. Press **START CLOCK**, tap the invited team, then press **JOINS** or **SAYS NO**. When the time is up, **SKIP** goes to the next alliance, and OpenArena asks the skipped one again after that pick. **UNDO** takes back the last step.
+5. Press **FINISH**, then **PUBLISH THE BRACKET**. The winner of each match moves on by itself.
+6. In alliances of 4, set who sits out under **Who plays the next match**: tap two teams to swap them. All 4 teams carry the cards and the result.
+
+The pick clock sounds on the audience screen only after somebody clicks that screen once.
 
 If a correction changes who won a playoff match, OpenArena says so and asks you to confirm. The bracket then follows the corrected result.
 

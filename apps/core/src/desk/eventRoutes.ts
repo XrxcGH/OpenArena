@@ -1,11 +1,12 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import type { FieldMode } from '@openarena/event-log';
-import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
 import { LIBRARY_SAYS } from './library.js';
+import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
@@ -72,12 +73,27 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
       const problems = eventSettingsProblems(next);
       if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
     }
+    // The level and the season set what every match is worth, so they lock with the points.
+    if (current.wizardCompletedAt && (next.eventTier !== current.eventTier || next.seasonPackId !== current.seasonPackId)) {
+      const lock = settingLock({ lock: 'scoring' }, deps.state());
+      if (!lock.open) return refuse(ctx, 409, `${next.eventTier !== current.eventTier ? 'EVENT LEVEL' : 'SEASON'}: ${lock.says}`);
+    }
+    // The same lock as on the Event page, so this older way in cannot change the count of a selection that runs.
+    if (current.wizardCompletedAt && (next.allianceCount ?? null) !== (current.allianceCount ?? null)) {
+      const lock = settingLock({ lock: 'selection' }, deps.state());
+      if (!lock.open) return refuse(ctx, 409, `ALLIANCES: ${lock.says}`);
+    }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
     const since = await deps.events.saveEvent(next, () => deps.settingsProblems(next));
     if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
+    // Another season has other settings, so the event starts from that season's own values.
+    const { rules } = deps.state().event;
+    if (next.seasonPackId !== current.seasonPackId && rules && Object.keys(rules).length > 0) {
+      write('desk.settings.applied', { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' }, 'private', 'admin');
+    }
     json(ctx, 200, { ok: true, event: next });
   });
 
@@ -241,6 +257,15 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!deps.eventsLib.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
     json(ctx, 200, { ok: true, startedAt: deps.startedAt });
     deps.restart();
+  });
+
+  // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts, or before
+  // it changes how OpenArena updates (settings: true), which a match does not hold.
+  on('POST', '/api/update/check', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const refusal = ctx.body.settings === true ? null : updateRefusal(deps.updateHold(), true);
+    if (refusal) return refuse(ctx, 409, refusal);
+    json(ctx, 200, { ok: true });
   });
 
   on('GET', '/api/events/details', (ctx) => {

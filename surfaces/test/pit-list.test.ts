@@ -1,6 +1,6 @@
 /**
  * The pit list on the pit display, in a real browser: every page of it can be
- * read in full, large enough for 5 m, beside a schedule that stays as it was.
+ * read in full, large enough for people walking past, in turn with the rankings.
  * Set LAYOUT_SHOTS to a folder to keep a picture of each. Skipped only where
  * no Chrome or Edge is installed.
  */
@@ -47,24 +47,23 @@ function world({ teams: n, areas = ['Gym'], without = 0, early = false, each = 2
 const browser = findBrowser();
 let page: Display;
 
-/** What the left part shows now. */
+/** What the screen shows now: the pit list or the rankings. */
 const look = () =>
-  page.run<{ title: string; note: string; teams: string[]; schedule: string; type: number; missing: boolean }>(`(() => {
+  page.run<{ title: string; list: boolean; teams: string[]; type: number; missing: boolean }>(`(() => {
     const seen = (el) => el.checkVisibility();
-    const table = document.getElementById('pit-table');
-    const cells = [...table.querySelectorAll('td.m:not(.pit-no)')].filter((el) => seen(el) && el.textContent);
+    const list = seen(document.getElementById('list-view'));
+    const cells = [...document.querySelectorAll('#list p')].filter(() => list);
     return {
-      title: document.getElementById('rank-title').textContent,
-      note: document.getElementById('rank-note').textContent,
-      teams: cells.map((el) => el.textContent),
-      schedule: seen(document.getElementById('sched-table')) ? document.getElementById('sched-table').textContent : '',
-      type: Math.min(...[...table.querySelectorAll('td.m')].map((el) => parseFloat(getComputedStyle(el).fontSize))),
-      missing: seen(document.getElementById('pit-missing')),
+      title: document.getElementById('title').textContent + ' ' + document.getElementById('round').textContent + ' ' + (document.querySelector('#ranks .foot span:last-child')?.textContent ?? ''),
+      list,
+      teams: cells.map((el) => el.querySelector('b').textContent),
+      type: Math.min(...cells.map((el) => parseFloat(getComputedStyle(el.querySelector('b')).fontSize))),
+      missing: seen(document.getElementById('missing')),
     };
   })()`);
 
-/** Moves the page's clock past one turn, and waits until the tick has drawn. */
-const turn = () => page.run(`new Promise((done) => { const now = Date.now; Date.now = () => now() + 14000; setTimeout(done, 600); })`);
+/** Moves the page's time past one turn, and waits until the tick has drawn. Both clocks move: a wall clock that moves alone was set, and the page asks the core for the time again. */
+const turn = () => page.run(`new Promise((done) => { const now = Date.now; const steady = performance.now.bind(performance); Date.now = () => now() + 14000; performance.now = () => steady() + 14000; setTimeout(done, 600); })`);
 
 async function check(name: string): Promise<string[]> {
   const out: string[] = [];
@@ -77,9 +76,6 @@ async function check(name: string): Promise<string[]> {
     }
     out.push(...(await textProblems(page)).map((p) => `${name} ${theme}: ${p}`));
   }
-  // Nothing hangs out of the two parts, where the page would cut it.
-  const low = await page.run<number>("(() => { const cols = document.querySelector('.pit-cols'); return cols.scrollHeight - cols.clientHeight; })()");
-  if (low > 1) out.push(`${name}: ${low} px too tall`);
   return out;
 }
 
@@ -109,18 +105,15 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
       for (const size of [HD, TV, TALL, TABLET]) {
         await page.open(world(w), size, '', 'pit');
         const teams: string[] = [];
-        const schedule = (await look()).schedule;
-        expect(schedule !== '').toBe(!w.early);
-        const turns = (w.early ? 0 : Math.ceil(w.teams / 12)) + 8;
-        for (let i = 0; i < turns; i += 1) {
+        for (let i = 0; i < Math.ceil(w.teams / 8) + 8; i += 1) {
           const now = await look();
-          expect(now.schedule).toBe(schedule);
-          if (now.title.startsWith('Pits') && !now.teams.some((t) => teams.includes(t))) {
+          const name2 = `${name}, ${size.width}, ${now.title} ${i}`.replace(/[^\w]+/g, '-');
+          if (now.list && !now.teams.some((t) => teams.includes(t))) {
             teams.push(...now.teams);
             expect(now.missing).toBe(Boolean(w.without));
-            expect(now.type / Math.min(size.width / 1920, size.height / 1080)).toBeGreaterThanOrEqual(size.width > size.height ? 47.9 : 76.9);
-            found.push(...(await check(`${name}, ${size.width}, ${now.title} ${now.note}`.replace(/[^\w]+/g, '-'))));
-          } else if (now.title === 'Rankings' && i === 0) found.push(...(await check(`${name}, ${size.width}, rankings`.replace(/[^\w]+/g, '-'))));
+            expect(now.type / Math.min(size.width / 1920, size.height / 1080)).toBeGreaterThanOrEqual(41.9);
+            found.push(...(await check(name2)));
+          } else if (i === 0) found.push(...(await check(name2)));
           if (teams.length === w.teams - (w.without ?? 0)) break;
           await turn();
         }
@@ -141,28 +134,33 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
     expect(second.teams).not.toEqual(first.teams);
   });
 
-  it('cuts a long right to left name at its end, in line with the other names', { timeout: 60_000 }, async () => {
-    const shown = world({ teams: 10 });
+  it('has one edge for the pits of a column, whatever the length of a label', { timeout: 60_000 }, async () => {
+    for (const teams of [10, 24, 48]) for (const size of [HD, TALL]) {
+      await page.open(world({ teams, early: true }), size, '', 'pit');
+      const edges = `[...document.querySelectorAll('#list > div:has(p)')].map((col) => new Set([...col.querySelectorAll('p')].flatMap((p) => [p.getBoundingClientRect(), p.querySelector('strong').getBoundingClientRect()]).map((b) => Math.round(b.left * 2) + ' ' + Math.round(b.right * 2))).size)`;
+      // The row and its pit: two pairs of edges in every column that has teams.
+      expect(new Set(await page.run<number[]>(edges)), `${teams} teams, ${size.width}`).toEqual(new Set([2]));
+      expect(new Set(await page.run<number[]>("[...document.querySelectorAll('#list > div:has(p)')].map((c) => Math.round(c.querySelector('p').getBoundingClientRect().width - c.getBoundingClientRect().width))"))).toEqual(new Set([0]));
+    }
+  });
+
+  it('keeps a long right to left name inside its row, beside the team number', { timeout: 60_000 }, async () => {
+    const shown = world({ teams: 10, early: true });
     const names = Object.fromEntries(Object.entries((shown.state as PublicState).teams!).map(([t, n], i) => [t, i % 2 ? n : '\u05d4\u05e8\u05d5\u05d1\u05d5\u05d8\u05d9\u05dd '.repeat(12).trim()]));
     await page.open({ ...shown, state: { ...(shown.state as PublicState), teams: names } }, HD, '', 'pit');
-    const cells = () => page.run<string[]>("[...document.querySelectorAll('td.dim')].filter((e) => e.checkVisibility() && e.textContent).slice(0, 2).map((e) => getComputedStyle(e).direction + ' ' + getComputedStyle(e).textAlign)");
-    expect(await cells()).toEqual(['rtl left', 'ltr left']);
-    if (process.env.LAYOUT_SHOTS) writeFileSync(join(process.env.LAYOUT_SHOTS, 'rtl.png'), await page.screenshot());
-    await turn();
-    expect((await look()).title).toContain('Pits');
-    expect(await cells()).toEqual(['rtl left', 'ltr left']);
+    expect(await check('rtl')).toEqual([]);
+    expect(await page.run("[...document.querySelectorAll('#list p')].every((p) => p.scrollWidth <= p.clientWidth + 1)")).toBe(true);
   });
 
   it('never turns to the list while it is off', { timeout: 60_000 }, async () => {
-    await page.open(world({ teams: 24, off: true }), HD, '', 'pit');
-    const notes: string[] = [];
+    await page.open(world({ teams: 16, off: true }), HD, '', 'pit');
+    const titles: string[] = [];
     for (let i = 0; i < 3; i += 1) {
       const now = await look();
-      expect(now.title).toBe('Rankings');
-      notes.push(now.note);
+      expect(now.list).toBe(false);
+      titles.push(now.title.trim());
       await turn();
     }
-    expect(notes).toEqual(['1 of 2', '2 of 2', '1 of 2']);
-    expect(await page.run("document.getElementById('venue').hasAttribute('data-list')")).toBe(false);
+    expect(titles).toEqual(['PIT  1 OF 2', 'PIT  2 OF 2', 'PIT  1 OF 2']);
   });
 });

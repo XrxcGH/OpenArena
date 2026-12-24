@@ -58,6 +58,8 @@ export const BACKUP_SAYS = {
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
   noAnswer: 'The backup drive does not answer, so this backup is missing.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
+  diskFull: 'This computer has no room left for the copy. Free some space on the drive that holds the events.',
+  inUse: 'Another program has a file of the backup open. Close it.',
   swapFailed: 'OpenArena could not put the backup in place of the event. Close any program or window that has the event folder open.',
   cutOff: 'OpenArena or the computer stopped in the middle of it.',
   keyClash: (key: string) => `This backup is for the event ${key}, and another event on this computer uses that key. Open that event and restore it there.`,
@@ -462,6 +464,13 @@ function flushFiles(dir: string): void {
  */
 type RestoreStep = 'copy' | 'swap' | 'back';
 
+/** Why the copy failed. It is written beside the event, so a full disk is this computer's own. */
+function copyProblem(e: unknown): string {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  if (code === 'ENOSPC') return BACKUP_SAYS.diskFull;
+  return code === 'EBUSY' ? BACKUP_SAYS.inUse : BACKUP_SAYS.copyFailed;
+}
+
 /**
  * Rebuilds an event folder from a backup. The backup is copied beside it first and checked, so the event folder is
  * never half of one: it is swapped by two renames at the end. A folder with anything in it is moved aside when
@@ -489,9 +498,9 @@ export function restoreFromBackup(
     if (carried(copy) !== carried(backupDir)) throw new Error('The copy is not whole.');
     flushFiles(copy);
     options.onStep?.('swap', aside);
-  } catch {
+  } catch (e) {
     clearAway(copy);
-    return { ok: false, problems: [BACKUP_SAYS.copyFailed], movedTo: null };
+    return { ok: false, problems: [copyProblem(e)], movedTo: null };
   }
   try {
     if (aside) moveFolder(eventDir, aside);
@@ -581,6 +590,12 @@ export function restoreAhead(machineDir: string, dataDir: string): string | null
   return due ? labelOf(due.pending) : null;
 }
 
+/** Whether a restore of this event has begun and not ended. While another core holds the folder, that core runs it. */
+export function restoreRuns(machineDir: string, dataDir: string): boolean {
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  return pending?.dataDir === dataDir && (pending.run?.step === 'copy' || pending.run?.step === 'swap');
+}
+
 /** A restore cut off between its two renames leaves no event folder. An empty one keeps the event's place, so this start opens it and applyStagedRestore() can finish. */
 export function keepRestorePlace(machineDir: string): void {
   const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
@@ -668,7 +683,12 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
   };
   const onStep = (step: RestoreStep, movedTo: string | null): void => note({ step, movedTo: movedTo && basename(movedTo) });
   let r: ReturnType<typeof restoreFromBackup>;
-  if (pending.run) r = endCutRestore(dataDir, pending.run, onStep);
+  if (pending.run) {
+    r = endCutRestore(dataDir, pending.run, onStep);
+    // This start only puts the event back: why the restore failed is known already.
+    const known = pending.run.step === 'back' ? readJsonFile<{ problems?: unknown }>(join(machineDir, RESTORE_RESULT))?.problems : null;
+    if (!r.ok && Array.isArray(known) && known.length > 0) r = { ...r, problems: known.map(String) };
+  }
   else {
     onStep('copy', null);
     r = restoreFromBackup(pending.path, dataDir, { moveAside: true, now, onStep });

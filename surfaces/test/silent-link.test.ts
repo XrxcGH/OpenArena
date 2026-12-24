@@ -273,6 +273,78 @@ describe('act.js and a silent link', () => {
   });
 });
 
+describe('surface.js and a clock that is set', () => {
+  it('asks the core for the time again when this computer moves its clock, and turns to the next second as it comes', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.setSystemTime(T0);
+    const running = record(4, 'running', ['99901'], ['99903'], { startedAt: iso(T0 - 600) } as object);
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    vi.stubGlobal('document', { documentElement: new El('html') });
+    /** The core's own clock: it runs with the steady one. */
+    const from = performance.now();
+    const core = () => T0 + performance.now() - from;
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/time') asked += 1;
+      return { ok: true, json: async () => (url === '/api/time' ? { now: core() } : url === '/api/public-state' ? structuredClone(stateWith([running])) : { pack: null, profile: null }) };
+    });
+    const { startSurface } = await import('../shared/surface.js');
+    const drawn: number[] = [];
+    let off = NaN;
+    const draw = (c: any) => {
+      drawn.push(Math.round(c.now() - (T0 - 600)));
+      off = c.now() - core();
+    };
+    startSurface({ render: draw, tick: draw });
+    last().receive(hello({ beatMs: 1000, now: T0 }));
+    await beats(last(), 3);
+    expect(asked).toBe(1);
+    expect(off).toBe(0);
+    // Every second of the match is drawn just as it begins.
+    for (const s of [1000, 2000, 3000]) expect(drawn.some((t) => t >= s && t <= s + 20), String(s)).toBe(true);
+    vi.setSystemTime(Date.now() + 30_000);
+    await beats(last(), 2);
+    expect(asked).toBe(2);
+    expect(off).toBe(0);
+    await beats(last(), 5);
+    expect(asked).toBe(2);
+  });
+});
+
+describe('tablet.js and a clock that is set', () => {
+  it("counts by the core's clock again when the tablet's own clock is set, with no clock strip on the page", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.setSystemTime(T0);
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null, querySelector: () => null });
+    const from = performance.now();
+    const core = () => T0 + 90_000 + performance.now() - from;
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/time') asked += 1;
+      return { ok: true, json: async () => (url === '/api/time' ? { now: core() } : url === '/api/public-state' ? structuredClone(stateWith([])) : { pack: null, profile: null }) };
+    });
+    const tablet = (await import('../shared/tablet.js')) as any;
+    tablet.startTablet({ onState: () => undefined });
+    last().receive(hello({ beatMs: 1000, now: core() }));
+    expect(tablet.tabletNow()).toBe(core());
+    await beats(last(), 3);
+    expect(asked).toBe(1);
+    for (const ms of [-3_600_000, 30_000]) {
+      vi.setSystemTime(Date.now() + ms);
+      await beats(last(), 2);
+      expect(tablet.tabletNow()).toBe(core());
+    }
+    expect(asked).toBe(3);
+  });
+});
+
 describe('surface.js after a reload', () => {
   it("holds a posted final by the time the core saved and the core's clock, though this device's clock is 10 min off", async () => {
     vi.useFakeTimers();

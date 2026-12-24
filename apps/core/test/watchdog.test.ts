@@ -20,6 +20,24 @@ describe('the heartbeat', () => {
   });
 });
 
+describe('a heartbeat that cannot tell what an update waits for', () => {
+  it('is sent without it, so the desktop app keeps this core', () => {
+    vi.useFakeTimers();
+    try {
+      const beats: Array<{ update?: unknown }> = [];
+      const stop = startHeartbeat((b) => beats.push(b), new LoopLagMonitor(), () => 7, () => false, () => [], 1000, () => {
+        throw new Error('a damaged bracket');
+      });
+      vi.advanceTimersByTime(3000);
+      stop();
+      expect(beats).toHaveLength(3);
+      expect(beats[0]).not.toHaveProperty('update');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('event loop lag', () => {
   it('lets one spike stop warning after 10 minutes, and keeps the lifetime worst', () => {
     let t = 0;

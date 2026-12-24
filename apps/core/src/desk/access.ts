@@ -73,6 +73,12 @@ interface StoredSession {
   address: string;
   startedAt: string;
   expiresAt: string;
+  /** The tablet of the crew this device is, at one event (allinone/crew-access.ts). */
+  seat?: { event: string; seatId: string };
+  /** Started by a join link, so this device never typed the code. */
+  joined?: true;
+  /** The fields whose head referee PIN was typed in this session, at one event. It ends with the session, and with the role. */
+  head?: { event: string; fieldIds: string[] };
 }
 
 /** Where a code came from. Loopback has its own count and check slots. */
@@ -250,7 +256,7 @@ export class AccessStore {
     this.#isDefault = this.#code !== null && this.#loadDefault(this.#code);
     const stored = machine.readJson<Record<string, StoredSession>>('sessions.json') ?? {};
     this.#sessions = new Map(Object.entries(stored));
-    for (const s of this.#sessions.values()) this.#know(s.device);
+    for (const s of this.#sessions.values()) if (!s.joined) this.#know(s.device);
     // No prune here: a restart while a match is on a field keeps held sessions. Expired ones go as they are read.
   }
 
@@ -341,7 +347,7 @@ export class AccessStore {
     this.#isDefault = code === DEFAULT_ADMIN_CODE;
     this.endAllExcept(keepToken);
     this.#known.clear();
-    for (const s of this.#sessions.values()) this.#know(s.device);
+    for (const s of this.#sessions.values()) if (!s.joined) this.#know(s.device);
     return { ok: true };
   }
 
@@ -609,26 +615,65 @@ export class AccessStore {
     return n;
   }
 
-  startSession(role: Role, device: string, address: string): { token: string; expiresAt: Date } {
+  /** `joined`: with a join link and no code, so the device does not count as one that knows the code. */
+  startSession(role: Role, device: string, address: string, joined = false): { token: string; expiresAt: Date } {
     const token = randomBytes(32).toString('base64url');
     const start = this.now();
     const expiresAt = sessionExpiry(start, this.opts.timeZone?.() ?? null);
-    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString() });
-    this.#know(device);
+    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString(), ...(joined ? { joined } : {}) });
+    if (!joined) this.#know(device);
     this.#save();
     return { token, expiresAt };
   }
 
-  /** Adds a role to a live session; false when there is no live session for the token. */
-  addRole(token: string | undefined, role: Role): boolean {
+  /** Adds a role to a live session; false when there is no live session for the token. `typed`: with the admin code. */
+  addRole(token: string | undefined, role: Role, typed = false): boolean {
     const s = this.session(token);
     if (!s) return false;
+    if (typed) {
+      delete s.joined;
+      this.#know(s.device);
+    }
     const roles = rolesOf(s);
     if (!roles.includes(role)) s.roles = [...roles, role];
     // The admin role reads first, so a device that signed in as Official first still opens the admin-gated pages.
     if (role === 'admin') s.role = 'admin';
     this.#save();
     return true;
+  }
+
+  /** Takes a role from a session that keeps another one. */
+  dropOther(token: string | undefined, role: Role): void {
+    if ((this.session(token)?.roles?.length ?? 0) > 1) this.dropRole(token, role);
+  }
+
+  /** Makes this session one tablet of the crew, or with null none. No other session keeps that seat. */
+  setSeat(token: string | undefined, seat: { event: string; seatId: string } | null): void {
+    const s = this.session(token);
+    if (seat) this.freeSeat(seat);
+    if (s && seat) s.seat = seat;
+    else if (s) delete s.seat;
+    this.#save();
+  }
+
+  /** Takes a seat from every session that has it. */
+  freeSeat(seat: { event: string; seatId: string }): void {
+    for (const s of this.#sessions.values()) if (s.seat?.event === seat.event && s.seat.seatId === seat.seatId) delete s.seat;
+    this.#save();
+  }
+
+  /** This session typed the head referee PIN of a field, or with `on` false gave the job back. */
+  setHead(token: string | undefined, event: string, fieldId: string, on: boolean): void {
+    const s = this.session(token);
+    if (!s) return;
+    const fieldIds = (s.head?.event === event ? s.head.fieldIds : []).filter((f) => f !== fieldId);
+    s.head = { event, fieldIds: on ? [...fieldIds, fieldId] : fieldIds };
+    this.#save();
+  }
+
+  /** The device in each seat of an event. */
+  seats(event: string): Map<string, string> {
+    return new Map([...this.#sessions.values()].filter((s) => s.seat?.event === event).map((s) => [s.seat!.seatId, s.device]));
   }
 
   /**
@@ -645,6 +690,7 @@ export class AccessStore {
     }
     s.roles = left;
     s.role = left.includes('admin') ? 'admin' : left[0]!;
+    if (role === 'official' || role === 'desk') delete s.head;
     this.#save();
     return left;
   }
@@ -686,6 +732,7 @@ export class AccessStore {
       else {
         s.roles = left;
         s.role = left[0]!;
+        if (role === 'official' || role === 'desk') delete s.head;
       }
       n += 1;
     }

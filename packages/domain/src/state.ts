@@ -7,7 +7,7 @@
  * (apps/core/src/state/slices). Add new keys rather than reshaping others.
  */
 
-import type { FieldMode, LogMode } from '@openarena/event-log';
+import type { FieldMode, LogMode, StoppedBy } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import type { EmergencyState, StatusCardState } from './emergency.js';
 import type { MatchState, ScheduledMatch } from './match.js';
@@ -17,6 +17,10 @@ import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
+import type { CrewSlice } from './allinone/crew.js';
+import type { EmergencyCall } from './allinone/emergency-call.js';
+import type { HoldState } from './allinone/hold.js';
+import type { DayPlan } from './allinone/day-plan.js';
 import { emptyPits, type PitsSlice } from './allinone/pits.js';
 
 export interface MetaSlice {
@@ -48,6 +52,8 @@ export interface MatchRecord {
   postedAt?: string;
   /** A count that goes up with each post in the log. It orders posts, since the event computer's clock may be turned back. */
   postedSeq?: number;
+  /** Who stopped it and when, and when the drivers were told, until it is loaded again. Absent in older logs. */
+  stopped?: StoppedBy & { at: string; driversTold?: string };
 }
 
 export interface MatchesSlice {
@@ -88,6 +94,10 @@ export interface ScoringSlice {
 /** The event's settings (event.json), as last saved through the log. */
 export interface EventSlice {
   settings: EventSettings | null;
+  /** The values this event set for itself, by setting key (settings/rules.ts). Absent until the first one is saved. */
+  rules?: Record<string, number | string>;
+  /** The log number of the last change to them, so a screen knows to read the season again. */
+  rulesSeq?: number;
 }
 
 export interface TeamsSlice {
@@ -104,6 +114,20 @@ export interface ScheduleSlice {
   publishedLevels: string[];
   /** Changes to the published schedule, oldest first. Absent in states reduced before beta 3. */
   edits?: ScheduleEdit[];
+  /** The day plan. Absent until one is saved. */
+  day?: SavedDay;
+}
+
+export interface SavedDay {
+  plan: DayPlan;
+  /** Counts the changes and the new times, so two windows never overwrite each other and a newer sheet has a higher number. */
+  rev: number;
+  change: string;
+  at: string;
+  /** The plan before this change, for one undo. */
+  previous?: DayPlan;
+  /** The draft made from this very plan. */
+  draftId?: string;
 }
 
 export interface BackupStatus {
@@ -172,9 +196,73 @@ export interface PlayoffAnswer {
   response: 'accepted' | 'declined';
 }
 
+/** One clock for a pick or a break. It moves from `at` in the modes run and break; the others stand still. */
+export interface PickClock {
+  /** `hold` is a break that stands still, `ask` an alliance that was skipped before and is asked again. */
+  mode: 'next' | 'ask' | 'break' | 'hold' | 'run' | 'pause' | 'stop' | 'off';
+  leftMs: number;
+  ofMs: number;
+  at: string;
+  /** With `next`: it starts by itself after this wait. */
+  autoMs?: number;
+}
+
+export type SelectionStepKind = 'join' | 'no' | 'notHere' | 'here' | 'skip' | 'notReady' | 'noTeam';
+
+export interface SelectionStep {
+  kind: SelectionStepKind;
+  team?: string;
+  alliance?: number;
+  /** The desk gave the best team left to this alliance. */
+  given?: boolean;
+  eventId?: string;
+  /** What UNDO goes back to: the clock before this step. */
+  back?: PickClock;
+}
+
+export interface SelectionRun {
+  size: number;
+  /** Teams of an alliance that play a match. */
+  playing: number;
+  count: number;
+  /** For each round: 1 to 8, or 8 to 1 when false. */
+  down: boolean[];
+  skippedCaptains: boolean;
+  /** Teams that had left when selection started. */
+  absent: string[];
+  steps: SelectionStep[];
+  clock: PickClock;
+  invite: { team: string; alliance: number; at: string; clock: PickClock } | null;
+  /** Counts every press, so a press made on an older screen is refused. */
+  rev: number;
+}
+
+/** The values alliance selection goes by: the season's, with what the Event page changed. Worked out by selectionSettings(), kept nowhere else. */
+export interface SelectionSettings {
+  size: number;
+  /** Null: the official number for the teams that played. */
+  count: number | null;
+  down: boolean[];
+  skippedCaptains: boolean;
+  clockOn: boolean;
+  pickSec: number[];
+  breakBeforeSec: number;
+  breakSec: number;
+  warnSec: number;
+  sound: boolean;
+  /** Seconds until the next clock starts by itself. Null: by hand. */
+  autoSec: number | null;
+}
+
 /** Alliance selection and the playoff bracket, as the log last set them. Absent before beta 4. */
 export interface PlayoffsSlice {
+  /** Who answered the roll call before alliance selection. Absent until the first answer; a team that left is in `notPlaying`. */
+  rollCall?: { here: string[]; paged: string[]; clock: PickClock | null };
+  /** The teams that play the next match, in station order, for alliances the desk set. */
+  lineups?: Record<number, string[]>;
   selection: {
+    /** Set when selection runs step by step, with the rules of selection-run.ts. */
+    run?: SelectionRun;
     status: 'none' | 'open' | 'final';
     startedEventId: string | null;
     allianceCount: number;
@@ -242,6 +330,12 @@ export interface OpenArenaState {
   playoffs: PlayoffsSlice;
   /** The pit layout. Private: viewers get only publicPits. */
   pits: PitsSlice;
+  /** The referee crew, its fouls, answers, and cards. Private. Absent until an event saves a crew, so older logs give the same state. */
+  crew?: CrewSlice;
+  /** HOLD EVENT, while it is on. Private. Absent until the first hold, so older logs give the same state. */
+  hold?: HoldState | null;
+  /** Calls from tablets: the ones the desk still has to answer, and the last answered ones. Private. Absent until the first. */
+  calls?: EmergencyCall[];
 }
 
 export function initialState(): OpenArenaState {

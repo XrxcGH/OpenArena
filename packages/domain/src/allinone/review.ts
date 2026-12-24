@@ -16,6 +16,7 @@
 import type { MatchResultFlag, SideScore, TeamNumber } from '@openarena/event-log';
 import type { ScoringField, SeasonPack } from '@openarena/schemas';
 import type { ScorerStationDefinition } from '../event.js';
+import type { CommittedCard } from './crew-views.js';
 import type { Side } from '../match.js';
 import type { CorrectionChange, MatchResult } from '../results.js';
 import { computeSideScores, emptyBreakdown, rankingPointsFor, resultFlag, type EntryValue, type MatchBreakdown, type SetOver, type StationEntry } from '../scoring.js';
@@ -80,7 +81,7 @@ export function allPaths(pack: SeasonPack, sides: ReadonlyArray<{ id: string; te
 /** Paths one scorer station may enter. The head referee may enter every path. */
 export function pathsForStation(
   pack: SeasonPack,
-  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'sides' | 'fields'>,
   sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
 ): Map<string, PathInfo> {
   const all = allPaths(pack, sides);
@@ -89,7 +90,7 @@ export function pathsForStation(
   for (const [path, info] of all) {
     if (info.field.entry === 'headReferee') continue;
     if (station.fields.length > 0 && !station.fields.includes(info.field.id)) continue;
-    if (station.side === FIELD_STATION_SIDE ? info.side !== null : info.side !== station.side) continue;
+    if (!(station.sides ?? [station.side]).includes(info.side ?? FIELD_STATION_SIDE)) continue;
     out.set(path, info);
   }
   return out;
@@ -119,7 +120,7 @@ export function valueProblem(info: PathInfo, value: unknown): string | null {
 /** Sentences for every value a station may not enter or that does not fit; empty when the entry is good. */
 export function entryProblems(
   pack: SeasonPack,
-  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'sides' | 'fields'>,
   sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
   values: Record<string, unknown>,
 ): string[] {
@@ -306,7 +307,7 @@ export interface StationEntered {
 /** How many of a station's values its tablet sent. The desk and the head referee panel both read this. */
 export function stationEntered(
   pack: SeasonPack,
-  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'fields'>,
+  station: Pick<ScorerStationDefinition, 'stationId' | 'side' | 'sides' | 'fields'>,
   sides: ReadonlyArray<{ id: string; teams: TeamNumber[] }>,
   entry: Pick<StationEntry, 'flat'> | null | undefined,
 ): { entered: number; total: number } {
@@ -334,7 +335,7 @@ export function lostPartWords(n: Omit<StationEntered, 'stationId'>): string {
   return `${sent} The head referee ${n.refereeSet === rest ? '' : 'or another station '}set ${them}.`;
 }
 
-type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'fields'>>;
+type StationRef = Pick<ScorerStationDefinition, 'stationId'> & Partial<Pick<ScorerStationDefinition, 'side' | 'sides' | 'fields'>>;
 
 /**
  * Station entries combined into one breakdown, with differences between stations that scored the same thing, and
@@ -387,7 +388,7 @@ export function mergeEntries(
   const zeroed: StationZeros[] = [];
   for (const st of stations) {
     if (!(st.stationId in lost) || entries[st.stationId] || st.side === undefined) continue;
-    const unsent = [...pathsForStation(pack, { stationId: st.stationId, side: st.side, fields: st.fields ?? [] }, sides).keys()].filter((p) => !byPath.has(p));
+    const unsent = [...pathsForStation(pack, { stationId: st.stationId, side: st.side, ...(st.sides ? { sides: st.sides } : {}), fields: st.fields ?? [] }, sides).keys()].filter((p) => !byPath.has(p));
     const zeros = unsent.filter((p) => p in hr && same(hr[p], empty[p] ?? 0) && !zeroed.some((z) => p in z.values));
     if (zeros.length > 1) zeroed.push({ stationId: st.stationId, values: Object.fromEntries(zeros.map((p) => [p, hr[p]!])) });
     const paths = unsent.filter((p) => !(p in hr));
@@ -397,7 +398,7 @@ export function mergeEntries(
   const entered: StationEntered[] = [];
   for (const st of stations) {
     if (!entries[st.stationId] || st.side === undefined || st.stationId === HEAD_REFEREE_STATION) continue;
-    const def = { stationId: st.stationId, side: st.side, fields: st.fields ?? [] };
+    const def = { stationId: st.stationId, side: st.side, ...(st.sides ? { sides: st.sides } : {}), fields: st.fields ?? [] };
     const paths = [...pathsForStation(pack, def, sides).keys()];
     const untouched = paths.filter((p) => !byPath.has(p) && !(p in hr));
     const sent = entries[st.stationId]!.flat ?? {};
@@ -447,6 +448,9 @@ export interface CommitPack {
   dq: Record<string, TeamNumber[]>;
   surrogates: Record<string, TeamNumber[]>;
   tier: string;
+  /** At an event with a crew: the yellow and red cards, and the scores as played when a red card made one 0. */
+  cards?: CommittedCard[];
+  playedScores?: Record<string, number>;
 }
 
 export interface CommitPayload {

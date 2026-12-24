@@ -5,6 +5,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { coreNow } from '../../lib/coreClock.js';
+import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
 export interface Reply {
@@ -29,7 +31,8 @@ async function read(res: Response): Promise<Reply> {
 
 export async function post(path: string, body: unknown = {}): Promise<Reply> {
   try {
-    return await withSignIn(async () => read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })));
+    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what) })));
+    return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch {
     return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
   }
@@ -85,11 +88,11 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
   return reply;
 }
 
-/** Ticks once a second so clocks redraw. */
+/** The core's time, read again every `everyMs` so clocks redraw. */
 export function useNow(everyMs = 250): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(coreNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), everyMs);
+    const t = setInterval(() => setNow(coreNow()), everyMs);
     return () => clearInterval(t);
   }, [everyMs]);
   return now;
