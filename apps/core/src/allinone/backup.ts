@@ -189,6 +189,8 @@ export class BackupStore {
   readonly #defaultPath: string | null;
   readonly #line: Line;
   #kept: { backup: KeptBackup; used: string } | null = null;
+  /** The chosen folder as this run read or saved it: a heartbeat asks for it, and must not wait for a disk. */
+  #target: BackupTarget | null | undefined;
   #stopped = false;
   /** Saves of the chosen folder, one after another. */
   readonly #chosen = new Line();
@@ -202,6 +204,7 @@ export class BackupStore {
   ) {
     this.#defaultPath = opts.defaultPath ?? null;
     this.#line = opts.line ?? new Line();
+    this.target();
   }
 
   #file(): string {
@@ -209,13 +212,18 @@ export class BackupStore {
   }
 
   target(): (BackupTarget & { isDefault: boolean }) | null {
-    const f = this.#file();
-    if (!existsSync(f)) return this.#defaultPath ? { path: this.#defaultPath, label: 'This computer', isDefault: true } : null;
-    try {
-      return { ...(JSON.parse(readFileSync(f, 'utf8')) as BackupTarget), isDefault: false };
-    } catch {
-      return null;
+    if (this.#target === undefined) {
+      const f = this.#file();
+      if (existsSync(f)) {
+        try {
+          this.#target = JSON.parse(readFileSync(f, 'utf8')) as BackupTarget;
+        } catch {
+          return null;
+        }
+      } else this.#target = null;
     }
+    if (this.#target) return { ...this.#target, isDefault: false };
+    return this.#defaultPath ? { path: this.#defaultPath, label: 'This computer', isDefault: true } : null;
   }
 
   /** Warnings about the current target: the default folder, and a folder on the event folder's drive. */
@@ -242,7 +250,10 @@ export class BackupStore {
     } catch {
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
-    await this.#chosen.add(() => atomicWriteLater(this.#file(), jsonText({ path: p, label: l })));
+    await this.#chosen.add(async () => {
+      await atomicWriteLater(this.#file(), jsonText({ path: p, label: l }));
+      this.#target = { path: p, label: l };
+    });
     this.#kept = null;
     return [];
   }
@@ -254,7 +265,7 @@ export class BackupStore {
     const kept = await fs.readFile(to);
     const end = kept.lastIndexOf(0x0a) + 1;
     if (end === 0) return true;
-    return existsSync(from) && (await fs.readFile(from)).subarray(0, end).equals(kept.subarray(0, end));
+    return (await existsLater(from)) && (await fs.readFile(from)).subarray(0, end).equals(kept.subarray(0, end));
   }
 
   /** True when a backup of `eventDir` into `dest` loses nothing that is there. A log that cannot be read counts as a loss. */
@@ -280,7 +291,7 @@ export class BackupStore {
       const name = n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`;
       const dest = join(root, name);
       if (await this.#mayReplace(eventDir, dest)) return { dest, kept };
-      const { files: _files, ...info } = backupInfo(dest);
+      const { files: _files, ...info } = infoIn(await fs.readFile(join(dest, 'backup.json'), 'utf8').catch(() => ''));
       if (!kept || (info.throughSeq ?? 0) > (kept.throughSeq ?? 0)) kept = { path: dest, name, ...info };
     }
     throw new Error('Every backup folder for this event key holds another log.');
@@ -331,9 +342,24 @@ export function backupProblems(backupDir: string): string[] {
 }
 
 /** What a backup folder's backup.json says, with nulls for what it does not. */
-export function backupInfo(dir: string): { eventKey: string | null; writtenAt: string | null; throughSeq: number | null; files: number | null } {
+export function backupInfo(dir: string): BackupInfo {
   try {
-    const b = JSON.parse(readFileSync(join(dir, 'backup.json'), 'utf8')) as Record<string, unknown>;
+    return infoIn(readFileSync(join(dir, 'backup.json'), 'utf8'));
+  } catch {
+    return infoIn('');
+  }
+}
+
+interface BackupInfo {
+  eventKey: string | null;
+  writtenAt: string | null;
+  throughSeq: number | null;
+  files: number | null;
+}
+
+function infoIn(text: string): BackupInfo {
+  try {
+    const b = JSON.parse(text) as Record<string, unknown>;
     return {
       eventKey: typeof b.eventKey === 'string' ? b.eventKey : null,
       writtenAt: typeof b.writtenAt === 'string' ? b.writtenAt : null,
@@ -709,12 +735,14 @@ export class RestoreStager {
   /** Its changes, one after another. */
   readonly #line = new Line();
   /** The file as this run read or wrote it. Every heartbeat asks, and a disk that hangs must not hold it up. */
-  #pending: StagedRestore | null | undefined;
+  #pending: StagedRestore | null;
 
   constructor(
     private readonly machineDir: string,
     private readonly dataDir: string,
-  ) {}
+  ) {
+    this.#pending = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+  }
 
   #file(name: string): string {
     return join(this.machineDir, name);
@@ -722,7 +750,7 @@ export class RestoreStager {
 
   /** The restore staged for this event folder, if any. */
   staged(): (StagedRestore & { armed: boolean }) | null {
-    const p = (this.#pending ??= readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING)));
+    const p = this.#pending;
     if (!p || typeof p.path !== 'string' || p.dataDir !== this.dataDir) return null;
     return { ...p, armed: this.#armed && typeof p.id === 'string' };
   }

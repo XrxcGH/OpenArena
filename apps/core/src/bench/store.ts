@@ -40,15 +40,39 @@ export class BenchStore {
   readonly dir: string;
   /** The saves, one after another. Each promise below is kept once the file is on the disk. */
   readonly line = new Line();
+  /** Every file read or saved so far; null when there is none. Only this store writes them, and a robot page, a Stop All's answer too, must not wait for a disk. */
+  readonly #texts = new Map<string, string | null>();
 
   constructor(machineDir: string) {
     this.dir = join(machineDir, 'bench');
+    // What a robot page shows is read now, so none waits for the disk later.
+    this.hubs();
+    for (const hubKey of new Set([this.selected() ?? SIMULATOR_HUB_KEY, SIMULATOR_HUB_KEY])) {
+      this.results(hubKey);
+      this.rules(hubKey);
+    }
+  }
+
+  private text(file: string): string | null {
+    const known = this.#texts.get(file);
+    if (known !== undefined) return known;
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : null;
+    this.#texts.set(file, text);
+    return text;
+  }
+
+  private write(file: string, text: () => string): Promise<void> {
+    return this.line.add(async () => {
+      const now = text();
+      await atomicWriteLater(file, now);
+      this.#texts.set(file, now);
+    });
   }
 
   private readJson<T>(file: string): T | null {
-    if (!existsSync(file)) return null;
     try {
-      return JSON.parse(readFileSync(file, 'utf8')) as T;
+      const text = this.text(file);
+      return text === null ? null : (JSON.parse(text) as T);
     } catch {
       return null;
     }
@@ -70,7 +94,7 @@ export class BenchStore {
 
   async saveHub(hub: BenchHub): Promise<void> {
     if (hub.hubKey === SIMULATOR_HUB_KEY) return;
-    await this.line.add(() => atomicWriteLater(join(this.dir, 'hubs.json'), jsonText([...this.hubs().filter((h) => h.hubKey !== hub.hubKey), hub])));
+    await this.write(join(this.dir, 'hubs.json'), () => jsonText([...this.hubs().filter((h) => h.hubKey !== hub.hubKey), hub]));
   }
 
   selected(): string | null {
@@ -79,14 +103,13 @@ export class BenchStore {
   }
 
   select(hubKey: string | null): Promise<void> {
-    return this.line.add(() => atomicWriteLater(join(this.dir, 'selected.json'), `${JSON.stringify({ hubKey })}\n`));
+    return this.write(join(this.dir, 'selected.json'), () => `${JSON.stringify({ hubKey })}\n`);
   }
 
   results(hubKey: string): BenchResultRecord[] {
     const file = join(this.hubDir(hubKey), 'results.ndjson');
-    if (!existsSync(file)) return [];
     const out: BenchResultRecord[] = [];
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
+    for (const line of (this.text(file) ?? '').split('\n')) {
       if (!line.trim()) continue;
       try {
         const r = JSON.parse(line) as BenchResultRecord;
@@ -99,7 +122,19 @@ export class BenchStore {
   }
 
   appendResult(hubKey: string, rec: BenchResultRecord): Promise<void> {
-    return this.line.add(() => appendLater(join(this.hubDir(hubKey), 'results.ndjson'), `${JSON.stringify(rec)}\n`));
+    const file = join(this.hubDir(hubKey), 'results.ndjson');
+    const line = `${JSON.stringify(rec)}\n`;
+    return this.line.add(async () => {
+      const before = this.text(file);
+      try {
+        await appendLater(file, line);
+      } catch (err) {
+        // Part of it may be there.
+        this.#texts.delete(file);
+        throw err;
+      }
+      this.#texts.set(file, (before ?? '') + line);
+    });
   }
 
   rules(hubKey: string): BenchRulesRecord | null {
@@ -107,7 +142,7 @@ export class BenchStore {
   }
 
   saveRules(rec: BenchRulesRecord): Promise<void> {
-    return this.line.add(() => atomicWriteLater(join(this.hubDir(rec.hubKey), 'rules.json'), jsonText(rec)));
+    return this.write(join(this.hubDir(rec.hubKey), 'rules.json'), () => jsonText(rec));
   }
 
   saveRun(hubKey: string, runId: string, data: unknown): Promise<void> {
