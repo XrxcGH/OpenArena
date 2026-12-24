@@ -8,7 +8,8 @@
  * from the match timer, and from a request only at the commit, so the last
  * change is shown before it. A match that is posted, stops, or reloads
  * drops its live score and any pending update. A committed match keeps the last
- * one until its post, so a screen opened then shows what the others show.
+ * one until its post, so a screen opened then shows what the others show. A
+ * correction before the post shows as one more live score.
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
@@ -28,7 +29,7 @@ export interface LiveScoreDeps {
 }
 
 /** Events that may change a match's live totals. */
-const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost']);
+const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'score.corrected']);
 
 /** Events after which a match has no live score. */
 const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.posted', 'desk.practice.closed']);
