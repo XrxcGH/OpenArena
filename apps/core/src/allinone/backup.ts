@@ -535,6 +535,12 @@ export function restoreAhead(machineDir: string, dataDir: string): string | null
   return due ? labelOf(due.pending) : null;
 }
 
+/** Whether a restore of this event has begun and not ended. While another core holds the folder, that core runs it. */
+export function restoreRuns(machineDir: string, dataDir: string): boolean {
+  const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));
+  return pending?.dataDir === dataDir && (pending.run?.step === 'copy' || pending.run?.step === 'swap');
+}
+
 /** A restore cut off between its two renames leaves no event folder. An empty one keeps the event's place, so this start opens it and applyStagedRestore() can finish. */
 export function keepRestorePlace(machineDir: string): void {
   const pending = readJsonFile<Partial<StagedRestore>>(join(machineDir, RESTORE_PENDING));

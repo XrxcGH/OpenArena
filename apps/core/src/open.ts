@@ -42,7 +42,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
     return await startCore(config, { ...options, ...(library ? { library, home: opened.home, currentId } : {}) });
   } catch (err) {
     // Another program on the port or another OpenArena on the event: the Events home would not help.
-    if (!library || !currentId || (err instanceof CoreStartError && ['boot.portInUse', 'boot.folderInUse'].includes(err.messageId))) throw err;
+    if (!library || !currentId || (err instanceof CoreStartError && ['boot.portInUse', 'boot.folderInUse', 'boot.restoreRuns'].includes(err.messageId))) throw err;
     const why = !(err instanceof CoreStartError) ? (fromDisk(err) ? 'boot.eventNotWritable' : 'boot.eventFailed') : err.messageId === 'boot.folderNotWritable' ? 'boot.eventNotWritable' : err.messageId;
     // A restore that could not put the event back left it in the folder beside its own.
     const machineDir = config.settingsDir ?? null;

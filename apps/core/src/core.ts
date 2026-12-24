@@ -36,7 +36,7 @@ import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Playoffs } from './allinone/playoffs.js';
@@ -82,7 +82,7 @@ interface HomeStop {
 
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.restoreRuns' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
     cause?: unknown,
     event?: { name: string; folder: string },
   ) {
@@ -205,7 +205,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
-  if (!hold) throw new CoreStartError('boot.folderInUse');
+  if (!hold) throw new CoreStartError(restoreRuns(config.settingsDir ?? join(dirname(config.dataDir), 'machine'), config.dataDir) ? 'boot.restoreRuns' : 'boot.folderInUse');
   const undo: Array<() => unknown> = [];
   try {
     return await startHeld(config, options, hold, undo);

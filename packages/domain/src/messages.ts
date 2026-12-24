@@ -145,6 +145,7 @@ export const MESSAGES = {
   'core.restarting': m('core.restarting', 'Restarting the OpenArena core.', 'This page comes back on its own.'),
   'core.restartLost': m('core.restartLost', 'The OpenArena core has not come back to this page.', 'Look at the OpenArena window on this computer. If OpenArena is not running, start it again.'),
   'core.closeStuck': m('core.closeStuck', 'OpenArena could not close this event in time, so it stopped.', 'Start OpenArena again. The event log is saved.'),
+  'boot.restoreRuns': m('boot.restoreRuns', 'A restore of this event is still running, though its window is closed.', 'Wait a few minutes, then start OpenArena again. Do not turn off this computer.'),
   'boot.folderInUse': m('boot.folderInUse', 'Another OpenArena on this computer already has this event open.', 'Close the other OpenArena, then start this one again.'),
   'boot.folderNotWritable': m('boot.folderNotWritable', 'OpenArena cannot write to its event folder.', 'Check that the disk is not full and that the folder is not read only.'),
   // The event of this start did not open, so the Events home did. {event} and {folder} are filled in.
