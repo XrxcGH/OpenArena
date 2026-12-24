@@ -293,6 +293,12 @@ export class Crew {
     return field ? { field, refereeId: seatId } : null;
   }
 
+  /** Every referee and scorer tablet of the crew and whether it is here, or null without a crew. */
+  tablets(): Array<{ stationId: string; label: string; here: boolean; lastSeenMsAgo: number | null }> | null {
+    if (!this.setup) return null;
+    return this.setup.fields.flatMap((f) => this.#seats(f)).filter((s) => s.role !== 'headReferee').map((s) => ({ stationId: s.seatId, label: s.label, here: s.link === 'here', lastSeenMsAgo: s.lastSeenMsAgo }));
+  }
+
   /** The name in the crew list of a seat. Names are never in the log. */
   nameOf(seatId: string): string | null {
     return this.#names[seatId] ?? null;

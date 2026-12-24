@@ -154,7 +154,7 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await says('TELEOP CLIMB');
     // EMERGENCY calls the desk, and the match goes on.
     await b.run(`document.querySelector('.cs-call').click()`);
-    for (let i = 0; i < 30 && !(await b.run(`document.querySelector('.cs-says').textContent`)).startsWith('THE DESK IS CALLED'); i += 1) await wait(100);
+    for (let i = 0; i < 30 && !(await b.run<string>(`document.querySelector('.cs-says').textContent`)).startsWith('THE DESK IS CALLED'); i += 1) await wait(100);
     expect(core.state().calls).toMatchObject([{ from: 'ref4', label: 'RED NEAR', matchKey: first, answeredAt: null }]);
     expect(core.state().matches.byKey[first]!.state).toBe('running');
     await press('L3');

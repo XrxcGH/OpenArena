@@ -261,6 +261,10 @@ describe('an FRC event with a head referee tablet', () => {
     expect(late.body.says).not.toContain('RED NEAR');
     await e.here();
     expect(await e.noLink(first)).toEqual([]);
+    // The ready check knows a referee by the seat.
+    const ready = ok(await e.on('desk').get('/api/readiness')).stations;
+    expect(ready).toHaveLength(6);
+    expect(ready.every((s: any) => s.here)).toBe(true);
     ok(await e.on('desk').post('/api/match/start', { matchKey: first }));
     no(await e.on('head').post('/api/crew/places', { fieldId: '1', places: { ...e.state.crew!.placed['1'], blueNear: 'ref2', blueFar: 'ref1' } }), 'matchOpen');
   });
