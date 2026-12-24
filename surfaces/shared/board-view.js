@@ -6,7 +6,8 @@
  * and ranking points. Pure, so tests run it in Node; board.js draws it.
  *
  * Card marks and a team that sits out are drawn only when the core sends them:
- * `cards` of the state and of a posted result, and `sitsOut` on a side.
+ * `cards` of the state and of a posted result, and `sitsOut` beside the
+ * alliances of a playoff match.
  */
 
 import { clockView, formatClock } from './clock.js';
@@ -98,8 +99,7 @@ export function fieldTag(state, fieldId) {
  */
 export function boardSides(state, record, labels, scores = null, given = null) {
   const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
-  return plainSides(state, record, labels).map((side, i) => {
-    const raw = /** @type {{ sitsOut?: string } | undefined} */ (/** @type {unknown} */ (record.match.sides[i]));
+  return plainSides(state, record, labels).map((side) => {
     const alliance = alliances?.[side.id] ?? null;
     return {
       id: side.id,
@@ -108,7 +108,7 @@ export function boardSides(state, record, labels, scores = null, given = null) {
       card: given ? cardOf(given.filter((c) => c.side === side.id && c.team === null)) : ((alliance !== null && state.cards?.alliances[alliance]) || null),
       score: scores?.find((s) => s.id === side.id)?.score ?? null,
       teams: side.teams.map((t) => ({ number: t.number, name: t.name, card: given ? cardOf(given.filter((c) => c.team === t.number)) : (state.cards?.teams[t.number] ?? null), rank: null })),
-      out: raw?.sitsOut ?? '',
+      out: (alliances?.sitsOut?.[side.id] ?? []).join(' '),
     };
   });
 }

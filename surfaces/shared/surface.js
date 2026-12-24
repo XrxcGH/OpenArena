@@ -6,7 +6,8 @@
  * whenever state changes and four times a second while a clock may move.
  */
 
-import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
+import { SAYS, connect, fetchSeason, restartOnError, showEmergency, showStandby } from './client.js';
+import { coreClock } from './core-clock.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
 import { showReconnecting } from './model.js';
 
@@ -33,8 +34,6 @@ import { showReconnecting } from './model.js';
 
 /** How often a screen draws, at the least. */
 const TICK_MS = 250;
-/** This device's clock moved by more than this since the core's time was measured: it is measured again. */
-const CLOCK_SLIP_MS = 250;
 
 /** @param {string} id */
 export const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -65,13 +64,8 @@ export function startSurface(options) {
   restartOnError();
   const params = new URLSearchParams(location.search);
   applyDisplayParams(params);
-  let offset = 0;
-  /** True once the core's clock was measured; until then its hello sets the time. */
-  let measured = false;
-  /** This device's wall clock minus its steady clock when that was. They part when the computer sets its clock. */
-  let apart = 0;
-  let measuring = false;
-  /** Counts links, so a clock answer that sat on a dead one is dropped. */
+  const clock = coreClock();
+  /** Counts links, so the start of an older one ends there. */
   let links = 0;
   /** @type {PublicState | null} */
   let state = null;
@@ -90,7 +84,7 @@ export function startSurface(options) {
   let status = 'connecting';
   let lostAt = 0;
 
-  const now = () => Date.now() + offset;
+  const { now } = clock;
 
   /** @returns {SurfaceContext | null} */
   const ctx = () =>
@@ -116,31 +110,10 @@ export function startSurface(options) {
     options.render(c);
   };
 
-  /** Asks the core for its time. False once a newer link asked. @param {number} mine */
-  const measure = async (mine) => {
-    const was = Date.now() - performance.now();
-    try {
-      const o = await measureClockOffset();
-      if (mine !== links) return false;
-      offset = o;
-      apart = was;
-      measured = true;
-    } catch {
-      // Keep the last offset.
-    }
-    return true;
-  };
-
-  /** A computer that sets its clock during the day would show a wrong match clock until the next link. */
-  const watchClock = () => {
-    if (!measured || measuring || status !== 'live' || Math.abs(Date.now() - performance.now() - apart) < CLOCK_SLIP_MS) return;
-    measuring = true;
-    void measure(links).finally(() => (measuring = false));
-  };
-
   const sync = async () => {
     const mine = ++links;
-    if (!(await measure(mine))) return;
+    await clock.measure();
+    if (mine !== links) return;
     try {
       season = await fetchSeason();
     } catch {
@@ -150,9 +123,7 @@ export function startSurface(options) {
   };
 
   const link = connect({
-    onClock: (o) => {
-      if (!measured) offset = o;
-    },
+    onClock: clock.hello,
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
@@ -230,7 +201,7 @@ export function startSurface(options) {
   const beat = () => {
     // Planned first, so a tick that throws never stops the clock.
     setTimeout(beat, untilTick());
-    watchClock();
+    if (status === 'live') clock.watch();
     syncReconnect();
     const c = ctx();
     if (c && options.tick) options.tick(c);

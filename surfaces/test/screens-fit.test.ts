@@ -139,14 +139,19 @@ function world(each: number, pack: any) {
     ];
     return { playoffs: { selection: { status: 'final', picksPerAlliance: each - 1, alliances: [1, 2, 3, 4, 5, 6, 7, 8].map((alliance) => ({ alliance, lineup: lineup(alliance) })) }, bracket: { formatId: 'double-8', series: [...upper, ...rest], champion }, byMatch: league.playoffs.byMatch } as never };
   };
-  /** A fourth team on each side that sits out, as a later core may send it. */
-  const marked = (r: MatchRecord): MatchRecord => ({ ...r, match: { ...r.match, sides: r.match.sides.map((s, i) => ({ ...s, sitsOut: `9998${i}` })) } });
+  /** This match with teams that sit out, as the core sends them from the lineups. */
+  const sitting = (shown: Shown, sitsOut: { red: string[]; blue: string[] }): Shown => {
+    const state = shown.state as PublicState;
+    return { ...shown, state: { ...state, playoffs: { ...state.playoffs, byMatch: { ...state.playoffs.byMatch, now: { ...state.playoffs.byMatch.now, sitsOut } } } } };
+  };
+  /** A fourth team on each side that sits out. */
+  const marked = (shown: Shown) => sitting(shown, { red: ['99980'], blue: ['99981'] });
   /** Both alliances and a team on each side with a yellow card from a match before, and the cards of this one. */
   const carried = { cards: { teams: { [red[0]!]: 'yellow' as const, [blue[1]!]: 'yellow' as const }, alliances: { 5: 'yellow' as const, 8: 'yellow' as const } } };
   type Given = { side: string; team: string | null; card: 'yellow' | 'red' };
   /** The result with the cards of its match. In a playoff match a card is the whole alliance's, and a red one leaves it with 0. */
   const withCards = (p: ReturnType<typeof result>, given: Given[]) => ({ results: { now: { ...p.results!.now!, cards: given } } as unknown as PublicState['results'] });
-  return { now, iso, red, blue, rec, later, league, show, live, result, without, started, posted, pace, M, M7, OT, card, dq, other, selection, bracket, marked, carried, withCards };
+  return { now, iso, red, blue, rec, later, league, show, live, result, without, started, posted, pace, M, M7, OT, card, dq, other, selection, bracket, marked, sitting, carried, withCards };
 }
 
 /** What each screen is asked to show, by name. */
@@ -210,10 +215,10 @@ function states(each: number, pack: any): Record<string, Shown> {
     'final, four digits': show([rec('now', 'posted', posted), ...later(7 * MIN)], result(1287, 1264)),
     'final, four digits in the playoffs': show([rec('now', 'posted', { ...posted, ...M }), ...later(7 * MIN)], { ...result(1264, 1287), ...bracket(5) }),
     // In the playoffs a card is the alliance's. These two have a team's beside it, for the most marks a row can hold.
-    'cards on every row and four teams, setting up': show([marked(rec('now', 'loaded', M)), ...later(7 * MIN)], { ...league, ...carried }),
-    'cards on every row and four teams, live': show([marked(rec('now', 'running', { ...started(5), ...M })), ...later(7 * MIN)], { ...live(1287, 1264), ...league, ...carried }),
-    'cards and four teams, live': show([marked(rec('now', 'running', { ...started(5), ...M7 }))], { ...live(1287, 1264), ...bracket(), cards: { ...carried.cards, teams: {} } }),
-    'cards and four teams, final': show([marked(rec('now', 'posted', { ...posted, ...M7 }))], { ...withCards(result(1264, 0), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'red' }]), ...bracket(8) }),
+    'cards on every row and four teams, setting up': marked(show([rec('now', 'loaded', M), ...later(7 * MIN)], { ...league, ...carried })),
+    'cards on every row and four teams, live': marked(show([rec('now', 'running', { ...started(5), ...M }), ...later(7 * MIN)], { ...live(1287, 1264), ...league, ...carried })),
+    'cards and four teams, live': marked(show([rec('now', 'running', { ...started(5), ...M7 })], { ...live(1287, 1264), ...bracket(), cards: { ...carried.cards, teams: {} } })),
+    'cards and four teams, final': marked(show([rec('now', 'posted', { ...posted, ...M7 })], { ...withCards(result(1264, 0), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'red' }]), ...bracket(8) })),
     'cards of two teams, live': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), cards: { ...carried.cards, alliances: {} } }),
     'cards of two teams, final': show([rec('now', 'posted', posted), ...later(7 * MIN)], withCards(result(287, 264), [{ side: 'red', team: w.red[0]!, card: 'yellow' }, { side: 'blue', team: w.blue[1]!, card: 'red' }])),
     'bracket, part way': show([rec('past1', 'posted', { ...started(900), number: 126 })], bracket()),
@@ -340,8 +345,7 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
 
   it('keeps the names, card marks, and numbers of both sides on one line', { timeout: 120_000 }, async () => {
     const w = world(3, readSeason('frc-2026-rebuilt'));
-    const { rec, later, show, live, result, started, posted, league, M, red, blue, bracket } = w;
-    const out = (r: MatchRecord, at: number): MatchRecord => ({ ...r, match: { ...r.match, sides: r.match.sides.map((s, i) => (i === at ? { ...s, sitsOut: '99980' } : s)) } });
+    const { rec, later, show, live, result, started, posted, league, M, red, blue, bracket, sitting } = w;
     /** Each part of the red side, beside the same part of the blue one: how far apart their middles are. */
     const APART = `(() => {
       const mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return (b.top + b.bottom) / 2; };
@@ -365,13 +369,13 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       const tie = result(287, 287);
       const views: Array<[string, Shown, Page, string]> = [
         ['live', state(running, live()), 'display', ''],
-        ['live, a red team sits out', state(out(running, 0), live()), 'display', ''],
+        ['live, a red team sits out', sitting(state(running, live()), { red: ['99980'], blue: [] }), 'display', ''],
         ['stopped', state(rec('now', 'aborted', { ...started(60), ...M }), live()), 'display', ''],
         ['over video', state(running, live()), 'display', '&over=video'],
         ['up next', state(rec('now', 'loaded', M), {}), 'display', ''],
         ['a tie', state(rec('now', 'posted', { ...posted, ...M }), { results: { now: { ...tie.results!.now!, cards: given[which as keyof typeof given] } }, ...bracket() }), 'display', ''],
         ['pit', state(running, live()), 'pit', ''],
-        ['pit, a blue team sits out', state(out(running, 1), live()), 'pit', ''],
+        ['pit, a blue team sits out', sitting(state(running, live()), { red: [], blue: ['99980'] }), 'pit', ''],
         ['pit, last', state(rec('now', 'posted', { ...started(300), ...M }), { results: { now: { ...result(287, 264).results!.now!, cards: given[which as keyof typeof given] } } }), 'pit', ''],
       ];
       for (const [name, shown, at, query] of views) {

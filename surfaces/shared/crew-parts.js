@@ -24,13 +24,14 @@ export const BOX_MS = 400;
 /** After a row moved, the list ignores taps this long. */
 export const MOVED_MS = 500;
 
+/** On the steady clock, so a tablet that sets its clock back does not ignore taps for an hour. */
 let shutUntil = 0;
 /** Ignores every tap for a while, except STOP. @param {number} ms */
 export function shut(ms) {
-  shutUntil = Math.max(shutUntil, Date.now() + ms);
+  shutUntil = Math.max(shutUntil, performance.now() + ms);
 }
 /** Whether a tap counts now. */
-export const tapOk = () => Date.now() >= shutUntil;
+export const tapOk = () => performance.now() >= shutUntil;
 /** For tests. */
 export const openTaps = () => {
   shutUntil = 0;

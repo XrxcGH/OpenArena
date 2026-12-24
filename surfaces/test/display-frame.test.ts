@@ -121,8 +121,7 @@ describe('a match on the field', () => {
     const plain = boardSides(stateWith([running()]), running(), []);
     expect(plain.map((s) => [s.card, s.out, ...s.teams.map((t) => t.card)])).toEqual([[null, '', null, null], [null, '', null, null]]);
     const r = running();
-    Object.assign(r.match.sides[0]!, { sitsOut: '99905' });
-    const state = stateWith([r], { cards: { teams: { '99902': 'yellow' }, alliances: { 3: 'yellow' } }, playoffs: { byMatch: { 'demo:qm1': { red: 3, blue: 1 } } } as never });
+    const state = stateWith([r], { cards: { teams: { '99902': 'yellow' }, alliances: { 3: 'yellow' } }, playoffs: { byMatch: { 'demo:qm1': { red: 3, blue: 1, sitsOut: { red: ['99905'], blue: [] } } } } as never });
     expect(boardSides(state, r, [])).toMatchObject([{ card: 'yellow', out: '99905', teams: [{ card: null }, { card: 'yellow' }] }, { card: null, out: '' }]);
   });
 });
