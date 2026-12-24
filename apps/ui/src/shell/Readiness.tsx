@@ -2,6 +2,7 @@
  * The ready check: the wizard's last step and the first card on the
  * Overview read the same rows (packages/domain/src/readiness.ts). Display
  * only: it never blocks a start, Stop All, Emergency, Disable, or a team STOP.
+ * The core itself asks before a start while the event log lost results (LogLoss.tsx).
  */
 
 import {
@@ -19,7 +20,7 @@ import {
 import { useDesk } from '../desk.js';
 import { robotControlOffered } from '../lib/program.js';
 import { usePoll } from '../pages/allinone/client.js';
-import { logLossSays } from './LogLoss.js';
+import { logLossSays, readyHint } from './LogLoss.js';
 import { Card } from './pageKit.js';
 import './Readiness.css';
 
@@ -124,7 +125,7 @@ export function ReadinessCard({ state }: { state: OpenArenaState }) {
     <Card title="Ready check" actions={badge}>
       <p className="ready-headline">{readinessHeadline(items, started)}</p>
       <ReadinessList items={items} go={go} />
-      <p className="hint">This list never blocks a start, Stop All, or Emergency.</p>
+      <p className="hint">{readyHint(desk)}</p>
     </Card>
   );
 }

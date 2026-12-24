@@ -6,7 +6,7 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { hostLossAsk, lossAskStore } from '../src/lib/lossAsk.js';
 import { post } from '../src/pages/allinone/client.js';
 import { ReportsPage } from '../src/pages/Reports.js';
-import { LogLossNotice, logLossSays } from '../src/shell/LogLoss.js';
+import { LogLossNotice, logLossSays, readyHint } from '../src/shell/LogLoss.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 
 const loss: LogDamage = { file: 'openarena%3Ashop.ndjson', lastGoodSeq: 41, lastGoodAt: null, missingThrough: 58, missingMatches: ['Q3', 'Q4'], backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 } };
@@ -47,6 +47,20 @@ describe('results that the event log lost', () => {
     expect(bar(stubDesk([{ ...loss, confirmedLost: true }]))).not.toContain('Event log damaged');
     expect(logLossSays(stubDesk([], { backupsUnread: true }))).toMatchObject({ tone: 'warn' });
     expect(logLossSays(stubDesk([]))).toBeNull();
+  });
+});
+
+describe('the ready check while results are lost', () => {
+  it('points to the notice, and does not repeat it', () => {
+    const says = logLossSays(stubDesk([loss]))!.says;
+    expect(says).toBe('These results are missing or older: Q3, Q4. The red notice on this page says what to do.');
+    expect(notice('overview', loss)).not.toContain(says);
+    expect(logLossSays(stubDesk([{ file: 'a.ndjson', lastGoodSeq: 41, lastGoodAt: null }]))!.says).toContain('The event log is damaged.');
+  });
+
+  it('says that the next start asks, only while it does', () => {
+    expect(readyHint(stubDesk([loss]))).toContain('The next match start asks about the event log first.');
+    for (const d of [[], [{ ...loss, goOn: true }], [{ ...loss, confirmedLost: true }]]) expect(readyHint(stubDesk(d))).toBe('This list never blocks a start, Stop All, or Emergency.');
   });
 });
 

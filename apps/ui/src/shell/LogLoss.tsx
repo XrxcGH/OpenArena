@@ -105,9 +105,16 @@ export function LogLossAsk() {
   );
 }
 
-/** The ready check's sentence about the event log, or null when there is nothing to say. */
+/** The line under the ready check. The list itself blocks nothing, but the core asks before a start while results are lost. */
+export function readyHint(desk: DeskInfo): string {
+  return (desk.health?.logDamage ?? []).some(lossAsks) ? 'The next match start asks about the event log first. This list never blocks Stop All or Emergency.' : 'This list never blocks a start, Stop All, or Emergency.';
+}
+
+/** The ready check's sentence about the event log, or null when there is nothing to say. The notice above it on Overview has the whole text. */
 export function logLossSays(desk: DeskInfo): { tone: 'err' | 'warn'; says: string } | null {
-  const notes = logDamageNotes(desk, true);
-  if (notes.length > 0) return { tone: 'err', says: notes.join(' ') };
+  if ((desk.health?.logDamage ?? []).some(lossOpen)) {
+    const names = lossNames(desk);
+    return { tone: 'err', says: `${names ? `These results are missing or older: ${names}.` : 'The event log is damaged.'} The red notice on this page says what to do.` };
+  }
   return desk.health?.backupsUnread ? { tone: 'warn', says: says('log.backupsNotCompared') } : null;
 }
