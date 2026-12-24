@@ -14,7 +14,7 @@ import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, ty
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
-import { EventFolder, Line } from './folder.js';
+import { EventFolder, Line, atomicWriteLater, jsonText } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
@@ -466,6 +466,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     live = true;
     snapshotter.runLater(slowLine);
     machine.runLater();
+    crewAccess.runLater();
     log.runLater({
       saved: async (entries) => {
         logError = null;
@@ -541,10 +542,21 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       save: (stations) => void machine.writeLater('scorer-stations.json', { eventKey, stations }),
     },
   });
-  playoffs = new Playoffs({ append, state: readable, now: nowFn }, engine);
+  playoffs = new Playoffs({ append, state: readable, now: nowFn, saved: () => log.settled() }, engine);
   const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn });
   undo.push(() => crewAccess.close());
-  engine.crew = new Crew({ state: readable, now: nowFn, events: () => log.all(), access, crewAccess, machine, folder, scoreChanged: (k) => liveScores?.schedule(k) }, engine);
+  engine.crew = new Crew({
+    state: readable,
+    now: nowFn,
+    events: () => (asking.getStore()?.reads ? log.all() : [...log.all(), ...log.waiting]),
+    saved: () => log.settled(),
+    access,
+    crewAccess,
+    machine,
+    folder,
+    saveFile: (name, value) => events.line.add(() => atomicWriteLater(folder.path(name), jsonText(value))),
+    scoreChanged: (k) => liveScores?.schedule(k),
+  }, engine);
 
   /** The robot service's last log entry. */
   let robotLogged: AnyEnvelope | null = null;
@@ -810,7 +822,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const otherEvents = (fresh: boolean): readonly OtherEvent[] | null => {
     if (!library) return [];
     const at = performance.now();
-    if (!others || fresh || at - others.at > 60_000) {
+    // Not while a match is on the field: it holds an update by itself, and a disk that hangs must not hold up a match.
+    const due = !others || at - others.at > 60_000;
+    if (!others || fresh || (due && !Object.values(state.matches.byKey).some((r) => r.state === 'loaded' || r.state === 'running'))) {
       try {
         others = { at, days: library.otherDays(options.openFailed ? null : currentId) };
       } catch {
@@ -851,6 +865,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     events: () => log.all(),
     held: () => log.held,
     saved: () => log.settled(),
+    safetySaved,
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: async (path: string) => {
@@ -1197,7 +1212,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       robot.shutdown();
       if (!options.monitor) monitor.stop();
       access.close();
-      crewAccess.close();
+      await crewAccess.close();
       await stopLan(lanState);
       await endServer(server);
       // A backup on its way logs a line, and that goes before the last one. One on a drive that does not answer ends here.

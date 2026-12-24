@@ -5,25 +5,24 @@
 
 import { WebSocket } from 'ws';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { LogWriteError } from '../src/log.js';
 import { CODE, Event, PIN, id, no, ok, useRoot } from './crew-event.js';
+import { disk, useHeldDisk } from './held-disk.js';
 
 useRoot();
-afterEach(() => {
-  vi.restoreAllMocks();
+let undo: () => void;
+beforeAll(() => {
+  undo = useHeldDisk();
 });
+afterEach(() => disk.reset());
+afterAll(() => undo());
 
-/** The disk takes everything but this kind of line, once. */
-function fullDisk(e: Event, type: string): void {
-  const append = e.core.log.append.bind(e.core.log);
-  let failed = false;
-  vi.spyOn(e.core.log, 'append').mockImplementation((input) => {
-    if (input.type === type && !failed) {
-      failed = true;
-      throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
-    }
-    return append(input);
-  });
+/** The disk refuses the save that has this kind of line, once. Every line of one press is in one save. */
+function fullDisk(type: string): void {
+  disk.refuse = (text) => {
+    if (!text.includes(`"type":"${type}"`)) return false;
+    disk.refuse = null;
+    return true;
+  };
 }
 
 const REFS = ['ref1', 'ref2', 'ref3', 'ref4'];
@@ -53,30 +52,29 @@ describe('a crew with a head referee tablet', () => {
     await e.thumbs(matchKey);
   };
 
-  it('keeps the score the head referee sent when a full disk cuts the post short', async () => {
+  it('keeps the score with the desk when a full disk refuses the post', async () => {
     const matchKey = order[0]!;
     await played(matchKey);
     const fingerprint = await e.submit(matchKey);
-    fullDisk(e, 'score.final');
+    fullDisk('score.final');
     expect((await e.on('desk').post('/api/review/post', { matchKey, fingerprint })).status).toBe(500);
-    expect(e.state.matches.byKey[matchKey]!.state).toBe('committed');
-    expect(ok(await e.foul('ref1', matchKey, 'red', 'major')).late).toBe('afterPost');
-    expect((await e.on('head').post('/api/review/disqualify', { matchKey, team: e.sides(matchKey).red[0], marked: true })).status).toBe(409);
+    expect(e.state.scoring.results[matchKey]).toBeUndefined();
+    expect(await e.console(matchKey)).toMatchObject({ submit: { state: 'submitted' }, canPost: true });
     ok(await e.on('desk').post('/api/review/post', { matchKey, fingerprint }));
     expect(e.state.scoring.results[matchKey]!.sides.map((s) => [s.score, s.disqualified])).toEqual([[0, []], [0, []]]);
     expect(e.state.crew!.matches[matchKey]!.postedFouls).toBeUndefined();
     e.sound();
   });
 
-  it('lets the desk finish a post when only the line of the card is missing', async () => {
+  it('posts nothing when the disk refuses the line of the card, and all of it with the next press', async () => {
     const matchKey = order[1]!;
     await played(matchKey);
     ok(await e.on('head').post('/api/card/give', { cardId: id('c'), version: 1, matchKey, side: 'red', team: e.sides(matchKey).red[0], card: 'yellow', rule: 'G417', matchClock: 36 }));
     const fingerprint = await e.submit(matchKey);
     ok(await e.on('desk').post('/api/review/announced', { matchKey, fingerprint }));
-    fullDisk(e, 'card.issued');
+    fullDisk('card.issued');
     expect((await e.on('desk').post('/api/review/post', { matchKey, fingerprint })).status).toBe(500);
-    expect(await e.console(matchKey)).toMatchObject({ submit: { state: 'posted' }, canPost: true });
+    expect(await e.console(matchKey)).toMatchObject({ submit: { state: 'submitted' }, canPost: true });
     ok(await e.on('desk').post('/api/review/post', { matchKey, fingerprint }));
     expect(e.core.log.events.filter((x) => x.type === 'card.issued')).toHaveLength(1);
     expect((await e.console(matchKey)).canPost).toBe(false);
@@ -92,7 +90,7 @@ describe('a crew with a head referee tablet', () => {
     await e.thumbs(matchKey, [gone]);
     e.skew += 22_000;
     await e.here([gone]);
-    fullDisk(e, type);
+    fullDisk(type);
     const without = () => e.vote('head', matchKey, 'without', { placeId: 'redNear' });
     expect((await without()).status).toBe(500);
     expect((await e.review()).submit.blockers).not.toEqual([]);

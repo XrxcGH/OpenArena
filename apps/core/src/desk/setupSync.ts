@@ -34,7 +34,12 @@ export function syncSetup({ events, program, eventKey, state, append, engine }: 
     append({ ...base, visibility: 'private', type: 'desk.mode.changed', data: { byRole: 'admin', afterMatch: null } });
   }
   const settings = settingsFromStored(stored);
-  if (canonicalize(settings) !== canonicalize(state().event.settings)) {
+  const { settings: before, rules } = state().event;
+  if (canonicalize(settings) !== canonicalize(before)) {
+    // Another season has other settings, so the event starts from that season's own values. First: a crash after it makes the next start log the season too.
+    if (before && before.seasonPackId !== settings.seasonPackId && rules && Object.keys(rules).length > 0) {
+      append({ ...base, visibility: 'private', type: 'desk.settings.applied', data: { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' } as never });
+    }
     append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
   }
   logTeams({ events, program, eventKey, state, append }, events.teams);

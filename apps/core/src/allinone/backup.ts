@@ -708,6 +708,8 @@ export class RestoreStager {
   #armed = false;
   /** Its changes, one after another. */
   readonly #line = new Line();
+  /** The file as this run read or wrote it. Every heartbeat asks, and a disk that hangs must not hold it up. */
+  #pending: StagedRestore | null | undefined;
 
   constructor(
     private readonly machineDir: string,
@@ -720,7 +722,7 @@ export class RestoreStager {
 
   /** The restore staged for this event folder, if any. */
   staged(): (StagedRestore & { armed: boolean }) | null {
-    const p = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+    const p = (this.#pending ??= readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING)));
     if (!p || typeof p.path !== 'string' || p.dataDir !== this.dataDir) return null;
     return { ...p, armed: this.#armed && typeof p.id === 'string' };
   }
@@ -729,6 +731,7 @@ export class RestoreStager {
     const staged: StagedRestore = { id: randomBytes(8).toString('hex'), path: plan.path, dataDir: this.dataDir, stagedAt: now.toISOString(), label: plan.label, eventKey: plan.eventKey, writtenAt: plan.writtenAt, throughSeq: plan.throughSeq };
     return this.#line.add(async () => {
       await atomicWriteLater(this.#file(RESTORE_PENDING), jsonText(staged));
+      this.#pending = staged;
       await removeLater(this.#file(RESTORE_GO));
       await removeLater(this.#file(RESTORE_RESULT));
       this.#armed = true;
@@ -741,6 +744,7 @@ export class RestoreStager {
     return this.#line.add(async () => {
       const had = existsSync(this.#file(RESTORE_PENDING));
       for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) await removeLater(this.#file(name));
+      this.#pending = null;
       this.#armed = false;
       return had;
     });

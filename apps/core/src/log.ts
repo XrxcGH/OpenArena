@@ -367,6 +367,11 @@ export class EventLog {
     return this.#queue.filter((w) => w.safety).map((w) => w.event);
   }
 
+  /** Everything asked for that is not on the disk yet, oldest first. */
+  get waiting(): readonly AnyEnvelope[] {
+    return this.#queue.map((w) => w.event);
+  }
+
   /** From here on no save holds up this thread: use queue, hold and settled, and not append. */
   runLater(hooks: LogHooks): void {
     this.#hooks = hooks;

@@ -58,6 +58,8 @@ export interface PlayoffsDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
   state: () => OpenArenaState;
   now: () => Date;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved?: () => Promise<void>;
 }
 
 const refuse = (text: string, status = 409, problems?: string[]): CommandResult<never> => ({ ok: false, status, says: text, ...(problems ? { problems } : {}) });
@@ -415,7 +417,10 @@ export class Playoffs {
       .map(([k, at]) => ({ record: state.matches.byKey[k]!, at }))
       .filter(({ record, at }) => Date.parse(record.match.scheduledStart) !== at)
       .map(({ record, at }) => this.#reschedule(actor, record, { scheduledStart: formatAt(new Date(at)) }));
+    const was = this.#paceBefore;
     this.#paceBefore = undefined;
+    // Times the disk refused still have to follow.
+    if (was && events.length > 0) this.d.saved?.().catch(() => (this.#paceBefore ??= was));
     return events;
   }
 

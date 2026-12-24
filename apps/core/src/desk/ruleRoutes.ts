@@ -2,6 +2,7 @@
 
 import { eventValue, packWithRules, planChanges, settingRows, tightSays, type RuleChange, type SettingRow } from '@openarena/domain';
 import { validatePack } from '@openarena/schemas';
+import { asking } from '../answers.js';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str, type Ctx } from './request.js';
 
@@ -75,9 +76,23 @@ export function ruleRoutes(kit: DeskKit): void {
       const event = { ...deps.events.event!, ...p.event };
       const problems = deps.settingsProblems(event);
       if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
-      deps.events.saveEvent(event);
+      // A match may be loaded, or a setting changed, while the file is on its way to the disk.
+      const seq = deps.state().event.rulesSeq;
+      const since = await deps.events.saveEvent(event, () => {
+        const now = rows();
+        const again = now && planChanges(now, deps.state().event.rules, wanted, fix);
+        if (!again?.ok || deps.state().event.rulesSeq !== seq) return [again && !again.ok ? again.says : 'The settings changed at the same moment, so these were not saved. Look at them and save again.'];
+        return deps.settingsProblems(event);
+      });
+      if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
       configChanged('event', 'admin');
       setupChanged();
+      // The level is saved with the event. The log is all that has the rest, so without it only a part is saved.
+      const request = asking.getStore();
+      if (p.rules.length > 0 && request) {
+        request.fileFirst = false;
+        request.saves.push(Promise.resolve());
+      }
     }
     // A fix is always on record with its reason, also one of the event level, which is kept with the event.
     if (p.rules.length > 0 || (fix && level.length > 0)) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], ...(fix && level.length > 0 ? { event: level } : {}), byRole: by, ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', by);

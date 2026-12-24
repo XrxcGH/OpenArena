@@ -30,7 +30,10 @@ const event = () => join(dir, 'events', 'default');
 const logFile = () => join(event(), 'logs', `${encodeURIComponent(`openarena:${KEY}`)}.ndjson`);
 const backup = () => join(dir, 'backups', `openarena-backup-${KEY}`);
 const health = async () => (await admin.get('/api/desk')).body.health as { logDamage: LogDamage[]; backupsUnread: boolean };
-const damage = async () => (await health()).logDamage;
+const damage = async () => {
+  await core!.saved();
+  return (await health()).logDamage;
+};
 const backUp = async () => expect((await admin.post('/api/backup/now')).status).toBe(200);
 const start = async (n: number) => {
   const r = await admin.post('/api/match/start', { matchKey: `Q${n}` });

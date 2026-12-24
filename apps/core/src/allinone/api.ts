@@ -52,6 +52,8 @@ export interface ApiDeps {
   held: () => readonly AnyEnvelope[];
   /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
   saved: () => Promise<void>;
+  /** True once every stop, banner change and call so far is saved; false when that takes too long (core.ts). */
+  safetySaved: () => Promise<boolean>;
   /** Writes a backup now, once all that is logged is on the disk, and logs it; resolves to what happened. */
   backupNow: (why: 'commit' | 'manual' | 'interval') => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Stages a restore for the next start. */

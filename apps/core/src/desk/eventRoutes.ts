@@ -40,7 +40,10 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const event = deps.events.event;
     const missing = wizardMissing(event, deps.access.hasCode());
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
-    if (!event.wizardCompletedAt) await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+    if (!event.wizardCompletedAt) {
+      const since = await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+      if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
+    }
     configChanged('wizard', 'admin');
     setupChanged();
     json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
@@ -89,11 +92,6 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
-    // Another season has other settings, so the event starts from that season's own values.
-    const { rules } = deps.state().event;
-    if (next.seasonPackId !== current.seasonPackId && rules && Object.keys(rules).length > 0) {
-      write('desk.settings.applied', { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' }, 'private', 'admin');
-    }
     json(ctx, 200, { ok: true, event: next });
   });
 

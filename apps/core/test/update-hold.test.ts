@@ -132,7 +132,7 @@ describe('a running core', () => {
     const root = join(dir, 'events');
     mkdirSync(join(root, 'shop-a', 'logs'), { recursive: true });
     writeFileSync(join(root, 'shop-a', 'event.json'), JSON.stringify({ ...blankEvent(), ...EVENT, eventKey: 'shop-a', name: 'Practice A', shortName: 'A', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
-    new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
+    await new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
     core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, now: () => now });
   });
   afterEach(async () => {
