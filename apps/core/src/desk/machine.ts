@@ -23,8 +23,8 @@ type JsonRead<T> = { state: 'missing' } | { state: 'ok'; value: T } | { state: '
 
 export class MachineStore {
   #settings: MachineSettings;
-  /** Files on their way to the disk, by name: the newest text of each. */
-  readonly #going = new Map<string, string>();
+  /** Files on their way to the disk, by name: the newest text of each, its number, the last number the disk took, and how many saves wait. */
+  readonly #going = new Map<string, { text: string; n: number; saved: number; waiting: number }>();
   #later = false;
   /** Every write that must not hold up the core's thread, one after another. */
   readonly line = new Line();
@@ -44,7 +44,7 @@ export class MachineStore {
     const going = this.#going.get(name);
     if (going === undefined && !existsSync(file)) return { state: 'missing' };
     try {
-      const value = JSON.parse(going ?? readFileSync(file, 'utf8')) as T;
+      const value = JSON.parse(going?.text ?? readFileSync(file, 'utf8')) as T;
       return value !== null && typeof value === 'object' ? { state: 'ok', value } : { state: 'unreadable' };
     } catch {
       return { state: 'unreadable' };
@@ -80,7 +80,8 @@ export class MachineStore {
 
   /**
    * writeJson for the files that change while matches run. `claimed`: the page that asked is told it is done, so its
-   * answer waits for it. Reads get the new value at once. A write that fails is not tried again by itself.
+   * answer waits for it. Reads get the new value at once. A write that fails is not tried again by itself, but each save
+   * that waits behind it writes the newest text: none counts as done unless the disk took its text or a newer one.
    */
   writeLater(name: string, value: unknown, opts: { claimed?: boolean } = {}): Promise<void> {
     if (!this.#later) {
@@ -88,15 +89,20 @@ export class MachineStore {
       return Promise.resolve();
     }
     const text = jsonText(value);
-    this.#going.set(name, text);
+    const going = this.#going.get(name) ?? { text, n: 0, saved: 0, waiting: 0 };
+    this.#going.set(name, going);
+    going.text = text;
+    going.waiting += 1;
+    const mine = (going.n += 1);
     const done = this.line.add(async () => {
-      // A newer one is on its way and says all this one does.
-      const newest = this.#going.get(name);
-      if (newest === undefined) return;
       try {
-        await atomicWriteLater(this.path(name), newest);
+        if (going.saved >= mine) return;
+        const { n } = going;
+        await atomicWriteLater(this.path(name), going.text);
+        going.saved = n;
       } finally {
-        if (this.#going.get(name) === newest) this.#going.delete(name);
+        going.waiting -= 1;
+        if (going.waiting === 0) this.#going.delete(name);
       }
     });
     if (opts.claimed) asking.getStore()?.saves.push(done);
