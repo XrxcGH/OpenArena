@@ -110,7 +110,7 @@ function RobotControlTest({ state }: PageProps) {
     setBusy(true);
     // Mode D is bench tests on one hub, or practice matches with a hub that passed the bench (the core checks the gate).
     const link = transport === 'sim' ? { transport: 'sim' } : { transport: 'udp', purpose: transport };
-    const says = await robotAction('setting', { value: 'test', ...link, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
+    const { refused: says } = await robotAction('setting', { value: 'test', ...link, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
     setBusy(false);
     setCode('');
     if (says) return setProblems([says]);
@@ -120,11 +120,11 @@ function RobotControlTest({ state }: PageProps) {
   };
   const turnOff = async () => {
     setBusy(true);
-    const says = await robotAction('setting', { value: 'off', reason: 'Turned off in Settings.' });
+    const { refused: says, notSaved } = await robotAction('setting', { value: 'off', reason: 'Turned off in Settings.' });
     setBusy(false);
     if (says) return setProblems([says]);
     setProblems([]);
-    toast('Robot control is off.');
+    toast(notSaved ? 'Robot control is off, but that is not saved to the event log yet.' : 'Robot control is off.');
   };
 
   return (
