@@ -76,7 +76,7 @@ export function renderBracket(el, view) {
     ),
     ...(champion
       ? [
-          at(h('div', { class: 'ab stem' }), champion.x + BOX.w / 2 - 3, 470, 6, 164),
+          at(h('div', { class: 'ab stem' }), champion.x + BOX.w / 2 - 3, 470, 6, 168),
           at(h('div', { class: 'ab cupbar' }, icon('cup')), champion.x, 144, BOX.w, 90),
           at(h('div', { class: 'ab winner', 'data-side': champion.side }, h('span', {}, 'CHAMPIONS'), h('b', { class: 'n' }, ink(champion.alliance)), h('div', { class: 'ct n' }, ...champion.teams.map((t) => h('span', {}, t)))), champion.x, 234, BOX.w, 246),
         ]

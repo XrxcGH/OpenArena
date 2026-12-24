@@ -6,9 +6,10 @@
 .pnow .m small { font-size: calc(24 * var(--px)); letter-spacing: 0.04em; white-space: nowrap; }
 .pnow .h { flex: 1; min-width: 0; background: var(--c); color: var(--b-paper); display: flex; align-items: center; justify-content: space-between; gap: calc(20 * var(--px)); padding: calc(4 * var(--px)) calc(215 * var(--px)) 0 calc(28 * var(--px)); }
 .pnow .h[data-at='right'] { padding: calc(4 * var(--px)) calc(28 * var(--px)) 0 calc(215 * var(--px)); }
-.pnow .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(18 * var(--px)); }
+/* Two rows of one height on both sides, whatever stands in them: a card mark, or a team that sits out. */
+.pnow .who { flex: 1; min-width: 0; display: grid; grid-template: calc(34 * var(--px)) calc(80 * var(--px)) / minmax(0, 1fr); }
 .pnow .lab { font-size: calc(28 * var(--px)); --card: calc(34 * var(--px)); }
-.pnow .h[data-at='right'] .lab { align-self: flex-end; }
+.pnow .h[data-at='right'] .lab { justify-self: end; }
 .pnow .tm { background: none; justify-content: flex-start; gap: calc(60 * var(--px)); font-size: calc(46 * var(--px)); --card: calc(38 * var(--px)); }
 .pnow .h[data-at='right'] .tm { justify-content: flex-end; }
 .pnow .tm[data-count='4'] { gap: calc(16 * var(--px)); font-size: calc(37 * var(--px)); }
@@ -17,6 +18,8 @@
 .pnow .pts[data-long] { font-size: calc(66 * var(--px)); }
 .pnow .pts ~ .who .tm, .pnow .who:has(~ .pts) .tm { gap: calc(22 * var(--px)); font-size: calc(36 * var(--px)); }
 .pnow .pts ~ .who .tm:has(.cd), .pnow .who:has(~ .pts) .tm:has(.cd) { gap: calc(12 * var(--px)); font-size: calc(32 * var(--px)); --card: calc(30 * var(--px)); }
+/* Four numbers beside a score: two rows of two. */
+.pnow .pts ~ .who .tm[data-count='4'], .pnow .who:has(~ .pts) .tm[data-count='4'] { display: grid; grid-template-columns: auto auto; align-content: center; justify-items: start; gap: calc(6 * var(--px)) calc(26 * var(--px)); font-size: calc(35 * var(--px)); letter-spacing: -0.02em; }
 .pnow .plate { left: calc(995 * var(--px)); top: calc(79 * var(--px)); }
 .pnow[data-kind='card'], .pnow[data-kind='none'] { align-items: center; gap: calc(46 * var(--px)); padding: 0 calc(46 * var(--px)); background: var(--b-gold); color: var(--b-ink); font-size: calc(54 * var(--px)); white-space: nowrap; }
 .pnow[data-kind='none'] { background: var(--b-ink); color: var(--b-lil); justify-content: center; }
@@ -69,8 +72,9 @@
 
 /* The pit list: where every team is. */
 .plist { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); top: calc(120 * var(--px)); bottom: calc(84 * var(--px)); display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: calc(14 * var(--px)); }
-.plist > div { display: grid; grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
-.plist p { margin: 0; background: var(--b-paper); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: calc(14 * var(--px)); padding-left: calc(14 * var(--px)); font-size: calc(42 * var(--px)); box-shadow: inset 0 calc(-2 * var(--px)) 0 var(--b-lines); }
+.plist > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
+/* The three parts of every row share the column's lines, so one long pit label moves the whole edge. */
+.plist p { margin: 0; min-width: 0; background: var(--b-paper); display: grid; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-columns: subgrid; align-items: center; gap: calc(14 * var(--px)); padding-left: calc(14 * var(--px)); font-size: calc(42 * var(--px)); box-shadow: inset 0 calc(-2 * var(--px)) 0 var(--b-lines); }
 .plist p:nth-child(even) { background: var(--b-panel); }
 .plist b { font-weight: 800; }
 .plist small { font-size: calc(24 * var(--px)); color: var(--b-mute); text-align: center; }
@@ -91,8 +95,7 @@
   .pnow { left: calc(40 * var(--px)); right: calc(40 * var(--px)); height: calc(250 * var(--px)); }
   .pnow:not([data-kind='card'], [data-kind='none']) { flex-wrap: wrap; align-content: stretch; }
   .pnow .m { width: 100%; height: calc(90 * var(--px)); flex-direction: row; justify-content: flex-start; padding: 0 calc(28 * var(--px)); gap: calc(24 * var(--px)); font-size: calc(60 * var(--px)); }
-  .pnow .h, .pnow .h[data-at='right'] { height: calc(160 * var(--px)); padding: 0 calc(28 * var(--px)); }
-  .pnow .h .who { gap: calc(22 * var(--px)); }
+  .pnow .h, .pnow .h[data-at='right'] { height: calc(160 * var(--px)); padding: calc(16 * var(--px)) calc(28 * var(--px)) 0; }
   .pnow .tm, .pnow .tm[data-count='4'] { gap: calc(20 * var(--px)); font-size: calc(44 * var(--px)); justify-content: space-between; }
   .pnow .tm[data-count='4'] { font-size: calc(34 * var(--px)); gap: calc(8 * var(--px)); }
   .pnow .out { padding: calc(5 * var(--px)); font-size: calc(28 * var(--px)); }
@@ -100,6 +103,9 @@
   .pnow .pts[data-long] { font-size: calc(56 * var(--px)); }
   .pnow .pts ~ .who .tm, .pnow .who:has(~ .pts) .tm { font-size: calc(30 * var(--px)); gap: calc(8 * var(--px)); }
   .pnow .pts ~ .who .tm:has(.cd), .pnow .who:has(~ .pts) .tm:has(.cd) { font-size: calc(26 * var(--px)); gap: calc(6 * var(--px)); }
+  .pnow .pts ~ .who .tm[data-count='4'], .pnow .who:has(~ .pts) .tm[data-count='4'] { gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(35 * var(--px)); }
+  .pnow .h[data-at='left'] .tm[data-count='4'] { justify-content: start; }
+  .pnow .h[data-at='right'] .tm[data-count='4'] { justify-content: end; }
   .pnow .plate { left: calc(800 * var(--px)); top: calc(45 * var(--px)); }
   .pnow[data-kind='card'] { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(18 * var(--px)); }
   .pnow[data-kind='card'] p { flex: none; }

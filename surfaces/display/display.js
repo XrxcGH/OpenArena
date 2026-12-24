@@ -55,6 +55,7 @@ const rotator = new Rotator(DWELL_MS);
 /** @typedef {import('../shared/surface.js').SurfaceContext} SurfaceContext */
 /** @typedef {import('../shared/model.js').SideLabel} SideLabel */
 /** @typedef {import('../shared/icons.js').IconName} IconName */
+/** @typedef {{ kind: string, message: string, returnAt: string | null }} StatusCard */
 
 /**
  * Shows one panel on its background, with or without the header.
@@ -90,6 +91,7 @@ function render(live) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit, boardCredit);
   const lost = showReconnecting(ctx);
+  const card = state.alerts.statusCard;
   byId('arena').toggleAttribute('data-stale', lost);
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
@@ -98,10 +100,14 @@ function render(live) {
     const f = matchFrame(state, record, { live: ctx.live, labels, pack: /** @type {any} */ (season.pack), nowMs: now, stoppedAt: ctx.stopped[record.match.matchKey], lost });
     byId('arena').toggleAttribute('data-offline', f.kind === 'board' && f.alarm === 'link');
     if (OVER_VIDEO && f.kind !== 'board') showNothing();
-    else if (f.kind === 'board') renderBoard(f, state.alerts.statusCard, event, now);
+    else if (f.kind === 'board') renderBoard(f, card, event, now);
     else if (f.kind === 'result') {
       show('result', 'field', f.head, event);
       renderResult(f.view);
+      renderNote(byId('result-note'), card, now);
+    } else if (card) {
+      // A delay beats a match that is only loaded: its start time would be wrong.
+      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '' })) }, event, now);
     } else {
       show('next', 'field', f.head, event);
       renderNext(f);
@@ -115,16 +121,8 @@ function render(live) {
   }
 
   // Nothing on the field: a status card, else what is next and the standings in turn.
-  const card = state.alerts.statusCard;
   if (card) {
-    show('card', 'field', { title: event.length > 30 ? '' : event }, event.length > 30 ? event : '');
-    const c = cardFrame(card, now);
-    const el = byId('card');
-    if (!same(el, c)) {
-      const line = c.message ? h('p', { 'data-long': c.message.length > LONG_LINE }, c.message) : null;
-      el.replaceChildren(h('b', { 'data-long': c.kind.length > 9 }, icon('clock'), c.kind), ...(c.back ? [h('span', {}, c.back)] : []), ...(line ? [line] : []));
-    }
-    renderComing(byId('card-next'), comingUp(state, now, fieldId, labels));
+    renderCard(card, comingUp(state, now, fieldId, labels), event, now);
     return;
   }
 
@@ -173,9 +171,35 @@ function render(live) {
 }
 
 /**
+ * The status card over the whole screen, with the next match under it.
+ * @param {StatusCard} card
+ * @param {import('./frame.js').LaterRow | null} next
+ * @param {string} event
+ * @param {number} now
+ */
+function renderCard(card, next, event, now) {
+  show('card', 'field', { title: event.length > 30 ? '' : event }, event.length > 30 ? event : '');
+  const c = cardFrame(card, now);
+  const el = byId('card');
+  if (!same(el, c)) {
+    const line = c.message ? h('p', { 'data-long': c.message.length > LONG_LINE }, c.message) : null;
+    el.replaceChildren(h('b', { 'data-long': c.kind.length > 9 }, icon('clock'), c.kind), ...(c.back ? [h('span', {}, c.back)] : []), ...(line ? [line] : []));
+  }
+  renderComing(byId('card-next'), next);
+}
+
+/** The status card as one gold line, beside a match or a result that keeps the screen. @param {HTMLElement} el @param {StatusCard | null} card @param {number} now */
+function renderNote(el, card, now) {
+  const c = card ? cardFrame(card, now) : null;
+  const words = c ? [c.kind, c.message, c.back].filter(Boolean).join('  \u00b7  ') : '';
+  setText(el, words);
+  el.toggleAttribute('data-long', words.length > LONG_LINE);
+}
+
+/**
  * A match being played, checked, or stopped.
  * @param {import('./frame.js').BoardFrame} f
- * @param {{ kind: string, message: string, returnAt: string | null } | null} card A status card raised meanwhile: the stands still see it.
+ * @param {StatusCard | null} card A status card raised meanwhile: the stands still see it.
  * @param {string} event
  * @param {number} now
  */
@@ -202,12 +226,8 @@ function renderBoard(f, card, event, now) {
   renderPlate(byId('plate'), f.plate, small ? { w: 490, h: 300, p: 36 } : { w: 580, h: 370, p: 40 });
   renderAlarm(byId('alarm'), f.alarm);
   renderBar(byId('bar'), f.bar, link);
-  const c = card ? cardFrame(card, now) : null;
-  const note = byId('note');
-  note.toggleAttribute('data-high', small);
-  const words = c ? [c.kind, c.message, c.back].filter(Boolean).join('  \u00b7  ') : '';
-  setText(note, words);
-  note.toggleAttribute('data-long', words.length > LONG_LINE);
+  byId('note').toggleAttribute('data-high', small);
+  renderNote(byId('note'), card, now);
 }
 
 /** @param {import('./frame.js').NextFrame} f */
@@ -304,7 +324,8 @@ function renderResult(v) {
  */
 function rpPart(rp, sides, box) {
   const el = h('div', { class: 'part rp' }, h('div', { class: 'h' }, rp.first), ...rp.goals.map((g) => h('div', { class: 'h' }, `${g.need} ${g.label}`)), h('div', { class: 'h' }, 'RP'));
-  el.style.gridTemplateColumns = `${GOAL_ENDS} repeat(${rp.goals.length}, minmax(0, 1fr)) ${GOAL_ENDS}`;
+  // Without goals the two end columns share the card: repeat(0, ...) is not valid CSS.
+  el.style.gridTemplateColumns = rp.goals.length ? `${GOAL_ENDS} repeat(${rp.goals.length}, minmax(0, 1fr)) ${GOAL_ENDS}` : 'repeat(2, minmax(0, 1fr))';
   for (const id of sides) {
     const s = rp.sides[id];
     if (!s) continue;

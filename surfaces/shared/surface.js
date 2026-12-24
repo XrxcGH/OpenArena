@@ -31,6 +31,11 @@ import { showReconnecting } from './model.js';
  * }} SurfaceContext
  */
 
+/** How often a screen draws, at the least. */
+const TICK_MS = 250;
+/** This device's clock moved by more than this since the core's time was measured: it is measured again. */
+const CLOCK_SLIP_MS = 250;
+
 /** @param {string} id */
 export const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -63,6 +68,9 @@ export function startSurface(options) {
   let offset = 0;
   /** True once the core's clock was measured; until then its hello sets the time. */
   let measured = false;
+  /** This device's wall clock minus its steady clock when that was. They part when the computer sets its clock. */
+  let apart = 0;
+  let measuring = false;
   /** Counts links, so a clock answer that sat on a dead one is dropped. */
   let links = 0;
   /** @type {PublicState | null} */
@@ -108,16 +116,31 @@ export function startSurface(options) {
     options.render(c);
   };
 
-  const sync = async () => {
-    const mine = ++links;
+  /** Asks the core for its time. False once a newer link asked. @param {number} mine */
+  const measure = async (mine) => {
+    const was = Date.now() - performance.now();
     try {
       const o = await measureClockOffset();
-      if (mine !== links) return;
+      if (mine !== links) return false;
       offset = o;
+      apart = was;
       measured = true;
     } catch {
       // Keep the last offset.
     }
+    return true;
+  };
+
+  /** A computer that sets its clock during the day would show a wrong match clock until the next link. */
+  const watchClock = () => {
+    if (!measured || measuring || status !== 'live' || Math.abs(Date.now() - performance.now() - apart) < CLOCK_SLIP_MS) return;
+    measuring = true;
+    void measure(links).finally(() => (measuring = false));
+  };
+
+  const sync = async () => {
+    const mine = ++links;
+    if (!(await measure(mine))) return;
     try {
       season = await fetchSeason();
     } catch {
@@ -191,10 +214,24 @@ export function startSurface(options) {
     },
   });
 
-  setInterval(() => {
+  /** Until the next draw: a quarter second, or less when a running match turns to its next second before that, so two screens side by side turn together. */
+  const untilTick = () => {
+    let ms = TICK_MS;
+    for (const key of Object.values(state?.matches?.onField ?? {})) {
+      const record = key ? state?.matches.byKey[key] : undefined;
+      const start = record?.state === 'running' ? Date.parse(record.startedAt ?? '') : NaN;
+      if (Number.isFinite(start)) ms = Math.min(ms, 1000 - ((((now() - start) % 1000) + 1000) % 1000) + 5);
+    }
+    return ms;
+  };
+  const beat = () => {
+    // Planned first, so a tick that throws never stops the clock.
+    setTimeout(beat, untilTick());
+    watchClock();
     syncReconnect();
     const c = ctx();
     if (c && options.tick) options.tick(c);
-  }, 250);
+  };
+  setTimeout(beat, TICK_MS);
   return link;
 }

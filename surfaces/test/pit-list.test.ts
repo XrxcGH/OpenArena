@@ -62,8 +62,8 @@ const look = () =>
     };
   })()`);
 
-/** Moves the page's clock past one turn, and waits until the tick has drawn. */
-const turn = () => page.run(`new Promise((done) => { const now = Date.now; Date.now = () => now() + 14000; setTimeout(done, 600); })`);
+/** Moves the page's time past one turn, and waits until the tick has drawn. Both clocks move: a wall clock that moves alone was set, and the page asks the core for the time again. */
+const turn = () => page.run(`new Promise((done) => { const now = Date.now; const steady = performance.now.bind(performance); Date.now = () => now() + 14000; performance.now = () => steady() + 14000; setTimeout(done, 600); })`);
 
 async function check(name: string): Promise<string[]> {
   const out: string[] = [];
@@ -132,6 +132,16 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
     const second = await look();
     expect(second.teams.length).toBeGreaterThan(0);
     expect(second.teams).not.toEqual(first.teams);
+  });
+
+  it('has one edge for the pits of a column, whatever the length of a label', { timeout: 60_000 }, async () => {
+    for (const teams of [10, 24, 48]) for (const size of [HD, TALL]) {
+      await page.open(world({ teams, early: true }), size, '', 'pit');
+      const edges = `[...document.querySelectorAll('#list > div:has(p)')].map((col) => new Set([...col.querySelectorAll('p')].flatMap((p) => [p.getBoundingClientRect(), p.querySelector('strong').getBoundingClientRect()]).map((b) => Math.round(b.left * 2) + ' ' + Math.round(b.right * 2))).size)`;
+      // The row and its pit: two pairs of edges in every column that has teams.
+      expect(new Set(await page.run<number[]>(edges)), `${teams} teams, ${size.width}`).toEqual(new Set([2]));
+      expect(new Set(await page.run<number[]>("[...document.querySelectorAll('#list > div:has(p)')].map((c) => Math.round(c.querySelector('p').getBoundingClientRect().width - c.getBoundingClientRect().width))"))).toEqual(new Set([0]));
+    }
   });
 
   it('keeps a long right to left name inside its row, beside the team number', { timeout: 60_000 }, async () => {

@@ -61,7 +61,7 @@ function render(ctx) {
   byId('back').dataset.back = list ? 'hall' : 'field';
   byId('now-view').classList.toggle('fs-hidden', Boolean(list));
   byId('list-view').classList.toggle('fs-hidden', !list);
-  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late), event: list ? '' : state.event?.name });
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: list ? '' : state.event?.name });
   setText(byId('wall'), shortClock(now));
 
   if (list) {
@@ -164,7 +164,7 @@ function renderList(el, teams) {
   el.style.setProperty('--rows', String(rows));
   el.replaceChildren(
     ...Array.from({ length: columns }, (_, c) =>
-      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t) => h('p', { 'data-tight': !named && t.pit.length > 4 }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, t.pit)))),
+      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, t.pit)))),
     ),
   );
 }

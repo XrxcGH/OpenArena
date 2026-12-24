@@ -115,9 +115,9 @@ export function pitNext(state, nowMs, opts) {
   return { rows, late };
 }
 
-/** The tag beside the wall clock: "ON TIME", "12 MIN LATE", or nothing. @param {number | null} late @returns {{ word: string, tone: 'late' | 'ok' } | null} */
-export function lateTag(late) {
-  if (late === null) return null;
+/** The tag beside the wall clock: "ON TIME", "12 MIN LATE", or nothing. With a status card up it never says on time. @param {number | null} late @param {boolean} [held] @returns {{ word: string, tone: 'late' | 'ok' } | null} */
+export function lateTag(late, held = false) {
+  if (late === null || (held && late < LATE_FROM_MIN)) return null;
   if (late < LATE_FROM_MIN) return { word: 'ON TIME', tone: 'ok' };
   return { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' };
 }

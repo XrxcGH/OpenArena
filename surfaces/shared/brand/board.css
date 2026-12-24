@@ -38,7 +38,6 @@
   --b-calm: #241a4f;
   --b-hall: linear-gradient(104deg, transparent 0 8%, rgba(255, 255, 255, 0.07) 8% 15%, transparent 15% 19%, rgba(255, 255, 255, 0.05) 19% 20%, transparent 20% 63%, rgba(12, 4, 50, 0.28) 63% 74%, transparent 74% 79%, rgba(255, 255, 255, 0.08) 79% 88%, transparent 88%), linear-gradient(76deg, transparent 0 30%, rgba(12, 4, 50, 0.18) 30% 47%, transparent 47% 70%, rgba(255, 255, 255, 0.05) 70% 84%, transparent 84%), linear-gradient(180deg, #5b36c9, #321b82);
   --b-low: rgba(34, 18, 92, 0.7);
-  --b-veil: rgba(18, 13, 43, 0.88);
   --b-dim: rgba(18, 13, 43, 0.5);
   --b-edge: rgba(255, 255, 255, 0.75);
   --b-lines: #a89dcf;

@@ -123,7 +123,7 @@
 .blocks[data-band='broke'] .rb[data-won] .pts { font-size: calc(204 * var(--px)); }
 
 /* The score cards, and the ranking points. */
-.why { position: absolute; left: calc(80 * var(--px)); right: calc(80 * var(--px)); top: calc(760 * var(--px)); height: calc(276 * var(--px)); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(16 * var(--px)); }
+.why { position: absolute; left: calc(80 * var(--px)); right: calc(80 * var(--px)); top: calc(760 * var(--px)); height: calc(276 * var(--px)); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: calc(16 * var(--px)); }
 .why .part { background: var(--b-paper); box-shadow: var(--b-shade-s); padding: calc(24 * var(--px)) calc(16 * var(--px)) calc(18 * var(--px)); display: grid; grid-template-rows: calc(44 * var(--px)) 1fr 1fr; gap: calc(10 * var(--px)); min-width: 0; }
 .why .l { display: flex; align-items: center; justify-content: center; gap: calc(10 * var(--px)); font-size: calc(27 * var(--px)); letter-spacing: 0.02em; white-space: nowrap; }
 .why .l .ic { width: calc(36 * var(--px)); height: calc(36 * var(--px)); color: var(--b-vio); }
@@ -138,6 +138,10 @@
 .why .have { display: flex; align-items: center; gap: calc(14 * var(--px)); font-size: calc(40 * var(--px)); letter-spacing: -0.02em; }
 .why .meter { height: calc(24 * var(--px)); background: var(--b-gone); display: flex; }
 .why .meter i { background: var(--c); }
+
+/* A status card over a posted result: the gold line at the foot, and the cards above it a little shorter. */
+#result-note { bottom: 0; }
+#result-view:has(#result-note:not(:empty)) .why { top: calc(744 * var(--px)); height: calc(254 * var(--px)); }
 
 /* Champion */
 .champ { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
@@ -159,8 +163,8 @@
 #rank-view .fb { font-size: calc(36 * var(--px)); }
 
 /* Delay card, and the next match under it. */
-.delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; }
-.delay::before { content: ''; position: fixed; left: 0; right: 0; top: calc(var(--tall) + calc(264 * var(--px))); height: calc(540 * var(--px)); background: var(--b-veil); z-index: -1; }
+.delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; isolation: isolate; }
+.delay::before { content: ''; position: fixed; left: 0; right: 0; top: calc(var(--tall) + calc(264 * var(--px))); height: calc(540 * var(--px)); background: var(--b-ink); opacity: 0.96; z-index: -1; }
 .delay b { display: flex; align-items: center; gap: calc(50 * var(--px)); font-size: calc(210 * var(--px)); color: var(--b-gold); white-space: nowrap; }
 .delay b[data-long] { font-size: calc(150 * var(--px)); }
 .delay span { font-size: calc(110 * var(--px)); }

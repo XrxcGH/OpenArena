@@ -19,7 +19,7 @@ import { matchOnField, upcomingMatches } from './model.js';
  */
 
 /** A box is this wide and each of its two rows this high. */
-export const BOX = { w: 298, h: 56 };
+export const BOX = { w: 298, h: 52 };
 /** The finals box: every final is one box. */
 const F = 'F';
 
@@ -28,7 +28,7 @@ export const BRACKETS = {
   'double-8': {
     x: [24, 338, 652, 966, 1280, 1600],
     rounds: ['ROUND 1', 'ROUND 2', 'ROUND 3', 'ROUND 4', 'ROUND 5', 'FINALS'],
-    at: { M1: [0, 216], M2: [0, 364], M3: [0, 512], M4: [0, 660], M7: [1, 290], M8: [1, 586], M11: [3, 438], M5: [1, 822], M6: [1, 976], M10: [2, 822], M9: [2, 976], M12: [3, 899], M13: [4, 899], [F]: [5, 690] },
+    at: { M1: [0, 212], M2: [0, 363], M3: [0, 514], M4: [0, 665], M7: [1, 288], M8: [1, 590], M11: [3, 439], M5: [1, 822], M6: [1, 976], M10: [2, 822], M9: [2, 976], M12: [3, 899], M13: [4, 899], [F]: [5, 690] },
     links: [['M1', 'M7', 'red'], ['M2', 'M7', 'blue'], ['M3', 'M8', 'red'], ['M4', 'M8', 'blue'], ['M7', 'M11', 'red'], ['M8', 'M11', 'blue'], ['M5', 'M10', 'blue'], ['M6', 'M9', 'blue'], ['M10', 'M12', 'red'], ['M9', 'M12', 'blue'], ['M12', 'M13', 'blue'], ['M11', F, 'red'], ['M13', F, 'blue']],
     drop: { M5: 'FROM M1, M2', M6: 'FROM M3, M4', M9: 'FROM M7', M10: 'FROM M8', M13: 'FROM M11' },
     upper: [652, 388],

@@ -128,6 +128,17 @@ describe('the next matches in the pit', () => {
     expect(lateTag(pitNext(stateWith([]), T0, opts).late)).toBeNull();
   });
 
+  it('never says on time, or a start before play goes on, while a status card is up', () => {
+    const card = (min: number | null) => ({ ...schedule(2, 'loaded'), alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: min === null ? null : iso(T0 + min * 60_000) } } });
+    // Match 3 is planned at 14 and match 4 at 21: they keep the 7 minutes between them.
+    const held = pitNext(card(40), T0, opts);
+    expect(held.rows.map((r) => r.time)).toEqual(['T+47', 'T+54', 'T+61', 'T+68', 'T+75']);
+    expect(lateTag(held.late, true)).toEqual({ word: '33 MIN LATE', tone: 'late' });
+    // A return before the match is due, one that has passed, and none change no time.
+    for (const min of [5, -5, null]) expect(pitNext(card(min), T0, opts).rows[0]?.time, String(min)).toBe('T+14');
+    expect(lateTag(pitNext(card(null), T0, opts).late, true)).toBeNull();
+  });
+
   it('adds the bracket matches to come, by where each side comes from', () => {
     const m1 = record(1, 'scheduled', ['99901', '99902'], ['99903', '99904']);
     Object.assign(m1.match, { level: 'playoff', set: 1 });

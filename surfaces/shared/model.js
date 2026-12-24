@@ -235,13 +235,30 @@ export function cycleSeconds(state, fieldId, only = () => true) {
  * minute past. A playoff match is never late in all-in-one mode, where
  * OpenArena made its time: it is estimated for now, and the ones after it
  * follow as far apart as they were planned. Its pace comes from playoff
- * matches only. Every time says which.
+ * matches only. A status card with a return time moves them: none starts
+ * before play goes on. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
  * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string }>}
  */
 export function upcomingWithTimes(state, nowMs, fieldId) {
+  const list = plannedWithTimes(state, nowMs, fieldId);
+  const back = Date.parse(state.alerts?.statusCard?.returnAt ?? '');
+  if (!(back > nowMs)) return list;
+  // The first waits for the return, and the ones after it stay as far apart as they were.
+  let least = back;
+  return list.map((u, i) => {
+    if (u.atMs === null) return u;
+    const next = list[i + 1]?.atMs ?? u.atMs;
+    const atMs = Math.max(u.atMs, least);
+    least = atMs + Math.min(Math.max(0, next - u.atMs), PACE.maxCycleSec * 1000);
+    return atMs === u.atMs ? u : { ...u, atMs, label: ESTIMATE };
+  });
+}
+
+/** `upcomingWithTimes` before a status card moves them. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {ReturnType<typeof upcomingWithTimes>} */
+function plannedWithTimes(state, nowMs, fieldId) {
   const upcoming = upcomingMatches(state, fieldId);
   /** @param {MatchRecord} r */
   const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));

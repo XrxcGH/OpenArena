@@ -9,24 +9,24 @@
 .bracket .round { font-size: calc(24 * var(--px)); letter-spacing: 0.05em; }
 .bracket .low { position: absolute; left: 0; width: calc(1586 * var(--px)); top: calc(730 * var(--px)); height: calc(322 * var(--px)); background: var(--b-low); }
 .bracket .zone { display: block; font-size: calc(44 * var(--px)); line-height: 1.05; color: var(--b-lil); font-style: italic; padding-left: calc(40 * var(--px)); }
-.bracket .mb { position: absolute; width: calc(298 * var(--px)); height: calc(112 * var(--px)); color: var(--b-ink); }
+.bracket .mb { position: absolute; width: calc(298 * var(--px)); height: calc(104 * var(--px)); color: var(--b-ink); }
 .bracket .tt { position: absolute; left: 0; right: 0; top: calc(-31 * var(--px)); height: calc(28 * var(--px)); display: flex; align-items: center; gap: calc(8 * var(--px)); font-size: calc(25 * var(--px)); color: var(--b-paper); white-space: nowrap; }
-.bracket .tt .tag { font-size: calc(24 * var(--px)); height: calc(36 * var(--px)); padding: 0 calc(12 * var(--px)); background: var(--b-gold); }
+.bracket .tt .tag { font-size: calc(24 * var(--px)); height: calc(30 * var(--px)); padding: 0 calc(12 * var(--px)); background: var(--b-gold); }
 .bracket .sco { margin-left: auto; display: flex; gap: calc(5 * var(--px)); letter-spacing: -0.02em; }
 .bracket .sco [data-low] { color: var(--b-lil); font-weight: 600; }
 .bracket .drop { font-size: calc(24 * var(--px)); letter-spacing: -0.04em; word-spacing: 0; color: var(--b-lil); font-weight: 700; }
-.bracket .row { height: calc(56 * var(--px)); display: flex; align-items: center; background: var(--b-paper); }
+.bracket .row { height: calc(52 * var(--px)); display: flex; align-items: center; background: var(--b-paper); }
 .bracket .row + .row { border-top: calc(2 * var(--px)) solid var(--b-lines); }
-.bracket .no { width: calc(62 * var(--px)); height: 100%; flex: none; display: grid; place-items: center; padding-right: calc(8 * var(--px)); background: var(--c); color: var(--b-paper); font-size: calc(42 * var(--px)); clip-path: polygon(0 0, 100% 0, calc(100% - calc(8 * var(--px))) 100%, 0 100%); }
+.bracket .no { width: calc(62 * var(--px)); height: 100%; flex: none; display: grid; place-items: center; padding-right: calc(8 * var(--px)); background: var(--c); color: var(--b-paper); font-size: calc(40 * var(--px)); clip-path: polygon(0 0, 100% 0, calc(100% - calc(8 * var(--px))) 100%, 0 100%); }
 .bracket .tms { flex: 1; min-width: 0; display: flex; justify-content: center; gap: calc(22 * var(--px)); font-size: calc(30 * var(--px)); letter-spacing: -0.02em; }
-.bracket .tms[data-count='3'], .bracket .tms[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: space-evenly; gap: 0; font-size: calc(26 * var(--px)); line-height: calc(24 * var(--px)); }
+.bracket .tms[data-count='3'], .bracket .tms[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: space-evenly; gap: 0; font-size: calc(25 * var(--px)); line-height: calc(22 * var(--px)); }
 .bracket .tms[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
 .bracket .from { padding-left: calc(12 * var(--px)); color: var(--b-mute); font-size: calc(24 * var(--px)); white-space: nowrap; }
 .bracket .row[data-won] { background: var(--c); color: var(--b-paper); }
 .bracket .row[data-lost] { background: var(--b-gone); color: var(--b-gone-ink); }
 .bracket .row[data-lost] .no { background: var(--gone); }
 .bracket .mb[data-next], .bracket .mb[data-champion] { outline: calc(6 * var(--px)) solid var(--b-gold); }
-.bracket .mb[data-next] .tt { top: calc(-41 * var(--px)); left: calc(-6 * var(--px)); height: calc(36 * var(--px)); }
+.bracket .mb[data-next] .tt { top: calc(-36 * var(--px)); left: calc(-6 * var(--px)); height: calc(30 * var(--px)); }
 .bracket .mb[data-champion] .tt { top: calc(-38 * var(--px)); }
 .bracket .bigcup { font-size: calc(230 * var(--px)); color: var(--b-wire); }
 .bracket .stem { background: var(--b-gold); }
@@ -35,8 +35,9 @@
 .bracket .winner b { font-size: calc(104 * var(--px)); line-height: 0.76; }
 .bracket .ct { display: grid; grid-template-columns: auto auto; gap: calc(4 * var(--px)) calc(20 * var(--px)); font-size: calc(30 * var(--px)); }
 .bracket .ct span:nth-child(3):last-child { grid-column: 1 / 3; justify-self: center; }
-/* Two alliances: one box, drawn larger. */
+/* Two alliances: one box, drawn larger. The champion stands over it, so the group hangs lower. */
 .bracket[data-single] { transform: scale(1.35); transform-origin: 50% 44%; }
+.bracket[data-single]:has(.cupbar) { transform-origin: 50% 5%; }
 
 /* Alliance selection */
 .brd .sel { left: calc(50 * var(--px)); right: calc(50 * var(--px)); top: calc(112 * var(--px)); bottom: calc(36 * var(--px)); padding: 0 calc(22 * var(--px)) calc(22 * var(--px)); display: grid; grid-template-rows: calc(62 * var(--px)) repeat(var(--rows), minmax(0, 1fr)); gap: calc(10 * var(--px)); }

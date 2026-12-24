@@ -25,8 +25,8 @@ describe.each([...formats])('the bracket board: %s', (_, format) => {
       expect(a.x).toBeGreaterThanOrEqual(0);
       expect(a.x + BOX.w).toBeLessThanOrEqual(1920);
       expect(a.y + BOX.h).toBeLessThanOrEqual(1080);
-      // A title of 34 px stands over each box.
-      for (const b of board.boxes.slice(i + 1)) expect(Math.abs(a.x - b.x) >= BOX.w || Math.abs(a.y - b.y) >= BOX.h * 2 + 34, `${a.id} and ${b.id}`).toBe(true);
+      // A title of 36 px stands over each box, with the frame of the next match, and clear space over that.
+      for (const b of board.boxes.slice(i + 1)) expect(Math.abs(a.x - b.x) >= BOX.w || Math.abs(a.y - b.y) >= BOX.h * 2 + 44, `${a.id} and ${b.id}`).toBe(true);
     }
   });
 
