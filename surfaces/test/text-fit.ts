@@ -7,6 +7,8 @@ import type { Display } from './browser.js';
 
 /** Names of teams may end in an ellipsis: the number beside them never does. So may a period name longer than any season has. */
 const MAY_SHORTEN = '.plist .nm, .own .nick';
+/** The desk's period rail leaves out a whole label that does not fit, and never shows half of one. */
+const DROPS_WHOLE = '.mc-seg-l';
 
 const CHECK = `(() => {
   const out = [];
@@ -56,18 +58,20 @@ const CHECK = `(() => {
       const base = r.top + m.fontBoundingBoxAscent;
       const ink = { left: r.left, right: r.right - Math.max(0, parseFloat(css.letterSpacing) || 0), top: base - m.actualBoundingBoxAscent, bottom: base + m.actualBoundingBoxDescent };
       let cut = '';
+      let gone = false;
       for (let a = el; a && a !== document.body; a = a.parentElement) {
         const c = getComputedStyle(a);
         if (c.overflowX === 'visible' && c.overflowY === 'visible') continue;
         const b = a.getBoundingClientRect();
         const box = { left: b.left + a.clientLeft, top: b.top + a.clientTop, right: b.right - a.clientLeft, bottom: b.bottom - a.clientTop };
         if (inside(ink, box, 1)) continue;
+        if (a.closest(${JSON.stringify(DROPS_WHOLE)}) && !over(ink, box)) { gone = true; break; }
         if (!long && !el.closest(${JSON.stringify(MAY_SHORTEN)})) { cut = part(a); break; }
         for (const k of ['left', 'top']) ink[k] = Math.max(ink[k], box[k]);
         for (const k of ['right', 'bottom']) ink[k] = Math.min(ink[k], box[k]);
       }
       if (cut) out.push(says + ' is cut by ' + cut);
-      if (cut || (band && !band.contains(el) && inside(ink, band.getBoundingClientRect(), 2))) continue;
+      if (cut || gone || (band && !band.contains(el) && inside(ink, band.getBoundingClientRect(), 2))) continue;
       if (!inside(ink, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, 0.5)) { out.push(says + ' is off the screen'); continue; }
       const cover = new Set();
       for (const fx of [0.03, 0.25, 0.5, 0.75, 0.97]) for (const fy of [0.1, 0.5, 0.9]) {
@@ -90,4 +94,24 @@ const CHECK = `(() => {
 export const textProblems = (page: Display) => page.run<string[]>(CHECK);
 
 /** The words on the page's period bar that can be read in full. */
-export const periodNames = (page: Display) => page.run<string[]>(`[...document.querySelectorAll('#bar span, #strip-bar span')].filter((el) => el.checkVisibility()).map((el) => el.textContent).filter(Boolean)`);
+export const barNames = (page: Display) => page.run<string[]>(`[...document.querySelectorAll('#bar span, #strip-bar span')].filter((el) => el.checkVisibility()).map((el) => el.textContent).filter(Boolean)`);
+
+/**
+ * The period names a person can read in full on the page's rail. A rail may
+ * leave a name out, so a test says which ones must be there.
+ */
+export const periodNames = (page: Display) =>
+  page.run<string[]>(`[...document.querySelectorAll('.seg-l, .mc-seg-l')].filter((el) => {
+    const word = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+    if (!word || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const range = document.createRange();
+    range.selectNodeContents(word);
+    const [a, b] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+    return a.width > 0 && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+  }).map((el) => el.textContent)`);
+
+/** The names each season's rail must show. FRC may leave out its 10 second "TELEOP, transition shift". */
+export const PERIOD_NAMES: Record<string, string[]> = {
+  'frc-2026-rebuilt': ['AUTO', 'SHIFT 1', 'SHIFT 2', 'SHIFT 3', 'SHIFT 4', 'END GAME'],
+  'ftc-2026-27-biobuzz': ['AUTO', 'TELEOP', 'TELEOP, FLOWERS open'],
+};

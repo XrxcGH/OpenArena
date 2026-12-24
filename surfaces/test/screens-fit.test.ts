@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MatchRecord, PublicState } from '../shared/model.js';
 import { findBrowser, startDisplay, type Display, type Page, type Shown } from './browser.js';
 import { stateWith } from './fixtures.js';
-import { periodNames, textProblems } from './text-fit.js';
+import { barNames, textProblems } from './text-fit.js';
 import { publicSeason } from '../../apps/core/src/season.js';
 
 const readPack = (id: string) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
@@ -220,7 +220,7 @@ async function check(name: string, periods: string[] = []): Promise<string[]> {
       }
       out.push(...(await textProblems(page)).map((p) => `${name}, ${size.height} ${theme}: ${p}`));
     }
-    const seen = periods.length ? await periodNames(page) : [];
+    const seen = periods.length ? await barNames(page) : [];
     out.push(...periods.filter((p) => !seen.includes(p)).map((p) => `${name}, ${size.height}: the bar does not name ${p}`));
   }
   return out;
