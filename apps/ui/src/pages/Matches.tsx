@@ -160,7 +160,7 @@ export function MatchesPage({ state }: PageProps) {
       setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null);
       setPackStations(r.ok && Array.isArray(r.stations) ? (r.stations as ScorerStationDefinition[]) : []);
     });
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
 
   const onField = Object.entries(state.matches.onField);
   const fields = state.event.settings?.fields ?? [];

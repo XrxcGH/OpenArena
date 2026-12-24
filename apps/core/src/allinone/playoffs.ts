@@ -8,17 +8,16 @@
  * the bracket moves only on a committed result.
  */
 
-import { formatAt, type AnyEnvelope, type EnvelopeInput, type MatchOutcome } from '@openarena/event-log';
+import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput, type MatchOutcome } from '@openarena/event-log';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  allianceCountNow,
   allianceMembers,
   answerProblem,
   bracketView,
   correctionInTheWay,
-  defaultChoice,
   emptyPlayoffs,
-  fewestPlayoffTeams,
   matchName,
   newPlayoffStart,
   nextClock,
@@ -148,18 +147,18 @@ export class Playoffs {
     const out = slice.selection.run ? selectionView(slice)!.out : (slice.notPlaying ?? []);
     const present = seedOrder.filter((t) => !out.includes(t)).length;
     const choices = allianceCountChoices(pack, teams, present);
-    const fallback = defaultChoice(pack, teams, { allianceCount: set.count, playoffFormat: this.e.settings()!.playoffFormat }, present);
-    const count = typeof input.allianceCount === 'number' ? input.allianceCount : (fallback?.count ?? 0);
-    // A count set for the event is the only one, unless there are too few teams for it.
-    if (set.count !== null && count !== set.count && fallback?.count === set.count) return refuse(PLAYOFF_SAYS.countIsSet(set.count));
-    const choice = choices.find((c) => c.count === count);
+    const own = allianceCountNow(state, this.e.pack()!);
+    const count = typeof input.allianceCount === 'number' ? input.allianceCount : own.count;
+    // A selection of an earlier version may start over with its own count, because the setting is locked while it runs.
+    const earlier = restarting && !slice.selection.run;
+    if (own.set && count !== own.count && !earlier) return refuse(PLAYOFF_SAYS.countIsSet(own.count));
+    if (own.problem && (!own.set || count === own.count)) return refuse(own.problem.join(' '));
+    const choice = count === own.count ? own : choices.find((c) => c.count === count);
     if (!choice) {
-      const need = fewestPlayoffTeams(pack, teams);
-      if (need !== null && choices.length === 0) return refuse(`${PLAYOFF_SAYS.tooFewForAny(Math.min(present, teams), need)} ${out.length > 0 && teams >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}`);
       if (pack.playoffFormats.some((f) => f.alliances === count)) return refuse(`${PLAYOFF_SAYS.tooFew(Math.min(present, teams), count)} ${PLAYOFF_SAYS.tooFewTodo}`);
       return refuse(PLAYOFF_SAYS.noFormat(count));
     }
-    const formatId = typeof input.formatId === 'string' && input.formatId ? input.formatId : (choice.formats.find((f) => f.id === fallback?.formatId) ?? choice.formats[0]!).id;
+    const formatId = typeof input.formatId === 'string' && input.formatId ? input.formatId : (choice.formats.find((f) => f.id === own.formatId) ?? choice.formats[0]!).id;
     if (!choice.formats.some((f) => f.id === formatId)) return refuse(PLAYOFF_SAYS.noFormat(count));
     const open = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification' && !DONE.has(r.state));
     if (open.length > 0 && input.confirmOpenMatches !== true) {
@@ -215,7 +214,7 @@ export class Playoffs {
   }
 
   /** Marks a team not taking part in the playoffs, or taking part again. Its qualification results and rank stay. */
-  setTakingPart(actor: Actor, input: { team?: unknown; takingPart?: unknown }): CommandResult {
+  setTakingPart(actor: Actor, input: { team?: unknown; takingPart?: unknown; confirm?: unknown }): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
     const slice = this.#slice;
@@ -225,7 +224,8 @@ export class Playoffs {
     if (slice.selection.run && slice.selection.status === 'open') return this.desk.takingPart(actor, team, takingPart);
     const problem = takingPartProblem(slice, team, takingPart);
     if (problem) return refuse(problem === PLAYOFF_SAYS.notInRankings(team) ? notSeededSays(this.d.state(), team) : problem);
-    if (slice.selection.status === 'none' && !takingPart && !selectionSeeds(this.d.state()).includes(team)) return refuse(notSeededSays(this.d.state(), team));
+    // Before the start this is LEFT in the roll call, which needs its second press here too.
+    if (slice.selection.status === 'none' && !takingPart) return this.desk.rollCall(actor, { team, state: 'left', confirm: input.confirm });
     const events = [this.#write(actor, 'alliances.selection.takingPart', { team, takingPart })];
     if (slice.selection.status === 'open') events.push(this.#updated(actor));
     return { ok: true, events, says: takingPart ? PLAYOFF_SAYS.back(team) : PLAYOFF_SAYS.out(team) };
@@ -344,6 +344,8 @@ export class Playoffs {
     if (gate) return gate;
     const slice = this.#slice;
     if (!slice.selection.run || slice.selection.status !== 'final') return refuse(PLAYOFF_SAYS.notFinished);
+    // Until then selection can be opened again, and the lineup would name teams of another alliance.
+    if (!slice.bracket.published) return refuse(PLAYOFF_SAYS.lineupLater);
     const { alliance } = input;
     const teams = Array.isArray(input.teams) ? input.teams.map(String) : [];
     if (typeof alliance !== 'number') return refuse('A lineup names the alliance and its teams.', 422);
@@ -402,16 +404,33 @@ export class Playoffs {
    * Moves the waiting bracket matches that can no longer start when planned:
    * an earlier match started late, or a result put more matches on the field.
    * Waits while a result is not posted, so a new time never gives it away.
+   * After the desk changed a break or the rest, matches also move earlier.
    */
   retime(actor: Actor): AnyEnvelope[] {
     const state = this.d.state();
     const { published, matchSeries } = this.#slice.bracket;
     if (!published || state.mode.fieldMode !== 'allInOne' || !this.e.pack() || !this.e.settings()) return [];
     if ([...unpostedMatches(state)].some((k) => matchSeries[k])) return [];
-    return Object.entries(playoffStarts(state, this.#pace(), this.d.now().getTime()))
+    const events = Object.entries(playoffStarts(state, this.#pace(), this.d.now().getTime(), this.#paceBefore))
       .map(([k, at]) => ({ record: state.matches.byKey[k]!, at }))
       .filter(({ record, at }) => Date.parse(record.match.scheduledStart) !== at)
       .map(({ record, at }) => this.#reschedule(actor, record, { scheduledStart: formatAt(new Date(at)) }));
+    this.#paceBefore = undefined;
+    return events;
+  }
+
+  /** The pace before the desk changed it, until the waiting matches have followed. */
+  #paceBefore: PlayoffPace | undefined;
+
+  /** Called before settings are saved. The answer is called after, and moves the waiting matches to the new pace. */
+  watchPace(): (actor: Actor) => void {
+    if (!this.#slice.bracket.published || !this.e.pack() || !this.e.settings()) return () => undefined;
+    const was = this.#pace();
+    return (actor) => {
+      if (canonicalize(was) === canonicalize(this.#pace())) return;
+      this.#paceBefore ??= was;
+      this.retime(actor);
+    };
   }
 
   /** Writes a waiting bracket match again, under the same key, with new sides or a new time. */

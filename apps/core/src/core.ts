@@ -766,6 +766,16 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
     seasonPack: () => engine.seasonPack(),
+    watchRules: () => {
+      const after = [apiDeps.day.watchBreaks(), playoffs!.watchPace(), () => feed.pointsChanged()];
+      return (by) => {
+        try {
+          for (const run of after) run({ roles: [by] });
+        } catch {
+          // The setting is on record. The next match sets the times again.
+        }
+      };
+    },
     now: nowFn,
   });
   const api = {

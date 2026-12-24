@@ -9,7 +9,7 @@
 
 import type { SeasonPack } from '@openarena/schemas';
 import type { OpenArenaState, PickClock, PlayoffsSlice, SelectionRun, SelectionSettings, SelectionStep } from '../state.js';
-import { playoffTeamCount, selectionSeeds, type AllianceView, type SelectionView } from './alliance-selection.js';
+import { allianceCountChoices, defaultChoice, fewestPlayoffTeams, playoffTeamCount, selectionSeeds, selectionView, type AllianceCountChoice, type AllianceView, type SelectionView } from './alliance-selection.js';
 import { officialAllianceCount, withByes } from './bracket-byes.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
 
@@ -243,7 +243,7 @@ class Machine {
       .map((x) => {
         const was = this.#wait.includes(x);
         const team = x.teams[0]!;
-        const st = x.teams.length > 1 ? 'partner' : this.#declined.has(team) ? 'captain' : was && !this.run.skippedCaptains ? 'skipped' : heirs ? '' : 'nobody';
+        const st = x.teams.length > 1 ? 'partner' : this.#declined.has(team) ? 'captain' : was && !this.run.skippedCaptains && this.#wait.includes(me) ? 'skipped' : heirs ? '' : 'nobody';
         return { alliance: this.#num(x), team, rank: this.#rank(team), st, was };
       });
   }
@@ -497,6 +497,42 @@ export function runBeforeStart(state: Pick<OpenArenaState, 'event' | 'matches' |
   return new Machine(seeds, { size: s.size, count, down: s.down, skippedCaptains: s.skippedCaptains, absent: state.playoffs?.notPlaying ?? [] }).view();
 }
 
+export interface AllianceCountNow {
+  /** The number of alliances that selection starts with. */
+  count: number;
+  /** The number the teams give while the event sets none. */
+  auto: number;
+  /** The event sets the number itself. Its alliances may then have fewer teams, and no other number starts. */
+  set: boolean;
+  formats: AllianceCountChoice['formats'];
+  formatId: string | null;
+  /** Why selection cannot start now, and what to do. */
+  problem: [string, string] | null;
+}
+
+/** The one answer to how many alliances there will be: for the settings page, roll call, the audience screen, and the start. */
+export function allianceCountNow(state: Pick<OpenArenaState, 'event' | 'matches' | 'scoring' | 'rankings' | 'schedule' | 'playoffs'>, season: Pack): AllianceCountNow {
+  const { count: own, size } = selectionSettings(state, season);
+  const pack = selectionPack(season, { size });
+  const p = state.playoffs;
+  const out = p?.selection.run ? selectionView(p)!.out : (p?.notPlaying ?? []);
+  const played = playoffTeamCount(state);
+  const present = Math.min(played, selectionSeeds(state).filter((t) => !out.includes(t)).length);
+  const playoffFormat = state.event.settings?.playoffFormat ?? null;
+  const auto = defaultChoice(pack, played, { allianceCount: null, playoffFormat }, present);
+  const count = own ?? auto?.count ?? 2;
+  const formats = own === null ? (allianceCountChoices(pack, played, present).find((c) => c.count === count)?.formats ?? []) : pack.playoffFormats.filter((f) => f.alliances === own).map((f) => ({ id: f.id, label: f.label }));
+  let problem: AllianceCountNow['problem'] = null;
+  if (own !== null && formats.length === 0) problem = [PLAYOFF_SAYS.noFormat(own), PLAYOFF_SAYS.changeCount];
+  // Each alliance needs a captain. The rest is the desk's choice.
+  else if (own !== null && present < own) problem = [PLAYOFF_SAYS.tooFew(present, own), PLAYOFF_SAYS.changeCount];
+  else if (own === null && !auto) {
+    const need = fewestPlayoffTeams(pack, played) ?? 0;
+    problem = [PLAYOFF_SAYS.tooFewForAny(present, need), out.length > 0 && played >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo];
+  }
+  return { count, auto: auto?.count ?? 2, set: own !== null, formats, formatId: (formats.find((f) => f.id === playoffFormat) ?? formats[0])?.id ?? null, problem };
+}
+
 /** The official number of alliances for the teams that played. */
 export const officialCountNow = (state: Pick<OpenArenaState, 'matches' | 'rankings' | 'scoring'>, pack: Pack): number | null => officialAllianceCount(pack, playoffTeamCount(state));
 
@@ -526,6 +562,5 @@ export function selectionScreen(state: OpenArenaState, pack: Pack | null): Selec
   }
   if (p.selection.status !== 'none' || !p.rollCall || (!p.rollCall.clock && p.rollCall.paged.length === 0)) return null;
   const use = selectionPack(pack, s);
-  const count = s.count ?? officialCountNow(state, pack) ?? 2;
-  return { ...runBeforeStart(state, pack, count), ...rest, phase: 'rollCall', clock: p.rollCall.clock, invited: null, backups: use.alliances!.backups, rollCall: rollCallView(state) };
+  return { ...runBeforeStart(state, pack, allianceCountNow(state, pack).count), ...rest, phase: 'rollCall', clock: p.rollCall.clock, invited: null, backups: use.alliances!.backups, rollCall: rollCallView(state) };
 }

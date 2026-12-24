@@ -205,6 +205,9 @@ describe('FRC alliances of 4', () => {
     }
     expect(view().done).toBe(true);
     await ok(d.desk, `${S}finish`);
+    // Selection can still be opened again, so a lineup now could name a team that ends up on another alliance.
+    expect(await no(d.desk, '/api/playoffs/lineup', { alliance: 1, teams: selectionView(slice())!.alliances[0]!.members!.slice(0, 3) })).toBe('Publish the bracket first. Then set who plays.');
+    expect(slice().lineups).toBeUndefined();
     const alliances = selectionView(slice())!.alliances;
     expect(alliances.map((a) => a.members!.length)).toEqual([4, 4, 4, 4]);
     expect(new Set(alliances.flatMap((a) => a.members)).size).toBe(16);
@@ -302,4 +305,71 @@ describe('FTC with three alliances', () => {
       await d.core.close();
     }
   }, 120_000);
+});
+
+describe('FRC with more alliances than full ones', () => {
+  let d: Desk;
+  const slice = () => d.core.state().playoffs;
+  const screen = () => publicPlayoffs(d.core.state(), d.core.engine.pack())!.screen!;
+  const rules = (changes: Record<string, unknown>, more = {}) => ok(d.admin, '/api/event/rules', { changes: Object.entries(changes).map(([key, value]) => ({ key, value })), ...more });
+  const startOf = (k: string) => Date.parse(d.core.state().matches.byKey[k]!.match.scheduledStart);
+  beforeAll(async () => {
+    d = await open('short', 'frc', 'frc-2026-alliance-score', 12);
+  }, 120_000);
+  afterAll(async () => {
+    await d.core.close();
+  });
+
+  it('marks a team as LEFT only at the second press, on the older route too', async () => {
+    const team = rollCallView(d.core.state()).missing[11]!;
+    expect(await no(d.desk, `${S}taking-part`, { team, takingPart: false })).toBeTruthy();
+    expect(count(d.core.state(), 'left')).toBe(0);
+    await ok(d.desk, `${S}taking-part`, { team, takingPart: false, confirm: true });
+    expect(count(d.core.state(), 'left')).toBe(1);
+    await ok(d.desk, `${S}taking-part`, { team, takingPart: true });
+  });
+
+  it('starts with the number that the settings and the audience screen show, or says why not', async () => {
+    await rules({ 'selection.teamsPerAlliance': 4, 'selection.allianceCount': 4, 'selection.clock': 'off', 'selection.breakSec': 0 });
+    await ok(d.desk, '/api/playoffs/roll-call/clock', { action: 'start' });
+    const all = rollCallView(d.core.state()).missing;
+    for (const team of all.slice(3)) await ok(d.desk, '/api/playoffs/roll-call', { team, state: 'left', confirm: true });
+    await everyoneHere(d.desk, () => d.core.state());
+    // Three teams are not enough for four captains, and another number never starts instead.
+    expect(await no(d.desk, `${S}start`)).toBe('3 teams is too few for 4 alliances. Choose another number of alliances on the Event page.');
+    for (const team of all.slice(3)) await ok(d.desk, '/api/playoffs/roll-call', { team, state: 'here' });
+    expect(screen().alliances).toHaveLength(4);
+    expect((await ok(d.desk, `${S}start`)).says).toBe('Alliance selection started with 4 alliances.');
+    expect(screen().alliances).toHaveLength(4);
+  });
+
+  it('plays with short alliances', async () => {
+    const view = () => runView(slice().selection.seedOrder, slice().selection.run!);
+    for (let i = 0; i < 30 && !view().done; i += 1) {
+      const v = view();
+      if (v.none) await ok(d.desk, `${S}step`, { action: 'noTeam' });
+      else {
+        await ok(d.desk, `${S}invite`, { team: v.best!.team });
+        await ok(d.desk, `${S}step`, { action: 'joins' });
+      }
+    }
+    expect(view().alliances.map((a) => a.length)).toEqual([3, 3, 3, 3]);
+    await ok(d.desk, `${S}finish`);
+    await ok(d.desk, '/api/playoffs/bracket/publish');
+    await play(d, 'sf1m1');
+    d.clock.ms += 5 * 60_000;
+    await play(d, 'sf2m1');
+  });
+
+  it('moves the next match with its break and the rest, later and earlier, and the log gives the same times', async () => {
+    const official = startOf('sf3m1');
+    await rules({ 'playoffs.break.double-4.M3': 40 });
+    expect(startOf('sf3m1') - official).toBe(25 * 60_000);
+    await rules({ 'playoffs.break.double-4.M3': 15 });
+    expect(startOf('sf3m1')).toBe(official);
+    await rules({ 'playoffs.break.double-4.M3': 0, 'playoffs.restMin': 0 }, { reason: 'Running late', adminCode: CODE });
+    expect(startOf('sf3m1')).toBeLessThan(official);
+    expect(startOf('sf3m1')).toBeGreaterThanOrEqual(d.clock.ms + d.core.engine.pack()!.fieldResetSec * 1000);
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
 });

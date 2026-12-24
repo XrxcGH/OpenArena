@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { breakContentSec, dayFacts, daySeason, followSettings, lateWays, newTimes, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { breakContentSec, dayFacts, daySeason, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -112,6 +112,22 @@ export class Day {
     const status = this.d.state().playoffs?.selection.status ?? 'none';
     if (status !== 'none' && !same([before.selection, before.playoffs?.formatId], [after.selection, after.playoffs?.formatId])) return 'Alliance selection has started. It can no longer change.';
     return null;
+  }
+
+  /** Called before settings are saved. The answer is called after, and gives the saved plan the playoff breaks that changed. */
+  watchBreaks(): (actor: Actor) => void {
+    const read = () => playoffBreaks(seasonOf(this.e)?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId);
+    const was = read();
+    return (actor) => {
+      const saved = this.d.state().schedule.day;
+      if (!saved?.plan.playoffs) return;
+      const now = read();
+      const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => was[id] !== now[id]);
+      if (changed.length === 0) return;
+      const breaks = { ...saved.plan.playoffs.breaks, ...Object.fromEntries(changed.map((id) => [id, (now[id] ?? 0) / 60_000])) };
+      const byRole = byOf(actor, ['admin', 'desk']);
+      this.#write('desk.day.saved', { rev: saved.rev + 1, plan: { ...saved.plan, playoffs: { ...saved.plan.playoffs, breaks } }, change: 'Playoff break', ...(saved.draftId ? { draftId: saved.draftId } : {}), byRole }, byRole);
+    };
   }
 
   async schedule(actor: Actor, gone: () => boolean): Promise<CommandResult> {

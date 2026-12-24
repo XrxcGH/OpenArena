@@ -70,6 +70,18 @@ describe('a skipped alliance', () => {
     expect([officialSelection(frc).skippedCaptains, officialSelection(ftc).skippedCaptains]).toEqual([false, true]);
   });
 
+  it('is the only one that a skipped captain is closed to: an alliance that was not skipped may invite it', () => {
+    // Round 1 from the last alliance up: 8, 7 and 6 pick, 5 is skipped, and 4 is next.
+    const { r, v } = after('J9 J10 J11 S', { down: [false, false, true] });
+    expect(v).toMatchObject({ now: 4, asked: false, wait: [5] });
+    expect(v.caps.find((c) => c.alliance === 5)).toMatchObject({ st: '', was: true });
+    expect(inviteProblem(S24, r, T(5))).toBeNull();
+    // Skipped too, 4 is asked again and may not.
+    const both = after('J9 J10 J11 S S L J12 L', { down: [false, false, true] });
+    expect(both.v).toMatchObject({ now: 4, asked: true });
+    expect(inviteProblem(S24, both.r, T(5))).toContain('was skipped in this round');
+  });
+
   it('may not invite a captain who has a partner, or that partner', () => {
     const { r } = after('J9 J10 J11 S J12');
     expect(inviteProblem(S24, r, T(5))).toContain('already has a partner');

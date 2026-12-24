@@ -10,13 +10,17 @@ import { MatchesPage } from '../../src/pages/Matches.js';
 const { state, desk, replies } = (window as unknown as { given: { state: Parameters<typeof MatchesPage>[0]['state']; desk: DeskContextValue['desk']; replies: Record<string, unknown> } }).given;
 window.fetch = async (path) => new Response(JSON.stringify(replies[String(path).split('?')[0]!] ?? { ok: true }));
 
-createRoot(document.getElementById('root')!).render(
+const root = createRoot(document.getElementById('root')!);
+/** Draws the page for a newer state, as the poll does. The test calls it too. */
+const show = (now: typeof state) => root.render(
   <DeskContext.Provider value={{ desk, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false }}>
     <div className="nav" />
     <div className="page-wrap">
       <main className="page">
-        <MatchesPage state={state} />
+        <MatchesPage state={now} />
       </main>
     </div>
   </DeskContext.Provider>,
 );
+(window as unknown as { show: typeof show }).show = show;
+show(state);

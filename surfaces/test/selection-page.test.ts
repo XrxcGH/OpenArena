@@ -52,6 +52,10 @@ describe('the alliance selection screen', () => {
     expect(selectionPage(done, T0)).toMatchObject({ title: 'THE ALLIANCES', kind: 'backups', plate: { top: 'ALL PICKED' } });
     expect(selectionPage(done, T0).rows[1]!.cells[2]).toEqual({ kind: 'none' });
     expect(selectionPage({ ...done, backups: false }, T0).kind).toBe('picked');
+    // A team that said no, or has left, cannot come in as a backup.
+    const no = { ...done, list: [{ team: '99903', rank: 3, st: 'no' as const }, ...done.list.filter((t) => t.team !== '99903')] };
+    expect(selectionPage(no, T0).teams.map((t) => t.team)).toEqual(selectionPage(done, T0).teams.map((t) => t.team).filter((t) => t !== '99903'));
+    expect(selectionPage({ ...done, list: [{ team: '99903', rank: 3, st: 'no' }] }, T0).kind).toBe('picked');
   });
 
   it('sounds once at the warning and once at the end, never after a jump', () => {

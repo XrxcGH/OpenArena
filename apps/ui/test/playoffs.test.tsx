@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { foldSelection, initialState, missingManualCount, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
+import { allianceCountNow, foldSelection, selectionScreen, initialState, missingManualCount, playoffWrites, type DeskInfo, type MatchResult, type OpenArenaState, type PlayoffAnswer, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { InvitePanel, PlayoffsBoard, countChoice } from '../src/pages/Playoffs.js';
 import { Lineups } from '../src/pages/playoffs/Lineups.js';
+import { AllianceSettings } from '../src/pages/playoffs/SelectionSettings.js';
 import { PAGES } from '../src/pages/index.js';
 
 const load = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8')) as SeasonPack;
@@ -151,6 +152,46 @@ describe('the Alliances and playoffs page', () => {
     expect(lineups.match(/SITS OUT/g)).toHaveLength(2);
     s.playoffs.lineups = { 1: ['99908', '99901', '99903'] };
     expect(renderToString(<Lineups state={s} act={act} middle />)).toMatch(/>99906<small>SITS OUT/);
+  });
+
+  it('puts a backup in the place of the team it replaces, when nobody has set who plays', () => {
+    const s = running(3, 2, ['99903', '99904', '99905', '99906']);
+    s.playoffs.selection.status = 'final';
+    s.playoffs.backups = [{ eventId: 'b1', alliance: 1, replaced: '99903', backup: '99909' }];
+    const page = renderToString(<Lineups state={s} act={{ busy: false } as Parameters<typeof Lineups>[0]['act']} middle />);
+    expect(page).toMatch(/>99909<small>STATION 1</);
+    expect(page).toMatch(/>99901<small>STATION 2</);
+    expect(page).toMatch(/>99903<small>SITS OUT/);
+  });
+
+  it('never offers a team that said no as a backup', () => {
+    const s = publishedState();
+    s.playoffs.selection.run = { ...running(3, 4).playoffs.selection.run!, steps: [{ kind: 'no', team: '99906' }, { kind: 'join', team: '99905' }] };
+    const page = html(s, frc);
+    const backups = page.slice(page.indexOf('Backup teams, in rank order'));
+    expect(backups).toContain('99907');
+    expect(backups).not.toContain('99906');
+  });
+
+  it('shows one number of alliances on the settings, in roll call, and to the audience', () => {
+    const act = { busy: false } as Parameters<typeof AllianceSettings>[0]['act'];
+    const s = ranked();
+    s.playoffs.rollCall = { here: SEEDS, paged: [], clock: OFF };
+    const three = (count: number | null) => {
+      s.event.settings = { ...s.event.settings, allianceCount: count } as never;
+      const pressed = renderToString(<AllianceSettings state={s} pack={frc} act={act} />).match(/aria-pressed="true"><span class="[^"]*">(\d)</)![1];
+      return [Number(pressed), Number(html(s, frc).match(/(\d+) ALLIANCES OF 3/)![1]), selectionScreen(s, frc)!.alliances.length, allianceCountNow(s, frc).count];
+    };
+    expect(three(null)).toEqual([3, 3, 3, 3]);
+    // 12 teams for 8 alliances: the desk chose it, so some have fewer teams.
+    expect(three(8)).toEqual([8, 8, 8, 8]);
+    expect(html(s, frc)).not.toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
+    // With 7 teams there is no captain for alliance 8, and the page says so before START.
+    s.playoffs.notPlaying = SEEDS.slice(7);
+    s.playoffs.rollCall.here = SEEDS.slice(0, 7);
+    expect(html(s, frc)).toContain('7 teams is too few for 8 alliances.');
+    expect(html(s, frc)).toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
+    expect(renderToString(<AllianceSettings state={s} pack={frc} act={act} />)).toContain('Selection cannot start. 7 teams is too few for 8 alliances.');
   });
 
   it('goes to the season\'s count, not the smallest, when marking teams out rules out the one shown', () => {

@@ -132,7 +132,8 @@ export function selectionPage(s, nowMs) {
   const paged = s.rollCall?.teams.filter((t) => s.rollCall?.paged.includes(t.team)) ?? [];
   if (before && paged.length) return withList('page', 'COME TO THE FIELD', paged.map((t) => ({ team: t.team, rank: t.rank, look: 'page', next: false })));
   if (done) {
-    const spare = s.backups ? s.list.filter((t) => t.st !== 'gone').slice(0, BACKUPS) : [];
+    // A team that said no cannot come in as a backup.
+    const spare = s.backups ? s.list.filter((t) => t.st === '').slice(0, BACKUPS) : [];
     return spare.length ? withList('backups', 'BACKUP TEAMS', spare.map((t) => ({ team: t.team, rank: t.rank, look: '', next: false }))) : withList('picked', '', []);
   }
 

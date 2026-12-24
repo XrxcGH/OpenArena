@@ -289,6 +289,9 @@
   align-items: center;
   gap: var(--space-4);
 }
+.evs-level.fixable {
+  grid-template-columns: 170px minmax(0, 1fr) 110px;
+}
 .evs-level b {
   padding-left: 4px;
   font: 800 17px/1 var(--font-head);

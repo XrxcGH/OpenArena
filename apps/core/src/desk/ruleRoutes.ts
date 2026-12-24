@@ -1,6 +1,6 @@
 /** The values an event sets for itself: match lengths, points, ranking bonuses, alliance size, rests, and breaks. Every change is checked here, whatever the page showed. */
 
-import { packWithRules, planChanges, settingRows, type RuleChange, type SettingRow } from '@openarena/domain';
+import { eventValue, packWithRules, planChanges, settingRows, tightSays, type RuleChange, type SettingRow } from '@openarena/domain';
 import { validatePack } from '@openarena/schemas';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str, type Ctx } from './request.js';
@@ -31,7 +31,7 @@ export function ruleRoutes(kit: DeskKit): void {
     const byDesk = keys.length > 0 && keys.every((k) => rows()?.find((r) => r.key === k)?.byDesk);
     if (!(byDesk && !ctx.session?.roles.includes('admin') ? needDesk(ctx) : needAdmin(ctx))) return;
     const by = ctx.session?.roles.includes('admin') ? 'admin' : 'desk';
-    const wanted = (fix ? [ctx.body.change] : ctx.body.changes) as Array<{ key: string; value: unknown }>;
+    const wanted = (fix ? [ctx.body.change] : ctx.body.changes) as Array<{ key: string; value: unknown; from?: unknown }>;
     if (!Array.isArray(wanted) || wanted.length === 0 || wanted.length > 200 || wanted.some((w) => typeof w !== 'object' || w === null || typeof w.key !== 'string')) return refuse(ctx, 400, 'Send the settings to change.');
     /** Null once it has refused. Asked again after the code check, because a match may have been loaded while it ran. */
     const plan = () => {
@@ -65,6 +65,12 @@ export function ruleRoutes(kit: DeskKit): void {
     const { digest: _digest, ...made } = packWithRules(deps.seasonPack()!, next, p.event.eventTier ?? settings!.eventTier);
     const broken = validatePack(made);
     if (broken.length > 0) return refuse(ctx, 409, broken[0]!.message, { problems: broken.map((b) => b.message) });
+    if (ctx.body.keepTimes !== true) {
+      const tight = tightSays(deps.state(), packWithRules(deps.seasonPack()!, rules, settings!.eventTier), made);
+      if (tight) return refuse(ctx, 409, tight, { ask: 'keepTimes' });
+    }
+    const follow = deps.watchRules();
+    const level = p.event.eventTier === undefined ? [] : [{ key: 'event.tier', from: eventValue('event.tier', settings!), to: p.event.eventTier }];
     if (Object.keys(p.event).length > 0) {
       const event = { ...deps.events.event!, ...p.event };
       const problems = deps.settingsProblems(event);
@@ -73,7 +79,9 @@ export function ruleRoutes(kit: DeskKit): void {
       configChanged('event', 'admin');
       setupChanged();
     }
-    if (p.rules.length > 0) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], byRole: by, ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', by);
+    // A fix is always on record with its reason, also one of the event level, which is kept with the event.
+    if (p.rules.length > 0 || (fix && level.length > 0)) write('desk.settings.applied', { changes: p.rules satisfies RuleChange[], ...(fix && level.length > 0 ? { event: level } : {}), byRole: by, ...(reason ? { reason } : {}), ...(fix ? { fix: true, headRefereeAgreed: true } : {}) }, 'private', by);
+    follow(by);
     answer(ctx);
   };
 

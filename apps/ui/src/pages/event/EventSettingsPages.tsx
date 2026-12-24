@@ -96,8 +96,8 @@ export function Footer({ rules, shown, onReset, resetWords, lockWords }: { rules
         <button type="button" onClick={rules.putBack}>
           PUT IT BACK
         </button>
-        <button type="button" onClick={rules.tryAgain}>
-          TRY AGAIN
+        <button type="button" onClick={rules.anyway ?? rules.tryAgain}>
+          {rules.anyway ? 'SAVE ANYWAY' : 'TRY AGAIN'}
         </button>
       </footer>
     );
@@ -262,9 +262,14 @@ export function AreaPage({ area, rules, rows, event }: { area: SettingArea; rule
         </nav>
       ) : null}
       {tier ? (
-        <div className="evs-level">
+        <div className={`evs-level${!tier.lockState.open && tier.lockState.fix ? ' fixable' : ''}`}>
           <b>EVENT LEVEL</b>
           <Choices row={tier} off={!tier.lockState.open} on={{ set: (row, value) => (own.length > 0 ? setLevel(row.choices!.find((c) => c.value === value)!) : on.set(row, value)) }} />
+          {!tier.lockState.open && tier.lockState.fix ? (
+            <button type="button" className="evs-fix" onClick={() => on.fix(tier)}>
+              FIX
+            </button>
+          ) : null}
         </div>
       ) : null}
       {breaks && counts.length > 1 ? (

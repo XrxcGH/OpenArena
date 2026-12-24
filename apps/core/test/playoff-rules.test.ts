@@ -308,7 +308,7 @@ describe('teams not taking part in the playoffs', () => {
   let core: RunningCore;
   let c: Crew;
   let seeds: string[];
-  const mark = (team: string, takingPart: boolean) => c.desk.post('/api/playoffs/selection/taking-part', { team, takingPart });
+  const mark = (team: string, takingPart: boolean) => c.desk.post('/api/playoffs/selection/taking-part', { team, takingPart, ...(takingPart ? {} : { confirm: true }) });
   const captains = () => selectionView(core.state().playoffs)!.alliances.map((a) => a.captain);
 
   beforeAll(async () => {

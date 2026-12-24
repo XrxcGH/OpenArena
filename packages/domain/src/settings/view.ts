@@ -4,7 +4,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import type { EventSettings } from '../event.js';
 import type { OpenArenaState } from '../state.js';
 import { settingLock, type LockState } from './locks.js';
-import { eventPatch, eventValue, settingDefs, settingProblem, settingWords, type EventRules, type RuleValue, type SettingDef } from './rules.js';
+import { eventPatch, eventValue, isChanged, settingDefs, settingProblem, settingWords, type EventRules, type RuleValue, type SettingDef } from './rules.js';
 
 export interface SettingRow extends SettingDef {
   value: RuleValue | null;
@@ -18,7 +18,7 @@ export interface SettingRow extends SettingDef {
 export function settingRows(pack: SeasonPack, settings: EventSettings, rules: EventRules | undefined, state: OpenArenaState): SettingRow[] {
   return settingDefs(pack, settings).map((def) => {
     const value = def.home === 'event' ? eventValue(def.key, settings) : (rules?.[def.key] ?? def.start);
-    return { ...def, value, words: settingWords(def, value), changed: def.officialValue !== null && value !== def.officialValue, lockState: settingLock(def, state) };
+    return { ...def, value, words: settingWords(def, value), changed: isChanged(def, value), lockState: settingLock(def, state) };
   });
 }
 
@@ -34,9 +34,10 @@ export type ChangePlan = { ok: true; rules: RuleChange[]; event: Partial<EventSe
 /**
  * Checks a list of changes as one: all of them, or none. `fix`: FIX A MISTAKE,
  * for one value whose lock still allows it. Changing the event level puts every
- * ranking bonus back to the number of that level.
+ * ranking bonus back to the number of that level. `from`: the value it must
+ * still have, so an undo never takes back what another window changed.
  */
-export function planChanges(rows: readonly SettingRow[], rules: EventRules | undefined, wanted: ReadonlyArray<{ key: string; value: unknown }>, fix = false): ChangePlan {
+export function planChanges(rows: readonly SettingRow[], rules: EventRules | undefined, wanted: ReadonlyArray<{ key: string; value: unknown; from?: unknown }>, fix = false): ChangePlan {
   const out: RuleChange[] = [];
   let event: Partial<EventSettings> = {};
   let needsCode = false;
@@ -50,6 +51,7 @@ export function planChanges(rows: readonly SettingRow[], rules: EventRules | und
     const problem = w.value === null ? null : settingProblem(row, w.value);
     if (problem) return { ok: false, says: problem };
     if (fix ? !row.lockState.fix : !row.lockState.open) return { ok: false, says: `${row.label}: ${fix && row.lockState.open ? 'THIS IS NOT LOCKED. CHANGE IT ON ITS PAGE' : row.lockState.says}` };
+    if (w.from !== undefined && w.from !== row.value) return { ok: false, says: `${row.label} WAS CHANGED IN ANOTHER WINDOW` };
     needsCode ||= row.lockState.needsCode === true;
     const value = (w.value ?? row.start) as RuleValue | null;
     // The start value here is the old level's, so a bonus sent with a new level is kept as it was sent.
