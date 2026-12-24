@@ -8,7 +8,7 @@ import { json, refuse, str } from './request.js';
 import { noteAuthorityTaken, noteDevicesSetUp } from './tls.js';
 
 export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configChanged }: DeskKit): void {
-  on('POST', '/api/settings/network', (ctx) => {
+  on('POST', '/api/settings/network', async (ctx) => {
     if (!needAdmin(ctx)) return;
     const raw = ctx.body.bindings;
     if (!Array.isArray(raw)) return refuse(ctx, 400, 'Send the networks to serve on.');
@@ -26,7 +26,7 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     // A save that changes nothing stamps nothing, so it never raises the restart notice.
     const ms = deps.machine.settings;
     if (bindingsKey(bindings) === bindingsKey(ms.bindings) && port === ms.port) return json(ctx, 200, { ok: true, restartNeeded: false, says: 'Nothing changed.' });
-    deps.machine.update({ bindings, port, networkChangedAt: deps.now().toISOString() });
+    await deps.machine.update({ bindings, port, networkChangedAt: deps.now().toISOString() });
     configChanged('network', 'admin');
     json(ctx, 200, { ok: true, restartNeeded: true, says: says('setup.restartNeeded') });
   });
@@ -36,7 +36,7 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     const on = ctx.body.trustBrowsersOnThisComputer;
     if (typeof on !== 'boolean') return refuse(ctx, 400, 'Choose on or off.');
     if (on && !(await stepUp(ctx))) return;
-    deps.machine.update({ trustBrowsersOnThisComputer: on });
+    await deps.machine.update({ trustBrowsersOnThisComputer: on });
     configChanged('deskTrust', 'admin');
     json(ctx, 200, { ok: true, trustBrowsers: on, says: on ? 'Every browser on this computer now acts as the desk.' : 'Browsers on this computer now sign in as Desk with the admin code. The OpenArena window is still the desk.' });
   });
@@ -51,34 +51,32 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
       if (!(await stepUp(ctx))) return;
       if (deps.access.codeTooEasy()) return refuse(ctx, 409, says('robot.easyCode'));
     }
-    deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
+    // Off stops the robot at once, whatever the disk does with the switch.
+    if (!on) deps.onExperimentalChange(on);
+    await deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
     configChanged('experimental', 'admin');
-    deps.onExperimentalChange(on);
+    if (on) deps.onExperimentalChange(on);
     json(ctx, 200, { ok: true, experimental: deps.machine.settings.experimental });
   });
 
-  on('POST', '/api/settings/devices-set-up', (ctx) => {
+  on('POST', '/api/settings/devices-set-up', async (ctx) => {
     if (!needDesk(ctx)) return;
     const tls = deps.lan().tls;
     if (tls) {
-      noteDevicesSetUp(deps.machine.dir, tls.caFingerprint);
+      await noteDevicesSetUp(deps.machine.dir, tls.caFingerprint);
       tls.authorityReplacedAt = null;
       tls.authorityWhy = null;
     }
     json(ctx, 200, { ok: true });
   });
 
-  on('GET', '/cert/openarena-local-ca.cer', (ctx) => {
+  on('GET', '/cert/openarena-local-ca.cer', async (ctx) => {
     const tls = deps.lan().tls;
     if (!tls) {
       ctx.res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return void ctx.res.end('OpenArena is not serving the network yet, so there is no certificate to set up.\n');
     }
-    try {
-      noteAuthorityTaken(deps.machine.dir, tls.caFingerprint);
-    } catch (err) {
-      console.warn(`OpenArena could not note that a device took the certificate: ${(err as Error).message}`);
-    }
+    await noteAuthorityTaken(deps.machine.dir, tls.caFingerprint).catch((err: Error) => console.warn(`OpenArena could not note that a device took the certificate: ${err.message}`));
     ctx.res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="openarena-local-ca.cer"', 'Cache-Control': 'no-store' });
     ctx.res.end(tls.caDer);
   });

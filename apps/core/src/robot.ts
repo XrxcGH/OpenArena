@@ -930,6 +930,11 @@ export class RobotService {
   }
 
   /** At shutdown: stop the robot and close the socket. */
+  /** Resolves once the bench records asked for are on the disk or refused. */
+  async benchSaved(): Promise<void> {
+    await this.benchSvc?.saved();
+  }
+
   shutdown(): void {
     this.stopBench('admin');
     this.benchSvc?.close();

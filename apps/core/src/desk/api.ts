@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { says } from '@openarena/domain';
 import { asking } from '../answers.js';
+import { Line } from '../folder.js';
 import { LogWriteError } from '../log.js';
 import { alertRoutes } from './alertRoutes.js';
 import { eventRoutes } from './eventRoutes.js';
@@ -16,7 +17,12 @@ import { json, readBody, refuse, requestContext, sameOrigin } from './request.js
 import { sessionRoutes } from './sessionRoutes.js';
 import { settingsRoutes } from './settingsRoutes.js';
 
+/** Never behind a setup page's save: sign-ins, the banner, the status card, and what guards itself (eventSwitch.ts). */
+const AT_ONCE = /^\/api\/(session|emergency|status-card|core|events)(\/|$)/;
+
 export function createDeskApi(deps: DeskDeps) {
+  /** Setup changes, one after another: each is checked on what the one before it saved. */
+  const setup = new Line();
   const kit = createDeskKit(deps);
   const { routes } = kit;
   const deskInfo = createDeskInfo(deps);
@@ -46,7 +52,7 @@ export function createDeskApi(deps: DeskDeps) {
         ctx.body = body;
       }
       try {
-        await handler(ctx);
+        await (method === 'POST' && !AT_ONCE.test(url.pathname) ? setup.add(async () => handler(ctx)) : handler(ctx));
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;

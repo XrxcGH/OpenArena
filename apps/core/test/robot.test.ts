@@ -30,7 +30,7 @@ beforeAll(async () => {
     { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true },
   );
   // The machine's experimental switch is set on the Settings page with the admin code; the bench starts with it on.
-  core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+  await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
   inHouseEvent(core);
   clock = performance.now();
 });
@@ -159,7 +159,7 @@ describe('experimental FTC robot control in the core', () => {
     const d = mkdtempSync(join(tmpdir(), 'openarena-robot-restart-'));
     const cfg = { dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'restart', program: 'ftc', version: 'test', lan: false };
     const first = await startCore(cfg, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
-    first.machine.update({ experimental: { ...first.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await first.machine.update({ experimental: { ...first.machine.settings.experimental, ftcRobotControlUnverified: true } });
     inHouseEvent(first);
     expect((await first.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true })).ok).toBe(true);
     // A crash, not a planned close (which turns robot control off first): the log still says robot control was on.
@@ -208,7 +208,7 @@ describe('robot control gates', () => {
   it('enforces the event gates: the wizard done, in-house, all-in-one, never official, and a named field lead', async () => {
     const d = mkdtempSync(join(tmpdir(), 'openarena-robot-gates-'));
     const c = await startCore({ dataDir: join(d, 'data'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'gates', program: 'ftc', version: 'test', lan: false }, { verifyAdminCode: adminCodeVerifierFor(CODE), robotManualLoop: true });
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     const body = { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
     const says = async () => {
       const r = await c.robot.act('setting', body);
@@ -279,7 +279,7 @@ describe('robot control gates', () => {
     const body = { value: 'test', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true };
     const off = await c.robot.act('setting', body);
     expect(!off.ok && off.says).toMatch(/experimental and unverified. An admin must turn on the unverified switch/);
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     // OpenArena ships with no codes, so nothing turns robot control on until the admin code is set.
     const noCode = await c.robot.act('setting', body);
     expect(!noCode.ok && noCode.says).toMatch(/No admin code is set/);
@@ -301,7 +301,7 @@ describe('robot control gates', () => {
     expect(refused.body.says).toBe(says);
     expect(c.machine.settings.experimental.ftcRobotControlUnverified).toBe(false);
     // With the machine switch already on (an older setup), the event's own switch refuses too.
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     const body = { transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, fieldLeadConfirmed: true };
     for (const value of ['test', 'on']) expect((await c.robot.act('setting', { ...body, value, adminCode: '2027' })).ok).toBe(false);
     expect(await c.robot.act('setting', { ...body, value: 'test', adminCode: '2027' })).toMatchObject({ ok: false, says });
@@ -382,7 +382,7 @@ describe('robot control and the one admin code', () => {
     const flip = await admin.post('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: 'robot1' });
     expect(flip).toMatchObject({ status: 409, body: { says: 'Robot control needs an admin code that is hard to guess. Use at least 8 characters, and more than a common word with numbers. Change it on the Roles and access page first.' } });
     // An older setup that has the switch on.
-    c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await c.machine.update({ experimental: { ...c.machine.settings.experimental, ftcRobotControlUnverified: true } });
     expect(await admin.post('/api/robot/setting', { ...BODY, adminCode: 'robot1' })).toMatchObject({ status: 409, body: { says: expect.stringMatching(/hard to guess/) } });
     expect(c.robot.view().setting.value).toBe('off');
   });

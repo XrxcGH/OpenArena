@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@openarena/domain';
-import { atomicWrite, atomicWriteLater, Line } from '../folder.js';
+import { atomicWrite, atomicWriteLater, jsonText, Line } from '../folder.js';
 import { asking } from '../answers.js';
 import { SetupWriteError } from './eventStore.js';
 
@@ -58,12 +58,22 @@ export class MachineStore {
 
   /** With mirror, `${name}.bak` gets the same text, so the copy always equals the last good write. */
   writeJson(name: string, value: unknown, opts: { mirror?: boolean } = {}): void {
-    const text = `${JSON.stringify(value, null, 2)}\n`;
+    const text = jsonText(value);
     atomicWrite(this.path(name), text);
     if (opts.mirror) atomicWrite(this.path(`${name}.bak`), text);
   }
 
-  /** From here on writeLater does not hold up this thread. */
+  /** writeJson for what is in force only once it is on the disk: rejects when the disk refuses it, and the core goes on meanwhile. */
+  async saveJson(name: string, value: unknown, opts: { mirror?: boolean } = {}): Promise<void> {
+    if (!this.#later) return this.writeJson(name, value, opts);
+    const text = jsonText(value);
+    await this.line.add(async () => {
+      await atomicWriteLater(this.path(name), text);
+      if (opts.mirror) await atomicWriteLater(this.path(`${name}.bak`), text);
+    });
+  }
+
+  /** From here on writeLater and saveJson do not hold up this thread. */
   runLater(): void {
     this.#later = true;
   }
@@ -77,7 +87,7 @@ export class MachineStore {
       this.writeJson(name, value);
       return Promise.resolve();
     }
-    const text = `${JSON.stringify(value, null, 2)}\n`;
+    const text = jsonText(value);
     this.#going.set(name, text);
     const done = this.line.add(async () => {
       // A newer one is on its way and says all this one does.
@@ -111,15 +121,17 @@ export class MachineStore {
     return this.#settings;
   }
 
-  update(patch: Partial<MachineSettings>): MachineSettings {
-    // The file first, as in EventStore: a change the disk refuses is not in force either.
-    const next = { ...this.#settings, ...patch };
-    try {
-      this.writeJson('settings.json', next);
-    } catch (err) {
-      throw new SetupWriteError(err);
-    }
-    this.#settings = next;
-    return next;
+  /** The file first, as in EventStore: a change the disk refuses is not in force either. */
+  update(patch: Partial<MachineSettings>): Promise<MachineSettings> {
+    return this.line.add(async () => {
+      const next = { ...this.#settings, ...patch };
+      try {
+        await atomicWriteLater(this.path('settings.json'), jsonText(next));
+      } catch (err) {
+        throw new SetupWriteError(err);
+      }
+      this.#settings = next;
+      return next;
+    });
   }
 }

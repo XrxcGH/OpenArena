@@ -34,18 +34,18 @@ function mergeTeams(existing: Team[], incoming: Team[]): Team[] {
 }
 
 export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen, stepUp, configChanged, setupChanged }: DeskKit): void {
-  on('POST', '/api/wizard/finish', (ctx) => {
+  on('POST', '/api/wizard/finish', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const event = deps.events.event;
     const missing = wizardMissing(event, deps.access.hasCode());
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
-    if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+    if (!event.wizardCompletedAt) await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
     configChanged('wizard', 'admin');
     setupChanged();
     json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
   });
 
-  on('POST', '/api/event/settings', (ctx) => {
+  on('POST', '/api/event/settings', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const patch = (ctx.body.settings ?? {}) as Partial<StoredEvent>;
     if (typeof patch !== 'object' || patch === null) return refuse(ctx, 400, 'Send the settings to save.');
@@ -74,7 +74,8 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
-    deps.events.saveEvent(next);
+    const since = await deps.events.saveEvent(next, () => deps.settingsProblems(next));
+    if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
@@ -95,14 +96,16 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
     // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
-    const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
+    const next: StoredEvent = { ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem };
+    const [since] = await deps.events.saveEvent(next, () => [modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason)].filter((r) => r !== null));
+    if (since) return refuse(ctx, 409, since);
     try {
       write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
       write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
       await deps.saved();
     } catch (err) {
       try {
-        deps.events.saveEvent(event);
+        await deps.events.saveEvent(event);
       } catch {
         // The log's error is the one to report.
       }
@@ -127,6 +130,21 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
   };
 
+  /** Saves a checked list, unless a match or a pit changed meanwhile so that it no longer may be. Null after that refusal; otherwise as pitsAfter. */
+  const saveTeams = async (ctx: Ctx, teams: Team[]): Promise<Record<string, unknown> | null> => {
+    let refused = false;
+    let pits: Record<string, unknown> | null = null;
+    const problems = await deps.events.saveTeams(teams, () => {
+      const list = deps.teamListProblems(teams);
+      if (list.length > 0) return list;
+      pits = pitsAfter(ctx, teams);
+      refused = pits === null;
+      return refused ? [''] : [];
+    });
+    if (!refused && problems.length > 0) refuse(ctx, 409, problems[0]!, { problems });
+    return problems.length > 0 ? null : pits;
+  };
+
   /** With a pit layout, imported pits are places on it. Says what became of them. */
   const placeImported = (teams: readonly Team[]): string => {
     const { pits, schedule } = deps.state();
@@ -138,7 +156,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     return typedPitWords(r);
   };
 
-  on('POST', '/api/teams/import', (ctx) => {
+  on('POST', '/api/teams/import', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
@@ -147,16 +165,16 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
     const listProblems = deps.teamListProblems(merged);
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
-    const pits = pitsAfter(ctx, merged);
+    if (!pitsAfter(ctx, merged)) return;
+    const pits = await saveTeams(ctx, merged);
     if (!pits) return;
-    const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
     const text = `${(pits.says as string | undefined) ?? ''}${placeImported(r.teams)}`.trim();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
+    json(ctx, 200, { ok: true, teams: deps.events.teams, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
   });
 
-  on('POST', '/api/teams/save', (ctx) => {
+  on('POST', '/api/teams/save', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
@@ -169,12 +187,12 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...deps.teamListProblems(teams));
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
-    const pits = pitsAfter(ctx, teams);
+    if (!pitsAfter(ctx, teams)) return;
+    const pits = await saveTeams(ctx, teams);
     if (!pits) return;
-    const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
+    json(ctx, 200, { ok: true, teams: deps.events.teams, version: deps.events.teamsVersion, ...pits });
   });
 
   // Opening, making, and closing an event restart the core.

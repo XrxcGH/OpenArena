@@ -443,7 +443,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   /** True once every stop so far is saved. False after SAFETY_ANSWER_MS, or as soon as the disk refuses one and the file beside the settings has had its turn. */
   const safetySaved = (): Promise<boolean> =>
     Promise.race([
-      Promise.all([log.heldSettled().then((ok) => ok || keepHeld().then(() => false)), keepStops()]).then(([ok]) => ok),
+      Promise.all([log.heldSettled().then((ok) => ok || keepHeld().then(() => false)), keepStops(), callingOff()]).then(([ok]) => ok),
       new Promise<boolean>((done) => setTimeout(() => done(false), SAFETY_ANSWER_MS).unref()),
     ]);
   /** How many stops and banner changes the disk has not taken, once that is worth a word: a healthy save is over sooner. */
@@ -504,6 +504,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   // Another event was chosen and this one is closing (eventSwitch below).
   let switching = (): boolean => false;
+  let callingOff = async (): Promise<void> => undefined;
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
   let liveScores: LiveScoreFeed | null = null;
@@ -778,9 +779,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     saved: () => log.settled(),
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
-    stageRestore: (path: string) => {
+    stageRestore: async (path: string) => {
       const info = backupInfo(path);
-      stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
+      await stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
@@ -827,6 +828,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
   });
   switching = eventSwitch.switching;
+  callingOff = eventSwitch.undone;
   // Standing in for an event the disk refused: it opens again by itself, unless staff raised a banner here or chose something else.
   const comeBack = options.openFailed?.comeBack ?? null;
   const comingBack = (): boolean => comeBack !== null && !closed && !eventSwitch.switching() && library?.current() === comeBack.id;
@@ -927,8 +929,6 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const why = !(end.why instanceof LogWriteError) ? 'OpenArena hit an error answering this request. Try again.' : request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('log.partlySaved') : end.why.message;
         return { status: 500, body: { ok: false, says: why } };
       });
-      // Setup pages save their own files on this thread, so they wait while the disk is busy with the log.
-      if (isDesk && !path.startsWith('/api/session/')) await log.settled().catch(() => undefined);
       return asking.run(request, run);
     },
   };
@@ -1027,7 +1027,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const port = (server.address() as AddressInfo).port;
   servingPort = port;
-  if (config.savePort && config.portExplicit && machine.settings.port !== port) machine.update({ port });
+  if (config.savePort && config.portExplicit && machine.settings.port !== port) await machine.update({ port });
   bootMachinePort = machine.settings.port;
   if (config.lan !== false) {
     lanState = await startLan({
@@ -1069,6 +1069,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       if (restartTimer) clearTimeout(restartTimer);
       if (reopenTimer) clearTimeout(reopenTimer);
       eventSwitch.retryUndo();
+      await eventSwitch.undone();
       // Quit and restart: the robot gets STOP first and robot control turns off. Running matches stay for the match timer.
       try {
         await robot.stopForClose({ abortMatches: false, reason: 'OpenArena stopped or restarted.' });
@@ -1119,6 +1120,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         snapshot(true);
         await slowLine.empty();
       }
+      await robot.benchSaved();
+      await events.line.empty();
       await machine.line.empty();
       await log.close();
       await hold.release();

@@ -237,6 +237,8 @@ export class AccessStore {
   #slowUntil = 0;
   #slowTimer = false;
   #closed = false;
+  /** New codes on their way to the disk. The clean form of the old one never goes over them. */
+  #setting = 0;
 
   constructor(
     private readonly machine: MachineStore,
@@ -290,11 +292,8 @@ export class AccessStore {
   /** Puts the clean form of an older code in its place. The code itself does not change, so every session stays. */
   #keepClean(old: StoredCode, salt: Buffer, hash: Buffer, easy: boolean): void {
     this.#code = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: old.setAt, v: 2, easy };
-    try {
-      this.machine.writeJson('codes.json', { admin: this.#code }, { mirror: true });
-    } catch {
-      // A full disk: the older form stays in the file and is read the same way at the next start.
-    }
+    // A full disk: the older form stays in the file and is read the same way at the next start.
+    if (!this.#setting) this.machine.saveJson('codes.json', { admin: this.#code }, { mirror: true }).catch(() => undefined);
   }
 
   /** The sentence for a codes file that cannot be read, or null. */
@@ -331,7 +330,12 @@ export class AccessStore {
     const salt = randomBytes(16);
     const hash = await scrypt(code, salt, SCRYPT.N, SCRYPT.r, SCRYPT.p);
     const admin: StoredCode = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: this.now().toISOString(), v: 2, easy: isEasyCode(code) };
-    this.machine.writeJson('codes.json', { admin }, { mirror: true });
+    this.#setting += 1;
+    try {
+      await this.machine.saveJson('codes.json', { admin }, { mirror: true });
+    } finally {
+      this.#setting -= 1;
+    }
     this.#code = admin;
     this.#codeSets += 1;
     this.#isDefault = code === DEFAULT_ADMIN_CODE;

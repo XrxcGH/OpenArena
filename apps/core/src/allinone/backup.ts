@@ -28,7 +28,7 @@ import * as fs from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { says, type EventDeleteDetails } from '@openarena/domain';
-import { atomicWrite, atomicWriteLater, Line } from '../folder.js';
+import { atomicWrite, atomicWriteLater, jsonText, Line, removeLater } from '../folder.js';
 import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
 
@@ -188,6 +188,8 @@ export class BackupStore {
   readonly #line: Line;
   #kept: { backup: KeptBackup; used: string } | null = null;
   #stopped = false;
+  /** Saves of the chosen folder, one after another. */
+  readonly #chosen = new Line();
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
@@ -227,18 +229,18 @@ export class BackupStore {
   }
 
   /** Sets the backup folder; returns plain problems, empty when it was set. */
-  setTarget(path: unknown, label: unknown, eventDir: string, eventsRoot: string | null = null): string[] {
+  async setTarget(path: unknown, label: unknown, eventDir: string, eventsRoot: string | null = null): Promise<string[]> {
     if (typeof path !== 'string' || path.trim().length === 0) return ['Type the backup folder, such as a folder on a USB drive.'];
     const p = path.trim();
     const l = typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : 'Backup folder';
     if (isInside(p, eventDir)) return [BACKUP_SAYS.insideEvent];
     if (eventsRoot && isInside(p, eventsRoot)) return [BACKUP_SAYS.insideLibrary];
     try {
-      mkdirSync(p, { recursive: true });
+      await fs.mkdir(p, { recursive: true });
     } catch {
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
-    atomicWrite(this.#file(), `${JSON.stringify({ path: p, label: l }, null, 2)}\n`);
+    await this.#chosen.add(() => atomicWriteLater(this.#file(), jsonText({ path: p, label: l })));
     this.#kept = null;
     return [];
   }
@@ -664,6 +666,8 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
 /** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */
 export class RestoreStager {
   #armed = false;
+  /** Its changes, one after another. */
+  readonly #line = new Line();
 
   constructor(
     private readonly machineDir: string,
@@ -681,21 +685,25 @@ export class RestoreStager {
     return { ...p, armed: this.#armed && typeof p.id === 'string' };
   }
 
-  stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): StagedRestore & { armed: boolean } {
+  stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): Promise<StagedRestore & { armed: boolean }> {
     const staged: StagedRestore = { id: randomBytes(8).toString('hex'), path: plan.path, dataDir: this.dataDir, stagedAt: now.toISOString(), label: plan.label, eventKey: plan.eventKey, writtenAt: plan.writtenAt, throughSeq: plan.throughSeq };
-    atomicWrite(this.#file(RESTORE_PENDING), `${JSON.stringify(staged, null, 2)}\n`);
-    rmSync(this.#file(RESTORE_GO), { force: true });
-    rmSync(this.#file(RESTORE_RESULT), { force: true });
-    this.#armed = true;
-    return { ...staged, armed: true };
+    return this.#line.add(async () => {
+      await atomicWriteLater(this.#file(RESTORE_PENDING), jsonText(staged));
+      await removeLater(this.#file(RESTORE_GO));
+      await removeLater(this.#file(RESTORE_RESULT));
+      this.#armed = true;
+      return { ...staged, armed: true };
+    });
   }
 
   /** Removes the staged restore, its go file, and its last failure. True when one was staged. */
-  cancel(): boolean {
-    const had = existsSync(this.#file(RESTORE_PENDING));
-    for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) rmSync(this.#file(name), { force: true });
-    this.#armed = false;
-    return had;
+  cancel(): Promise<boolean> {
+    return this.#line.add(async () => {
+      const had = existsSync(this.#file(RESTORE_PENDING));
+      for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) await removeLater(this.#file(name));
+      this.#armed = false;
+      return had;
+    });
   }
 
   /** `keptIn` is the name of the folder the event is in, beside its own, when it could not be put back. */

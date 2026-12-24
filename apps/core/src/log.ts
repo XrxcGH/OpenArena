@@ -36,7 +36,7 @@ import {
   type ProgramRegistry,
 } from '@openarena/event-log';
 import { says, type LogDamage } from '@openarena/domain';
-import { atomicWrite, fsyncLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
+import { atomicWrite, atomicWriteLater, checkOpensLater, fsyncLater, removeLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -195,6 +195,17 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
 
 /** More than the first entries of a start need: a disk with only a few bytes left takes one byte, and then not the start. */
 const CHECK_BYTES = 16 * 1024;
+const CHECK_TEXT = 'OpenArena checks here that it can write to this folder.\n'.padEnd(CHECK_BYTES);
+
+/** The file an open of this stream goes on in, or null. */
+function lastLogFile(folder: EventFolder, base: string): string | null {
+  let last: string | null = null;
+  for (let n = 1; ; n += 1) {
+    const file = folder.path('logs', streamFileName(streamName(base, n)));
+    if (!existsSync(file)) return last;
+    last = file;
+  }
+}
 
 /**
  * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
@@ -203,12 +214,7 @@ const CHECK_BYTES = 16 * 1024;
  */
 export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
   folder.ensure();
-  let last: string | null = null;
-  for (let n = 1; ; n += 1) {
-    const file = folder.path('logs', streamFileName(streamName(base, n)));
-    if (!existsSync(file)) break;
-    last = file;
-  }
+  const last = lastLogFile(folder, base);
   if (last) {
     const fd = openSync(last, 'a');
     try {
@@ -227,8 +233,18 @@ export function checkLogWrites(folder: EventFolder, base: string, really = false
     }
   }
   const probe = folder.path('logs', 'write-check');
-  atomicWrite(probe, 'OpenArena checks here that it can write to this folder.\n'.padEnd(CHECK_BYTES));
+  atomicWrite(probe, CHECK_TEXT);
   rmSync(probe, { force: true });
+}
+
+/** checkLogWrites for a running core: it goes on meanwhile, however long the disk takes. */
+export async function checkLogWritesLater(folder: EventFolder, base: string): Promise<void> {
+  await folder.ensureLater();
+  const last = lastLogFile(folder, base);
+  if (last) await checkOpensLater(last);
+  const probe = folder.path('logs', 'write-check');
+  await atomicWriteLater(probe, CHECK_TEXT);
+  await removeLater(probe);
 }
 
 export class EventLog {

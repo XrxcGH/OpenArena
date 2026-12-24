@@ -631,7 +631,7 @@ describe('send final, review counts, and points by part', () => {
       const r = await d.tablets[st].post('/api/score/entry', { matchKey: 'qm2', stationId: st, device: `tablet-${st}`, seq: 20, values: st === 'blue' ? { 's.blue.autoGears': 1 } : {}, final: true });
       expect(r.status, JSON.stringify(r.body)).toBe(200);
     }
-    // The disk fills just as the rankings are written.
+    // The core stops right after the score, as an earlier version did on a full disk. Now a commit is one save (background-saves.test.ts).
     const real = core.log.queue.bind(core.log);
     core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'rankings.updated') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });

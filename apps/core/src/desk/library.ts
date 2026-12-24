@@ -8,14 +8,14 @@
  * sign-in still work and log somewhere.
  */
 
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
+import { mkdtemp, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import { keepRestorePlace } from '../allinone/backup.js';
 import type { CoreConfig } from '../config.js';
-import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
+import { EventFolder, FOLDER_PARTS, Line, atomicWrite, atomicWriteLater, jsonText, renameLater } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
 import { HOUSEKEEPING_TYPES, addsNothing, scoredMatches } from '../log-compare.js';
 import { eventInLog, isSettings } from './eventStore.js';
@@ -234,6 +234,8 @@ export class EventLibrary {
   /** The event library.json names, when this start could not open it: it is not open, and the next start tries it again. */
   notOpen: string | null = null;
   private readonly now: () => Date;
+  /** The changes of library.json, one after another. */
+  private readonly line = new Line();
 
   constructor(opts: { root: string; machineDir: string; now?: () => Date }) {
     this.root = opts.root;
@@ -271,14 +273,23 @@ export class EventLibrary {
     return this.read() ?? { version: 1, current: null, openedAt: {}, openMarker: null, made: [] };
   }
 
-  private save(file: LibraryFile): void {
-    const roots = { ...this.readAll(), [this.root]: file };
-    atomicWrite(this.file, `${JSON.stringify({ version: 1, roots }, null, 2)}\n`);
+  private textWith(file: LibraryFile): string {
+    return jsonText({ version: 1, roots: { ...this.readAll(), [this.root]: file } });
   }
 
-  /** Throws when the disk would refuse a change to library.json. Changes nothing. */
-  checkSave(): void {
-    this.save(this.load());
+  /** Only while a core starts. */
+  private save(file: LibraryFile): void {
+    atomicWrite(this.file, this.textWith(file));
+  }
+
+  /** Saves what `change` makes of the file as it is then, and does not hold up a running core meanwhile. */
+  private change(change: (file: LibraryFile) => LibraryFile): Promise<void> {
+    return this.line.add(() => atomicWriteLater(this.file, this.textWith(change(this.load()))));
+  }
+
+  /** Rejects when the disk would refuse a change to library.json. Changes nothing. */
+  checkSave(): Promise<void> {
+    return this.change((file) => file);
   }
 
   /**
@@ -443,7 +454,7 @@ export class EventLibrary {
    * hidden folder first, the event last, so a failure part way puts them back and never leaves half an event
    * listed. The caller then removes the files with clearDeleted().
    */
-  delete(id: string): DeleteOutcome {
+  async delete(id: string): Promise<DeleteOutcome> {
     const file = this.load();
     const row = this.rows(true).find((r) => r.summary.id === id);
     if (!row) return { ok: false, status: 404, says: LIBRARY_SAYS.unknown };
@@ -454,28 +465,38 @@ export class EventLibrary {
     const moved: string[] = [];
     let aside: string | null = null;
     try {
-      aside = mkdtempSync(join(this.root, `.deleting-${id}-`));
-      writeFileSync(join(aside, PROVEN), JSON.stringify(copies));
+      aside = await mkdtemp(join(this.root, `.deleting-${id}-`));
+      await writeFile(join(aside, PROVEN), JSON.stringify(copies));
       for (const name of copies) {
-        renameSync(join(this.root, name), join(aside, name));
+        await renameLater(join(this.root, name), join(aside, name));
         moved.push(name);
       }
-      const { [id]: _opened, ...openedAt } = file.openedAt;
-      this.save({ ...file, current: file.current === id ? null : file.current, openedAt, openMarker: file.openMarker?.id === id ? null : file.openMarker, made: file.made.filter((m) => m !== id) });
-      renameSync(dir, join(aside, id));
+      await this.change((now) => {
+        const { [id]: _opened, ...openedAt } = now.openedAt;
+        return { ...now, current: now.current === id ? null : now.current, openedAt, openMarker: now.openMarker?.id === id ? null : now.openMarker, made: now.made.filter((m) => m !== id) };
+      });
+      await renameLater(dir, join(aside, id));
     } catch {
-      this.putBack(aside, moved, file);
+      await this.putBack(aside, moved, id, file);
       return { ok: false, status: 409, says: LIBRARY_SAYS.deleteFailed };
     }
     return { ok: true, eventKey: summary.eventKey || null, copies: copies.length, aside };
   }
 
   /** Undoes a delete that failed part way. Each step stands alone; sweepDeleted() leaves anything stuck while the event is here. */
-  private putBack(aside: string | null, moved: string[], file: LibraryFile): void {
-    const steps = [() => this.save(file), ...(aside ? [...moved.map((name) => () => renameSync(join(aside, name), join(this.root, name))), () => unlinkSync(join(aside, PROVEN)), () => rmdirSync(aside)] : [])];
+  private async putBack(aside: string | null, moved: string[], id: string, was: LibraryFile): Promise<void> {
+    // Only what the delete took out of the file: another change may have been saved since.
+    const named = (now: LibraryFile): LibraryFile => ({
+      ...now,
+      current: was.current === id ? id : now.current,
+      openedAt: was.openedAt[id] ? { ...now.openedAt, [id]: was.openedAt[id] } : now.openedAt,
+      openMarker: was.openMarker?.id === id ? was.openMarker : now.openMarker,
+      made: was.made.includes(id) ? [...new Set([...now.made, id])] : now.made,
+    });
+    const steps = [() => this.change(named), ...(aside ? [...moved.map((name) => () => renameLater(join(aside, name), join(this.root, name))), () => unlink(join(aside, PROVEN)), () => rmdir(aside)] : [])];
     for (const step of steps) {
       try {
-        step();
+        await step();
       } catch {
         // The event itself never moved, so it is whole.
       }
@@ -556,43 +577,41 @@ export class EventLibrary {
   }
 
   /** Makes a new, empty event folder named by today's date and a count, and returns its id. */
-  create(): string {
+  async create(): Promise<string> {
     const date = localDate(this.now());
     let n = 1;
     while (existsSync(join(this.root, `${date}-${n}`))) n += 1;
     const id = `${date}-${n}`;
     try {
-      new EventFolder(join(this.root, id)).ensure();
-      const file = this.load();
-      file.made = [...new Set([...file.made, id])];
-      this.save(file);
+      await new EventFolder(join(this.root, id)).ensureLater();
+      await this.change((file) => ({ ...file, made: [...new Set([...file.made, id])] }));
     } catch (err) {
-      this.discard(id);
+      await this.discard(id);
       throw err;
     }
     return id;
   }
 
   /** Takes back a folder create() made that did not open. Only empty folders go, so nothing recorded is ever lost. */
-  discard(id: string): void {
+  async discard(id: string): Promise<void> {
     const dir = join(this.root, id);
     try {
-      for (const part of FOLDER_PARTS) if (existsSync(join(dir, part))) rmdirSync(join(dir, part));
-      if (existsSync(dir)) rmdirSync(dir);
-      const file = this.load();
-      if (file.made.includes(id)) this.save({ ...file, made: file.made.filter((m) => m !== id) });
+      for (const part of FOLDER_PARTS) if (existsSync(join(dir, part))) await rmdir(join(dir, part));
+      if (existsSync(dir)) await rmdir(dir);
+      if (this.load().made.includes(id)) await this.change((file) => ({ ...file, made: file.made.filter((m) => m !== id) }));
     } catch {
       // What is left is an empty event on the list, which can be deleted there.
     }
   }
 
   /** Names the event that opens at the next start (null: the Events home), with a one-shot marker for its log. */
-  setCurrent(id: string | null, marker: { fromEventKey: string | null; byRole: string } | null): void {
-    const file = this.load();
-    file.current = id;
-    if (id) file.openedAt = { ...file.openedAt, [id]: this.now().toISOString() };
-    file.openMarker = id && marker ? { id, ...marker } : null;
-    this.save(file);
+  setCurrent(id: string | null, marker: { fromEventKey: string | null; byRole: string } | null): Promise<void> {
+    return this.change((file) => ({
+      ...file,
+      current: id,
+      ...(id ? { openedAt: { ...file.openedAt, [id]: this.now().toISOString() } } : {}),
+      openMarker: id && marker ? { id, ...marker } : null,
+    }));
   }
 
   /** The open marker, once, and only for the event it was written for. */

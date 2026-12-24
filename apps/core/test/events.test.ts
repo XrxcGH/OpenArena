@@ -97,7 +97,7 @@ beforeAll(async () => {
   machine = join(dir, 'machine');
   writeEvent('shop-a', readyEvent('shop-practice-a'));
   writeEvent('shop-b', readyEvent('shop-practice-b'));
-  new EventLibrary({ root, machineDir: machine }).setCurrent('shop-a', null);
+  await new EventLibrary({ root, machineDir: machine }).setCurrent('shop-a', null);
   core = await boot();
   expect((await admin.post('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).status).toBe(200);
 });
@@ -184,7 +184,7 @@ describe('deleting an event while another is open', () => {
     writeFileSync(join(backup, 'backup.json'), JSON.stringify({ eventKey: 'shop-practice-old', writtenAt: '2026-12-20T18:00:00.000Z' }));
     expect((await desk()).library!.backupFolder).toBe(join(dir, 'backups'));
     // A restore staged in the old event goes with it.
-    new RestoreStager(machine, join(root, 'old-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-old', writtenAt: null, throughSeq: null });
+    await new RestoreStager(machine, join(root, 'old-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-old', writtenAt: null, throughSeq: null });
 
     // What the dialog says before anything goes.
     expect(matchRoute('GET', '/api/events/details')).toMatchObject({ role: 'admin', loopbackOnly: true });
@@ -234,8 +234,8 @@ describe('opening another event', () => {
   it('Stop All first, then robot control off, a backup, sessions ended, and desk.event.closed', async () => {
     // A scorer tablet signed in, a backup folder set, and the simulator robot on.
     expect((await scorer.post('/api/session', { role: 'scorer', code: ADMIN })).status).toBe(200);
-    core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
-    expect(new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
+    await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    expect(await new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
     const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
     expect(on.ok, JSON.stringify(on)).toBe(true);
     (core.robot as unknown as { engine: { world: { run(ms: number): void } } }).engine.world.run(3000);
@@ -284,7 +284,7 @@ describe('opening another event', () => {
   it('a restore staged in one event waits for that event', async () => {
     const backup = join(dir, 'usb', backupFolderName('shop-practice-a'));
     expect(existsSync(join(backup, 'logs'))).toBe(true);
-    const staged = new RestoreStager(machine, join(root, 'shop-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-a', writtenAt: null, throughSeq: null });
+    const staged = await new RestoreStager(machine, join(root, 'shop-a')).stage({ path: backup, label: 'usb', eventKey: 'shop-practice-a', writtenAt: null, throughSeq: null });
     // A clean stop from here lets the next start apply it, but shop-b opens next, so it waits.
     writeRestoreGo(machine, staged.id);
     await restart();
@@ -306,7 +306,7 @@ describe('opening another event', () => {
   });
 
   it('quitting with a robot active sends Stop All before log.closed and turns robot control off', async () => {
-    core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
     const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
     expect(on.ok, JSON.stringify(on)).toBe(true);
     (core.robot as unknown as { engine: { world: { run(ms: number): void } } }).engine.world.run(3000);
@@ -418,7 +418,7 @@ describe('a folder a restore moved aside', () => {
       writeEvent(id, readyEvent('shop-practice-c'));
       writeLog(join(root, id), 'shop-practice-c', 'c');
     }
-    new EventLibrary({ root, machineDir: machine }).setCurrent('shop-c-before-restore-1766000000000', null);
+    await new EventLibrary({ root, machineDir: machine }).setCurrent('shop-c-before-restore-1766000000000', null);
     await restart();
     expect((await desk()).library).toMatchObject({ currentId: 'shop-c-before-restore-1766000000000', keptCopy: { at: new Date(1766000000000).toISOString() } });
   });

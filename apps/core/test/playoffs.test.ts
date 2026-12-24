@@ -271,7 +271,7 @@ describe('a disqualification, a late correction, and a commit that stops partway
   const teamsOf = (key: string, side: 'red' | 'blue') => core.state().matches.byKey[key]!.match.sides.find((s) => s.id === side)!.teams;
   const text = async (name: string) => (await c.desk.get(`/api/export/${name}`)).text;
 
-  /** Makes the log refuse the nth write from now, once, as a full disk does. A live score, which may go before a commit, is not counted. */
+  /** Makes the nth entry from now fail, once, as a full disk did when each entry was a save of its own. Logs from then are still opened. A live score, which may go before a commit, is not counted. */
   const failWrite = (nth: number): (() => void) => {
     const real = core.log.queue.bind(core.log);
     let n = 0;

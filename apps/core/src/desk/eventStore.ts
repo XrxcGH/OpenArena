@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
-import type { EventFolder } from '../folder.js';
+import { Line, atomicWriteLater, jsonText, removeLater, type EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
 import { replay } from '../state/reduce.js';
 
@@ -85,6 +85,8 @@ export class EventStore {
   #teams: Team[];
   /** The files this start found damaged, missing, or empty, and replaced. */
   readonly repairs: SetupRepair[] = [];
+  /** The saves of both files, one after another. */
+  readonly line = new Line();
 
   /** Throws DamagedEventError when event.json is damaged with no copy in the log, and the disk's error when a file cannot be read or replaced. */
   constructor(private readonly folder: EventFolder) {
@@ -166,25 +168,35 @@ export class EventStore {
     return Boolean(this.#event?.wizardCompletedAt);
   }
 
-  /** The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. */
-  #write(name: string, value: unknown): void {
-    try {
-      this.folder.writeJson(name, value);
-    } catch (err) {
-      throw new SetupWriteError(err);
-    }
+  /**
+   * The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. The
+   * core goes on meanwhile, so a match may load or start: `problems` asks the rules again once the file is there. What
+   * it finds is the answer, and the old file goes back. No problem: `inForce` runs at once, before anything else can.
+   */
+  #save(name: string, next: unknown, old: () => unknown, problems: () => string[], inForce: () => void): Promise<string[]> {
+    return this.line.add(async () => {
+      const file = this.folder.path(name);
+      try {
+        await atomicWriteLater(file, jsonText(next));
+        const found = problems();
+        if (found.length === 0) inForce();
+        else if (old() === null) await removeLater(file);
+        else await atomicWriteLater(file, jsonText(old()));
+        return found;
+      } catch (err) {
+        throw new SetupWriteError(err);
+      }
+    });
   }
 
-  saveEvent(next: StoredEvent): StoredEvent {
-    this.#write('event.json', next);
-    this.#event = next;
-    return next;
+  /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. */
+  saveEvent(next: StoredEvent, problems: () => string[] = () => []): Promise<string[]> {
+    return this.#save('event.json', next, () => this.#event, problems, () => (this.#event = next));
   }
 
-  saveTeams(teams: Team[]): Team[] {
+  /** See saveEvent. */
+  saveTeams(teams: Team[], problems: () => string[] = () => []): Promise<string[]> {
     const next = sorted(teams);
-    this.#write('teams.json', next);
-    this.#teams = next;
-    return next;
+    return this.#save('teams.json', next, () => this.#teams, problems, () => (this.#teams = next));
   }
 }

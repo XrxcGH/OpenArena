@@ -51,13 +51,13 @@ describe('backup folders', () => {
     expect(isInside('C:\\Users\\X\\OpenArena\\events\\e10', 'c:\\users\\x\\openarena\\events\\e1', 'win32')).toBe(false);
   });
 
-  it('refuses a folder inside the event folder or the events folder, and warns about the same drive', () => {
+  it('refuses a folder inside the event folder or the events folder, and warns about the same drive', async () => {
     const ev = eventFolder('events/e1');
     const store = new BackupStore(join(dir, 'm1'));
     mkdirSync(join(dir, 'm1'), { recursive: true });
-    expect(store.setTarget(join(ev, 'usb'), 'USB', ev, join(dir, 'events'))).toEqual([BACKUP_SAYS.insideEvent]);
-    expect(store.setTarget(join(dir, 'events', 'spare'), 'USB', ev, join(dir, 'events'))).toEqual([BACKUP_SAYS.insideLibrary]);
-    expect(store.setTarget(join(dir, 'beside'), 'Beside', ev, join(dir, 'events'))).toEqual([]);
+    expect(await store.setTarget(join(ev, 'usb'), 'USB', ev, join(dir, 'events'))).toEqual([BACKUP_SAYS.insideEvent]);
+    expect(await store.setTarget(join(dir, 'events', 'spare'), 'USB', ev, join(dir, 'events'))).toEqual([BACKUP_SAYS.insideLibrary]);
+    expect(await store.setTarget(join(dir, 'beside'), 'Beside', ev, join(dir, 'events'))).toEqual([]);
     expect(store.targetWarnings(ev)).toEqual([BACKUP_SAYS.sameDrive]);
   });
 
@@ -70,7 +70,7 @@ describe('backup folders', () => {
     expect((await write(store, ev, 42)).ok).toBe(true);
     const out = join(dir, 'default-backups', backupFolderName('shop'));
     expect(backupInfo(out)).toMatchObject({ eventKey: 'shop', throughSeq: 42 });
-    expect(store.setTarget(join(dir, 'usb2'), 'USB', ev)).toEqual([]);
+    expect(await store.setTarget(join(dir, 'usb2'), 'USB', ev)).toEqual([]);
     expect(store.target()).toMatchObject({ label: 'USB', isDefault: false });
     expect(store.targetWarnings(ev)).not.toContain(BACKUP_SAYS.onThisComputer);
   });
@@ -89,19 +89,19 @@ describe('backup folders', () => {
   });
 
   /** A restore staged for `ev`, whose copy Windows does not let into its place. */
-  const failing = (name: string, ev: string) => {
+  const failing = async (name: string, ev: string) => {
     const bad = eventFolder(`${name}-usb`);
     const m = join(dir, `${name}-m`);
     mkdirSync(m, { recursive: true });
     const stager = new RestoreStager(m, ev);
-    stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+    await stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
     stager.onCleanClose(true);
     return { stager, apply: () => applyStagedRestore(m, ev) };
   };
 
-  it('copies the event folder back when Windows does not let it move back', () => {
+  it('copies the event folder back when Windows does not let it move back', async () => {
     const ev = eventFolder('e5', '{"seq":1,"original":true}\n');
-    const { stager, apply } = failing('e5', ev);
+    const { stager, apply } = await failing('e5', ev);
     refuse.rename = /(\.restoring-e5|e5-before-restore-\d+) > /;
     expect(apply()).toMatchObject({ ok: false, problems: [BACKUP_SAYS.swapFailed] });
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
@@ -109,9 +109,9 @@ describe('backup folders', () => {
     expect(stager.lastFailure()!.keptIn).toBeUndefined();
   });
 
-  it('names the folder the event is in when it cannot be put back at all', () => {
+  it('names the folder the event is in when it cannot be put back at all', async () => {
     const ev = eventFolder('e6', '{"seq":1,"original":true}\n');
-    const { stager, apply } = failing('e6', ev);
+    const { stager, apply } = await failing('e6', ev);
     refuse.rename = /(\.restoring-e6|e6-before-restore-\d+) > /;
     refuse.copy = true;
     expect(apply()).toMatchObject({ ok: false });
@@ -288,7 +288,7 @@ describe('a staged restore', () => {
     const ev = eventFolder('live');
     const from = await backupOf('a');
     const stager = new RestoreStager(machine, ev);
-    expect(stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 }).armed).toBe(true);
+    expect((await stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 })).armed).toBe(true);
     // A new stager is a new run: a crash restart is never armed.
     expect(new RestoreStager(machine, ev).staged()?.armed).toBe(false);
     expect(applyStagedRestore(machine, ev)).toBeNull();
@@ -310,7 +310,7 @@ describe('a staged restore', () => {
     const files = ['event.json', join('logs', 'openarena-shop.ndjson')];
     for (const f of files) chmodSync(join(from, f), 0o444);
     const stager = new RestoreStager(machine, ev);
-    stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 });
+    await stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 });
     stager.onCleanClose(true);
     expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: true });
     expect(readFileSync(join(ev, files[1]!), 'utf8')).toContain('restored');
@@ -327,20 +327,20 @@ describe('a staged restore', () => {
     rmSync(join(machine, RESTORE_PENDING));
   });
 
-  it('reports a failed apply, keeps it staged, and cancel clears it all', () => {
+  it('reports a failed apply, keeps it staged, and cancel clears it all', async () => {
     const ev = eventFolder('fails');
     const bad = join(dir, 'bad-staged');
     mkdirSync(join(bad, 'logs'), { recursive: true });
     writeFileSync(join(bad, 'logs', 'openarena-shop.ndjson'), '{"seq":1}\n');
     mkdirSync(join(bad, 'event.json'));
     const stager = new RestoreStager(machine, ev);
-    stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+    await stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
     stager.onCleanClose(true);
     expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: false, problems: [BACKUP_SAYS.copyFailed] });
     expect(stager.lastFailure()).toMatchObject({ from: 'usb', problems: [BACKUP_SAYS.copyFailed] });
     expect(existsSync(join(machine, RESTORE_PENDING))).toBe(true);
-    expect(stager.cancel()).toBe(true);
+    expect(await stager.cancel()).toBe(true);
     for (const f of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) expect(existsSync(join(machine, f))).toBe(false);
-    expect(stager.cancel()).toBe(false);
+    expect(await stager.cancel()).toBe(false);
   });
 });

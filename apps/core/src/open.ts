@@ -56,7 +56,7 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
       const free = await holdFolder(dataDir, 0);
       if (!free) throw new Error('Another OpenArena has this event open.');
       try {
-        library.checkSave();
+        await library.checkSave();
         if (machineDir) returnEvent(machineDir, dataDir);
         for (const name of BACKUP_FILES) if (existsSync(join(dataDir, name))) readFileSync(join(dataDir, name));
         checkLogWrites(new EventFolder(dataDir), stream, true);

@@ -1,10 +1,13 @@
 /** What the core does while a save is on its way, and after the disk refused it. */
 
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import { blankEvent } from '@openarena/domain';
 import { BACKUP_SAYS } from '../src/allinone/backup.js';
+import { EventLibrary, LIBRARY_SAYS } from '../src/desk/library.js';
+import { openCore } from '../src/open.js';
 import { Device } from './device.js';
 import { CODE, HeldEvent, disk, until, useHeldDisk, wait, within } from './held-disk.js';
 
@@ -117,6 +120,33 @@ describe('an answer', () => {
     expect(await x.commit(matchKey)).toMatchObject({ status: 200, body: { ok: true } });
     expect(x.entries().some((e) => e.type === 'score.final')).toBe(true);
     expect(x.entries().map((e) => e.seq)).toEqual(x.entries().map((_, i) => i + 1));
+    // A correction too: its score, the rankings, and what else it changes are one save.
+    const committed = x.core.state().scoring.results[matchKey];
+    const ref = new Device(() => x.base);
+    await x.ok('/api/session/sign-in', { role: 'official', code: CODE }, ref);
+    const correct = () => ref.post('/api/correction', { matchKey, values: { 's.blue.autoGears': 9 }, reason: 'Checked the sheet.', confirm: true });
+    disk.refuse = () => true;
+    expect(await correct()).toMatchObject({ status: 500, body: { ok: false } });
+    expect(x.core.state().scoring.results[matchKey]).toEqual(committed);
+    disk.refuse = null;
+    expect(await correct()).toMatchObject({ status: 200, body: { ok: true } });
+    expect(x.core.state().scoring.results[matchKey]).not.toEqual(committed);
+  });
+
+  it('to a practice match or a mode switch the disk refuses says so, and nothing of it stays', async () => {
+    const before = x.entries().length;
+    disk.refuse = () => true;
+    const open = await x.admin.post('/api/practice/open', {});
+    expect(open).toMatchObject({ status: 500, body: { ok: false, says: 'OpenArena could not do that. Nothing was changed. Try again.' } });
+    expect(x.core.state().matches.order).toEqual([]);
+    const mode = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: CODE };
+    expect(await x.admin.post('/api/event/mode', mode)).toMatchObject({ status: 500, body: { ok: false } });
+    expect(x.core.events.event!.fieldSystemMode).toBe('allInOne');
+    expect(x.core.state().mode.fieldMode).toBe('allInOne');
+    expect(x.entries()).toHaveLength(before);
+    disk.refuse = null;
+    expect(await x.admin.post('/api/event/mode', mode)).toMatchObject({ status: 200 });
+    expect(x.core.state().mode.fieldMode).toBe('linked');
   });
 
   it('to a saved commit does not depend on what someone else changes after it', async () => {
@@ -277,4 +307,90 @@ describe('closing', () => {
     await x.start();
     expect(x.core.state().matches.byKey[matchKey]!.state).toBe('aborted');
   });
+});
+
+describe('a setup change on a disk that does not answer', () => {
+  /** Every page that saves a file of its own while a match may run. */
+  const teams = [{ number: '99901', displayName: 'One' }, { number: '99902', displayName: 'Two' }];
+  const changes: Array<[string, () => object]> = [
+    ['/api/event/settings', () => ({ settings: { eventTheme: 'graphite' } })],
+    ['/api/event/mode', () => ({ mode: 'linked', fieldSystem: 'ftclive', reason: 'Trial', adminCode: CODE })],
+    ['/api/teams/save', () => ({ teams })],
+    ['/api/teams/import', () => ({ csv: 'number,displayName\n99901,One\n' })],
+    ['/api/settings/network', () => ({ bindings: [], port: 8879 })],
+    ['/api/settings/desk-trust', () => ({ trustBrowsersOnThisComputer: true, adminCode: CODE })],
+    ['/api/settings/experimental', () => ({ ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE })],
+    ['/api/codes/change', () => ({ code: 'Heron-Canyon-58', confirm: 'Heron-Canyon-58', adminCode: CODE })],
+    ['/api/backup/location', () => ({ path: join(x.dir, 'usb') })],
+  ];
+
+  it.each(changes)('%s answers once it is saved, and a Stop All meanwhile acts at once', async (path, body) => {
+    // A mode never changes while a match runs.
+    const matchKey = path === '/api/event/mode' ? null : await x.practice();
+    disk.only = /./;
+    disk.hold = true;
+    const change = x.admin.post(path, body());
+    expect(await within(change, 500)).toBe('pending');
+    expect(await within(x.ok('/api/robot/stop-all'), 4000)).toMatchObject({ saved: false });
+    if (matchKey) expect(x.core.state().matches.byKey[matchKey]!.state).toBe('aborted');
+    expect(disk.stood).toEqual([]);
+    disk.release();
+    expect(await change).toMatchObject({ status: 200 });
+  });
+
+  it.each(changes.filter(([path]) => !path.startsWith('/api/backup')))('%s says so when the disk refuses it, and nothing changed', async (path, body) => {
+    const now = () => JSON.stringify([x.core.events.event, x.core.events.teams, x.core.machine.settings]);
+    const before = now();
+    disk.only = /^((?![\\/]logs[\\/]).)*$/;
+    disk.refuse = () => true;
+    expect(await x.admin.post(path, body())).toMatchObject({ status: 500, body: { ok: false } });
+    expect(now()).toBe(before);
+    disk.refuse = null;
+    expect(await x.admin.post(path, body())).toMatchObject({ status: 200 });
+  });
+
+  it('is checked again once it is saved: a match that was loaded meanwhile keeps its rules, and the old file comes back', async () => {
+    disk.only = /event\.json/;
+    disk.hold = true;
+    const file = join(x.dir, 'data', 'event.json');
+    const before = readFileSync(file, 'utf8');
+    const change = x.admin.post('/api/event/mode', { mode: 'linked', fieldSystem: 'ftclive', reason: 'Trial', adminCode: CODE });
+    expect(await within(change, 500)).toBe('pending');
+    await x.practice();
+    disk.release();
+    expect(await change).toMatchObject({ status: 409 });
+    await x.core.events.line.empty();
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect(x.core.events.event!.fieldSystemMode).toBe('allInOne');
+  });
+});
+
+it.each([['the check before it', 0], ['the choice itself', 2]])('an emergency raised while another event is chosen and the disk stands still at %s keeps this event', async (_name, after) => {
+  const root = join(x.dir, 'events');
+  const settingsDir = join(x.dir, 'switch-machine');
+  for (const id of ['shop-a', 'shop-b']) {
+    mkdirSync(join(root, id, 'logs'), { recursive: true });
+    writeFileSync(join(root, id, 'event.json'), JSON.stringify({ ...blankEvent(), eventKey: id, name: id, shortName: id, startDate: '2027-01-16', endDate: '2027-01-16', timeZone: 'America/Chicago', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
+  }
+  const library = new EventLibrary({ root, machineDir: settingsDir });
+  await library.setCurrent('shop-a', null);
+  const core = await openCore({ dataDir: join(x.dir, 'unused'), settingsDir, eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { defaultBackupDir: null });
+  try {
+    const admin = new Device(() => `http://127.0.0.1:${core.port}`);
+    await x.ok('/api/wizard/admin-code', { code: CODE, confirm: CODE }, admin);
+    // Each save of the file is a write and an fsync.
+    let calls = 0;
+    disk.only = { test: (file: string) => file.includes('library.json') && (calls += 1) > after } as RegExp;
+    disk.hold = true;
+    const open = admin.post('/api/events/open', { id: 'shop-b' });
+    await until(() => calls > after);
+    expect(await within(admin.post('/api/emergency/raise', { kind: 'evacuate', confirm: true }), 4000)).toMatchObject({ status: 200, body: { ok: true } });
+    disk.release();
+    expect(await open).toMatchObject({ body: { ok: false, says: LIBRARY_SAYS.emergency } });
+    expect(library.current()).toBe('shop-a');
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expect(disk.stood).toEqual([]);
+  } finally {
+    await core.close();
+  }
 });

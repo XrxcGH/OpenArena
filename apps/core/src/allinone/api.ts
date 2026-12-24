@@ -48,7 +48,7 @@ export interface ApiDeps {
   /** Writes a backup now, once all that is logged is on the disk, and logs it; resolves to what happened. */
   backupNow: (why: 'commit' | 'manual' | 'interval') => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Stages a restore for the next start. */
-  stageRestore: (path: string) => string[];
+  stageRestore: (path: string) => Promise<string[]>;
   /** Logs that a setting section changed (never values). */
   configChanged: (section: string, byRole: string) => void;
   now: () => number;

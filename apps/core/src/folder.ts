@@ -21,6 +21,11 @@ export class EventFolder {
     for (const part of FOLDER_PARTS) mkdirSync(join(this.root, part), { recursive: true });
   }
 
+  /** ensure, without holding up the core's thread. */
+  async ensureLater(): Promise<void> {
+    for (const part of FOLDER_PARTS) await makeDirLater(join(this.root, part));
+  }
+
   path(...parts: string[]): string {
     return join(this.root, ...parts);
   }
@@ -41,9 +46,12 @@ export class EventFolder {
   }
 
   writeJson(name: string, value: unknown): void {
-    atomicWrite(this.path(name), `${JSON.stringify(value, null, 2)}\n`);
+    atomicWrite(this.path(name), jsonText(value));
   }
 }
+
+/** A setup file's text. */
+export const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Writes every byte. The system may write only some of them (a disk that is filling up), so it goes on from there. */
 export function writeAll(fd: number, bytes: Uint8Array): void {
@@ -97,7 +105,7 @@ export async function writeAllLater(fd: number, bytes: Uint8Array): Promise<void
 
 /** atomicWrite, without holding up the core's thread. Two of these for one file must not run at once (see Line). */
 export async function atomicWriteLater(file: string, content: string | Uint8Array): Promise<void> {
-  await later((done) => mkdir(dirname(file), { recursive: true }, (err) => done(err)));
+  await makeDirLater(dirname(file));
   const tmp = `${file}.${process.pid}.later.tmp`;
   try {
     const fd = await later<number>((done) => open(tmp, 'w', done));
@@ -107,11 +115,34 @@ export async function atomicWriteLater(file: string, content: string | Uint8Arra
     } finally {
       await later((done) => close(fd, done));
     }
-    await later((done) => rename(tmp, file, done));
+    await renameLater(tmp, file);
   } catch (err) {
     await removeLater(tmp).catch(() => undefined); // The first error is the one to report.
     throw err;
   }
+}
+
+/** Makes a folder and the ones above it, without holding up the core's thread. */
+export const makeDirLater = (dir: string): Promise<void> => later((done) => mkdir(dir, { recursive: true }, (err) => done(err)));
+
+export const renameLater = (from: string, to: string): Promise<void> => later((done) => rename(from, to, done));
+
+/** Adds text to a file, on the disk before it resolves. */
+export async function appendLater(file: string, text: string): Promise<void> {
+  await makeDirLater(dirname(file));
+  const fd = await later<number>((done) => open(file, 'a', done));
+  try {
+    await writeAllLater(fd, Buffer.from(text, 'utf8'));
+    await fsyncLater(fd);
+  } finally {
+    await later((done) => close(fd, done));
+  }
+}
+
+/** Rejects when a file cannot be opened to add to it. */
+export async function checkOpensLater(file: string): Promise<void> {
+  const fd = await later<number>((done) => open(file, 'a', done));
+  await later((done) => close(fd, done));
 }
 
 export const removeLater = (file: string): Promise<void> => later((done) => rm(file, { force: true }, done));

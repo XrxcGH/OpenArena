@@ -124,7 +124,7 @@ describe('an event another core has open', () => {
     write('shop-a');
     write('shop-b');
     const library = new EventLibrary({ root, machineDir: join(dir, 'machine') });
-    library.setCurrent('shop-a', null);
+    await library.setCurrent('shop-a', null);
     const core = await startCore(config(join(root, 'shop-a')), { library, currentId: 'shop-a' });
     const other = await startCore(config(join(root, 'shop-b'), 'machine-2'));
     expect(await core.switchEvent({ kind: 'open', id: 'shop-b' }, 'admin')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.inUse });

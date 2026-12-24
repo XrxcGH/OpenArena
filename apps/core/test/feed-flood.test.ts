@@ -163,7 +163,7 @@ beforeAll(async () => {
   expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   expect((await admin.post('/api/event/settings', { settings: SETTINGS })).status).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
-  core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+  await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
   const on = await admin.post('/api/robot/setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, team: '99901', fieldLeadConfirmed: true });
   expect(on.status, JSON.stringify(on.body)).toBe(200);
   desk = new Device(base);

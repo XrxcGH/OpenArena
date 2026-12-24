@@ -5,9 +5,9 @@ import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary
 import { RestoreStager, eventAside, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
 import type { EventBus } from '../bus.js';
-import { EventFolder } from '../folder.js';
+import { EventFolder, removeLater } from '../folder.js';
 import { holdFolder, type FolderHold } from '../folder-lock.js';
-import { checkLogWrites } from '../log.js';
+import { checkLogWritesLater } from '../log.js';
 import type { RobotService } from '../robot.js';
 import { UnsavedFile } from '../unsaved.js';
 import type { AccessStore } from './access.js';
@@ -87,6 +87,8 @@ export interface EventSwitch extends DeskEvents {
   undoPending(): boolean;
   /** Tries that again. */
   retryUndo(): void;
+  /** Resolves once the try that runs now, if any, is over. */
+  undone(): Promise<void>;
 }
 
 export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
@@ -101,6 +103,9 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
   let chosen: { made: string | null } | null = null;
   let undoSwitch = false;
   let calledOff = false;
+  let undoing: Promise<void> | null = null;
+  /** The delete that runs now. A switch waits for it: it may be of the event the switch goes to. */
+  let deleting: Promise<unknown> | null = null;
 
   const callOffSwitch = () => {
     // Standing in for an event that did not open, the Events home stays too: the next start would try that event again, without this banner.
@@ -108,15 +113,18 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     if (chosen) calledOff = true;
     deps.cancelRestart();
     undoSwitch = true;
-    try {
-      library.setCurrent(currentId, null);
-    } catch {
-      return; // Tried again with the save timer and at the close.
-    }
-    undoSwitch = false;
-    if (chosen?.made) library.discard(chosen.made);
-    chosen = null;
-    switching = false;
+    undoing ??= (async () => {
+      try {
+        await library.setCurrent(currentId, null);
+      } catch {
+        return; // Tried again with the save timer and at the close.
+      }
+      undoSwitch = false;
+      const made = chosen?.made;
+      chosen = null;
+      switching = false;
+      if (made) await library.discard(made);
+    })().finally(() => (undoing = null));
   };
   // An emergency is never refused and never left behind: this event stays open, with its banner up.
   deps.bus.subscribe((ev) => {
@@ -125,6 +133,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
 
   const switchTo = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return no(pinnedSays);
+    if (deleting) await deleting.catch(() => undefined);
     if (switching) return no(LIBRARY_SAYS.switching);
     if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
     if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
@@ -146,21 +155,21 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       if (target.keyClash) return no(LIBRARY_SAYS.duplicateKey(target.eventKey));
     }
     let made: string | null = null;
-    const stay = (text: string, status = 409): Refusal => {
+    const stay = async (text: string, status = 409): Promise<Refusal> => {
+      if (made) await library.discard(made);
       switching = false;
-      if (made) library.discard(made);
       return no(text, status);
     };
     switching = true;
     try {
       try {
-        library.checkSave();
+        await library.checkSave();
       } catch {
         return stay(says('setup.notSaved'), 500);
       }
       if (!home) {
         try {
-          checkLogWrites(deps.folder, `openarena:${eventKey}`);
+          await checkLogWritesLater(deps.folder, `openarena:${eventKey}`);
         } catch {
           return stay(says('events.staysOpen'), 500);
         }
@@ -179,7 +188,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
           await other.release();
         }
         try {
-          checkLogWrites(new EventFolder(dir), `openarena:${target?.status === 'ready' || target?.repairable ? target.eventKey : 'unconfigured'}`);
+          await checkLogWritesLater(new EventFolder(dir), `openarena:${target?.status === 'ready' || target?.repairable ? target.eventKey : 'unconfigured'}`);
         } catch {
           return stay(fillEvent(says('events.cannotWrite'), { name: target?.name || `the event ${next.id}`, folder: dir }));
         } finally {
@@ -187,14 +196,14 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
         }
       } else if (next.kind === 'new') {
         try {
-          made = library.create();
-          checkLogWrites(new EventFolder(join(library.root, made)), 'openarena:unconfigured');
+          made = await library.create();
+          await checkLogWritesLater(new EventFolder(join(library.root, made)), 'openarena:unconfigured');
         } catch {
           return stay(LIBRARY_SAYS.cannotMake, 500);
         }
       } else {
         try {
-          checkLogWrites(new EventFolder(library.lobbyDir()), `openarena:${LOBBY_KEY}`);
+          await checkLogWritesLater(new EventFolder(library.lobbyDir()), `openarena:${LOBBY_KEY}`);
         } catch {
           return stay(fillEvent(says('events.cannotWrite'), { name: 'the Events list', folder: library.lobbyDir() }), 500);
         }
@@ -209,10 +218,23 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       const sessionsEnded = access.countExcept(keepToken);
       if (!home) engine.writeDesk('desk.event.closed', { next: next.kind, byRole, robotStop, matchesAborted, sessionsEnded }, byRole);
       await deps.saved();
+      await undoing;
       if (deps.state().alerts.emergency) return stay(LIBRARY_SAYS.emergency);
-      library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      // From here on an emergency takes the choice back.
       chosen = { made };
+      undoSwitch = false;
       calledOff = false;
+      try {
+        await library.setCurrent(id, id ? { fromEventKey: home ? null : eventKey, byRole } : null);
+      } catch (err) {
+        chosen = null;
+        throw err;
+      }
+      if (chosen === null || undoSwitch) {
+        await undoing;
+        calledOff = false;
+        return no(LIBRARY_SAYS.emergency);
+      }
       try {
         access.endAllExcept(keepToken);
       } catch {
@@ -222,12 +244,20 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       if (robotStop !== 'unconfirmed') deps.restartSoon();
       return { ok: true, restartNeeded: true, robotStop, matchesAborted, sessionsEnded, id, ...(backup && !backup.ok ? { backupMissing: says('events.closedNoBackup') } : {}) };
     } catch (err) {
-      stay('');
+      await stay('');
       throw err;
     }
   };
 
   const deleteEvent = async (id: string, byRole: string): Promise<DeleteDone> => {
+    if (deleting) await deleting.catch(() => undefined);
+    const going = deleteNow(id, byRole);
+    deleting = going;
+    return going.finally(() => {
+      if (deleting === going) deleting = null;
+    });
+  };
+  const deleteNow = async (id: string, byRole: string): Promise<DeleteDone> => {
     if (!library) return no(pinnedSays);
     if (switching || deps.closed()) return no(LIBRARY_SAYS.switching);
     if (id === currentId) return no(LIBRARY_SAYS.deleteOpen);
@@ -236,7 +266,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     const backupFolder = backups.target()?.path;
     if (backupFolder && folders.some((f) => isInside(backupFolder, f))) return no(LIBRARY_SAYS.deleteHoldsBackups);
     const holds: FolderHold[] = [];
-    let r: ReturnType<EventLibrary['delete']>;
+    let r: Awaited<ReturnType<EventLibrary['delete']>>;
     try {
       for (const f of folders) {
         const free = await holdFolder(f, 0);
@@ -245,7 +275,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
       }
       // The locks took a moment, and a switch may have started in it.
       if (switching || deps.closed()) return no(LIBRARY_SAYS.switching);
-      r = library.delete(id);
+      r = await library.delete(id);
     } finally {
       for (const h of holds) await h.release();
     }
@@ -253,7 +283,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     deps.deleted(id);
     keptCopy = library.keptCopy(currentId, deps.restoredAt);
     // A later event can get the same folder name; nothing kept for this one is for it.
-    for (const f of folders) new UnsavedFile(deps.machineDir, f).remove();
+    for (const f of folders) await removeLater(new UnsavedFile(deps.machineDir, f).file).catch(() => undefined);
     let logged = true;
     try {
       engine.writeDesk('desk.event.deleted', { eventKey: r.eventKey, copies: r.copies, byRole }, byRole);
@@ -264,7 +294,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     try {
       // A later event can get the same folder name, and a restore staged for this one must not wait for it.
       const staged = dir ? new RestoreStager(deps.machineDir, dir) : null;
-      if (staged?.staged()) staged.cancel();
+      if (staged?.staged()) await staged.cancel();
     } catch {
       // The restore stays staged for a folder that is gone; it never runs without a restart from there.
     }
@@ -291,6 +321,7 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     deleteEvent,
     switching: () => switching,
     undoPending: () => undoSwitch,
+    undone: async () => undoing ?? undefined,
     retryUndo: () => {
       if (undoSwitch) callOffSwitch();
     },
