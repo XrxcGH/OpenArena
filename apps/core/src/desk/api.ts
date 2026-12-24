@@ -25,6 +25,7 @@ const CODES = /^\/api\/(codes\/change|wizard\/admin-code|settings\/experimental)
 export function createDeskApi(deps: DeskDeps) {
   const eventFiles = new Line();
   const codes = new Line();
+  let turns = 0;
   /** What a change waits for, or null: nothing that makes something safer waits for a save someone else asked for. */
   const lineFor = (path: string, body: Record<string, unknown>): Line | null =>
     EVENT_FILES.test(path) ? eventFiles : CODES.test(path) && body.ftcRobotControlUnverified !== false ? codes : null;
@@ -55,6 +56,7 @@ export function createDeskApi(deps: DeskDeps) {
         const body = await readBody(req);
         if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
+        ctx.turn = turns += 1;
       }
       try {
         const line = method === 'POST' ? lineFor(url.pathname, ctx.body) : null;

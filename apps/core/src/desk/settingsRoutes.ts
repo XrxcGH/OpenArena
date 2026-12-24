@@ -41,6 +41,8 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     json(ctx, 200, { ok: true, trustBrowsers: on, says: on ? 'Every browser on this computer now acts as the desk.' : 'Browsers on this computer now sign in as Desk with the admin code. The OpenArena window is still the desk.' });
   });
 
+  /** The newest turn-off of robot control. One to turn it on that was asked for before that never comes after it. */
+  let lastOff = 0;
   on('POST', '/api/settings/experimental', async (ctx) => {
     if (!needAdmin(ctx)) return;
     const on = ctx.body.ftcRobotControlUnverified;
@@ -51,9 +53,17 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
       if (!(await stepUp(ctx))) return;
       if (deps.access.codeTooEasy()) return refuse(ctx, 409, says('robot.easyCode'));
     }
+    const tooOld = (): boolean => on && ctx.turn < lastOff;
+    const refuseOld = () => refuse(ctx, 409, 'Someone turned robot control off after you asked to turn it on, so it stays off. Turn it on again if you still need it.');
+    if (tooOld()) return refuseOld();
     // Off stops the robot at once, whatever the disk does with the switch.
-    if (!on) deps.onExperimentalChange(on);
+    if (!on) {
+      lastOff = ctx.turn;
+      deps.onExperimentalChange(on);
+    }
     await deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
+    // The turn-off that came while this one was being saved is the next save.
+    if (tooOld()) return refuseOld();
     configChanged('experimental', 'admin');
     // Until that was saved, someone could still turn the robot on again.
     if (on || (deps.state().robot.setting?.value ?? 'off') !== 'off') deps.onExperimentalChange(on);
