@@ -109,6 +109,23 @@ export interface MatchKeyOnly {
   matchKey: string;
 }
 
+/** Who pressed a stop, for every screen. Words for a place or a device, never a person's name or a device's cookie. */
+export interface StoppedBy {
+  /** Such as `desk`, `official`, `headReferee`. */
+  role: string;
+  /** Such as "HEAD REFEREE TABLET", "DESK", "STOP KEY". */
+  device: string;
+}
+
+export interface MatchAborted extends MatchKeyOnly {
+  /** Absent on a stop of one match, and in older logs. */
+  cause?: 'stopAll' | 'eventClosed';
+  officialOverride?: boolean;
+  via?: 'desktopKey';
+  /** Absent in logs from before the crew, and when the event closed. */
+  stoppedBy?: StoppedBy;
+}
+
 export interface MatchStarted {
   matchKey: string;
   fieldId: string;
@@ -309,7 +326,11 @@ export interface ScoreReviewDecided {
   reviewerRole: string;
   /** With a send back: what the head referee asks the scorers to check. The reviewer's own words, kept off the public feed. */
   reason?: string;
+  /** With a replay, at an event with a crew: why. The head referee's own words for `other` go in `reason`. */
+  cause?: ReplayCause;
 }
+
+export type ReplayCause = 'arenaFault' | 'notSafe' | 'other';
 
 export interface FoulEntered {
   matchKey: string;
@@ -334,6 +355,15 @@ export interface CardIssued {
   card: string;
   matchKey?: string;
   refereeRole: string;
+  /** The `cardId` of desk.card.drafted. This and the fields below are absent in older logs. */
+  cardId?: string;
+  side?: string;
+  /** In playoffs the whole alliance gets the card: one event for each of its teams, all with this number. */
+  alliance?: number;
+  /** The rule code, such as `G417`, or the head referee's own words. */
+  rule?: string;
+  /** True when a second yellow made this card red. */
+  second?: boolean;
 }
 
 export interface CardCleared {
@@ -675,6 +705,187 @@ export interface DeskPracticeClosed {
 }
 
 // ---------------------------------------------------------------------------
+// Referee crew (OpenArena private namespace)
+//
+// Written only at an event that saved a crew. `startedAt` is the match.started
+// time of the run a call belongs to, so a call from before a replay is known.
+// `placeId` and `refereeId` are ids from the crew; a person's name is never here.
+// ---------------------------------------------------------------------------
+
+/** The whole crew setup after a change. Its shape is CrewSetup in @openarena/domain. */
+export interface DeskCrewSet {
+  setup: Record<string, unknown>;
+  byRole: string;
+}
+
+/** Who stands where on one field, from now on. Written only while no match is open on that field. */
+export interface DeskCrewPlaced {
+  fieldId: string;
+  /** Every place of the field; null when nobody stands there. */
+  places: Record<string, string | null>;
+  cause: 'start' | 'rotation' | 'swap';
+  byRole: string;
+}
+
+/** After how many posted matches the referees move on, for one field. 0 means never. */
+export interface DeskCrewRotationSet {
+  fieldId: string;
+  qualification: number;
+  playoff: number;
+  /** Which way around the field they move. Absent: as before this line, clockwise at first. */
+  direction?: 'clockwise' | 'counterclockwise';
+  byRole: string;
+}
+
+/** A device took the head referee job of one field, with the head referee PIN. */
+export interface DeskHeadRefereeClaimed {
+  fieldId: string;
+  /** A short hash of the device, never its cookie. */
+  deviceRef: string;
+  /** The device that had the job, or null. */
+  takenFrom: string | null;
+  byRole: string;
+}
+
+export interface DeskHeadRefereeReleased {
+  fieldId: string;
+  deviceRef: string;
+  byRole: string;
+}
+
+export type FoulKind = 'minor' | 'major';
+
+/** One foul, full details only. `side` is the side that committed it. */
+export interface DeskFoulEntered {
+  /** Made by the tablet, so the same foul sent twice counts once. */
+  foulId: string;
+  matchKey: string;
+  startedAt: string;
+  side: string;
+  kind: FoulKind;
+  team: TeamNumber | null;
+  /** A rule code from the season's list, or typed words. */
+  rule: string | null;
+  /** The place it was made at, or `headReferee` or `desk`. It never changes. */
+  placeId: string;
+  refereeId: string | null;
+  /** Seconds since the match started, as the tablet saw them. */
+  matchClock: number | null;
+}
+
+/** The foul as it is after a change. The log keeps every version. */
+export interface DeskFoulChanged {
+  foulId: string;
+  matchKey: string;
+  /** 2 for the first change, then one more each time, also for a removal. */
+  version: number;
+  side: string;
+  kind: FoulKind;
+  team: TeamNumber | null;
+  rule: string | null;
+  byPlace: string;
+}
+
+/** A foul was removed, or put back with `removed: false`. */
+export interface DeskFoulRemoved {
+  foulId: string;
+  matchKey: string;
+  version: number;
+  removed: boolean;
+  byPlace: string;
+}
+
+/** Count only: the four counts, one event at each Submit. Nothing says who counted what, or when. */
+export interface DeskFoulCounted {
+  matchKey: string;
+  startedAt: string;
+  /** By the side that committed them. */
+  counts: Record<string, { minor: number; major: number }>;
+  byRole: string;
+}
+
+/** `ready` and `talk` are the referee's own. `talked` and `without` are the head referee's. `waiting` takes an answer back. */
+export type RefereeVote = 'ready' | 'talk' | 'talked' | 'without' | 'waiting';
+
+export interface DeskRefereeVote {
+  matchKey: string;
+  startedAt: string;
+  placeId: string;
+  refereeId: string | null;
+  vote: RefereeVote;
+  /** The place that pressed it, or `headReferee` or `desk`. */
+  byPlace: string;
+}
+
+export type CardKind = 'warning' | 'yellow' | 'red';
+
+/** A card the head referee gave. The same `cardId` again, with the next version, changes it. Private until the result is posted. */
+export interface DeskCardDrafted {
+  cardId: string;
+  version: number;
+  matchKey: string;
+  startedAt: string | null;
+  side: string;
+  /** Null when the alliance gets it, in playoffs. */
+  team: TeamNumber | null;
+  alliance: number | null;
+  /** What was given. That a second yellow is red is worked out, never stored here. */
+  card: CardKind;
+  rule: string;
+  matchClock: number | null;
+  /** True when the PIN was typed at the desk for this one card. */
+  atDesk?: boolean;
+  byRole: string;
+}
+
+export interface DeskCardWithdrawn {
+  cardId: string;
+  matchKey: string;
+  reason: string;
+  byRole: string;
+}
+
+/** Both alliances have a red card: which came first, when the head referee says it is not the order of the record. */
+export interface DeskCardRedFirst {
+  matchKey: string;
+  /** The side that loses, or `same` for the same time: a tie, played again. */
+  first: string;
+  byRole: string;
+}
+
+/** The head referee sent the score to the desk. */
+export interface DeskReviewSubmitted {
+  matchKey: string;
+  startedAt: string;
+  /** Of the scores, fouls, cards and disqualifications that were on the page. */
+  fingerprint: string;
+  byRole: string;
+}
+
+export interface DeskReviewTakenBack {
+  matchKey: string;
+  fingerprint: string;
+  /** `changed`: something in it changed after Submit, such as a late call. */
+  cause: 'headReferee' | 'desk' | 'changed';
+  /** With `desk`. */
+  reason?: 'card' | 'score' | 'other';
+  text?: string;
+  byRole: string;
+}
+
+export interface DeskCardAnnounced {
+  matchKey: string;
+  fingerprint: string;
+  byRole: string;
+}
+
+/** Somebody told the drivers of a stopped match to stop their robots. A new stop asks again. */
+export interface DeskMatchDriversTold {
+  matchKey: string;
+  byRole: string;
+}
+
+// ---------------------------------------------------------------------------
 // The map from type name to payload and default visibility
 // ---------------------------------------------------------------------------
 
@@ -689,7 +900,7 @@ export interface EventPayloads {
   'match.started': MatchStarted;
   'match.period': MatchPeriod;
   'match.ended': MatchKeyOnly;
-  'match.aborted': MatchKeyOnly;
+  'match.aborted': MatchAborted;
   'match.committed': MatchKeyOnly;
   'match.posted': MatchKeyOnly;
   'match.unloaded': MatchKeyOnly;
@@ -769,6 +980,23 @@ export interface EventPayloads {
   'desk.practice.opened': DeskPracticeOpened;
   'desk.practice.closed': DeskPracticeClosed;
   'desk.schedule.edited': DeskScheduleEdited;
+  'desk.crew.set': DeskCrewSet;
+  'desk.crew.placed': DeskCrewPlaced;
+  'desk.crew.rotationSet': DeskCrewRotationSet;
+  'desk.headReferee.claimed': DeskHeadRefereeClaimed;
+  'desk.headReferee.released': DeskHeadRefereeReleased;
+  'desk.foul.entered': DeskFoulEntered;
+  'desk.foul.changed': DeskFoulChanged;
+  'desk.foul.removed': DeskFoulRemoved;
+  'desk.foul.counted': DeskFoulCounted;
+  'desk.referee.vote': DeskRefereeVote;
+  'desk.card.drafted': DeskCardDrafted;
+  'desk.card.withdrawn': DeskCardWithdrawn;
+  'desk.card.redFirst': DeskCardRedFirst;
+  'desk.card.announced': DeskCardAnnounced;
+  'desk.review.submitted': DeskReviewSubmitted;
+  'desk.review.takenBack': DeskReviewTakenBack;
+  'desk.match.driversTold': DeskMatchDriversTold;
 }
 
 export type EventType = keyof EventPayloads;
@@ -863,6 +1091,23 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.practice.opened': 'private',
   'desk.practice.closed': 'public',
   'desk.schedule.edited': 'private',
+  'desk.crew.set': 'private',
+  'desk.crew.placed': 'private',
+  'desk.crew.rotationSet': 'private',
+  'desk.headReferee.claimed': 'private',
+  'desk.headReferee.released': 'private',
+  'desk.foul.entered': 'private',
+  'desk.foul.changed': 'private',
+  'desk.foul.removed': 'private',
+  'desk.foul.counted': 'private',
+  'desk.referee.vote': 'private',
+  'desk.card.drafted': 'private',
+  'desk.card.withdrawn': 'private',
+  'desk.card.redFirst': 'private',
+  'desk.card.announced': 'private',
+  'desk.review.submitted': 'private',
+  'desk.review.takenBack': 'private',
+  'desk.match.driversTold': 'private',
 };
 
 /** Every catalog type name. */
@@ -949,6 +1194,23 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
   'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],
+  'desk.crew.set': ['setup', 'byRole'],
+  'desk.crew.placed': ['fieldId', 'places', 'cause', 'byRole'],
+  'desk.crew.rotationSet': ['fieldId', 'qualification', 'playoff', 'byRole'],
+  'desk.headReferee.claimed': ['fieldId', 'deviceRef', 'takenFrom', 'byRole'],
+  'desk.headReferee.released': ['fieldId', 'deviceRef', 'byRole'],
+  'desk.foul.entered': ['foulId', 'matchKey', 'startedAt', 'side', 'kind', 'team', 'rule', 'placeId', 'refereeId', 'matchClock'],
+  'desk.foul.changed': ['foulId', 'matchKey', 'version', 'side', 'kind', 'team', 'rule', 'byPlace'],
+  'desk.foul.removed': ['foulId', 'matchKey', 'version', 'removed', 'byPlace'],
+  'desk.foul.counted': ['matchKey', 'startedAt', 'counts', 'byRole'],
+  'desk.referee.vote': ['matchKey', 'startedAt', 'placeId', 'refereeId', 'vote', 'byPlace'],
+  'desk.card.drafted': ['cardId', 'version', 'matchKey', 'startedAt', 'side', 'team', 'alliance', 'card', 'rule', 'matchClock', 'byRole'],
+  'desk.card.withdrawn': ['cardId', 'matchKey', 'reason', 'byRole'],
+  'desk.card.redFirst': ['matchKey', 'first', 'byRole'],
+  'desk.card.announced': ['matchKey', 'fingerprint', 'byRole'],
+  'desk.review.submitted': ['matchKey', 'startedAt', 'fingerprint', 'byRole'],
+  'desk.review.takenBack': ['matchKey', 'fingerprint', 'cause', 'byRole'],
+  'desk.match.driversTold': ['matchKey', 'byRole'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

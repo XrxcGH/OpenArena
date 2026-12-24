@@ -1,0 +1,198 @@
+/**
+ * The tablets of a crew in each state they show, for tests in a real browser:
+ * a small made-up desk that answers as the crew contract says, from the
+ * contract's own examples. Team numbers come from the fixture range.
+ */
+import { readFileSync } from 'node:fs';
+import { pathsForStation } from '@openarena/domain';
+import { CREW_EXAMPLES } from '../../packages/domain/test/crew-examples.js';
+import type { Shown } from './browser.js';
+import { stateWith } from './fixtures.js';
+
+const pack = (id: string) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
+export const FRC = pack('frc-2026-rebuilt');
+export const FTC = pack('ftc-2026-27-biobuzz');
+
+const KEY = 'demo:qm14';
+const copy = <T,>(x: T): T => structuredClone(x);
+type Any = Record<string, any>;
+
+export interface Desk extends Shown {
+  /** Everything a tablet posted, oldest first. */
+  posts: Array<{ path: string; body: any }>;
+  /** The next answers of a path, instead of 200. */
+  refuse: Record<string, { status: number; body: unknown }>;
+  down: boolean;
+  view: Any;
+}
+
+export interface Setup {
+  pack?: any;
+  /** Seconds since the start; null: not started. */
+  at: number | null;
+  state: string;
+  /** The answer to a referee, or to the head referee. */
+  referee?: Any;
+  head?: Any;
+  review?: Any;
+  /** The scorer's station, or the climbs of a referee's place. */
+  station?: { stationId: string; label: string; side: string; fields: string[]; sides?: string[] };
+  flat?: Record<string, unknown>;
+  match?: Any;
+  live?: [number, number];
+  entry?: Any;
+  crew?: boolean;
+}
+
+export const seasonOf = (p: any) => ({
+  pack: { packId: p.packId, gameName: p.gameName, fictional: false, periods: p.periods, clockAxis: p.clockAxis, sounds: p.sounds, stations: p.stations, scoringFields: p.scoringSchema.fields },
+  profile: { programId: p.programId, displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] },
+});
+
+export function desk(o: Setup): Desk {
+  const p = o.pack ?? FRC;
+  const startedAt = o.at === null ? null : new Date(Date.now() - o.at * 1000).toISOString();
+  const view = copy(o.referee ?? o.head ?? {}) as Any;
+  if (view.match) Object.assign(view.match, { startedAt }, o.match);
+  const sides = view.match?.sides ?? o.match?.sides ?? [{ id: 'red', teams: ['25501', '25502', '25503'].slice(0, p === FTC ? 2 : 3) }, { id: 'blue', teams: ['25511', '25512', '25513'].slice(0, p === FTC ? 2 : 3) }];
+  if (o.head) view.rotation = { direction: 'clockwise', ...view.rotation };
+  const level = view.match?.level ?? 'qualification';
+  const match = { matchKey: KEY, level, number: 14, fieldId: '1', scheduledStart: '2026-12-27T10:40:00.000-08:00', sides: sides.map((s: Any) => ({ id: s.id, teams: s.teams })) };
+  const st = o.station;
+  const paths = st
+    ? Object.fromEntries((st.sides ?? [st.side]).flatMap((s) => [...pathsForStation(p, { ...st, side: s }, match.sides)]).map(([k, i]: any) => [k, { label: i.label, kind: i.field.kind, min: i.field.min ?? null, max: i.field.max ?? null, choices: i.field.choices ?? null, side: i.side, entry: i.field.entry }]))
+    : {};
+  const entry: Any = { rev: 1, device: 'other', flat: o.flat ?? {}, enteredAt: '2026-12-27T18:40:00.000Z', ...o.entry };
+  const posts: Desk['posts'] = [];
+  const out: Desk = {
+    posts,
+    refuse: {},
+    down: false,
+    view,
+    state: stateWith([{ match, state: o.state, isReplay: false, period: null, startedAt } as any], {
+      meta: { stream: 'openarena:demo', lastSeq: 10, eventKey: 'demo', program: p.programId },
+      event: { name: 'Demo', seasonPackId: p.packId, fields: [{ fieldId: '1', label: 'Field 1' }] },
+      ...(o.crew === false ? {} : { cards: {} }),
+      ...(o.live ? { live: { [KEY]: [{ id: 'red', score: o.live[0] }, { id: 'blue', score: o.live[1] }] } } : {}),
+    } as any),
+    season: seasonOf(p),
+    api(url, body) {
+      if (out.down) return null;
+      const path = url.split('?')[0]!;
+      const ok = (more: Any = {}) => ({ status: 200, body: { ok: true, ...more } });
+      const no = { status: 403, body: { ok: false, says: 'This device may not do that.' } };
+      if (body !== null) {
+        if (path !== '/api/score/presence') posts.push({ path, body });
+        const r = out.refuse[path];
+        if (r) return r;
+        if (path === '/api/score/entry') {
+          Object.assign(entry, { rev: entry.rev + 1, device: body.device, flat: body.values, final: body.final === true });
+          return ok();
+        }
+        if (path === '/api/referee/vote' && o.referee) view.vote = body.vote;
+        return ok({ version: 1 });
+      }
+      if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
+      if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
+      if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
+      if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;
+      return no;
+    },
+  };
+  return out;
+}
+
+const stationsOf = (p: any) => [{ stationId: 'redScorer', label: 'RED SCORER', side: 'red', lastSeenMsAgo: 500 }, { stationId: 'blueScorer', label: 'BLUE SCORER', side: 'blue', lastSeenMsAgo: 500 }].slice(0, p ? 2 : 0);
+function reviewOf(p: any, match: Any, more: Any = {}) {
+  const paths = Object.fromEntries([...pathsForStation(p, { stationId: 'headReferee', side: 'field', fields: [] }, match.sides)].map(([k, i]: any) => [k, { label: i.field.label, kind: i.field.kind, min: i.field.min ?? null, max: i.field.max ?? null, choices: i.field.choices ?? null, side: i.side, entry: i.field.entry, team: i.team }]));
+  const flat = Object.fromEntries(Object.entries(paths).map(([k, i]: any) => [k, i.kind === 'boolean' ? false : i.kind === 'choice' ? 'none' : 7 % ((i.max ?? 99) + 1)]));
+  return { paths, flat, entries: {}, lost: {}, differences: [], missing: [], notFinal: [], sentFinal: ['redScorer', 'blueScorer'], lostUnset: [], adjusted: [], ...more };
+}
+
+// ---- the states
+
+const ex = CREW_EXAMPLES as Record<string, { referee: Any; headReferee: Any }>;
+const NEAR = { stationId: 'redNear', label: 'RED NEAR', side: 'red', fields: ['autoTower', 'towerLevel'] };
+const climbs = { 'r.red.red1.autoTower': true, 'r.red.red1.towerLevel': 3, 'r.red.red2.towerLevel': 1 };
+const foul = (i: number, more: Any = {}) => ({ ...ex.duringTheMatch!.referee.fouls[0], foulId: `f-many000${i}`, kind: i % 2 ? 'minor' : 'major', points: i % 2 ? 5 : 15, clock: `1:${10 + i}`, auto: false, ...more });
+const scorer = (side: string, climb = false) => ({ stationId: `${side}Scorer`, label: `${side.toUpperCase()} SCORER`, side, fields: ['autoFuel', 'teleopFuel', ...(climb ? ['autoTower', 'towerLevel'] : [])] });
+const ftcRed = { stationId: 'redScorer', label: 'RED SCORER', side: 'red', fields: [], sides: ['red', 'field'] };
+const ftcFlat = { 's.red.autoTips': 2, 's.red.teleopTips': 9, 's.red.cellElements': 4, 's.red.gardenElements': 3, 'r.red.red1.teleopPark': true, 'f.flowerElements.0': 6, 'f.flowerOwner.0': 'red', 'f.flowerBottomNectar.0': 'blue', 'f.flowerElements.2': 11, 'f.flowerOwner.2': 'blue' };
+const four = (m: Any, level = 'playoff') => ({ ...m, level, short: 'M9', title: 'Match 9', sides: m.sides.map((s: Any, i: number) => ({ ...s, alliance: i ? 5 : 4, teams: [...s.teams, i ? '25514' : '25504'], allianceYellow: i === 1 })) });
+const ref = (name: string, more: Any = {}): Any => ({ ...copy(ex[name]!.referee), ...more });
+const head = (name: string, more: Any = {}): Any => ({ ...copy(ex[name]!.headReferee), ...more });
+const rulesFtc = [{ code: 'G419', label: 'Tip or tangle', fouls: ['major'], card: true, cardNeedsMajor: true }, { code: 'G420', label: 'Pinning', fouls: ['minor'], card: false }, { code: 'G201', label: 'Conduct', fouls: ['minor', 'major'], card: true }];
+const twoRed = [ex.aCard!.headReferee.cards[0], { ...ex.aCard!.headReferee.cards[0], cardId: 'c-blue00001', side: 'blue', team: '25512', given: 'red', second: false, clock: '0:20' }];
+
+export interface Scene {
+  /** As the drawing it follows. */
+  name: string;
+  page: 'ref' | 'score';
+  query?: string;
+  make: () => Setup;
+  /** Buttons to press, by their words, one after another. */
+  tap?: string[];
+  /** The link goes down after it was drawn. */
+  down?: boolean;
+}
+
+export const SCENES: Scene[] = [
+  { name: '01-scorer-frc', page: 'score', make: () => ({ at: 40, state: 'running', station: scorer('red', true), flat: { 's.red.autoFuel': 34, 's.red.teleopFuel': 118, ...climbs }, live: [122, 135] }), tap: ['RED'] },
+  { name: '01-scorer-frc-crew', page: 'score', make: () => ({ at: 40, state: 'running', station: scorer('blue'), flat: { 's.blue.autoFuel': 34, 's.blue.teleopFuel': 118 }, live: [122, 135] }), tap: ['BLUE'] },
+  { name: '01b-scorer-frc-hub-off', page: 'score', make: () => ({ at: 45, state: 'running', station: scorer('red', true), flat: { 's.red.teleopFuel': 118, ...climbs }, live: [122, 135] }), tap: ['BLUE'] },
+  { name: '01c-scorer-frc-switch-hub', page: 'score', make: () => ({ at: 45, state: 'running', station: scorer('red', true), flat: { 's.red.teleopFuel': 118 }, live: [122, 135] }), tap: ['RED', 'SWITCH HUB'] },
+  { name: '01d-scorer-frc-auto', page: 'score', make: () => ({ at: 8, state: 'running', station: scorer('red', true), flat: { 's.red.autoFuel': 12, 'r.red.red1.autoTower': true, 'r.red.red2.autoTower': true }, live: [42, 15] }) },
+  { name: '01f-scorer-frc-type', page: 'score', make: () => ({ at: 150, state: 'running', station: scorer('red'), flat: { 's.red.teleopFuel': 118 }, live: [122, 135] }), tap: ['TYPE IT', '1', '2'] },
+  { name: '01g-scorer-frc-after', page: 'score', make: () => ({ at: 180, state: 'scoring', station: scorer('red'), flat: { 's.red.teleopFuel': 118 }, live: [122, 135] }) },
+  { name: '01h-scorer-sent', page: 'score', make: () => ({ at: 180, state: 'scoring', station: scorer('red'), flat: { 's.red.teleopFuel': 118 }, live: [122, 135], entry: { final: true } }) },
+  { name: '01i-scorer-wait', page: 'score', make: () => ({ at: null, state: 'loaded', station: scorer('red') }) },
+  { name: '02-scorer-ftc', page: 'score', make: () => ({ pack: FTC, at: 80, state: 'running', station: ftcRed, flat: ftcFlat, live: [88, 70] }) },
+  { name: '02b-scorer-ftc-auto', page: 'score', make: () => ({ pack: FTC, at: 12, state: 'running', station: ftcRed, flat: { 's.red.autoTips': 2, 'r.red.red1.autoLeave': true }, live: [20, 15] }) },
+  { name: '02c-scorer-ftc-flowers', page: 'score', make: () => ({ pack: FTC, at: 80, state: 'running', station: ftcRed, flat: ftcFlat, live: [88, 70] }), tap: ['FLOWERS'] },
+  { name: '02d-scorer-ftc-end', page: 'score', make: () => ({ pack: FTC, at: 200, state: 'scoring', station: ftcRed, flat: ftcFlat, live: [88, 70] }) },
+  { name: '02f-scorer-ftc-done-asks', page: 'score', make: () => ({ pack: FTC, at: 200, state: 'scoring', station: ftcRed, flat: ftcFlat, live: [88, 70] }), tap: ['DONE'] },
+  { name: '03-referee-auto', page: 'ref', make: () => ({ at: 9, state: 'running', referee: ref('duringTheMatch'), station: NEAR, flat: climbs }) },
+  { name: '03b-referee-auto-closing', page: 'ref', make: () => ({ at: 24, state: 'running', referee: ref('duringTheMatch'), station: NEAR, flat: climbs }) },
+  { name: '04-referee-teleop', page: 'ref', make: () => ({ at: 90, state: 'running', referee: ref('duringTheMatch'), station: NEAR, flat: climbs }) },
+  { name: '04a-referee-far', page: 'ref', make: () => ({ at: 90, state: 'running', referee: ref('duringTheMatch', { you: { placeId: 'blueFar', label: 'BLUE FAR', refereeId: 'ref2', name: null, sides: ['blue'], stationId: null, boxes: [] }, next: { inMatches: 2, placeId: 'redFar', label: 'RED FAR' }, fouls: [] }) }) },
+  { name: '04c-referee-count-only', page: 'ref', make: () => ({ at: 90, state: 'running', referee: ref('duringTheMatch', { foulRecord: 'countOnly', fouls: [], count: { red: { minor: 2, major: 1 }, blue: { minor: 0, major: 0 } } }), station: NEAR, flat: climbs }) },
+  { name: '04d-referee-place', page: 'ref', make: () => ({ at: null, state: 'loaded', referee: ref('duringTheMatch', { match: { ...ex.duringTheMatch!.referee.match, state: 'loaded' } }), station: NEAR }) },
+  { name: '04e-referee-change-foul', page: 'ref', make: () => ({ at: 90, state: 'running', referee: ref('duringTheMatch'), station: NEAR, flat: climbs }), tap: ['+ RULE'] },
+  { name: '05-referee-thumbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch'), station: NEAR, flat: climbs }) },
+  { name: '05b-referee-talk-first', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'talk' }), station: NEAR, flat: climbs }) },
+  { name: '05c-referee-ready', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready' }), station: NEAR, flat: climbs }) },
+  { name: '05d-referee-thumbs-many', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [1, 2, 3, 4, 5, 6].map((i) => foul(i)) }), station: NEAR, flat: climbs }) },
+  { name: '05e-referee-ready-asks', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [1, 2, 3, 4, 5, 6].map((i) => foul(i)) }), station: NEAR, flat: climbs }), tap: ['READY'] },
+  { name: '05f-referee-count-only-thumbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { foulRecord: 'countOnly', fouls: [], count: { red: { minor: 2, major: 1 }, blue: { minor: 0, major: 0 } } }), station: NEAR, flat: climbs }) },
+  { name: '06-head-match', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135] }) },
+  { name: '06c-head-places', page: 'ref', make: () => ({ at: null, state: 'loaded', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, state: 'loaded' } }) }), tap: ['PLACES'] },
+  { name: '06d-head-between', page: 'ref', make: () => ({ at: null, state: 'scheduled', head: head('duringTheMatch', { match: null }) }) },
+  { name: '07-head-review', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('thumbsMixed') }) },
+  { name: '07b-head-ready', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }) },
+  { name: '07c-head-go-without', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('thumbsMixed') }), tap: ['GO WITHOUT'] },
+  { name: '07d-head-scorer-lost', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], submit: { state: 'open', fingerprint: 'x', at: null, blockers: [{ code: 'toPick', count: 2, says: '2 TO PICK' }], sentBack: null } }), review: { sentFinal: ['redScorer'], lost: { blueScorer: { reason: 'x' } }, differences: [{ path: 'r.red.red2.towerLevel', label: 'x', settled: false, values: [{ stationId: 'redScorer', value: 2 }, { stationId: 'redNear', value: 1 }] }], lostUnset: [{ stationId: 'blueScorer', paths: ['s.blue.autoFuel', 's.blue.teleopFuel'], zeros: { 's.blue.autoFuel': 0, 's.blue.teleopFuel': 0 } }] } }) },
+  { name: '07e-head-change-foul', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['CHANGE'] },
+  { name: '07f-head-count-only', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], foulRecord: 'countOnly', fouls: [], count: { total: { red: { minor: 2, major: 1 }, blue: { minor: 0, major: 0 } }, byPlace: {}, agrees: true } }) }) },
+  { name: '07g-head-no-fouls', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], fouls: [] }) }) },
+  { name: '07o-head-all-scores', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['ALL SCORES'] },
+  { name: '07p-head-many-fouls', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { fouls: [1, 2, 3, 4, 5, 6, 7].map((i) => foul(i)) }) }) },
+  { name: '08-head-card', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], fouls: [] }) }), tap: ['CARD', '25502', 'YELLOW', 'G417'] },
+  { name: '08h-head-card-in-match', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135] }), tap: ['CARD', '25511', 'RED', 'G211'] },
+  { name: '08a-head-card-rule', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['CARD', '25502', 'YELLOW'] },
+  { name: '08b-head-card-playoffs', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], match: four(ex.aCard!.headReferee.match) }) }), tap: ['CARD', '25514', 'YELLOW', 'G417'] },
+  { name: '08c-head-both-red', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: twoRed, redFirst: { first: 'red', record: 'red' } }) }) },
+  { name: '08f-head-first-red', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: twoRed, redFirst: { first: 'red', record: 'same' } }) }), tap: ['CHANGE'] },
+  { name: '08e-head-warning', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['CARD', '25511', 'WARNING', 'G201'] },
+  { name: '08g-head-take-back', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard') }), tap: ['TAKE BACK', 'WRONG CARD'] },
+  { name: '09-head-submitted', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('submitted') }) },
+  { name: '09a-head-sent-back', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('sentBack') }) },
+  { name: '09e-head-official', page: 'ref', make: () => ({ at: 180, state: 'posted', head: head('posted') }) },
+  { name: '10-referee-no-link', page: 'ref', make: () => ({ at: 90, state: 'running', referee: ref('duringTheMatch'), station: NEAR, flat: climbs }), down: true, tap: ['MINOR'] },
+  { name: '10b-head-no-link', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135] }), down: true, tap: ['MAJOR'] },
+  { name: '11-referee-stopped', page: 'ref', make: () => ({ at: 90, state: 'aborted', referee: ref('duringTheMatch', { match: { ...ex.duringTheMatch!.referee.match, state: 'aborted' } }), match: { stopped: { at: new Date(Date.now() - 5000).toISOString(), decided: null } }, station: NEAR, flat: climbs }) },
+  { name: '11b-head-stopped', page: 'ref', make: () => ({ at: 98, state: 'aborted', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, state: 'aborted' } }), match: { stopped: { at: new Date(Date.now() - 5000).toISOString(), decided: null } }, live: [122, 135] }) },
+  { name: '11e-head-replay', page: 'ref', make: () => ({ at: 98, state: 'aborted', head: head('aCard', { match: { ...ex.duringTheMatch!.headReferee.match, state: 'aborted' } }), match: { stopped: { at: new Date(Date.now() - 5000).toISOString(), decided: null } }, live: [122, 135] }), tap: ['REPLAY...', 'ARENA FAULT'] },
+  { name: '12-head-4-teams', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: four(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }) },
+  { name: '12b-referee-4-teams', page: 'ref', make: () => ({ at: 98, state: 'running', referee: ref('duringTheMatch', { match: four(ex.duringTheMatch!.referee.match) }), station: NEAR, flat: climbs }) },
+  { name: '12c-head-ftc', page: 'ref', make: () => ({ pack: FTC, at: 98, state: 'running', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, sides: ex.duringTheMatch!.headReferee.match.sides.map((s: Any) => ({ ...s, teams: s.teams.slice(0, 2), yellow: [] })) }, rules: rulesFtc }), live: [122, 135] }) },
+];
