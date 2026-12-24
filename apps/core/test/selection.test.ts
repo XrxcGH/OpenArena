@@ -1,11 +1,15 @@
 /** Alliance selection through the API: roll call first, one press at a time, alliances of 4, and who sits out. */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bracketView, clockNow, initialState, publicPlayoffs, rollCallView, runView, selectionSettings, selectionView } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
+// @ts-expect-error The screens' model is plain JavaScript; the test reads a real answer of the core with it.
+import { boardSides } from '../../../surfaces/shared/board-view.js';
+import { findBrowser, startDisplay } from '../../../surfaces/test/browser.js';
 import { Device } from './device.js';
 import { everyoneHere } from './roll-call.js';
 
@@ -32,7 +36,7 @@ interface Desk {
 async function open(name: string, program: 'frc' | 'ftc', pack: string, teams: number): Promise<Desk> {
   const clock = { ms: Date.parse('2027-02-06T17:00:00.000Z') };
   const core = await startCore(
-    { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: `sel-${name}`, program: 'ftc', version: 'test' },
+    { dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: fileURLToPath(new URL('../../../surfaces', import.meta.url)), uiDir: null, host: '127.0.0.1', port: 0, eventKey: `sel-${name}`, program: 'ftc', version: 'test' },
     { loopbackIsDesk: false, now: () => new Date(clock.ms) },
   );
   const device = () => new Device(() => `http://127.0.0.1:${core.port}`);
@@ -257,6 +261,65 @@ describe('FRC alliances of 4', () => {
     expect(issued.map((x) => x.team).sort()).toEqual([...members!].sort());
     expect(new Set(issued.map((x) => `${x.card} ${x.alliance}`))).toEqual(new Set(['yellow 1']));
     expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
+
+  it('sends the screens a yellow and a red card, the card points, and who sits out, and the audience page shows them', { timeout: 60_000 }, async () => {
+    const PIN = '64813';
+    const [matchKey, s] = Object.entries(slice().bracket.matchSeries).find(([k, x]) => x.red !== null && x.blue !== null && d.core.state().matches.byKey[k]!.state === 'scheduled')!;
+    const pub = async () => (await new Device(() => `http://127.0.0.1:${d.core.port}`).get('/api/public-state')).body;
+    const labels = [{ id: 'red', label: 'Red Alliance' }, { id: 'blue', label: 'Blue Alliance' }];
+    const board = (state: any, given: any = null): any[] => boardSides(state, state.matches.byKey[matchKey], labels, null, given);
+    const members = (n: number) => selectionView(slice())!.alliances.find((a) => a.alliance === n)!.members!;
+    const teamsOf = (state: any, i: number): string[] => state.matches.byKey[matchKey].match.sides[i].teams;
+    /** The team of each alliance that is not in the match. */
+    const out = (state: any) => [s.red!, s.blue!].map((n, i) => members(n).filter((t) => !teamsOf(state, i).includes(t)));
+
+    await ok(d.desk, '/api/match/load', { matchKey });
+    let state = await pub();
+    expect([teamsOf(state, 0).length, teamsOf(state, 1).length]).toEqual([3, 3]);
+    expect(out(state).map((o) => o.length)).toEqual([1, 1]);
+    expect(state.playoffs.byMatch[matchKey]).toMatchObject({ red: s.red, blue: s.blue, sitsOut: { red: out(state)[0], blue: out(state)[1] } });
+    // The yellow of alliance 1 from its last match is on the board before this one starts.
+    expect(state.cards.alliances).toEqual({ 1: 'yellow' });
+    expect(board(state).map((x) => [x.alliance, x.card, x.out])).toEqual([s.red!, s.blue!].map((n, i) => [n, n === 1 ? 'yellow' : null, out(state)[i]![0]]));
+
+    await ok(d.desk, '/api/match/start', { matchKey });
+    const clean = s.red === 1 ? 'blue' : 'red';
+    const other = clean === 'red' ? 'blue' : 'red';
+    const give = (n: number, side: string, card: string) => ok(d.desk, '/api/card/give', { cardId: `c-fixture1${n}`, version: 1, matchKey, side, team: null, card, rule: 'Fixture words', matchClock: 20, pin: PIN });
+    await give(1, clean, 'yellow');
+    await give(2, other, 'red');
+    await ok(d.desk, '/api/match/end', { matchKey });
+    d.clock.ms += 4_000;
+    await ok(d.desk, '/api/review/adjust', { matchKey, values: { 's.red.allianceScore': 7, 's.blue.allianceScore': 5 }, reason: 'Paper', pin: PIN });
+    const print = async () => (await d.desk.get(`/api/review?match=${matchKey}`)).body.crew.submit.fingerprint;
+    await ok(d.desk, '/api/review/announced', { matchKey, fingerprint: await print() });
+    // Nothing of an open review is public.
+    expect((await pub()).results[matchKey]).toBeUndefined();
+    await ok(d.desk, '/api/review/post', { matchKey, fingerprint: await print(), allSeen: true });
+
+    state = await pub();
+    const result = state.results[matchKey];
+    expect(result.cards).toHaveLength(2);
+    expect(result.cards).toEqual(expect.arrayContaining([expect.objectContaining({ side: clean, team: null, card: 'yellow' }), expect.objectContaining({ side: other, team: null, card: 'red' })]));
+    expect(result.sides.find((x: any) => x.id === other).score).toBe(0);
+    for (const side of result.sides) expect(side.cardPoints, side.id).toEqual(expect.arrayContaining([side.id === 'red' ? 7 : 5]));
+    expect(board(state, result.cards).map((x) => [x.id, x.card, x.out])).toEqual(['red', 'blue'].map((id, i) => [id, id === clean ? 'yellow' : 'red', out(state)[i]![0]]));
+    // Both carry a yellow now.
+    expect(state.cards.alliances).toMatchObject({ [s.red!]: 'yellow', [s.blue!]: 'yellow' });
+
+    const browser = findBrowser();
+    if (!browser) return;
+    const page = await startDisplay(browser);
+    try {
+      await page.visit(`http://127.0.0.1:${d.core.port}/s/display/`, { width: 1920, height: 1080 }, "document.querySelector('#result-view[data-active]')", new Map());
+      if (process.env.OPENARENA_SHOTS) writeFileSync(join(process.env.OPENARENA_SHOTS, 'core-cards.png'), await page.screenshot());
+      const words = await page.run<string>("document.querySelector('#result-view').innerText.replace(/\\s+/g, ' ')");
+      for (const team of out(state).flat()) expect(words).toContain(team);
+      expect(words).toContain(`ALLIANCE ${s.red}`);
+    } finally {
+      await page.close();
+    }
   });
 });
 
