@@ -233,8 +233,7 @@ export function cycleSeconds(state, fieldId, only = () => true) {
  * time. Without one they are the published times, or running late once a
  * minute past. A playoff match is never late in all-in-one mode, where
  * OpenArena made its time: it is estimated for now, and the ones after it
- * follow as far apart as they were planned. Its pace comes from playoff
- * matches only. Every time says which.
+ * follow as far apart as they were planned. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
@@ -245,7 +244,6 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   /** @param {MatchRecord} r */
   const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));
   const pace = cycleSeconds(state, fieldId);
-  const playoffPace = cycleSeconds(state, fieldId, isOwn);
   const lastStart = Object.values(state.matches.byKey)
     .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
@@ -257,12 +255,13 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     const own = isOwn(record);
-    const cycle = own ? playoffPace : pace;
+    // The plan has every planned break in it already, and it moves with each start and post. A pace would count the breaks again.
+    const cycle = own ? null : pace;
     const late = nowMs - scheduled >= 60_000;
     let least = own && late ? nowMs : scheduled;
     if (own) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
       if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };

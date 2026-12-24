@@ -479,7 +479,7 @@ describe('the Up next start time', () => {
       return { ...r, match: { ...r.match, matchKey: set ? `sf${set}m1` : `qm${n}`, scheduledStart: iso(T0 + min * MIN), ...(set ? { level: 'playoff', set, number: 1 } : {}) } };
     };
     const quals = [planned(1, 0, 'posted'), planned(2, 26, 'posted'), planned(3, 52, 'posted')];
-    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)]];
+    const lists = [[...quals, planned(4, 78, 'scheduled'), planned(5, 104, 'scheduled')], [...quals, planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 90, 'scheduled', 1), planned(1, 99, 'scheduled', 2)], [planned(1, 0, 'posted', 1), planned(1, 9, 'posted', 2), planned(1, 32, 'posted', 3), planned(1, 80, 'scheduled', 4), planned(1, 98, 'scheduled', 5)]];
     for (const records of lists) {
       const matches = matchesOf(records);
       for (const min of [60, 77, 127]) {
