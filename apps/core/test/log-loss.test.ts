@@ -177,7 +177,11 @@ describe('the start of the next match', () => {
     const [d] = await damage();
     expect(d).toMatchObject({ missingMatches: ['Q7'], goOn: true });
     expect(d!.confirmedLost).toBeUndefined();
-    expect((await admin.post('/api/log/loss', { action: 'lost' })).status).toBe(200);
+    const [q] = (await admin.get('/api/agree')).body.questions;
+    expect((await admin.post('/api/agree/yes', { kind: q.kind, id: q.id, who: 'eventLead', adminCode: ADMIN })).status).toBe(200);
+    expect((await damage())[0]!.confirmedLost).toBeUndefined();
+    expect((await admin.post('/api/crew/pin', { pin: '64813', confirm: '64813', code: ADMIN })).status).toBe(200);
+    expect((await admin.post('/api/agree/yes', { kind: q.kind, id: q.id, who: 'headReferee', pin: '64813' })).status).toBe(200);
     await stop();
     await boot();
     expect(await damage()).toMatchObject([{ confirmedLost: true }]);

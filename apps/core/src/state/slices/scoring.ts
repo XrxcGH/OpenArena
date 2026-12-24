@@ -1,5 +1,5 @@
-import type { AnyEnvelope, DeskPracticeClosed, DeskScoreDispute, DeskScoreDqMarked, DeskScoreFoulsChecked, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
-import { HEAD_REFEREE_STATION, correctionChanges, setOver, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
+import type { AnyEnvelope, DeskPracticeClosed, DeskSettingsApplied, DeskScoreDispute, DeskScoreDqMarked, DeskScoreFoulsChecked, DeskScoreStationLost, EventModeSet, MatchLoaded, ScoreCorrected, ScoreFinal, ScoreReviewDecided, ScoreScorerCommitted } from '@openarena/event-log';
+import { HEAD_REFEREE_STATION, RECOUNT_TOLD, correctionChanges, setOver, withRecount, type CommitPack, type EntryValue, type MatchBreakdown, type MatchResult, type ScoringSlice, type StationEntry } from '@openarena/domain';
 
 /** The private `pack` of `score.scorer.committed` as OpenArena writes it. */
 export interface StationPack {
@@ -161,6 +161,18 @@ export function scoringSlice(slice: ScoringSlice, ev: AnyEnvelope): ScoringSlice
           },
         ],
       };
+    }
+    case 'desk.settings.applied': {
+      const { recount, event, reason } = ev.data as unknown as DeskSettingsApplied;
+      if (!recount) return slice;
+      const level = event?.find((x) => x.key === 'event.tier')?.to;
+      const done = { at: ev.at, eventId: ev.id, says: recount.says, reason: reason ?? '', ...(typeof level === 'string' ? { level } : {}), moves: recount.moves };
+      return { ...slice, results: withRecount(slice.results, recount.matches), recounts: [...(slice.recounts ?? []), done] };
+    }
+    case 'desk.config.changed': {
+      const d = ev.data as { section?: unknown; eventId?: unknown };
+      if (d.section !== RECOUNT_TOLD || !slice.recounts) return slice;
+      return { ...slice, recounts: slice.recounts.map((r) => (r.eventId === d.eventId ? { ...r, told: true as const } : r)) };
     }
     case 'desk.practice.closed': {
       // A discarded practice match takes its entries and score with it. Station sequences stay, so tablets stay in order.

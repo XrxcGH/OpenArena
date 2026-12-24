@@ -29,7 +29,7 @@ function reply(r: CommandResult<unknown>): Reply {
   return { status: 200, body: { ok: true, seq: r.events.at(-1)?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...((r.body as object | undefined) ?? {}) } };
 }
 
-const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback });
+export const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback });
 
 function withCrew(d: ApiDeps, run: (crew: Crew) => Reply | Promise<Reply>): Reply | Promise<Reply> {
   return d.engine.crew ? run(d.engine.crew) : no(crewRefusal('noCrew'));

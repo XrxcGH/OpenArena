@@ -33,6 +33,7 @@ import { get, useAction, type Reply } from './allinone/client.js';
 import { commitWords } from './allinone/console.js';
 import { Labeled, ReplyLine, Section, sideLabel } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
+import { Recount } from './allinone/Recount.js';
 
 interface PathInfo {
   label: string;
@@ -117,6 +118,8 @@ export function ResultsPage({ state }: PageProps) {
       </Section>
 
       {committedKeys.length > 0 ? <CorrectionForm state={state} keys={committedKeys} /> : null}
+
+      {allInOne && qualKeys.length > 0 ? <Recount state={state} /> : null}
 
       {state.scoring.corrections.length > 0 ? (
         <Section title="Corrections report">

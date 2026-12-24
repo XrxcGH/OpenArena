@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { lossAsks, lossOpen, lossRestores, says, type DeskInfo } from '@openarena/domain';
-import { post, useDesk } from '../desk.js';
+import { useDesk } from '../desk.js';
 import { hostLossAsk, lossAskStore } from '../lib/lossAsk.js';
 import { useStore } from '../lib/store.js';
 import { Modal } from './Modal.js';
 import { Callout } from './pageKit.js';
 import { logDamageNotes } from './status.js';
+import { TwoYes } from './TwoYes.js';
 
 /** The pages that show the notice. */
 const PAGES_WITH_NOTICE = ['overview', 'matches', 'results', 'reports'];
@@ -18,9 +19,8 @@ export function LogLossNotice({ page }: { page: string }) {
   const open = (desk.health?.logDamage ?? []).filter(lossOpen);
   if (open.length === 0 || !PAGES_WITH_NOTICE.includes(page)) return null;
   const backup = open.find(lossRestores)?.backup ?? null;
-  const lost = async () => {
-    const r = await post('/api/log/loss', { action: 'lost' });
-    if (!r.ok) toast(r.says, 'err');
+  const lost = async (says: string) => {
+    toast(says, 'ok');
     setAsking(false);
     await refresh();
   };
@@ -46,18 +46,14 @@ export function LogLossNotice({ page }: { page: string }) {
           title="Are these results lost?"
           onClose={() => setAsking(false)}
           actions={
-            <>
-              <button type="button" className="btn" onClick={() => setAsking(false)}>
-                Keep the warning
-              </button>
-              <button type="button" className="btn warn" onClick={() => void lost()}>
-                Yes, they are lost
-              </button>
-            </>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>
+              Keep the warning
+            </button>
           }
         >
           <p>{lossNames(desk) ? `Missing: ${lossNames(desk)}.` : 'OpenArena does not know which results are missing.'} The warning goes away on every page. The matches stay without these results, unless you enter them again.</p>
           <p>OpenArena keeps the event log file and every backup.</p>
+          <TwoYes kind="lostResults" timeZone={desk.event?.timeZone} onDecided={(says) => void lost(says)} />
         </Modal>
       ) : null}
     </>

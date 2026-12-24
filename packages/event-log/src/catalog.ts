@@ -472,6 +472,14 @@ export interface DeskSettingsApplied {
   /** FIX A MISTAKE: changed after the lock, and the head referee said yes at the desk. */
   fix?: true;
   headRefereeAgreed?: true;
+  /** COUNT AGAIN: after results were saved, back to the official number. The new ranking points of every match that changed; the old ones stay in its score.final or score.corrected. */
+  recount?: {
+    says: string;
+    matches: Record<string, Record<string, Record<string, number>>>;
+    moves: Array<{ team: string; from: number; to: number }>;
+    /** Who said yes, when, how, and on which device. */
+    yes: Record<'eventLead' | 'headReferee', { at: string; how: string; device: string }>;
+  };
 }
 
 /** The team list: team-level fields only, never people. */

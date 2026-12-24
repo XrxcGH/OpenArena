@@ -251,6 +251,12 @@ export function resultFlag(scores: Record<string, { score: number }>): MatchResu
   return { winner: first[0], tie: false };
 }
 
+/** Whether these totals reach a ranking bonus at the event's tier. A bonus with no number yet is never reached. */
+export function goalReached(rule: Extract<RankingPointRule, { when: 'threshold' }>, aggregates: Readonly<Record<string, number>>, tier: string): boolean {
+  const threshold = rule.atLeast[tier] === undefined ? rule.atLeast.standard : rule.atLeast[tier];
+  return threshold !== null && threshold !== undefined && (aggregates[rule.aggregate] ?? 0) >= threshold;
+}
+
 /** Ranking points each side earns in one match, by rule id, at the event's tier. */
 export function rankingPointsFor(
   rules: RankingPointRule[],
@@ -263,8 +269,7 @@ export function rankingPointsFor(
   for (const rule of rules) {
     let earned = false;
     if (rule.when === 'threshold') {
-      const threshold = rule.atLeast[tier] === undefined ? rule.atLeast.standard : rule.atLeast[tier];
-      earned = threshold !== null && threshold !== undefined && (scores[sideId]?.aggregates[rule.aggregate] ?? 0) >= threshold;
+      earned = goalReached(rule, scores[sideId]?.aggregates ?? {}, tier);
     } else if (rule.when === 'win') earned = !flag.tie && flag.winner === sideId;
     else if (rule.when === 'tie') earned = flag.tie;
     else earned = !flag.tie && flag.winner !== sideId;

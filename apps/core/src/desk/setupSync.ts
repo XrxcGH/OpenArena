@@ -20,7 +20,7 @@ export interface SetupSyncDeps {
   eventKey: string;
   state: () => OpenArenaState;
   append: (input: EnvelopeInput) => AnyEnvelope;
-  engine: Pick<Engine, 'catchUpRankedTeams'>;
+  engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings'>;
 }
 
 /**
@@ -30,9 +30,19 @@ export interface SetupSyncDeps {
  * wizard is done.
  */
 export function syncSetup({ events, program, eventKey, state, append, engine }: SetupSyncDeps): void {
-  const stored = events.event;
+  let stored = events.event;
   if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
   const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const, by: 'admin' };
+  // A recount logs its event level first, so after a full disk or a stop halfway the log's level is the right one.
+  const level = state().scoring.recounts?.filter((r) => r.level !== undefined).at(-1)?.level;
+  if (level !== undefined && stored.eventTier !== level) {
+    stored = { ...stored, eventTier: level };
+    try {
+      events.saveEvent(stored);
+    } catch {
+      // The log has it. The next change or start writes the file.
+    }
+  }
   // The wizard chose the mode; the log records it once.
   if (stored.fieldSystemMode && state().mode.fieldMode === null) {
     append({ ...base, visibility: 'public', type: 'event.mode.set', data: { fieldMode: stored.fieldSystemMode, previous: null, ...(stored.fieldSystemSource ? { fieldSystem: stored.fieldSystemSource } : {}), official: stored.official, reason: 'Set in the first-run wizard.' } });
@@ -48,4 +58,12 @@ export function syncSetup({ events, program, eventKey, state, append, engine }: 
     append({ ...base, visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
   }
   engine.catchUpRankedTeams();
+  // A recount whose ranking did not get saved. A disk that is still full never keeps the event from opening.
+  if (state().scoring.recounts) {
+    try {
+      engine.catchUpRankings();
+    } catch {
+      // The Results page says so, and the next post writes it too.
+    }
+  }
 }
