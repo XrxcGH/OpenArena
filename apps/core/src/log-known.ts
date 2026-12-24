@@ -163,7 +163,7 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
  * What staff enter and a restore of an older backup would take out: matches, scores, fouls, cards, alliances, and the
  * schedule. Not what a start or the match clock writes by itself.
  */
-const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(pits|schedule)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
+const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(day|pits|schedule)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
 
 /** The damaged logs, each with what is known to be missing from it and from the results now. At most one says to restore its backup. */
 export function withMissing(damaged: readonly LogDamage[], { logs, backupsUnread }: KnownLogs, state: OpenArenaState, entries: () => readonly AnyEnvelope[]): LogDamage[] {

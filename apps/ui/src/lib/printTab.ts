@@ -14,12 +14,20 @@ export function printTabUrl(address: string, fieldId: string | null): string {
 }
 
 /** The page this tab was opened to print, or null in every other tab. */
-export function printPage(search: string = typeof window === 'undefined' ? '' : (window.location?.search ?? '')): 'join' | 'pits' | null {
+export function printPage(search: string = typeof window === 'undefined' ? '' : (window.location?.search ?? '')): 'join' | 'pits' | 'day' | null {
   const page = new URLSearchParams(search).get('print');
-  return page === 'join' || page === 'pits' ? page : null;
+  return page === 'join' || page === 'pits' || page === 'day' ? page : null;
 }
 
 export const pitsPrintUrl = (): string => '/app/?print=pits';
+
+export type DaySheet = 'matches' | 'day' | 'playoffs' | 'awards';
+export const dayPrintUrl = (sheet: DaySheet): string => `/app/?print=day&sheet=${sheet}`;
+/** The sheet of the day plan this tab was opened to print. */
+export function daySheet(search: string = typeof window === 'undefined' ? '' : (window.location?.search ?? '')): DaySheet {
+  const sheet = new URLSearchParams(search).get('sheet');
+  return sheet === 'day' || sheet === 'playoffs' || sheet === 'awards' ? sheet : 'matches';
+}
 
 /** The codes this tab was opened to print, or null in every other tab. */
 export function printRequest(search: string = typeof window === 'undefined' ? '' : (window.location?.search ?? '')): PrintRequest | null {

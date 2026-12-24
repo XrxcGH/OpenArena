@@ -92,6 +92,7 @@ export function buildMenus(c: {
       items: () => [
         page('Event', 'event'),
         page('Teams', 'teams'),
+        page('Day plan', 'day'),
         page('Schedule', 'schedule'),
         page('Matches', 'matches'),
         { label: 'Start a practice match', shortcut: 'Ctrl+Shift+P', onSelect: () => { c.go('matches'); requestPractice(); }, disabled: !c.inShell },

@@ -41,6 +41,7 @@ import { Engine } from './allinone/engine.js';
 import { Crew } from './allinone/crew.js';
 import { CrewAccess } from './allinone/crew-access.js';
 import { Playoffs } from './allinone/playoffs.js';
+import { Day } from './allinone/day.js';
 import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
@@ -620,6 +621,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     playoffs,
     pits: new Pits({ append, state: () => state }, engine),
     crewAccess,
+    day: new Day({ append, state: () => state, now: nowFn }, engine),
   };
 
   let closed = false;

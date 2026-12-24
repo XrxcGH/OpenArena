@@ -1,0 +1,165 @@
+/**
+ * The day plan commands. The page works out every plan with the same functions
+ * (packages/domain/src/allinone/day-*.ts); this checks each change again,
+ * writes it, and turns the plan into a schedule and into new times.
+ */
+
+import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
+import { breakContentSec, dayFacts, daySeason, lateWays, newTimes, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+
+export interface DayDeps {
+  append: (input: EnvelopeInput) => AnyEnvelope;
+  state: () => OpenArenaState;
+  now: () => Date;
+}
+
+type Input = Record<string, unknown>;
+const refuse = (text: string, status = 409, problems?: string[]): CommandResult<never> => ({ ok: false, status, says: text, ...(problems ? { problems } : {}) });
+
+/** What the planner needs of the open event, or null without one. */
+export function seasonOf(e: Engine): DaySeason | null {
+  const [settings, pack, profile] = [e.settings(), e.pack(), e.profile()];
+  return settings && pack && profile ? daySeason(pack, shapeFromProfile(profile, settings.tables.map((t) => t.tableId)), settings) : null;
+}
+
+/** The cycle and breaks the plan gives the bracket that is being played, or null without a plan for it. */
+export function plannedPace(e: Engine): { cycleMs: number; breaksMs: Record<string, number> } | null {
+  const plan = e.state.schedule.day?.plan;
+  const season = seasonOf(e);
+  if (!plan?.playoffs || !season || plan.playoffs.formatId !== e.state.playoffs?.bracket.format?.id) return null;
+  const { breaks, cycleSec } = plan.playoffs;
+  const ids = new Set([...Object.keys(breaks), ...plan.awards.flatMap((a) => a.before ?? []), ...plan.blocks.flatMap((b) => (b.place.at === 'playoff' ? b.place.before : []))]);
+  return { cycleMs: cycleSec * 1000, breaksMs: Object.fromEntries([...ids].map((id) => [id, Math.max((breaks[id] ?? 0) * 60, breakContentSec(plan, id, season)) * 1000])) };
+}
+
+/** The earliest start the plan gives the first playoff match: after lunch, or the next morning. */
+export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): number {
+  const plan = e.state.schedule.day?.plan;
+  const season = seasonOf(e);
+  if (!plan?.playoffs || !season || plan.playoffs.formatId !== e.state.playoffs?.bracket.format?.id) return -Infinity;
+  const run = runDay(plan, season, dayFacts(e.state, now));
+  const first = 'problem' in run ? undefined : run.playoffs[0];
+  return first?.id === seriesId ? Math.ceil(first.start / 60_000 - 1e-6) * 60_000 : -Infinity;
+}
+
+export class Day {
+  constructor(
+    private readonly d: DayDeps,
+    private readonly e: Engine,
+  ) {}
+
+  #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {
+    return this.d.append({ program: this.e.program(), eventKey: this.e.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: type === 'desk.day.times' ? 'public' : 'private', type, data: data as Record<string, unknown>, by });
+  }
+
+  #season(): DaySeason | CommandResult<never> {
+    if (this.d.state().mode.fieldMode === 'linked') return refuse(says('mode.linkedStandby'));
+    return seasonOf(this.e) ?? refuse(says(this.e.settings() ? 'aio.packMissing' : 'aio.eventNotSetUp'));
+  }
+
+  #published(): boolean {
+    return this.d.state().schedule.publishedLevels.includes('qualification');
+  }
+
+  #facts(): DayFacts {
+    return dayFacts(this.d.state(), this.d.now().getTime());
+  }
+
+  /** A window that shows an older plan is refused, so two people never overwrite each other. */
+  #old(rev: unknown): CommandResult<never> | null {
+    const now = this.d.state().schedule.day?.rev ?? 0;
+    return rev === now ? null : refuse('The plan was changed in another window. Look at it and make your change again.', 409);
+  }
+
+  save(actor: Actor, input: Input): CommandResult {
+    const season = this.#season();
+    if ('ok' in season) return season;
+    const old = this.#old(input.rev);
+    if (old) return old;
+    const r = readDayPlan(input.plan, season);
+    if (!r.ok) return refuse('The plan was not saved.', 422, r.problems);
+    const before = this.d.state().schedule.day?.plan;
+    if (before) {
+      const problem = this.#lockProblem(before, r.plan, season);
+      if (problem) return refuse(problem);
+    }
+    const byRole = byOf(actor, ['admin', 'desk']);
+    const change = typeof input.change === 'string' ? input.change.trim().slice(0, 80) : '';
+    return { ok: true, events: [this.#write('desk.day.saved', { rev: (this.d.state().schedule.day?.rev ?? 0) + 1, plan: r.plan, change: change || 'Change', byRole }, byRole)] };
+  }
+
+  /** What may no longer change: the schedule's own numbers once it is published, selection once it runs, and what has begun. */
+  #lockProblem(before: DayPlan, after: DayPlan, season: DaySeason): string | null {
+    const same = (a: unknown, b: unknown): boolean => canonicalize(a) === canonicalize(b);
+    if (this.#published()) {
+      const fixed = (p: DayPlan) => [p.teams, p.cycleSec, p.restMin, p.mostEach, p.days.map((d) => [d.date, d.first]), p.selection?.day ?? null];
+      if (!same(fixed(before), fixed(after))) return 'The schedule is published. Teams, days, first matches and times between matches stay.';
+      const facts = this.#facts();
+      const run = runDay(before, season, facts);
+      if (!('problem' in run)) {
+        const begun = new Set(run.blocks.filter((b) => b.start <= facts.live.now).map((b) => b.id));
+        for (const b of before.blocks) if (begun.has(b.id) && !same(b, after.blocks.find((x) => x.id === b.id))) return `${b.title} has started. It can no longer change.`;
+      }
+    }
+    const status = this.d.state().playoffs?.selection.status ?? 'none';
+    if (status !== 'none' && !same([before.selection, before.playoffs?.formatId], [after.selection, after.playoffs?.formatId])) return 'Alliance selection has started. It can no longer change.';
+    return null;
+  }
+
+  async schedule(actor: Actor, gone: () => boolean): Promise<CommandResult> {
+    const season = this.#season();
+    if ('ok' in season) return season;
+    const saved = this.d.state().schedule.day;
+    if (!saved) return refuse('Make the day plan first.');
+    if (this.#published()) return refuse('The schedule is already published.');
+    const { plan, rev } = saved;
+    const teams = this.d.state().teams.order.length;
+    if (teams !== plan.teams) return refuse(`The plan is for ${plan.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
+    const day = solveDay(plan, season);
+    if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
+    const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone);
+    if (!made.ok) return made;
+    // Somebody may have changed the plan while the teams were dealt.
+    if (this.d.state().schedule.day?.rev !== rev) return refuse('The plan changed while the schedule was made. Make it again.');
+    const byRole = byOf(actor, ['admin']);
+    const ev = this.#write('desk.day.saved', { rev, plan, change: saved.change, draftId: made.body!.draftId, byRole }, byRole);
+    return { ok: true, events: [...made.events, ev], says: `The schedule is made: ${day.each} matches each.` };
+  }
+
+  publish(actor: Actor, input: Input): CommandResult {
+    const saved = this.d.state().schedule.day;
+    if (!saved) return refuse('Make the day plan first.');
+    const old = this.#old(input.rev);
+    if (old) return old;
+    if (!saved.draftId) return refuse('The schedule is old. Make it again.');
+    return this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
+  }
+
+  /** Publishes the times of one way through a late day, or of the plan as it is now. */
+  times(actor: Actor, input: Input): CommandResult {
+    const season = this.#season();
+    if ('ok' in season) return season;
+    const saved = this.d.state().schedule.day;
+    if (!saved || !this.#published()) return refuse('Publish the schedule first.');
+    const old = this.#old(input.rev);
+    if (old) return old;
+    // Working out the ways takes up to a second, and Stop All must never wait for it.
+    if (input.way !== 'plan' && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A match is running. Choose after it ends.');
+    const facts = this.#facts();
+    const way = input.way === 'plan' ? { plan: saved.plan, run: runDay(saved.plan, season, facts), title: '' } : lateWays(saved.plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
+    if (!way) return refuse('The day has changed. Look at the ways again.', 409);
+    if ('problem' in way.run) return refuse(way.run.problem);
+    const changes = newTimes(facts, way.run).map((c) => ({ matchKey: c.matchKey, scheduledStart: formatAt(new Date(c.start)) }));
+    const byRole = byOf(actor, ['admin', 'desk']);
+    const events: AnyEnvelope[] = [];
+    let rev = saved.rev;
+    if (input.way !== 'plan') {
+      rev += 1;
+      events.push(this.#write('desk.day.saved', { rev, plan: way.plan, change: way.title, byRole }, byRole));
+    }
+    if (changes.length > 0) events.push(this.#write('desk.day.times', { rev, changes }, byRole));
+    if (events.length === 0) return refuse('No match gets a new time.');
+    return { ok: true, events, says: changes.length > 0 ? `${changes.length} ${changes.length === 1 ? 'match has' : 'matches have'} new times.` : 'Saved. No match time changes.' };
+  }
+}

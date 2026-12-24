@@ -21,6 +21,8 @@ import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
 import { CREW_API_ROUTES, headGate } from './crew-api.js';
 import type { CrewAccess } from './crew-access.js';
+import { DAY_API_ROUTES } from './day-api.js';
+import type { Day } from './day.js';
 import { PITS_API_ROUTES } from './pits-api.js';
 import { HOLD_API_ROUTES } from './hold-api.js';
 import type { Pits } from './pits.js';
@@ -55,6 +57,8 @@ export interface ApiDeps {
   pits?: Pits;
   /** The head referee PIN and the join links; absent where the core runs no crew. */
   crewAccess?: CrewAccess;
+  /** The day plan; absent where the core keeps none. */
+  day?: Day;
 }
 
 interface Ctx {
@@ -197,6 +201,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   ...PITS_API_ROUTES,
   ...HOLD_API_ROUTES,
   ...CREW_API_ROUTES,
+  ...DAY_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
 ];

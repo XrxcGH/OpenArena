@@ -1,0 +1,151 @@
+/** The day plan through the real API: questions to a published schedule, a late day, and the playoffs after lunch. */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { firstDayPlan, setFunCount, setPlayoffs, solveDay, type DayPlan } from '@openarena/domain';
+import { canonicalize } from '@openarena/event-log';
+import { plannedPace, seasonOf } from '../src/allinone/day.js';
+import { startCore, type RunningCore } from '../src/core.js';
+import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
+import { replay } from '../src/state/reduce.js';
+import { Device } from './device.js';
+
+const CODE = 'day-admin-k7q';
+const TZ = 'America/Los_Angeles';
+const csv = (n: number) => ['number,displayName', ...Array.from({ length: n }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+let root: string;
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-day-'));
+});
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+const start = (name: string, eventKey: string, program: 'frc' | 'ftc', now: () => Date) =>
+  startCore({ dataDir: join(root, name, 'data'), settingsDir: join(root, name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey, program, version: 'test' }, { loopbackIsDesk: false, now });
+const same = (core: RunningCore) => expect(canonicalize(replay(core.log.events).schedule)).toBe(canonicalize(core.state().schedule));
+
+describe('from the plan to the schedule and through a late day', () => {
+  let core: RunningCore;
+  let admin: Device;
+  let desk: Device;
+  let clock = new Date('2027-03-13T07:30:00-08:00');
+  const day = () => core.state().schedule.day!;
+  const matches = () => core.state().matches.order.map((k) => core.state().matches.byKey[k]!);
+  const save = (plan: unknown, rev: number, who = desk) => who.post('/api/day/save', { plan, rev, change: 'A change' });
+
+  beforeAll(async () => {
+    core = await start('frc', 'day-scrimmage', 'frc', () => clock);
+    const base = () => `http://127.0.0.1:${core.port}`;
+    [admin, desk] = [new Device(base), new Device(base)];
+    expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+    const settings = { eventKey: 'day-scrimmage', name: 'Day scrimmage', shortName: 'Day scrim', startDate: '2027-03-13', endDate: '2027-03-13', timeZone: TZ, programId: 'frc', seasonPackId: 'frc-2026-rebuilt', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] };
+    const set = await admin.post('/api/event/settings', { settings });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+    expect((await admin.post('/api/teams/import', { csv: csv(24) })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+  }, 60_000);
+  afterAll(() => core.close());
+
+  const plan = (): DayPlan => {
+    const s = seasonOf(core.engine)!;
+    const p = firstDayPlan(s, { startDate: '2027-03-13', endDate: '2027-03-13', teams: 24 });
+    return setFunCount({ ...p, funInLunch: false }, s, 'robots', 2);
+  };
+
+  it('saves only a plan that holds, and never over a newer one', async () => {
+    expect((await new Device(() => `http://127.0.0.1:${core.port}`).post('/api/day/save', { plan: plan(), rev: 0 })).status).toBe(401);
+    expect((await desk.post('/api/day/schedule')).status).toBe(403);
+    expect((await save({ ...plan(), teams: 'many' }, 0)).status).toBe(422);
+    expect((await save(plan(), 0)).status).toBe(200);
+    expect(day().rev).toBe(1);
+    const other = await save({ ...plan(), teams: 30 }, 0);
+    expect([other.status, other.body.says]).toEqual([409, 'The plan was changed in another window. Look at it and make your change again.']);
+    // The plan stays off the public state.
+    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain('crewLunchMin');
+  });
+
+  it('makes the schedule the plan promised, and publishes it only while it is current', async () => {
+    expect((await save({ ...plan(), teams: 30 }, 1)).status).toBe(200);
+    const wrong = await admin.post('/api/day/schedule');
+    expect(wrong.body.says).toBe('The plan is for 30 teams and the team list has 24. Set the plan to 24 teams first.');
+    expect((await save(plan(), 2)).status).toBe(200);
+    expect((await admin.post('/api/day/publish', { rev: 3 })).body.says).toBe('The schedule is old. Make it again.');
+    const made = await admin.post('/api/day/schedule');
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const solved = solveDay(day().plan, seasonOf(core.engine)!);
+    const draft = core.state().schedule.drafts[day().draftId!]!;
+    expect(draft.matches.map((m) => Date.parse(m.scheduledStart))).toEqual(solved.starts);
+    expect(draft.fit!.matchesPerTeam).toBe(solved.each);
+    // A change after it makes it old. Undo by saving the plan before.
+    expect((await save({ ...plan(), awards: [] }, 3)).status).toBe(200);
+    expect(day().draftId).toBeUndefined();
+    expect(day().previous).toEqual(plan());
+    expect((await admin.post('/api/day/publish', { rev: 4 })).status).toBe(409);
+    expect((await save(plan(), 4)).status).toBe(200);
+    expect((await admin.post('/api/day/schedule')).status).toBe(200);
+    const done = await admin.post('/api/day/publish', { rev: 5, acceptFailedChecks: true });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(matches()).toHaveLength(solved.matches);
+    same(core);
+  }, 60_000);
+
+  it('after publishing the numbers of the schedule stay, and a finished block too', async () => {
+    expect((await save({ ...plan(), cycleSec: 500 }, 5)).body.says).toContain('The schedule is published.');
+    const lunch = { ...plan(), blocks: plan().blocks.map((b) => (b.kind === 'lunch' ? { ...b, min: 90 } : b)) };
+    clock = new Date('2027-03-13T12:20:00-08:00');
+    // Nothing was played, so lunch really began at noon.
+    expect((await save(lunch, 5)).body.says).toContain('has started. It can no longer change.');
+  });
+
+  it('a late day gives later times in one line, keeps every match, and never an earlier time', async () => {
+    const given = matches().map((m) => m.match.scheduledStart);
+    clock = new Date(Date.parse(given[0]!) + 40 * 60_000);
+    expect((await desk.post('/api/day/times', { rev: 4, way: 'fun' })).status).toBe(409);
+    expect((await desk.post('/api/day/times', { rev: 5, way: 'nope' })).status).toBe(409);
+    const before = core.log.lastSeq;
+    const r = await desk.post('/api/day/times', { rev: 5, way: 'fun' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(core.log.events.filter((e) => e.seq > before).map((e) => e.type)).toEqual(['desk.day.saved', 'desk.day.times']);
+    const now = matches().map((m) => m.match.scheduledStart);
+    expect(now).toHaveLength(given.length);
+    expect(now.every((t, i) => Date.parse(t) >= Date.parse(given[i]!))).toBe(true);
+    expect(Date.parse(now[0]!)).toBe(clock.getTime());
+    expect(day().plan.blocks.reduce((n, b) => n + (b.fun?.count ?? 0), 0)).toBeLessThan(2);
+    expect((await desk.get('/api/public-state')).body.matches.byKey[matches()[0]!.match.matchKey].match.scheduledStart).toBe(now[0]);
+    same(core);
+  });
+});
+
+describe('playoffs of an event with a day plan', () => {
+  it('start after the lunch that follows selection, with the breaks of the plan', async () => {
+    let clock = new Date('2027-03-06T09:00:00-08:00');
+    const core = await start('ftc', DEMO_EVENT_KEY, 'ftc', () => clock);
+    try {
+      await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: TZ, seed: 'day' });
+      const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+      expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+      const s = seasonOf(core.engine)!;
+      const format = s.formats.find((f) => f.alliances === 4)!;
+      const pause = format.matches.at(-1)!.id;
+      const base = setPlayoffs({ ...firstDayPlan(s, { startDate: '2027-03-06', endDate: '2027-03-06', teams: core.state().teams.order.length }) }, s, format.id, 0, 0);
+      const plan: DayPlan = { ...base, blocks: [{ id: 'lunch1', kind: 'lunch', title: 'Lunch', min: 40, place: { at: 'selection' } }], playoffs: { ...base.playoffs!, breaks: { [pause]: 25 } } };
+      const saved = await desk.post('/api/day/save', { plan, rev: 0, change: 'First' });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      clock = new Date('2027-03-06T12:00:00-08:00');
+      expect((await desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
+      clock = new Date('2027-03-06T12:10:00-08:00');
+      const { seedOrder } = core.state().playoffs.selection;
+      for (let i = 0; i < 4; i += 1) expect((await desk.post('/api/playoffs/selection/answer', { alliance: i + 1, team: seedOrder[4 + i], response: 'accepted' })).status).toBe(200);
+      expect((await desk.post('/api/playoffs/selection/finish')).status).toBe(200);
+      expect((await desk.post('/api/playoffs/bracket/publish')).status).toBe(200);
+      const starts = core.state().matches.order.map((k) => core.state().matches.byKey[k]!.match).filter((m) => m.level === 'playoff' || m.level === 'final').map((m) => Date.parse(m.scheduledStart));
+      expect(new Date(starts[0]!).toISOString()).toBe('2027-03-06T20:50:00.000Z');
+      expect(starts[1]! - starts[0]!).toBe(plan.playoffs!.cycleSec * 1000);
+      expect(plannedPace(core.engine)!.breaksMs[pause]).toBe(25 * 60_000);
+    } finally {
+      await core.close();
+    }
+  }, 120_000);
+});
