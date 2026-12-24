@@ -21,12 +21,16 @@ const STATE: Record<OpenArenaUpdateView['state'], { word: string; tone: 'off' | 
 /** Says how to end the wait, for an event with matches nobody played. */
 const OVER = 'An event is over a day after its last day, or a week after it when matches are left.';
 
+/** It waits for a match without its post or for a tablet, not for an event. */
+const otherWait = (v: OpenArenaUpdateView): boolean => v.state === 'waits' && v.waitsFor !== null && v.waitsFor !== says('update.event');
+
 /** What the state means, in one or two sentences. */
 export function updateWords(v: OpenArenaUpdateView): string | null {
   const next = `OpenArena ${v.newest}`;
   if (v.state === 'available') return `${next} is out. Press Load the update to download it. Nothing installs until you say so.`;
   if (v.state === 'loading') return v.paused ? `The download of ${next} waits while a match is on the field.` : `${next} is loading in the background. It stops while a match is on the field.`;
   if (v.state === 'ready') return v.auto ? `${next} is loaded and checked. It installs by itself when you close OpenArena, and OpenArena then opens again.` : `${next} is loaded and checked. It installs when you press Update now.`;
+  if (otherWait(v)) return `${next} is loaded and checked. ${v.waitsFor}${v.auto ? '' : ' Or press Update now.'}`;
   if (v.state === 'waits') return v.auto ? `${next} is loaded and checked. An event is in progress, so it waits. After the event it installs when you close OpenArena. ${OVER}` : `${next} is loaded and checked. An event is in progress, so it waits until you press Update now.`;
   return null;
 }
@@ -41,7 +45,8 @@ export interface UpdateActions {
 
 /** The card itself. `blocked`: why no update may start now, or null. */
 export function UpdateCardView({ view: v, blocked, act, now }: { view: OpenArenaUpdateView; blocked: string | null; act: UpdateActions; now: number }) {
-  const { word, tone } = STATE[v.state];
+  const { word: state, tone } = STATE[v.state];
+  const word = otherWait(v) ? 'Waits' : state;
   const loaded = v.state === 'ready' || v.state === 'waits';
   const canLoad = v.state === 'available' || v.state === 'failed';
   const why = loaded ? blocked : canLoad ? null : v.state === 'loading' ? 'It is not loaded yet.' : 'There is no newer version to install.';

@@ -58,6 +58,8 @@ export interface UpdateView {
   percent: number | null;
   /** A match holds the download. */
   paused: boolean;
+  /** Why it waits, with state `waits`. */
+  waitsFor: string | null;
   /** One line about the last check, download, or install, when there is something to say. */
   says: string | null;
   /** This version installs by itself when OpenArena closes. */
@@ -236,7 +238,7 @@ export class Updater {
     const state = this.deps.notHere !== null ? 'notHere'
       : this.#busy === 'checking' ? 'checking'
       : this.#busy === 'loading' ? 'loading'
-      : ready ? (hold?.event === 'inProgress' ? 'waits' : 'ready')
+      : ready ? (hold?.event === 'inProgress' || hold?.waits ? 'waits' : 'ready')
       : newest && (failed?.version === newest.version || this.#wrong > 0) ? 'failed'
       : newest ? (byItself || this.#wanted ? 'loading' : 'available')
       : checkedAt ? 'upToDate' : 'notChecked';
@@ -247,6 +249,7 @@ export class Updater {
       state,
       percent: state === 'loading' ? this.#percent : null,
       paused: state === 'loading' && hold?.match === true,
+      waitsFor: hold?.waits ?? null,
       says: this.deps.notHere ?? this.#says ?? (state === 'failed' ? (failed?.says ?? null) : ready ? refused : null),
       auto: this.#auto,
       byItself,

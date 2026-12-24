@@ -92,7 +92,7 @@ vi.mock('electron', async () => {
 });
 
 const NEXT = '0.1.0-beta.99';
-const hold: UpdateHold = { match: false, emergency: false, event: 'none', backedUp: true, backsUp: false, lastDayOver: true, nextStart: null };
+const hold: UpdateHold = { match: false, emergency: false, restore: false, waits: null, event: 'none', backedUp: true, backsUp: false, lastDayOver: true, nextStart: null };
 const turn = () => vi.advanceTimersByTimeAsync(0);
 const close = () => {
   const e = { preventDefault: vi.fn() };

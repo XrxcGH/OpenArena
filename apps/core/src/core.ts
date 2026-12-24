@@ -616,6 +616,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       home: home && !options.openFailed,
       event: events.setupComplete ? events.event : null,
       benchRunning: robot.benchRunning(),
+      restore: stager.staged() !== null,
+      tablets: engine.tabletsHere(),
       backedUp: backedThroughSeq === state.meta.lastSeq,
       backsUp: canBackUp(),
       others: otherEvents(fresh),

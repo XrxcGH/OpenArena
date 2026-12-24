@@ -15,7 +15,7 @@ const release = (version: string, over: Record<string, unknown> = {}) => ({
   ],
   ...over,
 });
-const hold = (over: Partial<UpdateHold> = {}): UpdateHold => ({ match: false, emergency: false, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null, ...over });
+const hold = (over: Partial<UpdateHold> = {}): UpdateHold => ({ match: false, emergency: false, restore: false, waits: null, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null, ...over });
 
 describe('versions', () => {
   it('puts them in order, with numbers as numbers and a full release after its betas', () => {
@@ -102,6 +102,8 @@ describe('when an update installs by itself', () => {
     expect(closeInstalls(hold({ event: 'inProgress' }))).toBe(false);
     expect(closeInstalls(hold({ match: true }))).toBe(false);
     expect(closeInstalls(hold({ emergency: true }))).toBe(false);
+    expect(closeInstalls(hold({ restore: true }))).toBe(false);
+    expect(closeInstalls(hold({ waits: 'A tablet is connected, so the update waits.' }))).toBe(false);
     expect(closeInstalls(null)).toBe(false);
   });
 

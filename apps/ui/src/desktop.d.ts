@@ -36,6 +36,8 @@ interface OpenArenaUpdateView {
   percent: number | null;
   /** A match on the field holds the download. */
   paused: boolean;
+  /** Why it waits, with state `waits`. */
+  waitsFor: string | null;
   says: string | null;
   /** It installs by itself when OpenArena closes. */
   auto: boolean;

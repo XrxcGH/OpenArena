@@ -114,7 +114,7 @@ export function sumOf(text: string, name: string): string | null {
 }
 
 /** Whether an update may install by itself when OpenArena closes. No word from the core counts as an event in progress. */
-export const closeInstalls = (hold: UpdateHold | null): boolean => hold !== null && !hold.match && !hold.emergency && hold.event !== 'inProgress';
+export const closeInstalls = (hold: UpdateHold | null): boolean => hold !== null && !hold.match && !hold.emergency && !hold.restore && hold.waits === null && hold.event !== 'inProgress';
 
 /**
  * Whether the next start may install before the core runs, from what this run saw last. Nothing can be backed up then,

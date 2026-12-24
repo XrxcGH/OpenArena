@@ -158,6 +158,9 @@ export const MESSAGES = {
   'update.match': m('update.match', '{match} is loaded or running, so OpenArena does not update now.', 'Update after it ends and is off the field.'),
   'update.emergency': m('update.emergency', 'The emergency banner is up, so OpenArena does not update now.', 'Update after the emergency is over and the banner is cleared.'),
   'update.event': m('update.event', 'An event is in progress, so the update waits.', 'It installs by itself after the event.'),
+  'update.post': m('update.post', '{match} is saved and not posted yet, so the update waits.', 'Post it first.'),
+  'update.tablets': m('update.tablets', 'A tablet is connected, so the update waits.', 'It installs by itself once the tablets are closed.'),
+  'update.restore': m('update.restore', 'A restore is under way, so OpenArena does not update now.', 'Restart OpenArena to finish the restore, or cancel it. Then update.'),
   'update.notSaved': m('update.notSaved', 'The last Stop All, match end, or emergency banner change is not saved yet, so OpenArena does not update now.', 'Free disk space or check the drive, then try again.'),
   'update.noBackup': m('update.noBackup', 'OpenArena could not back up this event first, so it did not update.', 'Check the backup folder on the Reports and backup page, then try again.'),
 
@@ -360,6 +363,8 @@ export function says(id: MessageId): string {
 }
 
 /** Why an update waits for a match, by the name of that match. */
+/** A saved match that was not posted holds an update that nobody asked for. */
+export const updateWaitsForPost = (match: string): string => says('update.post').replace('{match}', () => match);
 export const updateWaitsFor = (match: string): string => says('update.match').replace('{match}', () => match);
 
 // ---------------------------------------------------------------------------

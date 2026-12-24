@@ -293,6 +293,10 @@ describe('FTC with three alliances', () => {
         await play(d, key, s.red < s.blue ? 'red' : 'blue');
       }
       expect(bracketView(d.core.state())).toMatchObject({ champion: 1, finalist: 2 });
+      // The awards come after the final, so an update waits until the day is over.
+      expect(d.core.updateHold().event).toBe('inProgress');
+      d.clock.ms = Date.parse('2027-02-07T09:00:00.000Z');
+      expect(d.core.updateHold()).toMatchObject({ event: 'finished', waits: null });
       expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
     } finally {
       await d.core.close();

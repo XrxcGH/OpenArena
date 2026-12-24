@@ -293,6 +293,12 @@ export class Crew {
     return field ? { field, refereeId: seatId } : null;
   }
 
+  /** The seats of the tablets heard from since then, the head referee's too. */
+  heardSince(at: number): string[] {
+    const heads = [...this.#headSeen].map(([fieldId, seen]) => [`${HEAD_PLACE} ${fieldId}`, seen] as const);
+    return [...this.#seen, ...heads].filter(([, seen]) => seen >= at).map(([id]) => id);
+  }
+
   #heard(seat: Seat): void {
     this.#seen.set(seat.refereeId, this.#ms());
   }

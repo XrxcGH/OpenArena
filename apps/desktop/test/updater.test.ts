@@ -68,7 +68,7 @@ const make = (over: Partial<UpdaterDeps> = {}) =>
     room: async () => ROOM_BYTES,
     ...over,
   });
-const HOME: UpdateHold = { match: false, emergency: false, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
+const HOME: UpdateHold = { match: false, emergency: false, restore: false, waits: null, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
 const saved = () => JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
 /** This computer may be busy. */
 const soon = <T>(test: () => T) => vi.waitFor(test, { timeout: 10_000 });

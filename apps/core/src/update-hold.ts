@@ -1,11 +1,15 @@
 /**
  * What this core says about an update of OpenArena: whether a match is loaded
  * or running, whether the emergency banner is up, and whether an event is in
- * progress. The desktop app reads it from every heartbeat and never installs
- * against it. What is not sure counts as in progress.
+ * progress. "No event" also means that no event of today is open, no saved
+ * match waits for its post, no restore is under way, and no tablet is
+ * connected (owner decision H1). A backup is written in one go while nothing
+ * else runs, so none is ever under way here. The desktop app reads it from
+ * every heartbeat and never installs against it. What is not sure counts as
+ * in progress.
  */
 
-import { bracketView, isPracticeMatch, matchName, says, updateWaitsFor, type EventSettings, type MatchState, type OpenArenaState } from '@openarena/domain';
+import { bracketView, isPracticeMatch, matchName, says, updateWaitsFor, updateWaitsForPost, type EventSettings, type MatchState, type OpenArenaState } from '@openarena/domain';
 
 export interface UpdateHold {
   /** A match is loaded or running, or a robot bench test runs. */
@@ -13,6 +17,10 @@ export interface UpdateHold {
   /** What is on the field, by name. Null with `match` false. */
   onField: string | null;
   emergency: boolean;
+  /** A restore is staged or running. Nothing gives way to it. */
+  restore: boolean;
+  /** Why an update that nobody asked for waits, as one short sentence, or null. */
+  waits: string | null;
   /** Of every event on this computer. none: the Events home. before: in setup, or ahead of its first day with no schedule. */
   event: 'none' | 'before' | 'inProgress' | 'finished';
   /** The newest backup has everything in the open event, or no event is open. */
@@ -34,6 +42,9 @@ export interface HoldFacts {
   /** The open event's settings once its setup is complete, or null. */
   event: Pick<EventSettings, 'startDate' | 'endDate' | 'timeZone'> | null;
   benchRunning: boolean;
+  restore: boolean;
+  /** Referee and scorer tablets heard from in the last seconds. */
+  tablets: number;
   backedUp: boolean;
   backsUp: boolean;
   /** Every event that is set up and not open. Null: the events folder cannot be read. */
@@ -72,8 +83,9 @@ function progressOf(state: OpenArenaState, f: HoldFacts): UpdateHold['event'] {
   const real = Object.values(state.matches.byKey).filter((r) => !isPracticeMatch(r.match));
   const started = real.length > 0 || state.schedule.publishedLevels.length > 0;
   if (!f.event) return started ? 'inProgress' : 'before';
-  if (state.playoffs.bracket.published && bracketView(state)?.done && !real.some((r) => OPEN.includes(r.state))) return 'finished';
   const today = dayMs(dayThere(f.now, f.event.timeZone));
+  // On the last day the awards come after the final, so the day itself has to be over too.
+  if (today > dayMs(f.event.endDate) && state.playoffs.bracket.published && bracketView(state)?.done && !real.some((r) => OPEN.includes(r.state))) return 'finished';
   // A whole day after the last one, so an evening that runs past midnight is still the event.
   const over = today - dayMs(f.event.endDate);
   if (over > LEFT_OVER_MS || (over > DAY_MS && real.every((r) => OVER.includes(r.state)))) return 'finished';
@@ -86,11 +98,16 @@ export function updateHold(state: OpenArenaState, f: HoldFacts): UpdateHold {
   // An event that is closed for the night is still an event.
   const elsewhere = f.others === null || f.others.some((e) => onNow(e, f.now));
   const starts = (f.others ?? []).flatMap((e) => (e === 'unknown' ? [] : [dayMs(e.startDate) - 14 * 3_600_000])).filter((ms) => ms > f.now.getTime());
+  const event = elsewhere ? 'inProgress' : progressOf(state, f);
+  const unposted = Object.values(state.matches.byKey).find((r) => r.state === 'committed' && !isPracticeMatch(r.match));
+  const waits = unposted ? updateWaitsForPost(matchName(unposted.match)) : event === 'inProgress' ? says('update.event') : f.tablets > 0 ? says('update.tablets') : null;
   return {
     match: onField !== undefined || f.benchRunning,
     onField: onField ? matchName(onField.match) : f.benchRunning ? 'A robot bench test' : null,
     emergency: state.alerts.emergency !== null,
-    event: elsewhere ? 'inProgress' : progressOf(state, f),
+    restore: f.restore,
+    waits,
+    event,
     backedUp: f.home || f.backedUp,
     backsUp: f.backsUp,
     lastDayOver: f.home || (f.event !== null && dayMs(dayThere(f.now, f.event.timeZone)) > dayMs(f.event.endDate)),
@@ -98,9 +115,10 @@ export function updateHold(state: OpenArenaState, f: HoldFacts): UpdateHold {
   };
 }
 
-/** Why an update may not start now, or null. `asked`: an admin chose it, which only an event in progress gives way to. */
+/** Why an update may not start now, or null. `asked`: an admin chose it. An event, a match without its post, and tablets give way to that. */
 export function updateRefusal(hold: UpdateHold, asked: boolean): string | null {
   if (hold.match) return updateWaitsFor(hold.onField ?? 'A match');
   if (hold.emergency) return says('update.emergency');
-  return hold.event === 'inProgress' && !asked ? says('update.event') : null;
+  if (hold.restore) return says('update.restore');
+  return asked ? null : hold.waits;
 }

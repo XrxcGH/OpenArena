@@ -7,7 +7,7 @@ import { UpdateCard, UpdateCardView, UpdateQuestion, type UpdateActions } from '
 
 const NOW = Date.parse('2027-01-10T18:00:00Z');
 const act: UpdateActions = { check: () => undefined, load: () => undefined, now: () => undefined, whatsNew: () => undefined, set: () => undefined };
-const view = (over: Partial<OpenArenaUpdateView> = {}): OpenArenaUpdateView => ({ version: '0.1.0-beta.12', newest: '0.1.0-beta.13', checkedAt: '2027-01-10T17:00:00Z', state: 'ready', percent: null, paused: false, says: null, auto: true, byItself: true, betas: true, backsUp: true, ...over });
+const view = (over: Partial<OpenArenaUpdateView> = {}): OpenArenaUpdateView => ({ version: '0.1.0-beta.12', newest: '0.1.0-beta.13', checkedAt: '2027-01-10T17:00:00Z', state: 'ready', percent: null, paused: false, waitsFor: null, says: null, auto: true, byItself: true, betas: true, backsUp: true, ...over });
 const card = (over: Partial<OpenArenaUpdateView> = {}, blocked: string | null = null) => renderToString(<UpdateCardView view={view(over)} blocked={blocked} act={act} now={NOW} />).replace(/<!-- -->/g, '');
 const desk = { desk: { version: '0.1.0-beta.12' } as DeskInfo, toast: () => undefined } as unknown as DeskContextValue;
 /** The tag of the button with this label. */
@@ -26,6 +26,7 @@ describe('the Updates card', () => {
     [{ state: 'ready' }, 'Ready', 'installs by itself when you close OpenArena'],
     [{ state: 'ready', auto: false }, 'Ready', 'installs when you press Update now'],
     [{ state: 'waits' }, 'Waits for the event to end', 'a week after it when matches are left'],
+    [{ state: 'waits', waitsFor: 'A tablet is connected, so the update waits.' }, '>Waits<', 'A tablet is connected, so the update waits.'],
     [{ state: 'ready', says: 'OpenArena did not install it the last time.' }, 'Ready', 'OpenArena did not install it the last time.'],
     [{ state: 'failed', says: 'It did not install.' }, 'Failed', 'It did not install.'],
   ])('says what %o means', (over, badge, words) => {

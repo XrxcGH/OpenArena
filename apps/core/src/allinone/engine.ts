@@ -657,6 +657,12 @@ export class Engine {
     };
   }
 
+  /** Scorer and referee tablets heard from in the presence window. */
+  tabletsHere(): number {
+    const t = this.d.now().getTime();
+    return new Set([...[...this.presence].filter(([, at]) => t - at <= PRESENCE_WINDOW_MS).map(([id]) => id), ...(this.crew?.heardSince(t - PRESENCE_WINDOW_MS) ?? [])]).size;
+  }
+
   /** Scorer stations not seen in the presence window. */
   missingStations(matchKey?: string): string[] {
     const t = this.d.now().getTime();

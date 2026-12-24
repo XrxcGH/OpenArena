@@ -52,6 +52,8 @@ export interface CoreProcess {
 export interface UpdateHold {
   match: boolean;
   emergency: boolean;
+  restore: boolean;
+  waits: string | null;
   event: 'none' | 'before' | 'inProgress' | 'finished';
   backedUp: boolean;
   backsUp: boolean;

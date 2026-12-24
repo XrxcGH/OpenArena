@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blankEvent, initialState, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
+import { blankEvent, initialState, says, updateWaitsFor, updateWaitsForPost, type OpenArenaState } from '@openarena/domain';
 import type { RunningCore } from '../src/core.js';
 import { EventLibrary } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
@@ -12,7 +12,7 @@ import { updateHold, updateRefusal, type HoldFacts } from '../src/update-hold.js
 import { Device } from './device.js';
 
 const EVENT = { startDate: '2027-01-16', endDate: '2027-01-17', timeZone: 'America/Los_Angeles' };
-const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, backedUp: true, backsUp: true, others: [], now: new Date('2027-01-10T18:00:00Z'), ...over });
+const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, restore: false, tablets: 0, backedUp: true, backsUp: true, others: [], now: new Date('2027-01-10T18:00:00Z'), ...over });
 /** A state with these matches, as level:state. */
 function withMatches(...list: string[]): OpenArenaState {
   const s = initialState();
@@ -100,6 +100,22 @@ describe('what stops an update', () => {
     expect(updateRefusal(updateHold(s, facts()), true)).toBe(says('update.emergency'));
   });
 
+  it('is a restore, also when an admin asks', () => {
+    expect(updateRefusal(updateHold(initialState(), facts({ restore: true })), true)).toBe(says('update.restore'));
+  });
+
+  it('is a saved match without its post, and a tablet, only when nobody asked', () => {
+    const home = { home: true, event: null };
+    expect(updateHold(initialState(), facts(home)).waits).toBeNull();
+    const tablet = updateHold(initialState(), facts({ ...home, tablets: 1 }));
+    expect([updateRefusal(tablet, false), updateRefusal(tablet, true)]).toEqual([says('update.tablets'), null]);
+    // Weeks after the event too, and the match is named.
+    const saved = updateHold(withMatches('qualification:posted', 'qualification:committed'), facts({ now: new Date('2027-03-01T20:00:00Z') }));
+    expect(saved.event).toBe('finished');
+    expect([updateRefusal(saved, false), updateRefusal(saved, true)]).toEqual([updateWaitsForPost('Qualification 2'), null]);
+    expect(updateHold(withMatches('practice:committed'), facts()).waits).toBeNull();
+  });
+
   it('is an event in progress only when nobody asked', () => {
     const hold = updateHold(withMatches('qualification:scheduled'), facts());
     expect(updateRefusal(hold, false)).toBe(says('update.event'));
@@ -127,7 +143,7 @@ describe('a running core', () => {
   const device = () => new Device(() => `http://127.0.0.1:${core.port}`);
 
   it('backs up the open event before it says yes', () => {
-    expect(core.updateHold()).toEqual({ match: false, onField: null, emergency: false, event: 'before', backedUp: false, backsUp: true, lastDayOver: false, nextStart: null });
+    expect(core.updateHold()).toEqual({ match: false, onField: null, emergency: false, restore: false, waits: null, event: 'before', backedUp: false, backsUp: true, lastDayOver: false, nextStart: null });
     expect(core.prepareUpdate(false)).toBeNull();
     expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
     expect(core.updateHold().backedUp).toBe(true);

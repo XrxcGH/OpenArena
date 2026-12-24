@@ -352,7 +352,7 @@ describe('planned restart', () => {
 });
 
 describe('stopping the core for an update', () => {
-  const hold = { match: false, emergency: false, event: 'finished', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
+  const hold = { match: false, emergency: false, restore: false, waits: null, event: 'finished', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
 
   it('passes on what the core says about the event, and nothing from a core that is gone', () => {
     const { procs, sup, timers } = setup();
