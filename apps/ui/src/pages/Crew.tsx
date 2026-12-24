@@ -162,7 +162,7 @@ export function CrewPage({ state }: PageProps) {
         </p>
         {undo ? (
           <button type="button" className="btn" disabled={act.busy} onClick={() => void save(undo.setup, null)}>
-            <Icon name="back" size={18} /> {`Undo: back to ${undo.words}`}
+            <Icon name="undo" size={18} /> {`Undo: back to ${undo.words}`}
           </button>
         ) : null}
       </div>

@@ -668,7 +668,7 @@ function FieldConsole({
   );
   const backButton = (
     <button type="button" className="btn mb-go" disabled={act.busy} aria-haspopup="dialog" onClick={() => setSendingBack(true)}>
-      <Icon name="back" size={20} /> Send back
+      <Icon name="undo" size={20} /> Send back
     </button>
   );
   const foot = ((): ReactNode => {
@@ -691,7 +691,7 @@ function FieldConsole({
       return (
         <BoardFoot title={held ? 'Teams keep their rest' : why.length > 0 ? `${why.length} ${why.length === 1 ? 'thing is' : 'things are'} missing` : lastPosted ? `${matchShort(lastPosted.match)} is posted, ${short} is loaded` : `${short} is loaded`}>
           <button type="button" className="btn mb-go" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
-            <Icon name="back" size={20} /> {`Unload ${short}`}
+            <Icon name="undo" size={20} /> {`Unload ${short}`}
           </button>
           <Go locked={why.length > 0 || Boolean(held)} why={why[0] ?? 'The event is held.'} busy={act.busy} onClick={() => void run('/api/match/start', { matchKey: key })}>{`Start ${short}`}</Go>
         </BoardFoot>

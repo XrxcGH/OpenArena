@@ -256,7 +256,7 @@ export function SendBackDialog({ short, to, choices, busy, reply, onClose, onSen
             Cancel
           </button>
           <button type="button" className="btn primary hold-act mb-wide" disabled={busy || !ready} onClick={() => ready && onSend(picked, text)}>
-            <Icon name="back" size={20} /> Send back
+            <Icon name="undo" size={20} /> Send back
           </button>
         </>
       }
