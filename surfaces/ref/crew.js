@@ -11,7 +11,7 @@ import { ask, bar, btn, crewLook, foot, h, icon, locked, mountStage, note, tone 
 import { followSeason, restartOnError } from '../shared/client.js';
 import { matchTitle } from '../shared/model.js';
 import { onTabletState, tabletState } from '../shared/tablet.js';
-import { startEntry } from '../score/entry.js';
+import { save, startEntry } from '../score/entry.js';
 import { startCalls } from './calls.js';
 import { startHead } from './head-tablet.js';
 import { startReferee } from './referee-tablet.js';
@@ -72,7 +72,10 @@ async function find() {
     // The code leaves the address at once, so it is in no history and on no photo of the screen.
     history.replaceState(null, '', location.pathname + location.search);
     const r = await post('/api/crew/join', { token: decodeURIComponent(token) });
-    if (r.ok && r.role === 'scorer') return void location.replace('/s/score/');
+    if (r.ok && r.role === 'scorer') {
+      save('station', r.seatId);
+      return void location.replace('/s/score/');
+    }
     if (!r.ok) {
       return plain({ who: 'REFEREE', title: 'This code did not work', says: () => r.says ?? '', body: () => [h('div', { class: 'btns' }, btn('go', () => void find(), 'SIGN IN HERE'))] });
     }
@@ -134,6 +137,8 @@ async function head(crew) {
   let over = false;
   const pin = /** @type {HTMLInputElement} */ (h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', 'aria-label': 'Head referee PIN' }));
   const claim = async (/** @type {boolean} */ takeOver) => {
+    // The page draws nothing while somebody types in it.
+    pin.blur?.();
     const r = await post('/api/head-referee/claim', { fieldId: on, pin: pin.value, ...(takeOver ? { takeOver: true } : {}) });
     if (r.ok) {
       pin.value = '';

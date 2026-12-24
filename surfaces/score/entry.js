@@ -86,8 +86,11 @@ export function startEntry(o) {
       d.unsent = true;
       save(DRAFTS_KEY, drafts);
     }
+    // A tablet that changed its station in this match sends only what the new one scores.
+    const paths = matches().find((m) => m.matchKey === key)?.paths;
+    const own = Object.fromEntries(Object.entries(d?.values ?? {}).filter(([p]) => !paths || p in paths));
     const startedAt = d ? d.attempt.slice(d.attempt.indexOf('|') + 1) : '';
-    queue.push({ matchKey: key, stationId: id, device, seq: nextSeq(id), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(matches(), key, id, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+    queue.push({ matchKey: key, stationId: id, device, seq: nextSeq(id), values: own, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(matches(), key, id, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
     held = held.filter((x) => !(x.item.matchKey === key && x.item.stationId === id && x.code !== 'earlierRun'));
     save(HELD_KEY, held);
     save('queue', queue);

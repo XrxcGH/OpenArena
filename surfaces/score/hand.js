@@ -7,7 +7,7 @@
  * side. A season without a layout here keeps scorer.js.
  */
 
-import { signInForm } from '../shared/act.js';
+import { post, signInForm } from '../shared/act.js';
 import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, some, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { matchShort, matchTitle } from '../shared/model.js';
@@ -358,9 +358,19 @@ export function startHand() {
     h('section', { class: 'here' }, h('div', { class: 'num', style: 'font-size:84px' }, title), h('p', { style: 'font-size:28px' }, text), match() ? h('div', { class: 'tm' }, ...match().sides.filter((/** @type {any} */ s) => s.id === shape().side).flatMap((/** @type {any} */ s) => s.teams.map((/** @type {string} */ t) => h('b', {}, t)))) : null),
     foot([entry.offline ? note('nolink', 'NO LINK', 'bad') : note('check', 'READY')], [locked('WAIT', 'FOR THE MATCH')]),
   ];
+  /** Takes a station. With a crew it is a seat, and a seat has one tablet. @param {string} id */
+  const take = async (id) => {
+    const r = crew() ? await post('/api/crew/seat', { seatId: id }) : { ok: true };
+    ui.line = r.ok ? null : { bad: true, text: /** @type {any} */ (r).says ?? 'That did not work.' };
+    if (r.ok) {
+      save('station', id);
+      entry.use(id);
+    }
+    void beat();
+  };
   const stationPage = () => [
     bar({ who: 'SCORER', match: '', right: [], link: !entry.offline }),
-    h('section', { class: 'idle' }, h('h1', {}, 'What does this tablet score?'), params.get('station') && entry.station ? h('p', {}, 'The link names a station this event does not have.') : null, h('div', { class: 'plc' }, ...(entry.context?.stations ?? []).filter((/** @type {any} */ s) => !/NEAR|FAR/.test(s.label ?? '')).map((/** @type {any} */ s) => btn(tone(s.side ?? s.sides?.[0] ?? '') || 'dk', () => { save('station', s.stationId); entry.use(s.stationId); void beat(); }, (s.label ?? s.stationId).toUpperCase())))),
+    h('section', { class: 'idle' }, h('h1', {}, 'What does this tablet score?'), params.get('station') && entry.station ? h('p', {}, 'The link names a station this event does not have.') : null, h('div', { class: 'plc' }, ...(entry.context?.stations ?? []).filter((/** @type {any} */ s) => !/NEAR|FAR/.test(s.label ?? '')).map((/** @type {any} */ s) => btn(tone(s.side ?? s.sides?.[0] ?? '') || 'dk', () => void take(s.stationId), (s.label ?? s.stationId).toUpperCase())))),
     foot([note('check', 'READY')], []),
   ];
 

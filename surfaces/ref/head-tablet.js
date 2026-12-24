@@ -271,8 +271,9 @@ export function startHead(app, o) {
     link: !offline,
     right: [m()?.state === 'running' || pubOf()?.state === 'running' || ui.stopping ? stopBtn() : crew() && m()?.state !== 'aborted' ? btn('hld', () => open({ kind: 'places' }), icon('ppl'), 'PLACES') : null],
   });
-  const stopBtn = () => {
-    const b = h('button', { type: 'button', class: 'stm' }, icon('stop'), offline ? h('span', {}, 'STOP MATCH', h('small', {}, 'CALL IT OUT')) : ui.stopping ? 'STOPPING' : 'STOP MATCH');
+  /** @param {boolean} [beside] next to a question box, which covers the bar */
+  const stopBtn = (beside = false) => {
+    const b = beside ? h('button', { type: 'button', class: 'stm beside', 'aria-label': 'Stop match' }, icon('stop'), 'STOP') : h('button', { type: 'button', class: 'stm' }, icon('stop'), offline ? h('span', {}, 'STOP MATCH', h('small', {}, 'CALL IT OUT')) : ui.stopping ? 'STOPPING' : 'STOP MATCH');
     // The press itself stops, not the lifting of the finger, and no shut tap holds it.
     b.addEventListener('pointerdown', () => void stop());
     b.addEventListener('click', (e) => {
@@ -647,7 +648,7 @@ export function startHead(app, o) {
     const kind = (/** @type {string} */ k, /** @type {any} */ pic) => btn(b.card === k ? 'on' : '', () => { b.card = k; redraw(); }, pic, k.toUpperCase());
     const rules = crew().rules.filter((/** @type {any} */ r) => r.card);
     const known = rules.find((/** @type {any} */ r) => r.code === b.rule && !b.typed);
-    const major = known?.cardNeedsMajor && !only() && b.side ? liveFouls().find((f) => f.side === b.side && f.kind === 'major' && (all || f.team === b.team)) : null;
+    const major = known?.cardNeedsMajor && !only() && b.side ? liveFouls().find((f) => f.side === b.side && f.kind === 'major') : null;
     const e = picked && b.card ? cardEffect(match, b.side, b.team, b.card, cards(), b.id) : null;
     const pic = !e ? null : b.card === 'warning' ? icon('talk') : e.second ? [cardMark('yellow'), h('span', { class: 'op' }, '+'), cardMark('yellow'), h('span', { class: 'op' }, '='), cardMark('red')] : cardMark(e.red ? 'red' : 'yellow');
     const lockd = !picked ? (all ? 'PICK THE ALLIANCE FIRST' : 'PICK THE TEAM FIRST') : !b.card ? 'PICK THE CARD FIRST' : !rule && !b.typed ? 'PICK THE RULE FIRST' : '';
@@ -704,6 +705,7 @@ export function startHead(app, o) {
         ...(p === 'idle' ? idlePage() : p === 'match' ? matchPage() : p === 'review' ? reviewPage() : p === 'replay' ? [top(), h('section', { class: 'said nt' }, icon('redo'), h('div', { class: 'num' }, 'REPLAY'), h('p', {}, `${m().short} starts again from zero.`)), foot([], [locked('WAIT', 'FOR THE FIELD')])] : donePage(p)),
         refused ? toast({ bad: true, text: `Not saved: ${refused.call.says}. ${refused.says}`, close: () => calls.read() }) : ui.line ? toast({ ...ui.line, close: () => { ui.line = null; redraw(); } }) : null,
         ...boxOf(),
+        ui.box && (m()?.state === 'running' || pubOf()?.state === 'running') ? stopBtn(true) : null,
       ],
     };
   };

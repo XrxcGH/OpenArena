@@ -28,10 +28,14 @@ const PROBLEMS = `(() => {
     const s = getComputedStyle(el);
     if (![...el.children].some((c) => getComputedStyle(c).position === 'absolute') && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && s.display !== 'inline' && !el.dataset.scroll) out.push('cut off: ' + name(el));
   }
+  for (const el of [...document.querySelectorAll('.stage button .lead1, .stage button .fu')].filter(shown)) {
+    const r = el.getBoundingClientRect(); const o = el.closest('button').getBoundingClientRect();
+    if (r.left < o.left || r.right > o.right) out.push('wider than its button: ' + name(el));
+  }
   for (const el of [...document.querySelectorAll('.stage button')].filter(shown)) {
     const r = el.getBoundingClientRect();
     if (!el.disabled && (r.width < 43.5 || r.height < 43.5)) out.push('small: ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + name(el));
-    if (el.disabled || (box && !box.contains(el))) continue;
+    if (el.disabled || (box && !box.contains(el) && !el.classList.contains('beside'))) continue;
     const list = inList(el)?.getBoundingClientRect();
     // The middle, and a point just inside each edge.
     for (const [x, y] of [[0.5, 0.5], [0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]].map(([i, j]) => [r.left + 5 + i * (r.width - 10), r.top + 5 + j * (r.height - 10)])) {
@@ -43,6 +47,7 @@ const PROBLEMS = `(() => {
       }
     }
   }
+  if (document.body.innerText.includes('hit an error')) out.push('the page hit an error');
   return [...new Set(out)];
 })()`;
 

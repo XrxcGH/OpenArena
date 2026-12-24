@@ -186,7 +186,7 @@ export function startReferee(app, o) {
     try {
       if (vote !== 'waiting' && entry.station) {
         const fill = Object.fromEntries(own().flatMap((s) => levels(s)).flatMap((/** @type {any} */ r) => [...(r.autoPath ? [[r.autoPath, false]] : []), ...(r.telePath ? [[r.telePath, 0]] : [])]));
-        if (!(await entry.final(key(), fill))) return say(entry.held.length ? `The climbs were not taken. ${entry.held.at(-1)?.says ?? ''}` : 'The climbs are not sent yet. Press it again when the link is back.');
+        if (!(await entry.final(key(), fill))) return say(entry.held.length ? `The climbs were not taken. ${[entry.held.at(-1)?.says, ...(entry.held.at(-1)?.problems ?? [])].join(' ')}` : 'The climbs are not sent yet. Press it again when the link is back.');
       }
       if (!(await calls.flush())) return say('Some calls are not sent yet. Press it again when the link is back.');
       const mine = fouls().filter((f) => !f.removed).length;

@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { pathsForStation } from '@openarena/domain';
 import { CREW_EXAMPLES } from '../../packages/domain/test/crew-examples.js';
-import type { Page, Shown } from './browser.js';
+import type { Shown } from './browser.js';
 import { stateWith } from './fixtures.js';
 
 const pack = (id: string) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
@@ -126,7 +126,7 @@ const twoRed = [ex.aCard!.headReferee.cards[0], { ...ex.aCard!.headReferee.cards
 export interface Scene {
   /** As the drawing it follows. */
   name: string;
-  page: Page;
+  page: 'ref' | 'score';
   query?: string;
   make: () => Setup;
   /** Buttons to press, by their words, one after another. */
@@ -176,6 +176,7 @@ export const SCENES: Scene[] = [
   { name: '07o-head-all-scores', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['ALL SCORES'] },
   { name: '07p-head-many-fouls', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { fouls: [1, 2, 3, 4, 5, 6, 7].map((i) => foul(i)) }) }) },
   { name: '08-head-card', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], fouls: [] }) }), tap: ['CARD', '25502', 'YELLOW', 'G417'] },
+  { name: '08h-head-card-in-match', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135] }), tap: ['CARD', '25511', 'RED', 'G211'] },
   { name: '08a-head-card-rule', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [] }) }), tap: ['CARD', '25502', 'YELLOW'] },
   { name: '08b-head-card-playoffs', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [], match: four(ex.aCard!.headReferee.match) }) }), tap: ['CARD', '25514', 'YELLOW', 'G417'] },
   { name: '08c-head-both-red', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: twoRed, redFirst: { first: 'red', record: 'red' } }) }) },

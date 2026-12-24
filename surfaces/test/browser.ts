@@ -41,6 +41,10 @@ type Size = { width: number; height: number };
 export interface Display {
   /** Opens a page on `shown` at a screen size, and waits until its fonts are in and it has drawn. */
   open(shown: Shown, size: Size, query?: string, page?: Page): Promise<void>;
+  /** Opens a page of a real core as the device with these cookies, and waits until `ready` is true in it. */
+  visit(url: string, size: Size, ready: string, cookies: ReadonlyMap<string, string>): Promise<void>;
+  /** The cookies the page has now. */
+  cookies(): Promise<Map<string, string>>;
   /** Opens a page made of this HTML. */
   openHtml(html: string, size: Size): Promise<void>;
   /** Changes the screen size of the open page. */
@@ -153,6 +157,23 @@ export async function startDisplay(browser: string): Promise<Display> {
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
       await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('${page === 'ref' || page === 'score' ? '.stage .tb' : '.arena'}')].some((el) => !el.classList.contains('fs-hidden'))`);
+    },
+    async visit(url, size, ready, cookies) {
+      await send('Page.navigate', { url: 'about:blank' });
+      await until("location.href === 'about:blank'");
+      await send('Network.clearBrowserCookies');
+      if (cookies.size > 0) await send('Network.setCookies', { cookies: [...cookies].map(([name, value]) => ({ name, value, url: new URL(url).origin })) });
+      await setSize(size);
+      await send('Page.navigate', { url });
+      // A page may go to another one first, which ends whatever runs in it.
+      for (let left = 100; !(await run(`Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      await run('document.fonts.ready.then(() => true)');
+    },
+    async cookies() {
+      return new Map((await send('Network.getCookies')).cookies.map((c: { name: string; value: string }) => [c.name, c.value]));
     },
     async openHtml(next, size) {
       html = next;

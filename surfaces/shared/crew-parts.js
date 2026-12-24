@@ -162,11 +162,15 @@ function restore(el, at) {
  */
 export function scrollList(id, cls, rows, seen) {
   const el = h('div', { class: cls, 'data-scroll': id }, ...rows);
+  let last = -1;
   const look = () => {
     const end = el.scrollTop + el.clientHeight;
     let below = 0;
     for (const c of el.children) if (/** @type {HTMLElement} */ (c).offsetTop - el.offsetTop + /** @type {HTMLElement} */ (c).offsetHeight / 2 > end) below += 1;
-    seen(below);
+    if (below === last) return;
+    last = below;
+    // It may draw the page again, so this drawing ends first.
+    queueMicrotask(() => seen(below));
   };
   el.addEventListener('scroll', look);
   // Rows have a height only once they are on the page.
@@ -493,6 +497,7 @@ export function crewLook() {
   }
   document.body?.setAttribute('class', '');
   document.querySelector?.('.tb-bar')?.remove();
+  document.getElementById('tb-strip')?.remove?.();
   document.getElementById('actions')?.classList.add('fs-hidden');
   document.getElementById('emergency')?.classList.add('crew');
   const app = /** @type {HTMLElement} */ (document.getElementById('app'));
