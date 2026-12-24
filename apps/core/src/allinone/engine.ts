@@ -44,6 +44,7 @@ import {
   planScheduleFit,
   playoffOutcome,
   playoffWrites,
+  waitsForEarlier,
   PLAYOFF_SAYS,
   says,
   scheduleFitSteps,
@@ -722,6 +723,7 @@ export class Engine {
     if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
     const why = this.#canMove(record, 'start');
     if (why) blockers.push(why);
+    else if (waitsForEarlier(this.state, matchKey)) blockers.push(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     // Practice starts with zero tablets; tablets that sign in can still score it.
     const missing = this.#practice(record) ? [] : this.crew?.fieldOf(record) ? this.crew.missing(record) : this.missingStations().map((stationId) => ({ stationId, label: this.#stationLabel(stationId) }));
     return { missing, blockers };
@@ -735,6 +737,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
+    if (waitsForEarlier(this.state, record.match.matchKey)) return refuse(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
     const missing = this.startCheck(record.match.matchKey).missing;
     const labels = missing.map((m) => m.label).join(', ');

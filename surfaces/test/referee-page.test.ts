@@ -122,7 +122,12 @@ async function panel(first: unknown, season: unknown = { pack: null, profile: nu
     ids.get('commit')!.click();
     await vi.advanceTimersByTimeAsync(10);
     const sheet = app.textContent;
-    await press('Commit score');
+    // The second half of a double tap does nothing.
+    const before = core.commits.length;
+    await press('Yes, commit it');
+    expect(core.commits).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(600);
+    await press('Yes, commit it');
     return sheet;
   };
   const signIn = async () => {
@@ -190,12 +195,14 @@ describe('a send back on the head referee panel', () => {
     p.sendBack.click();
     reason(p).value = 'Recount Red gears.';
     for (const fn of reason(p).listeners.get('input') ?? []) fn({});
-    await p.press('Send back');
+    await p.poll();
+    await p.press('Yes, send it back');
     expect(p.text()).toContain('The desk is busy.');
     p.sendBack.click();
     expect(reason(p).value).toBe('Recount Red gears.');
     p.core.refuse = null;
-    await p.press('Send back');
+    await p.poll();
+    await p.press('Yes, send it back');
     expect(p.core.returns.at(-1)).toEqual({ matchKey: 'demo:qm4', reason: 'Recount Red gears.' });
     p.sendBack.click();
     expect(reason(p).value).toBe('');
@@ -234,6 +241,14 @@ describe('what the head referee panel keeps from the last match', () => {
 });
 
 describe('the head referee panel after a restore', () => {
+  it('says that a stopped match waits for the desk, never that no match waits', async () => {
+    const p = await panel({ ...nothingWaiting, candidates: [{ matchKey: 'demo:qm5', state: 'aborted', title: 'Qualification 5' }] });
+    expect(p.text()).toContain('Qualification 5 was stopped.');
+    expect(p.text()).toContain('Tell the desk: replay it, score what was played, or unload it.');
+    expect(p.text()).toContain('Choose a match');
+    expect(p.text()).not.toContain('waiting for review');
+  });
+
   it('names the next match, never its key', async () => {
     const p = await panel({ ...nothingWaiting, restoredAwaitingConfirm: true, nextUnplayed: 'sf2m1', nextUnplayedTitle: 'Playoff match 2' });
     expect(p.text()).toContain('Confirm the next match is Playoff match 2');
@@ -270,7 +285,8 @@ describe('the head referee panel when the desk moves on', () => {
     const p = await panel(review(4));
     p.sendBack.click();
     p.core.answer = review(4, undefined, { state: 'scoring' });
-    await p.press('Send back');
+    await p.poll();
+    await p.press('Yes, send it back');
     await p.poll();
     expect(p.text()).toContain('Sent back to the scorers.');
     const sent = review(4, undefined, { state: 'scoring' });

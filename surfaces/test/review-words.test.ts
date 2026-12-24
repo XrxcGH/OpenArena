@@ -76,7 +76,7 @@ describe('review words', () => {
     expect(one.scores).toBe('Red 87 \u00b7 Blue 64. Red wins by 23.');
     expect(one.dq).toBe('No team disqualified.');
     expect(one.note).toBe("Commit makes this the event's record. A change after this is a correction with a written reason.");
-    expect([one.back, one.yes]).toEqual(['Go back', 'Commit score']);
+    expect([one.back, one.yes]).toEqual(['Go back', 'Yes, commit it']);
     expect(commitSummary('Qualification 2', { red: 40, blue: 40 }, side, []).scores).toBe('Red 40 \u00b7 Blue 40. Tied.');
     expect(commitSummary('Qualification 2', { red: 40, blue: 39 }, side, ['99907']).dq).toBe('Disqualified: 99907. That team gets 0 points and 0 ranking points for this match.');
   });
@@ -123,7 +123,7 @@ describe('the review band', () => {
   it('waits for a station first, then a lost station, and says go when nothing blocks', () => {
     expect(reviewBand({ ...base, missing: ['Blue 2'], unsettled: [{ stations: ['Red 1', 'Red 2'] }] }).what).toBe('Waiting for Blue 2 to send final.');
     expect(reviewBand({ ...base, lostUnset: [{ station: 'Field scorer', count: 3 }], blockers: ['x'] }).what).toBe('Field scorer was marked lost: 3 of its values are not set.');
-    expect(reviewBand({ ...base, settled: 1 })).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: 'The one difference is settled.' });
+    expect(reviewBand({ ...base, settled: 1 })).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Ready to commit.', todo: 'The one difference is settled.' });
   });
 
   it('counts only finals that were sent, names the lost stations, and says when part of a count will stand', () => {
@@ -131,15 +131,20 @@ describe('the review band', () => {
     expect(reviewBand({ ...base, counts: { sentFinal: 0, stations: 3 }, lost })).toEqual({
       tone: 'warn',
       icon: 'bang',
-      what: '0 of 3 stations sent final. Nothing blocks the commit.',
+      what: '0 of 3 stations sent final. Ready to commit.',
       todo: 'Red scorer, Blue scorer, and Field scorer were marked lost. The part Red scorer and Blue scorer sent will stand.',
     });
     expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 3 }, lost: [lost[2]!] }).todo).toBe('Field scorer was marked lost.');
   });
 
   it('does not say that no values differed', () => {
-    expect(reviewBand(base)).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Nothing blocks the commit.', todo: '' });
-    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 2 }, settled: 2 })).toMatchObject({ what: 'Both stations sent final. Nothing blocks the commit.', todo: 'Both differences are settled.' });
+    expect(reviewBand(base)).toEqual({ tone: 'go', icon: 'check', what: 'All four stations sent final. Ready to commit.', todo: '' });
+    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 2 }, settled: 2 })).toMatchObject({ what: 'Both stations sent final. Ready to commit.', todo: 'Both differences are settled.' });
+  });
+
+  it('never shows a green check while fouls are not checked or values are not entered', () => {
+    expect(reviewBand({ ...base, counts: { sentFinal: 3, stations: 3 }, foulsOpen: true, notEntered: 24 })).toEqual({ tone: 'warn', icon: 'bang', what: 'All three stations sent final. Fouls are not checked. 24 values were not entered.', todo: '' });
+    expect(reviewBand({ ...base, notEntered: 1 }).what).toBe('All four stations sent final. 1 value was not entered.');
   });
 
   it('waits for a station that has an entry but has not sent final', () => {

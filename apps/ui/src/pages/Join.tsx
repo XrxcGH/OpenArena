@@ -234,6 +234,7 @@ function OneAtATime({ targets, index, onIndex, onClose }: { targets: JoinTarget[
   return (
     <Modal
       title={t.title}
+      asks="join"
       wide
       onClose={onClose}
       actions={

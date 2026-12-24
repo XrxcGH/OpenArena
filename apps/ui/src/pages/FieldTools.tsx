@@ -218,7 +218,7 @@ function PadSection({ label }: { label: string }) {
                 <td className="mono">{learning === r.id ? `Press the button for ${r.id === 'start' ? 'Start' : 'Load the next match'} now.` : pad && pad[r.id] !== null ? `Button ${pad[r.id]}` : 'Not set'}</td>
                 <td className="ft-actions">
                   <button type="button" className="btn small" disabled={!status.id} onClick={() => padLearnStore.set(learning === r.id ? null : r.id)}>
-                    {learning === r.id ? 'Cancel' : 'Learn'}
+                    {learning === r.id ? 'Cancel' : 'Set button'}
                   </button>
                   <button type="button" className="btn small" disabled={!pad || pad[r.id] === null} onClick={() => pad && setKeySettings({ pad: { ...pad, [r.id]: null } })}>
                     Clear
@@ -243,7 +243,7 @@ function PadSection({ label }: { label: string }) {
         </div>
       ) : null}
       <Callout kind="warn">
-        {`A gamepad works only while OpenArena is in front, so it never carries ${label}. Use the on-screen ${label} button or the ${label} key. Do not use a gamepad from the Driver Hub here.`}
+        {`A gamepad works only while OpenArena is in front, so it cannot press ${label}. Use the on-screen ${label} button or the ${label} key.${label === 'Stop All' ? ' Do not use a gamepad from the Driver Hub here.' : ''}`}
       </Callout>
     </>
   );

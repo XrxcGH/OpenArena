@@ -14,7 +14,7 @@ export function HubStatusPanel({ hub }: { hub: HubPanel | null | undefined }) {
           <h2 className="card-title truncate">Hub status</h2>
         </div>
         <div className="card-body">
-          <p>No link to a hub. The panel fills in while Mode D runs or a bench test runs.</p>
+          <p>No robot is connected. This fills in when robot control runs.</p>
         </div>
       </section>
     );

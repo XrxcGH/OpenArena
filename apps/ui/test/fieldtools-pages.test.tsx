@@ -43,7 +43,7 @@ describe('field tools pages', () => {
     expect(html).toContain('Keys act on Field 1.');
     expect(html).toContain('Open OpenArena from the desktop app to set a Stop All key.');
     expect(html).toContain('Stop All: no key. Use the Stop All button at the top right.');
-    expect(html).toContain('it never carries Stop All');
+    expect(html).toContain('it cannot press Stop All');
     expect(html).toContain('Ctrl+Enter');
     expect(html).not.toMatch(/\u2014|\u2013/);
   });

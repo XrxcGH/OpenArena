@@ -77,7 +77,7 @@ export function SchedulePage({ state }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Schedule" sub="Make a qualification schedule, read its quality lines, and publish it." />
+      <PageHeader title="Schedule" sub="Make the qualification schedule, check it, and publish it." />
       {published ? (
         <Callout>The qualification schedule is published, so it cannot be generated again. For a no-show, a withdrawal, or a late team, use Change the schedule below.</Callout>
       ) : noTeams ? (
@@ -115,7 +115,7 @@ export function SchedulePage({ state }: PageProps) {
                   </span>
                 ) : null}
               </Labeled>
-              <Labeled label="Seed">
+              <Labeled label="Shuffle number (optional)">
                 <input className="input" value={form.seed} onChange={set('seed')} />
               </Labeled>
               <Labeled label="Lunch from">
@@ -135,7 +135,7 @@ export function SchedulePage({ state }: PageProps) {
                 {generate.busy ? 'Generating' : 'Generate a draft'}
               </button>
             </div>
-            <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+            <ReplyLine reply={generate.reply} done="Draft generated. Check it below, then publish." />
           </details>
         </Section>
       )}
@@ -206,7 +206,7 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
               <th>Match</th>
               {showField ? <th>Field</th> : null}
               <th>Time</th>
-              <th>Sides</th>
+              <th>Alliances</th>
               {withState ? <th>State</th> : null}
             </tr>
           </thead>

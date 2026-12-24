@@ -83,7 +83,7 @@ describe('status words', () => {
   it('say a noun, a colon, and a lowercase state, with a glyph', () => {
     const words = [fieldWord('live'), fieldWord('connecting'), fieldWord('stale'), fieldWord('failed'), fieldWord('absent'), fieldWord('off'), coreStatus('up'), coreStatus('down'), coreStatus('connecting')];
     for (const w of words) {
-      expect(w.text).toMatch(/^(Field|Core): [a-z]/);
+      expect(w.text).toMatch(/^(Field|OpenArena): [a-z]/);
       expect(w.glyph.length).toBeGreaterThan(0);
     }
     expect(fieldWord('live')).toMatchObject({ tone: 'ok', text: 'Field: connected' });

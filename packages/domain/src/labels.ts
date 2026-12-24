@@ -72,7 +72,7 @@ export interface RankingLayout {
   draw: boolean;
 }
 
-export const DRAW_NOTE = 'Teams still tied after every column are ordered by a seeded random draw, the last tiebreaker in the season pack.';
+export const DRAW_NOTE = 'Teams that are still tied after every column are put in order by a random draw.';
 
 const col = (t: Tiebreaker): RankingColumn => ({ id: t.id, label: t.label, decimals: t.key.kind === 'average' ? 2 : 0 });
 

@@ -107,6 +107,14 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
       {/* Stop All never asks to confirm, never moves, and works while any dialog is open, and so does Emergency. */}
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
         <HoldButton hold={state.hold} />
+        {/* The label never changes with state; the description says what the button opens. */}
+        <button type="button" className="btn connbar-emergency" data-on={state.alerts.emergency ? '' : undefined} aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
+          <Icon name="about" size={18} /> Emergency
+        </button>
+        <span id="connbar-emergency-says" className="sr-only">
+          {emergencySays}
+        </span>
+        {/* Last at the far right, where it also stands when the desk can draw nothing else. */}
         <button
           type="button"
           className="btn stop connbar-stop-all"
@@ -121,13 +129,6 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
             {STOP_MATCH_SAYS}
           </span>
         )}
-        {/* The label never changes with state; the description says what the button opens. */}
-        <button type="button" className="btn connbar-emergency" data-on={state.alerts.emergency ? '' : undefined} aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
-          <Icon name="about" size={18} /> Emergency
-        </button>
-        <span id="connbar-emergency-says" className="sr-only">
-          {emergencySays}
-        </span>
       </div>
     </div>
   );

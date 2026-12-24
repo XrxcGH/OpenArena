@@ -214,7 +214,7 @@ export function commitWords(name: string, v: ResultFacts, sides: ReadonlyArray<{
     scores: `${sides.map((s) => `${side(s.id)} ${v.totals[s.id] ?? 0}`).join(', ')}.${lead}`,
     lines,
     ask: checked ? null : `${message('aio.foulsNotChecked').what} ${message('aio.foulsNotChecked').todo}`,
-    yes: checked ? 'Commit result' : 'Commit anyway',
+    yes: checked ? 'Yes, commit it' : 'Commit anyway',
   };
 }
 

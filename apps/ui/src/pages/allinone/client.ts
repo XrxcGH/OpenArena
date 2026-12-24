@@ -38,9 +38,9 @@ export async function post(path: string, body: unknown = {}): Promise<Reply> {
   }
 }
 
-export async function get(path: string): Promise<Reply> {
+export async function get(path: string, signal?: AbortSignal): Promise<Reply> {
   try {
-    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) });
     return await read(res);
   } catch {
     return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
@@ -74,8 +74,13 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
       return undefined;
     }
     let cancelled = false;
+    // One question at a time: a browser keeps few open, and a hanging core must leave room for Stop All.
+    let asking = false;
     const tick = async () => {
-      const r = await get(path);
+      if (asking) return;
+      asking = true;
+      const r = await get(path, AbortSignal.timeout(10_000));
+      asking = false;
       if (!cancelled) setReply(r);
     };
     void tick();

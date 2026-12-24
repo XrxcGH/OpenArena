@@ -65,7 +65,7 @@ describe('the match console after a stop', () => {
     expect(html).toContain('Unload (Official)');
     expect(html).toContain('Set for replay (Official)');
     expect(html).toContain('Score what was played (Official)');
-    expect(html).toContain('An Official decides');
+    expect(html).toContain('Decide what happens next');
     expect(html).toContain('This match was stopped.');
   });
 
@@ -164,7 +164,7 @@ describe('the field card', () => {
     } as never;
     s.scoring.committedBy = { qm1: 'official' };
     const html = matches(s);
-    for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Post and load Q2', '>Post<', 'Correct score…', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
+    for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Post and load Q2', '>Post<', '>Correct score<', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
     s.scoring.committedBy = { qm1: 'desk' };
     expect(matches(s)).toContain('Committed by the desk at');
@@ -209,19 +209,19 @@ describe('start reasons and stop lines', () => {
 
   it('the Stop All toast names the stopped matches, and the Official only when it overrode one', () => {
     expect(stoppedMatchesLine([], [])).toBe('');
-    expect(stoppedMatchesLine(['qm4'], ['qm4'])).toMatch(/^ \S.* stopped\. An Official decides on Matches: Set for replay, Score what was played, or Unload\.$/);
-    expect(stoppedMatchesLine(['pm2'], [])).toBe(' Practice 2 stopped.');
+    expect(stoppedMatchesLine(['qm4'], ['qm4'])).toBe('Qualification 4 is stopped. The head referee decides what happens next: replay it, score what was played, or unload it.');
+    expect(stoppedMatchesLine(['pm2'], [])).toBe('Practice 2 is stopped.');
   });
 
   it('on the Events home, says what Stop All does to the match of the event that waits, and shows an error when it is not saved', async () => {
     const answer = (body: object) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ok: true, stops: [], aborted: [], overrides: [], ...body })));
     try {
       answer({ waits: { saved: true, says: 'It stops Practice 1 in Shop A as soon as that event opens again.' } });
-      expect(await stopAll()).toEqual({ refused: [], says: 'Stop All logged. It stops Practice 1 in Shop A as soon as that event opens again.' });
+      expect(await stopAll()).toEqual({ refused: [], says: 'It stops Practice 1 in Shop A as soon as that event opens again.' });
       answer({ saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } });
       expect(await stopAll()).toEqual({ refused: ['This Stop All is not saved.'], says: '' });
       answer({});
-      expect((await stopAll()).says).toBe('Stop All logged. No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.');
+      expect((await stopAll()).says).toBe('No match was running. OpenArena does not control the robots. Tell every drive team to stop its robot now.');
     } finally {
       vi.unstubAllGlobals();
     }

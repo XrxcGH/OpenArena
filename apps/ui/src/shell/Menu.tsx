@@ -23,7 +23,9 @@ export type MenuEntry =
       desc?: ReactNode;
     }
   | { kind: 'sep' }
-  | { kind: 'title'; label: string };
+  | { kind: 'title'; label: string }
+  /** A sentence, not a heading. */
+  | { kind: 'note'; label: string };
 
 const isSelectable = (i: MenuEntry) => (i.kind ?? 'item') === 'item' && !(i as { disabled?: boolean }).disabled;
 
@@ -139,9 +141,9 @@ export function PopupMenu({ x, y, items, onClose, label, minWidth }: { x: number
     >
       {items.map((it, i) => {
         if (it.kind === 'sep') return <div key={`s${i}`} className="menu-sep" role="separator" />;
-        if (it.kind === 'title')
+        if (it.kind === 'title' || it.kind === 'note')
           return (
-            <div key={`t${i}`} className="menu-title" role="presentation">
+            <div key={`t${i}`} className={`menu-${it.kind}`} role="presentation">
               {it.label}
             </div>
           );

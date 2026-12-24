@@ -178,7 +178,7 @@ export function UpdateQuestion({ version, inProgress, backsUp, start, onClose, o
             Not now
           </button>
           <button type="button" className={`btn ${inProgress ? 'warn' : 'primary'}`} disabled={busy} onClick={() => void go()}>
-            {busy ? 'Starting the update' : 'Update now'}
+            {busy ? 'Starting the update' : 'Yes, install it'}
           </button>
         </>
       }

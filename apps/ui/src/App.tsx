@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { message, robotsMayRun, type DeskInfo } from '@openarena/domain';
-import { fetchState, type CoreStatus } from './api.js';
+import { pollState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, type DeskContextValue } from './desk.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { EventsHome } from './events/EventsHome.js';
 import { eventMenuItems } from './events/menu.js';
 import { restartFromBrowser } from './events/eventsApi.js';
 import { windowTitle } from './lib/backupCompare.js';
-import { coreNow, followCore } from './lib/coreClock.js';
+import { coreNow } from './lib/coreClock.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -15,7 +15,7 @@ import { useStore } from './lib/store.js';
 import { setUiScale, stepUiScale, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
-import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
+import { EmergencyDialog, EmergencyStrip, NotAnswering, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { CallStrip } from './shell/Calls.js';
 import { ClockBackNotice } from './shell/ClockBack.js';
@@ -23,6 +23,7 @@ import { EventBar } from './shell/EventBar.js';
 import { DialogFault, Fault, PageFault } from './shell/Fault.js';
 import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { FieldKeys } from './shell/FieldKeys.js';
+import { Icon } from './shell/icons.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
 import { SideNav } from './shell/SideNav.js';
@@ -77,23 +78,7 @@ export function App() {
   }, [narrow]);
 
   useEffect(() => {
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const up = await fetchState();
-        void followCore(up.coreNow);
-        if (!cancelled) setStatus({ kind: 'up', ...up });
-      } catch {
-        if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
-      }
-      if (!cancelled) setNow(new Date(coreNow()));
-    };
-    void tick();
-    const timer = setInterval(tick, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+    return pollState(setStatus, () => setNow(new Date(coreNow())), POLL_MS);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -105,8 +90,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), DESK_POLL_MS);
+    // One question at a time, so a hanging core leaves room for Stop All.
+    let asking = false;
+    const tick = () => {
+      if (asking) return;
+      asking = true;
+      void refresh().then(() => (asking = false));
+    };
+    tick();
+    const timer = setInterval(tick, DESK_POLL_MS);
     return () => clearInterval(timer);
   }, [refresh]);
 
@@ -120,7 +112,7 @@ export function App() {
 
   const restartCore = useCallback(async () => {
     if (matchRunning) {
-      toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
+      toast('Restart OpenArena after this match ends. Stop All stays on the event bar.', 'warn');
       return;
     }
     const health = await fetchDesk().then(
@@ -134,7 +126,7 @@ export function App() {
     }
     const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
-      toast('Restarting the OpenArena core. Screens keep their last picture.', 'info');
+      toast('OpenArena restarts. Screens keep their last picture.', 'info');
       await bridge.restartCore();
     } else {
       await restartFromBrowser();
@@ -220,7 +212,7 @@ export function App() {
       <div className="connbar-fit" />
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
         <button type="button" className="btn stop connbar-stop-all" onClick={() => pressStopAll()}>
-          <span aria-hidden="true">✕</span> Stop All
+          <Icon name="stop" size={18} /> Stop All
         </button>
       </div>
     </div>
@@ -228,6 +220,8 @@ export function App() {
 
   const eventBar =
     state && desk ? <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => setMode(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} /> : null;
+
+  const silent = status.kind === 'up' && status.waitingSince !== undefined ? <NotAnswering since={status.waitingSince} timeZone={desk?.event?.timeZone} /> : null;
 
   let body;
   if (status.kind === 'down') {
@@ -257,6 +251,7 @@ export function App() {
       <>
         {eventBar}
         <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+        {silent}
         <CallStrip state={state} />
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Events">
@@ -296,6 +291,7 @@ export function App() {
         <div className="main">
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+          {silent}
           <CallStrip state={state} />
           <ClockBackNotice state={state} now={status.kind === 'up' ? status.coreNow : undefined} />
           {desk.lan.restartNeeded ? (
@@ -303,7 +299,7 @@ export function App() {
               <span className="badge info">Restart</span>
               <span>{restartNoticeText(desk.lan.restartReasons)}</span>
               <button type="button" className="btn small" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-                Restart the core now
+                Restart OpenArena now
               </button>
             </div>
           ) : null}

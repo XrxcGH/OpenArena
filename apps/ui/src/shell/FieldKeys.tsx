@@ -96,7 +96,7 @@ export function KeyTable({ state }: { state?: Pick<OpenArenaState, 'robot'> | nu
                 <kbd className="kbd">{r.key}</kbd>
               </td>
               <td>{r.does}</td>
-              <td>{!robotUi && r.key === 'Shift+A' ? 'Asks first.' : r.when}</td>
+              <td>{robotUi ? r.when : r.key === 'Shift+A' ? 'Asks first.' : r.when.replace(' Robot control must be off.', '')}</td>
             </tr>
           ))}
         </tbody>

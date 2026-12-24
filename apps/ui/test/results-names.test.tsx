@@ -142,7 +142,7 @@ describe('results read in words', () => {
     expect(html).not.toContain('avgGears');
     expect(html).not.toContain('Random draw');
     expect(html).toContain('3.00');
-    expect(html).toContain('seeded random draw');
+    expect(html).toContain('random draw');
   });
 
   it('offers to correct anyway only when the core asks for a confirmation', () => {

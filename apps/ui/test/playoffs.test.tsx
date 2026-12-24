@@ -246,7 +246,7 @@ describe('the Alliances and playoffs page', () => {
     const page = html(publishedState());
     for (const word of ['Upper bracket', 'Lower bracket', 'Finals', 'Playoff match 1', 'Up next', 'Waiting', 'Winner of playoff match 1', 'Alliance 1']) expect(page).toContain(word);
     expect(page).not.toContain('Backup teams');
-    expect(page).toContain('rest starts at the commit of its last match, not at the post');
+    expect(page).toContain('Rest time counts from when the head referee commits the result, not from the post.');
   });
 
   it('names the champion and the places when the bracket is done', () => {

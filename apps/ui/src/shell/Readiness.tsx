@@ -21,6 +21,7 @@ import { useDesk } from '../desk.js';
 import { robotControlOffered } from '../lib/program.js';
 import { usePoll } from '../pages/allinone/client.js';
 import { logLossSays, readyHint } from './LogLoss.js';
+import { useStopLabel } from './FieldKeys.js';
 import { Card } from './pageKit.js';
 import './Readiness.css';
 
@@ -56,7 +57,7 @@ export function ReadinessList({ items, go }: { items: ReadyItem[]; go?: (page: s
             <span className="ready-says">{x.says}</span>
           </span>
           {go && x.page && (x.tone === 'warn' || x.tone === 'err') && GO_LABEL[x.page] ? (
-            <button type="button" className="btn small ghost" onClick={() => go(x.page!)}>
+            <button type="button" className="btn small" onClick={() => go(x.page!)}>
               {GO_LABEL[x.page]}
             </button>
           ) : null}
@@ -117,6 +118,7 @@ export function wizardReadinessInput(desk: DeskInfo): ReadinessInput {
 export function ReadinessCard({ state }: { state: OpenArenaState }) {
   const { desk, go } = useDesk();
   const live = useReadiness();
+  const stop = useStopLabel(state);
   const items = readinessItems(readinessInput(desk, state, live));
   const started = Object.values(state.matches.byKey).some((r) => r.startedAt !== null && !isPracticeMatch(r.match));
   const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
@@ -125,7 +127,7 @@ export function ReadinessCard({ state }: { state: OpenArenaState }) {
     <Card title="Ready check" actions={badge}>
       <p className="ready-headline">{readinessHeadline(items, started)}</p>
       <ReadinessList items={items} go={go} />
-      <p className="hint">{readyHint(desk)}</p>
+      <p className="hint">{readyHint(desk, stop)}</p>
     </Card>
   );
 }

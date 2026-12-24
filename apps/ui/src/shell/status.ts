@@ -4,7 +4,7 @@
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import { DISK_LOW_BYTES, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, MATCH_STATE_LABELS, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 import { coreNow } from '../lib/coreClock.js';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
@@ -14,19 +14,6 @@ export interface StatusWord {
   glyph: string;
   text: string;
 }
-
-/** What the status bar says a match on the field is doing, in all-in-one mode. */
-export const FIELD_STATE_WORDS: Record<MatchState, string> = {
-  scheduled: 'loaded',
-  loaded: 'loaded',
-  running: 'running',
-  scoring: 'scoring',
-  underReview: 'in review',
-  committed: 'committed',
-  posted: 'posted',
-  aborted: 'stopped',
-  replayPending: 'waiting for a replay',
-};
 
 const TONE_GLYPH: Record<Exclude<Tone, 'off'>, string> = { ok: '✓', info: '●', warn: '!', err: '✕' };
 
@@ -42,13 +29,13 @@ export function fieldStatus(state: OpenArenaState | null, desk: DeskInfo | null)
   }
   if (mode === null) return { tone: 'off', glyph: '⏻', text: 'Field: not set up' };
   const on = Object.entries(state?.matches.onField ?? {}).find(([, k]) => k && state?.matches.byKey[k]);
-  if (!on || !state) return { tone: 'ok', glyph: '✓', text: 'Field: all-in-one' };
+  if (!on || !state) return { tone: 'info', glyph: '●', text: 'Field: no match loaded' };
   const m = state.matches.byKey[on[1]!]!;
   const fields = state.event.settings?.fields ?? desk?.event?.fields ?? [];
   const prefix = fields.length > 1 ? (fields.find((f) => f.fieldId === on[0])?.label ?? on[0]) : 'Field';
   const t = MATCH_STATE_TONE[m.state];
   const tone: Exclude<Tone, 'off'> = t === 'off' ? 'info' : t;
-  return { tone, glyph: TONE_GLYPH[tone], text: `${prefix}: ${matchShort(m.match)} ${FIELD_STATE_WORDS[m.state]}` };
+  return { tone, glyph: TONE_GLYPH[tone], text: `${prefix}: ${matchShort(m.match)} ${MATCH_STATE_LABELS[m.state === 'scheduled' ? 'loaded' : m.state].toLowerCase()}` };
 }
 
 export function fieldWord(s: SourceState): StatusWord {
@@ -67,11 +54,14 @@ export function fieldWord(s: SourceState): StatusWord {
   }
 }
 
+/** The core has not answered for a while: everything on the page is as old as its last answer. */
+export const NOT_ANSWERING: StatusWord = { tone: 'err', glyph: '!', text: 'OpenArena is not answering' };
+
 /** The core link, shown in place of the field while the core cannot be reached. */
 export function coreStatus(kind: 'connecting' | 'up' | 'down'): StatusWord {
-  if (kind === 'up') return { tone: 'ok', glyph: '✓', text: 'Core: connected' };
-  if (kind === 'down') return { tone: 'err', glyph: '✕', text: 'Core: disconnected' };
-  return { tone: 'info', glyph: '…', text: 'Core: connecting…' };
+  if (kind === 'up') return { tone: 'ok', glyph: '✓', text: 'OpenArena: connected' };
+  if (kind === 'down') return { tone: 'err', glyph: '✕', text: 'OpenArena: disconnected' };
+  return { tone: 'info', glyph: '…', text: 'OpenArena: connecting…' };
 }
 
 /**
@@ -167,5 +157,5 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
 export function restartNoticeText(reasons: readonly RestartReason[] | undefined): string {
   if (!reasons || reasons.length === 0) return says('setup.restartNeeded');
   if (reasons.length === 1) return says(`restart.${reasons[0]!}`);
-  return `${reasons.map((r) => message(`restart.${r}`).what).join(' ')} Restart the core between matches to use these changes.`;
+  return `${reasons.map((r) => message(`restart.${r}`).what).join(' ')} Restart OpenArena between matches to use these changes.`;
 }

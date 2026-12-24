@@ -312,6 +312,15 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   return [...advances, ...drops, ...schedules];
 }
 
+/** True for a match on the field whose teams are not known for sure any more: a result before it was corrected and is open again. */
+export function waitsForEarlier(state: OpenArenaState, matchKey: string): boolean {
+  const record = state.matches.byKey[matchKey];
+  if (!record || !state.playoffs?.bracket.matchSeries[matchKey]) return false;
+  // What the bracket would do with it if it were off the field.
+  const off: OpenArenaState = { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [matchKey]: { ...record, state: 'scheduled' } } } };
+  return playoffWrites(off).some((w) => w.kind === 'drop' && w.matchKey === matchKey && w.undecided);
+}
+
 const hasSides = (slice: PlayoffsSlice, key: string, plan: EntryPlan): boolean => slice.bracket.matchSeries[key]!.red === plan.red && slice.bracket.matchSeries[key]!.blue === plan.blue;
 
 /** The bracket matches that do not follow from the results before them: other alliances, a replay of a decided match, or a match that is not needed. */

@@ -79,8 +79,8 @@ function allInOne(records: MatchRecord[] = [], onField: Record<string, string | 
 
 describe('fieldStatus', () => {
   const desk = stubDesk();
-  it('says all-in-one with no match on the field', () => {
-    expect(fieldStatus(allInOne(), desk)).toEqual({ tone: 'ok', glyph: '✓', text: 'Field: all-in-one' });
+  it('says so with no match on the field, and never that all is well', () => {
+    expect(fieldStatus(allInOne(), desk)).toEqual({ tone: 'info', glyph: '●', text: 'Field: no match loaded' });
   });
 
   it('names the match on the field and what it is doing', () => {

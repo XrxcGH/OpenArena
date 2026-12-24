@@ -68,14 +68,14 @@ function FieldSystem({ state }: PageProps) {
   const mode = event.fieldSystemMode;
   return (
     <>
-      <Card title="Field system mode">
+      <Card title="Who scores the matches">
         <div className="card-row">
           <div>
             <p>
               <span className="badge info">{modeBadge(mode, fieldSystemLabel(desk, event.fieldSystemSource))}</span>
             </p>
             <p className="hint">
-              {mode === 'linked' ? 'The field system runs and scores the matches. OpenArena never changes it.' : 'OpenArena runs and scores the matches. Results commit on the head referee panel.'}
+              {mode === 'linked' ? 'The field system runs and scores the matches. OpenArena never changes it.' : 'OpenArena scores the matches. The head referee confirms each result.'}
             </p>
             {mode === 'linked' ? <LinkedNotice /> : null}
           </div>
@@ -171,7 +171,7 @@ function SwitchModeDialog({ state, onClose }: PageProps & { onClose: () => void 
             Cancel
           </button>
           <button type="button" className="btn primary" disabled={busy || Boolean(refusal) || adminCode.length === 0} onClick={() => void submit()}>
-            Switch mode
+            Yes, switch
           </button>
         </>
       }

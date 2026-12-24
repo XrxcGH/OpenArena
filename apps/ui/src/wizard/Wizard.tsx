@@ -417,7 +417,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         <span className="hint">{keyLocked ? 'Fixed: the event log is named for it.' : 'Lowercase letters, digits, and dashes. It names the event log and cannot change later.'}</span>
       </div>
       <div className="field-row">
-        <label htmlFor="ev-short">Short name (score bars, at most 12)</label>
+        <label htmlFor="ev-short">Short name (12 characters or fewer)</label>
         <input id="ev-short" className="input" maxLength={12} value={draft.shortName} onChange={(e) => set({ shortName: e.target.value })} />
       </div>
       <div className="field-row">
@@ -443,7 +443,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         ) : null}
       </div>
       <div className="field-row wide">
-        <label htmlFor="ev-venue">Venue (optional, kept off the air by default)</label>
+        <label htmlFor="ev-venue">Venue (optional, not shown on screens)</label>
         <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
       </div>
     </div>

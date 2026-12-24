@@ -53,6 +53,8 @@ export interface Display {
   drop(): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
+  /** Real presses of the mouse at a place, one after the other as fast as a hand can. */
+  mouse(x: number, y: number, presses: number): Promise<void>;
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
 }
@@ -190,6 +192,15 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = true;
       for (const ws of feed.clients) ws.terminate();
       await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
+    },
+    async mouse(x, y, presses) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (let n = 1; n <= presses; n += 1) {
+        const at = { x, y, button: 'left', clickCount: n };
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+        if (n < presses) await new Promise((done) => setTimeout(done, 90));
+      }
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

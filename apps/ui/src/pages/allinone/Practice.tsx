@@ -226,7 +226,7 @@ function DiscardDialog({ record, onClose, onDiscard, busy }: { record: MatchReco
             Keep it
           </button>
           <button type="button" className="btn warn" onClick={onDiscard} disabled={busy}>
-            Discard
+            Yes, discard it
           </button>
         </>
       }

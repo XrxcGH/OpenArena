@@ -44,7 +44,7 @@ export function TeamsPage(_props: PageProps) {
       <PageHeader title="Teams" sub={`${desk.teams.length} teams. Team numbers and team names only: no people, contacts, or photos.`}>
         {desk.teams.length > 0 ? (
           <button type="button" className="btn" onClick={() => void exportCsv()}>
-            Export CSV
+            Export teams (CSV)
           </button>
         ) : null}
       </PageHeader>

@@ -32,6 +32,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { fetchState } from '../api.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
@@ -439,7 +440,7 @@ function AllianceTable({ state, view, picks, open = false, onInvite }: { state: 
                 <td>
                   <TeamCell state={state} team={a.captain} />
                   {invitable ? (
-                    <button type="button" className="btn ghost po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
+                    <button type="button" className="btn po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
                       Invite
                     </button>
                   ) : null}
@@ -490,17 +491,19 @@ export function InvitePanel({
     <Callout className="po-invite-panel">
       <h3 ref={head} tabIndex={-1}>{`Invite team ${team} to alliance ${clock.alliance}`}</h3>
       {preview ? <p>{preview}</p> : null}
-      <div className="aio-actions">
-        <button type="button" className="btn primary" onClick={() => onAnswer('accepted')}>
-          Accepted
-        </button>
-        <button type="button" className="btn" onClick={() => onAnswer('declined')}>
-          Declined
-        </button>
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <Settle on={team}>
+        <div className="aio-actions">
+          <button type="button" className="btn primary" onClick={() => onAnswer('accepted')}>
+            Accepted
+          </button>
+          <button type="button" className="btn" onClick={() => onAnswer('declined')}>
+            Declined
+          </button>
+          <button type="button" className="btn ghost" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </Settle>
     </Callout>
   );
 }
@@ -752,7 +755,7 @@ function BackupRow({ state, alliance, lineup, pool, act }: { state: OpenArenaSta
   const [backup, setBackup] = useState(pool[0] ?? '');
   const pick = pool.includes(backup) ? backup : (pool[0] ?? '');
   return (
-    <div className="aio-row">
+    <div className="aio-row backup">
       <strong>{`Alliance ${alliance}`}</strong>
       <Labeled label="Replace">
         <select className="select" value={replaced} onChange={(e) => setReplaced(e.target.value)}>

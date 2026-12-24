@@ -46,7 +46,7 @@ export function modeSwitchEffects(target: FieldMode, fieldSystemLabel: string | 
     `${name} becomes the scorer of record. OpenArena never changes it.`,
     says('mode.noAdapter'),
     'Scorer tablets and the head referee panel stop taking scores.',
-    'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never air.',
+    'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never show on screens.',
     'Committed results stay in the log unchanged.',
     `Operator screens show "Linked: ${name} runs the field".`,
   ];

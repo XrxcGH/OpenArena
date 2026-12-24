@@ -24,9 +24,11 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext } from '../desk.js';
+import { correctionOpened, useCorrectionAsk } from '../lib/correct.js';
 import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { stampOf, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, type Reply } from './allinone/client.js';
@@ -359,14 +361,16 @@ export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: s
     <div ref={box}>
       <Callout kind="warn" role="alert">
         <p>{question}</p>
-        <div className="aio-row">
-          <button type="button" className="btn" disabled={busy} onClick={onNo}>
-            Keep the old result
-          </button>
-          <button type="button" className="btn danger" disabled={busy} onClick={onYes}>
-            Yes, correct it anyway
-          </button>
-        </div>
+        <Settle on={question}>
+          <div className="aio-row">
+            <button type="button" className="btn" disabled={busy} onClick={onNo}>
+              Keep the old result
+            </button>
+            <button type="button" className="btn danger" disabled={busy} onClick={onYes}>
+              Yes, correct it anyway
+            </button>
+          </div>
+        </Settle>
       </Callout>
     </div>
   );
@@ -382,6 +386,16 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
   const [disputeTeam, setDisputeTeam] = useState('');
   const act = useAction();
   const dispute = useAction();
+  // Correct score on Matches: this match, with the form in view and the keyboard on it.
+  const asked = useCorrectionAsk();
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (!asked || !keys.includes(asked)) return;
+    setMatchKey(asked);
+    correctionOpened();
+    picker.current?.focus({ preventScroll: true });
+    picker.current?.closest('section, .card')?.scrollIntoView({ block: 'start' });
+  }, [asked, keys]);
   const result = state.scoring.results[matchKey];
   const current = useMemo(() => (result ? flattenBreakdown(result.breakdown) : {}), [result]);
 
@@ -439,7 +453,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       <p className="aio-muted">A correction keeps the old result in the log with the reason, and the rankings and the playoff bracket follow the corrected result.</p>
       <div className="aio-row">
         <Labeled label="Match">
-          <select className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
+          <select ref={picker} className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
             {keys.map((k) => (
               <option key={k} value={k}>
                 {nameOf(state, k)}

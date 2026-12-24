@@ -7,6 +7,7 @@ import { stampOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 import { useAction, usePoll } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
@@ -126,6 +127,11 @@ export function stagedSays(staged: { label: string; armed: boolean }, failed: bo
 }
 
 /** Result exports, the backup location and status, and staging a restore. */
+const minutesAgo = (ms: number) => {
+  const n = Math.floor(ms / 60_000);
+  return n < 1 ? 'less than a minute ago' : n === 1 ? '1 minute ago' : `${n} minutes ago`;
+};
+
 export function ReportsPage(_props: PageProps) {
   const backupReply = usePoll('/api/backup', 5000);
   const backup = backupReply as unknown as BackupReply | null;
@@ -166,7 +172,7 @@ export function ReportsPage(_props: PageProps) {
     <>
       <PageHeader title="Reports and backup" sub="Result exports, the backup folder and its status, and a restore." />
       <Section title="Exports">
-        <p className="aio-muted">Every file carries the record line. Spreadsheet formulas in team names are neutralized.</p>
+        <p className="aio-muted">Each file names the event and the time it was made. The files are safe to open in a spreadsheet.</p>
         <div className="table-box">
           <table className="table">
             <thead>
@@ -214,7 +220,7 @@ export function ReportsPage(_props: PageProps) {
             </p>
             <p>
               {backup.lastGoodBackup
-                ? `Last good backup ${Math.round((backup.ageMs ?? 0) / 60000)} minutes ago, through log entry ${backup.lastGoodBackup.throughSeq}.`
+                ? `Last good backup ${minutesAgo(backup.ageMs ?? 0)}.`
                 : 'No backup has been written yet.'}
             </p>
             {backupNotes(backup, timeZone).map((n, i) => (
@@ -263,16 +269,18 @@ export function ReportsPage(_props: PageProps) {
           <Callout kind="warn" role="status">
             <p>{stagedSays(staged, Boolean(backup?.restoreFailure))}</p>
             {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD, timeZone).lines.map((l) => <p key={l}>{l}</p>) : null}
-            <div className="actions">
-              {staged.armed ? (
-                <button type="button" className="btn warn" onClick={() => void restartCore()}>
-                  Restart now and restore
+            <Settle on={staged.label}>
+              <div className="actions">
+                {staged.armed ? (
+                  <button type="button" className="btn warn" onClick={() => void restartCore()}>
+                    Restart now and restore
+                  </button>
+                ) : null}
+                <button type="button" className="btn" disabled={cancel.busy} onClick={() => void cancel.run('/api/backup/restore/cancel')}>
+                  Cancel the restore
                 </button>
-              ) : null}
-              <button type="button" className="btn" disabled={cancel.busy} onClick={() => void cancel.run('/api/backup/restore/cancel')}>
-                Cancel the restore
-              </button>
-            </div>
+              </div>
+            </Settle>
           </Callout>
         ) : null}
         <ReplyLine reply={cancel.reply} />

@@ -28,10 +28,26 @@
   min-height: 8rem;
   width: min(48rem, 100%);
 }
+.table td > .aio-row {
+  align-items: center;
+  margin: 0;
+}
+/* Rows under each other, each with its own menus: the columns line up. */
+.aio-row.backup {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 260px) minmax(0, 260px) auto;
+  justify-content: start;
+}
+.aio-row.backup .select {
+  width: 100%;
+}
+.aio-row.backup > strong {
+  line-height: var(--control-h);
+}
 .aio-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--space-2);
   margin: var(--space-2) 0 var(--space-3);
 }

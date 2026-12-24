@@ -194,7 +194,7 @@ describe('status bar', () => {
     const both = render(stubDesk({ health: health({ logOk: false, diskFreeBytes: 1.2 * GIB }) }));
     expect(both).toContain('✕ Log not writing');
     expect(both).toContain('! Disk low: 1.2 GB free');
-    expect(both).not.toContain('Log OK');
+    expect(both).not.toContain('Saving works');
     expect(both).toContain('Log not writing. Disk low: 1.2 GB free.');
   });
 
@@ -209,18 +209,18 @@ describe('status bar', () => {
 
 describe('restart notice', () => {
   it('says which change a restart is for', () => {
-    expect(restartNoticeText(['network'])).toBe('The networks changed on the Displays page. Restart the core between matches to serve them.');
-    expect(restartNoticeText(['port'])).toBe('The port changed on the Displays page. Restart the core between matches to use it.');
-    expect(restartNoticeText(['networkBack'])).toBe('A network OpenArena was set to serve is back on this computer. Restart the core between matches to serve screens on it.');
-    expect(restartNoticeText(['event'])).toBe('Setup changed the event. Restart the core between matches to open its event log.');
+    expect(restartNoticeText(['network'])).toBe('The networks changed on the Displays page. Restart OpenArena between matches to serve them.');
+    expect(restartNoticeText(['port'])).toBe('The port changed on the Displays page. Restart OpenArena between matches to use it.');
+    expect(restartNoticeText(['networkBack'])).toBe('A network OpenArena was set to serve is back on this computer. Restart OpenArena between matches to serve screens on it.');
+    expect(restartNoticeText(['event'])).toBe('Setup changed the event. Restart OpenArena between matches to open its event log.');
   });
 
   it('names each change once, then says to restart once', () => {
-    expect(restartNoticeText(['network', 'port'])).toBe('The networks changed on the Displays page. The port changed on the Displays page. Restart the core between matches to use these changes.');
+    expect(restartNoticeText(['network', 'port'])).toBe('The networks changed on the Displays page. The port changed on the Displays page. Restart OpenArena between matches to use these changes.');
   });
 
   it('falls back to the general sentence for a core that sends no reasons', () => {
-    expect(restartNoticeText(undefined)).toBe('This change takes effect when the OpenArena core restarts. Press Restart the core now, between matches.');
+    expect(restartNoticeText(undefined)).toBe('This change takes effect when OpenArena restarts. Press Restart OpenArena now, between matches.');
     expect(restartNoticeText([])).toBe(restartNoticeText(undefined));
   });
 

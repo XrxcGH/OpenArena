@@ -188,7 +188,7 @@ describe('the sign-in over another dialog', () => {
         await click(button('Switch mode'));
         await type(field('sw-reason'), 'League asked');
         await type(field('sw-code'), 'Kestrel-Harbor-42');
-        await click(button('Switch mode'));
+        await click(button('Yes, switch'));
       },
       'Switch to all-in-one mode',
       '/api/event/mode',
@@ -398,11 +398,11 @@ describe('changes that take a pit away', () => {
     doc.createElement = (n) => Object.assign(link(n), { click() {} });
     try {
       await draw(desk({ teams: [...teams, emptyTeam('99903', 'ftc')] }), () => <ui.TeamsPage state={state} />);
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       pits = emptyPits();
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       core = () => Response.json({ ok: false, says: 'Sign in first.' }, { status: 401 });
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
     } finally {
       doc.createElement = link;
       vi.restoreAllMocks();
@@ -688,7 +688,7 @@ describe('a part that fails', () => {
     core = (path) => (asked.push(path), Response.json({ ok: true, stops: [] }));
     await click(stop);
     expect(asked).toEqual(['/api/robot/stop-all']);
-    expect(body.textContent).toContain('Stop All logged.');
+    expect(body.textContent).toContain('No match was running. OpenArena does not control the robots.');
     quiet.mockRestore();
   });
 });

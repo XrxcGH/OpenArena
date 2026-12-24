@@ -18,11 +18,11 @@ export function SettingsPage({ state }: PageProps) {
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
       <AppearanceCard />
       <UpdateCard state={state} />
-      <Card title="Core">
+      <Card title="Restart">
         <div className="card-row">
-          <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+          <p>Restart OpenArena between matches after a setup change. Screens keep their last picture while it restarts.</p>
           <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-            Restart the core now
+            Restart OpenArena now
           </button>
         </div>
       </Card>

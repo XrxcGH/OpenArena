@@ -362,4 +362,22 @@ describe('a best of three finals', () => {
     expect((await desk.post('/api/match/unload', { matchKey: 'f2m1' })).body.says).toBe('Final 2 is unloaded and back in the schedule.');
     sound();
   }, 60_000);
+
+  it('never starts Final 2 while Final 1 waits for its replay, and takes it off after a replay is set', async () => {
+    // Final 1 (its replay) is won by now. A correction to a tie opens it again while Final 2 is on the field.
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    ok(await correct('f1m2', gears(6, 6)));
+    for (const [stationId, t] of tablets) await t.post('/api/score/presence', { stationId });
+    const start = await desk.post('/api/match/start', { matchKey: 'f2m1' });
+    expect(start.status, JSON.stringify(start.body)).toBe(409);
+    expect(start.body.says).toBe('Final 2 cannot start: the matches before it are not all decided. Unload it, and play those first.');
+    // Stopped before it started, and set for a replay: the same as an unload.
+    ok(await ref.post('/api/match/abort', { matchKey: 'f2m1' }));
+    const r = await ref.post('/api/match/replay', { matchKey: 'f2m1' });
+    ok(r);
+    expect(r.body.says).toContain('Final 2 is off the schedule until the matches before it are decided.');
+    expect(state().matches.byKey.f2m1).toBeUndefined();
+    expect(playoffWrites(state())).toEqual([]);
+    sound();
+  }, 60_000);
 });

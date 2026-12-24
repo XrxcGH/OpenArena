@@ -66,7 +66,7 @@
 .connbar-match {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex: none;
 }
 /* The match state: the same badge as the Matches table (MATCH_STATE_LABELS and MATCH_STATE_TONE). */
@@ -84,7 +84,7 @@
   font-size: var(--t-small);
   font-weight: 500;
 }
-/* The header of every crew screen: a dark bar in both modes, DESK, the match, then Hold event, Stop, and Emergency. */
+/* The header of every crew screen: a dark bar in both modes, DESK, the match, then Hold event, Emergency, and Stop at the far right. */
 .connbar {
   --bar-ink: var(--paper);
   height: 56px;
@@ -124,6 +124,10 @@
      clickable while any dialog is open. */
   position: relative;
   z-index: 101;
+}
+/* Around a question that is not a dialog (shell/Settle.tsx): no box of its own. */
+.settle {
+  display: contents;
 }
 /* The three keep their width whatever they say, so none of them ever moves under a finger. */
 .connbar-stop-slot .btn {
@@ -230,6 +234,7 @@
   font-weight: 700;
 }
 .desk-emergency .kind {
+  flex: none;
   font-family: var(--font-mono);
   letter-spacing: var(--track-label);
   text-transform: uppercase;

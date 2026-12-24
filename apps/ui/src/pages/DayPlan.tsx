@@ -7,6 +7,7 @@ import { eventNow } from '../lib/time.js';
 import { daySheet, dayPrintUrl, printPage, type DaySheet } from '../lib/printTab.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import { get, post, useNow, type Reply } from './allinone/client.js';
 import { Awards } from './day/Awards.js';
@@ -148,6 +149,8 @@ export function DayPlanPage({ state }: PageProps) {
   const [fixes, setFixes] = useState<ReturnType<typeof dayFixes> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[] | null>(null);
+  /** The checks a publish failed on. The person may publish anyway. */
+  const [checks, setChecks] = useState(false);
   useEffect(() => setFixes(null), [plan]);
 
   if (!season || !plan || !event) {
@@ -173,6 +176,7 @@ export function DayPlanPage({ state }: PageProps) {
     setWay(null);
     setFixes(null);
     setRefused(null);
+    setChecks(false);
   };
 
   const lost = result && !published && result.each > 0 ? Math.max(0, goal - result.each) : 0;
@@ -188,9 +192,13 @@ export function DayPlanPage({ state }: PageProps) {
   const act = async (what: string, path: string, body: object, done?: (r: Reply) => void) => {
     setBusy(what);
     setRefused(null);
+    setChecks(false);
     const r = await post(path, body);
     setBusy(null);
-    if (!r.ok) return setRefused([r.says ?? 'That did not work.', ...(r.problems ?? [])]);
+    if (!r.ok) {
+      setChecks(what === 'publish' && (r.problems ?? []).length > 0);
+      return setRefused([r.says ?? 'That did not work.', ...(r.problems ?? [])]);
+    }
     if (r.day) took(r.day as SavedDay);
     toast(r.says ?? 'The schedule is published.');
     done?.(r);
@@ -217,8 +225,8 @@ export function DayPlanPage({ state }: PageProps) {
       <button type="button" className="day-ghost" onClick={() => go('schedule')}>
         See the matches
       </button>
-      <button type="button" className="day-go" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: refused !== null })}>
-        {refused ? 'Publish anyway' : 'Publish the schedule'}
+      <button type="button" className="day-go" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev })}>
+        Publish the schedule
       </button>
     </>
   ) : (
@@ -280,6 +288,15 @@ export function DayPlanPage({ state }: PageProps) {
         </ul>
       ) : null}
       {refused ? <Problems items={refused.slice(0, 8)} /> : null}
+      {refused && checks && day?.draftId ? (
+        <Settle on="checks">
+          <div className="actions">
+            <button type="button" className="btn warn" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: true })}>
+              Publish it anyway
+            </button>
+          </div>
+        </Settle>
+      ) : null}
       {fixes ? (
         <Fixes fixes={fixes} plan={plan} times={times} onChoose={(f) => (f.kind === 'less' ? setGoal(f.result.each) : change(f.title, f.plan), setFixes(null))} onClose={() => setFixes(null)} />
       ) : way ? (
@@ -312,37 +329,40 @@ export function DayPlanPage({ state }: PageProps) {
           </b>
           <small>{status[2]}</small>
         </div>
-        {unsent ? (
-          <button type="button" className="day-warnbtn" onClick={retry}>
-            Save again
-          </button>
-        ) : null}
-        {way ? (
-          <>
-            <button type="button" className="day-ghost" onClick={() => setWay(null)}>
-              Put it back
+        {/* Make my day, Make the schedule and Publish follow each other in one place. */}
+        <Settle on={`${Boolean(savedPlan)} ${day?.draftId} ${published} ${way?.id}`}>
+          {unsent ? (
+            <button type="button" className="day-warnbtn" onClick={retry}>
+              Save again
             </button>
-            <button type="button" className="day-go" disabled={busy !== null || !day || (matchRunning && way.id !== 'plan')} title={matchRunning && way.id !== 'plan' ? 'Wait until the match ends.' : undefined} onClick={() => void act('times', '/api/day/times', { rev: day!.rev, way: way.id }, () => setWay(null))}>
-              Publish new times
-            </button>
-          </>
-        ) : view === 'print' ? (
-          <PrintButton sheet={sheet} printing={printing} matchRunning={matchRunning} />
-        ) : (
-          <>
-            {(none || lost > 0) && !published && !fixes ? (
-              <button type="button" className="day-warnbtn" disabled={matchRunning} title={matchRunning ? 'Wait until the match ends.' : undefined} onClick={findFixes}>
-                {lost > 0 ? `See ways to keep ${goal}` : 'See ways'}
+          ) : null}
+          {way ? (
+            <>
+              <button type="button" className="day-go" disabled={busy !== null || !day || (matchRunning && way.id !== 'plan')} title={matchRunning && way.id !== 'plan' ? 'Wait until the match ends.' : undefined} onClick={() => void act('times', '/api/day/times', { rev: day!.rev, way: way.id }, () => setWay(null))}>
+                Publish new times
               </button>
-            ) : null}
-            {day?.previous && !published && !fixes && !unsent ? (
-              <button type="button" className="day-ghost" title={day.change} onClick={() => save('Undo', day.previous!)}>
-                <DayIcon name="undo" size={18} /> {day.change === 'Undo' ? 'Do it again' : lost > 0 || none || day.draftId ? 'Undo' : `Undo: ${day.change}`}
+              <button type="button" className="day-ghost" onClick={() => setWay(null)}>
+                Put it back
               </button>
-            ) : null}
-            {main}
-          </>
-        )}
+            </>
+          ) : view === 'print' ? (
+            <PrintButton sheet={sheet} printing={printing} matchRunning={matchRunning} />
+          ) : (
+            <>
+              {(none || lost > 0) && !published && !fixes ? (
+                <button type="button" className="day-warnbtn" disabled={matchRunning} title={matchRunning ? 'Wait until the match ends.' : undefined} onClick={findFixes}>
+                  {lost > 0 ? `See ways to keep ${goal}` : 'See ways'}
+                </button>
+              ) : null}
+              {day?.previous && !published && !fixes && !unsent ? (
+                <button type="button" className="day-ghost" title={day.change} onClick={() => save('Undo', day.previous!)}>
+                  <DayIcon name="undo" size={18} /> {day.change === 'Undo' ? 'Do it again' : lost > 0 || none || day.draftId ? 'Undo' : `Undo: ${day.change}`}
+                </button>
+              ) : null}
+              {main}
+            </>
+          )}
+        </Settle>
       </footer>
     </div>
   );

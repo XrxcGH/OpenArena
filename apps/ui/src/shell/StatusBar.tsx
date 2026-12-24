@@ -11,7 +11,8 @@
 import { useRef } from 'react';
 import { lossOpen, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
-import { coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
+import { screenCounts } from './alerts.js';
+import { NOT_ANSWERING, coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
 
 const MAX_LEVEL = 4;
@@ -19,8 +20,10 @@ const MAX_LEVEL = 4;
 export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo | null }) {
   const ref = useRef<HTMLElement>(null);
   const state: OpenArenaState | null = status.kind === 'up' ? status.state : null;
-  const link = status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
+  const waiting = status.kind === 'up' && status.waitingSince !== undefined;
+  const link = waiting ? NOT_ANSWERING : status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
   const h = desk?.health;
+  const seen = screenCounts(desk?.screens);
   const disk = diskFreeText(desk);
   const low = diskLow(desk);
   const faults: string[] = [];
@@ -33,7 +36,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const more = deskFaults(desk);
   faults.push(...more.map((f) => f.text));
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
-  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
+  const key = [link.text, eventName, seen?.screens, seen?.tablets, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   const short = level >= 3;
   // At the last level the faults fold into one chip that still names each of them.
@@ -61,9 +64,13 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         </span>
         {h ? (
           <>
-            <span className="statusbar-item">{short ? `Screens ${h.screensConnected}` : `Screens ${h.screensConnected} connected`}</span>
-            {h.logOk && h.logDamage?.some(lossOpen) ? null : h.logOk ? (
-              <span className="statusbar-item">✓ Log OK</span>
+            <span className="statusbar-item">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : `${h.screensConnected} connected`}</span>
+            {waiting ? (
+              <span className="statusbar-item">
+                <span className="badge err">! Saving is not confirmed</span>
+              </span>
+            ) : h.logOk && h.logDamage?.some(lossOpen) ? null : h.logOk ? (
+              <span className="statusbar-item">✓ Saving works</span>
             ) : folded ? null : (
               <span className="statusbar-item">
                 <span className="badge err">✕ Log not writing</span>

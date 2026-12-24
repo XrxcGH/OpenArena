@@ -77,6 +77,7 @@ export const MESSAGES = {
   'playoffs.reopenFirst': m('playoffs.reopenFirst', 'The alliances are set.', 'Reopen alliance selection first.'),
   'playoffs.shortAlliance': m('playoffs.shortAlliance', 'No team is left for alliance {alliance} to pick.', 'Finish alliance selection, and each alliance plays with the teams it has.'),
   'playoffs.updateFirst': m('playoffs.updateFirst', 'The bracket has not followed the last result yet, so {match} may have the wrong alliances.', 'Open Alliances and playoffs, press Update the bracket, then load the match.'),
+  'playoffs.startsTooEarly': m('playoffs.startsTooEarly', '{match} cannot start: the matches before it are not all decided.', 'Unload it, and play those first.'),
   'playoffs.waitsForEarlier': m('playoffs.waitsForEarlier', 'The matches before {matches} are not all decided.', 'Update the bracket to take {matches} off the schedule until they are.'),
   'playoffs.withdrawn': m('playoffs.withdrawn', 'Team {team} is withdrawn on Schedule, so it is not in alliance selection.', 'If the team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
   'playoffs.withdrawnList': m('playoffs.withdrawnList', 'Withdrawn on Schedule, so not in alliance selection: {teams}.', 'If a team is here, put it back under Change the schedule on Schedule. If alliance selection has started, restart it after that.'),
@@ -103,7 +104,9 @@ export const MESSAGES = {
   'review.noShowZero': m('review.noShowZero', 'No-show: {teams}.', 'Saved as disqualified: 0 points and 0 ranking points for this match.'),
   'review.oneSent': m('review.oneSent', 'The station sent final.', ''),
   'review.otherWaiting': m('review.otherWaiting', '{match} is waiting for review.', ''),
-  'review.ready': m('review.ready', 'Nothing blocks the commit.', ''),
+  'review.foulsOpen': m('review.foulsOpen', 'Fouls are not checked.', ''),
+  'review.notEntered': m('review.notEntered', '{values} not entered.', ''),
+  'review.ready': m('review.ready', 'Ready to commit.', ''),
   'review.refOver': m('review.refOver', 'Where a scorer sent another value, the score does not use it.', ''),
   'review.refValues': m('review.refValues', 'The head referee set {values}.', 'Press Drop to let the scorer\'s value count again, or zero if no scorer sent one.'),
   'review.running': m('review.running', 'The match is running. Fouls are open now.', 'The screens show each foul at once, marked Unofficial. Disqualify, other values, and the commit open when the match ends.'),
@@ -140,7 +143,7 @@ export const MESSAGES = {
   // Boot.
   'boot.coreFailed': m('boot.coreFailed', 'The OpenArena core could not start.', 'Restart the computer. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
   'boot.portInUse': m('boot.portInUse', 'Another program is already using this port.', 'OpenArena offers the next free port. Choose it, or close the other program.'),
-  'core.restartMatch': m('core.restartMatch', 'A match is running.', 'Restart the core after this match ends.'),
+  'core.restartMatch': m('core.restartMatch', 'A match is running.', 'Restart OpenArena after this match ends.'),
   'core.restartNotHere': m('core.restartNotHere', 'This run cannot restart itself.', 'Close OpenArena and start it again.'),
   'core.restarting': m('core.restarting', 'Restarting the OpenArena core.', 'This page comes back on its own.'),
   'core.restartLost': m('core.restartLost', 'The OpenArena core has not come back to this page.', 'Look at the OpenArena window on this computer. If OpenArena is not running, start it again.'),
@@ -207,16 +210,16 @@ export const MESSAGES = {
   'robot.off': m('robot.off', 'Robot control is off for this event.', 'Teams start their own robots on the timer and sounds.'),
 
   // The restart notice: what changed, and that a restart between matches puts it into effect.
-  'restart.event': m('restart.event', 'Setup changed the event.', 'Restart the core between matches to open its event log.'),
-  'restart.eventSwitch': m('restart.eventSwitch', 'Another event was chosen on this computer.', 'Restart the core to open it.'),
-  'restart.network': m('restart.network', 'The networks changed on the Displays page.', 'Restart the core between matches to serve them.'),
-  'restart.networkBack': m('restart.networkBack', 'A network OpenArena was set to serve is back on this computer.', 'Restart the core between matches to serve screens on it.'),
-  'restart.port': m('restart.port', 'The port changed on the Displays page.', 'Restart the core between matches to use it.'),
+  'restart.event': m('restart.event', 'Setup changed the event.', 'Restart OpenArena between matches to open its event log.'),
+  'restart.eventSwitch': m('restart.eventSwitch', 'Another event was chosen on this computer.', 'Restart OpenArena to open it.'),
+  'restart.network': m('restart.network', 'The networks changed on the Displays page.', 'Restart OpenArena between matches to serve them.'),
+  'restart.networkBack': m('restart.networkBack', 'A network OpenArena was set to serve is back on this computer.', 'Restart OpenArena between matches to serve screens on it.'),
+  'restart.port': m('restart.port', 'The port changed on the Displays page.', 'Restart OpenArena between matches to use it.'),
 
   // Setup and the first-run wizard.
   'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the first-run wizard. Every other page opens after it.'),
   // The fallback restart notice, for a core that sends no restart reasons.
-  'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
+  'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when OpenArena restarts.', 'Press Restart OpenArena now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
   'setup.notSaved': m('setup.notSaved', 'OpenArena could not save this change, so nothing changed.', 'Free disk space or check the drive, then try again.'),
@@ -265,7 +268,7 @@ export const MESSAGES = {
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on the audience displays, field timers, pit displays, and tablets until it is cleared. The front page and the test card do not show it.', 'Press Raise banner to confirm.'),
-  'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Press Clear banner to confirm.'),
+  'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Every screen then shows its own page again.'),
   'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is up on the connected screens, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.blocksStart': m('emergency.blocksStart', 'The emergency banner is up, so no match can start.', 'Clear the banner when it is safe, then start the match.'),

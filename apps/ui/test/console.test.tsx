@@ -201,7 +201,7 @@ describe('the desk commit sheet', () => {
 
   it('shows the score, the marks, the no-shows, and the lost stations', () => {
     const w = commitWords('Qualification 14', view, sides, name, sideLabel);
-    expect(w).toEqual({ title: 'Commit Qualification 14?', scores: 'Red 24, Blue 8. Red leads by 16.', lines: ['No team disqualified.'], ask: null, yes: 'Commit result' });
+    expect(w).toEqual({ title: 'Commit Qualification 14?', scores: 'Red 24, Blue 8. Red leads by 16.', lines: ['No team disqualified.'], ask: null, yes: 'Yes, commit it' });
     const more = commitWords('Qualification 14', { ...view, dqMarks: ['99901'], noShows: [{ team: '99903', counts: 'zero' }, { team: '99904', counts: 'notCounted' }], lost: { red: 'x', field: 'y' }, sentFinal: [] }, sides, name, sideLabel);
     expect(more.lines).toEqual([
       'Disqualified: 99901. That team gets 0 points and 0 ranking points for this match.',

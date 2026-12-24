@@ -384,7 +384,7 @@ function draw() {
   const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string, unfinished?: boolean }>} */ (r.candidates ?? []);
   const v = r.view;
   if (candidates.length > 1 || (!v && candidates.length > 0) || chosen) {
-    const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
+    const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Choose a match'])]);
     for (const c of candidates) {
       const rec = tabletState()?.matches?.byKey?.[c.matchKey];
       pick.append(h('option', { value: c.matchKey }, [pickerLabel(c, rec ? matchTitle(rec.match) : null)]));
@@ -431,7 +431,11 @@ function draw() {
     setChips(null, null);
     current = null;
     actions.classList.add('fs-hidden');
-    app.append(h('div', { class: 'empty', role: 'status' }, [h('p', { class: 'empty-title' }, ['No match is waiting for review.']), h('p', { class: 'empty-sub' }, [r.reviewWaiting ?? ''])]));
+    const stopped = candidates.filter((c) => c.state === 'aborted').map((c) => c.title ?? c.matchKey);
+    app.append(h('div', { class: 'empty', role: 'status' }, [
+      h('p', { class: 'empty-title' }, [stopped.length > 0 ? `${stopped.join(' and ')} ${stopped.length === 1 ? 'was' : 'were'} stopped.` : 'No match is waiting for review.']),
+      h('p', { class: 'empty-sub' }, [stopped.length > 0 ? 'Tell the desk: replay it, score what was played, or unload it.' : r.reviewWaiting ?? '']),
+    ]));
     return;
   }
   const state = v.record.state;
@@ -489,6 +493,8 @@ function draw() {
           lost: (r.stations ?? []).filter((/** @type {any} */ s) => v.lost[s.stationId] !== undefined && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => ({ station: stationName(s.stationId), part: (v.entered ?? []).some((/** @type {any} */ x) => x.stationId === s.stationId && x.entered > (x.refereeChanged ?? 0)) })),
           practice: Boolean(v.practice),
           unfinished: again,
+          foulsOpen: open && !v.practice && !v.foulsChecked,
+          notEntered: open ? (v.entered ?? []).reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.untouched.length, 0) : 0,
         }),
       ),
     );
@@ -847,6 +853,7 @@ function draw() {
 // The first tap opens the send-back sheet, which asks what the scorers should check.
 backBtn.addEventListener('click', () => {
   if (!current) return;
+  askedAt = Date.now();
   returning = { matchKey: current.matchKey };
   confirming = null;
   line = '';
@@ -854,6 +861,10 @@ backBtn.addEventListener('click', () => {
   render();
   document.getElementById('return-reason')?.focus();
 });
+
+/** When a sheet came up. Its button stands where the opening one stood, so the second half of a double tap never presses it. */
+let askedAt = 0;
+const tooSoon = () => Date.now() - askedAt < 600;
 
 /**
  * The send-back sheet: like the commit sheet, under the bar and the emergency
@@ -870,6 +881,7 @@ function returnSheet(matchKey, title) {
   });
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
+    if (tooSoon()) return;
     const reason = backReason.trim();
     returning = null;
     // A refused send back keeps the reason for the next try.
@@ -900,6 +912,7 @@ function returnSheet(matchKey, title) {
 // The first tap opens the sheet; only the sheet commits.
 commitBtn.addEventListener('click', () => {
   if (!current) return;
+  askedAt = Date.now();
   confirming = { matchKey: current.matchKey, totals: JSON.stringify(current.totals), dq: current.dq };
   dqStep = null;
   line = '';
@@ -926,6 +939,7 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
   const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
+    if (tooSoon()) return;
     const list = confirming?.dq ?? dqList;
     confirming = null;
     void act(last?.view?.practice ? COMMITTED_PRACTICE : COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));

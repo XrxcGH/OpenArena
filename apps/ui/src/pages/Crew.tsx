@@ -6,6 +6,7 @@ import { crewPresets, isDeskOnly, moveOrder, moveWords, presetOf, scorersEach, s
 import { Icon } from '../shell/icons.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout, UrlText } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import { get, useAction, usePoll } from './allinone/client.js';
 import { ReplyLine } from './allinone/parts.js';
 import { QrCode } from './Displays.js';
@@ -221,14 +222,14 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
         <h2>{many ? `Tablets, ${field.label}` : 'Tablets'}</h2>
         {field.referees.length > 0 ? (
           names ? (
-            <>
+            <Settle on="names">
               <button type="button" className="btn" onClick={() => setNames(null)}>
                 Cancel
               </button>
               <button type="button" className="btn primary" onClick={() => void onNames(names).then((ok) => ok && setNames(null))}>
                 Save the names
               </button>
-            </>
+            </Settle>
           ) : (
             <button type="button" className="btn" onClick={() => setNames(Object.fromEntries(field.referees.map((r) => [r.refereeId, r.name ?? ''])))}>
               Edit names
