@@ -106,9 +106,6 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
             <Box name="Shortest award">
               <Step label="Shortest award" unit="min" value={plan.least.awardMin} min={1} max={15} onChange={(n) => change('Shortest award', { ...plan, least: { ...plan.least, awardMin: n } })} />
             </Box>
-            <Box name="Shortest lunch">
-              <Step label="Shortest lunch" unit="min" value={plan.least.lunchMin} min={15} max={90} by={5} onChange={(n) => change('Shortest lunch', { ...plan, least: { ...plan.least, lunchMin: n } })} />
-            </Box>
           </div>
         </section>
       ) : null}

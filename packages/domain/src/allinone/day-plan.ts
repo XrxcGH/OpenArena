@@ -79,7 +79,7 @@ export interface DayPlan {
   funInLunch: boolean;
   crewLunchMin: number;
   /** A late day never goes below these. */
-  least: { breakMin: number; awardMin: number; lunchMin: number };
+  least: { breakMin: number; awardMin: number };
 }
 
 /** What the season and the event settings give the planner. */
@@ -336,7 +336,7 @@ export function firstDayPlan(s: DaySeason, event: { startDate: string; endDate: 
     awardsAt: null,
     funInLunch: true,
     crewLunchMin: 30,
-    least: { breakMin: 5, awardMin: 2, lunchMin: 30 },
+    least: { breakMin: 5, awardMin: 2 },
   };
   const withPlayoffs = format ? setPlayoffs(plan, s, format.id, last, last) : plan;
   return withLunches(withPlayoffs, 60);
@@ -662,7 +662,7 @@ export function readDayPlan(value: unknown, s: DaySeason): { ok: true; plan: Day
     awardsAt: r.maybeTime(value.awardsAt, 'The start of the awards'),
     funInLunch: value.funInLunch !== false,
     crewLunchMin: r.number(value.crewLunchMin, "The crew's lunch", 0, 120),
-    least: { breakMin: r.number(least.breakMin, 'The shortest break', 0, 60), awardMin: r.number(least.awardMin, 'The shortest award', 1, 60), lunchMin: r.number(least.lunchMin, 'The shortest lunch', 15, 120) },
+    least: { breakMin: r.number(least.breakMin, 'The shortest break', 0, 60), awardMin: r.number(least.awardMin, 'The shortest award', 1, 60) },
   };
   return r.problems.length > 0 ? { ok: false, problems: r.problems } : { ok: true, plan };
 }

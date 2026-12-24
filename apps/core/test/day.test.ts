@@ -115,6 +115,18 @@ describe('from the plan to the schedule and through a late day', () => {
     expect(Date.parse(now[0]!)).toBe(clock.getTime());
     expect(day().plan.blocks.reduce((n, b) => n + (b.fun?.count ?? 0), 0)).toBeLessThan(2);
     expect((await desk.get('/api/public-state')).body.matches.byKey[matches()[0]!.match.matchKey].match.scheduledStart).toBe(now[0]);
+    expect(day().rev).toBe(6);
+    same(core);
+  });
+
+  it('new times without a change to the plan get a higher plan number, because it is printed', async () => {
+    const saved = day().plan;
+    clock = new Date(clock.getTime() + 20 * 60_000);
+    const before = core.log.lastSeq;
+    const r = await desk.post('/api/day/times', { rev: 6, way: 'plan' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(core.log.events.filter((e) => e.seq > before).map((e) => e.type)).toEqual(['desk.day.times']);
+    expect([r.body.day.rev, day().rev, day().plan]).toEqual([7, 7, saved]);
     same(core);
   });
 });

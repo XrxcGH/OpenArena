@@ -80,11 +80,22 @@ export interface DayContext {
   stop: number[];
   doors: Array<number | null>;
   closes: Array<number | null>;
+  /** When each day's date begins. */
+  dates: number[];
   /** From a match start until its field is free. */
   busyMs: number;
   /** The blocks at a clock time, by day, in order. */
   fixed: Array<Array<{ block: DayBlock } & Span>>;
 }
+
+/** The first instant of a date. In some places the clocks change at midnight, and the day begins at one. */
+const dateFrom = (clock: Clock, date: string): number => {
+  for (const time of ['00:00', '01:00']) {
+    const r = clock.read(`${date}T${time}`, date);
+    if ('ms' in r) return r.ms;
+  }
+  return NaN;
+};
 
 /** `extraMin`: minutes added to a day's stop, for asking what more time would give. */
 export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayContext | { problem: string } {
@@ -104,6 +115,7 @@ export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly numbe
     stop: plan.days.map((d, i) => at(i, d.stop) + (extraMin[i] ?? 0) * MIN),
     doors: plan.days.map((d, i) => (d.doors ? at(i, d.doors) : null)),
     closes: plan.days.map((d, i) => (d.closes ? at(i, d.closes) : null)),
+    dates: plan.days.map((d) => dateFrom(clock, d.date)),
     busyMs: Math.min(s.matchSec + s.resetSec, plan.cycleSec) * 1000,
     fixed: plan.days.map(() => []),
   };
@@ -329,7 +341,7 @@ const numberOf = (b: DayBlock): number => (b.place.at === 'match' ? b.place.numb
 /** The event day an instant is on: the last one that has begun. */
 export function dayAt(c: DayContext, ms: number): number {
   let day = 0;
-  while (day + 1 < c.plan.days.length && c.clock.write(ms).slice(0, 10) >= c.plan.days[day + 1]!.date) day += 1;
+  while (day + 1 < c.plan.days.length && ms >= c.dates[day + 1]!) day += 1;
   return day;
 }
 
@@ -443,7 +455,7 @@ export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[
       let t = Math.max(c.first[day]!, ...layout.starts.filter((x) => dayAt(c, x) === day).map((x) => x + c.busyMs));
       for (const b of at(plan, 'dayEnd', day)) {
         const ms = blockSec(plan, b, s) * 1000;
-        for (const f of c.fixed[day]!) if (t + ms > f.from && t < f.to) t = f.to;
+        for (const f of [...c.fixed[day]!, ...layout.added.filter((x) => x.day === day).map((x) => ({ from: x.start, to: x.end }))].sort((x, y) => x.from - y.from)) if (t + ms > f.from && t < f.to) t = f.to;
         around.push({ id: b.id, kind: b.kind, title: b.title, day, start: t, end: t + ms });
         t += ms;
       }
