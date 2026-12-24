@@ -229,21 +229,25 @@ describe('many entries that wait for the disk', () => {
       x.log('score.realtime', { matchKey, sides: [{ id: 'red', score: i }, { id: 'blue', score: 0 }] });
       saves.push(x.core.saved());
     }
-    let from = performance.now();
-    let longest = 0;
-    const beat = setInterval(() => {
-      longest = Math.max(longest, performance.now() - from);
-      from = performance.now();
-    }, 1);
-    await wait(20);
-    longest = 0;
+    // In how many turns of the thread the entries go out. A stop is taken between two of them.
+    let turn = 0;
+    let going = true;
+    const next = () => void ((turn += 1), going && setImmediate(next));
+    next();
+    const turns = new Set<number>();
+    x.core.bus.subscribe((ev) => {
+      if (ev.type !== 'score.realtime') return;
+      turns.add(turn);
+      // What the links of many screens cost.
+      for (const end = performance.now() + 0.05; performance.now() < end; );
+    });
     disk.release();
     await until(() => x.core.log.lastSeq > 5000);
     await x.ok('/api/robot/stop-all');
     expect(x.core.state().matches.byKey[matchKey]!.state).toBe('aborted');
     await Promise.all(saves);
-    clearInterval(beat);
-    expect(longest).toBeLessThan(800);
+    going = false;
+    expect(turns.size).toBeGreaterThan(3);
     expect(x.entries().filter((e) => e.type === 'score.realtime')).toHaveLength(5000);
   });
 });
