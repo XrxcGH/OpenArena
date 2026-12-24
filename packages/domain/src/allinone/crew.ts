@@ -50,7 +50,7 @@ export interface CrewScorer {
 export interface CrewField {
   fieldId: string;
   referees: CrewReferee[];
-  /** In the order the referees move: each one goes to the next place, the last one to the first. */
+  /** In the order the referees move clockwise: each one goes to the next place, the last one to the first. */
   places: CrewPlace[];
   scorers: CrewScorer[];
 }
@@ -69,6 +69,11 @@ export interface CrewSetup {
 export interface CrewRotation {
   qualification: number;
   playoff: number;
+  /**
+   * Which way around the field the referees move. Clockwise is the order of `places`, seen from above with the scoring
+   * table at the bottom and blue on the left: BLUE NEAR, BLUE FAR, RED FAR, RED NEAR. Absent: clockwise.
+   */
+  direction?: 'clockwise' | 'counterclockwise';
 }
 
 /** What a program's crew looks like. Programs are data: a program without a row gets OTHER_CREW. */
@@ -199,7 +204,8 @@ export function crewSetupProblems(setup: unknown, c: { programId: string; pack: 
 }
 
 /** The first problem with a rotation, or null. */
-export function rotationProblem(r: { qualification?: unknown; playoff?: unknown }): string | null {
+export function rotationProblem(r: { qualification?: unknown; playoff?: unknown; direction?: unknown }): string | null {
+  if (r.direction !== undefined && r.direction !== 'clockwise' && r.direction !== 'counterclockwise') return 'The referees move clockwise or counterclockwise.';
   const good = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= ROTATION_MAX;
   return good(r.qualification) && good(r.playoff) ? null : `Move after 1 to ${ROTATION_MAX} matches, or 0 for never.`;
 }

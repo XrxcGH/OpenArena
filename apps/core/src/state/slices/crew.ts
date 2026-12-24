@@ -79,7 +79,7 @@ export function crewSlice(slice: CrewSlice | undefined, ev: AnyEnvelope, matches
     }
     case 'desk.crew.rotationSet': {
       const d = ev.data as unknown as DeskCrewRotationSet;
-      return { ...s, rotation: { ...s.rotation, [d.fieldId]: { qualification: d.qualification, playoff: d.playoff } } };
+      return { ...s, rotation: { ...s.rotation, [d.fieldId]: { qualification: d.qualification, playoff: d.playoff, ...(d.direction ? { direction: d.direction } : {}) } } };
     }
     case 'desk.headReferee.claimed': {
       const d = ev.data as unknown as DeskHeadRefereeClaimed;
