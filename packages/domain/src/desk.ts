@@ -154,6 +154,8 @@ export interface LogDamage {
   backup?: { name: string; path: string; writtenAt: string | null; throughSeq: number } | null;
   /** The event has newer entries that a restore of this backup would take out, or another backup has more. Nobody should restore this one. */
   onlyLook?: boolean;
+  /** The team list or the event settings are not as in that backup, so a restore takes changes out. */
+  setupChanged?: boolean;
   /** The backup folder could not be read, so there may be a backup that has them. */
   backupsUnread?: boolean;
   /** The desk chose to play on without these results, so a start does not ask again. */

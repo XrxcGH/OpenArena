@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AnyEnvelope } from '@openarena/event-log';
+import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
 import { initialState, isPracticeMatch, matchShort, type LogDamage, type OpenArenaState } from '@openarena/domain';
 import { backupFolderName, backupInfo } from './allinone/backup.js';
 import { EventFolder } from './folder.js';
@@ -26,9 +26,13 @@ export interface KnownLog {
   backup: NonNullable<LogDamage['backup']> | null;
   /** The ids of every entry in that backup. */
   inBackup?: ReadonlySet<string>;
+  /** The team list and the event settings in that backup, as text to compare. */
+  setup?: string;
   /** The matches with a result there. */
   results: Map<string, KnownResult>;
 }
+
+const setupOf = (state: OpenArenaState): string => canonicalize({ teams: state.teams, settings: state.event.settings });
 
 export interface KnownLogs {
   /** By the name of the log file. */
@@ -117,11 +121,13 @@ async function fromBackup(folder: EventFolder, base: string, stream: string, her
   // A restore put an older backup back on purpose, here or in the event that this backup is of.
   if (parts && [...mine.slice(same), ...theirs.slice(same)].some((e) => e.type === 'desk.backup.restored')) return null;
   const all = readStreams(new EventFolder(dir), base);
+  const then = replay(all, initialState());
   return {
     throughSeq: theirs.length,
     backup: { name, path: dir, writtenAt: backupInfo(dir).writtenAt, throughSeq: theirs.length },
     inBackup: new Set(all.map((e) => e.id)),
-    results: resultsIn(replay(all, initialState())),
+    setup: setupOf(then),
+    results: resultsIn(then),
     ...(parts ? { sharedSeq: same, sharedAt: mine[same - 1]?.at ?? null } : {}),
   };
 }
@@ -143,7 +149,7 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
       have.results.set(key, old ? { name: r.name, score: r.score > old.score ? r.score : old.score, posted: r.posted || old.posted } : r);
     }
     have.throughSeq = Math.max(have.throughSeq, more.throughSeq);
-    if (more.backup && more.backup.throughSeq > (have.backup?.throughSeq ?? 0)) Object.assign(have, { backup: more.backup, inBackup: more.inBackup });
+    if (more.backup && more.backup.throughSeq > (have.backup?.throughSeq ?? 0)) Object.assign(have, { backup: more.backup, inBackup: more.inBackup, setup: more.setup });
   };
   for (const stream of streams) add(stream, fromSnapshot(folder, stream));
   if (!target) return { logs: known, parted, backupsUnread: false };
@@ -200,6 +206,7 @@ export function withMissing(damaged: readonly LogDamage[], { logs, parted, backu
   if (damaged.length === 0 && parted.size === 0) return [];
   const all = entries();
   const staffWentOn = (inBackup: ReadonlySet<string> | undefined): boolean => all.some((e) => STAFF_ENTRY.test(e.type) && !inBackup?.has(e.id));
+  const changed = (k: KnownLog): Pick<LogDamage, 'setupChanged'> => (k.setup !== undefined && k.setup !== setupOf(state) ? { setupChanged: true } : {});
   const out = damaged.map((damage): LogDamage => {
     const unread = backupsUnread ? { backupsUnread } : {};
     const k = logs.get(damage.file);
@@ -207,13 +214,13 @@ export function withMissing(damaged: readonly LogDamage[], { logs, parted, backu
     const matches = missingFrom(k, state);
     const { backup, inBackup } = k;
     const wentOn = backup !== null && staffWentOn(inBackup);
-    return { ...damage, missingThrough: k.throughSeq, missingMatches: matches, backup, ...(wentOn ? { onlyLook: true } : {}), ...(backup ? {} : unread) };
+    return { ...damage, missingThrough: k.throughSeq, missingMatches: matches, backup, ...(wentOn ? { onlyLook: true } : {}), ...(backup ? changed(k) : unread) };
   });
   for (const [file, k] of parted) {
     const missingMatches = missingFrom(k, state);
     // The damage of the same file says it already.
     if (missingMatches.length === 0 || out.some((d) => d.file === file && d.backup)) continue;
-    out.push({ file, parted: true, lastGoodSeq: k.sharedSeq, lastGoodAt: k.sharedAt, missingThrough: k.throughSeq, missingMatches, backup: k.backup, ...(staffWentOn(k.inBackup) ? { onlyLook: true } : {}) });
+    out.push({ file, parted: true, lastGoodSeq: k.sharedSeq, lastGoodAt: k.sharedAt, missingThrough: k.throughSeq, missingMatches, backup: k.backup, ...(staffWentOn(k.inBackup) ? { onlyLook: true } : {}), ...changed(k) });
   }
   // The newest file's backup also has what was entered after the older damage.
   const newest = [...out].reverse().find((d) => d.backup);

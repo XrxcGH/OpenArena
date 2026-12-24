@@ -107,6 +107,7 @@ export function logDamageNotes(desk: DeskInfo | null, open = false): string[] {
       fill(says(d.parted ? 'log.parted' : 'log.missing')).replace('{through}', String(d.missingThrough)),
       ...(d.missingMatches?.length ? [says('log.missingResults').replace('{matches}', () => d.missingMatches!.join(', '))] : []),
       ...(backup ? [backup.replace('{path}', () => d.backup!.path).replace('{through}', String(d.backup!.throughSeq))] : unread.length ? unread : [says('log.missingNoBackup')]),
+      ...(d.backup && !d.onlyLook && d.setupChanged ? [says('log.missingSetup')] : []),
     ].join(' ');
   });
 }

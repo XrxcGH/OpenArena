@@ -79,6 +79,19 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+it('say that a restore takes out what staff changed in the team list since the backup', async () => {
+  cutAt('Q3');
+  for (const setupChanged of [undefined, true]) {
+    await boot();
+    const [d] = await damage();
+    expect(d).toMatchObject({ missingMatches: ['Q3', 'Q4'], backup: { path: backup() } });
+    expect(d!.onlyLook).toBeUndefined();
+    expect(d!.setupChanged).toBe(setupChanged);
+    if (!setupChanged) expect((await admin.post('/api/teams/import', { csv: 'number,displayName\n99950,Late Team\n' })).status).toBe(200);
+    await stop();
+  }
+}, 60_000);
+
 describe('results that an older version left behind', () => {
   it('are named at every start, with the backup that has them, until they are entered again', async () => {
     cutAt('Q3');
