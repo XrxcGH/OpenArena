@@ -37,6 +37,7 @@ import {
   type StationView,
   type Transport,
 } from '@openarena/robocol';
+import { stopWords, type StopWords } from './stop-words.js';
 import { BenchService, type BenchView } from './bench/service.js';
 import { readWifi, type WifiInfo } from './bench/wifi.js';
 import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
@@ -100,6 +101,8 @@ export interface RobotServiceDeps {
   eventKey: () => string;
   /** AUTO, transition, and TELEOP lengths from the event's season pack; absent: the FTC game manual timing. */
   matchTiming?: () => Partial<MatchTiming> | null;
+  /** How long a match runs, in ms. Absent or null: not known. */
+  matchMs?: () => number | null;
   append: (input: EnvelopeInput) => unknown;
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
@@ -194,7 +197,7 @@ export interface StopForCloseResult {
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true } & StopWords
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -581,7 +584,8 @@ export class RobotService {
     const done = this.presses.get(press.id);
     if (done) return done.ok ? { ...done, view: this.view() } : done;
     const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
-    const r = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
+    const stop = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
+    const r: RobotResult = stop.ok ? { ...stop, ...stopWords(this.deps.getState().matches.byKey, stop.aborted ?? [], typeof press.at === 'number' ? press.at : null, Date.now(), this.deps.matchMs?.() ?? null) } : stop;
     this.presses.set(press.id, r);
     if (this.presses.size > PRESSES_KEPT) this.presses.delete(this.presses.keys().next().value!);
     return r;

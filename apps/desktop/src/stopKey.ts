@@ -145,19 +145,22 @@ export interface SendResult {
 
 /** The sentence for the core's answer to a Stop All from the desk key, or from the button (null). Never says a robot stopped: the tiles show that. */
 export function stopAllOutcome(accelerator: string | null, status: number, body: unknown): SendResult {
-  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; aborted?: unknown; waits?: { saved?: unknown; says?: unknown }; later?: unknown };
+  const b = (body ?? {}) as { ok?: unknown; says?: unknown; stops?: Array<{ queued?: unknown; says?: unknown }>; aborted?: unknown; waits?: { saved?: unknown; says?: unknown }; later?: unknown; stopped?: unknown; note?: unknown };
   const from = accelerator ? `from the desk key (${accelerator})` : 'from the button';
   const press = accelerator ? 'the key' : 'the button';
+  // The core names the matches it stopped, and says when one was over already or came later.
+  const names = typeof b.stopped === 'string' && b.stopped ? `${b.stopped} stopped.` : '';
+  const matches = [names, typeof b.note === 'string' ? b.note : ''].filter(Boolean).join(' ');
   if (status < 200 || status >= 300 || b.ok === false) return { ok: false, says: typeof b.says === 'string' && b.says ? `${b.says} ${CORE_UNREACHABLE}` : CORE_UNREACHABLE };
-  if (b.later === true) return { ok: false, says: `Stop All ${from} arrived late.${Array.isArray(b.aborted) && b.aborted.length > 0 ? ` It stopped what ran when you pressed ${press}.` : ''} What runs now started after you pressed ${press}, so it was not stopped. To stop it, press ${press} again.` };
+  if (b.later === true) return { ok: false, says: `Stop All ${from} arrived late.${Array.isArray(b.aborted) && b.aborted.length > 0 ? ` ${names || `It stopped what ran when you pressed ${press}.`}` : ''} What runs now started after you pressed ${press}, so it was not stopped. To stop it, press ${press} again.` };
   const stops = Array.isArray(b.stops) ? b.stops : [];
   const refused = stops.filter((s) => s && s.queued === false).map((s) => String(s.says ?? ''));
   // The Events home, while an event with a running match waits to open.
   if (stops.length === 0 && typeof b.waits?.says === 'string') return b.waits.saved === false ? { ok: false, says: b.waits.says } : { ok: true, says: `Stop All sent ${from}. ${b.waits.says}` };
   // No robot linked (always so on an FRC event): never point anyone at robot tiles.
-  if (stops.length === 0) return { ok: true, says: `Stop All sent ${from}. No robot is connected to OpenArena; any running match is stopped.` };
-  if (refused.length > 0) return { ok: false, says: `Stop All sent ${from}, but OpenArena could not send STOP to every robot: ${refused.join(' ')} Call for the team STOP.` };
-  return { ok: true, says: `Stop All sent ${from}. Watch each robot tile.` };
+  if (stops.length === 0) return { ok: true, says: `Stop All sent ${from}. No robot is connected to OpenArena${matches ? `. ${matches}` : '; any running match is stopped.'}` };
+  if (refused.length > 0) return { ok: false, says: `Stop All sent ${from}, but OpenArena could not send STOP to every robot: ${refused.join(' ')} Call for the team STOP.${matches ? ` ${matches}` : ''}` };
+  return { ok: true, says: `Stop All sent ${from}. Watch each robot tile.${matches ? ` ${matches}` : ''}` };
 }
 
 export type StopKeyState = 'off' | 'testing' | 'armed' | 'refused';

@@ -400,6 +400,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       const pack = engine.pack();
       return pack ? matchTimingFromPack(pack) : null;
     },
+    matchMs: () => {
+      const pack = engine.pack();
+      return pack ? matchLengthSec(pack) * 1000 : null;
+    },
     append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     getState: () => state,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.

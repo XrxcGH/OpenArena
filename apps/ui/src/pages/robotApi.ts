@@ -248,11 +248,11 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
 
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
-    const json = (await sendStopAll()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string }; later?: boolean };
+    const json = (await sendStopAll()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string }; later?: boolean; note?: string };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    const stopped = `${stoppedMatchesLine(json.aborted ?? [], json.overrides ?? [])}${json.note ? ` ${json.note}` : ''}`;
     if (json.later) return { refused: [`Stop All arrived late, after a restart.${stopped} What runs now started after you pressed it, so it was not stopped. To stop it, press Stop All again.`], says: '' };
     // The Events home, while an event with a running match waits to open.
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };

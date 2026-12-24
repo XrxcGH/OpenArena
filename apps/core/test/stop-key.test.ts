@@ -12,6 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
 import { openCore } from '../src/open.js';
+import { stopWords } from '../src/stop-words.js';
 
 const KEY = 'shop-a';
 const PORT = 46210;
@@ -133,6 +134,22 @@ describe('the desktop Stop All key', () => {
     await boot();
     expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
     expect(stateOf(1)).toBe('aborted');
+  });
+
+  it('names the match it stopped, and says when that one started after the press', async () => {
+    await boot();
+    start(1);
+    expect(await post({ id: 'a', at: Date.now(), copy: 1 })).toMatchObject({ stopped: 'Qualification 1' });
+    start(2);
+    expect(await post({ id: 'b', at: Date.now() - 5000, copy: 1 })).toMatchObject({ stopped: 'Qualification 2', note: 'Qualification 2 started after the press and was stopped too.' });
+  });
+
+  it('says when the match of the press was over before Stop All arrived', () => {
+    const r = (state: string, startedAt: number) => ({ q1: { state, startedAt: new Date(startedAt).toISOString(), match: { matchKey: 'q1', level: 'qualification', number: 1 } } }) as unknown as Parameters<typeof stopWords>[0];
+    const at = 1_000_000;
+    expect(stopWords(r('scoring', at - 157_000), [], at, at + 5000, 158_000).note).toContain('Qualification 1 still ran at the press, but was over');
+    expect(stopWords(r('scoring', at - 200_000), [], at, at + 5000, 158_000)).toEqual({});
+    expect(stopWords(r('scoring', at - 157_000), [], at, at + 5000, null)).toEqual({});
   });
 
   it('says that a later match still runs when a late copy stopped only the earlier one', async () => {
