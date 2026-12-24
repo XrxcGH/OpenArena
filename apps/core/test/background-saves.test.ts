@@ -9,7 +9,7 @@ import { BACKUP_SAYS } from '../src/allinone/backup.js';
 import { EventLibrary, LIBRARY_SAYS } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
 import { Device } from './device.js';
-import { CODE, HeldEvent, disk, until, useHeldDisk, wait, within } from './held-disk.js';
+import { CODE, HeldEvent, LOGS, disk, until, useHeldDisk, wait, within } from './held-disk.js';
 
 let giveBack: () => void;
 let x: HeldEvent;
@@ -353,7 +353,7 @@ describe('a setup change on a disk that does not answer', () => {
     expect(await x.admin.post(path, body())).toMatchObject({ status: 200 });
   });
 
-  it('is checked again once it is saved: a match that was loaded meanwhile keeps its rules, and the old file comes back', async () => {
+  it('is checked again once it is saved: a match that was loaded meanwhile keeps its rules, and the file stays as it was', async () => {
     disk.only = /event\.json/;
     disk.hold = true;
     const file = join(x.dir, 'data', 'event.json');
@@ -366,6 +366,94 @@ describe('a setup change on a disk that does not answer', () => {
     await x.core.events.line.empty();
     expect(readFileSync(file, 'utf8')).toBe(before);
     expect(x.core.events.event!.fieldSystemMode).toBe('allInOne');
+  });
+
+  const mode = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Trial', adminCode: CODE };
+  const onDisk = (name: string): string => readFileSync(join(x.dir, 'data', name), 'utf8');
+
+  it.each([
+    ['event.json', () => x.admin.post('/api/event/mode', mode), () => x.practice(), '"linked"'],
+    ['teams.json', () => x.admin.post('/api/teams/save', { teams: [{ number: '99905', displayName: 'Five' }] }), () => x.qualification(1), '99905'],
+  ])('that a match refuses meanwhile never gets into %s, also when the disk takes nothing after it', async (name, send, match, mark) => {
+    await x.ok('/api/teams/save', { teams: ['99901', '99902', '99903', '99904'].map((number) => ({ number, displayName: number })) });
+    const before = onDisk(name);
+    disk.only = new RegExp(name.replace('.', '\\.'));
+    disk.hold = true;
+    const change = send();
+    expect(await within(change, 300)).toBe('pending');
+    await match();
+    disk.refuse = (text) => !text.includes(mark);
+    disk.release();
+    expect(await change).toMatchObject({ status: 409 });
+    expect(onDisk(name)).toBe(before);
+  });
+
+  it('to the mode is not in event.json when the log refuses it, also when the disk takes nothing after it', async () => {
+    const before = onDisk('event.json');
+    disk.only = /[\\/]logs[\\/]|event\.json/;
+    disk.refuse = (text) => text.includes('event.mode.set') || text.includes('"fieldSystemMode": "allInOne"');
+    expect(await x.admin.post('/api/event/mode', mode)).toMatchObject({ status: 500, body: { ok: false } });
+    expect(onDisk('event.json')).toBe(before);
+    expect(x.core.state().mode.fieldMode).toBe('allInOne');
+  });
+
+  it('to the mode is the one in the log after a restart, whatever event.json says', async () => {
+    await x.core.close();
+    const file = join(x.dir, 'data', 'event.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), fieldSystemMode: 'linked', fieldSystemSource: 'ftclive' }));
+    await x.start();
+    expect(x.core.state().mode.fieldMode).toBe('allInOne');
+    expect(x.core.events.event).toMatchObject({ fieldSystemMode: 'allInOne', fieldSystemSource: null });
+    await x.core.events.line.empty();
+    expect(JSON.parse(onDisk('event.json'))).toMatchObject({ fieldSystemMode: 'allInOne', fieldSystemSource: null });
+  });
+
+  it.each([
+    ['settings', /event\.json/, () => x.admin.post('/api/event/settings', { settings: { eventTheme: 'graphite' } })],
+    ['a mode switch that waits for the log', LOGS, () => x.admin.post('/api/event/mode', mode)],
+  ])('(%s) keeps no one from signing officials out or turning robot control off', async (_name, only, send) => {
+    const ref = new Device(() => x.base);
+    await x.ok('/api/session/sign-in', { role: 'official', code: CODE }, ref);
+    await x.ok('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE });
+    await x.ok('/api/robot/setting', { value: 'test', transport: 'sim', adminCode: CODE, reason: 'Shop trial', acknowledgeUnverified: true, fieldLeadConfirmed: true });
+    await x.core.saved();
+    disk.only = only;
+    disk.hold = true;
+    const change = send();
+    expect(await within(change, 300)).toBe('pending');
+    const off = x.admin.post('/api/settings/experimental', { ftcRobotControlUnverified: false });
+    const out = x.admin.post('/api/codes/sign-out', { role: 'official' });
+    await until(async () => (await x.admin.get('/api/robot')).body.stations.length === 0, 2000);
+    await until(async () => !(await ref.get('/api/session')).body.roles?.includes('official'), 2000);
+    disk.release();
+    expect(await change).toMatchObject({ status: 200 });
+    expect(await off).toMatchObject({ status: 200 });
+    expect(await out).toMatchObject({ status: 200, body: { ended: 1 } });
+  });
+});
+
+describe('two saves of one file of this computer', () => {
+  const both = () => {
+    disk.only = /probe\.json/;
+    disk.hold = true;
+    const saves = [{ one: 1 }, { one: 1, two: 2 }].map((v) => x.core.machine.writeLater('probe.json', v));
+    return Promise.allSettled(saves).then((r) => r.map((s) => s.status));
+  };
+
+  it('the second is done only once the disk has it, also when it refused the first', async () => {
+    const done = both();
+    let writes = 0;
+    disk.refuse = () => (writes += 1) === 1;
+    disk.release();
+    expect(await done).toEqual(['rejected', 'fulfilled']);
+    expect(JSON.parse(readFileSync(x.core.machine.path('probe.json'), 'utf8'))).toEqual({ one: 1, two: 2 });
+  });
+
+  it('neither is done when the disk refuses both', async () => {
+    const done = both();
+    disk.refuse = () => true;
+    disk.release();
+    expect(await done).toEqual(['rejected', 'rejected']);
   });
 });
 
@@ -423,16 +511,47 @@ describe('robot control while the disk does not take the log', () => {
   });
 });
 
+/** An event in the Events library, set up. */
+const shop = (root: string, id: string): void => {
+  mkdirSync(join(root, id, 'logs'), { recursive: true });
+  writeFileSync(join(root, id, 'event.json'), JSON.stringify({ ...blankEvent(), eventKey: id, name: id, shortName: id, startDate: '2027-01-16', endDate: '2027-01-16', timeZone: 'America/Chicago', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
+};
+const inLibrary = (root: string, settingsDir: string) => ({ dataDir: join(x.dir, 'unused'), settingsDir, eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false });
+
+it('the Events home that stands in for an event asks its disk without standing still itself', async () => {
+  const root = join(x.dir, 'events');
+  const settingsDir = join(x.dir, 'home-machine');
+  shop(root, 'shop-a');
+  await new EventLibrary({ root, machineDir: settingsDir }).setCurrent('shop-a', null);
+  await (await openCore(inLibrary(root, settingsDir), { defaultBackupDir: null })).close();
+  disk.only = /shop-a[\\/]logs[\\/]/;
+  disk.refuse = () => true;
+  let asked = 0;
+  const home = await openCore(inLibrary(root, settingsDir), { defaultBackupDir: null, requestRestart: () => (asked += 1), reopenMs: 40 });
+  try {
+    const anyone = new Device(() => `http://127.0.0.1:${home.port}`);
+    expect((await anyone.get('/api/desk')).body.library.home).toBe(true);
+    disk.hold = true;
+    disk.refuse = null;
+    await wait(400);
+    expect(await within(anyone.post('/api/robot/stop-all'), 2000)).toMatchObject({ status: 200 });
+    expect(asked).toBe(0);
+    expect(disk.stood).toEqual([]);
+    disk.release();
+    await until(() => asked === 1);
+  } finally {
+    disk.reset();
+    await home.close();
+  }
+});
+
 it.each([['the check before it', 0], ['the choice itself', 2]])('an emergency raised while another event is chosen and the disk stands still at %s keeps this event', async (_name, after) => {
   const root = join(x.dir, 'events');
   const settingsDir = join(x.dir, 'switch-machine');
-  for (const id of ['shop-a', 'shop-b']) {
-    mkdirSync(join(root, id, 'logs'), { recursive: true });
-    writeFileSync(join(root, id, 'event.json'), JSON.stringify({ ...blankEvent(), eventKey: id, name: id, shortName: id, startDate: '2027-01-16', endDate: '2027-01-16', timeZone: 'America/Chicago', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
-  }
+  for (const id of ['shop-a', 'shop-b']) shop(root, id);
   const library = new EventLibrary({ root, machineDir: settingsDir });
   await library.setCurrent('shop-a', null);
-  const core = await openCore({ dataDir: join(x.dir, 'unused'), settingsDir, eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { defaultBackupDir: null });
+  const core = await openCore(inLibrary(root, settingsDir), { defaultBackupDir: null });
   try {
     const admin = new Device(() => `http://127.0.0.1:${core.port}`);
     await x.ok('/api/wizard/admin-code', { code: CODE, confirm: CODE }, admin);
