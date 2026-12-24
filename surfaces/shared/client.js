@@ -122,12 +122,15 @@ const SLEPT_MS = 2000;
 /** The shortest silence that ends a link. With CHECK_MS, a page notices a dead link within 5 s. */
 const SILENT_MS = 4000;
 
+/** The longest wait before a new connection. The core is on the local network, and a screen shows old things until it is back. */
+const LONGEST_WAIT_MS = 2000;
+
 /** How long a new connection may take to say hello before the page tries another. */
 const HELLO_MS = 8000;
 
 /**
- * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
- * fetch that fails is tried again with the same backoff.
+ * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
+ * fetch that fails is tried again with backoff too, up to 10 s.
  *
  * A link can die and stay open, and a browser never says so. The core sends a
  * small message every `beatMs` (from its hello); when nothing at all comes for
@@ -293,7 +296,7 @@ export function connect(options) {
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
       setTimeout(open, jittered(delay));
-      delay = Math.min(delay * 2, 10_000);
+      delay = Math.min(delay * 2, LONGEST_WAIT_MS);
     };
     const watch = setInterval(() => {
       const at = performance.now();

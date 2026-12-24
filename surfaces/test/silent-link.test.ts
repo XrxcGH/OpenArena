@@ -112,6 +112,17 @@ describe('client.js and a silent link', () => {
     expect(FakeSocket.all.length).toBeGreaterThan(1);
   });
 
+  it('never waits longer than 2 s to connect again, so a screen is not old for long once the core is back', async () => {
+    page();
+    last().receive(hello());
+    for (let i = 0; i < 8; i += 1) {
+      const n = FakeSocket.all.length;
+      last().drop();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(FakeSocket.all).toHaveLength(n + 1);
+    }
+  });
+
   it('tells the core what it was told to, on this connection and on every later one', async () => {
     const { link } = page();
     link.tell({ t: 'sound', on: true });
