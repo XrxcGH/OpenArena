@@ -5,10 +5,11 @@ import { eventTimeToIso, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
-import { useAction } from './allinone/client.js';
+import { useAction, useNow } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { SideNames } from './allinone/SideNames.js';
 import { ScheduleChangeLog, ScheduleChanges } from './ScheduleChanges.js';
+import { PastStarts, pastSays } from './SchedulePast.js';
 import { FitFacts, ScheduleFit, onSeveralDays } from './ScheduleFit.js';
 
 const isTime = (local: string): boolean => eventTimeToIso(local, undefined) !== undefined;
@@ -37,6 +38,10 @@ export function SchedulePage({ state }: PageProps) {
   const draftComing = make.busy || generate.busy || (draft !== undefined && replaced === draft.draftId);
   // Accepting the lines marked Check is for the draft that was read, not the next one.
   const accept = draft !== undefined && acceptedId === draft.draftId;
+  const now = useNow(10_000);
+  const [pastId, setPastId] = useState<string | null>(null);
+  const past = draft ? pastSays(draft.matches, now, state.event.settings?.timeZone || undefined) : null;
+  const pastOk = past === null || pastId === draft?.draftId;
   const teamsChanged = draft !== undefined && [...draft.request.teams].sort().join() !== [...state.teams.order].sort().join();
   const toIso = (local: string) => eventTimeToIso(local, state.event.settings?.timeZone || undefined);
   const published = state.schedule.publishedLevels.includes('qualification');
@@ -150,11 +155,12 @@ export function SchedulePage({ state }: PageProps) {
               Publish anyway. I read the lines marked Check.
             </label>
           ) : null}
+          <PastStarts says={past} accepted={pastOk} onAccept={(yes) => setPastId(yes ? draft.draftId : null)} />
           <div className="actions end">
             <button
               type="button"
               className="btn primary"
-              disabled={publish.busy || draftComing || (failed.length > 0 && !accept)}
+              disabled={publish.busy || draftComing || !pastOk || (failed.length > 0 && !accept)}
               onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
             >
               {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
