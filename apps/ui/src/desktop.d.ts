@@ -9,6 +9,14 @@ interface OpenArenaDesktopBridge {
   setTheme?(theme: 'dark' | 'light', colors?: 'iris' | 'graphite'): Promise<void>;
   /** The desktop Stop All key (F13 to F24), read by the main process even when OpenArena is not in front. */
   stopKey?: OpenArenaStopKeyBridge;
+  /** The Stop All button: the app goes on with a press when this page has no answer or is taken away. */
+  stopAll?: {
+    press(press: { id: string; at: number }): Promise<void>;
+    /** This page has its answer. */
+    done(id: string): Promise<void>;
+    get(): Promise<OpenArenaStopNews>;
+    onNews(cb: (news: OpenArenaStopNews) => void): () => void;
+  };
   /** Opens one of OpenArena's own /s/ screens in an app window, full screen on a picked display. */
   openSurface?(path: string, displayId?: number | null): Promise<{ ok: boolean; says?: string }>;
   /** Displays a screen can open full screen on. The one holding the main window is left out. */
@@ -59,6 +67,12 @@ interface OpenArenaUpdateBridge {
   whatsNew(): Promise<void>;
   /** Returns the unsubscribe. */
   onChanged(cb: (view: OpenArenaUpdateView) => void): () => void;
+}
+
+/** Whether a Stop All still waits for the core, and the last answer the app got for a button press that waited. */
+interface OpenArenaStopNews {
+  waiting: boolean;
+  said: { id: string; ok: boolean; says: string } | null;
 }
 
 interface OpenArenaStopKeySnapshot {

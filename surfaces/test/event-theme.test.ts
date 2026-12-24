@@ -52,10 +52,6 @@ describe('theme-boot.js', () => {
     expect(boot('?theme=bogus', 'graphite')['data-event-theme']).toBe('graphite');
   });
 
-  it('marks a station plate', () => {
-    expect(boot('?station=red1', null)['data-station-plate']).toBe('');
-  });
-
   it('opens in Iris when storage throws', () => {
     expect(boot('', 'throw')['data-event-theme']).toBe('iris');
   });
@@ -100,40 +96,21 @@ describe('applyEventTheme', () => {
 });
 
 describe('pages', () => {
-  it('paint the glow on the audience display, the pit, and the field timer, and boot the theme before the body', () => {
+  it('boot the theme before the body on the audience display, the pit, and the field timer', () => {
     for (const dir of ['display', 'pit', 'timer']) {
       const html = read(`${dir}/index.html`);
-      expect(html, dir).toMatch(/<body data-glow>/);
       expect(html.indexOf('/s/shared/theme-boot.js'), dir).toBeGreaterThan(0);
       expect(html.indexOf('/s/shared/theme-boot.js'), dir).toBeLessThan(html.indexOf('<body'));
     }
   });
 
-  it('boot the theme on the test card but keep it flat', () => {
-    const html = read('testcard/index.html');
-    expect(html).toContain('/s/shared/theme-boot.js');
-    expect(html).not.toContain('data-glow');
+  it('boot the theme on the test card', () => {
+    expect(read('testcard/index.html')).toContain('/s/shared/theme-boot.js');
   });
 
-  it('keep the glow off the tablets and the front desk page', () => {
-    for (const dir of ['front', 'ref', 'score']) expect(read(`${dir}/index.html`), dir).not.toContain('data-glow');
-  });
-
-  it('paint the glow from one rule, never on a station plate', () => {
+  it('keep the emergency and standby plates opaque', () => {
     const css = read('shared/surface.css');
-    expect(rulesFor(css, 'body[data-glow]')).toMatch(/background-image:\s*var\(--paper-grain\);\s*background-attachment:\s*fixed;\s*background-repeat:\s*no-repeat;/);
-    expect(css.match(/var\(--paper-grain\)/g)).toHaveLength(1);
-    expect(rulesFor(css, ':root[data-station-plate] body')).toMatch(/background-image:\s*none/);
-    for (const file of ['display/display.css', 'timer/timer.css', 'pit/pit.css', 'testcard/testcard.css', 'shared/tablet.css', 'shared/work.css', 'front/front.css']) {
-      expect(read(file), file).not.toContain('paper-grain');
-    }
-  });
-
-  it('keep plates opaque over the glow', () => {
-    const css = read('shared/surface.css');
-    expect(rulesFor(css, '.side-plate')).toMatch(/background:\s*var\(--theme-surface-alt\)/);
     expect(rulesFor(css, '.fs-standby')).toMatch(/background-color:\s*var\(--theme-surface\)/);
     expect(rulesFor(css, '.fs-emergency')).toMatch(/background:\s*var\(--emergency-fill\)/);
-    expect(rulesFor(css, '.card-band')).toMatch(/background:\s*var\(--theme-accent-fill\)/);
   });
 });

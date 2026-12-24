@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -19,6 +19,7 @@ import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { EventLog, LogAppendError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
+import { withChoices } from './log-loss.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -36,7 +37,7 @@ import { MachineStore } from './desk/machine.js';
 import { settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Crew } from './allinone/crew.js';
@@ -85,7 +86,7 @@ interface HomeStop {
 
 export class CoreStartError extends Error {
   constructor(
-    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
+    readonly messageId: 'boot.portInUse' | 'boot.folderNotWritable' | 'boot.folderInUse' | 'boot.restoreRuns' | 'boot.eventNotWritable' | 'boot.eventDamaged' | 'boot.eventFailed',
     cause?: unknown,
     event?: { name: string; folder: string },
   ) {
@@ -212,7 +213,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
   } catch (err) {
     throw new CoreStartError('boot.folderNotWritable', err);
   }
-  if (!hold) throw new CoreStartError('boot.folderInUse');
+  if (!hold) throw new CoreStartError(restoreRuns(config.settingsDir ?? join(dirname(config.dataDir), 'machine'), config.dataDir) ? 'boot.restoreRuns' : 'boot.folderInUse');
   const undo: Array<() => unknown> = [];
   try {
     return await startHeld(config, options, hold, undo);
@@ -282,7 +283,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
   // After a restore the event is meant to have less than its newest backup.
-  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
+  let known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
   let log: EventLog;
   try {
     log = EventLog.open({
@@ -409,6 +410,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     matchTiming: () => {
       const pack = engine.pack();
       return pack ? matchTimingFromPack(pack) : null;
+    },
+    matchMs: () => {
+      const pack = engine.pack();
+      return pack ? matchLengthSec(pack) * 1000 : null;
     },
     append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     getState: () => state,
@@ -579,6 +584,20 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // The Events home's lobby is not an event, so it has nothing to back up.
   // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
   const canBackUp = (): boolean => !(home || (library && !events.setupComplete) || !backups.target());
+  /** What the event log lost, and what people decided about it. */
+  const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, state, () => log.all()), () => log.all());
+  let comparing = false;
+  /** The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all. */
+  const compareAgain = (): void => {
+    if (comparing) return;
+    comparing = true;
+    void knownLogs(folder, `openarena:${eventKey}`, eventKey, backups.target())
+      .then((now) => {
+        if (!now.backupsUnread) known = now;
+      })
+      .catch(() => undefined)
+      .finally(() => (comparing = false));
+  };
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
     if (!canBackUp()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
@@ -595,6 +614,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     // A failed backup, or one taken before a Stop All or banner change was saved, is made again at the next interval, also when nothing new was logged.
     backedThroughSeq = r.ok && whole ? state.meta.lastSeq : -1;
+    if (r.ok && known.backupsUnread) compareAgain();
     return { ok: r.ok, reason: r.reason };
   };
   /** The other events on this computer, read again after a minute: every heartbeat asks. */
@@ -651,6 +671,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
     playoffs,
+    loss: { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) },
     pits: new Pits({ append, state: () => state }, engine),
     crewAccess,
     day: new Day({ append, state: () => state, now: nowFn }, engine),
@@ -754,7 +775,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logOk: () => logError === null,
     unsaved: () => log.held.length,
     unsavedKept: () => unsavedFile.holds(log.held),
-    logDamage: () => withMissing(log.damaged, known, state, () => log.all()),
+    logDamage: losses,
+    backupsUnread: () => known.backupsUnread,
     snapshotOk: () => snapshotter.ok,
     deskTrust,
     afterSetupChange,
@@ -823,7 +845,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     screens,
     api,
     // With this event's own lengths and points. The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
-    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p))),
+    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),

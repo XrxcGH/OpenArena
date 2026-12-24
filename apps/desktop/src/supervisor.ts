@@ -68,7 +68,8 @@ const UPDATE_CLOSE_MS = 20_000;
 
 export type SupervisorEvent =
   | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
-  | { t: 'restarting'; reason: string; restarts: number }
+  /** `running`: the names of the matches that ran when the core stopped. */
+  | { t: 'restarting'; reason: string; restarts: number; running: readonly string[] }
   | { t: 'gaveUp'; reason: string }
   | { t: 'fatal'; says: string; suggestedPort?: number; retry?: boolean }
   | { t: 'planned' }
@@ -209,7 +210,7 @@ export class CoreSupervisor {
       return;
     }
     this.#restarts += 1;
-    this.emit({ t: 'restarting', reason, restarts: this.#restarts });
+    this.emit({ t: 'restarting', reason, restarts: this.#restarts, running: this.#running });
     this.#spawnIn(RESTART_DELAY_MS);
   }
 

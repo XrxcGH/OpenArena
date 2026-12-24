@@ -59,6 +59,10 @@ describe('the desktop Stop All key', () => {
     const both = stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['Q1'], later: true });
     expect(both).toMatchObject({ ok: false, says: expect.stringContaining('It stopped what ran when you pressed the key.') });
     expect(both.says).toContain('press the key again');
+    // The core names what it stopped, and what was over already.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['qm1'], stopped: 'Qualification 1' }).says).toBe('Stop All sent from the desk key (F13). Qualification 1 stopped. No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.');
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true }], aborted: [], note: 'Qualification 1 was over.' }).says).toBe('Stop All sent from the desk key (F13). Watch each robot tile. Qualification 1 was over.');
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['qm1'], stopped: 'Qualification 1', later: true }).says).toContain('Qualification 1 stopped. What runs now');
   });
 });
 

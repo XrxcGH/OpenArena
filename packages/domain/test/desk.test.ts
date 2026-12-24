@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emptyTeam,
   initialState,
   looksLikeFieldNetwork,
   modeSwitchRefusal,
@@ -8,6 +9,7 @@ import {
   parseTeamsCsv,
   suggestEventKey,
   teamsToCsv,
+  toCsv,
   wizardMissing,
   blankEvent,
   type OpenArenaState,
@@ -73,6 +75,15 @@ describe('team CSV', () => {
     expect(r.teams[0]!.displayName).toBe('Gears, "Inc."');
     const again = parseTeamsCsv(teamsToCsv(r.teams), 'ftc', FTC.pattern, FTC.rule);
     expect(again.teams[0]!.displayName).toBe('Gears, "Inc."');
+  });
+  it('guards names a spreadsheet would run, in both exports, and imports both back unchanged', () => {
+    const names = ['+1 Robotics', '=Equal', '@Home', '-dash', "'Tis", '-5'];
+    const teams = names.map((displayName, i) => ({ ...emptyTeam(String(99901 + i), 'ftc'), displayName }));
+    const own = teamsToCsv(teams);
+    expect(own).toContain("99901,'+1 Robotics");
+    expect(own).toContain('99906,-5');
+    const reports = toCsv([['number', 'displayName'], ...teams.map((t) => [t.number, t.displayName])]);
+    for (const csv of [own, reports]) expect(parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule).teams.map((t) => t.displayName)).toEqual(names);
   });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);

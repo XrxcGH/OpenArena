@@ -5,37 +5,20 @@
  * plate and the reconnect band above it.
  */
 
+import { boardCredit } from '../shared/board.js';
 import { CuePlayer } from '../shared/cues.js';
 import { h, setText } from '../shared/dom.js';
+import { icon } from '../shared/icons.js';
 import { clockSound, selectionOf, selectionPage } from './selection-view.js';
 
 /** @typedef {import('./selection-view.js').SelectionPage} SelectionPage */
 
-const SVG = 'http://www.w3.org/2000/svg';
-/** Shapes on a 24 by 24 grid; `rise` is filled. */
-const PATHS = /** @type {Record<string, string>} */ ({
-  check: 'M4 13l5 5L20 6',
-  clock: 'M12 3a9 9 0 1 0 .01 0M12 7v5l3.5 2.5',
-  dots: 'M4.5 12h.01M12 12h.01M19.500 12h.01',
-  dash: 'M7 12h10',
-  down: 'M12 3v15M5.500 11.500L12 18l6.500-6.500',
-  up: 'M12 20V5M5.500 11.500L12 5l6.500 6.500',
-  rise: 'M12 3.500L22 20H2z',
-  plus: 'M12 4v16M4 12h16',
-});
+/** The shared icon for each of this page's glyphs. */
+const ICONS = /** @type {const} */ ({ check: 'check', clock: 'clock', dots: 'dots', dash: 'dash', down: 'arrowDown', up: 'arrowUp', rise: 'up', plus: 'plus' });
 const KEYS = { next: 'NEXT CAPTAIN', cap: 'CAPTAIN', no: 'SAID NO' };
 
-/** @param {string} name */
-function glyph(name) {
-  const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', `as-i g-${name}`);
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(SVG, 'path');
-  path.setAttribute('d', PATHS[name] ?? '');
-  svg.append(path);
-  return svg;
-}
+/** @param {import('./selection-view.js').Glyph} name */
+const glyph = (name) => icon(ICONS[name]);
 
 /** @param {SelectionPage['rows'][number]['cells'][number]} c */
 function cell(c) {
@@ -131,9 +114,10 @@ function open() {
 /**
  * Draws the selection when it is on.
  * @param {import('../shared/surface.js').SurfaceContext} ctx
+ * @param {boolean} credit Whether the software credit shows, as on the other pages.
  * @returns {boolean} True while this page holds the screen.
  */
-export function renderSelection(ctx) {
+export function renderSelection(ctx, credit) {
   const s = selectionOf(ctx.state);
   if (!s) {
     hideSelection();
@@ -150,7 +134,7 @@ export function renderSelection(ctx) {
 
   const name = typeof ctx.state.event?.name === 'string' ? ctx.state.event.name : '';
   // The clock's own text and bar change on the drawn page; anything else draws it again.
-  const key = JSON.stringify([{ ...p, leftMs: 0, plate: { ...p.plate, clock: Boolean(p.plate.clock), frac: p.plate.frac !== undefined } }, name]);
+  const key = JSON.stringify([{ ...p, leftMs: 0, plate: { ...p.plate, clock: Boolean(p.plate.clock), frac: p.plate.frac !== undefined } }, name, credit]);
   const stage = /** @type {HTMLElement} */ (el.firstElementChild);
   if (key !== drawn) {
     drawn = key;
@@ -159,7 +143,7 @@ export function renderSelection(ctx) {
     stage.style.setProperty('--size', String(p.size));
     stage.style.setProperty('--rows', String(p.rows.length));
     stage.replaceChildren(
-      h('header', { class: 'as-head' }, h('h1', {}, p.title), h('div', {}, h('span', { class: 'ev' }, name), h('span', { class: 'brand' }, h('i', {}), 'OpenArena'))),
+      h('header', { class: 'as-head' }, h('h1', {}, p.title), h('div', {}, h('span', { class: 'ev' }, name), credit ? boardCredit() : null)),
       board(p),
       side(p, 1800 - boardWidth),
       ...(p.kind === 'picked' ? [] : [plate(p.plate)]),

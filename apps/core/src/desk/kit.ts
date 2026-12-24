@@ -54,6 +54,8 @@ export interface DeskDeps {
   unsavedKept: () => boolean;
   /** Log files that could not be read to the end at start. */
   logDamage: () => LogDamage[];
+  /** True while this event was not compared with its backups: their folder could not be read. */
+  backupsUnread: () => boolean;
   snapshotOk: () => boolean;
   deskTrust: DeskTrust;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */

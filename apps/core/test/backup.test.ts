@@ -5,10 +5,10 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_SAYS, BackupStore, RESTORE_GO, RESTORE_MARKER, RESTORE_PENDING, RESTORE_RESULT, RestoreStager, applyStagedRestore, backupFolderName, backupInfo, isInside, restoreFromBackup, sameDrive } from '../src/allinone/backup.js';
 
 // Renames and copies can be made to fail, the way Windows refuses a folder another program has open.
-const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, copy: false, onRename: null as ((to: string) => void) | null }));
+const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, code: 'EPERM', copy: false, onRename: null as ((to: string) => void) | null }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
-  const refused = () => Object.assign(new Error('locked'), { code: 'EPERM' });
+  const refused = () => Object.assign(new Error('locked'), { code: refuse.code });
   const rename: typeof fs.renameSync = (from, to) => {
     refuse.onRename?.(String(to));
     if (refuse.rename?.test(`${String(from)} > ${String(to)}`)) throw refused();
@@ -23,6 +23,7 @@ vi.mock('node:fs', async (original) => {
 afterEach(() => {
   refuse.rename = null;
   refuse.copy = false;
+  refuse.code = 'EPERM';
   refuse.onRename = null;
 });
 
@@ -122,6 +123,18 @@ describe('backup folders', () => {
     expect(existsSync(join(dir, kept))).toBe(false);
     expect(readFileSync(join(ev, 'logs', 'openarena-shop.ndjson'), 'utf8')).toContain('original');
     expect(stager.lastFailure()!.keptIn).toBeUndefined();
+    // Still the first reason: nothing stopped in the middle of it.
+    expect(stager.lastFailure()!.problems).toEqual([BACKUP_SAYS.swapFailed]);
+  });
+
+  it('says why the copy failed: no room on this computer, or a file of the backup in use', () => {
+    const from = eventFolder('e9-backup');
+    const ev = eventFolder('e9');
+    refuse.rename = /restoring-e9.*event\.json$/;
+    for (const [code, says] of [['ENOSPC', BACKUP_SAYS.diskFull], ['EBUSY', BACKUP_SAYS.inUse], ['EIO', BACKUP_SAYS.copyFailed]] as const) {
+      refuse.code = code;
+      expect(restoreFromBackup(from, ev, { moveAside: true }).problems).toEqual([says]);
+    }
   });
 
   it('puts the event folder back when the last step of a restore cannot be written', () => {

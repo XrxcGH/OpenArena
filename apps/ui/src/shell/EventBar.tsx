@@ -94,7 +94,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           })}
         </div>
         {level < 1 ? (
-          <div className="connbar-group connbar-time" title={tz ? `Event time (${tz})` : "This computer's time"}>
+          <div className="connbar-group connbar-time" title={tz ? `Event time (${tz})` : 'The time of the OpenArena computer'}>
             <span className="sep" aria-hidden="true" />
             <span className="connbar-time-label">Time</span>
             <span className="connbar-clock connbar-clock-wall">{clock}</span>

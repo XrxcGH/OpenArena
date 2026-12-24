@@ -86,6 +86,8 @@ describe('disk and certificate notices', () => {
     const text = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 } }] })));
     expect(text).toContain('is damaged after entry 41. It had entries up to 60,');
     expect(text).toContain('These results are missing or older: Q3, Q4. The backup in D:/backups/b still has entries up to 58. Before the next match, open Reports, check that backup, and restore it.');
+    expect(text).not.toContain('make those changes again');
+    expect(flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 }, setupChanged: true }] })))).toContain('and restore it. OpenArena keeps the damaged file. The team list or the event settings are not the same as in that backup');
     const alone = flat(sources(stubDesk({ logDamage: [{ ...lost, missingMatches: [], backup: null }] })));
     expect(alone).not.toContain('These results');
     expect(alone).toContain('OpenArena found no backup that has them. Check the results against the paper score sheets');

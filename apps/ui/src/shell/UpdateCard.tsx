@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { matchName, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { coreNow } from '../lib/coreClock.js';
 import { startOf } from '../lib/time.js';
 import { DialogStopAll } from './FieldKeys.js';
 import { Modal, Problems } from './Modal.js';
@@ -128,7 +129,7 @@ export function UpdateCard({ state }: { state: OpenArenaState }) {
       <UpdateCardView
         view={view}
         blocked={blocked}
-        now={Date.now()}
+        now={coreNow()}
         act={{
           check: () => void bridge.check(),
           load: () => void bridge.load(),

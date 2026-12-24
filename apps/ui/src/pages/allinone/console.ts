@@ -354,6 +354,8 @@ export interface FieldNow {
   held?: Pick<MatchRecord, 'match'> | null;
   /** What the audience display shows with no match on the field and none next (idleWords). */
   idle?: string;
+  /** The bracket has its champion and nothing is left to play, as the timer says (surfaces/shared/model.js allPlayed). */
+  allPlayed?: boolean;
 }
 
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
@@ -405,7 +407,7 @@ const cardWords = (kind: StatusCardKind) => `${STATUS_CARD_LABELS[kind]} card`;
 
 function timerWords(f: FieldNow): string {
   const r = f.record;
-  if (!r) return 'Waiting for the next match';
+  if (!r) return f.allPlayed && !f.next ? message('surface.allPlayed').what.replace('.', '') : 'Waiting for the next match';
   if (r.state === 'running') return f.clock || 'Running';
   if (r.state === 'loaded' || r.state === 'replayPending') return `${matchShort(r.match)}, ready`;
   if (r.state === 'aborted') return 'Stopped';
@@ -498,14 +500,16 @@ function paceOf(records: Timed[]): number | null {
  * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
  * an estimate from the pace of play once there is one, never earlier than now
  * or the published time; else the published time, or now for a playoff match
- * past its time, because OpenArena made that time itself. The playoff matches
- * after it follow as far apart as they were planned. Null when the match is not upcoming.
+ * past its time, because OpenArena made that time itself. A playoff match has no pace: its plan holds the breaks. The playoff matches
+ * after it follow as far apart as they were planned. A status `card` with a return time moves them all: none starts
+ * before play goes on. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
   nowMs: number,
   fieldId: string | null,
   matchKey: string,
+  card: { returnAt: string | null } | null = null,
 ): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
   const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
   const upcoming = matches.order
@@ -520,19 +524,20 @@ export function upcomingStart(
   const isBracket = (r: Timed) => (r.match.level === 'playoff' || r.match.level === 'final') && Number.isFinite(Date.parse(r.match.scheduledStart));
   const here = Object.values(matches.byKey).filter(onField);
   const pace = paceOf(here);
-  const playoffPace = paceOf(here.filter(isBracket));
   /** The playoff match listed before. */
   let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
+  const list: Array<{ matchKey: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
     const bracket = isBracket(record);
-    const cycle = bracket ? playoffPace : pace;
+    // The plan has the breaks in it already, so a pace would count them again.
+    const cycle = bracket ? null : pace;
     let least = bracket && nowMs - scheduled >= 60_000 ? nowMs : scheduled;
     if (bracket) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
     }
     if ((cycle === null || prev === null) && bracket && least > scheduled) out = { atMs: least, kind: 'estimate' };
     else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
@@ -542,7 +547,19 @@ export function upcomingStart(
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }
-    if (record.match.matchKey === matchKey) return out;
+    list.push({ matchKey: record.match.matchKey, ...out });
   }
-  return null;
+  const at = list.findIndex((u) => u.matchKey === matchKey);
+  if (at < 0) return null;
+  const { atMs, kind } = list[at]!;
+  const back = Date.parse(card?.returnAt ?? '');
+  if (!(back > nowMs)) return { atMs, kind };
+  // The first waits for the return, and the ones after it stay as far apart as they were.
+  let least = back;
+  for (let i = 0; i < at; i += 1) {
+    const own = list[i]!.atMs;
+    if (own === null) continue;
+    least = Math.max(own, least) + Math.min(Math.max(0, (list[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
+  }
+  return atMs === null || atMs >= least ? { atMs, kind } : { atMs: least, kind: 'estimate' };
 }

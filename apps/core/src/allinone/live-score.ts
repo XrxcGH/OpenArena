@@ -8,7 +8,8 @@
  * from the match timer, and from a request only at the commit, so the last
  * change is shown before it. A match that is posted, stops, or reloads
  * drops its live score and any pending update. A committed match keeps the last
- * one until its post, so a screen opened then shows what the others show.
+ * one until its post, so a screen opened then shows what the others show. A
+ * correction before the post shows as one more live score.
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
@@ -28,7 +29,7 @@ export interface LiveScoreDeps {
 }
 
 /** Events that may change a match's live totals. */
-const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'desk.foul.entered', 'desk.foul.changed', 'desk.foul.removed', 'desk.foul.counted']);
+const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'desk.foul.entered', 'desk.foul.changed', 'desk.foul.removed', 'desk.foul.counted', 'score.corrected']);
 
 /** Events after which a match has no live score. */
 const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.posted', 'desk.practice.closed']);
@@ -89,7 +90,8 @@ export class LiveScoreFeed {
   schedule(k: string): void {
     if (this.#stopped || this.#pending.has(k)) return;
     const gap = this.d.gapMs ?? LIVE_SCORE_GAP_MS;
-    const wait = Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now());
+    // Never longer than the gap: a clock set back would make the score wait for hours.
+    const wait = Math.min(gap, Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now()));
     const t = setTimeout(() => {
       this.#pending.delete(k);
       this.#emit(k);

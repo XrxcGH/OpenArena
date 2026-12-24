@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
 import { openCore } from '../src/open.js';
+import { stopWords } from '../src/stop-words.js';
 
 const KEY = 'shop-a';
 const PORT = 46210;
@@ -135,6 +136,34 @@ describe('the desktop Stop All key', () => {
     expect(stateOf(1)).toBe('aborted');
   });
 
+  it('stops the match after the clock was set back, also when only a later copy arrives', async () => {
+    await boot();
+    start(1);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 3_600_000 });
+    try {
+      expect(await post({ id: 'a', at: Date.now(), copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stateOf(1)).toBe('aborted');
+  });
+
+  it('names the match it stopped, and says when that one started after the press', async () => {
+    await boot();
+    start(1);
+    expect(await post({ id: 'a', at: Date.now(), copy: 1 })).toMatchObject({ stopped: 'Qualification 1' });
+    start(2);
+    expect(await post({ id: 'b', at: Date.now() - 5000, copy: 1 })).toMatchObject({ stopped: 'Qualification 2', note: 'Qualification 2 started after the press and was stopped too.' });
+  });
+
+  it('says when the match of the press was over before Stop All arrived', () => {
+    const r = (state: string, startedAt: number) => ({ q1: { state, startedAt: new Date(startedAt).toISOString(), match: { matchKey: 'q1', level: 'qualification', number: 1 } } }) as unknown as Parameters<typeof stopWords>[0];
+    const at = 1_000_000;
+    expect(stopWords(r('scoring', at - 157_000), [], at, at + 5000, 158_000).note).toContain('Qualification 1 still ran at the press, but was over');
+    expect(stopWords(r('scoring', at - 200_000), [], at, at + 5000, 158_000)).toEqual({});
+    expect(stopWords(r('scoring', at - 157_000), [], at, at + 5000, null)).toEqual({});
+  });
+
   it('says that a later match still runs when a late copy stopped only the earlier one', async () => {
     await boot();
     start(1);
@@ -145,5 +174,19 @@ describe('the desktop Stop All key', () => {
     start(2, 'f2');
     expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'], later: true });
     expect([stateOf(1), stateOf(2)]).toEqual(['aborted', 'running']);
+  });
+
+  it('acts once on a press of the button too, however many copies the page and the app send', async () => {
+    await boot();
+    const page = (press: object) => fetch(`http://127.0.0.1:${PORT}/api/robot/stop-all`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ press }) }).then((r) => r.json());
+    start(1);
+    const at = Date.now();
+    expect(await page({ id: 'p', at, copy: 1 }).catch(() => page({ id: 'p', at, copy: 1 }))).toMatchObject({ aborted: ['Q1'] });
+    start(2);
+    expect(await page({ id: 'p', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    expect(stateOf(2)).toBe('running');
+    const stop = core!.log.events.filter((e) => e.type === 'desk.robot.stopAll');
+    expect(stop).toHaveLength(1);
+    expect(stop[0]!.data).not.toHaveProperty('via');
   });
 });

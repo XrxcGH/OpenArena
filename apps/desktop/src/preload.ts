@@ -39,6 +39,17 @@ contextBridge.exposeInMainWorld('openarena', {
         return () => void ipcRenderer.removeListener('openarena:update:changed', listener);
       },
     },
+    // The Stop All button: the app goes on with a press when this page has no answer or is taken away.
+    stopAll: {
+      press: (press: { id: string; at: number }) => ipcRenderer.invoke('openarena:stop-all:press', press) as Promise<void>,
+      done: (id: string) => ipcRenderer.invoke('openarena:stop-all:done', id) as Promise<void>,
+      get: () => ipcRenderer.invoke('openarena:stop-all:get') as Promise<unknown>,
+      onNews: (cb: (news: unknown) => void) => {
+        const listener = (_e: unknown, news: unknown) => cb(news);
+        ipcRenderer.on('openarena:stop-all:news', listener);
+        return () => void ipcRenderer.removeListener('openarena:stop-all:news', listener);
+      },
+    },
     // The desktop Stop All key (F13 to F24): learn, test, arm, and turn off. Presses come back through onPressed.
     stopKey: {
       get: () => ipcRenderer.invoke('openarena:stop-key:get') as Promise<unknown>,

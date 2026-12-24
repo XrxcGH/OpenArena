@@ -1,41 +1,33 @@
 // @ts-check
 /**
- * Pit display: everything on one page for people walking past at 2 to 4
- * meters. A now strip (the match on the field with its score and clock, or
- * the last result between matches, and the match on deck), then the
- * rankings beside the schedule at the pit's dense tier. Every start time
- * says whether it is an estimate from the pace of play or the published time.
- * Team numbers and team names only, plus pits while the host has the pit list on.
+ * Pit display, for people walking past at 2 to 4 meters: the match on the
+ * field with its teams and clock (or the last result between matches), the
+ * next matches, and the rankings by page, or the alliances in the playoffs.
+ * Team numbers and team names only, plus pits while the host has the pit list on:
+ * then the list takes the whole screen after each page of rankings.
  *
- * More teams than fit turn the rankings by page. After each page of them comes
- * a page of the pit list, in larger type; nothing else rotates.
- *
- * The software credit shows in the footer and on the standby plate unless
+ * The software credit shows in the header and on the standby plate unless
  * the host turned it off on the Displays page.
  *
- * URL settings: `credit=off` hides the software credit on this screen, `motion=none`
- * removes fades, `dwell=<seconds>` sets how long each page of rankings or pits stays up.
+ * URL settings: `credit=off` hides the software credit on this screen, `reversed=1`
+ * swaps the sides, `dwell=<seconds>` sets how long each page of rankings or pits stays up.
  */
 
-import { creditOn, h, setFitText, setText, shortClock, syncCredit } from '../shared/dom.js';
+import { boardCredit, cardMark, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, sideName } from '../shared/board.js';
+import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
-import { PIT_LIST_ROWS, idlePlan } from '../shared/model.js';
-import { PIT_WORDS, SAYS, allianceTag } from '../shared/says.js';
+import { icon } from '../shared/icons.js';
+import { idlePlan, showReconnecting } from '../shared/model.js';
+import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
-import { LONG_SHORT, Rotator } from '../shared/views.js';
-import { deckCard, nowCard, pitListPages, pitTurns, rankingsNote, rankingsPages, scheduleView } from './pit-view.js';
+import { Rotator } from '../shared/views.js';
+import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
 
 /** Seconds each page of rankings or pits stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
-/** A status card message longer than this takes two smaller lines. */
-const LONG_LINE = 30;
-/** Past this many letters the event's name, a card's line of words, and the foot line step down a size. */
-const LONG_TITLE = 32;
-const LONG_WORDS = 41;
-const LONG_FOOT = 48;
-/** Past this many letters the pit list's heading, which names the area, steps down a size. */
-const LONG_AREA = 26;
-/** A screen on its side: pit.css sets larger type there, so the list never holds four teams on a row. */
+/** A status card message longer than this takes a smaller size. */
+const LONG_LINE = 34;
+/** A screen on its side: pit.css stacks the parts there, and the pit list has half the columns. */
 const onSide = matchMedia('(max-aspect-ratio: 3/4)');
 const rotator = new Rotator(DWELL_MS);
 
@@ -45,19 +37,17 @@ function render(ctx) {
   const labels = season.profile?.sides ?? [];
   const now = ctx.now();
   const credit = creditOn(state, params);
-  syncCredit(byId('credit'), credit);
+  syncCredit(byId('credit'), credit, boardCredit);
 
-  const opts = { timing: season.pack, live: ctx.live, stopped: ctx.stopped, labels, clockText: shortClock };
-  const first = nowCard(state, now, opts);
-  const deck = deckCard(state, now, opts);
-  const schedule = scheduleView(state, now, opts);
-  const ranks = rankingsPages(state);
-  // Before there is a schedule, as teams load in, the pit list has the whole width.
-  const alone = schedule.rows.length === 0 && !ranks;
-  const pits = pitListPages(state, alone && !onSide.matches);
-  const listed = pits.pages.length > 0;
+  const opts = { timing: season.pack, stopped: ctx.stopped, labels, lost: showReconnecting(ctx), clockText: shortClock };
+  const strip = pitStrip(state, now, opts);
+  const next = pitNext(state, now, opts);
+  const alliances = pitAlliances(state);
+  const ranks = alliances.length ? null : rankingsPages(state);
+  const pits = pitListPages(state, onSide.matches ? PIT_LIST_ROWS * 2 * (PIT_LIST_COLUMNS / 2) : undefined);
 
-  if (first.kind === 'none' && !deck && schedule.rows.length === 0 && !ranks && !listed) {
+  const nothing = strip.kind === 'none' && next.rows.length === 0 && !ranks && !alliances.length;
+  if (nothing && !pits.pages.length) {
     showStandby(byId('standby'), idlePlan(state).standby, credit);
     byId('venue').classList.add('fs-hidden');
     return;
@@ -65,200 +55,118 @@ function render(ctx) {
   byId('standby').classList.add('fs-hidden');
   byId('venue').classList.remove('fs-hidden');
 
-  setFitText(byId('title'), state.event?.name ?? '', LONG_TITLE);
-  setText(byId('head-note'), schedule.timesNote);
+  // The pit list comes after each page of rankings, so nobody waits through every page of the other.
+  const turn = rotator.current(pitTurns(nothing ? 0 : (ranks?.pages.length ?? 1), pits.pages.length), now) ?? '0 0';
+  const list = turn.startsWith('pits ') ? pits.pages[Number(turn.split(' ')[1])] : undefined;
+  byId('back').dataset.back = list ? 'hall' : 'field';
+  byId('now-view').classList.toggle('fs-hidden', Boolean(list));
+  byId('list-view').classList.toggle('fs-hidden', !list);
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: list ? '' : state.event?.name });
   setText(byId('wall'), shortClock(now));
 
-  renderNowCard(byId('now-card'), first);
-  const deckEl = byId('deck-card');
-  deckEl.classList.toggle('fs-hidden', !deck);
-  byId('now-strip').toggleAttribute('data-single', !deck);
-  if (deck) renderDeckCard(deckEl, deck);
-
-  // The pit list comes after each page of rankings, so nobody waits through every page of the other.
-  const turn = rotator.current(pitTurns(ranks?.pages.length ?? 0, pits.pages.length), now) ?? '0 0';
-  const onPits = turn.startsWith('pits ');
-  byId('venue').toggleAttribute('data-list', listed);
-  byId('sched-col').classList.toggle('fs-hidden', listed && alone);
-  byId('pit-table').classList.toggle('fs-hidden', !onPits);
-  byId('pit-missing').classList.toggle('fs-hidden', !onPits || !pits.missing);
-  const page = onPits ? 0 : Number(turn.split(' ')[0]);
-  const rankTable = /** @type {HTMLTableElement} */ (byId('rank-table'));
-  rankTable.classList.toggle('fs-hidden', !ranks || onPits);
-  byId('rank-empty').classList.toggle('fs-hidden', Boolean(ranks) || onPits);
-  const at = onPits ? Number(turn.split(' ')[1]) : -1;
-  const pitPage = pits.pages[at];
-  setFitText(byId('rank-title'), pitPage ? [PIT_WORDS.pits, pitPage.area].filter(Boolean).join(' \u00b7 ') : 'Rankings', LONG_AREA);
-  if (pitPage) {
-    setText(byId('rank-note'), rankingsNote('', at, pits.pages.length));
-    renderPits(/** @type {HTMLTableElement} */ (byId('pit-table')), pitPage.teams, pits);
-    setText(byId('pit-missing'), PIT_WORDS.notListed);
-  } else if (ranks) {
-    setText(byId('rank-note'), rankingsNote(ranks.asOf, page, ranks.pages.length));
-    renderRanks(rankTable, ranks.pages[page] ?? []);
-  } else {
-    setText(byId('rank-note'), '');
-    setText(byId('rank-empty'), SAYS.noRankings.what);
+  if (list) {
+    renderList(byId('list'), list.teams);
+    byId('missing').classList.toggle('fs-hidden', !pits.missing);
+    setText(byId('missing'), PIT_WORDS.notListed);
+    return;
   }
-
-  setText(byId('sched-note'), schedule.note);
-  renderSchedule(/** @type {HTMLTableElement} */ (byId('sched-table')), schedule);
-  setFitText(byId('record-line'), ranks?.label ?? '', LONG_FOOT);
+  const page = Number(turn.split(' ')[0]);
+  renderStrip(byId('strip'), strip);
+  renderNext(byId('next'), next.rows, labels);
+  if (alliances.length) renderAlliances(byId('ranks'), alliances);
+  else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : ''].filter(Boolean));
+  const live = strip.kind === 'field' ? strip : null;
+  byId('bar').classList.toggle('fs-hidden', !live);
+  if (live) renderBar(byId('bar'), live.bar, live.lost);
 }
 
-/** True when `el` already shows `input`; else remembers it. @param {HTMLElement} el @param {unknown} input */
-function same(el, input) {
-  const key = JSON.stringify(input);
-  if (el.dataset.key === key) return true;
-  el.dataset.key = key;
-  return false;
+/** @param {HTMLElement} el @param {import('./pit-view.js').PitStrip} strip */
+function renderStrip(el, strip) {
+  el.dataset.kind = strip.kind;
+  if (strip.kind === 'card') {
+    if (same(el, strip)) return;
+    el.replaceChildren(h('b', {}, icon('clock'), strip.word), ...(strip.message ? [h('p', { 'data-long': strip.message.length > LONG_LINE }, strip.message)] : []), ...(strip.back ? [h('span', {}, strip.back)] : []));
+    return;
+  }
+  if (strip.kind === 'none') {
+    if (!same(el, strip)) el.replaceChildren(h('b', {}, 'NO MATCH ON THE FIELD'));
+    return;
+  }
+  const order = leftToRight(strip.sides);
+  if (!same(el, [strip.kind, strip.small, strip.code, order])) {
+    el.replaceChildren(
+      h('div', { class: 'm', 'data-long': strip.code.length > 3 }, h('small', {}, strip.small), ink(strip.code)),
+      ...order.map((side, i) => {
+        // A posted score takes the room of a team that sat out.
+        const out = side.out && side.score === null ? outBox(side.out, 'SITS OUT') : null;
+        const numbers = side.teams.map((t) => h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null));
+        const score = side.score === null ? null : h('span', { class: 'n pts', 'data-long': side.score > 999 && side.teams.length > 2 }, String(side.score));
+        const words = h('div', { class: 'who' }, sideName(side), h('div', { class: 'tm n', 'data-count': String(numbers.length + (out ? 1 : 0)) }, ...(i && out ? [out] : []), ...numbers, ...(!i && out ? [out] : [])));
+        return h('div', { class: 'h', 'data-side': side.id, 'data-at': i ? 'right' : 'left' }, ...(i && score ? [score, words] : [words, score]));
+      }),
+      h('div', { class: 'at' }),
+    );
+  }
+  const plate = /** @type {HTMLElement | null} */ (el.lastElementChild);
+  if (plate) renderPlate(plate, strip.plate, { ...(onSide.matches ? { w: 330, h: 116, p: 24 } : { w: 350, h: 178, p: 26 }), bare: strip.plate.icon !== 'stop' && strip.plate.icon !== 'noscreen' });
 }
 
-/** A card's line of words. @param {string} label */
-const wordsLine = (label) => h('span', { class: 'nl', 'data-long': label.length > LONG_WORDS }, label);
-
-/** A match's short name: "M13 replay" takes two small lines. @param {string} short */
-const shortName = (short) => h('span', { class: 'qt', 'data-long': short.length > LONG_SHORT }, short);
-
-/**
- * The first card: its line of words, then the match, the mini score with a
- * bar and the word on each side, and the clock or time at the right.
- * @param {HTMLElement} el
- * @param {import('./pit-view.js').NowCard} card
- */
-function renderNowCard(el, card) {
-  if (same(el, card)) return;
-  el.dataset.kind = card.kind;
-  const sides = card.sides;
-  const mini = sides
-    ? h(
-        'span',
-        { class: 'mini-score' },
-        ...sides.flatMap((s, i) => {
-          // The full label ("Red, alliance 1") is the side's name for a reader. In the playoffs the bar carries the
-          // alliance number: the strip has no room for a tag beside the word once scores reach three digits.
-          const word = h('span', { class: 'lbl ink', 'aria-label': s.label }, s.word);
-          const score = h('span', { class: 'v' }, String(s.score));
-          const bar = h('span', { class: 'chipbar', 'data-side': s.id, 'data-alliance': s.alliance === null ? undefined : String(s.alliance) });
-          // The first side reads bar, word, score; the second score, word, bar, so the bars sit on the outer edges.
-          const parts = i === 0 ? [bar, word, score] : [score, word, bar];
-          return i > 0 ? [h('span', { class: 'vsep' }), ...parts] : parts;
-        }),
-      )
-    : null;
-  const right = card.time || card.timeLabel ? h('span', { class: 'pt' }, card.time ? h('b', { class: 'mono' }, card.time) : null, card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null;
+/** @param {HTMLElement} el @param {import('./pit-view.js').NextRow[]} rows @param {import('../shared/model.js').SideLabel[]} labels */
+function renderNext(el, rows, labels) {
+  if (same(el, [rows, labels])) return;
+  const heads = leftToRight(rows[0]?.sides.map((s) => s.id) ?? []);
   el.replaceChildren(
-    wordsLine(card.label),
-    h('div', { class: 'nr' }, card.short ? shortName(card.short) : null, mini, card.line ? h('span', { class: 'nline', 'data-long': card.line.length > LONG_LINE }, card.line) : null, right),
-  );
-}
-
-/** @param {HTMLElement} el @param {import('./pit-view.js').DeckCard} card */
-function renderDeckCard(el, card) {
-  if (same(el, card)) return;
-  el.replaceChildren(
-    wordsLine(card.label),
-    h('div', { class: 'nr' }, shortName(card.short), card.time ? h('span', { class: 'pt' }, h('b', { class: 'mono' }, card.time), card.timeLabel ? h('span', { class: 'lbl' }, card.timeLabel) : null) : null),
-  );
-}
-
-/**
- * One page of rankings: Rank, Team, Name, Score, W-L-T. The top three rank
- * cells carry the accent fill.
- * @param {HTMLTableElement} table
- * @param {Array<{ rank: number, team: string, name: string, score: string, record: string, top: boolean }>} rows
- */
-function renderRanks(table, rows) {
-  if (same(table, rows)) return;
-  const cols = h('colgroup', {}, h('col', { class: 'c-rank' }), h('col', { class: 'c-team' }), h('col', {}), h('col', { class: 'c-score' }), h('col', { class: 'c-record' }));
-  const head = h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Rank'), h('th', { scope: 'col' }, 'Team'), h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col', class: 'r' }, 'Score'), h('th', { scope: 'col', class: 'r' }, 'W-L-T')));
-  const body = h(
-    'tbody',
-    {},
+    h('div', { class: 'r sides' }, h('div', {}), h('div', { class: 'st' }, rows.some((r) => r.time) ? 'STARTS' : ''), ...heads.map((id) => h('div', { 'data-side': id }, (labels.find((l) => l.id === id)?.label ?? id).toUpperCase()))),
     ...rows.map((r) =>
       h(
-        'tr',
-        {},
-        h('td', { class: 'm' }, h('span', { class: 'rkc', 'data-top': r.top }, String(r.rank))),
-        h('td', { class: 'm' }, r.team),
-        h('td', { class: 'dim', dir: 'auto' }, r.name),
-        h('td', { class: 'm r' }, r.score),
-        h('td', { class: 'r mono' }, r.record),
+        'div',
+        { class: 'r', 'data-first': r.first },
+        h('div', { class: 'm', 'data-four': r.code.length === 4, 'data-long': r.code.length > 4 }, r.code),
+        h('div', { class: 'w', 'data-long': r.time.length > 5 }, r.first ? h('small', {}, 'NEXT') : null, h('span', {}, r.time)),
+        ...leftToRight(r.sides).map((s) => h('div', { class: 'sd', 'data-side': s.id }, ...lineCells(s))),
       ),
     ),
+    ...(rows.length ? [] : [h('p', { class: 'none-left' }, 'NO MORE MATCHES')]),
   );
-  table.replaceChildren(cols, head, body);
 }
 
-/**
- * One page of the pit list: Team, the name when there is room, and Pit, for
- * each team in a row.
- * @param {HTMLTableElement} table
- * @param {Array<{ team: string, name: string, pit: string }>} teams
- * @param {{ names: boolean, across: number }} view
- */
-function renderPits(table, teams, { names, across }) {
-  if (same(table, [teams, names, across])) return;
-  /** @type {Array<{ team: string, name: string, pit: string }[]>} */
-  const stacks = Array.from({ length: across }, (_, i) => teams.slice(i * PIT_LIST_ROWS, (i + 1) * PIT_LIST_ROWS));
-  const cols = h('colgroup', {}, ...stacks.flatMap(() => [h('col', { class: 'c-team' }), names ? h('col', {}) : null, h('col', { class: 'c-pit' })]));
-  const head = h('thead', {}, h('tr', {}, ...stacks.flatMap(() => [h('th', { scope: 'col' }, 'Team'), names ? h('th', { scope: 'col' }, 'Name') : null, h('th', { scope: 'col', class: 'pit-no' }, 'Pit')])));
-  const body = h(
-    'tbody',
-    {},
-    ...(stacks[0] ?? []).map((_, row) =>
-      h(
-        'tr',
-        {},
-        ...stacks.flatMap((stack) => {
-          const t = stack[row];
-          return [h('td', { class: 'm' }, t?.team ?? ''), names ? h('td', { class: 'dim', dir: 'auto' }, t?.name ?? '') : null, h('td', { class: 'm pit-no' }, t?.pit ?? '')];
-        }),
-      ),
-    ),
+/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string }>} rows @param {string[]} notes */
+function renderRanks(el, rows, notes) {
+  if (same(el, [rows, notes])) return;
+  el.removeAttribute('data-alliances');
+  el.replaceChildren(
+    h('div', { class: 'r hd' }, h('span', {}, 'RANK'), h('span', {}, 'TEAM'), h('span', {}, 'RP')),
+    ...rows.map((r) => h('div', { class: 'r' }, h('span', { class: 'k' }, String(r.rank)), h('span', {}, r.team), h('span', { class: 'p' }, r.score))),
+    ...(rows.length ? [h('div', { class: 'foot' }, ...notes.map((n) => h('span', {}, n)))] : [h('p', { class: 'none-left' }, 'NO RANKINGS YET')]),
   );
-  table.replaceChildren(cols, head, body);
 }
 
-/**
- * The schedule: Match, Starts, then each side's teams behind its bar. The
- * on-deck row carries the accent fill.
- * @param {HTMLTableElement} table
- * @param {ReturnType<typeof scheduleView>} view
- */
-function renderSchedule(table, view) {
-  if (same(table, view)) return;
-  table.dataset.teams = String(view.teams);
-  const cols = h('colgroup', {}, h('col', { class: 'c-match' }), h('col', { class: 'c-time' }), ...view.sides.map(() => h('col', {})));
-  const head = h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Match'), h('th', { scope: 'col' }, 'Starts'), ...view.sides.map((s) => h('th', { scope: 'col' }, s.label))));
-  const body = h(
-    'tbody',
-    {},
-    ...view.rows.map((r) =>
-      h(
-        'tr',
-        { 'data-here': r.here },
-        h('td', { class: 'm', 'data-long': r.short.includes(' ') }, r.short.replace(' replay ', ' R').replace(' replay', ' R')),
-        h('td', { class: 'm' }, r.time),
-        ...view.sides.map((s) => {
-          const side = r.sides.find((x) => x.id === s.id);
-          const teams = side?.teams ?? [];
-          // A playoff side carries its alliance in its bar: "A1", or the number alone where three teams leave no room.
-          const alliance = side && side.alliance !== null ? side.alliance : null;
-          return h(
-            'td',
-            {},
-            h(
-              'span',
-              { class: 'sd', 'data-side': s.id, 'data-alliance': alliance === null ? undefined : allianceTag(alliance), 'data-alliance-n': alliance === null ? undefined : String(alliance) },
-              ...teams.map((t) => h('span', { class: 'sn' }, t)),
-            ),
-          );
-        }),
-      ),
+/** @param {HTMLElement} el @param {ReturnType<typeof pitAlliances>} rows */
+function renderAlliances(el, rows) {
+  if (same(el, rows)) return;
+  el.toggleAttribute('data-alliances', true);
+  el.replaceChildren(
+    h('div', { class: 'r hd' }, h('span', {}, 'ALLIANCES')),
+    ...rows.map((r) => h('div', { class: 'r', 'data-out': r.out }, h('span', { class: 'k' }, String(r.alliance)), h('span', { class: 'ts', 'data-count': String(r.teams.length) }, ...r.teams.map((t) => h('span', {}, t)), r.out ? h('b', {}, 'OUT') : null))),
+  );
+}
+
+/** @param {HTMLElement} el @param {Array<{ team: string, name: string, pit: string }>} teams */
+function renderList(el, teams) {
+  const rows = onSide.matches ? PIT_LIST_ROWS * 2 : PIT_LIST_ROWS;
+  const columns = Math.max(onSide.matches ? 2 : 3, Math.ceil(teams.length / rows));
+  if (same(el, [teams, rows, columns])) return;
+  // With three columns or fewer there is room for the names.
+  const named = columns <= (onSide.matches ? 2 : 3);
+  // A long pit label needs the room of the word PIT.
+  const word = teams.some((t) => t.pit.length > 4) ? '' : 'PIT';
+  el.style.setProperty('--columns', String(columns));
+  el.style.setProperty('--rows', String(rows));
+  el.replaceChildren(
+    ...Array.from({ length: columns }, (_, c) =>
+      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, t.pit)))),
     ),
   );
-  table.replaceChildren(cols, head, body);
 }
 
 startSurface({

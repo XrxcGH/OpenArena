@@ -19,7 +19,7 @@ export interface PlayoffPace {
   resetMs: number;
   /** An alliance's rest from the commit of its match (from the end of the match once the result is corrected) to its next start. FTC manual 13.7.2 counts from the end of the match and T406 from the post. */
   restMs: number;
-  /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. */
+  /** The season's breaks: how long before a bracket entry's first match, by entry id, from the post of the match before it. The bracket's first match has none before it, so its break starts when it is scheduled. */
   breaksMs: Readonly<Record<string, number>>;
 }
 
@@ -126,7 +126,7 @@ function walk(state: OpenArenaState, pace: PlayoffPace, nowMs: number, leastBefo
     const planned = Date.parse(r.match.scheduledStart);
     const isNew = !Number.isFinite(planned);
     const pause = r.match.number === 1 ? pace.breaksMs[s.seriesId] : undefined;
-    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? breakFrom(r.match) + pause : 0);
+    const least = Math.max(isNew ? nowMs + pace.resetMs : nowMs, fieldFree.get(r.match.fieldId) ?? 0, rested.get(s.red) ?? 0, rested.get(s.blue) ?? 0, pause ? Math.max(breakFrom(r.match), isNew && overs.length === 0 ? nowMs : -Infinity) + pause : 0);
     leasts[key] = least;
     const freed = leastBefore?.[key] === undefined ? 0 : leastBefore[key] - least;
     const wanted = freed > 0 ? Math.min(planned, Math.max(planned - freed, nowMs + pace.resetMs)) : planned;

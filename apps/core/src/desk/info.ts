@@ -86,6 +86,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
         unsaved: deps.unsaved(),
         unsavedKept: deps.unsavedKept(),
         logDamage: deps.logDamage(),
+        backupsUnread: deps.backupsUnread(),
         setupRepairs: deps.events.repairs,
         snapshotOk: deps.snapshotOk(),
         loopLagMs: Math.round(deps.loop().lagMs),

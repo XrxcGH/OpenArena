@@ -37,6 +37,7 @@ import {
   type StationView,
   type Transport,
 } from '@openarena/robocol';
+import { stopWords, type StopWords } from './stop-words.js';
 import { BenchService, type BenchView } from './bench/service.js';
 import { readWifi, type WifiInfo } from './bench/wifi.js';
 import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
@@ -103,6 +104,8 @@ export interface RobotServiceDeps {
   eventKey: () => string;
   /** AUTO, transition, and TELEOP lengths from the event's season pack; absent: the FTC game manual timing. */
   matchTiming?: () => Partial<MatchTiming> | null;
+  /** How long a match runs, in ms. Absent or null: not known. */
+  matchMs?: () => number | null;
   append: (input: EnvelopeInput) => unknown;
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
@@ -197,7 +200,7 @@ export interface StopForCloseResult {
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true } & StopWords
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -240,9 +243,11 @@ export class RobotService {
   private bench: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
-  /** The answers to the last presses of the desktop Stop All key, by press id: the app sends copies until one is answered. */
+  /** The answers to the last presses of Stop All, by press id: the page and the app send copies until one is answered. */
   private readonly presses = new Map<string, RobotResult>();
   private readonly startedAt = Date.now();
+  /** The start on a clock nobody can set. */
+  private readonly startedTick = performance.now();
   /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
   private readonly leftRunning: ReadonlyMap<string, string | null>;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
@@ -496,7 +501,7 @@ export class RobotService {
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
-    if (action === 'stop-all') return body.via === 'desktopKey' ? this.stopKeyPress(actor.label, body.press) : this.stopAll(actor.label);
+    if (action === 'stop-all') return this.stopPress(actor.label, body.press, body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
     if (action === 'disable') {
       this.stopGen += 1;
@@ -574,17 +579,19 @@ export class RobotService {
   }
 
   /**
-   * One press of the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
-   * stops everything, like the button. Only a later copy that finds a core started after the press looks at the time:
+   * One press of the Stop All button or the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
+   * stops everything. Only a later copy that finds a core started after the press looks at the time:
    * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
    */
-  private stopKeyPress(byRole: string, raw: unknown): RobotResult {
+  private stopPress(byRole: string, raw: unknown, via?: 'desktopKey'): RobotResult {
     const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
-    if (typeof press.id !== 'string') return this.stopAll(byRole, 'desktopKey');
+    if (typeof press.id !== 'string') return this.stopAll(byRole, via);
     const done = this.presses.get(press.id);
     if (done) return done.ok ? { ...done, view: this.view() } : done;
-    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
-    const r = this.stopAll(byRole, 'desktopKey', 'stopAll', late ? (press.at as number) : undefined);
+    // Counted back from now too: with a clock set back since the start, every press looks older than the start.
+    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < Math.min(this.startedAt, Date.now() - (performance.now() - this.startedTick));
+    const stop = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
+    const r: RobotResult = stop.ok ? { ...stop, ...stopWords(this.deps.getState().matches.byKey, stop.aborted ?? [], typeof press.at === 'number' ? press.at : null, Date.now(), this.deps.matchMs?.() ?? null) } : stop;
     this.presses.set(press.id, r);
     if (this.presses.size > PRESSES_KEPT) this.presses.delete(this.presses.keys().next().value!);
     return r;

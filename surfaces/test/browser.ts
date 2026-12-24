@@ -156,7 +156,8 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('${page === 'ref' || page === 'score' ? '.stage .tb' : '.arena'}')].some((el) => !el.classList.contains('fs-hidden'))`);
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb' : '.arena, #selection';
+      await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
     },
     async visit(url, size, ready, cookies) {
       await send('Page.navigate', { url: 'about:blank' });

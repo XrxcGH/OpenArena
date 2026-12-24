@@ -16,6 +16,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
+import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
@@ -233,7 +234,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cardPoints: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
   }
   return out;
 }
@@ -488,6 +489,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
       // The crew's fouls, answers, and cards stay out too.
       const { pits: _pits, crew: _crew, ...state } = deps.getState();
+      // The desk page counts its clocks by the core's own time.
+      res.setHeader('Date', now().toUTCString());
       return sendJson(res, 200, state);
     }
     if (path === '/api/public-state') {
