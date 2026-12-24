@@ -81,6 +81,21 @@ describe('client.js hello', () => {
     expect(fetches).toBe(2);
     expect(ws.sent.at(-1)).toEqual({ t: 'resume', stream: 'openarena:unconfigured', afterSeq: 25 });
   });
+
+  it('reloads everything when the core changed what was already out, though the sequence is the same', async () => {
+    const c = core();
+    const ws = FakeSocket.last!;
+    ws.receive({ ...hello(10), rewrites: 0 });
+    await vi.advanceTimersByTimeAsync(100);
+    ws.receive({ ...hello(10), rewrites: 0 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.fetches).toBe(1);
+    for (const fetches of [2, 2]) {
+      ws.receive({ ...hello(10), rewrites: 1 });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(c.fetches).toBe(fetches);
+    }
+  });
 });
 
 /** A core the test can take down: each state fetch is counted, and fails while `down`. */

@@ -725,10 +725,14 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       resending = true;
       resend(stream, afterSeq, true);
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
+    const { rewrites } = deps.bus;
+    // A page from before `rewrites` loads everything when the core's start is another one, so it names that here too.
+    const startedAt = deps.startedAt && (rewrites === 0 ? deps.startedAt : `${deps.startedAt}/${rewrites}`);
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, rewrites, ...(startedAt ? { startedAt } : {}) });
     const unsubscribe = deps.bus.subscribe((event, late) => {
-      // A link counts by seq, so it would leave this one out: it loads the state again.
-      if (late) return void ((live || resending) && (event.visibility === 'public' || changesPublicState(event, deps.getState())) && send({ t: 'reload', reason: 'late' }));
+      // A link counts by seq, so it would leave this one out: it loads the state again. Also one that has not asked for
+      // anything yet: its hello was from before this.
+      if (late) return void ((event.visibility === 'public' || changesPublicState(event, deps.getState())) && send({ t: 'reload', reason: 'late' }));
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });

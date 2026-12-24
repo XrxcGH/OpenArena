@@ -67,6 +67,7 @@ export class EventBus {
   #ring: AnyEnvelope[] = [];
   #listeners = new Set<BusListener>();
   #renumbered = new Set<() => void>();
+  #rewrites = 0;
 
   constructor(readonly size = RING_SIZE) {}
 
@@ -74,6 +75,7 @@ export class EventBus {
     let at = this.#ring.length;
     while (at > 0 && this.#ring[at - 1]!.stream === event.stream && this.#ring[at - 1]!.seq > event.seq) at -= 1;
     const late = at < this.#ring.length;
+    if (late) this.#rewrites += 1;
     this.#ring.splice(at, 0, event);
     if (this.#ring.length > this.size) this.#ring.splice(0, this.#ring.length - this.size);
     for (const listener of this.#listeners) {
@@ -92,8 +94,17 @@ export class EventBus {
 
   /** The disk refused events that had a seq, so what went out after them (`held`) has a new one. Whoever counts by seq starts again. */
   renumber(stream: string, savedSeq: number, held: readonly AnyEnvelope[]): void {
+    this.#rewrites += 1;
     this.#ring = [...this.#ring.filter((e) => e.stream !== stream || e.seq <= savedSeq), ...held];
     for (const listener of this.#renumbered) listener();
+  }
+
+  /**
+   * How often the log changed at or before a seq that was already out: an event that came late, or stops with a new
+   * seq. A screen that was away meanwhile cannot tell from its last seq what it missed.
+   */
+  get rewrites(): number {
+    return this.#rewrites;
   }
 
   onRenumber(listener: () => void): void {

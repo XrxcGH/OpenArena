@@ -13,7 +13,7 @@ import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, now?: number, beatMs?: number }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
@@ -151,6 +151,8 @@ export function connect(options) {
   let lastSeq = 0;
   /** @type {string | null} The core start the client last loaded from. */
   let startedAt = null;
+  /** How often the core had changed what was already out (its hello's `rewrites`) at the last load of everything. */
+  let rewrites = 0;
   let delay = 500;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let refresh = null;
@@ -162,6 +164,8 @@ export function connect(options) {
   let log = 0;
   /** The sequence of the state the screen shows; -1 before the first of this log. */
   let loadedSeq = -1;
+  /** The fetch that brought that state. */
+  let loadedBy = 0;
   /** True once a state has landed: the page has a picture, which may be old. */
   let drawn = false;
   /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
@@ -228,8 +232,10 @@ export function connect(options) {
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
     if (from !== log) return;
-    if (state.meta.lastSeq < loadedSeq || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
+    // At the same sequence, the one asked first is the older one: an event may have been saved late between them.
+    if (state.meta.lastSeq < loadedSeq || (state.meta.lastSeq === loadedSeq && mine < loadedBy) || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    loadedBy = mine;
     ahead = ahead.filter((ev) => ev.seq > loadedSeq);
     unsettled = unsettled.filter((ev) => ev.seq > loadedSeq);
     drawn = true;
@@ -320,12 +326,14 @@ export function connect(options) {
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
-        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
+        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt) || (msg.rewrites ?? 0) !== rewrites) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
           // So is a core that started again: two setup events share one stream name.
+          // So is one that saved an event late or gave stops a new number while this page was away: its last sequence says nothing of it.
           stream = msg.stream;
           startedAt = msg.startedAt ?? null;
+          rewrites = msg.rewrites ?? 0;
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;
