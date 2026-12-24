@@ -50,7 +50,7 @@ export function layoutOf(paths) {
   const has = (/** @type {string} */ f) => fields.has(f);
   const sides = new Set(ids.flatMap((p) => (p[0] === 'f' ? [] : [p[1] ?? ''])));
   const fits = sides.size < 2 && [...fields].every((f) => KNOWN.includes(f));
-  return { kind: !fits ? null : has('teleopFuel') ? 'frc' : has('teleopTips') ? 'ftc' : has('flowerElements') && !sides.size ? 'flowers' : null, side: [...sides][0] ?? null, climbs: has('towerLevel'), flowers: has('flowerElements') };
+  return { kind: !fits ? null : has('teleopFuel') ? 'fuel' : has('teleopTips') ? 'tips' : has('flowerElements') && !sides.size ? 'flowers' : null, side: [...sides][0] ?? null, climbs: has('towerLevel'), flowers: has('flowerElements') };
 }
 
 /** The four FLOWERS where the FTC manual draws them, seen from the audience with red on the left. */
@@ -176,7 +176,7 @@ export function startHand() {
   const toCheck = () => {
     const m = match();
     const l = shape();
-    if (l.kind !== 'ftc') return [];
+    if (l.kind !== 'tips') return [];
     const teams = m.sides.find((/** @type {any} */ s) => s.id === l.side)?.teams ?? [];
     const park = robotPaths(m.paths, l.side ?? '', 'teleopPark');
     return /** @type {Array<[string, string, string]>} */ ([
@@ -335,7 +335,7 @@ export function startHand() {
     };
     const l = shape();
     return [
-      top(l.kind === 'ftc' ? [tabBar([['auto', 'AUTO'], ['teleop', 'TELEOP'], ['flowers', 'FLOWERS']])] : []),
+      top(l.kind === 'tips' ? [tabBar([['auto', 'AUTO'], ['teleop', 'TELEOP'], ['flowers', 'FLOWERS']])] : []),
       plate({ y: 122, w: 230, h: 92, size: 50, clock, st: trouble(), bar: season }),
       h('section', { class: 'fws' }, ...[0, 1, 2, 3].map(flower), h('div', { class: 'mid' }, h('div', { class: 'fld' }, fieldMap(), ...SPOTS.map(([, x, y], i) => h('b', { class: `num ${own(i)}`, style: `left:${(((turn ? 100 - Number(x) : Number(x)) + 12) / 124) * 100}%;top:${(((turn ? 100 - Number(y) : Number(y)) + 8) / 116) * 100}%` }, String(n(i))))), h('span', { class: 'lab' }, turn ? 'FAR SIDE' : 'AUDIENCE'), btn('', () => { ui.turned = !turn; save('turned', ui.turned); redraw(); }, icon('redo'), 'TURN VIEW'), h('div', { class: 'fpt' }, ...['red', 'blue'].map((s) => h('span', { class: s }, h('b', { class: 'num' }, String(worth(s))), 'PTS'))))),
       foot([status(), score()], [undoBtn(), doneBtn()]),
@@ -374,7 +374,7 @@ export function startHand() {
     foot([note('check', 'READY')], []),
   ];
 
-  /** @returns {'station' | 'wait' | 'stopped' | 'sent' | 'frc' | 'ftc' | 'flowers'} */
+  /** @returns {'station' | 'wait' | 'stopped' | 'sent' | 'fuel' | 'tips' | 'flowers'} */
   const pageOf = () => {
     const c = entry.context;
     if (c && !c.station) return 'station';
@@ -385,8 +385,8 @@ export function startHand() {
     const final = m.myEntry?.final === true || entry.finalQueued(m.matchKey);
     if ((s === 'scoring' || s === 'underReview') && final && !m.sentBack && ui.reopened !== m.matchKey && !ui.busy) return 'sent';
     const l = shape();
-    if (l.kind === 'ftc' && tab() === 'flowers') return 'flowers';
-    return /** @type {'frc' | 'ftc' | 'flowers' | null} */ (l.kind) ?? 'wait';
+    if (l.kind === 'tips' && tab() === 'flowers') return 'flowers';
+    return /** @type {'fuel' | 'tips' | 'flowers' | null} */ (l.kind) ?? 'wait';
   };
 
   const boxOf = () => {
@@ -416,17 +416,17 @@ export function startHand() {
     const p = pageOf();
     const m = match();
     const c = clock();
-    const x = p === 'frc' && stateOf(m) === 'running' ? hub() : null;
+    const x = p === 'fuel' && stateOf(m) === 'running' ? hub() : null;
     const off = Boolean(x && !x.on && !x.late && tab() === 'teleop');
     const side = tone(shape().side ?? '');
     const back = m?.sentBack && m.myEntry?.final !== true;
     return {
-      name: `${p === 'flowers' || p === 'ftc' ? 'ftc' : p}|${m?.matchKey ?? ''}`,
+      name: `${p === 'flowers' || p === 'tips' ? 'tips' : p}|${m?.matchKey ?? ''}`,
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
-      cls: p === 'frc' || p === 'ftc' ? `side ${side} scr${off ? ' off' : ''}${p === 'frc' && !shape().climbs ? ' nob' : ''}` : side,
+      cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
       key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
-        ...(p === 'station' ? stationPage() : p === 'wait' ? waitPage(m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')) : p === 'sent' ? sentPage() : p === 'frc' ? frcPage() : p === 'ftc' ? ftcPage() : flowersPage()),
+        ...(p === 'station' ? stationPage() : p === 'wait' ? waitPage(m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         entry.held.length ? toast({ bad: true, text: `Not taken: ${entry.held[0]?.title}. ${entry.held[0]?.says}`, more: [btn('', () => { ui.box = { kind: 'held' }; redraw(); }, 'LOOK')], close: () => { ui.box = { kind: 'held' }; redraw(); } })
           : entry.taken ? h('div', { class: 'toast bad1', role: 'alert' }, icon('warn'), h('span', {}, entry.taken))
           : back ? h('div', { class: 'toast bad1', role: 'alert' }, icon('undo'), h('span', {}, `The head referee sent it back${m.sentBack.reason ? `: ${m.sentBack.reason}` : ''}. Check it, then press DONE.`))
