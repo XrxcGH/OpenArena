@@ -351,7 +351,10 @@ export function correctionBody(matchKey: string, values: Record<string, unknown>
 /** The question before a correction that needs one, scrolled into view: it opens under a long form. */
 export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => box.current?.scrollIntoView({ block: 'nearest' }), [question]);
+  // In braces: scrollIntoView returns a promise in newer Chromium, and React would call it as the cleanup.
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest' });
+  }, [question]);
   return (
     <div ref={box}>
       <Callout kind="warn" role="alert">

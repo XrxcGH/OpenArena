@@ -221,7 +221,7 @@ describe('start reasons and stop lines', () => {
       answer({ saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } });
       expect(await stopAll()).toEqual({ refused: ['This Stop All is not saved.'], says: '' });
       answer({});
-      expect((await stopAll()).says).toBe('Stop All logged. No robot is connected to OpenArena.');
+      expect((await stopAll()).says).toBe('Stop All logged. No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.');
     } finally {
       vi.unstubAllGlobals();
     }

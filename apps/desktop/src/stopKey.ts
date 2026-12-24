@@ -156,7 +156,7 @@ export function stopAllOutcome(accelerator: string, status: number, body: unknow
   // The Events home, while an event with a running match waits to open.
   if (stops.length === 0 && typeof b.waits?.says === 'string') return b.waits.saved === false ? { ok: false, says: b.waits.says } : { ok: true, says: `Stop All sent from the desk key (${accelerator}). ${b.waits.says}` };
   // No robot linked (always so on an FRC event): never point anyone at robot tiles.
-  if (stops.length === 0) return { ok: true, says: `Stop All sent from the desk key (${accelerator}). No robot is connected to OpenArena; any running match is stopped.` };
+  if (stops.length === 0) return { ok: true, says: `Stop All sent from the desk key (${accelerator}). Any running match is stopped. No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.` };
   if (refused.length > 0) return { ok: false, says: `Stop All sent from the desk key (${accelerator}), but OpenArena could not send STOP to every robot: ${refused.join(' ')} Call for the team STOP.` };
   return { ok: true, says: `Stop All sent from the desk key (${accelerator}). Watch each robot tile.` };
 }
