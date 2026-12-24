@@ -384,14 +384,29 @@ const LONGEST_OFFERED_CYCLE_SEC = 30 * 60;
  * The time between starts to offer when nobody gave one: the season's own, or
  * over several days the longest whole minutes at which every team still gets
  * as many matches. So a low limit does not end the event on the first morning.
+ * A last day with less than half the matches of the days before it is left out when they fit without it.
  */
 export function offeredCycleSec(input: ScheduleFitInput, shape: ScheduleShape): number {
   const own = planScheduleFit(input, shape);
   const read = readDays(new Clock(input.timeZone), input.days);
   if (!own.ok || 'problems' in read || read.plans.length < 2) return input.cycleTimeSec;
   const inTurn = Math.floor(input.teams.length / (shape.sideIds.length * shape.teamsPerSide));
-  const longest = cycleFor({ ...input, cycleTimeSec: LONGEST_OFFERED_CYCLE_SEC + 1 }, read.plans, inTurn, own.plan.facts.fieldsTogether, own.plan.facts.matches) ?? 0;
-  return Math.max(input.cycleTimeSec, Math.floor(longest / 60) * 60);
+  const { fieldsTogether, matches } = own.plan.facts;
+  /** The longest over the first `days` days, or null when they do not hold every match. */
+  const longest = (days: number): number | null => {
+    const sec = Math.floor((cycleFor({ ...input, cycleTimeSec: LONGEST_OFFERED_CYCLE_SEC + 1 }, read.plans.slice(0, days), inTurn, fieldsTogether, matches) ?? 0) / 60) * 60;
+    return sec < input.cycleTimeSec ? null : sec;
+  };
+  let best = longest(read.plans.length) ?? input.cycleTimeSec;
+  for (;;) {
+    const at = planScheduleFit({ ...input, cycleTimeSec: best }, shape);
+    const used = at.ok ? at.plan.facts.days.map((d) => d.matches).filter((n) => n > 0) : [];
+    const last = used.pop() ?? 0;
+    if (used.length === 0 || last * 2 * used.length >= used.reduce((a, b) => a + b, 0)) return best;
+    const shorter = longest(used.length);
+    if (shorter === null || shorter >= best) return best;
+    best = shorter;
+  }
 }
 
 /** Works out the start times and the matches per team. Quick: it deals no teams. */
