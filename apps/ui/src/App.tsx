@@ -77,8 +77,8 @@ export function App() {
     let cancelled = false;
     const tick = async () => {
       try {
-        const state = await fetchState();
-        if (!cancelled) setStatus({ kind: 'up', state });
+        const up = await fetchState();
+        if (!cancelled) setStatus({ kind: 'up', ...up });
       } catch {
         if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
       }
@@ -287,7 +287,7 @@ export function App() {
         <div className="main">
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
-          <ClockBackNotice state={state} now={now.getTime()} />
+          <ClockBackNotice state={state} now={status.kind === 'up' ? status.coreNow : undefined} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>
