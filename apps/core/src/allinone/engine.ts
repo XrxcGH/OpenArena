@@ -266,6 +266,21 @@ export class Engine {
     return this.#write(type, data, { visibility: 'private', ...(by ? { by } : {}) });
   }
 
+  /** An emergency call from a tablet, or its answer. It acts before the log has it. */
+  writeCall(type: 'desk.emergency.called' | 'desk.emergency.answered', data: object, by: string): AnyEnvelope {
+    return this.#write(type, data, { visibility: 'private', by, safety: true });
+  }
+
+  /** Who a tablet is, for a call to the desk: the place in the crew, else the scorer station it says it is. */
+  callerOf(actor: Actor, stationId: unknown): { id: string | null; label: string; fieldId: string | null } {
+    const seat = this.crew?.placeOf(actor);
+    if (seat) return seat;
+    const station = this.stations().find((s) => s.stationId === stationId);
+    const fields = this.settings()?.fields ?? [];
+    const fieldId = fields.length === 1 ? fields[0]!.fieldId : null;
+    return station ? { id: station.stationId, label: station.label.toUpperCase(), fieldId } : { id: null, label: 'A TABLET WITH NO PLACE', fieldId };
+  }
+
   /** Writes one of the crew's events (crew.ts), private unless it is public by nature. */
   writeCrew(type: EventType, data: object, by: string, matchKey?: string, visibility: Visibility = 'private'): AnyEnvelope {
     return this.#write(type, data, { visibility, by, ...(matchKey !== undefined ? { matchKey } : {}) });

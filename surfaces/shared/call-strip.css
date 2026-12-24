@@ -1,0 +1,9 @@
+/* EMERGENCY on the referee and scorer tablets (call-desk.js): always the foot of the screen, never scaled with the page. */
+.call-strip { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; z-index: 60; display: flex; align-items: center; gap: 18px; padding: 0 12px 0 4px; background: #111; color: #fff; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.call-strip .cs-call { flex: none; height: 48px; min-width: 190px; padding: 0 22px; border: 3px solid #fff; border-radius: 10px; background: #b3121e; color: #fff; font: 800 22px var(--font-head, sans-serif); letter-spacing: .04em; cursor: pointer }
+.call-strip .cs-says { font: 700 18px/1.15 var(--font-ui, sans-serif); letter-spacing: .03em; min-width: 0 }
+.call-strip[data-tone=called] .cs-says, .call-strip[data-tone=bad] .cs-says { color: #ffe14a }
+.call-strip[data-tone=answered] .cs-says { color: #7ff0b4 }
+/* The older tablet look has its own foot; it moves up. */
+.has-call-strip body.tablet { padding-bottom: 56px }
+.has-call-strip .tb-actions { bottom: 56px }

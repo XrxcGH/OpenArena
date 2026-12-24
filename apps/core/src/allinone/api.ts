@@ -24,6 +24,7 @@ import type { CrewAccess } from './crew-access.js';
 import { DAY_API_ROUTES } from './day-api.js';
 import type { Day } from './day.js';
 import { PITS_API_ROUTES } from './pits-api.js';
+import { CALL_API_ROUTES } from './call-api.js';
 import { HOLD_API_ROUTES } from './hold-api.js';
 import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
@@ -200,6 +201,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   ...PLAYOFF_API_ROUTES,
   ...PITS_API_ROUTES,
   ...HOLD_API_ROUTES,
+  ...CALL_API_ROUTES,
   ...CREW_API_ROUTES,
   ...DAY_API_ROUTES,
   ...BACKUP_API_ROUTES,

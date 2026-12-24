@@ -293,6 +293,21 @@ export class Crew {
     return field ? { field, refereeId: seatId } : null;
   }
 
+  /** The name in the crew list of a seat. Names are never in the log. */
+  nameOf(seatId: string): string | null {
+    return this.#names[seatId] ?? null;
+  }
+
+  /** The seat of a tablet and where that person stands now, or null for a tablet with no seat. */
+  placeOf(actor: Actor): { id: string; label: string; fieldId: string } | null {
+    const seatId = actor.seat?.event === this.e.eventKey() ? actor.seat.seatId : null;
+    for (const field of this.setup?.fields ?? []) {
+      const seat = this.#seats(field).find((s) => s.seatId === seatId && s.role !== 'headReferee');
+      if (seat) return { id: seat.seatId, label: seat.label, fieldId: field.fieldId };
+    }
+    return null;
+  }
+
   /** The seats of the tablets heard from since then, the head referee's too. */
   heardSince(at: number): string[] {
     const heads = [...this.#headSeen].map(([fieldId, seen]) => [`${HEAD_PLACE} ${fieldId}`, seen] as const);

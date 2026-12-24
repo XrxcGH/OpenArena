@@ -16,6 +16,7 @@ import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
+import { CallStrip } from './shell/Calls.js';
 import { EventBar } from './shell/EventBar.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
@@ -250,6 +251,7 @@ export function App() {
       <>
         {eventBar}
         <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+        <CallStrip state={state} />
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Events">
             <EventsHome onRequest={setEventRequest} />
@@ -284,6 +286,7 @@ export function App() {
         <div className="main">
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+          <CallStrip state={state} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>

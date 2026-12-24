@@ -444,13 +444,45 @@ describe('an FRC event with a head referee tablet', () => {
     e.sound();
   });
 
-  it('keeps every seat, the job, and the match over a restart', async () => {
+  it('calls the desk from a tablet, stops nothing, and keeps the call until the desk answers', async () => {
+    const before = await e.public();
+    const states = () => Object.values(e.state.matches.byKey).map((r) => r.state);
+    const was = states();
+    const from = e.core.log.events.at(-1)!.seq;
+    const callId = 'call-fixture-1';
+    expect(ok(await e.on('ref1').post('/api/emergency/call', { callId, agoMs: 5000 }))).toMatchObject({ callId, answered: false });
+    // Sent twice, and pressed twice: one call.
+    ok(await e.on('ref1').post('/api/emergency/call', { callId }));
+    expect(ok(await e.on('ref1').post('/api/emergency/call', { callId: 'call-fixture-2' })).callId).toBe(callId);
+    ok(await e.on('redScorer').post('/api/emergency/call', { callId: 'call-fixture-3' }));
+    const { calls } = ok(await e.on('desk').get('/api/emergency/calls'));
+    const stands = ok(await e.on('ref1').get('/api/referee/context')).you.label;
+    expect(calls.map((c: any) => [c.label, c.name, c.fieldId])).toEqual([[stands, NAME, '1'], ['RED SCORER', null, '1']]);
+    expect(Date.parse(e.core.log.events.find((x) => x.type === 'desk.emergency.called')!.at) - Date.parse(calls[0].at)).toBeGreaterThanOrEqual(4900);
+    expect(states()).toEqual(was);
+    expect(e.types(from)).toEqual(['desk.emergency.called', 'desk.emergency.called']);
+    expect(JSON.stringify(e.core.log.events)).not.toContain(NAME);
+    expect((await e.public()).state.calls).toBeUndefined();
+    expect(before.state.calls).toBeUndefined();
+    // Only the desk answers, and nobody calls without a sign-in.
+    expect((await e.on('ref1').post('/api/emergency/answer', { callId })).status).toBe(403);
+    expect((await e.on('nobody').post('/api/emergency/call', { callId: 'call-fixture-4' })).status).toBe(401);
+    expect((await e.on('ref1').post('/api/emergency/call', {})).status).toBe(400);
+    ok(await e.on('desk').post('/api/emergency/answer', { callId }));
+    ok(await e.on('desk').post('/api/emergency/answer', { callId }));
+    expect(ok(await e.on('ref1').get(`/api/emergency/call?call=${callId}`)).answered).toBe(true);
+    expect(e.types(from).filter((t) => t === 'desk.emergency.answered')).toHaveLength(1);
+    e.sound();
+  });
+
+  it('keeps every seat, the job, the call, and the match over a restart', async () => {
     await e.run(third);
     ok(await e.foul('ref4', third, 'red', 'minor'));
     await e.core.close();
     await e.open('frc', 'crew-shop');
     expect(ok(await e.on('ref4').get('/api/referee/context'))).toMatchObject({ you: { placeId: 'blueNear' }, fouls: [{ kind: 'minor' }] });
     expect((await e.review()).head.holder).toBe('you');
+    expect(ok(await e.on('desk').get('/api/emergency/calls')).calls.map((c: any) => c.label)).toEqual(['RED SCORER']);
     ok(await e.on('desk').post('/api/match/abort', {}));
     expect(e.state.matches.byKey[third]!.stopped).toMatchObject({ role: 'desk', device: 'THIS COMPUTER' });
     // Out of the log, a freed tablet has no place.

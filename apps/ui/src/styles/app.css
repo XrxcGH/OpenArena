@@ -237,6 +237,14 @@
 .desk-emergency .btn {
   margin-left: auto;
 }
+.desk-calls {
+  /* Over a dialog's backdrop, like Stop All: a call has to be seen at once. */
+  position: relative;
+  z-index: 101;
+}
+.desk-call-at {
+  font-weight: 500;
+}
 .desk-status-card {
   display: flex;
   align-items: center;

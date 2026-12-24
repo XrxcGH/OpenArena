@@ -18,6 +18,7 @@ import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
 import type { CrewSlice } from './allinone/crew.js';
+import type { EmergencyCall } from './allinone/emergency-call.js';
 import type { HoldState } from './allinone/hold.js';
 import type { DayPlan } from './allinone/day-plan.js';
 import { emptyPits, type PitsSlice } from './allinone/pits.js';
@@ -333,6 +334,8 @@ export interface OpenArenaState {
   crew?: CrewSlice;
   /** HOLD EVENT, while it is on. Private. Absent until the first hold, so older logs give the same state. */
   hold?: HoldState | null;
+  /** Calls from tablets: the ones the desk still has to answer, and the last answered ones. Private. Absent until the first. */
+  calls?: EmergencyCall[];
 }
 
 export function initialState(): OpenArenaState {

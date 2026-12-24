@@ -10,6 +10,7 @@ export * from './crew.js';
 export * from './crew-says.js';
 export * from './crew-review.js';
 export * from './crew-views.js';
+export * from './emergency-call.js';
 export * from './hold.js';
 export * from './waiting.js';
 export * from './rankings.js';

@@ -131,7 +131,9 @@ function fitStage(el) {
   const fit = () => {
     const band = document.getElementById('emergency');
     const top = band && !band.classList.contains('fs-hidden') ? band.offsetHeight : 0;
-    const height = window.innerHeight - top;
+    // EMERGENCY has its own strip under the page (call-desk.js).
+    const call = document.getElementById('call-strip');
+    const height = window.innerHeight - top - (call && !call.classList.contains('fs-hidden') ? call.offsetHeight : 0);
     const by = Math.min(window.innerWidth / DRAWN.width, height / DRAWN.height);
     el.style.top = `${top}px`;
     el.style.width = `${window.innerWidth / by}px`;
@@ -491,7 +493,7 @@ export function toast(o) {
 export function crewLook() {
   for (const l of document.querySelectorAll?.('link[rel="stylesheet"]') ?? []) {
     const link = /** @type {HTMLLinkElement} */ (l);
-    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css');
+    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css') || link.href.endsWith('/shared/call-strip.css');
     link.disabled = !own;
     if (own) link.media = 'all';
   }

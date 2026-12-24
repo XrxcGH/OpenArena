@@ -955,6 +955,25 @@ export interface DeskHoldEnded {
   byRole: string;
 }
 
+/** EMERGENCY on a referee or scorer tablet: it calls the desk and stops nothing. A person's name is never in it. */
+export interface DeskEmergencyCalled {
+  callId: string;
+  /** The seat, the station, or the device it came from. */
+  from: string;
+  /** Where that person stands. */
+  label: string;
+  fieldId: string | null;
+  matchKey: string | null;
+  /** Earlier than the event's own time when the tablet had no link. */
+  pressedAt: string;
+  byRole: string;
+}
+
+export interface DeskEmergencyAnswered {
+  callId: string;
+  byRole: string;
+}
+
 // ---------------------------------------------------------------------------
 // The map from type name to payload and default visibility
 // ---------------------------------------------------------------------------
@@ -1076,6 +1095,8 @@ export interface EventPayloads {
   'desk.match.driversTold': DeskMatchDriversTold;
   'desk.hold.set': DeskHoldSet;
   'desk.hold.ended': DeskHoldEnded;
+  'desk.emergency.called': DeskEmergencyCalled;
+  'desk.emergency.answered': DeskEmergencyAnswered;
 }
 
 export type EventType = keyof EventPayloads;
@@ -1196,6 +1217,8 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.match.driversTold': 'private',
   'desk.hold.set': 'private',
   'desk.hold.ended': 'private',
+  'desk.emergency.called': 'private',
+  'desk.emergency.answered': 'private',
 };
 
 /** Every catalog type name. */
@@ -1308,6 +1331,8 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.match.driversTold': ['matchKey', 'byRole'],
   'desk.hold.set': ['heldBy', 'reason'],
   'desk.hold.ended': ['byRole'],
+  'desk.emergency.called': ['callId', 'from', 'label', 'fieldId', 'matchKey', 'pressedAt', 'byRole'],
+  'desk.emergency.answered': ['callId', 'byRole'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

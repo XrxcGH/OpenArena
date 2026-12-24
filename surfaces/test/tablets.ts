@@ -23,6 +23,8 @@ export interface Desk extends Shown {
   /** The next answers of a path, instead of 200. */
   refuse: Record<string, { status: number; body: unknown }>;
   down: boolean;
+  /** The desk answered the emergency call. */
+  answered: boolean;
   view: Any;
 }
 
@@ -68,6 +70,7 @@ export function desk(o: Setup): Desk {
     posts,
     refuse: {},
     down: false,
+    answered: false,
     view,
     state: stateWith([{ match, state: o.state, isReplay: false, period: null, startedAt } as any], {
       meta: { stream: 'openarena:demo', lastSeq: 10, eventKey: 'demo', program: p.programId },
@@ -89,9 +92,11 @@ export function desk(o: Setup): Desk {
           Object.assign(entry, { rev: entry.rev + 1, device: body.device, flat: body.values, final: body.final === true });
           return ok();
         }
+        if (path === '/api/emergency/call') return ok({ callId: body.callId, answered: false });
         if (path === '/api/referee/vote' && o.referee) view.vote = body.vote;
         return ok({ version: 1 });
       }
+      if (path === '/api/emergency/call') return ok({ callId: url.split('call=')[1], answered: out.answered });
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
       if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;

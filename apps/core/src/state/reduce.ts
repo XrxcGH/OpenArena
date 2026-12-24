@@ -24,6 +24,7 @@ import { opsSlice } from './slices/ops.js';
 import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
 import { pitsSlice } from './slices/pits.js';
+import { callsSlice } from './slices/calls.js';
 import { holdSlice } from './slices/hold.js';
 import { crewSlice } from './slices/crew.js';
 
@@ -47,6 +48,7 @@ export const SLICES: Slices = {
   playoffs: playoffsSlice,
   pits: pitsSlice,
   hold: holdSlice,
+  calls: callsSlice,
 };
 
 /** The playoff formats of the event's season, for a bracket saved without its finals rule. */

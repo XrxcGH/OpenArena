@@ -8,6 +8,7 @@
 
 import { get, post, signInForm } from '../shared/act.js';
 import { ask, bar, btn, crewLook, foot, h, icon, locked, mountStage, note, tone } from '../shared/crew-parts.js';
+import { callStrip } from '../shared/call-desk.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { matchTitle } from '../shared/model.js';
 import { onTabletState, tabletState } from '../shared/tablet.js';
@@ -18,6 +19,8 @@ import { startReferee } from './referee-tablet.js';
 
 restartOnError();
 const app = crewLook();
+/** Every page here has EMERGENCY, but not the head referee's: that one has STOP. */
+const emergency = callStrip();
 /** @type {any} */
 let season = { pack: null, profile: null };
 /** @type {{ draw: () => void, stop: () => void } | null} The page that is open. */
@@ -81,6 +84,7 @@ async function find() {
     }
   }
   const mine = await get('/api/referee/context');
+  emergency.show(true);
   if (mine.ok) return show(() => startReferee(app, { first: mine, season: () => season, entry, calls, lost: () => void find() }));
   if (mine.status === 0) return soon();
   if (mine.code === 'noPlace') return pickSeat(mine);
@@ -93,6 +97,7 @@ async function find() {
 }
 
 function signIn() {
+  emergency.show(true);
   page?.stop();
   page = null;
   signInForm(app, [['referee', 'Referee'], ['official', 'Head referee']], () => void find(), 'Referee tablet');
@@ -122,6 +127,7 @@ function pickSeat(r) {
 
 /** The head referee job: open the page for its holder, else ask for the PIN. @param {any} crew */
 async function head(crew) {
+  emergency.show(false);
   const want = new URLSearchParams(location.search).get('field');
   const fields = /** @type {any[]} */ (crew.fields ?? []);
   const field = fields.find((f) => f.head.holder === 'you' && (!want || f.fieldId === want)) ?? fields.find((f) => f.fieldId === want) ?? (fields.length === 1 ? fields[0] : null);

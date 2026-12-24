@@ -47,6 +47,20 @@ const PROBLEMS = `(() => {
       }
     }
   }
+  // EMERGENCY: the same place on every page of a referee and a scorer, over any question, and under no page.
+  const call = document.getElementById('call-strip');
+  const place = call && !call.classList.contains('fs-hidden') ? call.getBoundingClientRect() : null;
+  const page = document.querySelector('.stage').getBoundingClientRect();
+  if (window.CALLS !== Boolean(place)) out.push(window.CALLS ? 'no EMERGENCY' : 'EMERGENCY beside STOP');
+  if (place) {
+    if (place.left !== 0 || place.bottom !== innerHeight || place.height !== 56 || place.right !== innerWidth) out.push('EMERGENCY moved');
+    if (page.bottom > place.top + 1) out.push('the page runs under EMERGENCY');
+    const b = call.querySelector('button').getBoundingClientRect();
+    if (document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) !== call.querySelector('button')) out.push('EMERGENCY is covered');
+    const s = call.querySelector('.cs-says');
+    if (s.scrollWidth > s.clientWidth + 1 || !/DOES NOT STOP THE MATCH/.test(s.textContent)) out.push('EMERGENCY words: ' + s.textContent);
+    if (/STOP(?! THE MATCH)/.test(call.textContent)) out.push('STOP on this tablet');
+  }
   if (document.body.innerText.includes('hit an error')) out.push('the page hit an error');
   return [...new Set(out)];
 })()`;
@@ -78,6 +92,7 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     it(s.name, async () => {
       const d = desk(s.make());
       await open(d, s.page);
+      await b.run(`window.CALLS = ${!s.make().head}`);
       if (s.down) {
         d.down = true;
         await wait(1300);
@@ -92,4 +107,28 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
       expect(await b.run(PROBLEMS)).toEqual([]);
     }, 30_000);
   }
+
+  it.skipIf(Boolean(only))('calls the desk with one press, sends it again after a lost link, and says when the desk answered', async () => {
+    const d = desk(SCENES.find((x) => x.page === 'score')!.make());
+    const words = () => b.run(`document.querySelector('.cs-says').textContent`);
+    const press = () => b.run(`document.querySelector('.cs-call').click()`);
+    await open(d, 'score');
+    d.down = true;
+    await press();
+    await wait(400);
+    expect(await words()).toBe('NO LINK. GO TO THE DESK. IT KEEPS TRYING.');
+    d.down = false;
+    await wait(2300);
+    expect(await words()).toBe('THE DESK IS CALLED. THE MATCH GOES ON.');
+    // Pressed again, it is still the same call.
+    await press();
+    await wait(300);
+    const calls = d.posts.filter((p) => p.path === '/api/emergency/call');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.agoMs).toBeGreaterThan(300);
+    d.answered = true;
+    await wait(2300);
+    expect(await words()).toBe('THE DESK ANSWERED.');
+    expect(d.posts.some((p) => p.path === '/api/match/abort')).toBe(false);
+  }, 30_000);
 });

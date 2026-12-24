@@ -10,6 +10,7 @@
  * URL settings: `station=<id>` (such as red1), `field=<id>`, `preview=1`.
  */
 
+import { callStrip } from '../shared/call-desk.js';
 import { followSeason } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
@@ -182,6 +183,7 @@ startTablet({
 });
 if (location.hash?.startsWith('#join=')) location.replace(`/s/ref/${location.hash}`);
 else if (!preview) {
+  callStrip(() => station ?? load('station', null));
   if (params.get('look') === 'list') openLive('');
   // A page that never hears from the desk still opens what was saved on it.
   else setTimeout(() => openLive(load('pack', '')), 4000);

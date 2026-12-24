@@ -2,7 +2,7 @@
  * Composes the core: event folder, log, state, bus, snapshots, and server.
  * Every write goes through `append`, which logs first and only then updates
  * state and tells listeners, so state is always what the log says. The one
- * exception is `appendSafety`: Stop All, a match clock that ran out, and the emergency banner act first.
+ * exception is `appendSafety`: Stop All, a match clock that ran out, the emergency banner, and an emergency call act first.
  */
 
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
