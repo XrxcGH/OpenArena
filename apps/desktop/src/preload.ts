@@ -25,6 +25,20 @@ contextBridge.exposeInMainWorld('openarena', {
     // A page may not read the clipboard by itself, so Edit, Paste asks the app.
     paste: () => ipcRenderer.invoke('openarena:paste') as Promise<void>,
     openCsv: () => ipcRenderer.invoke('openarena:open-csv') as Promise<unknown>,
+    // Updates of OpenArena. The main process checks who asks, and an install needs the admin's sign-in at the core.
+    updates: {
+      get: () => ipcRenderer.invoke('openarena:update:get') as Promise<unknown>,
+      check: () => ipcRenderer.invoke('openarena:update:check') as Promise<unknown>,
+      load: () => ipcRenderer.invoke('openarena:update:load') as Promise<void>,
+      now: () => ipcRenderer.invoke('openarena:update:now') as Promise<unknown>,
+      set: (patch: { byItself?: boolean; betas?: boolean }) => ipcRenderer.invoke('openarena:update:set', patch) as Promise<unknown>,
+      whatsNew: () => ipcRenderer.invoke('openarena:update:whats-new') as Promise<void>,
+      onChanged: (cb: (view: unknown) => void) => {
+        const listener = (_e: unknown, view: unknown) => cb(view);
+        ipcRenderer.on('openarena:update:changed', listener);
+        return () => void ipcRenderer.removeListener('openarena:update:changed', listener);
+      },
+    },
     // The desktop Stop All key (F13 to F24): learn, test, arm, and turn off. Presses come back through onPressed.
     stopKey: {
       get: () => ipcRenderer.invoke('openarena:stop-key:get') as Promise<unknown>,

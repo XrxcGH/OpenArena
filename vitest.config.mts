@@ -4,6 +4,8 @@ import { defineConfig } from 'vitest/config';
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
+  // Set by apps/desktop/build.mjs in a real build.
+  define: { __OPENARENA_UPDATE_TEST__: 'false' },
   resolve: {
     // Workspace packages resolve to their TypeScript source, so tests need no prebuild.
     // Exact-match patterns keep subpaths such as @openarena/schemas/data/* on the package exports.

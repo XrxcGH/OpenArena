@@ -25,6 +25,10 @@ describe('the question before OpenArena stops', () => {
     expect(stopQuestion([], false, true).detail).toContain('It stops when the restore is done, never in the middle.');
   });
 
+  it('says when an update installs after the stop', () => {
+    expect(stopQuestion([], false, false, '0.1.0-beta.12').detail).toBe('Screens and tablets lose their connection until OpenArena starts again. The event log is kept. OpenArena then updates to 0.1.0-beta.12 and opens again by itself, in about a minute. Leave the computer on.');
+  });
+
   it('still says what a stop would lose, also while a match runs', () => {
     expect(stopQuestion([], true).detail).toContain('The last Stop All, match end, or emergency banner change is not saved.');
     const both = stopQuestion(['Qualification 4'], true).detail;

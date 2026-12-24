@@ -12,6 +12,7 @@ import { LogWriteError } from '../log.js';
 import type { MachineStore } from './machine.js';
 import { refuse, type Ctx, type Handler } from './request.js';
 import type { DeskTrust } from './trust.js';
+import type { UpdateHold } from '../update-hold.js';
 
 export interface DeskDeps {
   version: string;
@@ -64,6 +65,8 @@ export interface DeskDeps {
   settingsProblems: (event: StoredEvent) => string[];
   /** The open event's season pack as the season has it, without this event's own values. */
   seasonPack: () => SeasonPack | null;
+  /** What an update of OpenArena has to wait for. */
+  updateHold: () => UpdateHold;
   eventsLib: DeskEvents;
   now: () => Date;
 }

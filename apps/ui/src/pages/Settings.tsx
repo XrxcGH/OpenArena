@@ -5,6 +5,7 @@ import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { AdminGate, PageHeader, useAdmin } from '../shell/AdminGate.js';
 import { AppearanceCard } from '../shell/AppearanceCard.js';
 import { Problems } from '../shell/Modal.js';
+import { UpdateCard } from '../shell/UpdateCard.js';
 import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { robotAction } from './robotApi.js';
@@ -16,6 +17,7 @@ export function SettingsPage({ state }: PageProps) {
     <>
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
       <AppearanceCard />
+      <UpdateCard state={state} />
       <Card title="Core">
         <div className="card-row">
           <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
