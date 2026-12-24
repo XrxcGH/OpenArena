@@ -31,7 +31,7 @@ const SETTINGS = { eventKey: EVENT, name: 'Shop slow', shortName: 'Shop slow', s
 const DISK = `
 {
   const fs = require('node:fs');
-  const { open, openSync, write, fsync, writeSync, fsyncSync } = fs;
+  const { open, openSync, write, fsync, writeSync, fsyncSync, existsSync, statSync, readFileSync } = fs;
   const names = new Map();
   let until = 0, only = null, at = 0, busy = 0, next = null, queue = [];
   const begin = () => {
@@ -47,12 +47,15 @@ const DISK = `
     busy += 1;
     call((...r) => { busy -= 1; try { done(...r); } finally { begin(); } });
   };
-  const left = (fd) => (only === 'log' && !/[\\\\/]logs[\\\\/]/.test(names.get(fd) || '') ? 0 : Math.max(0, until - performance.now()));
+  const left = (fd) => (only === 'log' && !/[\\\\/]logs[\\\\/]/.test(typeof fd === 'string' ? fd : names.get(fd) || '') ? 0 : Math.max(0, until - performance.now()));
   fs.openSync = (p, ...r) => { const fd = openSync(p, ...r); names.set(fd, String(p)); return fd; };
   fs.open = (p, ...r) => { const done = r.pop(); open(p, ...r, (e, fd) => { if (!e) names.set(fd, String(p)); done(e, fd); }); };
-  const stand = (fd) => { const ms = next ? 1 : left(fd); if (ms > 0) { process.send({ t: 'stood', ms, file: names.get(fd) }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } };
+  const stand = (fd) => { const ms = next ? 1 : left(fd); if (ms > 0) { process.send({ t: 'stood', ms, file: names.get(fd) || fd, by: new Error().stack.split('\\n').slice(3, 7).map((l) => l.trim().split(' ')[1]).join(' < ') }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } };
   fs.writeSync = (fd, ...r) => { stand(fd); return writeSync(fd, ...r); };
   fs.fsyncSync = (fd) => { stand(fd); return fsyncSync(fd); };
+  // Looking at a file of the event or of the computer waits for its disk too.
+  const OURS = [process.env.OPENARENA_DATA_DIR, process.env.OPENARENA_SETTINGS_DIR];
+  for (const [name, call] of Object.entries({ existsSync, statSync, readFileSync })) fs[name] = (p, ...r) => { if (typeof p === 'string' && OURS.some((d) => p.startsWith(d))) stand(p); return call(p, ...r); };
   fs.write = (fd, data, offset, length, position, done) => {
     if (next) return void queue.push(() => fs.write(fd, data, offset, length, position, done));
     const ms = left(fd);
@@ -236,6 +239,8 @@ describe('a disk that hangs', () => {
         await wait(20);
       }
     })();
+    // A backup is asked for meanwhile, so it reads from the disk that hangs.
+    void admin.post('/api/backup/now', {}).catch(() => undefined);
     await wait(random(Math.min(round.ms / 2, 1000)));
 
     const byAbort = round.abort;
@@ -247,7 +252,7 @@ describe('a disk that hangs', () => {
     const answer = await stop;
     expect(acted, `the stop in ms, ${say}`).toBeLessThan(100);
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-    expect(answer.at - pressed, `the answer to the stop in ms, ${say}`).toBeLessThan(600);
+    expect(answer.at - pressed, `the answer to the stop in ms, ${say}, ${JSON.stringify(stood)}`).toBeLessThan(600);
     // The hub reports the end of its OpMode a moment after it gets the STOP.
     if (ended !== null) expect(ended, `the robot's end in ms, ${say}`).toBeLessThan(500);
     const inHang = answer.at < hungAt + round.ms;

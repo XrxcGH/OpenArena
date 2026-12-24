@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { blankEvent, type DeskInfo, type StoredEvent } from '@openarena/domain';
 import type { CoreConfig } from '../src/config.js';
 import { startCore, type RunningCore } from '../src/core.js';
@@ -216,16 +216,16 @@ describe('deleting an event while another is open', () => {
 
   it('refuses while the backup folder is inside that event', async () => {
     writeEvent('old-a', readyEvent('shop-practice-old'));
-    writeFileSync(join(machine, 'backup.json'), JSON.stringify({ path: join(root, 'old-a', 'backups'), label: 'Old' }));
+    const target = vi.spyOn(BackupStore.prototype, 'target').mockReturnValue({ path: join(root, 'old-a', 'backups'), label: 'Old', isDefault: false });
     expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
     expect(existsSync(join(root, 'old-a'))).toBe(true);
     // Nor when it is inside a copy that would go with it.
     writeEvent('old-a-before-restore-1', readyEvent('shop-practice-old'));
     for (const f of ['old-a', 'old-a-before-restore-1']) writeLog(join(root, f), 'shop-practice-old', 'OLD');
-    writeFileSync(join(machine, 'backup.json'), JSON.stringify({ path: join(root, 'old-a-before-restore-1', 'backups'), label: 'Old' }));
+    target.mockReturnValue({ path: join(root, 'old-a-before-restore-1', 'backups'), label: 'Old', isDefault: false });
     expect((await admin.post('/api/events/delete', { id: 'old-a', confirm: true, adminCode: ADMIN })).body).toMatchObject({ ok: false, says: LIBRARY_SAYS.deleteHoldsBackups });
     rmSync(join(root, 'old-a-before-restore-1'), { recursive: true, force: true });
-    rmSync(join(machine, 'backup.json'));
+    target.mockRestore();
     rmSync(join(root, 'old-a'), { recursive: true, force: true });
   });
 });
@@ -235,7 +235,7 @@ describe('opening another event', () => {
     // A scorer tablet signed in, a backup folder set, and the simulator robot on.
     expect((await scorer.post('/api/session', { role: 'scorer', code: ADMIN })).status).toBe(200);
     await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
-    expect(await new BackupStore(machine).setTarget(join(dir, 'usb'), 'Shop USB', join(root, 'shop-a'))).toEqual([]);
+    expect((await admin.post('/api/backup/location', { path: join(dir, 'usb'), label: 'Shop USB' })).status).toBe(200);
     const on = await core.robot.act('setting', { value: 'test', transport: 'sim', reason: 'Bench session.', acknowledgeUnverified: true, adminCode: ADMIN, fieldLeadConfirmed: true, team: '1001' }, { roles: ['admin'], label: 'admin' });
     expect(on.ok, JSON.stringify(on)).toBe(true);
     (core.robot as unknown as { engine: { world: { run(ms: number): void } } }).engine.world.run(3000);
