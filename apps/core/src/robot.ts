@@ -243,6 +243,8 @@ export class RobotService {
   /** The answers to the last presses of Stop All, by press id: the page and the app send copies until one is answered. */
   private readonly presses = new Map<string, RobotResult>();
   private readonly startedAt = Date.now();
+  /** The start on a clock nobody can set. */
+  private readonly startedTick = performance.now();
   /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
   private readonly leftRunning: ReadonlyMap<string, string | null>;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
@@ -583,7 +585,8 @@ export class RobotService {
     if (typeof press.id !== 'string') return this.stopAll(byRole, via);
     const done = this.presses.get(press.id);
     if (done) return done.ok ? { ...done, view: this.view() } : done;
-    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
+    // Counted back from now too: with a clock set back since the start, every press looks older than the start.
+    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < Math.min(this.startedAt, Date.now() - (performance.now() - this.startedTick));
     const stop = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
     const r: RobotResult = stop.ok ? { ...stop, ...stopWords(this.deps.getState().matches.byKey, stop.aborted ?? [], typeof press.at === 'number' ? press.at : null, Date.now(), this.deps.matchMs?.() ?? null) } : stop;
     this.presses.set(press.id, r);

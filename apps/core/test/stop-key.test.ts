@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { build } from 'esbuild';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
 import { openCore } from '../src/open.js';
@@ -133,6 +133,18 @@ describe('the desktop Stop All key', () => {
     await core!.close();
     await boot();
     expect(await post({ id: 'a', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    expect(stateOf(1)).toBe('aborted');
+  });
+
+  it('stops the match after the clock was set back, also when only a later copy arrives', async () => {
+    await boot();
+    start(1);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 3_600_000 });
+    try {
+      expect(await post({ id: 'a', at: Date.now(), copy: 2 })).toMatchObject({ aborted: ['Q1'] });
+    } finally {
+      vi.useRealTimers();
+    }
     expect(stateOf(1)).toBe('aborted');
   });
 
