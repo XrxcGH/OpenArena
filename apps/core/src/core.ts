@@ -18,7 +18,7 @@ import { EventFolder, Line } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
-import { EventLog, LogAppendError, LogWriteError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
+import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';

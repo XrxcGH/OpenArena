@@ -5,7 +5,7 @@ type Done = (err: unknown, value?: unknown) => void;
 
 export function laterToo(fs: Fs, faults: Record<string, unknown>): Fs {
   const later: Record<string, unknown> = {};
-  for (const name of ['write', 'fsync', 'truncate', 'open', 'rename'] as const) {
+  for (const name of ['write', 'fsync', 'truncate', 'open', 'rename', 'readFile'] as const) {
     const sync = faults[`${name}Sync`] as ((...args: unknown[]) => unknown) | undefined;
     if (!sync) continue;
     later[name] = (...args: unknown[]) => {

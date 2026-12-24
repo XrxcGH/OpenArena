@@ -8,7 +8,7 @@
  *   exports/    result exports
  */
 
-import { close, closeSync, existsSync, fstat, fsync, fsyncSync, mkdir, mkdirSync, open, openSync, readFileSync, rename, renameSync, rm, rmSync, truncate, write, writeSync } from 'node:fs';
+import { access, close, closeSync, existsSync, fstat, fsync, fsyncSync, mkdir, mkdirSync, open, openSync, readFile, readFileSync, rename, renameSync, rm, rmSync, truncate, write, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
@@ -103,10 +103,17 @@ export async function writeAllLater(fd: number, bytes: Uint8Array): Promise<void
   }
 }
 
-/** atomicWrite, without holding up the core's thread. Two of these for one file must not run at once (see Line). */
-export async function atomicWriteLater(file: string, content: string | Uint8Array): Promise<void> {
+/** A new content of a file, whole and on the disk beside it. The file changes only with `place`. */
+export interface ReadyFile {
+  place(): Promise<void>;
+  drop(): Promise<void>;
+}
+
+/** The first half of atomicWriteLater, for a change that may still be called off. */
+export async function prepareLater(file: string, content: string | Uint8Array): Promise<ReadyFile> {
   await makeDirLater(dirname(file));
   const tmp = `${file}.${process.pid}.later.tmp`;
+  const drop = (): Promise<void> => removeLater(tmp).catch(() => undefined);
   try {
     const fd = await later<number>((done) => open(tmp, 'w', done));
     try {
@@ -115,12 +122,33 @@ export async function atomicWriteLater(file: string, content: string | Uint8Arra
     } finally {
       await later((done) => close(fd, done));
     }
-    await renameLater(tmp, file);
   } catch (err) {
-    await removeLater(tmp).catch(() => undefined); // The first error is the one to report.
+    await drop(); // The first error is the one to report.
     throw err;
   }
+  return {
+    drop,
+    async place() {
+      try {
+        await renameLater(tmp, file);
+      } catch (err) {
+        await drop();
+        throw err;
+      }
+    },
+  };
 }
+
+/** atomicWrite, without holding up the core's thread. Two of these for one file must not run at once (see Line). */
+export async function atomicWriteLater(file: string, content: string | Uint8Array): Promise<void> {
+  await (await prepareLater(file, content)).place();
+}
+
+/** readFileSync, without holding up the core's thread. */
+export const readLater = (file: string): Promise<Buffer> => later<Buffer>((done) => readFile(file, done));
+
+/** existsSync, without holding up the core's thread. */
+export const existsLater = (file: string): Promise<boolean> => later((done) => access(file, done)).then(() => true, () => false);
 
 /** Makes a folder and the ones above it, without holding up the core's thread. */
 export const makeDirLater = (dir: string): Promise<void> => later((done) => mkdir(dir, { recursive: true }, (err) => done(err)));
@@ -139,10 +167,22 @@ export async function appendLater(file: string, text: string): Promise<void> {
   }
 }
 
-/** Rejects when a file cannot be opened to add to it. */
-export async function checkOpensLater(file: string): Promise<void> {
+/** Rejects when a file cannot be opened to add to it. With `trial`, also when it does not take these bytes; they are taken out again. */
+export async function checkOpensLater(file: string, trial: Uint8Array | null): Promise<void> {
   const fd = await later<number>((done) => open(file, 'a', done));
-  await later((done) => close(fd, done));
+  try {
+    if (!trial) return;
+    const size = await sizeLater(fd);
+    try {
+      await writeAllLater(fd, trial);
+      await fsyncLater(fd);
+    } finally {
+      // A kill here, or a disk that is almost full, leaves some of them. Every reader of a log skips them, also after a last line that a crash cut off.
+      await truncateLater(file, size);
+    }
+  } finally {
+    await later((done) => close(fd, done));
+  }
 }
 
 export const removeLater = (file: string): Promise<void> => later((done) => rm(file, { force: true }, done));

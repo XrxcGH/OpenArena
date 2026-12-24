@@ -21,7 +21,7 @@
  *   ends before the last entry known to have been in it (log-known.ts).
  */
 
-import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, rmSync, truncateSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -36,7 +36,7 @@ import {
   type ProgramRegistry,
 } from '@openarena/event-log';
 import { says, type LogDamage } from '@openarena/domain';
-import { atomicWrite, atomicWriteLater, checkOpensLater, fsyncLater, removeLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
+import { atomicWriteLater, checkOpensLater, existsLater, fsyncLater, removeLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -197,51 +197,20 @@ export function readStreams(folder: EventFolder, base: string): AnyEnvelope[] {
 const CHECK_BYTES = 16 * 1024;
 const CHECK_TEXT = 'OpenArena checks here that it can write to this folder.\n'.padEnd(CHECK_BYTES);
 
-/** The file an open of this stream goes on in, or null. */
-function lastLogFile(folder: EventFolder, base: string): string | null {
+/**
+ * Rejects when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
+ * log. `really`: also writes spaces to the log and takes them out again, because a lock another program holds on the
+ * file shows only then. Only for a log no core has open. The running core goes on meanwhile, however long the disk takes.
+ */
+export async function checkLogWritesLater(folder: EventFolder, base: string, really = false): Promise<void> {
+  await folder.ensureLater();
   let last: string | null = null;
   for (let n = 1; ; n += 1) {
     const file = folder.path('logs', streamFileName(streamName(base, n)));
-    if (!existsSync(file)) return last;
+    if (!(await existsLater(file))) break;
     last = file;
   }
-}
-
-/**
- * Throws when the disk would refuse this stream's log: a read only file or folder, or a full disk. Adds nothing to the
- * log. `really`: also writes spaces to the log and takes them out again, because a lock another program holds on the
- * file shows only then. Only for a log no core has open.
- */
-export function checkLogWrites(folder: EventFolder, base: string, really = false): void {
-  folder.ensure();
-  const last = lastLogFile(folder, base);
-  if (last) {
-    const fd = openSync(last, 'a');
-    try {
-      if (really) {
-        const size = fstatSync(fd).size;
-        try {
-          writeAll(fd, Buffer.alloc(CHECK_BYTES, ' '));
-          fsyncSync(fd);
-        } finally {
-          // A kill here, or a disk that is almost full, leaves some of them. Every reader skips them, also after a last line that a crash cut off.
-          truncateSync(last, size);
-        }
-      }
-    } finally {
-      closeSync(fd);
-    }
-  }
-  const probe = folder.path('logs', 'write-check');
-  atomicWrite(probe, CHECK_TEXT);
-  rmSync(probe, { force: true });
-}
-
-/** checkLogWrites for a running core: it goes on meanwhile, however long the disk takes. */
-export async function checkLogWritesLater(folder: EventFolder, base: string): Promise<void> {
-  await folder.ensureLater();
-  const last = lastLogFile(folder, base);
-  if (last) await checkOpensLater(last);
+  if (last) await checkOpensLater(last, really ? Buffer.alloc(CHECK_BYTES, ' ') : null);
   const probe = folder.path('logs', 'write-check');
   await atomicWriteLater(probe, CHECK_TEXT);
   await removeLater(probe);

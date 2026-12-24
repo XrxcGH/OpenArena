@@ -28,7 +28,7 @@ import * as fs from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { says, type EventDeleteDetails } from '@openarena/domain';
-import { atomicWrite, atomicWriteLater, jsonText, Line, removeLater } from '../folder.js';
+import { atomicWrite, atomicWriteLater, existsLater, jsonText, Line, makeDirLater, removeLater, renameLater } from '../folder.js';
 import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
 
@@ -595,15 +595,35 @@ export function eventAside(machineDir: string, dataDir: string): string | null {
   return existsSync(aside) ? aside : null;
 }
 
-/** Moves such an event back into its own folder. Throws while Windows does not let it. The next start of the event ends the restore. */
-export function returnEvent(machineDir: string, dataDir: string): void {
-  const aside = eventAside(machineDir, dataDir);
-  if (!aside) return;
+/** Two moves of one event never run at once. */
+const returning = new Line();
+
+/**
+ * Moves such an event back into its own folder. Rejects while Windows does not let it, with the folder it is still in
+ * as `aside`. The next start of the event ends the restore. A running core goes on meanwhile.
+ */
+export function returnEvent(machineDir: string, dataDir: string): Promise<void> {
+  return returning.add(async () => {
+    const aside = asideIn(await fs.readFile(join(machineDir, RESTORE_PENDING), 'utf8').catch(() => ''), dataDir);
+    if (!aside || (await fs.readdir(dataDir).catch(() => [])).length > 0 || !(await existsLater(aside))) return;
+    try {
+      if (await existsLater(dataDir)) await fs.rmdir(dataDir);
+      await renameLater(aside, dataDir);
+    } catch (err) {
+      throw Object.assign(err as Error, { aside });
+    } finally {
+      await makeDirLater(dataDir);
+    }
+  });
+}
+
+/** Where restore-pending.json (`text`) says the event of `dataDir` was moved to, or null. */
+function asideIn(text: string, dataDir: string): string | null {
   try {
-    makeRoom(dataDir);
-    renameSync(aside, dataDir);
-  } finally {
-    mkdirSync(dataDir, { recursive: true });
+    const pending = JSON.parse(text) as Partial<StagedRestore> | null;
+    return pending?.run?.movedTo && pending.dataDir === dataDir ? join(dirname(dataDir), basename(pending.run.movedTo)) : null;
+  } catch {
+    return null;
   }
 }
 

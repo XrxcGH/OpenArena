@@ -68,7 +68,7 @@ describe('the event folder lock', () => {
     const event = join(dir, 'event');
     mkdirSync(event);
     // The child holds the same address the lock uses, as a killed core would.
-    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(lockAddress(event))}, () => console.log('held')); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(await lockAddress(event))}, () => console.log('held')); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
     await once(child.stdout, 'data');
     expect(await holdFolder(event, 300)).toBeNull();
     const gone = once(child, 'exit');
@@ -79,14 +79,14 @@ describe('the event folder lock', () => {
     await next!.release();
   }, 20_000);
 
-  it('is one lock for every system user, so a core started with sudo finds it too', () => {
+  it('is one lock for every system user, so a core started with sudo finds it too', async () => {
     const uid = process.getuid;
     try {
       const as = (n: number) => {
         process.getuid = () => n;
         return lockAddress(dir, 'linux');
       };
-      expect(as(0)).toBe(as(1000));
+      expect(await as(0)).toBe(await as(1000));
     } finally {
       if (uid) process.getuid = uid;
       else delete process.getuid;
@@ -95,7 +95,7 @@ describe('the event folder lock', () => {
 
   it.runIf(process.platform !== 'win32')('another system user can ask whether a core answers', async () => {
     const hold = (await holdFolder(dir))!;
-    expect(statSync(lockAddress(dir)).mode & 0o222).toBe(0o222);
+    expect(statSync(await lockAddress(dir)).mode & 0o222).toBe(0o222);
     await hold.release();
   });
 

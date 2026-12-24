@@ -2,7 +2,7 @@
 
 import { join } from 'node:path';
 import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
-import { RestoreStager, eventAside, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
+import { RestoreStager, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
 import type { EventBus } from '../bus.js';
 import { EventFolder, removeLater } from '../folder.js';
@@ -133,19 +133,27 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
 
   const switchTo = async (next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome> => {
     if (!library) return no(pinnedSays);
+    const notNow = (): Refusal | null => {
+      if (switching) return no(LIBRARY_SAYS.switching);
+      if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
+      if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
+      return robot.benchRunning() ? no(LIBRARY_SAYS.benchRunning) : null;
+    };
     if (deleting) await deleting.catch(() => undefined);
-    if (switching) return no(LIBRARY_SAYS.switching);
-    if (deps.state().alerts.emergency) return no(LIBRARY_SAYS.emergency);
-    if (next.kind === 'home' && home) return no(LIBRARY_SAYS.alreadyHome);
-    if (robot.benchRunning()) return no(LIBRARY_SAYS.benchRunning);
+    const first = notNow();
+    if (first) return first;
     if (next.kind === 'open' && library.dirOf(next.id)) {
       const dir = join(library.root, next.id);
-      const aside = eventAside(deps.machineDir, dir);
       try {
-        returnEvent(deps.machineDir, dir);
-      } catch {
+        await returnEvent(deps.machineDir, dir);
+      } catch (err) {
+        const { aside } = err as { aside?: string };
         return no(fillEvent(says('events.cannotWrite'), { name: library.list().find((e) => aside && e.path === aside)?.name || `the event ${next.id}`, folder: aside ?? dir }));
       }
+      // Asked again, since the core went on meanwhile. From here to `switching = true` nothing waits.
+      while (deleting) await deleting.catch(() => undefined);
+      const since = notNow();
+      if (since) return since;
     }
     const target = next.kind === 'open' ? library.list().find((e) => e.id === next.id) : undefined;
     if (next.kind === 'open') {
