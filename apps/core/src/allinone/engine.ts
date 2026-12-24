@@ -90,6 +90,8 @@ export interface EngineDeps {
   /** For the aborts of Stop All: in force before the log has them (core.ts). Absent (engine tests): `append`. */
   appendSafety?: (input: EnvelopeInput) => AnyEnvelope;
   state: () => OpenArenaState;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it (core.ts). Absent (engine tests): each append is. */
+  saved?: () => Promise<void>;
   now: () => Date;
   packs: PackRegistry;
   /** Program and event key from the core's config, used until the event is saved. */
@@ -146,6 +148,8 @@ export class Engine {
   readonly presence = new Map<string, number>();
   /** The device that holds each scorer station, and when it last sent. After a restart each holder has the usual 30 s to come back. */
   readonly claims = new Map<string, { device: string; seenAt: number }>();
+  /** Stations that changed hands with an entry the disk does not have yet, oldest first, and who held each before. */
+  #moved: Array<{ stationId: string; before: { device: string; seenAt: number } | undefined }> = [];
   /** The highest entry number each tablet was refused because another held the station. It never lands on its own later; Send again gives a new number. */
   readonly #refused = new Map<string, number>();
   /** The last time another device was refused a station, in ms. */
@@ -861,6 +865,27 @@ export class Engine {
     }
   }
 
+  /** A station just changed hands with a log entry. When the disk refuses that entry, whoever held it before holds it again. */
+  #backIfLost(stationId: string, before: { device: string; seenAt: number } | undefined): void {
+    if (!this.d.saved) return;
+    const move = { stationId, before };
+    this.#moved.push(move);
+    this.d.saved().then(
+      () => {
+        this.#moved = this.#moved.filter((m) => m !== move);
+      },
+      () => {
+        // Every move that still waited is lost with this one, so the holder before the first of them is right.
+        const first = this.#moved.find((m) => m.stationId === stationId);
+        if (!first) return;
+        this.#moved = this.#moved.filter((m) => m.stationId !== stationId);
+        if (first.before) this.claims.set(stationId, first.before);
+        else this.claims.delete(stationId);
+        this.#saveHolders();
+      },
+    );
+  }
+
   /** Scoring goes on when the machine folder cannot be written; only the memory of who held a station is lost. */
   #saveHolders(): void {
     try {
@@ -903,9 +928,11 @@ export class Engine {
     this.#saveHolders();
     if (!live) return { ok: true, events: [], body: { released: false }, says: `No tablet holds the ${label} station.` };
     const byRole = byOf(actor, ['official', 'desk']);
+    const released = this.writeDesk('desk.config.changed', { section: 'scorerStation', byRole, stationId, action: 'released' }, byRole);
+    this.#backIfLost(stationId, h);
     return {
       ok: true,
-      events: [this.writeDesk('desk.config.changed', { section: 'scorerStation', byRole, stationId, action: 'released' }, byRole)],
+      events: [released],
       body: { released: true },
       says: `The ${label} station is free. The next tablet to send for it takes it.`,
     };
@@ -968,6 +995,8 @@ export class Engine {
     const pack: StationPack = { stationId: station.stationId, device, seq, flat: values as StationPack['flat'], enteredAt, ...(final ? { final: true as const } : {}) };
     const by = `scorer:${station.stationId}`;
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
+    const before = this.claims.get(station.stationId);
+    if (actor.device !== undefined && before?.device !== actor.device) this.#backIfLost(station.stationId, before);
     this.#claim(actor, station.stationId);
     this.presence.set(station.stationId, this.d.now().getTime());
     return { ok: true, events: [ev, ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
