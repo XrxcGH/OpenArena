@@ -128,14 +128,23 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
   /** Saves a checked list, unless a match or a pit changed meanwhile so that it no longer may be. Null after that refusal; otherwise as pitsAfter. */
   const saveTeams = async (ctx: Ctx, teams: Team[]): Promise<Record<string, unknown> | null> => {
     let refused = false;
+    let logged = false;
     let pits: Record<string, unknown> | null = null;
-    const problems = await deps.events.saveTeams(teams, () => {
-      const list = deps.teamListProblems(teams);
-      if (list.length > 0) return list;
-      pits = pitsAfter(ctx, teams);
-      refused = pits === null;
-      return refused ? [''] : [];
-    });
+    // Logged in the same moment as it is checked, so no match and no pit can come between.
+    const problems = await deps.events.saveTeams(
+      teams,
+      async () => {
+        const list = deps.teamListProblems(teams);
+        if (list.length > 0) return list;
+        pits = pitsAfter(ctx, teams);
+        refused = pits === null;
+        if (refused) return [''];
+        logged = deps.logTeams(teams);
+        if (logged) await deps.saved();
+        return [];
+      },
+      () => logged,
+    );
     if (!refused && problems.length > 0) refuse(ctx, 409, problems[0]!, { problems });
     return problems.length > 0 ? null : pits;
   };

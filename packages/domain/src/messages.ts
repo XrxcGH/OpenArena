@@ -200,6 +200,7 @@ export const MESSAGES = {
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
+  'setup.fileBehind': m('setup.fileBehind', 'The change is in the event log, but OpenArena could not write it to its file too.', 'Free disk space or check the drive, then save it again.'),
   'setup.notSaved': m('setup.notSaved', 'OpenArena could not save this change, so nothing changed.', 'Free disk space or check the drive, then try again.'),
   // A setup file that was damaged at start. {kept} is the name it has now.
   'setup.eventRepaired': m('setup.eventRepaired', 'The event settings file, event.json, was damaged, so OpenArena used the copy in the event log.', 'Check the Event page. The damaged file is kept in the event folder as {kept}.'),

@@ -33,7 +33,7 @@ import { createEventSwitch, type DeskEvents } from './desk/eventSwitch.js';
 import { fillEvent, type EventLibrary } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
-import { settingsFromStored, syncSetup } from './desk/setupSync.js';
+import { logTeams, settingsFromStored, syncSetup } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
@@ -561,7 +561,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => robot.shutdown());
 
   const afterSetupChange = () => syncSetup({ events, program, eventKey, state: readable, append, engine });
-  if (events.event?.eventKey === eventKey) events.takeMode(state.mode);
+  if (events.event?.eventKey === eventKey) {
+    events.takeMode(state.mode);
+    // A damaged log may have lost the newest list, so the file has the say then.
+    if (log.damaged.length === 0) events.takeTeams(state.teams);
+  }
   afterSetupChange();
   robot.turnOffAtStart();
   if (access.codesFault()) engine.writeDesk('desk.config.changed', { section: 'codesUnreadable', byRole: 'core' }, 'core');
@@ -904,6 +908,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
     },
+    logTeams: (teams) => logTeams({ events, program, eventKey, state: readable, append }, teams),
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
     now: nowFn,

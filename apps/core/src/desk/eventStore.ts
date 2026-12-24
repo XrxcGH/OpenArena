@@ -7,6 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { canonicalize, type DeskTeamsSet } from '@openarena/event-log';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
@@ -24,6 +25,19 @@ export class SetupWriteError extends Error {
   constructor(cause: unknown) {
     super(says('setup.notSaved'), { cause });
   }
+}
+
+/** The log has the change and it is in force, but its file is still the old one. */
+export class FileBehindError extends SetupWriteError {
+  constructor(cause: unknown) {
+    super(cause);
+    this.message = says('setup.fileBehind');
+  }
+}
+
+/** The team list the log carries: no private notes, no program id. */
+export function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
+  return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
 }
 
 export const isSettings = (v: unknown): v is Partial<StoredEvent> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -173,8 +187,11 @@ export class EventStore {
    * core goes on meanwhile, so a match may load or start: `problems` asks the rules again once all of the change is on
    * the disk beside the file. Only a change without problems takes the file's place. They are asked once more after that
    * one step, since `inForce` must run at once after an answer; the old file goes back in the rare case of a problem.
+   *
+   * `logged`: whether `problems` also put the change in the log. Then it is in force from there on, and the next start
+   * takes it from the log, so nothing is asked again and no file goes back. `behind` gets the disk's error if the file does not follow.
    */
-  #save(name: string, next: unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, inLog = false): Promise<string[]> {
+  #save(name: string, next: unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, logged: () => boolean = () => false, behind: (err: Error) => void = () => undefined): Promise<string[]> {
     return this.line.add(async () => {
       const refused = (err: unknown): never => {
         throw new SetupWriteError(err);
@@ -192,15 +209,19 @@ export class EventStore {
         await ready.drop();
         return found;
       }
-      if (inLog) {
-        await ready.place().catch((err: Error) => console.warn(`OpenArena could not write ${name}. The next start takes the change from the event log. (${err.message})`));
-      } else {
-        await ready.place().catch(refused);
-        found = await problems();
-        if (found.length > 0) {
-          await (old() === null ? removeLater(file) : atomicWriteLater(file, jsonText(old()))).catch(refused);
-          return found;
-        }
+      if (logged()) {
+        inForce();
+        await ready.place().catch((err: Error) => {
+          console.warn(`OpenArena could not write ${name}. The next start takes the change from the event log. (${err.message})`);
+          behind(err);
+        });
+        return found;
+      }
+      await ready.place().catch(refused);
+      found = await problems();
+      if (found.length > 0) {
+        await (old() === null ? removeLater(file) : atomicWriteLater(file, jsonText(old()))).catch(refused);
+        return found;
       }
       inForce();
       return found;
@@ -217,7 +238,7 @@ export class EventStore {
    * saved; it rejects when the disk refused it, and then the file is as it was. From then on the log decides (takeMode).
    */
   saveMode(next: StoredEvent, log: () => Promise<string[]>): Promise<string[]> {
-    return this.#save('event.json', next, () => this.#event, log, () => (this.#event = next), true);
+    return this.#save('event.json', next, () => this.#event, log, () => (this.#event = next), () => true);
   }
 
   /** At a start: the mode in the log is the event's. event.json has another one when the disk refused one of the two. */
@@ -230,9 +251,22 @@ export class EventStore {
     this.saveEvent(this.#event).catch(() => undefined); // The next start finds the same.
   }
 
-  /** See saveEvent. */
-  saveTeams(teams: Team[], problems: () => string[] = () => []): Promise<string[]> {
+  /** See saveEvent, and saveMode for a list that `problems` logs, which `logged` then says. Rejects with FileBehindError when only the log has it: the notes are in the file alone. */
+  saveTeams(teams: Team[], problems: () => string[] | Promise<string[]> = () => [], logged?: () => boolean): Promise<string[]> {
     const next = sorted(teams);
-    return this.#save('teams.json', next, () => this.#teams, problems, () => (this.#teams = next));
+    return this.#save('teams.json', next, () => this.#teams, problems, () => (this.#teams = next), logged, (err) => {
+      throw new FileBehindError(err);
+    });
+  }
+
+  /** takeMode for the team list. The notes, which the log does not have, stay. */
+  takeTeams({ order, byNumber }: OpenArenaState['teams']): void {
+    if (!this.setupComplete || order.length === 0) return;
+    const logged = order.map((n) => byNumber[n]!);
+    if (canonicalize(logged) === canonicalize(loggedTeams(this.#teams))) return;
+    const { programId } = this.#event!;
+    const notes = new Map(this.#teams.map((t) => [t.number, t.notes]));
+    this.#teams = logged.map((t) => ({ ...t, programId, notes: notes.get(t.number) ?? '' }));
+    this.saveTeams(this.#teams).catch(() => undefined);
   }
 }

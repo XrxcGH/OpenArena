@@ -62,6 +62,8 @@ export interface DeskDeps {
   /** Restarts the core once this answer is out. Null: no one can start this run again. */
   restart: (() => void) | null;
   onExperimentalChange: (on: boolean) => void;
+  /** Logs a team list that is about to be saved. False when the log has it already, or is not this event's. */
+  logTeams: (teams: readonly Team[]) => boolean;
   /** Problems a change to the team list would cause, such as dropping a scheduled team. */
   teamListProblems: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
