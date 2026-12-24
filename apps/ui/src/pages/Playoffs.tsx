@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  allianceCountNow,
   missingManualCount,
   bracketView,
   allianceMembers,
@@ -56,7 +57,7 @@ export function PlayoffsPage({ state }: PageProps) {
       setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null);
       setLoaded(true);
     });
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
   return <PlayoffsBoard state={state} pack={pack} loaded={loaded} />;
 }
 
@@ -307,7 +308,7 @@ function Selecting({ state, pack, season, act }: { state: OpenArenaState; pack: 
       ) : tab === 'clock' ? (
         <ClockSettings state={state} pack={season} act={act} />
       ) : none ? (
-        <StartPanel state={state} pack={pack} season={season} act={act} />
+        <StartPanel state={state} season={season} act={act} />
       ) : (
         <Running state={state} season={season} act={act} />
       )}
@@ -315,32 +316,28 @@ function Selecting({ state, pack, season, act }: { state: OpenArenaState; pack: 
   );
 }
 
-function StartPanel({ state, pack, season, act }: { state: OpenArenaState; pack: Pack; season: Pack; act: Act }) {
+function StartPanel({ state, season, act }: { state: OpenArenaState; season: Pack; act: Act }) {
   const standings = state.rankings.standings!;
   const [confirm, setConfirm] = useState(false);
   const [formatId, setFormatId] = useState('');
-  const out = state.playoffs?.notPlaying ?? [];
-  const played = playoffTeamCount(state);
-  const present = Math.min(played, selectionSeeds(state).filter((t) => !out.includes(t)).length);
-  const { choice, format } = countChoice(pack, { ...state.event.settings, allianceCount: selectionSettings(state, season).count } as OpenArenaState['event']['settings'], played, present, []);
+  const { count, formats, formatId: first, problem } = allianceCountNow(state, season);
   const withdrawn = withdrawnSeeds(state);
   const open = openQualifications(state);
   const asOf = state.matches.byKey[standings.asOfMatch ?? ''];
-  const need = fewestPlayoffTeams(pack, played) ?? 0;
-  const picked = choice?.formats.find((f) => f.id === formatId) ?? format;
+  const picked = formats.find((f) => f.id === formatId)?.id ?? first;
   return (
     <>
       {withdrawn.length > 0 ? <p>{PLAYOFF_SAYS.withdrawnList(withdrawn)}</p> : null}
-      {!choice ? (
+      {problem ? (
         <Callout kind="warn">
-          <p>{PLAYOFF_SAYS.tooFewForAny(present, need)}</p>
-          <p>{out.length > 0 && played >= need ? PLAYOFF_SAYS.tooFewMarkedTodo : PLAYOFF_SAYS.tooFewForAnyTodo}</p>
+          <p>{problem[0]}</p>
+          <p>{problem[1]}</p>
         </Callout>
       ) : null}
-      {choice && choice.formats.length > 1 ? (
+      {formats.length > 1 ? (
         <Labeled label="Playoff format">
-          <select className="select" value={picked?.id} onChange={(e) => setFormatId(e.target.value)}>
-            {choice.formats.map((f) => (
+          <select className="select" value={picked ?? ''} onChange={(e) => setFormatId(e.target.value)}>
+            {formats.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.label}
               </option>
@@ -352,9 +349,9 @@ function StartPanel({ state, pack, season, act }: { state: OpenArenaState; pack:
         state={state}
         pack={season}
         act={act}
-        count={choice?.count ?? 2}
-        ready={choice !== undefined && picked !== null && (open === 0 || confirm)}
-        onStart={() => void act.run('/api/playoffs/selection/start', { allianceCount: choice!.count, formatId: picked!.id, confirmOpenMatches: confirm })}
+        count={count}
+        ready={problem === null && picked !== null && (open === 0 || confirm)}
+        onStart={() => void act.run('/api/playoffs/selection/start', { allianceCount: count, formatId: picked, confirmOpenMatches: confirm })}
         warn={
           open > 0 ? (
             <Callout kind="warn">
@@ -732,16 +729,18 @@ function Published({ state, pack, act, middle }: { state: OpenArenaState; pack: 
 }
 
 function Backups({ state, view, act }: { state: OpenArenaState; view: SelectionView; act: Act }) {
+  // A team that said no cannot come in as a backup, so it is not offered (the core refuses it where selection runs step by step).
+  const pool = state.playoffs.selection.run ? view.available.filter((t) => !view.declined.includes(t)) : view.available;
   return (
     <Section title="Backup teams">
-      <p>{PLAYOFF_SAYS.backupPool(view.available)}</p>
+      <p>{PLAYOFF_SAYS.backupPool(pool)}</p>
       {view.alliances.map((a) =>
         a.backup ? (
           <p key={a.alliance} className="aio-muted">
             {PLAYOFF_SAYS.backupDone(a.backup, a.replaced ?? '', a.alliance)}
           </p>
         ) : (
-          <BackupRow key={a.alliance} state={state} alliance={a.alliance} lineup={a.lineup} pool={view.available} act={act} />
+          <BackupRow key={a.alliance} state={state} alliance={a.alliance} lineup={a.lineup} pool={pool} act={act} />
         ),
       )}
     </Section>

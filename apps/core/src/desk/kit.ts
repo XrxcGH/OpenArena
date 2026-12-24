@@ -65,6 +65,8 @@ export interface DeskDeps {
   settingsProblems: (event: StoredEvent) => string[];
   /** The open event's season pack as the season has it, without this event's own values. */
   seasonPack: () => SeasonPack | null;
+  /** Called before this event's own values are saved. The answer is called after, when the day plan, the waiting playoff matches, and the live scores follow them. */
+  watchRules: () => (by: Role) => void;
   /** What an update of OpenArena has to wait for. */
   updateHold: () => UpdateHold;
   eventsLib: DeskEvents;

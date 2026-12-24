@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { allianceMembers, selectionView, type OpenArenaState } from '@openarena/domain';
 import type { useAction } from '../allinone/client.js';
 
-/** The stations an alliance starts in when nothing was set: the captain in the middle where the manual says so. */
-function stations(members: string[], playing: number, middle: boolean): string[] {
-  const teams = members.slice(0, playing);
+/** The stations an alliance starts in when nothing was set: its lineup, with the captain in the middle where the manual says so. */
+function stations(lineup: string[], playing: number, middle: boolean): string[] {
+  const teams = lineup.slice(0, playing);
   return middle && teams.length > 1 ? [teams[1]!, teams[0]!, ...teams.slice(2)] : teams;
 }
 
@@ -20,7 +20,7 @@ export function Lineups({ state, act, middle }: { state: OpenArenaState; act: Re
       <p>{four ? 'Tap two teams to swap them. The team that sits out stays on the alliance.' : 'Tap two teams to swap their stations.'}</p>
       {view.alliances.map((a) => {
         const members = allianceMembers(a);
-        const play = state.playoffs.lineups?.[a.alliance] ?? stations(members, run.playing, middle);
+        const play = state.playoffs.lineups?.[a.alliance] ?? stations(a.lineup, run.playing, middle);
         const row = [...play, ...members.filter((t) => !play.includes(t))];
         const tap = (team: string) => {
           if (act.busy) return;

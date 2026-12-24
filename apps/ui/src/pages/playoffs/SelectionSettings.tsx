@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { officialCountNow, officialSelection, rollCallView, selectionChanges, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
+import { allianceCountNow, officialCountNow, officialSelection, rollCallView, selectionChanges, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { useAction } from '../allinone/client.js';
 import { Ico, mmss } from './stage.js';
@@ -44,7 +44,8 @@ export function AllianceSettings(p: Props) {
   const run = state.playoffs.selection.run;
   const play = off.size;
   const official = officialCountNow(state, pack) ?? 2;
-  const count = run?.count ?? s.count ?? official;
+  const own = allianceCountNow(state, pack);
+  const count = run?.count ?? own.count;
   const teams = rollCallView(state).teams.filter((t) => t.st !== 'left').length;
   const max = Math.floor(teams / s.size);
   const order = (down: boolean) => (down ? `1 TO ${count}` : `${count} TO 1`);
@@ -80,16 +81,21 @@ export function AllianceSettings(p: Props) {
       </section>
       <section>
         <h2>
-          ALLIANCES <Changed yes={count !== official} />
+          ALLIANCES <Changed yes={run ? count !== official : own.set && count !== official} />
           <small>{`OFFICIAL ${official}`}</small>
         </h2>
         <div className="counts">
-          <Pick value={count} official={official} disabled={lock} onPick={(n) => set({ count: n === official ? null : n })} options={COUNTS.map((n) => [n, <span key={n} className={n > max ? 'many' : ''}>{n}</span>])} />
+          <Pick value={count} official={official} disabled={lock} onPick={(n) => set({ count: n === own.auto ? null : n })} options={COUNTS.map((n) => [n, <span key={n} className={n > max ? 'many' : ''}>{n}</span>])} />
         </div>
         <p>
           <b>{count * s.size}</b> teams in alliances. <b>{teams}</b> can play.
         </p>
-        {count > max ? (
+        {!run && own.problem ? (
+          <p className="why">
+            <Ico n="warn" />
+            {`Selection cannot start. ${own.problem.join(' ')}`}
+          </p>
+        ) : count > max ? (
           <p className="why">
             <Ico n="warn" />
             {`Some alliances will have fewer than ${s.size} teams.`}

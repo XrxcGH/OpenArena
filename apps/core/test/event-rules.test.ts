@@ -82,8 +82,21 @@ describe('the settings of one event', () => {
 
   it('locks the points when Q1 is loaded, and fixes a mistake only with the code, a reason, and the head referee', async () => {
     const gen = await ok(admin, '/api/schedule/generate', { minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 5000 });
+    // A draft made with other settings is not published, because the page would then say something else than the schedule.
+    await ok(admin, '/api/event/rules', { changes: [{ key: 'schedule.matchesPerTeam', value: 4 }, { key: 'schedule.restMin', value: 30 }] });
+    const old = await admin.post('/api/schedule/publish', { draftId: gen.result.draftId, acceptFailedChecks: true });
+    expect([old.status, old.body.says]).toEqual([409, 'The settings changed after this schedule was made: matches for each team from 3 to 4, rest from 5 to 30 minutes. Make the schedule again.']);
+    await ok(admin, '/api/event/rules', { changes: [{ key: 'schedule.matchesPerTeam', value: 3 }, { key: 'schedule.restMin', value: 5 }] });
     await ok(admin, '/api/schedule/publish', { draftId: gen.result.draftId, acceptFailedChecks: true });
     expect(core.state().matches.order).toHaveLength(6);
+    // The published matches start 5:43 apart. Longer matches do not fit, so the core asks first.
+    const long = { 'match.autoSec': 60, 'match.pauseSec': 30 };
+    const asked = await change(long);
+    expect([asked.status, asked.body.ask]).toEqual([409, 'keepTimes']);
+    expect(asked.body.says).toBe('A MATCH AND ITS FIELD RESET WOULD TAKE 6:50. THE PUBLISHED MATCHES START 5:43 APART, SO EACH ONE WOULD RUN LATER');
+    expect(core.state().event.rules).not.toHaveProperty('match.autoSec');
+    expect((await change(long, { keepTimes: true })).status).toBe(200);
+    expect((await change({ 'match.autoSec': 20, 'match.pauseSec': 3 })).status).toBe(200);
     expect((await change({ 'schedule.matchesPerTeam': 6 })).body.says).toContain('LOCKED SINCE THE SCHEDULE WAS PUBLISHED');
 
     await ok(desk, '/api/match/load', { matchKey: 'qm1' });
@@ -96,6 +109,14 @@ describe('the settings of one event', () => {
     expect(core.state().event.rules!['points.teleopFuel']).toBe(2);
     expect((await fix('points.teleopFuel', 3)).status).toBe(200);
     expect(core.log.events.at(-1)).toMatchObject({ type: 'desk.settings.applied', visibility: 'private', data: { changes: [{ key: 'points.teleopFuel', from: 2, to: 3 }], fix: true, headRefereeAgreed: true, reason: 'Typed it wrong' } });
+    // The event level is fixed the same way, and its reason is on record too.
+    const level = { type: 'desk.settings.applied', data: { event: [{ key: 'event.tier', from: 'standard', to: 'districtChampionship' }], fix: true, headRefereeAgreed: true, reason: 'Typed it wrong' } };
+    expect((await fix('event.tier', 'districtChampionship')).status).toBe(200);
+    expect(core.log.events.at(-1)).toMatchObject(level);
+    expect(core.state().event.settings!.eventTier).toBe('districtChampionship');
+    expect((await fix('event.tier', 'standard')).status).toBe(200);
+    expect((await fix('goal.energized', 60)).status).toBe(200);
+    expect((await fix('goal.traversal', 'off')).status).toBe(200);
     expect(JSON.stringify(core.log.events)).not.toContain(CODE);
   });
 
@@ -108,6 +129,12 @@ describe('the settings of one event', () => {
     const red = { 's.red.teleopFuel': 60, 'r.red.red1.towerLevel': 3, 'r.red.red2.towerLevel': 2 };
     await ok(tablets.red!, '/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 1, values: red, final: true });
     await ok(tablets.blue!, '/api/score/entry', { matchKey: 'qm1', stationId: 'blue', device: 'tablet-blue', seq: 1, values: { 's.blue.teleopFuel': 1 }, final: true });
+    // The live score follows a fix at once, without another entry.
+    const live = async (blue: number) => expect.poll(() => core.log.events.filter((e) => e.type === 'score.realtime').at(-1)?.data, { timeout: 5000 }).toMatchObject({ sides: [{ id: 'red' }, { id: 'blue', score: blue }] });
+    await live(3);
+    await ok(admin, '/api/event/rules/fix', { change: { key: 'points.teleopFuel', value: 5 }, reason: 'Typed it wrong', headRefereeAgreed: true, adminCode: CODE });
+    await live(5);
+    await ok(admin, '/api/event/rules/fix', { change: { key: 'points.teleopFuel', value: 3 }, reason: 'Typed it wrong', headRefereeAgreed: true, adminCode: CODE });
     await ok(ref, '/api/review/commit', { matchKey: 'qm1' });
     await ok(desk, '/api/match/post', { matchKey: 'qm1' });
     expect(core.state().scoring.results.qm1!.sides.map((x) => x.score)).toEqual([230, 3]);

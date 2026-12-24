@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchLengthSec, validatePack, type SeasonPack } from '@openarena/schemas';
-import { initialState, packWithRules, planChanges, settingDefs, settingRows, type EventSettings, type OpenArenaState } from '../src/index.js';
+import { initialState, packWithRules, planChanges, settingDefs, settingRows, tightSays, type EventSettings, type OpenArenaState } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const frc = loadPack('frc-2026-rebuilt');
@@ -113,5 +113,34 @@ describe('locks', () => {
     expect(plan(frc, stateWith([['q1', 'qualification', 'running']]), 'points.teleopFuel', 2, true)).toMatchObject({ ok: false });
     expect(plan(frc, stateWith([['q1', 'qualification', 'committed']], ['q1']), 'points.teleopFuel', 2, true)).toMatchObject({ ok: false });
     expect(plan(frc, stateWith([['q1', 'qualification', 'scoring']]), 'match.autoSec', 15, true)).toMatchObject({ ok: false });
+  });
+});
+
+describe('what the desk is told', () => {
+  it('counts each number that the rules allow as official', () => {
+    const row = (n: number) => settingRows(ftc, event(ftc), { 'schedule.matchesPerTeam': n }, initialState()).find((r) => r.key === 'schedule.matchesPerTeam')!;
+    expect(row(6)).toMatchObject({ official: '5 OR 6', value: 6, changed: false });
+    expect(row(5).changed).toBe(false);
+    expect(row(7).changed).toBe(true);
+  });
+
+  it('leaves a value alone that another window changed since', () => {
+    const rows = settingRows(frc, event(frc), { 'match.autoSec': 25 }, initialState());
+    const undo = (from: number) => planChanges(rows, { 'match.autoSec': 25 }, [{ key: 'match.autoSec', value: 20, from }]);
+    expect(undo(22)).toEqual({ ok: false, says: 'AUTO WAS CHANGED IN ANOTHER WINDOW' });
+    expect(undo(25)).toMatchObject({ ok: true, rules: [{ key: 'match.autoSec', from: 25, to: null }] });
+  });
+
+  it('asks before matches get longer than the time between two published starts on a field', () => {
+    const s = stateWith([['qm1', 'qualification', 'scheduled'], ['qm2', 'qualification', 'scheduled'], ['qm3', 'qualification', 'scheduled']]);
+    const at = (sec: number) => new Date(Date.parse('2027-02-06T17:00:00.000Z') + sec * 1000).toISOString();
+    [0, 343, 686].forEach((sec, i) => (s.matches.byKey[`qm${i + 1}`]!.match.scheduledStart = at(sec)));
+    const longer = packWithRules(frc, { 'match.autoSec': 40 });
+    expect(tightSays(s, frc, longer)).toBe('A MATCH AND ITS FIELD RESET WOULD TAKE 6:03. THE PUBLISHED MATCHES START 5:43 APART, SO EACH ONE WOULD RUN LATER');
+    expect(tightSays(s, longer, frc)).toBeNull();
+    expect(tightSays(initialState(), frc, longer)).toBeNull();
+    // On two fields each has twice the time.
+    s.matches.byKey.qm2!.match.fieldId = '2';
+    expect(tightSays(s, frc, longer)).toBeNull();
   });
 });

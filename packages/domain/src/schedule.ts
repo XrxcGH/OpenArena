@@ -159,6 +159,13 @@ export interface QualityCheck {
   worst?: number;
 }
 
+/** The event settings a schedule follows. */
+export interface ScheduleSettings {
+  matchesPerTeam: number;
+  restMin: number;
+  matchSec: number;
+}
+
 export interface ScheduleDraft {
   draftId: string;
   seed: string;
@@ -168,6 +175,8 @@ export interface ScheduleDraft {
   quality: QualityCheck[];
   /** Present on a draft made to fit its days. */
   fit?: ScheduleFitFacts;
+  /** The event's settings when it was made. Missing on a draft of an earlier version. */
+  madeWith?: ScheduleSettings;
 }
 
 export type ScheduleEditKind = 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam' | 'putBack';

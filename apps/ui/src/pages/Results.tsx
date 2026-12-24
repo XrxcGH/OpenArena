@@ -64,7 +64,7 @@ export function ResultsPage({ state }: PageProps) {
   const packId = state.event.settings?.seasonPackId ?? null;
   useEffect(() => {
     void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
   const requests = disputeRows(state.scoring.disputes);
   const openKeys = new Set(requests.filter((d) => d.open).map((d) => d.matchKey));
   // Practice matches never count toward results.

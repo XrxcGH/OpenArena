@@ -40,6 +40,8 @@ export interface SettingDef {
   official: string;
   /** The official value to compare with. Null: there is none, so nothing here counts as changed from it. */
   officialValue: RuleValue | null;
+  /** Every value the rules allow, when there are more than one. */
+  officialValues?: readonly RuleValue[];
   lock: SettingLock;
   /** Kept in event.json, not in the rules of the log, because it was there first. */
   home?: 'event';
@@ -75,6 +77,10 @@ const TIER_WORDS: Record<string, string> = { districtChampionship: 'DISTRICT CHA
 export const tierWords = (tiers: readonly string[], tier: string): string => (tier === 'standard' ? (tiers.includes('districtChampionship') ? 'REGIONAL OR DISTRICT' : 'ALL OTHER EVENTS') : (TIER_WORDS[tier] ?? tier.toUpperCase()));
 
 export const clockWords = (sec: number): string => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
+/** Does the event play this setting another way than the rules say? */
+export const isChanged = (def: Pick<SettingDef, 'officialValue' | 'officialValues'>, value: RuleValue | null): boolean =>
+  def.officialValue !== null && value !== def.officialValue && !(value !== null && def.officialValues?.includes(value));
 
 /** A value as the pages print it. */
 export function settingWords(def: Pick<SettingDef, 'unit' | 'choices'>, value: RuleValue | null): string {
@@ -327,7 +333,7 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eve
   const s = pack.schedule;
   // A manual that sets the number gives one or two. A longer list is only what the schedule offers.
   const ruled = s.matchesPerTeamOptions.length <= 2;
-  number('schedule.matchesPerTeam', 'schedule', 'MATCHES', { label: 'MATCHES FOR EACH TEAM' }, 'count', s.matchesPerTeamDefault, s.surrogateMatchIndex ?? 1, 20, 'schedule', { official: ruled ? s.matchesPerTeamOptions.join(' OR ') : 'NONE', officialValue: ruled ? s.matchesPerTeamDefault : null });
+  number('schedule.matchesPerTeam', 'schedule', 'MATCHES', { label: 'MATCHES FOR EACH TEAM' }, 'count', s.matchesPerTeamDefault, s.surrogateMatchIndex ?? 1, 20, 'schedule', { official: ruled ? s.matchesPerTeamOptions.join(' OR ') : 'NONE', officialValue: ruled ? s.matchesPerTeamDefault : null, ...(ruled ? { officialValues: s.matchesPerTeamOptions } : {}) });
   number('schedule.restMin', 'schedule', 'MATCHES', { label: 'REST BETWEEN MATCHES', help: 'For every team' }, 'min', s.minTurnaroundMin, 0, 60, 'schedule');
 
   if (pack.playoffFormats.length > 0) {

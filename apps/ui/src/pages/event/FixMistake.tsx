@@ -51,6 +51,7 @@ export function FixMistake({ row, rules, onClose }: { row: SettingRow; rules: Ru
             <dt>OFFICIAL</dt>
             <dd>{row.official}</dd>
           </dl>
+          {row.key === 'event.tier' ? <p>The ranking bonuses get the official numbers of the new level.</p> : null}
           <p>{isFix ? 'No result is saved yet, so every match is scored with the new number.' : 'The new rest counts for the next matches.'}</p>
         </section>
         <section>

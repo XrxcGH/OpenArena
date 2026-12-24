@@ -465,6 +465,8 @@ export interface DeskEventSet {
 /** Values this event set for itself (match lengths, points, bonus goals). `to` null: back to the season's own value. */
 export interface DeskSettingsApplied {
   changes: Array<{ key: string; from: number | string | null; to: number | string | null }>;
+  /** What a fix changed in the event's own settings (desk.event.set), such as the event level. For the record only. */
+  event?: Array<{ key: string; from: number | string | null; to: number | string | null }>;
   byRole: string;
   reason?: string;
   /** FIX A MISTAKE: changed after the lock, and the head referee said yes at the desk. */

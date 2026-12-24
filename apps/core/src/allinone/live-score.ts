@@ -80,6 +80,11 @@ export class LiveScoreFeed {
     this.#emit(k);
   }
 
+  /** The points of the event changed: every open match with a live score is worked out again. */
+  pointsChanged(): void {
+    for (const k of this.#last.keys()) this.schedule(k);
+  }
+
   /** Writes a match's totals after the gap, when they are not the last ones written. */
   schedule(k: string): void {
     if (this.#stopped || this.#pending.has(k)) return;

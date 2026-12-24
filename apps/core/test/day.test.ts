@@ -129,6 +129,18 @@ describe('from the plan to the schedule and through a late day', () => {
     expect([r.body.day.rev, day().rev, day().plan]).toEqual([7, 7, saved]);
     same(core);
   });
+
+  it('takes a playoff break that was changed on the Event page', async () => {
+    const { formatId, breaks } = day().plan.playoffs!;
+    const id = Object.keys(breaks)[0]!;
+    const rev = day().rev;
+    const set = (value: number) => admin.post('/api/event/rules', { changes: [{ key: `playoffs.break.${formatId}.${id}`, value }] });
+    expect((await set(25)).status).toBe(200);
+    expect(day()).toMatchObject({ rev: rev + 1, change: 'Playoff break', plan: { playoffs: { breaks: { ...breaks, [id]: 25 } } } });
+    expect((await set(breaks[id]!)).status).toBe(200);
+    expect(day().plan.playoffs!.breaks).toEqual(breaks);
+    same(core);
+  });
 });
 
 describe('playoffs of an event with a day plan', () => {

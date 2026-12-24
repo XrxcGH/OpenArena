@@ -4,9 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, settingRows, type EventRules, type SettingRow } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
-import { Hub, breakRows } from '../src/pages/event/EventSettingsPages.js';
+import { AreaPage, Footer, Hub, breakRows } from '../src/pages/event/EventSettingsPages.js';
 import { typedValue } from '../src/pages/event/NumberPad.js';
-import { resetList, undoWords, withDraft } from '../src/pages/event/rules.js';
+import { canUndo, resetList, undoStep, undoWords, withDraft, type Rules } from '../src/pages/event/rules.js';
 import { GoalLine } from '../src/pages/event/SettingLine.js';
 
 const pack = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'packages', 'schemas', 'data', 'packs', 'frc-2026-rebuilt.json'), 'utf8')) as SeasonPack;
@@ -58,5 +58,44 @@ describe('the Event page', () => {
   it('shows the breaks of the bracket this event plays', () => {
     expect(breakRows(rowsOf(), { allianceCount: 4 }).every((r) => r.break!.alliances === 4)).toBe(true);
     expect(breakRows(rowsOf(), { allianceCount: null }).every((r) => r.break!.alliances === 8)).toBe(true);
+  });
+});
+
+describe('undo', () => {
+  it('takes back only what this page sent, not what another window changed', () => {
+    const step = undoStep(rowsOf({ 'match.autoSec': 22 }), rowsOf({ 'match.autoSec': 23, 'match.teleopSec': 144 }), { 'match.autoSec': 23 })!;
+    expect(step).toEqual({ words: 'AUTO, 0:23 to 0:22', values: { 'match.autoSec': 22 }, saved: { 'match.autoSec': 23 } });
+    expect(canUndo(rowsOf({ 'match.autoSec': 23, 'match.teleopSec': 144 }), step)).toBe(true);
+    // Somebody else set AUTO since.
+    expect(canUndo(rowsOf({ 'match.autoSec': 30 }), step)).toBe(false);
+    expect(undoStep(rowsOf(), rowsOf({ 'match.teleopSec': 144 }), { 'match.autoSec': 20 })).toBeNull();
+  });
+
+  it('brings the changed bonuses back with the event level', () => {
+    const at = (eventTier: string, rules?: EventRules) => settingRows(pack, { ...event, eventTier }, rules, initialState());
+    const step = undoStep(at('standard', { 'goal.energized': 60 }), at('districtChampionship'), { 'event.tier': 'districtChampionship' })!;
+    expect(step.values).toEqual({ 'event.tier': 'standard', 'goal.energized': 60 });
+    expect(canUndo(at('districtChampionship'), step)).toBe(true);
+  });
+});
+
+describe('a locked page', () => {
+  const rules = { rows: null, problem: null, notSaved: null, saving: false, undo: null, anyway: null, set: nothing, apply: async () => null, fix: async () => null, undoLast: nothing, tryAgain: nothing, putBack: nothing } as Rules;
+
+  it('has FIX for the event level too, once Q1 is loaded', () => {
+    const page = (lock: SettingRow['lockState']) => {
+      const rows = rowsOf().filter((r) => r.tab === 'RANKING BONUS').map((r) => ({ ...r, lockState: lock }));
+      return renderToStaticMarkup(<AreaPage area="scoring" rules={rules} rows={rows} event={event} />);
+    };
+    const goals = rowsOf().filter((r) => r.kind === 'goal').length;
+    expect(page({ open: false, fix: true, says: 'UNLOAD Q1, OR FIX A MISTAKE' }).match(/class="evs-fix"/g)).toHaveLength(goals + 1);
+    expect(page({ open: false, says: 'LOCKED' })).not.toContain('evs-fix');
+    expect(page({ open: true, says: '' })).not.toContain('evs-fix');
+  });
+
+  it('offers SAVE ANYWAY only when OpenArena asked first', () => {
+    const foot = (anyway: Rules['anyway']) => renderToStaticMarkup(<Footer rules={{ ...rules, notSaved: 'EACH ONE WOULD RUN LATER', anyway }} shown={rowsOf()} onReset={nothing} resetWords="" />);
+    expect(foot(nothing)).toContain('SAVE ANYWAY');
+    expect(foot(null)).toContain('TRY AGAIN');
   });
 });

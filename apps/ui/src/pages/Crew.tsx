@@ -55,7 +55,7 @@ export function CrewPage({ state }: PageProps) {
   const packId = settings?.seasonPackId ?? null;
   useEffect(() => {
     void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
   // The answer to a save is newer than the poll before it.
   useEffect(() => setSaved(null), [polled]);
   const closePin = useCallback(() => setPin(false), []);

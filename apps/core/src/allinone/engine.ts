@@ -9,6 +9,7 @@
 
 import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
+  clockWords,
   STATE_WORDS,
   buildCommit,
   checkScheduleQuality,
@@ -72,6 +73,7 @@ import {
   type ScheduleFitUsed,
   type ScheduleFitInput,
   type ScheduleRequest,
+  type ScheduleSettings,
   type ScorerStationDefinition,
   type Side,
   type Standings,
@@ -380,12 +382,18 @@ export class Engine {
   }
 
   #writeDraft(draft: ScheduleDraft): AnyEnvelope {
-    const { request, matches, quality, fit } = draft;
+    const { request, matches, quality, fit, madeWith } = draft;
     return this.#write(
       'schedule.generated',
-      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}) },
+      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}), ...(madeWith ? { madeWith } : {}) },
       { visibility: 'private', by: 'admin' },
     );
+  }
+
+  /** The event settings that a schedule follows, as they are now. */
+  #scheduleSettings(): ScheduleSettings {
+    const pack = this.pack()!;
+    return { matchesPerTeam: pack.schedule.matchesPerTeamDefault, restMin: pack.schedule.minTurnaroundMin, matchSec: matchLengthSec(pack) };
   }
 
   /**
@@ -395,6 +403,7 @@ export class Engine {
   async #makeDraft(actor: Actor, level: MatchLevel, teams: string[], steps: Generator<void, ScheduleDraft>, gone: () => boolean): Promise<CommandResult<ScheduleDraft>> {
     if (this.#making) return refuse('A schedule is already being generated. Wait for it to finish.');
     const making = (this.#making = { stopped: false });
+    const madeWith = this.#scheduleSettings();
     let draft: ScheduleDraft | null;
     try {
       draft = await runInSlices(steps, () => making.stopped || gone());
@@ -406,7 +415,7 @@ export class Engine {
     if (late) return late;
     if (!draft) return refuse(says('events.closingNoSchedule'));
     if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
-    return { ok: true, events: [this.#writeDraft(draft)], body: draft };
+    return { ok: true, events: [this.#writeDraft({ ...draft, madeWith })], body: draft };
   }
 
   /** Ends the schedule being worked out, if any, with no draft: this event is closing. */
@@ -515,6 +524,17 @@ export class Engine {
     if (!draft) return refuse('There is no draft with that id. Generate a schedule first.', 404);
     const level = draft.request.level;
     if (this.state.schedule.publishedLevels.includes(level)) return refuse(`A ${level} schedule is already published.`);
+    // The Event page locks its values with this publish, so the schedule must be made with them. A number typed for this one schedule stays.
+    const now = this.#scheduleSettings();
+    const was = draft.madeWith;
+    if (level === 'qualification' && was) {
+      const changed = [
+        was.matchesPerTeam === now.matchesPerTeam ? '' : `matches for each team from ${was.matchesPerTeam} to ${now.matchesPerTeam}`,
+        was.restMin === now.restMin ? '' : `rest from ${was.restMin} to ${now.restMin} minutes`,
+        was.matchSec === now.matchSec ? '' : `match length from ${clockWords(was.matchSec)} to ${clockWords(now.matchSec)}`,
+      ].filter(Boolean);
+      if (changed.length > 0) return refuse(`The settings changed after this schedule was made: ${changed.join(', ')}. Make the schedule again.`);
+    }
     // Check again against the team list now, in case it changed since the draft.
     const shape = shapeFromProfile(this.profile()!, this.settings()!.tables.map((t) => t.tableId));
     const quality = checkScheduleQuality(draft.matches, { ...draft.request }, shape);

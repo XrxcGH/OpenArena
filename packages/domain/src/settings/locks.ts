@@ -3,9 +3,10 @@
  * the Event page prints the same words, so the two never disagree.
  */
 
+import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { isPracticeMatch, matchShort } from '../match.js';
 import type { MatchRecord, OpenArenaState } from '../state.js';
-import type { SettingDef } from './rules.js';
+import { clockWords, type SettingDef } from './rules.js';
 
 export interface LockState {
   open: boolean;
@@ -74,4 +75,25 @@ export function settingLock(def: Pick<SettingDef, 'lock' | 'break'>, state: Open
       return { open: true, says: 'EACH BREAK LOCKS WHEN ITS MATCH STARTS' };
     }
   }
+}
+
+/**
+ * What to ask before longer matches are saved once the schedule is published: a match and its field reset no longer
+ * fit between two starts on one field, so every match would run later. Null when they fit, or get no longer.
+ */
+export function tightSays(state: OpenArenaState, was: SeasonPack, now: Pick<SeasonPack, 'periods' | 'fieldResetSec'>): string | null {
+  const takes = (p: Pick<SeasonPack, 'periods' | 'fieldResetSec'>): number => matchLengthSec(p) + p.fieldResetSec;
+  if (takes(now) <= takes(was)) return null;
+  const last = new Map<string, number>();
+  let gap = Infinity;
+  const starts = Object.values(state.matches.byKey)
+    .filter((r) => r.match.level === 'qualification')
+    .map((r) => ({ field: r.match.fieldId, at: Date.parse(r.match.scheduledStart) }))
+    .filter((x) => Number.isFinite(x.at))
+    .sort((a, b) => a.at - b.at);
+  for (const { field, at } of starts) {
+    gap = Math.min(gap, (at - (last.get(field) ?? -Infinity)) / 1000);
+    last.set(field, at);
+  }
+  return takes(now) > gap ? `A MATCH AND ITS FIELD RESET WOULD TAKE ${clockWords(takes(now))}. THE PUBLISHED MATCHES START ${clockWords(Math.floor(gap))} APART, SO EACH ONE WOULD RUN LATER` : null;
 }

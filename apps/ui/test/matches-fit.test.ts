@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { initialState, type MatchRecord } from '@openarena/domain';
+import { initialState, packWithRules, type MatchRecord } from '@openarena/domain';
 import { findBrowser, startDisplay, type Display } from '../../../surfaces/test/browser.js';
 import { PERIOD_NAMES, periodNames, textProblems } from '../../../surfaces/test/text-fit.js';
 
@@ -89,4 +89,16 @@ describe.skipIf(!browser)('the Matches page', () => {
       expect(found).toEqual([]);
     });
   }
+
+  it('follows match times that change while the page is open', { timeout: 60_000 }, async () => {
+    const pack = readPack('frc-2026-rebuilt');
+    const data = JSON.stringify(given(pack, 3, 'running')).replaceAll('<', '\\u003c');
+    const size = { width: 1366, height: 768 };
+    await page.openHtml(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${styles}\n#root { display: flex; height: 100vh; }</style></head><body><div id="root"></div><script>window.given = ${data};</script><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`, size);
+    const clock = (text: RegExp) => page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (document.querySelector('.mb-plate')?.textContent.match(${text}) ? done() : Date.now() - from > 8000 ? fail(new Error('The clock says ' + document.querySelector('.mb-plate')?.textContent)) : setTimeout(look, 50)); look(); })`);
+    await clock(/^\D*2:[01]/);
+    const longer = JSON.stringify(packWithRules(pack, { 'match.autoSec': 40, 'match.teleopSec': 200 })).replaceAll('<', '\\u003c');
+    await page.run(`(() => { given.replies['/api/pack'].pack = ${longer}; show({ ...given.state, event: { ...given.state.event, rulesSeq: 7 } }); })()`);
+    await clock(/^\D*3:[2-4]/);
+  });
 });
