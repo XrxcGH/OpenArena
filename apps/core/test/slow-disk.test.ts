@@ -253,7 +253,9 @@ describe('a disk that hangs', () => {
 
     if (round.kill) await wait(random(Math.min(round.ms, 2000)) + (round.only === 'log' ? 300 : 0));
     else await wait(Math.max(0, hungAt + round.ms - performance.now()) + 300);
-    const killedInHang = performance.now() < hungAt + round.ms;
+    // Without a kill the stop gets on the disk by itself, however busy the computer is.
+    const stopLogged = () => logEvents().events.some((e) => e.type === 'match.aborted' && (e.data as { matchKey?: string }).matchKey === matchKey);
+    if (!round.kill) for (const end = performance.now() + 5000; !stopLogged() && performance.now() < end; ) await wait(50);
     if (round.kill) await kill();
     going = false;
     await Promise.all([scorer, reader]);
@@ -273,8 +275,8 @@ describe('a disk that hangs', () => {
     expect(confirmed.length, entries[0]?.says).toBeGreaterThan(0);
     expect(confirmed.filter((seq) => !logged.has(seq)), `confirmed and lost, ${say}`).toEqual([]);
     const { state } = replay(read.events).matches.byKey[matchKey]!;
-    // Every disk stood still when it was killed: then only the answer's `saved: false` told of it.
-    if (answer.body.saved !== false || round.only === 'log' || !killedInHang) expect(state, say).toBe('aborted');
+    // A kill before every disk caught up, which can be a moment after the hang: then only the answer's `saved: false` told of it.
+    if (answer.body.saved !== false || round.only === 'log' || !round.kill) expect(state, `${say}, ${JSON.stringify(answer.body)}`).toBe('aborted');
     const shown = (await admin.get('/api/public-state')).body.matches.byKey[matchKey].state;
     expect(shown).toBe(state);
     if (process.env.SLOW_DISK_LOG) console.log(JSON.stringify({ ...round, acted, ended, slowest, answered: answer.at - pressed }));
