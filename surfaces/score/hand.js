@@ -81,6 +81,8 @@ export function startHand() {
     /** @type {string} The match whose sent count is open again. */
     reopened: '',
     turned: Boolean(load('turned', false)),
+    /** What the core says when this tablet has no seat any more. */
+    noPlace: '',
   };
   /** Kept for one run of a match, so a reload changes nothing. @type {{ run: string, checked: string[], first: string | null, undo: Array<{ label: string, set?: Record<string, any>, check?: string, first?: string | null }> }} */
   let mem = load('hand', { run: '', checked: [], first: null, undo: [] });
@@ -353,9 +355,24 @@ export function startHand() {
       foot([status(), score()], [open ? btn('ghost', () => { ui.reopened = match().matchKey; redraw(); }, icon('pen'), 'CHANGE MY COUNT') : locked('IN REVIEW')]),
     ];
   };
+  /** What happened to the match on this field when there is nothing to score: the core lists a stopped match for no scorer. @returns {[string, string] | null} */
+  const stoppedNow = () => {
+    if (match()) return null;
+    const all = tabletState()?.matches;
+    const field = params.get('field') ?? entry.context?.station?.fieldId;
+    const states = Object.entries(all?.onField ?? {}).filter(([f]) => !field || f === field).map(([, k]) => all.byKey[k ?? '']?.state);
+    if (states.includes('aborted')) return ['MATCH STOPPED', 'Your count is kept. Wait for the head referee.'];
+    if (states.includes('replayPending')) return ['REPLAY', 'The match starts again from zero.'];
+    return null;
+  };
+  const noPlacePage = () => [
+    bar({ who: 'SCORER', match: '', right: [], link: !entry.offline }),
+    h('section', { class: 'idle' }, h('h1', {}, 'This tablet has no place'), h('p', {}, 'Scan the QR code of your place at the desk.'), h('div', { class: 'btns' }, btn('go', signIn, 'SIGN IN HERE'))),
+    foot([note('warn', 'NO PLACE', 'bad')], [locked('WAIT', 'FOR A PLACE')]),
+  ];
   const waitPage = (/** @type {string} */ title, /** @type {string} */ text) => [
     top([]),
-    h('section', { class: 'here' }, h('div', { class: 'num', style: 'font-size:84px' }, title), h('p', { style: 'font-size:28px' }, text), match() ? h('div', { class: 'tm' }, ...match().sides.filter((/** @type {any} */ s) => s.id === shape().side).flatMap((/** @type {any} */ s) => s.teams.map((/** @type {string} */ t) => h('b', {}, t)))) : null),
+    h('section', { class: `here ${stoppedNow() ? 'wait1' : tone(entry.context?.station?.side ?? '') || 'wait1'}` }, h('div', { class: 'num', style: 'font-size:84px' }, title), h('p', { style: 'font-size:28px' }, text), match() ? h('div', { class: 'tm' }, ...match().sides.filter((/** @type {any} */ s) => s.id === shape().side).flatMap((/** @type {any} */ s) => s.teams.map((/** @type {string} */ t) => h('b', {}, t)))) : null),
     foot([entry.offline ? note('nolink', 'NO LINK', 'bad') : note('check', 'READY')], [locked('WAIT', 'FOR THE MATCH')]),
   ];
   /** Takes a station. With a crew it is a seat, and a seat has one tablet. @param {string} id */
@@ -374,9 +391,10 @@ export function startHand() {
     foot([note('check', 'READY')], []),
   ];
 
-  /** @returns {'station' | 'wait' | 'stopped' | 'sent' | 'fuel' | 'tips' | 'flowers'} */
+  /** @returns {'noPlace' | 'station' | 'wait' | 'stopped' | 'sent' | 'fuel' | 'tips' | 'flowers'} */
   const pageOf = () => {
     const c = entry.context;
+    if (ui.noPlace) return 'noPlace';
     if (c && !c.station) return 'station';
     const m = match();
     if (!c || !m) return 'wait';
@@ -424,9 +442,9 @@ export function startHand() {
       name: `${p === 'flowers' || p === 'tips' ? 'tips' : p}|${m?.matchKey ?? ''}`,
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
-      key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
+      key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
-        ...(p === 'station' ? stationPage() : p === 'wait' ? waitPage(m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
+        ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ ([m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         entry.held.length ? toast({ bad: true, text: `Not taken: ${entry.held[0]?.title}. ${entry.held[0]?.says}`, more: [btn('', () => { ui.box = { kind: 'held' }; redraw(); }, 'LOOK')], close: () => { ui.box = { kind: 'held' }; redraw(); } })
           : entry.taken ? h('div', { class: 'toast bad1', role: 'alert' }, icon('warn'), h('span', {}, entry.taken))
           : back ? h('div', { class: 'toast bad1', role: 'alert' }, icon('undo'), h('span', {}, `The head referee sent it back${m.sentBack.reason ? `: ${m.sentBack.reason}` : ''}. Check it, then press DONE.`))
@@ -441,21 +459,29 @@ export function startHand() {
 
   let asking = false;
   let signing = false;
+  /** Another sign-in. A tablet that lost its place picks one again. */
+  const signIn = () => {
+    signing = true;
+    page?.stop();
+    page = null;
+    signInForm(app, [['scorer', 'Scorer']], () => {
+      signing = false;
+      if (ui.noPlace) {
+        ui.noPlace = '';
+        save('station', null);
+        entry.use(null);
+      }
+      void beat();
+    }, 'Scorer tablet');
+  };
   const beat = async () => {
     if (asking || signing) return;
     asking = true;
     try {
       const r = await entry.refresh();
-      if (r.status === 401 || r.status === 403) {
-        signing = true;
-        page?.stop();
-        page = null;
-        signInForm(app, [['scorer', 'Scorer']], () => {
-          signing = false;
-          void beat();
-        }, 'Scorer tablet');
-        return;
-      }
+      const lost = r.status === 403 && /** @type {any} */ (r).code === 'noPlace';
+      if (!lost && (r.status === 401 || r.status === 403)) return signIn();
+      if (lost || r.ok) ui.noPlace = lost ? (/** @type {any} */ (r).says ?? 'No place') : '';
       // Values without a drawing here, such as one robot each: the page that lists them all.
       const m = match();
       if (r.ok && m && Object.keys(m.paths).length && !shape().kind) {

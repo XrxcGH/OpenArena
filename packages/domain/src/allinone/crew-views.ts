@@ -139,6 +139,8 @@ export interface CrewMatchView {
     /** Teams that had a warning at this event. */
     warned: TeamNumber[];
     score: number;
+    /** Playoffs, after the match: this alliance has a red card, so `score` is 0. This is what it scored on the field. */
+    played?: number;
   }>;
   points: { minor: number; major: number };
   stopped: StoppedView | null;

@@ -145,9 +145,9 @@ function RolesBody() {
               </thead>
               <tbody>
                 {desk.lockouts.map((l) => (
-                  <tr key={l.device}>
+                  <tr key={`${l.device} ${l.pin ? 'pin' : ''}`}>
                     {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
-                    <td>{l.misses}</td>
+                    <td>{l.misses}{l.pin ? ' (head referee PIN)' : ''}</td>
                     <td>{stampOf(l.until, desk.event?.timeZone)}</td>
                   </tr>
                 ))}

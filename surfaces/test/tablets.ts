@@ -44,6 +44,8 @@ export interface Setup {
   live?: [number, number];
   entry?: Any;
   crew?: boolean;
+  /** The desk no longer lists the match for a scorer: it was stopped, or it is played again. */
+  unlisted?: boolean;
 }
 
 export const seasonOf = (p: any) => ({
@@ -98,12 +100,14 @@ export function desk(o: Setup): Desk {
       }
       if (path === '/api/emergency/call') return ok({ callId: url.split('call=')[1], answered: out.answered });
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
-      if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
+      if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
       if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;
       return no;
     },
   };
+  // A match that is played again stays on its field until the desk unloads it.
+  if (o.state === 'replayPending') (out.state as Any).matches.onField = { 1: KEY };
   return out;
 }
 
@@ -128,6 +132,12 @@ const ref = (name: string, more: Any = {}): Any => ({ ...copy(ex[name]!.referee)
 const head = (name: string, more: Any = {}): Any => ({ ...copy(ex[name]!.headReferee), ...more });
 const rulesFtc = [{ code: 'G419', label: 'Tip or tangle', fouls: ['major'], card: true, cardNeedsMajor: true }, { code: 'G420', label: 'Pinning', fouls: ['minor'], card: false }, { code: 'G201', label: 'Conduct', fouls: ['minor', 'major'], card: true }];
 const twoRed = [ex.aCard!.headReferee.cards[0], { ...ex.aCard!.headReferee.cards[0], cardId: 'c-blue00001', side: 'blue', team: '25512', given: 'red', second: false, clock: '0:20' }];
+
+/** A card of a whole alliance in playoffs, after a yellow one. */
+const allianceCards = (sides: string[]) => sides.map((side, i) => ({ ...ex.aCard!.headReferee.cards[0], cardId: `c-all0000${i}`, side, team: null, alliance: i + 1, given: 'yellow', card: 'red', second: true, clock: `0:3${i}` }));
+/** Four referees, and the first `n` still to come. */
+const crowd = (n: number, more: Any = {}) => ['redNear', 'redFar', 'blueNear', 'blueFar'].map((placeId, i) => ({ placeId, label: placeId.replace(/(?=[A-Z])/, ' ').toUpperCase(), refereeId: `ref${i + 1}`, name: null, vote: i < n ? 'waiting' : 'ready', fouls: i, link: i % 2 ? 'here' : 'lost', heardUntil: null, waitingSec: i < n ? 34 : 0, canGoWithout: i < n, ...more }));
+const stands = crowd(0).map(({ placeId, label, refereeId, name }) => ({ placeId, label, refereeId, name }));
 
 /** An alliance of 4: three play, one sits out. */
 const lineup = (m: Any) => ({ ...four(m), sides: m.sides.map((s: Any, i: number) => ({ ...s, alliance: i ? 5 : 4, sitsOut: [i ? '25514' : '25504'], allianceYellow: i === 1 })) });
@@ -205,5 +215,19 @@ export const SCENES: Scene[] = [
   { name: '12d-head-sits-out', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: lineup(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }) },
   { name: '12e-head-card-sits-out', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: lineup(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }), tap: ['CARD', '25514', 'RED', 'G211'] },
   { name: '12f-referee-place-sits-out', page: 'ref', make: () => ({ at: null, state: 'loaded', referee: ref('duringTheMatch', { match: { ...lineup(ex.duringTheMatch!.referee.match), state: 'loaded' } }), station: NEAR }) },
+  { name: '12g-referee-thumbs-4-teams', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { match: four(ex.afterTheMatch!.referee.match) }), station: NEAR, flat: climbs }) },
+  { name: '01j-scorer-stopped', page: 'score', make: () => ({ at: 60, state: 'aborted', station: scorer('red'), unlisted: true }) },
+  { name: '01k-scorer-replay', page: 'score', make: () => ({ at: 60, state: 'replayPending', station: scorer('red'), unlisted: true }) },
+  { name: '01l-scorer-no-match', page: 'score', make: () => ({ at: null, state: 'scheduled', station: scorer('red'), unlisted: true }) },
+  { name: '05g-referee-went-without', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'without', next: { inMatches: 3, placeId: 'blueNear', label: 'BLUE NEAR' } }), station: NEAR, flat: climbs }) },
+  { name: '05h-referee-with-the-desk', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }) },
+  { name: '05i-referee-change-after-submit', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }), tap: ['CHANGE MY CALLS'] },
+  { name: '07q-head-no-fouls-one-card', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: [twoRed[1]], fouls: [] }) }) },
+  { name: '07r-head-no-fouls-two-cards', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: twoRed, fouls: [] }) }) },
+  { name: '07s-head-all-fouls', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { cards: [{ ...twoRed[1], given: 'yellow', card: 'yellow', rule: { code: 'G211', label: 'Egregious' } }, twoRed[0]] }), live: [122, 135] }), tap: ['SEE ALL'] },
+  { name: '07t-head-six-people', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('thumbsMixed', { now: stands, people: crowd(3) }), review: { sentFinal: ['redScorer'] } }) },
+  { name: '07u-head-six-went-without', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('thumbsMixed', { now: stands, people: crowd(0, { vote: 'without', link: 'lost' }) }) }) },
+  { name: '08i-head-playoff-cards', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red', 'blue']), redFirst: { first: 'red', record: 'red' }, match: { ...lineup(ex.aCard!.headReferee.match) } }) }) },
+  { name: '08j-head-playoff-red-score', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red']), match: { ...lineup(ex.aCard!.headReferee.match), sides: lineup(ex.aCard!.headReferee.match).sides.map((x: Any, i: number) => (i ? x : { ...x, score: 0, played: 142 })) } }) }) },
   { name: '12c-head-ftc', page: 'ref', make: () => ({ pack: FTC, at: 98, state: 'running', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, sides: ex.duringTheMatch!.headReferee.match.sides.map((s: Any) => ({ ...s, teams: s.teams.slice(0, 2), yellow: [] })) }, rules: rulesFtc }), live: [122, 135] }) },
 ];

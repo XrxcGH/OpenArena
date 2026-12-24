@@ -498,7 +498,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
     const roles: Role[] = session ? rolesOf(session) : [];
     if ((d.deskTrust ? d.deskTrust.isDesk(req) : loopback && d.loopbackIsDesk) && !roles.includes('desk')) roles.push('desk');
-    const actor: Actor = { roles, ...(session ? { device: session.device } : {}), ...(session?.seat ? { seat: session.seat } : {}), cookie: device, here: loopback };
+    const actor: Actor = { roles, ...(session ? { device: session.device } : {}), ...(session?.seat ? { seat: session.seat } : {}), ...(session?.joined ? { joined: true } : {}), ...(session?.head ? { head: session.head } : {}), cookie: device, here: loopback };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
         const existing = reply.headers?.['Set-Cookie'];

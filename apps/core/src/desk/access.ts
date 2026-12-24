@@ -77,6 +77,8 @@ interface StoredSession {
   seat?: { event: string; seatId: string };
   /** Started by a join link, so this device never typed the code. */
   joined?: true;
+  /** The fields whose head referee PIN was typed in this session, at one event. It ends with the session, and with the role. */
+  head?: { event: string; fieldIds: string[] };
 }
 
 /** Where a code came from. Loopback has its own count and check slots. */
@@ -620,10 +622,14 @@ export class AccessStore {
     return { token, expiresAt };
   }
 
-  /** Adds a role to a live session; false when there is no live session for the token. */
-  addRole(token: string | undefined, role: Role): boolean {
+  /** Adds a role to a live session; false when there is no live session for the token. `typed`: with the admin code. */
+  addRole(token: string | undefined, role: Role, typed = false): boolean {
     const s = this.session(token);
     if (!s) return false;
+    if (typed) {
+      delete s.joined;
+      this.#know(s.device);
+    }
     const roles = rolesOf(s);
     if (!roles.includes(role)) s.roles = [...roles, role];
     // The admin role reads first, so a device that signed in as Official first still opens the admin-gated pages.
@@ -652,6 +658,15 @@ export class AccessStore {
     this.#save();
   }
 
+  /** This session typed the head referee PIN of a field, or with `on` false gave the job back. */
+  setHead(token: string | undefined, event: string, fieldId: string, on: boolean): void {
+    const s = this.session(token);
+    if (!s) return;
+    const fieldIds = (s.head?.event === event ? s.head.fieldIds : []).filter((f) => f !== fieldId);
+    s.head = { event, fieldIds: on ? [...fieldIds, fieldId] : fieldIds };
+    this.#save();
+  }
+
   /** The device in each seat of an event. */
   seats(event: string): Map<string, string> {
     return new Map([...this.#sessions.values()].filter((s) => s.seat?.event === event).map((s) => [s.seat!.seatId, s.device]));
@@ -671,6 +686,7 @@ export class AccessStore {
     }
     s.roles = left;
     s.role = left.includes('admin') ? 'admin' : left[0]!;
+    if (role === 'official' || role === 'desk') delete s.head;
     this.#save();
     return left;
   }
@@ -712,6 +728,7 @@ export class AccessStore {
       else {
         s.roles = left;
         s.role = left[0]!;
+        if (role === 'official' || role === 'desk') delete s.head;
       }
       n += 1;
     }

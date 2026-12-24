@@ -201,6 +201,10 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
   const [join, setJoin] = useState<{ seat: JoinSeat; path: string } | null>(null);
   /** The names being typed; null while they are not edited. A poll never changes them. */
   const [names, setNames] = useState<Record<string, string> | null>(null);
+  /** The working tablet somebody wants to free. */
+  const [freeing, setFreeing] = useState<SeatView | null>(null);
+  const closeFreeing = useCallback(() => setFreeing(null), []);
+  const free = (seatId: string) => act.run('/api/crew/free', { seatId }).then(() => setFreeing(null));
   const closeJoin = useCallback(() => setJoin(null), []);
   const seats = field.seats.filter((s) => s.role !== 'headReferee');
   const head = headLine(field.head);
@@ -252,7 +256,7 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
                 <Icon name="qr" size={16} /> Join code
               </button>
               {s.link !== 'never' ? (
-                <button type="button" className="btn small" disabled={act.busy} title="Another tablet can join in its place." onClick={() => void act.run('/api/crew/free', { seatId: s.seatId })}>
+                <button type="button" className="btn small" disabled={act.busy || (s.link === 'here' && Boolean(field.closed))} title={s.link === 'here' && field.closed ? 'This tablet works. Free it after the match.' : 'Another tablet can join in its place.'} aria-haspopup={s.link === 'here' ? 'dialog' : undefined} onClick={() => (s.link === 'here' ? setFreeing(s) : void free(s.seatId))}>
                   Free
                 </button>
               ) : null}
@@ -320,6 +324,25 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
             </div>
           </div>
         </>
+      ) : null}
+      {freeing ? (
+        <Modal
+          title={`Free ${freeing.label}?`}
+          busy={act.busy}
+          onClose={closeFreeing}
+          actions={
+            <>
+              <button type="button" className="btn" disabled={act.busy} onClick={closeFreeing}>
+                Cancel
+              </button>
+              <button type="button" className="btn primary" disabled={act.busy || Boolean(field.closed)} onClick={() => void free(freeing.seatId)}>
+                Free it
+              </button>
+            </>
+          }
+        >
+          <p>This tablet is working now. It stops at once and needs a new join code.</p>
+        </Modal>
       ) : null}
       {join ? <JoinDialog seat={join.seat} path={join.path} onClose={closeJoin} /> : null}
     </section>

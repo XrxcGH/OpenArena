@@ -67,8 +67,8 @@ const soon = () => {
   again = setTimeout(() => void find(), 2000);
 };
 
-/** Reads who this tablet is, and opens its page. */
-async function find() {
+/** Reads who this tablet is, and opens its page. @param {boolean} [asHead] somebody just signed in as the head referee, also on a tablet that was a referee's */
+async function find(asHead = false) {
   clearTimeout(again);
   const token = /^#join=(.+)$/.exec(location.hash)?.[1];
   if (token) {
@@ -83,9 +83,9 @@ async function find() {
       return plain({ who: 'REFEREE', title: 'This code did not work', says: () => r.says ?? '', body: () => [h('div', { class: 'btns' }, btn('go', () => void find(), 'SIGN IN HERE'))] });
     }
   }
-  const mine = await get('/api/referee/context');
+  const mine = asHead ? { ok: false, status: 403 } : /** @type {any} */ (await get('/api/referee/context'));
   emergency.show(true);
-  if (mine.ok) return show(() => startReferee(app, { first: mine, season: () => season, entry, calls, lost: () => void find() }));
+  if (mine.ok) return show(() => startReferee(app, { first: mine, season: () => season, entry, calls, lost: () => void find(), signIn: () => signIn(true) }));
   if (mine.status === 0) return soon();
   if (mine.code === 'noPlace') return pickSeat(mine);
   if (mine.code === 'noCrew') return void location.reload();
@@ -96,11 +96,13 @@ async function find() {
   return head(crew);
 }
 
-function signIn() {
+/** @param {boolean} [back] this tablet is signed in already, so a wrong press can go back */
+function signIn(back = false) {
   emergency.show(true);
   page?.stop();
   page = null;
-  signInForm(app, [['referee', 'Referee'], ['official', 'Head referee']], () => void find(), 'Referee tablet');
+  signInForm(app, [['referee', 'Referee'], ['official', 'Head referee']], (role) => void find(role === 'official'), 'Referee tablet', true);
+  if (back) app.querySelector('form')?.append(btn('back', () => void find(), 'GO BACK'));
 }
 
 /** @param {any} r */
@@ -118,7 +120,7 @@ function pickSeat(r) {
         line = a.says ?? 'That did not work.';
         page?.draw();
       }, s.label, h('small', {}, s.free === false ? 'In use' : 'Free')))),
-      h('div', { class: 'btns' }, btn('gh', signIn, 'SIGN IN AGAIN')),
+      h('div', { class: 'btns' }, btn('gh', () => signIn(true), 'SIGN IN AGAIN')),
     ],
   });
   // The desk may give this tablet a place at any time.
@@ -163,8 +165,9 @@ async function head(crew) {
     title: on ? 'Type the head referee PIN' : 'Which field?',
     says: () => line,
     body: () => (on
-      ? [h('div', { class: 'pinb' }, pin, btn('go', () => void claim(false), 'START'))]
-      : [h('div', { class: 'btns' }, ...fields.map((f) => btn('gh', () => { on = f.fieldId; void head({ ...crew, fields: [f] }); }, f.label)))]),
+      ? [h('div', { class: 'pinb' }, pin, btn('go', () => void claim(false), 'START')), h('div', { class: 'btns' }, btn('gh', () => signIn(true), 'SIGN IN AGAIN'))]
+      : [h('div', { class: 'btns' }, ...fields.map((f) => btn('gh', () => { on = f.fieldId; void head({ ...crew, fields: [f] }); }, f.label))),
+        h('div', { class: 'btns' }, btn('gh', () => signIn(true), 'SIGN IN AGAIN'))]),
     box: () => (over ? ask('Another device is the head referee', '', h('p', { style: 'font:600 26px var(--body)' }, 'Take over here? The other device stops being the head referee.'), h('div', { class: 'da two2' }, btn('gh', () => { over = false; pin.value = ''; page?.draw(); }, 'CANCEL'), btn('go', () => void claim(true), icon('swap'), 'TAKE OVER HERE'))) : []),
   });
 }

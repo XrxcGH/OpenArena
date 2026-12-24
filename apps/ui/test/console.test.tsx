@@ -91,6 +91,12 @@ describe('the heading while a match waits for its result', () => {
     expect(reviewHeading({ sentFinal: [], stations: 0 })).toBe('Ready for the head referee to commit');
   });
 
+  it('says who is next at an event with a crew: the head referee sends, the desk posts', () => {
+    expect(reviewHeading({ sentFinal: ['red'], stations: 2, crew: 'open' })).toBe('1 of 2 stations sent final');
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 2, crew: 'open' })).toBe('Ready for the head referee to send');
+    expect(reviewHeading({ sentFinal: ['red', 'blue'], stations: 2, crew: 'submitted' })).toBe('Ready for the desk to post');
+  });
+
   it('never says waiting for scorers', () => {
     for (const h of [reviewHeading({ sentFinal: [], stations: 2 }), reviewHeading({ sentFinal: ['a', 'b'], stations: 2 })]) expect(h).not.toMatch(/waiting for scorers/i);
   });

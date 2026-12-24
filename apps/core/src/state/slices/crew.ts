@@ -163,6 +163,7 @@ export function crewSlice(slice: CrewSlice | undefined, ev: AnyEnvelope, matches
     case 'score.review.decided': {
       const d = ev.data as unknown as ScoreReviewDecided;
       if (d.decision === 'replay') return change((m) => ({ ...m, submitted: null, replayCause: d.cause ?? null }));
+      if (d.decision === 'approved') return change((m) => ({ ...m, postedFouls: m.fouls }));
       if (d.decision !== 'returned') return s;
       // Sent back to the scorers: a place that also scores has to send its boxes again, so it answers again.
       return change((m) => {
@@ -170,6 +171,9 @@ export function crewSlice(slice: CrewSlice | undefined, ev: AnyEnvelope, matches
         return (field?.places ?? []).filter((p) => p.boxes.length > 0).reduce((x, p) => unanswered(x, p.placeId), m);
       });
     }
+    case 'score.final':
+      // The score has them now.
+      return change(({ postedFouls: _saved, ...m }) => m);
     default:
       return s;
   }

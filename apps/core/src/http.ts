@@ -311,9 +311,9 @@ const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated'
 /** Private events that may change where a team's pit is. */
 const PIT_CHANGES = new Set(['desk.pits.set', 'desk.teams.set', 'desk.schedule.edited']);
 
-/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), a crew, and pits while the pit list is on. */
+/** Whether a private event changes what public state shows: setup (names, the credit, the event theme, the pit list), a crew, a stopped match that is scored as played, and pits while the pit list is on. */
 function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return e.type === 'desk.event.set' || e.type === 'desk.crew.set' || e.type === 'desk.settings.applied' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+  return e.type === 'desk.event.set' || e.type === 'desk.crew.set' || e.type === 'desk.settings.applied' || e.type === 'desk.match.resumed' || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */

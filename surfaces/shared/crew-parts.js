@@ -31,9 +31,19 @@ export function shut(ms) {
 }
 /** Whether a tap counts now. */
 export const tapOk = () => Date.now() >= shutUntil;
+/** A second tap on the same foul button this soon is the same press. */
+export const TWICE_MS = 500;
+let lastPress = { id: '', at: 0 };
+/** Whether this press is a new one, and not the second half of a double tap. @param {string} id @param {number} [now] */
+export function newPress(id, now = Date.now()) {
+  if (lastPress.id === id && now - lastPress.at < TWICE_MS) return false;
+  lastPress = { id, at: now };
+  return true;
+}
 /** For tests. */
 export const openTaps = () => {
   shutUntil = 0;
+  lastPress = { id: '', at: 0 };
 };
 
 /**

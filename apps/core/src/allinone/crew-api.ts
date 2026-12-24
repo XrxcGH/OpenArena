@@ -179,16 +179,37 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
   }),
   post('/api/crew/seat', ['referee', 'scorer'], 'A signed-in tablet takes its seat on the crew.', (crew, c, d) => {
     const role = crew.seatRole(c.body.seatId);
-    // A tablet that joined with a link stays what its link said.
-    if (!role || !c.actor.roles.includes(role)) return no(crewRefusal('noPlace'));
+    // A tablet that joined with a link stays what its link said, and never takes the place of somebody else.
+    if (!role || c.actor.joined || !c.actor.roles.includes(role)) return no(crewRefusal('noPlace'));
     return sit(crew, c, d, c.body.seatId as string);
   }),
   post('/api/head-referee/claim', HEAD, 'This device becomes the head referee of a field, with the PIN.', async (crew, c, d) => {
     if (!crew.setup) return no(crewRefusal('noCrew'));
     const refused = await d.crewAccess!.pinRefusal(codeDevice(c.req), c.body.pin, source(c));
-    return refused ? no(refused) : reply(crew.claimHead(c.actor, c.body));
+    if (refused) return no(refused);
+    const r = crew.claimHead(c.actor, c.body);
+    if (!r.ok) return no(r);
+    // The job goes with this sign-in, so the next person on this device types the PIN again. The desk's own window may have none yet.
+    let token = c.sessionToken;
+    let headers: Record<string, string> | undefined;
+    if (!d.access.session(token)) {
+      const s = d.access.startSession('desk', c.device, c.req.socket.remoteAddress ?? '');
+      token = s.token;
+      headers = { 'Set-Cookie': sessionCookie({ secure: 'encrypted' in c.req.socket }, s.token, s.expiresAt, new Date(d.now())) };
+    }
+    d.access.setHead(token, d.engine.eventKey(), c.body.fieldId as string, true);
+    // A tablet that was a referee's is the head referee's now: its calls count as his, and its place is free.
+    if (d.access.session(token)?.roles?.includes('referee')) {
+      d.access.setSeat(token, null);
+      d.access.dropOther(token, 'referee');
+    }
+    return { ...reply(r), ...(headers ? { headers } : {}) };
   }),
-  command('/api/head-referee/release', HEAD, 'This device gives the head referee job back.', (crew, c) => crew.releaseHead(c.actor, c.body)),
+  post('/api/head-referee/release', HEAD, 'This device gives the head referee job back.', (crew, c, d) => {
+    const r = crew.releaseHead(c.actor, c.body);
+    if (r.ok) d.access.setHead(c.sessionToken, d.engine.eventKey(), String(c.body.fieldId), false);
+    return reply(r);
+  }),
 
   {
     method: 'GET',

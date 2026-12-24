@@ -21,6 +21,8 @@ export interface BandSide {
   teams: string[];
   /** Null before the start: the teams stand big instead. */
   score: number | null;
+  /** A red card in playoffs made the score 0. This is what the alliance scored on the field. */
+  played?: number;
 }
 
 function BandHalf({ side, last }: { side: BandSide | undefined; last?: boolean }) {
@@ -33,10 +35,16 @@ function BandHalf({ side, last }: { side: BandSide | undefined; last?: boolean }
     </span>
   );
   return (
-    <div className="mb-half" data-side={side.id} data-last={last ? '' : undefined} data-scored={side.score !== null ? '' : undefined}>
+    <div className="mb-half" data-side={side.id} data-last={last ? '' : undefined} data-scored={side.score !== null ? '' : undefined} data-many={side.teams.length > 3 ? '' : undefined}>
       <small>{side.label}</small>
       <div>
         {side.score !== null ? <b>{side.score}</b> : null}
+        {side.played !== undefined ? (
+          <span className="mb-red">
+            <i title="Red card">R</i>
+            <small>{`Played ${side.played}`}</small>
+          </span>
+        ) : null}
         {teams}
       </div>
     </div>
@@ -213,6 +221,57 @@ export function StoppedPanel({ stopped, line, note, children }: { stopped: Pick<
       <div className="mb-decide">{children}</div>
       <p className="mb-note">{note}</p>
     </div>
+  );
+}
+
+/** What only the head referee can do now, with the way to do it here after all. */
+export function HeadDecides({ busy, onTakeOver }: { busy: boolean; onTakeOver: () => void }) {
+  return (
+    <div className="mb-head">
+      <b>Waiting for the head referee</b>
+      <button type="button" className="btn" disabled={busy} aria-haspopup="dialog" onClick={onTakeOver}>
+        Take over here…
+      </button>
+    </div>
+  );
+}
+
+/** This computer becomes the head referee, with the PIN. */
+export function TakeOverDialog({ busy, reply, onClose, onTakeOver }: { busy: boolean; reply: Reply | null; onClose: () => void; onTakeOver: (pin: string) => void }) {
+  const [pin, setPin] = useState('');
+  return (
+    <Modal
+      title="Be the head referee here?"
+      busy={busy}
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="btn hold-act" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" form="mb-take-over" className="btn primary hold-act" disabled={busy || pin === ''}>
+            Take over here
+          </button>
+        </>
+      }
+    >
+      <form
+        id="mb-take-over"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (pin === '' || busy) return;
+          onTakeOver(pin);
+          setPin('');
+        }}
+      >
+        <p>The head referee tablet stops being the head referee. It takes the job back with the PIN.</p>
+        <label className="aio-field">
+          <span>Head referee PIN</span>
+          <input className="input" type="password" inputMode="numeric" autoComplete="off" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} />
+        </label>
+      </form>
+      <ReplyLine reply={reply && !reply.ok ? reply : null} />
+    </Modal>
   );
 }
 

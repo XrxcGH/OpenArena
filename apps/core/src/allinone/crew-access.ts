@@ -6,7 +6,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cleanCode, crewRefusal } from '@openarena/domain';
+import { cleanCode, crewRefusal, type LockoutInfo } from '@openarena/domain';
 import { AccessStore, type CodeSource } from '../desk/access.js';
 import { MachineStore } from '../desk/machine.js';
 
@@ -63,6 +63,15 @@ export class CrewAccess {
     return r.ok ? r : { ok: false, problems: r.problems.map((p) => p.replace(/^The admin code/, 'The PIN').replace(/^(That|A) code/, '$1 PIN').replace('list of codes', 'list of PINs')) };
   }
 
+  /** The locks of this event's PIN. They live in memory, so with nothing open yet there are none. */
+  lockouts(): LockoutInfo[] {
+    return this.#open?.event === this.d.eventKey() ? this.#open.pin.lockouts() : [];
+  }
+
+  clearLockouts(deviceRef?: string): number {
+    return this.#open?.event === this.d.eventKey() ? this.#open.pin.clearLockouts(deviceRef) : 0;
+  }
+
   /** Null when the PIN is right. */
   async pinRefusal(device: string, pin: unknown, source: CodeSource): Promise<ReturnType<typeof crewRefusal> | null> {
     if (!this.pinSet()) return crewRefusal('pinNotSet');
@@ -91,6 +100,11 @@ export class CrewAccess {
   cancelJoin(seatId: string): void {
     const { [seatId]: gone, ...rest } = this.#joins();
     if (gone) this.#saveJoins(rest);
+  }
+
+  /** The link that a tablet joined with stops working. One that waits for its tablet still works. */
+  endJoin(seatId: string): void {
+    if (this.#joins()[seatId]?.usedBy !== undefined) this.cancelJoin(seatId);
   }
 
   #live = (j: Join): boolean => this.d.now().getTime() - j.at < JOIN_LIVE_MS;

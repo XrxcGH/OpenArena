@@ -47,6 +47,30 @@ const PROBLEMS = `(() => {
       }
     }
   }
+  // The words of a row stay on one line and beside each other.
+  const words = (el) => { const g = document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect(); };
+  for (const row of [...document.querySelectorAll('.stage .r, .stage .cl, .stage .last')].filter(shown)) {
+    const kids = [...row.children].filter((c) => shown(c) && c.textContent.trim()).map((el) => ({ el, r: el.tagName === 'BUTTON' ? el.getBoundingClientRect() : words(el), up: el.closest('[data-scroll]') }));
+    kids.forEach((a, i) => kids.slice(i + 1).forEach((b) => {
+      const by = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      if (by > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1) out.push('over each other by ' + Math.round(by) + ': ' + name(a.el) + ' and ' + name(b.el));
+    }));
+    const edge = row.getBoundingClientRect();
+    for (const k of kids) if (k.r.right > edge.right + 1 || k.r.bottom > edge.bottom + 1 || k.r.top < edge.top - 1) out.push('out of its row: ' + name(k.el));
+  }
+  for (const tile of [...document.querySelectorAll('.stage .okr > *')].filter(shown)) {
+    const edge = tile.getBoundingClientRect();
+    for (const c of tile.children) {
+      const r = words(c);
+      if (r.width && (r.bottom > edge.bottom - 3 || r.top < edge.top || r.left < edge.left + 4 || r.right > edge.right - 4)) out.push('out of its tile: ' + name(c));
+    }
+    const last = tile.lastElementChild?.getBoundingClientRect();
+    if (last && last.bottom > edge.bottom - 3) out.push('on the edge of its tile: ' + name(tile));
+  }
+  // A page of one word is dark or in a color, and its small icons stay small.
+  const said = document.querySelector('.here, .said');
+  if (said && ['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(said).backgroundColor)) out.push('white words on a pale page');
+  for (const i of document.querySelectorAll('.mv .i')) if (i.getBoundingClientRect().height > 60) out.push('an arrow of ' + Math.round(i.getBoundingClientRect().height));
   // EMERGENCY: the same place on every page of a referee and a scorer, over any question, and under no page.
   const call = document.getElementById('call-strip');
   const place = call && !call.classList.contains('fs-hidden') ? call.getBoundingClientRect() : null;
@@ -107,6 +131,44 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
       expect(await b.run(PROBLEMS)).toEqual([]);
     }, 30_000);
   }
+
+  it.skipIf(Boolean(only))('says what happened to a match that a scorer cannot score now', async () => {
+    for (const [name, words] of [['01j-scorer-stopped', 'MATCH STOPPED'], ['01k-scorer-replay', 'REPLAY'], ['01l-scorer-no-match', 'NO MATCH YET']] as const) {
+      await open(desk(SCENES.find((x) => x.name === name)!.make()), 'score');
+      expect(await b.run(`document.querySelector('.here .num')?.textContent`)).toBe(words);
+    }
+  }, 30_000);
+
+  it.skipIf(Boolean(only))('shows the head referee 0 for a red alliance in playoffs, and what it played', async () => {
+    await open(desk(SCENES.find((x) => x.name === '08j-head-playoff-red-score')!.make()), 'ref');
+    expect(await b.run(`document.querySelector('.sc.red .num')?.textContent`)).toBe('R0PLAYED 142');
+  }, 30_000);
+
+  it.skipIf(Boolean(only))('takes a double tap on a foul button as one foul, and counts the own fouls beside the last one', async () => {
+    const twice = `(() => { const el = () => document.querySelector('.red .fl .maj'); el().click(); el().click(); })()`;
+    for (const name of ['04a-referee-far', '06-head-match']) {
+      const d = desk(SCENES.find((x) => x.name === name)!.make());
+      await open(d, 'ref');
+      await wait(700);
+      const added = () => d.posts.filter((p) => p.path === '/api/foul/add').length;
+      await b.run(twice);
+      await wait(600);
+      expect(added()).toBe(1);
+      if (name === '04a-referee-far') expect(await b.run(`document.querySelector('.last .mine')?.textContent`)).toBe('MY FOULS 1');
+      await b.run(twice);
+      await wait(600);
+      expect(added()).toBe(2);
+    }
+  }, 30_000);
+
+  it.skipIf(Boolean(only))('sends how many taps a referee counted with READY', async () => {
+    const d = desk(SCENES.find((x) => x.name === '05f-referee-count-only-thumbs')!.make());
+    await open(d, 'ref');
+    await wait(700);
+    await tap('READY');
+    await wait(600);
+    expect(d.posts.find((p) => p.path === '/api/referee/vote')?.body).toMatchObject({ vote: 'ready', calls: 3 });
+  }, 30_000);
 
   it.skipIf(Boolean(only))('calls the desk with one press, sends it again after a lost link, and says when the desk answered', async () => {
     const d = desk(SCENES.find((x) => x.page === 'score')!.make());

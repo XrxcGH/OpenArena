@@ -147,6 +147,14 @@ interface OpenCount {
   typed: Record<string, number>;
 }
 
+/** The count after its line in the log: from zero again, but each tablet's last taps stay known, since one may come twice. */
+const logged = (c: OpenCount, counts: FoulCounts): OpenCount => ({
+  startedAt: c.startedAt,
+  base: counts,
+  tablets: Object.fromEntries(Object.entries(c.tablets).map(([p, t]) => [p, { counts: noFouls(Object.keys(counts)), taps: t.taps }])),
+  typed: {},
+});
+
 interface Found {
   record: MatchRecord;
   field: CrewField;
@@ -178,7 +186,7 @@ export class Crew {
     // The core stopped between the count's line in the log and the file: the log has these taps.
     for (const [k, c] of Object.entries(this.#counts)) {
       const counted = this.slice?.matches[k]?.counted;
-      if (counted && canonicalize(counted) !== canonicalize(c.base)) delete this.#counts[k];
+      if (counted && canonicalize(counted) !== canonicalize(c.base)) this.#counts[k] = logged(c, counted);
     }
   }
 
@@ -335,6 +343,13 @@ export class Crew {
     return stands;
   }
 
+  /** False for a scorer tablet of the crew at another station than its own. One that signed in with the code and took no seat may score any. */
+  scoresAt(actor: Actor, stationId: string): boolean {
+    if (!this.setup) return true;
+    const seatId = actor.seat?.event === this.e.eventKey() ? actor.seat.seatId : null;
+    return seatId === null ? actor.joined !== true : seatId === stationId;
+  }
+
   /** True for a station that is a referee's place. */
   isPlace(stationId: string): boolean {
     return this.setup?.fields.some((f) => f.places.some((p) => p.placeId === stationId)) === true;
@@ -342,8 +357,13 @@ export class Crew {
 
   isHead(actor: Actor, fieldId: string): boolean {
     if (this.setup?.headReferee !== 'tablet') return false;
+    return this.#hadHead(actor, fieldId) && actor.head?.event === this.e.eventKey() && actor.head.fieldIds.includes(fieldId) && has(actor, 'official', 'desk');
+  }
+
+  /** Whether this device took the job. Whoever uses it now may be another person, who did not type the PIN. */
+  #hadHead(actor: Actor, fieldId: string): boolean {
     const ref = this.#ref(actor);
-    return ref !== null && this.slice?.heads[fieldId]?.deviceRef === ref && has(actor, 'official', 'desk');
+    return ref !== null && this.slice?.heads[fieldId]?.deviceRef === ref;
   }
 
   /** The field whose head referee this device is, or null. */
@@ -359,7 +379,7 @@ export class Crew {
       this.#headSeen.set(fieldId, this.#ms());
       return null;
     }
-    return no(this.slice?.heads[fieldId] ? 'headElsewhere' : 'notHead');
+    return no(this.slice?.heads[fieldId] && !this.#hadHead(actor, fieldId) ? 'headElsewhere' : 'notHead');
   }
 
   /** A page of the head referee asked for something: that tablet is here. */
@@ -372,7 +392,7 @@ export class Crew {
     if (this.setup?.headReferee === 'desk') return { mode: 'desk', holder: has(actor, 'official', 'desk') ? 'you' : 'other', link: 'here', lastSeenMsAgo: null };
     const at = this.#headSeen.get(fieldId);
     const held = this.slice?.heads[fieldId];
-    return { mode: 'tablet', holder: !held ? 'nobody' : this.isHead(actor, fieldId) ? 'you' : 'other', link: held ? this.#link(at) : 'never', lastSeenMsAgo: held && at !== undefined ? this.#ms() - at : null };
+    return { mode: 'tablet', holder: this.isHead(actor, fieldId) ? 'you' : !held || this.#hadHead(actor, fieldId) ? 'nobody' : 'other', link: held ? this.#link(at) : 'never', lastSeenMsAgo: held && at !== undefined ? this.#ms() - at : null };
   }
 
   #seats(field: CrewField): SeatView[] {
@@ -538,6 +558,7 @@ export class Crew {
     if (typeof seatId !== 'string' || !this.seatRole(seatId)) return no('badInput', { problem: 'The crew has no such tablet.' });
     const label = this.#seatLabel(seatId);
     this.d.access.freeSeat({ event: this.e.eventKey(), seatId });
+    this.d.crewAccess.endJoin(seatId);
     this.#seen.delete(seatId);
     if (this.seatRole(seatId) === 'scorer') this.e.dropClaim(seatId);
     const byRole = byOf(actor, ['desk', 'admin']);
@@ -711,7 +732,8 @@ export class Crew {
         if (total[side]![kind] !== sum) agrees = false;
       }
     }
-    return { tablets: Object.entries(c?.tablets ?? {}).map(([p, t]) => ({ place: this.#label(m.field, p), counts: t.counts })), total, agrees };
+    const counting = Object.entries(c?.tablets ?? {}).filter(([, t]) => Object.values(t.counts).some((n) => n.minor + n.major > 0));
+    return { tablets: counting.map(([p, t]) => ({ place: this.#label(m.field, p), counts: t.counts })), total, agrees };
   }
 
   #startCount(m: Found): OpenCount {
@@ -746,7 +768,13 @@ export class Crew {
     if (own.counts[side]![kind] + by < 0) return done();
     own.counts[side]![kind] += by;
     own.taps = [...own.taps, tap].slice(-TAPS_KEPT);
-    return this.#keepCount(m, c);
+    // As with a foul: a new call after READY or TALK takes that answer back. First, so a full disk loses neither.
+    const vote = m.cm.votes[who.placeId]?.vote;
+    const { matchKey } = m.record.match;
+    const back = vote === 'ready' || vote === 'talk' ? [this.#write('desk.referee.vote', { matchKey, startedAt: m.record.startedAt, placeId: who.placeId, refereeId: who.refereeId, vote: 'waiting', byPlace: who.placeId }, who.by, matchKey)] : [];
+    const kept = this.#keepCount(m, c);
+    if (kept.ok) kept.events.unshift(...back);
+    return kept;
   }
 
   setTotal(actor: Actor, input: Input): CommandResult {
@@ -769,7 +797,7 @@ export class Crew {
   }
 
   #foulCounts(m: Found): FoulCounts {
-    return this.#countOnly() ? this.#counted(m).total : foulCounts(m.cm.fouls, m.record.match.sides.map((s) => s.id));
+    return this.#countOnly() ? this.#counted(m).total : foulCounts(m.cm.postedFouls ?? m.cm.fouls, m.record.match.sides.map((s) => s.id));
   }
 
   /** The entries of a match with the fouls as the head referee's values, as the scoring reads them. */
@@ -808,7 +836,8 @@ export class Crew {
 
   #person(m: Found, p: PlaceView): PersonView & { open: boolean } {
     const vote = m.cm.votes[p.placeId]?.vote ?? 'waiting';
-    const open = vote === 'waiting' || (vote !== 'without' && vote !== 'talk' && this.#boxesOpen(m, p.placeId));
+    // Also after GO WITHOUT: a full disk may have kept its boxes from being marked lost.
+    const open = vote === 'waiting' || (vote !== 'talk' && this.#boxesOpen(m, p.placeId));
     const at = this.#seen.get(p.refereeId ?? '');
     const link = this.#link(at);
     const over = this.#over(m);
@@ -863,22 +892,21 @@ export class Crew {
     if (m.record.startedAt !== null && input.startedAt !== m.record.startedAt) return no('earlierRun', { match });
     if (m.record.state === 'committed' || m.record.state === 'posted' || this.#submitState(m) === 'submitted') return no('withTheDesk', { match });
     if (!this.#over(m)) return no('matchRuns', { match });
-    if ((m.cm.votes[placeId]?.vote ?? 'waiting') === vote) return done();
+    const boxesOpen = this.#boxesOpen(m, placeId);
+    if ((m.cm.votes[placeId]?.vote ?? 'waiting') === vote && !(vote === 'without' && boxesOpen)) return done();
     if (!asHead && vote !== 'waiting') {
       // READY never passes a call, or a climb, that is still on the tablet.
       const calls = this.#countOnly() ? this.#person(m, { placeId, label: '', refereeId: null, name: null }).fouls : m.cm.fouls.filter((f) => f.placeId === placeId && !f.removed).length;
-      if (input.calls !== calls || this.#boxesOpen(m, placeId)) return no('callsOnTheWay');
+      if (input.calls !== calls || boxesOpen) return no('callsOnTheWay');
     }
     if (vote === 'without') {
       const p = this.#people(m).find((x) => x.placeId === placeId)!;
       if (p.link === 'here' && p.waitingSec < WITHOUT_AFTER_SEC) return no('tooSoonWithout', { place: p.label, seconds: WITHOUT_AFTER_SEC - p.waitingSec });
     }
-    const events = [this.#write('desk.referee.vote', { matchKey, startedAt: m.record.startedAt, placeId, refereeId: m.cm.places[placeId] ?? null, vote, byPlace: who.placeId }, who.by, matchKey)];
-    if (vote === 'without' && this.#boxesOpen(m, placeId)) {
-      const lost = this.e.markStationLost(actor, { matchKey, stationId: placeId, reason: `Went on without ${this.#label(m.field, placeId)}` });
-      if (!lost.ok) return lost;
-      events.push(...lost.events, ...this.changed(matchKey));
-    }
+    // The boxes first: a write that fails after them leaves the person open, and the same press finishes it.
+    const lost = vote === 'without' && boxesOpen ? this.e.markStationLost(actor, { matchKey, stationId: placeId, reason: `Went on without ${this.#label(m.field, placeId)}` }) : null;
+    if (lost && !lost.ok) return lost;
+    const events = [...(lost?.events ?? []), this.#write('desk.referee.vote', { matchKey, startedAt: m.record.startedAt, placeId, refereeId: m.cm.places[placeId] ?? null, vote, byPlace: who.placeId }, who.by, matchKey)];
     return done(events);
   }
 
@@ -1118,14 +1146,19 @@ export class Crew {
     return done(events, undefined, `${match} is with the desk.`);
   }
 
-  /** Count only: the four counts go in the log, and what each tablet counted is gone. */
+  /** Count only: the four counts go in the log, and each tablet counts from zero again. */
   #logCount(m: Found): AnyEnvelope[] {
     if (!this.#countOnly()) return [];
     const { matchKey } = m.record.match;
-    const ev = this.#write('desk.foul.counted', { matchKey, startedAt: m.record.startedAt, counts: this.#counted(m).total, byRole: this.#headRole() }, this.#headRole(), matchKey);
-    const { [matchKey]: _logged, ...rest } = this.#counts;
-    this.#counts = rest;
-    this.#saveCounts();
+    const counts = this.#counted(m).total;
+    const open = this.#openCount(m);
+    const ev = this.#write('desk.foul.counted', { matchKey, startedAt: m.record.startedAt, counts, byRole: this.#headRole() }, this.#headRole(), matchKey);
+    if (open) {
+      // Of the matches before this one nothing is needed any more.
+      const { byKey } = this.d.state().matches;
+      this.#counts = { ...Object.fromEntries(Object.entries(this.#counts).filter(([k]) => byKey[k]?.state !== 'posted')), [matchKey]: logged(open, counts) };
+      this.#saveCounts();
+    }
     return [ev];
   }
 
@@ -1206,7 +1239,7 @@ export class Crew {
     const { matchKey } = m.record.match;
     // Pressed again after a write failed: only what is missing is written.
     const again = this.e.commitAgain(matchKey);
-    if (m.record.state === 'posted' && !again && (this.#cardsToIssue(m).length > 0 || this.slice!.moveDue?.[m.field.fieldId])) return done();
+    if (m.record.state === 'posted' && !again && this.#postUnfinished(m)) return done();
     const refused = m.record.state === 'posted' && again ? null : this.#postRefusal(m, input);
     if (refused) return refused;
     if (m.record.state === 'committed' && !again) return done();
@@ -1214,6 +1247,11 @@ export class Crew {
     const r = this.e.commit(actor, { matchKey, dq: this.d.state().scoring.dqMarks?.[matchKey] ?? [], confirm: true }, true);
     if (r.ok) r.events.unshift(...counted);
     return r;
+  }
+
+  /** True for a posted match that a full disk kept from its last lines: its score, its cards, or the move of the referees. */
+  #postUnfinished(m: Found): boolean {
+    return this.e.commitAgain(m.record.match.matchKey) || this.#cardsToIssue(m).length > 0 || this.slice!.moveDue?.[m.field.fieldId] === true;
   }
 
   /** The second half: the result shows, the cards are public, and the referees move when it is time. */
@@ -1307,7 +1345,7 @@ export class Crew {
     const kinds = { warning: 'Warning', yellow: 'Yellow card', red: 'Red card' } as const;
     return this.#matchCards(m.record).map((c) => {
       const rule = this.#rule(c.rule);
-      const who = c.team !== null ? `team ${c.team}` : c.alliance !== null ? `alliance ${c.alliance}` : 'the whole alliance';
+      const who = c.team !== null ? `team ${c.team}` : 'the whole alliance';
       return {
         cardId: c.cardId,
         version: c.version,
@@ -1320,7 +1358,7 @@ export class Crew {
         rule,
         clock: this.#clock(c.matchClock),
         noMajorFoul: !this.#countOnly() && rules.find((r) => r.code === c.rule)?.cardNeedsMajor === true && majors[c.side]?.major === 0,
-        aloud: `${this.e.sideWord(c.side)} alliance, ${who}. ${kinds[c.now]}${c.second ? ', second yellow' : ''}. ${[rule.code, rule.label].filter(Boolean).join(' ').replace(/\.$/, '')}.`,
+        aloud: `${c.team === null && c.alliance !== null ? `Alliance ${c.alliance}, ${kinds[c.now].toLowerCase()}` : `${this.e.sideWord(c.side)} alliance, ${who}. ${kinds[c.now]}`}${c.second ? ', second yellow' : ''}. ${[rule.code, rule.label].filter(Boolean).join(' ').replace(/\.$/, '')}.`,
       };
     });
   }
@@ -1334,6 +1372,7 @@ export class Crew {
     // Cards of other matches before this one. A posted match keeps showing what it started with.
     const before = cards.filter((c) => c.matchKey !== match.matchKey && c.part === part && c.now !== 'warning' && (startedAt === null || Date.parse(c.at) <= Date.parse(startedAt)));
     const all = this.#cardSides(m.record);
+    const red = new Set(part === 'playoff' && !['scheduled', 'loaded', 'running', 'aborted', 'replayPending'].includes(state) ? this.#matchCards(m.record).filter((c) => c.now === 'red').map((c) => c.side) : []);
     return {
       matchKey: match.matchKey,
       short: matchShort(match),
@@ -1354,7 +1393,8 @@ export class Crew {
           yellow: members.filter((t) => before.some((c) => c.team === t)),
           allianceYellow: alliance !== null && before.some((c) => c.alliance === alliance),
           warned: members.filter((t) => cards.some((c) => c.team === t && c.now === 'warning')),
-          score: (state === 'posted' || state === 'committed' ? result?.sides.find((x) => x.id === s.id)?.score : undefined) ?? totals[s.id] ?? 0,
+          score: (state === 'posted' || state === 'committed' ? result?.sides.find((x) => x.id === s.id)?.score : undefined) ?? (red.has(s.id) ? 0 : totals[s.id]) ?? 0,
+          ...(red.has(s.id) ? { played: result?.playedScores?.[s.id] ?? totals[s.id] ?? 0 } : {}),
         };
       }),
       points: foulPoints(this.e.pack()),
@@ -1380,7 +1420,8 @@ export class Crew {
     if (!this.setup) return no('noCrew');
     const seat = this.seatOf(actor);
     if (!seat) {
-      const seats = this.setup.fields.flatMap((f) => this.#seats(f)).filter((s) => s.role === 'referee').map((s) => ({ seatId: s.seatId, label: s.label, role: s.role, free: this.seatTaken(s.seatId, actor.device ?? '') === null }));
+      // One that joined with a link picks no place: the desk gives it a new link.
+      const seats = (actor.joined ? [] : this.setup.fields).flatMap((f) => this.#seats(f)).filter((s) => s.role === 'referee').map((s) => ({ seatId: s.seatId, label: s.label, role: s.role, free: this.seatTaken(s.seatId, actor.device ?? '') === null }));
       return { ...(no('noPlace') as Exclude<Refusal, { ok: true }>), body: { seats } };
     }
     this.#heard(seat);
@@ -1466,7 +1507,8 @@ export class Crew {
       fouls: Object.values(counts).reduce((n, c) => n + c.minor + c.major, 0),
       cards: this.#cardViews(m),
       announce: this.#announce(m, state),
-      canPost: !practice && m.record.state !== 'posted' && refused === null,
+      // Also after a post that a full disk cut short: the same button writes the rest.
+      canPost: !practice && (m.record.state === 'posted' ? this.#postUnfinished(m) : refused === null),
       waitingFor: !refused || refused.ok ? null : (refused.problems?.join(', ') ?? refused.says),
       next: m.record.state === 'posted' ? null : this.#next(m.field),
     };
