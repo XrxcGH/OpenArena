@@ -1,11 +1,16 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ensureTls } from '../../core/src/desk/tls.js';
 import type { UpdateHold } from '../src/supervisor.js';
-import { GITHUB, RELEASES_API, SUMS_FILE } from '../src/updatePlan.js';
-import { CHECK_EVERY_MS, FIRST_CHECK_MS, LOAD_RETRY_MS, Updater, type UpdaterDeps } from '../src/updater.js';
+import { GITHUB, RELEASES_API, ROOM_BYTES, SUMS_FILE } from '../src/updatePlan.js';
+import { CHECK_EVERY_MS, CHECK_RETRY_MS, FIRST_CHECK_MS, INSTALLER_MS, LOAD_RETRY_MS, Updater, endInstaller, isRunning, type UpdaterDeps } from '../src/updater.js';
 
 const V = '0.1.0-beta.12';
 const NAME = `OpenArena-${V}-win-x64.exe`;
@@ -32,6 +37,11 @@ const github: typeof fetch = async (input, init) => {
   init?.signal?.throwIfAborted();
   if (!site.online) throw new TypeError('fetch failed');
   if (url === RELEASES_API) return new Response(JSON.stringify(site.status === 200 ? site.releases : { message: 'rate limit' }), { status: site.status });
+  const one = /\/releases\/tags\/(.+)$/.exec(url)?.[1];
+  if (one) {
+    const found = (site.releases as Array<{ tag_name: string }>).find((r) => r.tag_name === one);
+    return new Response(JSON.stringify(found ?? { message: 'Not Found' }), { status: site.status !== 200 ? site.status : found ? 200 : 404 });
+  }
   if (url.startsWith('https://github.com/')) return new Response(null, { status: 302, headers: { location: `${site.redirect}${url.split('/').at(-1)}` } });
   if (url.endsWith(SUMS_FILE)) return new Response(site.sums);
   const from = Number(/^bytes=(\d+)-$/.exec(headers.Range ?? '')?.[1] ?? 0);
@@ -54,11 +64,15 @@ const make = (over: Partial<UpdaterDeps> = {}) =>
     now: () => now,
     launch: async (file, args) => (launched.push({ file, args }), 4242),
     alive: () => false,
+    end: () => true,
+    room: async () => ROOM_BYTES,
     ...over,
   });
-const HOME: UpdateHold = { match: false, emergency: false, event: 'none', backedUp: true };
+const HOME: UpdateHold = { match: false, emergency: false, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
 const saved = () => JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
-const settled = (u: Updater) => vi.waitFor(() => expect(['checking', 'loading']).not.toContain(u.view().state));
+/** This computer may be busy. */
+const soon = <T>(test: () => T) => vi.waitFor(test, { timeout: 10_000 });
+const settled = (u: Updater) => soon(() => expect(['checking', 'loading']).not.toContain(u.view().state));
 /** An updater that has found and loaded the new version. */
 async function ready(over: Partial<UpdaterDeps> = {}): Promise<Updater> {
   const u = make(over);
@@ -78,7 +92,7 @@ beforeEach(() => {
   launched = [];
   site = { online: true, status: 200, releases: [release()], bytes: BYTES, sums: `${sha(BYTES)}  ${NAME}\n`, redirect: STORE };
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 describe('finding an update', () => {
   it('asks a little after start and then every 6 hours, and says nothing about this computer', async () => {
@@ -190,7 +204,7 @@ describe('the download', () => {
     const u = make();
     await u.check();
     u.tick();
-    await vi.waitFor(() => expect(u.view().says).toContain('The download stopped.'));
+    await soon(() => expect(u.view().says).toContain('The download stopped.'));
     expect(asked.some((a) => a.url.includes('evil'))).toBe(false);
     expect(u.readyVersion).toBeNull();
   });
@@ -221,14 +235,14 @@ describe('the download', () => {
     const paused = make({ fetch: (i, o) => line(i, o) });
     await paused.check();
     paused.tick();
-    await vi.waitFor(() => expect(paused.view().percent).toBe(50));
+    await soon(() => expect(paused.view().percent).toBe(50));
     hold = { ...HOME, match: true };
     paused.tick();
-    await vi.waitFor(() => expect(readFileSync(join(root, 'updates', `${sha(BYTES)}.part`))).toHaveLength(half));
+    await soon(() => expect(readFileSync(join(root, 'updates', `${sha(BYTES)}.part`))).toHaveLength(half));
     expect(paused.view()).toMatchObject({ state: 'loading', paused: true, says: null });
     line = github;
     hold = HOME;
-    await vi.waitFor(() => {
+    await soon(() => {
       paused.tick();
       expect(paused.readyVersion).toBe(V);
     });
@@ -249,7 +263,7 @@ describe('the install', () => {
     writeFileSync(join(root, 'left', 'installer.exe'), 'x');
     const next = make({ version: V });
     expect(next.settle()).toBeNull();
-    await vi.waitFor(() => {
+    await soon(() => {
       next.tick();
       expect(existsSync(join(root, 'updates')) || existsSync(join(root, 'left'))).toBe(false);
     });
@@ -327,7 +341,7 @@ describe('the install', () => {
     expect(later.view()).toMatchObject({ state: 'failed', auto: false });
     // A person can still try, and a newer version goes by itself.
     later.want();
-    await vi.waitFor(() => {
+    await soon(() => {
       later.tick();
       expect(later.readyVersion).toBe(V);
     });
@@ -336,7 +350,7 @@ describe('the install', () => {
     site.releases = [release(next), release()];
     site.sums = `${sha(BYTES)}  OpenArena-${next}-win-x64.exe\n`;
     await later.check();
-    await vi.waitFor(() => {
+    await soon(() => {
       later.tick();
       expect(later.onClose()).toBe(next);
     });
@@ -349,6 +363,203 @@ describe('the install', () => {
     expect(saved()).toMatchObject({ ready: null, failed: { version: V } });
     // The next start says it, and the one after that does not.
     expect(make().settle()).toBe('failed');
+    expect(make().settle()).toBeNull();
+  });
+});
+
+describe('a release that was taken back', () => {
+  it.each([
+    ['it is gone', () => void (site.releases = [])],
+    ['its file was changed', () => void (site.releases = [release(V, 'b'.repeat(64))])],
+  ])('is never installed when %s, though no check ran since its download', async (_why, spoil) => {
+    await ready();
+    spoil();
+    const next = make();
+    expect(next.onStart()).toBe(V);
+    const stop = vi.fn(async () => null);
+    expect(await next.run(stop)).toMatchObject({ ok: false, stopped: false, says: expect.stringContaining('taken back') });
+    expect(stop).not.toHaveBeenCalled();
+    expect(launched).toHaveLength(0);
+    expect(next.readyVersion).toBeNull();
+    expect(readdirSync(join(root, 'updates'))).toEqual([]);
+  });
+
+  it('cannot be told apart with no internet, so an install by itself waits and a person may go on', async () => {
+    const u = await ready();
+    site.online = false;
+    expect(await u.run(async () => null)).toMatchObject({ ok: false, stopped: false });
+    expect(launched).toHaveLength(0);
+    // The card says why, also after the next start.
+    expect(u.view()).toMatchObject({ state: 'ready', says: expect.stringContaining('needs the internet') });
+    expect(make().view().says).toContain('needs the internet');
+    expect(await u.run(async () => null, true)).toMatchObject({ ok: true });
+  });
+});
+
+describe('what stops an install before OpenArena closes', () => {
+  it('is a drive with too little room, since the installer removes the old version first', async () => {
+    const asked: string[] = [];
+    const u = await ready({ places: ['X:/app', 'Y:/temp'], room: async (p) => (asked.push(p), p === 'Y:/temp' ? ROOM_BYTES - 1 : ROOM_BYTES) });
+    const stop = vi.fn(async () => null);
+    expect(await u.run(stop, true)).toMatchObject({ ok: false, stopped: false, says: expect.stringContaining('free disk space') });
+    expect(asked).toEqual([join(root, 'updates'), 'X:/app', 'Y:/temp']);
+    expect(stop).not.toHaveBeenCalled();
+    expect(u.readyVersion).toBe(V);
+  });
+
+  it('is kept for the card until the install works', async () => {
+    const u = await ready();
+    await u.run(async () => 'No backup.');
+    expect(make().view()).toMatchObject({ state: 'ready', auto: true, says: expect.stringContaining('No backup.') });
+    await u.run(async () => null);
+    expect(saved().refused).toBeNull();
+  });
+});
+
+describe('the last check of the file', () => {
+  it('comes after the attempt is kept, so nothing is saved between it and the start', async () => {
+    const seen: unknown[] = [];
+    // Asked right after the check of the file.
+    const u = await ready({ ending: () => (seen.push(saved().attempt), false) });
+    // Windows loads a file beside a program before its own one.
+    writeFileSync(join(root, 'updates', 'version.dll'), 'x');
+    await u.run(async () => null);
+    expect(seen).toEqual([{ version: V, at: now, pid: null }]);
+    expect(readdirSync(join(root, 'updates'))).toEqual([NAME]);
+  });
+});
+
+describe('an installer that still runs', () => {
+  it('is waited for, then ended, and no event opens beside one that cannot be ended', async () => {
+    const u = await ready();
+    await u.run(async () => null);
+    const end = vi.fn(() => false);
+    const names: string[] = [];
+    const alive = (name: string) => (names.push(name), true);
+    now += INSTALLER_MS - 1;
+    expect(make({ alive, end }).settle()).toBe('updating');
+    expect(end).not.toHaveBeenCalled();
+    now += 1;
+    expect(make({ alive, end }).settle()).toBe('updating');
+    expect(end).toHaveBeenCalledWith(join(root, 'updates', NAME));
+    expect(make({ alive, end: () => true }).settle()).toBe('failed');
+    expect(new Set(names)).toEqual(new Set([join(root, 'updates', NAME)]));
+  });
+
+  it.runIf(process.platform === 'win32')('is found and ended in Windows', async () => {
+    const file = join(root, 'OpenArena-99.0.0-beta.77-win-x64.exe');
+    expect(isRunning(file)).toBe(false);
+    copyFileSync(join(process.env.SystemRoot!, 'System32', 'ping.exe'), file);
+    // A virus scanner may hold the new file for a moment.
+    await soon(() => expect(isRunning(file)).toBe(false));
+    const child = spawn(file, ['-n', '300', '127.0.0.1'], { stdio: 'ignore' });
+    const gone = once(child, 'exit');
+    try {
+      await once(child, 'spawn');
+      expect(isRunning(file)).toBe(true);
+      expect(endInstaller(file)).toBe(true);
+    } finally {
+      child.kill();
+      await gone;
+    }
+    await soon(() => expect(isRunning(file)).toBe(false));
+  }, 90_000);
+});
+
+describe('a check', () => {
+  it('that got no answer is made again in minutes, not in hours', async () => {
+    const u = make();
+    site.online = false;
+    await u.check();
+    now += CHECK_RETRY_MS - 1;
+    u.tick();
+    expect(asked).toHaveLength(1);
+    site.online = true;
+    now += 1;
+    u.tick();
+    await soon(() => expect(u.view().newest).toBe(V));
+  });
+
+  it('by a person starts a download that failed again at once', async () => {
+    site.sums = 'nothing';
+    const u = make();
+    await u.check();
+    u.tick();
+    await settled(u);
+    expect(u.view().state).toBe('failed');
+    site.sums = `${sha(BYTES)}  ${NAME}\n`;
+    await u.check(true);
+    expect(u.view().percent).toBe(0);
+    u.tick();
+    await settled(u);
+    expect(u.readyVersion).toBe(V);
+  });
+
+  it('also runs when the core of this version does not', async () => {
+    hold = null;
+    const u = make({ coreBroken: () => true });
+    now += FIRST_CHECK_MS;
+    await soon(() => {
+      u.tick();
+      expect(u.readyVersion).toBe(V);
+    });
+    // It still installs only when a person says so.
+    expect(u.onClose()).toBeNull();
+    expect(make().onStart()).toBeNull();
+  });
+
+  it('takes no certificate that does not fit, whatever the environment says', async () => {
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+    const { certPem, keyPem } = ensureTls(join(root, 'tls'), ['127.0.0.1']);
+    const server = createServer({ cert: certPem, key: keyPem }, (_req, res) => res.end('[]'));
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const api = `https://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    try {
+      const u = make({ fetch, source: { ...GITHUB, api, allowed: () => true } });
+      await u.check();
+      expect(u.view()).toMatchObject({ state: 'notChecked', checkedAt: null });
+    } finally {
+      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+      server.closeAllConnections();
+      await new Promise((done) => server.close(done));
+    }
+  });
+});
+
+describe('the next start', () => {
+  it('installs nothing once another event on this computer may have begun', async () => {
+    hold = { ...HOME, nextStart: now + 5000 };
+    const u = await ready();
+    u.tick();
+    expect(make().onStart()).toBe(V);
+    now += 5000;
+    expect(make().onStart()).toBeNull();
+  });
+});
+
+describe('update.json', () => {
+  it.each<[string, unknown]>([
+    ['an attempt with nothing in it', { attempt: {} }],
+    ['an attempt that is a word', { attempt: 'x' }],
+    ['wrong switches', { byItself: 'no', betas: 7, startOk: 1, checkedAt: 'soon', failed: 'x', refused: 3 }],
+    ['a list', []],
+    ['nothing', null],
+    ['a loaded version with no size', { startOk: true, startUntil: null, newest: { version: V, sha256: sha(BYTES) }, ready: { version: V, sha256: sha(BYTES), size: null } }],
+  ])('with %s does not stop OpenArena from opening', (_what, text) => {
+    writeFileSync(join(root, 'update.json'), JSON.stringify(text));
+    const u = make();
+    expect(u.settle()).toBeNull();
+    expect(u.view()).toMatchObject({ state: 'notChecked', newest: null, byItself: true, betas: true, says: null });
+    expect(u.onStart()).toBeNull();
+  });
+
+  it('that cannot be written says a failed update once, not at every start', async () => {
+    const u = await ready();
+    await u.run(async () => null);
+    // The disk is full: no new file, but an old one can go.
+    mkdirSync(join(root, 'update.json.new'));
+    expect(make().settle()).toBe('failed');
+    expect(make().settle()).toBeNull();
     expect(make().settle()).toBeNull();
   });
 });

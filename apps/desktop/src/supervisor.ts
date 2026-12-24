@@ -54,6 +54,9 @@ export interface UpdateHold {
   emergency: boolean;
   event: 'none' | 'before' | 'inProgress' | 'finished';
   backedUp: boolean;
+  backsUp: boolean;
+  lastDayOver: boolean;
+  nextStart: number | null;
 }
 
 /** How long a core has to check and back up before an update. */
@@ -149,7 +152,8 @@ export class CoreSupervisor {
         this.#running = msg.running ?? [];
         this.#hold = msg.update ?? null;
       }
-      if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
+      // A backup before an update keeps the core busy, and that has its own limit.
+      if ((msg?.t === 'heartbeat' || msg?.t === 'ready') && !this.#updateAnswer) this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       // A browser on this computer asked for it, or an event was chosen there.
       if (msg?.t === 'restart' && this.#proc === proc && !this.#planned) this.restart();
@@ -158,6 +162,7 @@ export class CoreSupervisor {
           this.#stopping = true;
           this.#clearWatchdog();
         }
+        if (msg.running) this.#running = msg.running;
         this.#updateAnswer?.(msg.t === 'updateReady' ? null : (msg.says ?? 'The OpenArena core refused the update.'));
       }
       if (msg?.t === 'fatal') {
@@ -320,9 +325,11 @@ export class CoreSupervisor {
       const done = (r: string | null) => {
         this.timers.clearTimeout(late);
         this.#updateAnswer = null;
+        if (r !== null && this.#proc === proc) this.#armWatchdog(proc);
         resolve(r);
       };
       this.#updateAnswer = done;
+      this.#clearWatchdog();
       proc.onExit(() => done('The OpenArena core stopped, so nothing was updated.'));
       proc.send({ t: 'stop', update: asked ? 'asked' : 'auto' });
     });

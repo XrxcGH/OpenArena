@@ -221,10 +221,11 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     deps.restart();
   });
 
-  // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts.
+  // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts, or before
+  // it changes how OpenArena updates (settings: true), which a match does not hold.
   on('POST', '/api/update/check', (ctx) => {
     if (!needEventAdmin(ctx)) return;
-    const refusal = updateRefusal(deps.updateHold(), true);
+    const refusal = ctx.body.settings === true ? null : updateRefusal(deps.updateHold(), true);
     if (refusal) return refuse(ctx, 409, refusal);
     json(ctx, 200, { ok: true });
   });

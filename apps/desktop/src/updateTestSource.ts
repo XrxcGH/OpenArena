@@ -11,5 +11,5 @@ export function testSource(): UpdateSource {
   const base = process.env.OPENARENA_TEST_UPDATE_URL;
   if (!base) return GITHUB;
   const { origin } = new URL(base);
-  return { api: `${origin}/releases`, file: (tag, name) => `${origin}/download/${tag}/${name}`, allowed: (url) => url.origin === origin && url.hostname === '127.0.0.1' };
+  return { api: `${origin}/releases`, one: (tag) => `${origin}/releases/tags/${tag}`, file: (tag, name) => `${origin}/download/${tag}/${name}`, allowed: (url) => url.origin === origin && url.hostname === '127.0.0.1' };
 }

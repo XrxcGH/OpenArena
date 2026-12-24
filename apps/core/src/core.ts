@@ -23,7 +23,7 @@ import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { UnsavedFile } from './unsaved.js';
-import { updateHold, updateRefusal, type UpdateHold } from './update-hold.js';
+import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
@@ -565,10 +565,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
+  // The Events home's lobby is not an event, so it has nothing to back up.
+  // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
+  const canBackUp = (): boolean => !(home || (library && !events.setupComplete) || !backups.target());
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
-    // The Events home's lobby is not an event, so it has nothing to back up.
-    // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
-    if (home || (library && !events.setupComplete) || !backups.target()) return null;
+    if (!canBackUp()) return null;
     if (why === 'interval' && state.meta.lastSeq === backedThroughSeq) return { ok: true, reason: null };
     const whole = log.held.length === 0;
     const r = backups.write(config.dataDir, engine.eventKey(), log.lastSeq);
@@ -585,12 +586,28 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backedThroughSeq = r.ok && whole ? state.meta.lastSeq : -1;
     return { ok: r.ok, reason: r.reason };
   };
-  const holdNow = (): UpdateHold =>
+  /** The other events on this computer, read again after a minute: every heartbeat asks. */
+  let others: { at: number; days: readonly OtherEvent[] | null } | null = null;
+  const otherEvents = (fresh: boolean): readonly OtherEvent[] | null => {
+    if (!library) return [];
+    const at = performance.now();
+    if (!others || fresh || at - others.at > 60_000) {
+      try {
+        others = { at, days: library.otherDays(options.openFailed ? null : currentId) };
+      } catch {
+        others = { at, days: null };
+      }
+    }
+    return others.days;
+  };
+  const holdNow = (fresh = false): UpdateHold =>
     updateHold(state, {
       home: home && !options.openFailed,
       event: events.setupComplete ? events.event : null,
       benchRunning: robot.benchRunning(),
       backedUp: backedThroughSeq === state.meta.lastSeq,
+      backsUp: canBackUp(),
+      others: otherEvents(fresh),
       now: nowFn(),
     });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
@@ -725,7 +742,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     snapshotOk: () => snapshotter.ok,
     deskTrust,
     afterSetupChange,
-    updateHold: holdNow,
+    updateHold: () => holdNow(),
     eventsLib: eventSwitch,
     restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
     onExperimentalChange: (on) => {
@@ -857,9 +874,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     packs,
     robot,
     restartLoses: () => !unsavedFile.holds(log.held) || eventSwitch.undoPending() || stopsToKeep.length > 0,
-    updateHold: holdNow,
+    updateHold: () => holdNow(),
     prepareUpdate: (asked) => {
-      const refusal = updateRefusal(holdNow(), asked);
+      const refusal = updateRefusal(holdNow(true), asked);
       if (refusal) return refusal;
       if (log.held.length > 0 || stopsToKeep.length > 0 || eventSwitch.undoPending()) return says('update.notSaved');
       try {

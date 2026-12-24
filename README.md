@@ -58,15 +58,17 @@ The hash must match the line in `SHA256SUMS.txt`.
 OpenArena asks GitHub for a new release a little after it starts and every 6 hours after that. With no internet nothing happens, and it asks again later. It sends nothing about you, the event, or the computer.
 
 - **Loading.** A new version loads in the background, and never while a match is loaded or running.
-- **Installing.** It installs by itself when you close OpenArena, or at a start with no event open. OpenArena then opens again. That takes about a minute, so leave the computer on.
-- **During an event** it waits. An event is in progress from its published schedule, or from its first day, until the playoffs have a winner or a whole day has passed after its last day with every match posted. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
+- **Installing.** It installs by itself when you close OpenArena, or at a start with no event in progress. OpenArena then opens again. That takes about a minute, so leave the computer on. It needs the internet for a moment: OpenArena first asks GitHub whether that release is still there, so a bad one that was taken back never installs.
+- **During an event** it waits. The open event is in progress from its published schedule, or from its first day, until the playoffs have a winner, or a whole day has passed after its last day with every match posted. With matches left over, that takes a week. An event you closed for the night counts too, from its first day until a whole day after its last. So keep the dates of your events right. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
 - **Your events stay as they are.** OpenArena backs up the open event before it closes for an update. It never installs an older version.
+- **Who can change this.** The switches and **Update now** need the admin code.
 - **Betas.** A beta follows betas and full releases. A full release follows full releases only, until you turn on **Also take betas**.
 - **Turn it off.** Turn off **Update by itself** on the **Settings** page. OpenArena then asks GitHub only when you press **Check now**, and installs only when you press **Update now**.
-- **When it did not work.** The old version opens and says so once, with a link to the release page. It does not try that version again by itself. Install it by hand from there.
+- **When it did not work.** The old version opens and says so once, with a link to the release page. It does not try that version again by itself. Install it by hand from there. When an update has to wait for another reason, such as no internet or a full disk, the **Updates** card says so.
+- **When OpenArena is gone.** The installer removes the old version before it puts the new one in place. OpenArena checks for 1.5 GB of free disk space first, but a virus scanner can still stop the installer half way. Your events are safe in Documents. Run the installer in `%APPDATA%\OpenArena\updates`, or download it again from the [releases page](https://github.com/XrxcGH/OpenArena/releases).
 - **Installed for all users of the computer?** Windows then asks for permission, so OpenArena updates only when you press **Update now**.
 
-**A known limit.** Releases are not signed yet. OpenArena checks every download against two checksums from its GitHub release. That proves the file is the one on the release. It does not prove who put it there: a person who took over the GitHub account could publish a bad release, and OpenArena would install it. If you do not want that risk, turn off **Update by itself**.
+**Known limits.** Releases are not signed yet. OpenArena checks every download against two checksums from its GitHub release. That proves the file is the one on the release. It does not prove who put it there: a person who took over the GitHub account could publish a bad release, and OpenArena would install it. If you do not want that risk, turn off **Update by itself**. A program that already runs as you on the computer could also change the file in the moment between the last check and its start.
 
 ## Build from source
 

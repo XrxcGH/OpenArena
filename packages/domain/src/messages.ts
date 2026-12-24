@@ -155,7 +155,7 @@ export const MESSAGES = {
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
   // An update of OpenArena itself.
-  'update.match': m('update.match', 'A match is loaded or running, so OpenArena does not update now.', 'Update after this match ends, with no match on the field.'),
+  'update.match': m('update.match', '{match} is loaded or running, so OpenArena does not update now.', 'Update after it ends and is off the field.'),
   'update.emergency': m('update.emergency', 'The emergency banner is up, so OpenArena does not update now.', 'Update after the emergency is over and the banner is cleared.'),
   'update.event': m('update.event', 'An event is in progress, so the update waits.', 'It installs by itself after the event.'),
   'update.notSaved': m('update.notSaved', 'The last Stop All, match end, or emergency banner change is not saved yet, so OpenArena does not update now.', 'Free disk space or check the drive, then try again.'),
@@ -358,6 +358,9 @@ export function says(id: MessageId): string {
   const msg = MESSAGES[id];
   return msg.todo ? `${msg.what} ${msg.todo}` : msg.what;
 }
+
+/** Why an update waits for a match, by the name of that match. */
+export const updateWaitsFor = (match: string): string => says('update.match').replace('{match}', () => match);
 
 // ---------------------------------------------------------------------------
 // Badges. Shown on every operator screen; audience surfaces carry no badge.

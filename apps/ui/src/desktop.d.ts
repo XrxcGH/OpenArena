@@ -41,6 +41,8 @@ interface OpenArenaUpdateView {
   auto: boolean;
   byItself: boolean;
   betas: boolean;
+  /** Update now makes a backup of the open event first. */
+  backsUp: boolean;
 }
 
 /** Every answer is null for a page that is not the operator page. */

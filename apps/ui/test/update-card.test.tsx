@@ -7,7 +7,7 @@ import { UpdateCard, UpdateCardView, UpdateQuestion, type UpdateActions } from '
 
 const NOW = Date.parse('2027-01-10T18:00:00Z');
 const act: UpdateActions = { check: () => undefined, load: () => undefined, now: () => undefined, whatsNew: () => undefined, set: () => undefined };
-const view = (over: Partial<OpenArenaUpdateView> = {}): OpenArenaUpdateView => ({ version: '0.1.0-beta.12', newest: '0.1.0-beta.13', checkedAt: '2027-01-10T17:00:00Z', state: 'ready', percent: null, paused: false, says: null, auto: true, byItself: true, betas: true, ...over });
+const view = (over: Partial<OpenArenaUpdateView> = {}): OpenArenaUpdateView => ({ version: '0.1.0-beta.12', newest: '0.1.0-beta.13', checkedAt: '2027-01-10T17:00:00Z', state: 'ready', percent: null, paused: false, says: null, auto: true, byItself: true, betas: true, backsUp: true, ...over });
 const card = (over: Partial<OpenArenaUpdateView> = {}, blocked: string | null = null) => renderToString(<UpdateCardView view={view(over)} blocked={blocked} act={act} now={NOW} />).replace(/<!-- -->/g, '');
 const desk = { desk: { version: '0.1.0-beta.12' } as DeskInfo, toast: () => undefined } as unknown as DeskContextValue;
 /** The tag of the button with this label. */
@@ -25,7 +25,8 @@ describe('the Updates card', () => {
     [{ state: 'loading', percent: 42, paused: true }, 'Paused at 42%', 'waits while a match is on the field'],
     [{ state: 'ready' }, 'Ready', 'installs by itself when you close OpenArena'],
     [{ state: 'ready', auto: false }, 'Ready', 'installs when you press Update now'],
-    [{ state: 'waits' }, 'Waits for the event to end', 'An event is in progress, so it waits.'],
+    [{ state: 'waits' }, 'Waits for the event to end', 'a week after it when matches are left'],
+    [{ state: 'ready', says: 'OpenArena did not install it the last time.' }, 'Ready', 'OpenArena did not install it the last time.'],
     [{ state: 'failed', says: 'It did not install.' }, 'Failed', 'It did not install.'],
   ])('says what %o means', (over, badge, words) => {
     const html = card(over);
@@ -57,9 +58,11 @@ describe('the Updates card', () => {
   });
 
   it('asks before it stops OpenArena, with a warning during an event and Stop All in reach', () => {
-    const ask = (inProgress: boolean) => renderToString(<DeskContext.Provider value={desk}><UpdateQuestion version="0.1.0-beta.13" inProgress={inProgress} start={async () => null} onClose={() => undefined} onRefused={() => undefined} /></DeskContext.Provider>);
+    const ask = (inProgress: boolean, backsUp = true) => renderToString(<DeskContext.Provider value={desk}><UpdateQuestion version="0.1.0-beta.13" inProgress={inProgress} backsUp={backsUp} start={async () => null} onClose={() => undefined} onRefused={() => undefined} /></DeskContext.Provider>);
     expect(ask(true)).toContain('An event is in progress.');
     expect(ask(false)).not.toContain('An event is in progress.');
     expect(ask(false)).toContain('backs up the open event');
+    // Nothing is open, or it is still in setup: no backup is promised.
+    expect(ask(false, false)).not.toContain('backs up');
   });
 });

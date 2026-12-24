@@ -14,9 +14,11 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 OpenArena updates itself. You can see how on the **Settings** page, under **Updates**.
 
 - Connect the laptop to the internet a day or more before the event, open OpenArena, and wait until **Updates** says **Up to date** or **Ready**.
-- If it says **Ready**, close OpenArena and leave the laptop on. The update installs, and OpenArena opens again in about a minute.
+- If it says **Ready**, close OpenArena while the laptop is online, and leave it on. The update installs, and OpenArena opens again in about a minute.
 - During an event an update waits by itself. Do not press **Update now** at an event unless the maintainers tell you to.
-- To stop updates, turn off **Update by itself**.
+- Keep the first and last day of each event right. OpenArena uses them to know when an event is on, also when you close the event for the night.
+- If OpenArena is gone after an update, run the file in `%APPDATA%\OpenArena\updates`, or download it again. Your events are safe.
+- To stop updates, turn off **Update by itself**. That needs the admin code.
 - Beta 11 and older cannot update themselves. Install the next version once by hand.
 
 ## Set up a new event

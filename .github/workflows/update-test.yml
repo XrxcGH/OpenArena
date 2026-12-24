@@ -12,7 +12,9 @@ on:
       - 'apps/desktop/build.mjs'
       - 'apps/desktop/package.json'
       - 'apps/core/src/update-hold.ts'
+      - 'apps/core/src/watchdog.ts'
       - 'scripts/dist-win.mjs'
+      - 'scripts/update-hook.mjs'
       - 'scripts/test-update.mjs'
       - '.github/workflows/update-test.yml'
 

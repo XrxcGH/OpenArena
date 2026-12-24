@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { says, type OpenArenaState } from '@openarena/domain';
+import { matchName, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { startOf } from '../lib/time.js';
 import { DialogStopAll } from './FieldKeys.js';
@@ -18,13 +18,16 @@ const STATE: Record<OpenArenaUpdateView['state'], { word: string; tone: 'off' | 
   failed: { word: 'Failed', tone: 'err' },
 };
 
+/** Says how to end the wait, for an event with matches nobody played. */
+const OVER = 'An event is over a day after its last day, or a week after it when matches are left.';
+
 /** What the state means, in one or two sentences. */
 export function updateWords(v: OpenArenaUpdateView): string | null {
   const next = `OpenArena ${v.newest}`;
   if (v.state === 'available') return `${next} is out. Press Load the update to download it. Nothing installs until you say so.`;
   if (v.state === 'loading') return v.paused ? `The download of ${next} waits while a match is on the field.` : `${next} is loading in the background. It stops while a match is on the field.`;
   if (v.state === 'ready') return v.auto ? `${next} is loaded and checked. It installs by itself when you close OpenArena, and OpenArena then opens again.` : `${next} is loaded and checked. It installs when you press Update now.`;
-  if (v.state === 'waits') return v.auto ? `${next} is loaded and checked. An event is in progress, so it waits. After the event it installs when you close OpenArena.` : `${next} is loaded and checked. An event is in progress, so it waits until you press Update now.`;
+  if (v.state === 'waits') return v.auto ? `${next} is loaded and checked. An event is in progress, so it waits. After the event it installs when you close OpenArena. ${OVER}` : `${next} is loaded and checked. An event is in progress, so it waits until you press Update now.`;
   return null;
 }
 
@@ -113,8 +116,8 @@ export function UpdateCard({ state }: { state: OpenArenaState }) {
       </Card>
     );
   if (!view) return null;
-  const onField = Object.values(state.matches.byKey).some((m) => m.state === 'loaded' || m.state === 'running');
-  const blocked = onField ? says('update.match') : state.alerts.emergency ? says('update.emergency') : null;
+  const onField = Object.values(state.matches.byKey).find((m) => m.state === 'loaded' || m.state === 'running');
+  const blocked = onField ? updateWaitsFor(matchName(onField.match)) : state.alerts.emergency ? says('update.emergency') : null;
   return (
     <>
       <UpdateCardView
@@ -126,16 +129,22 @@ export function UpdateCard({ state }: { state: OpenArenaState }) {
           load: () => void bridge.load(),
           now: () => setAsking(true),
           whatsNew: () => void bridge.whatsNew(),
-          set: (patch) => void bridge.set(patch).then((v) => (v ? setView(v) : undefined)),
+          // Asks for the admin code when nobody is signed in as the admin. The app asks the core once more.
+          set: (patch) =>
+            void post('/api/update/check', { settings: true }).then(async (allowed) => {
+              if (!allowed.ok) return toast(allowed.says, 'warn');
+              const v = await bridge.set(patch);
+              if (v) setView(v);
+            }),
         }}
       />
-      {asking ? <UpdateQuestion version={view.newest ?? ''} inProgress={view.state === 'waits'} start={() => bridge.now()} onClose={() => setAsking(false)} onRefused={(text) => toast(text, 'warn')} /> : null}
+      {asking ? <UpdateQuestion version={view.newest ?? ''} inProgress={view.state === 'waits'} backsUp={view.backsUp} start={() => bridge.now()} onClose={() => setAsking(false)} onRefused={(text) => toast(text, 'warn')} /> : null}
     </>
   );
 }
 
 /** The question before an update stops OpenArena. The core checks the admin's sign-in, the field, and the banner once more. */
-export function UpdateQuestion({ version, inProgress, start, onClose, onRefused }: { version: string; inProgress: boolean; start: () => Promise<{ ok: boolean; says?: string } | null>; onClose: () => void; onRefused: (text: string) => void }) {
+export function UpdateQuestion({ version, inProgress, backsUp, start, onClose, onRefused }: { version: string; inProgress: boolean; backsUp: boolean; start: () => Promise<{ ok: boolean; says?: string } | null>; onClose: () => void; onRefused: (text: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const go = async () => {
@@ -170,7 +179,7 @@ export function UpdateQuestion({ version, inProgress, start, onClose, onRefused 
     >
       {problem ? <Problems items={[problem]} /> : null}
       {inProgress ? <Callout kind="warn">An event is in progress. While OpenArena updates, no match can run, and no score can be entered.</Callout> : null}
-      <p>OpenArena backs up the open event, closes, installs the update, and opens again by itself. That takes about a minute. Every event stays as it is.</p>
+      <p>OpenArena {backsUp ? 'backs up the open event, ' : ''}closes, installs the update, and opens again by itself. That takes about a minute. Every event stays as it is.</p>
       <p>Screens and tablets lose their connection until OpenArena is back. They then connect again by themselves.</p>
     </Modal>
   );

@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { HOOK, hookProblem } from './update-hook.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = join(root, 'apps', 'desktop');
@@ -24,6 +25,15 @@ const builderPkg = JSON.parse(readFileSync(builderPkgPath, 'utf8'));
 const bin = typeof builderPkg.bin === 'string' ? builderPkg.bin : builderPkg.bin['electron-builder'];
 const cli = join(dirname(builderPkgPath), bin);
 
+// Before the installer is made, so none with the hook is ever in release/, and once more in the packaged app.
+const checkHook = (file) => {
+  const problem = hookProblem({ hooked: readFileSync(file).includes(HOOK), wanted: process.env.OPENARENA_UPDATE_TEST_BUILD === '1', version, out: args.out });
+  if (!problem) return;
+  console.error(problem);
+  process.exit(1);
+};
+checkHook(join(desktop, 'dist', 'main.cjs'));
+
 // The temporary beta icon is drawn by a script, so a fresh clone can build the installer.
 if (!existsSync(join(desktop, 'build', 'icon.ico'))) spawnSync(process.execPath, [join(root, 'scripts', 'make-icon.mjs')], { stdio: 'inherit' });
 
@@ -35,12 +45,7 @@ if (r.status !== 0) {
   process.exit(r.status ?? 1);
 }
 
-// The hook that takes updates from this computer is only for scripts/test-update.mjs.
-const hooked = readFileSync(join(release, 'win-unpacked', 'resources', 'app.asar')).includes('OPENARENA_TEST_UPDATE_URL');
-if (hooked !== (process.env.OPENARENA_UPDATE_TEST_BUILD === '1')) {
-  console.error(hooked ? 'The packaged app has the update test hook in it. Build again without OPENARENA_UPDATE_TEST_BUILD.' : 'The test build has no update test hook in it.');
-  process.exit(1);
-}
+checkHook(join(release, 'win-unpacked', 'resources', 'app.asar'));
 
 const prefix = `OpenArena-${version}-win-`;
 const artifacts = readdirSync(release).filter((f) => f.startsWith(prefix) && f.endsWith('.exe'));

@@ -352,7 +352,7 @@ describe('planned restart', () => {
 });
 
 describe('stopping the core for an update', () => {
-  const hold = { match: false, emergency: false, event: 'finished', backedUp: true };
+  const hold = { match: false, emergency: false, event: 'finished', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null };
 
   it('passes on what the core says about the event, and nothing from a core that is gone', () => {
     const { procs, sup, timers } = setup();
@@ -390,6 +390,22 @@ describe('stopping the core for an update', () => {
     procs[0]!.exit(1);
     timers.advance(1000);
     expect(procs).toHaveLength(2);
+  });
+
+  it('lets a backup keep the core busy for longer than its heartbeat, and watches it again after a refusal', async () => {
+    const { procs, sup, timers } = setup();
+    sup.start();
+    const stopped = sup.stopForUpdate(true);
+    // A heartbeat that was on its way does not start the watchdog again.
+    procs[0]!.say({ t: 'heartbeat', update: hold });
+    timers.advance(50_000);
+    expect(procs[0]!.killed).toBe(false);
+    procs[0]!.say({ t: 'updateRefused', says: 'No backup.', running: ['Qualification 1'] });
+    expect(await stopped).toBe('No backup.');
+    // A match that started since the last heartbeat is known at once.
+    expect(sup.running).toEqual(['Qualification 1']);
+    timers.advance(10_000);
+    expect(procs[0]!.killed).toBe(true);
   });
 
   it('gives up on a core that ends, and refuses with none running', async () => {

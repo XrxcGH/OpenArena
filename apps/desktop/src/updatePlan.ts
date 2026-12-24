@@ -7,7 +7,8 @@
 import type { UpdateHold } from './supervisor.js';
 
 /** Where updates come from. No setting and no environment variable changes it. */
-export const RELEASES_API = 'https://api.github.com/repos/XrxcGH/OpenArena/releases?per_page=30';
+export const RELEASES_API = 'https://api.github.com/repos/XrxcGH/OpenArena/releases?per_page=100';
+const RELEASE_BY_TAG = 'https://api.github.com/repos/XrxcGH/OpenArena/releases/tags/';
 export const RELEASES_PAGE = 'https://github.com/XrxcGH/OpenArena/releases';
 /** GitHub's own hosts. A release file is served from one of the last two, after a redirect. */
 const GITHUB_HOSTS: readonly string[] = ['api.github.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
@@ -18,6 +19,8 @@ export const MOST_BYTES = 500 * 1024 * 1024;
 /** Where the updater reads from. A test build has another one (updateTestSource.ts). */
 export interface UpdateSource {
   api: string;
+  /** The address that answers for one release alone. */
+  one(tag: string): string;
   /** The address of one file of a release. */
   file(tag: string, name: string): string;
   allowed(url: URL): boolean;
@@ -25,6 +28,7 @@ export interface UpdateSource {
 
 export const GITHUB: UpdateSource = {
   api: RELEASES_API,
+  one: (tag) => `${RELEASE_BY_TAG}${tag}`,
   file: (tag, name) => `${RELEASES_PAGE}/download/${tag}/${name}`,
   allowed: (url) => url.protocol === 'https:' && url.port === '' && url.username === '' && GITHUB_HOSTS.includes(url.hostname),
 };
@@ -114,9 +118,38 @@ export const closeInstalls = (hold: UpdateHold | null): boolean => hold !== null
 
 /**
  * Whether the next start may install before the core runs, from what this run saw last. Nothing can be backed up then,
- * so only with no event open, or a finished one that is all in its backup.
+ * so only with no event open, or a finished one that is all in its backup and past its last day: the awards come
+ * after the last match.
  */
-export const startInstalls = (hold: UpdateHold | null): boolean => closeInstalls(hold) && (hold!.event === 'none' || (hold!.event === 'finished' && hold!.backedUp));
+export const startInstalls = (hold: UpdateHold | null): boolean => closeInstalls(hold) && (hold!.event === 'none' || (hold!.event === 'finished' && hold!.backedUp && hold!.lastDayOver));
 
 /** For the installer: silent, in place of the old version, for the same user, and OpenArena opens after it. */
 export const installerArgs = (allUsers: boolean): string[] => ['--updated', '/S', '--force-run', allUsers ? '/allusers' : '/currentuser'];
+
+/** Room an update needs on each drive it uses: the packed files, two unpacked copies of about 300 MB, and the old version until it is gone. */
+export const ROOM_BYTES = 1.5e9;
+
+/** The name the installer uses in the registry: made by electron-builder from the appId in package.json. */
+export const APP_GUID = 'bd360011-d19f-5b30-9ed3-dd280c758cab';
+
+/**
+ * Whether this copy is installed for every user of the computer. `machine` and `user`: the folders the installer wrote
+ * in the registry, or null. A folder that takes files proves nothing: an administrator can write anywhere.
+ */
+export function forAllUsers(dir: string, writable: boolean, machine: string | null, user: string | null): boolean {
+  if (!writable) return true;
+  return machine !== null && (user === null || machine.toLowerCase() === dir.toLowerCase());
+}
+
+/** The page of the UI dev server, only for a run from source. */
+export const devPage = (isPackaged: boolean, env: Record<string, string | undefined>): string | undefined => (isPackaged ? undefined : env.OPENARENA_UI_DEV_URL);
+
+/** Whether this address is the operator page: under /app/ at the core, or anywhere on the dev server. */
+export function isOperatorPage(url: string, core: string | null, dev: string | undefined): boolean {
+  try {
+    const u = new URL(url);
+    return (u.origin === core && u.pathname.startsWith('/app/')) || (dev !== undefined && u.origin === new URL(dev).origin);
+  } catch {
+    return false;
+  }
+}

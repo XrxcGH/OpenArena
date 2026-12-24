@@ -84,8 +84,16 @@ export class LoopLagMonitor {
 }
 
 export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, running: () => string[], everyMs = 1000, update?: () => UpdateHold): () => void {
+  // What cannot be worked out is not known. It never stops the heartbeat, or the desktop app would end this core.
+  const known = (): { update?: UpdateHold } => {
+    try {
+      return update ? { update: update() } : {};
+    } catch {
+      return {};
+    }
+  };
   const timer = setInterval(() => {
-    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running(), ...(update ? { update: update() } : {}) });
+    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running(), ...known() });
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);

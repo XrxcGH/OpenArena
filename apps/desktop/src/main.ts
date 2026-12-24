@@ -5,6 +5,7 @@
  * supervisor, and opens the operator UI the core serves on this computer.
  */
 
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -19,7 +20,7 @@ import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyP
 import { sendStopAll } from './stopSend.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
-import { GITHUB, RELEASES_PAGE } from './updatePlan.js';
+import { APP_GUID, GITHUB, RELEASES_PAGE, devPage, forAllUsers, isOperatorPage } from './updatePlan.js';
 import { testSource } from './updateTestSource.js';
 import { Updater } from './updater.js';
 
@@ -31,7 +32,7 @@ const resources = isPackaged ? process.resourcesPath : join(__dirname, '..', '..
 const corePath = isPackaged ? join(resources, 'core', 'core.cjs') : join(resources, 'core', 'dist', 'core.cjs');
 const uiDir = isPackaged ? join(resources, 'ui') : join(resources, 'ui', 'dist');
 const surfacesDir = isPackaged ? join(resources, 'surfaces') : join(resources, '..', 'surfaces');
-const devUiUrl = process.env.OPENARENA_UI_DEV_URL;
+const devUiUrl = devPage(isPackaged, process.env);
 
 let win: BrowserWindow | null = null;
 let coreOrigin: string | null = null;
@@ -41,6 +42,12 @@ let quitting = false;
 /** When Windows last asked whether it may shut down or sign out. Another program can still refuse that. */
 let endingAt = -Infinity;
 let updates: Updater | null = null;
+/** An update is being checked or started: nothing else closes OpenArena until the installer runs or the update was refused. */
+let updating = false;
+/** The core of this version does not start, or keeps stopping. */
+let coreBroken = false;
+/** A person was asked once in this run whether to update a version whose core does not run. */
+let offered = false;
 /** The open event's folder, from the core. Exports go into its exports folder. */
 let eventDir: string | null = null;
 let theme: Theme = 'dark';
@@ -179,6 +186,8 @@ const RESTORE_WAIT = 'This can take several minutes with a slow drive. Leave the
 
 function onSupervisor(event: SupervisorEvent): void {
   coreGone = event.t === 'gaveUp' || event.t === 'stopped' || (event.t === 'fatal' && !event.retry);
+  // A port that is in use is not the fault of this version.
+  coreBroken = event.t === 'gaveUp' || (event.t === 'fatal' && !event.retry && !event.suggestedPort);
   if (event.t === 'ready') {
     portOverride = null;
     eventDir = event.dataDir ?? null;
@@ -189,7 +198,7 @@ function onSupervisor(event: SupervisorEvent): void {
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
   } else if (event.t === 'gaveUp') {
-    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.', 'done');
+    showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events. A newer version may fix it: see github.com/XrxcGH/OpenArena/releases.', 'done');
   } else if (event.t === 'planned') {
     showStandby('Restarting the OpenArena core.', 'It opens the event with the new settings in a few seconds. Screens keep their last picture.');
   } else if (event.t === 'restoring') {
@@ -211,12 +220,19 @@ const supervisor = new CoreSupervisor(launchCore, onSupervisor);
 /** The open stop question. Asking again takes it down and puts up a new one, so it is never lost behind the main window. */
 let openQuestion: AbortController | null = null;
 
-/** Not tied to the main window: Stop All there keeps working while the question is up. */
-async function confirmStop(): Promise<boolean> {
-  if (!win) return true;
+/** What a person said yes to: the matches that ran, and the version that installs after the stop. */
+interface Agreed {
+  running: readonly string[];
+  update: string | null;
+}
+
+/** Null: OpenArena keeps running. Not tied to the main window: Stop All there keeps working while the question is up. */
+async function confirmStop(): Promise<Agreed | null> {
+  if (!win) return { running: supervisor.running, update: null };
   openQuestion?.abort();
   const question = (openQuestion = new AbortController());
   const named = supervisor.running;
+  const update = updates?.onClose() ?? null;
   const r = await dialog.showMessageBox({
     signal: question.signal,
     type: 'question',
@@ -224,11 +240,11 @@ async function confirmStop(): Promise<boolean> {
     defaultId: 0,
     cancelId: 0,
     title: 'Stop OpenArena?',
-    ...stopQuestion(named, supervisor.restartLoses, supervisor.restoring, updates?.onClose()),
+    ...stopQuestion(named, supervisor.restartLoses, supervisor.restoring, update),
   });
-  if (question.signal.aborted || r.response !== 1) return false;
+  if (question.signal.aborted || r.response !== 1) return null;
   // A match that started while the question was up was not in it.
-  return supervisor.running.every((name) => named.includes(name)) || confirmStop();
+  return supervisor.running.every((name) => named.includes(name)) ? { running: named, update } : confirmStop();
 }
 
 const exportsDir = () => saveFolder([...(eventDir ? [join(eventDir, 'exports')] : []), app.getPath('downloads')]);
@@ -293,18 +309,45 @@ function setUpFiles(): void {
   });
 }
 
-async function stopAndQuit(): Promise<void> {
-  quitting = true;
-  const version = updates?.onClose() ?? null;
+async function askAndStop(): Promise<void> {
+  const agreed = await confirmStop();
+  if (agreed) await stopAndQuit(agreed);
+}
+
+async function stopAndQuit(agreed: Agreed = { running: [], update: null }): Promise<void> {
+  if (updating) return;
   if (supervisor.restoring) showStandby('OpenArena stops when the restore is done.', RESTORE_WAIT);
-  else if (updates && version) {
-    showStandby(`Updating OpenArena to ${version}.`, UPDATE_WAIT);
-    const r = await updates.run(() => supervisor.stopForUpdate(false));
+  // Only the version the question named.
+  else if (updates && agreed.update !== null && agreed.update === updates.onClose()) {
+    const r = await runUpdate(agreed.update, false, () => supervisor.stopForUpdate(false));
     if (r.stopped) return app.quit();
     console.error(`OpenArena did not update: ${r.says}`);
+    // A match that started while the update was checked was not in the question.
+    if (!sessionOver() && supervisor.running.some((name) => !agreed.running.includes(name))) return askAndStop();
   }
+  quitting = true;
   await supervisor.stop();
   app.quit();
+}
+
+/** The operator page, with its Stop All, stays until `stop` says that the core is gone. */
+async function runUpdate(version: string, byPerson: boolean, stop: () => Promise<string | null>): Promise<{ ok: boolean; says: string; stopped: boolean }> {
+  updating = true;
+  openQuestion?.abort();
+  win?.setProgressBar(2);
+  try {
+    return await updates!.run(async () => {
+      const says = await stop();
+      if (says === null) {
+        quitting = true;
+        showStandby(`Updating OpenArena to ${version}.`, UPDATE_WAIT);
+      }
+      return says;
+    }, byPerson);
+  } finally {
+    updating = false;
+    win?.setProgressBar(-1);
+  }
 }
 
 const UPDATE_WAIT = 'This window closes, and OpenArena opens again by itself in about a minute. Leave the computer on. Every event stays as it is.';
@@ -312,29 +355,47 @@ const UPDATE_WAIT = 'This window closes, and OpenArena opens again by itself in 
 /** Windows is shutting down or signing out: an install would be cut in the middle. */
 const ending = (): boolean => performance.now() - endingAt < 30_000;
 
+/** Windows does not wait any more, so nothing holds the app open. */
+const sessionOver = (): boolean => endingAt === Infinity;
+
+/** The folder the installer wrote in the registry, for every user (HKLM) or for this one (HKCU). */
+function installedAt(hive: 'HKLM' | 'HKCU'): string | null {
+  try {
+    const out = execFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['query', `${hive}\\Software\\${APP_GUID}`, '/v', 'InstallLocation', '/reg:64'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return /REG_SZ\s+(.+)/.exec(out)?.[1]?.trim() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether this copy of OpenArena can update itself, and whether it is installed for every user of the computer. */
 function installKind(): { notHere: string | null; allUsers: boolean } {
   if (!isPackaged || process.platform !== 'win32') return { notHere: 'This OpenArena runs from its source, so it does not update itself.', allUsers: false };
   const dir = dirname(process.execPath);
   if (!existsSync(join(dir, 'Uninstall OpenArena.exe'))) return { notHere: 'This OpenArena was not put here by its installer, so it does not update itself. Install a new version by hand.', allUsers: false };
+  let writable = true;
   try {
     const probe = join(dir, `write-test-${randomUUID()}`);
     writeFileSync(probe, '');
     unlinkSync(probe);
-    return { notHere: null, allUsers: false };
   } catch {
-    return { notHere: null, allUsers: true };
+    writable = false;
   }
+  const machine = writable ? installedAt('HKLM') : null;
+  return { notHere: null, allUsers: forAllUsers(dir, writable, machine, machine === null ? null : installedAt('HKCU')) };
 }
 
 /** Only the operator page itself: its window, its top frame, and its address. */
 function fromPage(e: IpcMainInvokeEvent): boolean {
   if (!win || e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame) return false;
-  return uiOrigins().includes(e.senderFrame?.origin ?? '');
+  return isOperatorPage(e.senderFrame?.url ?? '', coreOrigin, devUiUrl);
 }
 
-/** Asks the core, with the page's own sign-in, whether an admin may start an update now. The reason it says no, or null. */
-async function updateAllowed(): Promise<string | null> {
+/**
+ * Asks the core, with the page's own sign-in, whether an admin may start an update now, or only change how OpenArena
+ * updates (settings). The reason it says no, or null.
+ */
+async function askCore(what: { settings?: true }): Promise<string | null> {
   const none = 'OpenArena cannot reach its core right now. Try again in a moment.';
   if (!win || !coreOrigin) return none;
   try {
@@ -342,7 +403,7 @@ async function updateAllowed(): Promise<string | null> {
     const res = await fetch(`${coreOrigin}/api/update/check`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(cookies[0] ? { cookie: `fs_session=${cookies[0].value}` } : {}) },
-      body: '{}',
+      body: JSON.stringify(what),
       signal: AbortSignal.timeout(10_000),
     });
     const answer = (await res.json()) as { ok?: unknown; says?: unknown };
@@ -354,23 +415,37 @@ async function updateAllowed(): Promise<string | null> {
 
 /** An admin pressed Update now and said yes. */
 async function updateNow(): Promise<{ ok: boolean; says?: string }> {
-  if (!updates) return { ok: false };
-  const refusal = await updateAllowed();
+  const version = updates?.readyVersion ?? null;
+  if (updating || version === null) return { ok: false, says: 'No update is ready.' };
+  const refusal = await askCore({});
   if (refusal !== null) return { ok: false, says: refusal };
-  const version = updates.readyVersion;
-  const r = await updates.run(async () => {
-    const says = await supervisor.stopForUpdate(true);
-    if (says === null) {
-      quitting = true;
-      showStandby(`Updating OpenArena to ${version}.`, UPDATE_WAIT);
-    }
-    return says;
-  });
+  if (updating || quitting) return { ok: false, says: 'OpenArena is closing already.' };
+  return leaveForUpdate(await runUpdate(version, true, () => supervisor.stopForUpdate(true)));
+}
+
+/** Closes this version for the installer. When the installer did not start, the old version opens again and says so. */
+function leaveForUpdate(r: { ok: boolean; says: string; stopped: boolean }): { ok: boolean; says?: string } {
   if (!r.stopped) return { ok: false, says: r.says };
-  // The installer did not start: the old version opens again, and says so.
   if (!r.ok && !ending()) app.relaunch();
   app.quit();
   return { ok: true };
+}
+
+/** With no core there is no page to press Update now on, and the person at this computer is the only one who can help. */
+async function offerUpdate(version: string): Promise<void> {
+  offered = true;
+  const r = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ['Update now', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Update OpenArena?',
+    message: `OpenArena ${version} is ready. The core of this version does not run, and the new version may fix that.`,
+    detail: 'OpenArena closes, installs the update, and opens again in about a minute. Every event stays as it is. OpenArena cannot make a new backup first, because its core does not run.',
+  });
+  if (r.response !== 0 || !coreBroken || updating || quitting) return;
+  const left = leaveForUpdate(await runUpdate(version, true, () => supervisor.stop().then(() => null)));
+  if (!left.ok) await dialog.showMessageBox({ type: 'info', buttons: ['Close this message'], title: 'OpenArena did not update', message: 'OpenArena did not update.', detail: left.says ?? '' });
 }
 
 /** Said once, at the start after an install that did not happen. Tied to no other window, so Stop All keeps working. */
@@ -400,6 +475,8 @@ function setUpUpdates(): Updater {
     // electron-builder's installer keeps a copy of itself here, for an updater OpenArena does not use.
     leftovers: process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'openarena-updater')] : [],
     hold: () => supervisor.hold,
+    coreBroken: () => coreBroken,
+    places: [dirname(process.execPath), app.getPath('temp')],
     ending,
     changed: (view) => tellPage('openarena:update:changed', view),
   });
@@ -409,7 +486,8 @@ function setUpUpdates(): Updater {
   forPage('openarena:update:load', () => u.want());
   forPage('openarena:update:now', () => updateNow());
   forPage('openarena:update:whats-new', () => shell.openExternal(releasePage(u.view().newest)));
-  forPage('openarena:update:set', (arg) => {
+  forPage('openarena:update:set', async (arg) => {
+    if ((await askCore({ settings: true })) !== null) return u.view();
     const { byItself, betas } = (arg ?? {}) as { byItself?: unknown; betas?: unknown };
     u.set({ ...(typeof byItself === 'boolean' ? { byItself } : {}), ...(typeof betas === 'boolean' ? { betas } : {}) });
     return u.view();
@@ -417,23 +495,30 @@ function setUpUpdates(): Updater {
   return u;
 }
 
+/** The installer needs this version gone, and opens the new one when it is done. A notification stays without a process, and a window would not. */
+function sayUpdating(): void {
+  app.setAppUserModelId('org.groundworkrobotics.openarena');
+  if (Notification.isSupported()) new Notification({ title: 'OpenArena is updating', body: 'It opens by itself when the update is done. If it does not open in 10 minutes, restart the computer and open OpenArena.' }).show();
+  setTimeout(() => app.quit(), 1500);
+}
+
 /** Starts the core, after an update that is ready and harmless now. */
 async function start(failed: boolean): Promise<void> {
   const u = updates!;
   const version = u.onStart();
   if (version) {
-    showStandby(`Updating OpenArena to ${version}.`, UPDATE_WAIT, 'boot');
-    const r = await u.run(() => Promise.resolve(null));
-    if (r.ok) {
-      quitting = true;
-      return app.quit();
-    }
+    const r = await runUpdate(version, false, () => Promise.resolve(null));
+    if (r.ok || sessionOver()) return app.quit();
+    quitting = false;
     showStandby('Starting OpenArena.', 'The core is starting on this computer.', 'boot');
     failed = u.settle() === 'failed';
   }
   if (quitting) return;
   supervisor.start();
-  setInterval(() => u.tick(), 1000);
+  setInterval(() => {
+    u.tick();
+    if (coreBroken && !offered && !updating && !quitting && u.readyVersion !== null) void offerUpdate(u.readyVersion);
+  }, 1000);
   if (failed) void updateFailed();
 }
 
@@ -566,11 +651,9 @@ function createWindow(): void {
     if (!quitting) pageGuard.gone();
   });
   win.on('close', (e) => {
-    if (quitting) return;
+    if (sessionOver() || (quitting && !updating)) return;
     e.preventDefault();
-    void confirmStop().then((stop) => {
-      if (stop) void stopAndQuit();
-    });
+    if (!updating) void askAndStop();
   });
   // Windows shuts down or signs out: no question and no install, and the core closes its log if it gets the time.
   win.on('query-session-end', () => {
@@ -648,7 +731,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   ipcMain.handle('openarena:stop', async () => {
-    if (await confirmStop()) await stopAndQuit();
+    if (!updating) await askAndStop();
   });
   ipcMain.handle('openarena:restart-core', () => {
     supervisor.restart();
@@ -667,9 +750,13 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(() => {
     updates = setUpUpdates();
-    const last = updates.settle();
-    // The installer needs this version gone, and opens the new one when it is done.
-    if (last === 'updating') return app.quit();
+    let last: ReturnType<Updater['settle']> = null;
+    try {
+      last = updates.settle();
+    } catch (err) {
+      console.error(`OpenArena could not see how its last update went: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (last === 'updating') return sayUpdating();
     // Keep the screen awake during an event.
     powerSaveBlocker.start('prevent-display-sleep');
     // A closed lid or the power button still puts the computer to sleep.
@@ -696,6 +783,9 @@ if (!app.requestSingleInstanceLock()) {
       console.error(`OpenArena caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
     });
     void start(last === 'failed');
+  });
+  app.on('before-quit', (e) => {
+    if (updating && !sessionOver()) e.preventDefault();
   });
   app.on('window-all-closed', () => {
     if (quitting) app.quit();

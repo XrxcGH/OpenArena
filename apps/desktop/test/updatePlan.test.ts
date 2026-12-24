@@ -1,6 +1,7 @@
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import type { UpdateHold } from '../src/supervisor.js';
-import { GITHUB, RELEASES_API, closeInstalls, compareVersions, installerArgs, isNewer, parseVersion, pickRelease, startInstalls, sumOf } from '../src/updatePlan.js';
+import { APP_GUID, GITHUB, RELEASES_API, closeInstalls, compareVersions, devPage, forAllUsers, installerArgs, isNewer, isOperatorPage, parseVersion, pickRelease, startInstalls, sumOf } from '../src/updatePlan.js';
 
 const SHA = 'a'.repeat(64);
 const release = (version: string, over: Record<string, unknown> = {}) => ({
@@ -14,7 +15,7 @@ const release = (version: string, over: Record<string, unknown> = {}) => ({
   ],
   ...over,
 });
-const hold = (over: Partial<UpdateHold> = {}): UpdateHold => ({ match: false, emergency: false, event: 'none', backedUp: true, ...over });
+const hold = (over: Partial<UpdateHold> = {}): UpdateHold => ({ match: false, emergency: false, event: 'none', backedUp: true, backsUp: true, lastDayOver: true, nextStart: null, ...over });
 
 describe('versions', () => {
   it('puts them in order, with numbers as numbers and a full release after its betas', () => {
@@ -74,6 +75,10 @@ describe('where updates come from', () => {
   it('is GitHub over https, and nothing that only looks like it', () => {
     const ok = (u: string) => GITHUB.allowed(new URL(u));
     expect(ok(RELEASES_API)).toBe(true);
+    expect(GITHUB.one('v0.1.0')).toBe('https://api.github.com/repos/XrxcGH/OpenArena/releases/tags/v0.1.0');
+    expect(ok(GITHUB.one('v0.1.0'))).toBe(true);
+    // The most GitHub gives at once, so many betas never hide a full release.
+    expect(new URL(RELEASES_API).searchParams.get('per_page')).toBe('100');
     expect(ok(GITHUB.file('v0.1.0', 'SHA256SUMS.txt'))).toBe(true);
     expect(ok('https://release-assets.githubusercontent.com/x?y=1')).toBe(true);
     for (const bad of ['http://github.com/x', 'https://github.com.evil.example/x', 'https://evil.example/github.com', 'https://github.com@evil.example/x', 'https://user@github.com/x', 'https://github.com:8443/x', 'https://raw.githubusercontent.com/x', 'file:///C:/x.exe', 'http://127.0.0.1/x']) expect(ok(bad), bad).toBe(false);
@@ -104,6 +109,8 @@ describe('when an update installs by itself', () => {
     expect(startInstalls(hold())).toBe(true);
     expect(startInstalls(hold({ event: 'finished' }))).toBe(true);
     expect(startInstalls(hold({ event: 'finished', backedUp: false }))).toBe(false);
+    // The awards may still be on.
+    expect(startInstalls(hold({ event: 'finished', lastDayOver: false }))).toBe(false);
     expect(startInstalls(hold({ event: 'before' }))).toBe(false);
     expect(startInstalls(hold({ event: 'inProgress' }))).toBe(false);
     expect(startInstalls(hold({ emergency: true }))).toBe(false);
@@ -113,5 +120,41 @@ describe('when an update installs by itself', () => {
   it('runs the installer silent, as an update, for the same user, and opens OpenArena after it', () => {
     expect(installerArgs(false)).toEqual(['--updated', '/S', '--force-run', '/currentuser']);
     expect(installerArgs(true)).toContain('/allusers');
+  });
+});
+
+describe('the installed copy', () => {
+  it('is found in the registry under the name electron-builder makes from the appId', () => {
+    const require = createRequire(import.meta.url);
+    const { UUID } = createRequire(require.resolve('electron-builder/package.json'))('builder-util-runtime');
+    const { build } = require('../package.json') as { build: { appId: string } };
+    expect(APP_GUID).toBe(UUID.v5(build.appId, UUID.parse('50e065bc-3134-11e6-9bab-38c9862bdaf3')));
+  });
+
+  it('is for every user when the registry says so, also for an administrator who can write there', () => {
+    const all = 'C:\\Program Files\\OpenArena';
+    const mine = 'C:\\Users\\x\\AppData\\Local\\Programs\\OpenArena';
+    expect(forAllUsers(mine, true, null, mine)).toBe(false);
+    expect(forAllUsers(all, false, all, null)).toBe(true);
+    expect(forAllUsers(all, true, all, null)).toBe(true);
+    // Both kinds are installed: the one that runs counts.
+    expect(forAllUsers(mine, true, all, mine)).toBe(false);
+    expect(forAllUsers(all.toUpperCase(), true, all, mine)).toBe(true);
+  });
+});
+
+describe('the page that may use the updater', () => {
+  const CORE = 'http://127.0.0.1:8720';
+  it('is the operator page of the core, never another page', () => {
+    expect(isOperatorPage(`${CORE}/app/settings`, CORE, undefined)).toBe(true);
+    for (const bad of [`${CORE}/s/score/`, `${CORE}/`, `${CORE}/application`, 'http://127.0.0.1:8903/app/', 'http://192.168.1.5:8720/app/', 'file:///C:/app/', '', 'null']) expect(isOperatorPage(bad, CORE, undefined), bad).toBe(false);
+    expect(isOperatorPage('http://127.0.0.1:8720/app/', null, undefined)).toBe(false);
+  });
+
+  it('comes from a dev server only in a run from source', () => {
+    const env = { OPENARENA_UI_DEV_URL: 'http://localhost:5173/' };
+    expect(devPage(true, env)).toBeUndefined();
+    expect(devPage(false, env)).toBe(env.OPENARENA_UI_DEV_URL);
+    expect(isOperatorPage('http://localhost:5173/', CORE, env.OPENARENA_UI_DEV_URL)).toBe(true);
   });
 });

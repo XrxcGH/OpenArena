@@ -18,6 +18,7 @@ import type { CoreConfig } from '../config.js';
 import { EventFolder, FOLDER_PARTS, atomicWrite } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
 import { HOUSEKEEPING_TYPES, addsNothing, scoredMatches } from '../log-compare.js';
+import type { OtherEvent } from '../update-hold.js';
 import { eventInLog, isSettings } from './eventStore.js';
 
 /** The lobby's event key: its stream (openarena:home) never matches a real or an unconfigured event. */
@@ -637,6 +638,27 @@ export class EventLibrary {
       if (!dir) continue;
       const e = new EventFolder(dir).readJsonSafe<Partial<StoredEvent>>('event.json') ?? {};
       out.push({ id, name: e.name ?? '', eventKey: e.eventKey ?? '', startDate: e.startDate ?? '', endDate: e.endDate ?? '', ...(RESTORE_COPY.test(id) ? { movedAside: true } : {}) });
+    }
+    return out;
+  }
+
+  /**
+   * The days of every event that finished setup, but one: what an update of OpenArena waits for. An event whose
+   * settings are lost counts for a week after its log last changed. Throws when the folder cannot be read.
+   */
+  otherDays(exceptId: string | null): OtherEvent[] {
+    const { openedAt } = this.load();
+    if (!existsSync(this.root)) return [];
+    const out: OtherEvent[] = [];
+    for (const id of readdirSync(this.root)) {
+      const dir = join(this.root, id);
+      // A folder a restore moved aside counts once a person opened it.
+      if (id === exceptId || !EVENT_ID_PATTERN.test(id) || !isDir(dir) || (RESTORE_COPY.test(id) && !openedAt[id])) continue;
+      const read = existsSync(join(dir, 'event.json')) ? readSettings(dir) : null;
+      if (read !== null && typeof read !== 'string') {
+        const e = { ...blankEvent(), ...read };
+        if (e.wizardCompletedAt) out.push({ startDate: e.startDate, endDate: e.endDate, timeZone: e.timeZone });
+      } else if (this.now().getTime() - Date.parse(lastLogChange(dir) ?? '1970-01-01') < 7 * 86_400_000 && (read !== null || loggedEvent(dir))) out.push('unknown');
     }
     return out;
   }

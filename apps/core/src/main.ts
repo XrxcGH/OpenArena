@@ -6,7 +6,7 @@
  * {t:'fatal', says, retry?} (retry: only the disk stopped it, so a later start may work), {t:'restart'} (stop this core and start it again),
  * {t:'restoring', from} (this start copies a backup and sends nothing until {t:'restored'}, however long it takes).
  * From the parent: {t:'stop'}, or {t:'stop', update:'auto'|'asked'} before an update of OpenArena: the core answers
- * {t:'updateRefused', says} and goes on, or backs up the event, answers {t:'updateReady'}, and stops. With no parent, or one that does not answer,
+ * {t:'updateRefused', says, running} and goes on, or backs up the event, answers {t:'updateReady'}, and stops. With no parent, or one that does not answer,
  * the core restarts inside this process.
  */
 
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
     // Checked, backed up, and stopped in one step, so no match is loaded in between.
     if (m.update === 'auto' || m.update === 'asked') {
       const says = restarting ? sayLine('core.restarting') : core.prepareUpdate(m.update === 'asked');
-      toParent(says === null ? { t: 'updateReady' } : { t: 'updateRefused', says });
+      toParent(says === null ? { t: 'updateReady' } : { t: 'updateRefused', says, running: runningMatches(core.state()) });
       if (says !== null) return;
     }
     void stop(undefined, true);

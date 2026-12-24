@@ -5,25 +5,29 @@
  * check that fails is one quiet line on the Settings page and never a box.
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { closeSync, createReadStream, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { lstat, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type { UpdateHold } from './supervisor.js';
-import { SUMS_FILE, closeInstalls, installerArgs, installerName, isBeta, isNewer, pickRelease, startInstalls, sumOf, type Update, type UpdateSource } from './updatePlan.js';
+import { MOST_BYTES, ROOM_BYTES, SUMS_FILE, closeInstalls, installerArgs, installerName, isBeta, isNewer, parseVersion, pickRelease, startInstalls, sumOf, type Update, type UpdateSource } from './updatePlan.js';
 
 export const FIRST_CHECK_MS = 30_000;
 export const CHECK_EVERY_MS = 6 * 60 * 60_000;
+/** After a check with no answer: the network of a laptop may come up a minute after its start. */
+export const CHECK_RETRY_MS = 15 * 60_000;
 /** After a download that broke off. */
 export const LOAD_RETRY_MS = 10 * 60_000;
 const ANSWER_MS = 15_000;
+/** How long an install waits to hear that its release is still there. */
+const STILL_THERE_MS = 5_000;
 /** A download with no data for this long has stopped. */
 const SILENT_MS = 60_000;
 const MOST_API_BYTES = 8 * 1024 * 1024;
 const MOST_SUMS_BYTES = 64 * 1024;
-/** An installer that still runs this long after it started is not waited for any more. */
-const INSTALLER_MS = 3 * 60_000;
+/** An installer that still runs this long after it started is stuck, and is ended. A virus scanner can hold one for minutes. */
+export const INSTALLER_MS = 10 * 60_000;
 /** Downloads of one version that did not match its checksum, before this run stops trying. */
 const MOST_WRONG = 2;
 
@@ -37,10 +41,14 @@ interface Saved {
   attempt: { version: string; at: number; pid: number | null } | null;
   /** The version whose install did not happen. It never installs by itself again. */
   failed: { version: string; says: string } | null;
+  /** Why the loaded version did not install by itself the last time. */
+  refused: string | null;
   startOk: boolean;
+  /** `startOk` holds only until then: another event may begin. */
+  startUntil: number | null;
 }
 
-const FRESH: Saved = { byItself: true, betas: null, checkedAt: null, newest: null, ready: null, attempt: null, failed: null, startOk: false };
+const FRESH: Saved = { byItself: true, betas: null, checkedAt: null, newest: null, ready: null, attempt: null, failed: null, refused: null, startOk: false, startUntil: null };
 
 export interface UpdateView {
   version: string;
@@ -56,6 +64,8 @@ export interface UpdateView {
   auto: boolean;
   byItself: boolean;
   betas: boolean;
+  /** Update now makes a backup of the open event first. */
+  backsUp: boolean;
 }
 
 export interface UpdaterDeps {
@@ -71,18 +81,28 @@ export interface UpdaterDeps {
   /** Copies of the installer that Windows keeps, removed after an update. */
   leftovers: string[];
   hold(): UpdateHold | null;
+  /** This version cannot run its core. A newer one may be the cure, so it is still found and loaded. */
+  coreBroken?: () => boolean;
   /** Windows is shutting down or signing out. */
   ending(): boolean;
   changed(view: UpdateView): void;
   fetch?: typeof fetch;
   now?: () => number;
   launch?: (file: string, args: string[], cwd: string) => Promise<number | null>;
-  alive?: (pid: number) => boolean;
+  /** Whether this installer runs. */
+  alive?: (file: string) => boolean;
+  /** Ends it. False when it goes on. */
+  end?: (file: string) => boolean;
+  /** The folders an install writes to, beside `dir`. */
+  places?: string[];
+  /** Free bytes on the drive of a folder. */
+  room?: (path: string) => Promise<number>;
 }
 
 class WrongFile extends Error {}
 /** Why a download was stopped on purpose: a match, or a switch on the Settings page. */
 const HELD = 'held';
+const FROM_API = { Accept: 'application/vnd.github+json' };
 
 /** Starts the installer on its own, so it goes on after OpenArena is gone. Throws when Windows does not start it, or it ends at once with an error. */
 function launchInstaller(file: string, args: string[], cwd: string): Promise<number | null> {
@@ -97,13 +117,59 @@ function launchInstaller(file: string, args: string[], cwd: string): Promise<num
   });
 }
 
-function isAlive(pid: number): boolean {
+/** Windows lets nobody write to a program that runs. Asked of the file, since a list of processes takes long on a busy computer. */
+export function isRunning(file: string): boolean {
   try {
-    process.kill(pid, 0);
-    return true;
+    closeSync(openSync(file, 'r+'));
+    return false;
   } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
+    return (err as NodeJS.ErrnoException).code === 'EBUSY';
   }
+}
+
+/** Ends the installer. False only when Windows still lists it, as with one that an administrator allowed. */
+export function endInstaller(file: string): boolean {
+  const name = basename(file);
+  const tool = (exe: string, args: string[]) => spawnSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', exe), args, { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).stdout ?? '';
+  tool('taskkill.exe', ['/F', '/T', '/IM', name]);
+  return !tool('tasklist.exe', ['/FI', `IMAGENAME eq ${name}`, '/FO', 'CSV', '/NH']).includes(name);
+}
+
+const freeRoom = (path: string): Promise<number> => statfs(path).then((s) => s.bavail * s.bsize);
+
+/** update.json with every field checked, so a damaged one never stops OpenArena from opening. */
+function readSaved(stateFile: string, running: string): Saved {
+  let read: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(stateFile, 'utf8'));
+    if (typeof parsed === 'object' && parsed !== null) read = parsed as Record<string, unknown>;
+  } catch {
+    // The first start, or a damaged file: the switches are as at first.
+  }
+  const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
+  const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+  const bool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+  const update = (v: unknown): Update | null => {
+    const { version, size, sha256 } = obj(v);
+    if (typeof version !== 'string' || !isNewer(version, running) || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0 || size > MOST_BYTES) return null;
+    return { version, tag: `v${version}`, name: installerName(version), size, sha256 };
+  };
+  const { version: tried, at, pid } = obj(read.attempt);
+  const { version: bad, says } = obj(read.failed);
+  const checkedAt = text(read.checkedAt);
+  return {
+    byItself: bool(read.byItself) ?? FRESH.byItself,
+    betas: bool(read.betas),
+    checkedAt: checkedAt !== null && Number.isFinite(Date.parse(checkedAt)) ? checkedAt : null,
+    newest: update(read.newest),
+    ready: update(read.ready),
+    attempt: typeof tried === 'string' && parseVersion(tried) && typeof at === 'number' ? { version: tried, at, pid: typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : null } : null,
+    failed: typeof bad === 'string' && typeof says === 'string' ? { version: bad, says } : null,
+    refused: text(read.refused),
+    startOk: read.startOk === true && (read.startUntil === null || typeof read.startUntil === 'number'),
+    startUntil: typeof read.startUntil === 'number' ? read.startUntil : null,
+  };
 }
 
 export class Updater {
@@ -127,14 +193,10 @@ export class Updater {
     this.#now = deps.now ?? Date.now;
     this.#fetch = deps.fetch ?? fetch;
     this.#nextCheck = this.#now() + FIRST_CHECK_MS;
-    let read: Partial<Saved> = {};
-    try {
-      read = (JSON.parse(readFileSync(deps.stateFile, 'utf8')) as Partial<Saved> | null) ?? {};
-    } catch {
-      // The first start, or a damaged file: the switches are as at first.
-    }
-    const update = (u: Update | null | undefined): Update | null => (u && typeof u.version === 'string' && isNewer(u.version, deps.version) && /^[0-9a-f]{64}$/.test(u.sha256) ? { ...u, tag: `v${u.version}`, name: installerName(u.version) } : null);
-    this.#saved = { ...FRESH, ...read, newest: update(read.newest), ready: update(read.ready) };
+    // Some computers have this set for good, behind a proxy. Node then takes any certificate, so anyone on the network
+    // could answer as GitHub. No switch of Electron covers it.
+    delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    this.#saved = readSaved(deps.stateFile, deps.version);
   }
 
   #save(): void {
@@ -169,7 +231,7 @@ export class Updater {
   }
 
   view(): UpdateView {
-    const { newest, ready, failed, checkedAt, byItself } = this.#saved;
+    const { newest, ready, failed, refused, checkedAt, byItself } = this.#saved;
     const hold = this.deps.hold();
     const state = this.deps.notHere !== null ? 'notHere'
       : this.#busy === 'checking' ? 'checking'
@@ -185,11 +247,17 @@ export class Updater {
       state,
       percent: state === 'loading' ? this.#percent : null,
       paused: state === 'loading' && hold?.match === true,
-      says: this.deps.notHere ?? this.#says ?? (state === 'failed' ? (failed?.says ?? null) : null),
+      says: this.deps.notHere ?? this.#says ?? (state === 'failed' ? (failed?.says ?? null) : ready ? refused : null),
       auto: this.#auto,
       byItself,
       betas: this.#betas,
+      backsUp: hold?.backsUp === true,
     };
+  }
+
+  /** There while an install was tried and nobody was told how it went. A full disk can still delete it. */
+  get #untold(): string {
+    return `${this.deps.stateFile}.untold`;
   }
 
   /**
@@ -201,27 +269,38 @@ export class Updater {
     if (this.deps.notHere !== null || !attempt) return null;
     if (!isNewer(attempt.version, this.deps.version)) {
       this.#sweep = [this.deps.dir, ...this.deps.leftovers];
+      rmSync(this.#untold, { force: true });
       this.#keep({ attempt: null, failed: null, ready: null });
       return null;
     }
-    const age = this.#now() - attempt.at;
-    if (attempt.pid !== null && age >= 0 && age < INSTALLER_MS && (this.deps.alive ?? isAlive)(attempt.pid)) return 'updating';
+    const file = join(this.deps.dir, installerName(attempt.version));
+    if ((this.deps.alive ?? isRunning)(file)) {
+      // It ends every OpenArena it finds, so no event opens beside it. One that is stuck is ended first.
+      if (this.#now() - attempt.at < INSTALLER_MS || !(this.deps.end ?? endInstaller)(file)) return 'updating';
+    }
     this.#installFailed(attempt.version);
-    return 'failed';
+    try {
+      unlinkSync(this.#untold);
+      return 'failed';
+    } catch {
+      return null;
+    }
   }
 
   #installFailed(version: string): void {
     this.#sweep = [this.deps.dir];
     this.#wanted = false;
-    this.#keep({ attempt: null, ready: null, failed: { version, says: `OpenArena ${version} did not install. Windows or a virus scanner may have blocked it, or the disk may be full. OpenArena does not try this version again by itself. You can install it by hand from its release page.` } });
+    this.#keep({ attempt: null, ready: null, refused: null, failed: { version, says: `OpenArena ${version} did not install. Windows or a virus scanner may have blocked it, or the disk may be full. OpenArena does not try this version again by itself. You can install it by hand from its release page.` } });
   }
 
   /** Every second: stops a download for a match, keeps what the next start may do, and starts what is due. */
   tick(): void {
     if (this.deps.notHere !== null || this.#installing) return;
     const hold = this.deps.hold();
-    if (this.#saved.startOk !== startInstalls(hold)) this.#keep({ startOk: startInstalls(hold) });
-    if (hold === null || hold.match) {
+    const startOk = startInstalls(hold);
+    const startUntil = hold?.nextStart ?? null;
+    if (this.#saved.startOk !== startOk || this.#saved.startUntil !== startUntil) this.#keep({ startOk, startUntil });
+    if (hold === null ? !this.deps.coreBroken?.() : hold.match) {
       this.#load?.abort(HELD);
       return;
     }
@@ -255,10 +334,12 @@ export class Updater {
     throw new Error('Too many redirects.');
   }
 
-  async #text(url: string, headers: Record<string, string>, most: number): Promise<string> {
-    const res = await this.#get(url, headers, AbortSignal.timeout(ANSWER_MS));
+  /** Null when there is no such page. */
+  async #text(url: string, headers: Record<string, string>, most: number, ms = ANSWER_MS): Promise<string | null> {
+    const res = await this.#get(url, headers, AbortSignal.timeout(ms));
     if (!res.ok || !res.body) {
       await res.body?.cancel();
+      if (res.status === 404) return null;
       throw new Error(`GitHub answered ${res.status}.`);
     }
     const parts: Uint8Array[] = [];
@@ -277,10 +358,14 @@ export class Updater {
     this.#busy = 'checking';
     this.#says = null;
     this.#nextCheck = this.#now() + CHECK_EVERY_MS;
-    if (byPerson) this.#wrong = 0;
+    if (byPerson) {
+      this.#wrong = 0;
+      this.#nextLoad = 0;
+      this.#percent = 0;
+    }
     this.#tell();
     try {
-      const releases: unknown = JSON.parse(await this.#text(this.deps.source.api, { Accept: 'application/vnd.github+json' }, MOST_API_BYTES));
+      const releases: unknown = JSON.parse((await this.#text(this.deps.source.api, FROM_API, MOST_API_BYTES)) ?? 'null');
       if (!Array.isArray(releases)) throw new Error('GitHub sent no list.');
       const newest = pickRelease(releases, this.deps.version, this.#betas);
       const same = newest !== null && newest.sha256 === this.#saved.newest?.sha256;
@@ -292,8 +377,9 @@ export class Updater {
       // A release that was taken back is never installed.
       const ready = this.#saved.ready?.sha256 === newest?.sha256 && this.#saved.ready?.version === newest?.version ? this.#saved.ready : null;
       await this.#clear(newest);
-      this.#keep({ newest, ready, checkedAt: new Date(this.#now()).toISOString() });
+      this.#keep({ newest, ready, checkedAt: new Date(this.#now()).toISOString(), ...(ready ? {} : { refused: null }) });
     } catch {
+      this.#nextCheck = this.#now() + CHECK_RETRY_MS;
       this.#says = 'OpenArena could not ask GitHub for a new version. That is normal with no internet. It asks again later by itself.';
       if (!this.#saved.byItself) this.#says = 'OpenArena could not ask GitHub for a new version. That is normal with no internet. Try again later.';
     } finally {
@@ -321,13 +407,13 @@ export class Updater {
     try {
       await mkdir(this.deps.dir, { recursive: true });
       await this.#fill(u, part, stop);
-      const sums = sumOf(await this.#text(this.deps.source.file(u.tag, SUMS_FILE), {}, MOST_SUMS_BYTES), u.name);
+      const sums = sumOf((await this.#text(this.deps.source.file(u.tag, SUMS_FILE), {}, MOST_SUMS_BYTES)) ?? '', u.name);
       if (sums !== u.sha256 || !(await this.#isRight(part, u))) throw new WrongFile();
       if (this.#saved.newest?.sha256 !== u.sha256) return;
       await rename(part, join(this.deps.dir, u.name));
       this.#wanted = false;
       this.#wrong = 0;
-      this.#keep({ ready: u });
+      this.#keep({ ready: u, refused: null });
     } catch (err) {
       this.#nextLoad = this.#now() + LOAD_RETRY_MS;
       if (err instanceof WrongFile) {
@@ -430,54 +516,98 @@ export class Updater {
 
   /** The version that installs before this start opens an event, or null. */
   onStart(): string | null {
-    return this.#auto && !this.deps.ending() && this.#saved.startOk ? this.readyVersion : null;
+    return this.#auto && !this.deps.ending() && this.#startHolds ? this.readyVersion : null;
+  }
+
+  get #startHolds(): boolean {
+    const { startOk, startUntil } = this.#saved;
+    return startOk && (startUntil === null || this.#now() < startUntil);
+  }
+
+  /** Whether the release is still there with the same file. Taking a release back is the only way to stop a bad one. */
+  async #stillThere(u: Update): Promise<'yes' | 'gone' | 'unknown'> {
+    try {
+      const text = await this.#text(this.deps.source.one(u.tag), FROM_API, MOST_API_BYTES, STILL_THERE_MS);
+      const now = text === null ? null : pickRelease([JSON.parse(text)], this.deps.version, this.#betas);
+      return now?.sha256 === u.sha256 && now.version === u.version ? 'yes' : 'gone';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  /** An install cannot be taken back once the old version is gone, so a full disk is found before. */
+  async #hasRoom(): Promise<boolean> {
+    for (const path of [this.deps.dir, ...(this.deps.places ?? [])]) if ((await (this.deps.room ?? freeRoom)(path).catch(() => Infinity)) < ROOM_BYTES) return false;
+    return true;
   }
 
   /**
-   * Checks the file, lets `stop` end the core (it backs up the event, or says why not), checks the file again, and
-   * starts the installer. `stopped` tells whether the core is gone.
+   * Asks GitHub whether the release is still there, checks the file, lets `stop` end the core (it backs up the event,
+   * or says why not), checks the file again, and starts the installer. `stopped` tells whether the core is gone.
    */
-  async run(stop: () => Promise<string | null>): Promise<{ ok: boolean; says: string; stopped: boolean }> {
-    const u = this.#saved.ready;
-    const no = (says: string, stopped = false) => ({ ok: false, says, stopped });
-    if (!u || this.#installing || this.deps.notHere !== null) return no('No update is ready.');
+  async run(stop: () => Promise<string | null>, byPerson = false): Promise<{ ok: boolean; says: string; stopped: boolean }> {
+    if (!this.#saved.ready || this.#installing || this.deps.notHere !== null) return { ok: false, says: 'No update is ready.', stopped: false };
     this.#installing = true;
-    let stopped = false;
     try {
-      const file = join(this.deps.dir, u.name);
-      const wrong = async () => {
-        await rm(file, { force: true }).catch(() => undefined);
-        this.#nextLoad = 0;
-        this.#keep({ ready: null });
-        return no('The update file changed after its download, so OpenArena deleted it. It loads it again.', stopped);
-      };
-      // Never an older version, whatever the saved file says.
-      if (!isNewer(u.version, this.deps.version)) return no('That version is not newer.');
-      if (!(await this.#isRight(file, u))) return await wrong();
-      try {
-        this.#save();
-      } catch {
-        return no('OpenArena could not write to its folder, so it did not update. Free disk space, then try again.');
-      }
-      const refusal = await stop();
-      if (refusal !== null) return no(refusal);
-      stopped = true;
-      if (this.deps.ending()) return no('Windows is shutting down, so OpenArena did not update.', true);
-      if (!(await this.#isRight(file, u))) return await wrong();
-      this.#saved.attempt = { version: u.version, at: this.#now(), pid: null };
-      try {
-        this.#save();
-        const pid = await (this.deps.launch ?? launchInstaller)(file, installerArgs(this.deps.allUsers), join(this.deps.dir, '..'));
-        this.#keep({ attempt: { version: u.version, at: this.#now(), pid } });
-      } catch {
-        this.#installFailed(u.version);
-        // Kept, so the next settle() says it once.
-        this.#keep({ attempt: { version: u.version, at: this.#now(), pid: null } });
-        return no(this.#saved.failed!.says, true);
-      }
-      return { ok: true, says: '', stopped: true };
+      const r = await this.#install(this.#saved.ready, stop, byPerson);
+      if (!byPerson && !r.stopped) this.#keep({ refused: `OpenArena did not install it the last time. ${r.says}` });
+      return r;
     } finally {
       this.#installing = false;
     }
+  }
+
+  async #install(u: Update, stop: () => Promise<string | null>, byPerson: boolean): Promise<{ ok: boolean; says: string; stopped: boolean }> {
+    const no = (says: string, stopped = false) => ({ ok: false, says, stopped });
+    const file = join(this.deps.dir, u.name);
+    const wrong = async (stopped = false) => {
+      await rm(file, { force: true }).catch(() => undefined);
+      this.#nextLoad = 0;
+      this.#keep({ ready: null });
+      return no('The update file changed after its download, so OpenArena deleted it. It loads it again.', stopped);
+    };
+    // Never an older version, whatever the saved file says.
+    if (!isNewer(u.version, this.deps.version)) return no('That version is not newer.');
+    const there = await this.#stillThere(u);
+    if (there === 'gone') {
+      await this.#clear(null);
+      this.#nextCheck = 0;
+      this.#keep({ newest: null, ready: null });
+      return no(`OpenArena ${u.version} was taken back or changed on GitHub, so OpenArena deleted it and looks for another one.`);
+    }
+    // A person who asks may install with no internet.
+    if (there === 'unknown' && !byPerson) return no('It could not ask GitHub whether this version is still good. That needs the internet.');
+    if (!(await this.#isRight(file, u))) return wrong();
+    if (!(await this.#hasRoom())) return no('The update needs 1.5 GB of free disk space. Free some, then try again.');
+    // Nothing else lies beside the installer when it runs.
+    await this.#clear(u);
+    try {
+      this.#save();
+    } catch {
+      return no('OpenArena could not write to its folder, so it did not update. Free disk space, then try again.');
+    }
+    const refusal = await stop();
+    if (refusal !== null) return no(refusal);
+    const attempt = (pid: number | null) => ({ version: u.version, at: this.#now(), pid });
+    try {
+      // Kept before the last check, so nothing comes between that and the start of the installer.
+      this.#saved.attempt = attempt(null);
+      this.#save();
+      writeFileSync(this.#untold, '');
+      const right = await this.#isRight(file, u);
+      if (!right || this.deps.ending()) {
+        rmSync(this.#untold, { force: true });
+        this.#keep({ attempt: null });
+        return right ? no('Windows is shutting down, so OpenArena did not update.', true) : await wrong(true);
+      }
+      const pid = await (this.deps.launch ?? launchInstaller)(file, installerArgs(this.deps.allUsers), join(this.deps.dir, '..'));
+      this.#keep({ attempt: attempt(pid), refused: null });
+    } catch {
+      this.#installFailed(u.version);
+      // Kept, so the next settle() says it once.
+      this.#keep({ attempt: attempt(null) });
+      return no(this.#saved.failed!.says, true);
+    }
+    return { ok: true, says: '', stopped: true };
   }
 }

@@ -1,10 +1,10 @@
 /** What an update of OpenArena waits for: a match, the banner, and an event in progress. Not sure counts as in progress. */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { blankEvent, initialState, says, type OpenArenaState } from '@openarena/domain';
+import { blankEvent, initialState, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
 import type { RunningCore } from '../src/core.js';
 import { EventLibrary } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
@@ -12,7 +12,7 @@ import { updateHold, updateRefusal, type HoldFacts } from '../src/update-hold.js
 import { Device } from './device.js';
 
 const EVENT = { startDate: '2027-01-16', endDate: '2027-01-17', timeZone: 'America/Los_Angeles' };
-const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, backedUp: true, now: new Date('2027-01-10T18:00:00Z'), ...over });
+const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, backedUp: true, backsUp: true, others: [], now: new Date('2027-01-10T18:00:00Z'), ...over });
 /** A state with these matches, as level:state. */
 function withMatches(...list: string[]): OpenArenaState {
   const s = initialState();
@@ -51,6 +51,37 @@ describe('whether an event is in progress', () => {
     for (const left of ['scheduled', 'loaded', 'running', 'scoring', 'underReview', 'committed', 'replayPending']) expect(eventIs(withMatches('qualification:posted', `playoff:${left}`), late), left).toBe('inProgress');
   });
 
+  it('ends a week after its last day with matches nobody finished', () => {
+    const left = withMatches('qualification:posted', 'qualification:scheduled', 'qualification:scoring');
+    expect(eventIs(left, { now: new Date('2027-01-24T20:00:00Z') })).toBe('inProgress');
+    expect(eventIs(left, { now: new Date('2027-01-26T20:00:00Z') })).toBe('finished');
+    // One on the field still holds the update, by its name.
+    const hold = updateHold(withMatches('qualification:loaded'), facts({ now: new Date('2027-03-01T20:00:00Z') }));
+    expect(hold).toMatchObject({ match: true, onField: 'Qualification 1', event: 'finished' });
+    expect(updateRefusal(hold, true)).toContain('Qualification 1 is loaded or running');
+  });
+
+  it('says when the last day is over, for the awards after the final', () => {
+    const over = (now: string) => updateHold(initialState(), facts({ now: new Date(now) })).lastDayOver;
+    expect(over('2027-01-18T07:59:00Z')).toBe(false);
+    expect(over('2027-01-18T08:01:00Z')).toBe(true);
+  });
+
+  it('is an event that was closed for the night too, and one nobody can read', () => {
+    const closed = (now: string, others: HoldFacts['others'] = [EVENT]) => updateHold(initialState(), facts({ home: true, event: null, others, now: new Date(now) }));
+    expect(closed('2027-01-16T07:59:00Z').event).toBe('none');
+    expect(closed('2027-01-17T03:00:00Z').event).toBe('inProgress');
+    expect(closed('2027-01-19T07:59:00Z').event).toBe('inProgress');
+    expect(closed('2027-01-19T08:01:00Z').event).toBe('none');
+    expect(closed('2027-03-01T00:00:00Z', ['unknown']).event).toBe('inProgress');
+    expect(closed('2027-03-01T00:00:00Z', null).event).toBe('inProgress');
+    // Also while another event is open.
+    expect(eventIs(initialState(), { event: { ...EVENT, startDate: '2027-06-01', endDate: '2027-06-01' }, others: [EVENT], now: new Date('2027-01-17T03:00:00Z') })).toBe('inProgress');
+    // The next one is known before it begins anywhere.
+    expect(closed('2027-01-10T00:00:00Z').nextStart).toBe(Date.parse('2027-01-15T10:00:00Z'));
+    expect(closed('2027-03-01T00:00:00Z').nextStart).toBeNull();
+  });
+
   it('counts a date it cannot read as in progress', () => {
     expect(eventIs(initialState(), { event: { ...EVENT, startDate: '', endDate: '' } })).toBe('inProgress');
   });
@@ -61,7 +92,7 @@ describe('what stops an update', () => {
     for (const s of ['practice:loaded', 'qualification:running']) {
       const hold = updateHold(withMatches(s), facts());
       expect(hold.match).toBe(true);
-      expect(updateRefusal(hold, true)).toBe(says('update.match'));
+      expect(updateRefusal(hold, true)).toBe(updateWaitsFor(s.startsWith('practice') ? 'Practice 1' : 'Qualification 1'));
     }
     expect(updateHold(initialState(), facts({ benchRunning: true })).match).toBe(true);
     const s = initialState();
@@ -96,11 +127,32 @@ describe('a running core', () => {
   const device = () => new Device(() => `http://127.0.0.1:${core.port}`);
 
   it('backs up the open event before it says yes', () => {
-    expect(core.updateHold()).toEqual({ match: false, emergency: false, event: 'before', backedUp: false });
+    expect(core.updateHold()).toEqual({ match: false, onField: null, emergency: false, event: 'before', backedUp: false, backsUp: true, lastDayOver: false, nextStart: null });
     expect(core.prepareUpdate(false)).toBeNull();
     expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
     expect(core.updateHold().backedUp).toBe(true);
     expect(existsSync(join(dir, 'events', 'shop-a', 'event.json'))).toBe(true);
+  });
+
+  it('sees the other events in the folder, and one it cannot read only while it is new', () => {
+    const root = join(dir, 'events');
+    const put = (id: string, event: string) => {
+      mkdirSync(join(root, id, 'logs'), { recursive: true });
+      writeFileSync(join(root, id, 'event.json'), event);
+      writeFileSync(join(root, id, 'logs', 'x.ndjson'), '');
+    };
+    const library = new EventLibrary({ root, machineDir: join(dir, 'machine') });
+    put('setup-only', JSON.stringify({ ...blankEvent(), eventKey: 'b' }));
+    put('closed-one', JSON.stringify({ ...blankEvent(), ...EVENT, eventKey: 'c', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
+    expect(library.otherDays('shop-a')).toEqual([EVENT]);
+    put('damaged', '{');
+    expect(library.otherDays('shop-a')).toEqual([EVENT, 'unknown']);
+    const old = new Date(Date.now() - 8 * 86_400_000);
+    utimesSync(join(root, 'damaged', 'logs', 'x.ndjson'), old, old);
+    expect(library.otherDays('shop-a')).toEqual([EVENT]);
+    // The core reads them again before it says yes.
+    put('today', JSON.stringify({ ...blankEvent(), ...EVENT, startDate: '2027-01-10', endDate: '2027-01-10', eventKey: 'd', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
+    expect(core.prepareUpdate(false)).toBe(says('update.event'));
   });
 
   it('answers only an admin on this computer, and refuses under the banner', async () => {
@@ -110,6 +162,9 @@ describe('a running core', () => {
     expect((await admin.post('/api/update/check', {})).status).toBe(200);
     expect((await admin.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
     expect(await admin.post('/api/update/check', {})).toMatchObject({ status: 409, body: { says: says('update.emergency') } });
+    // How OpenArena updates may change then, but only by an admin.
+    expect((await admin.post('/api/update/check', { settings: true })).status).toBe(200);
+    expect(await device().post('/api/update/check', { settings: true })).toMatchObject({ status: 401, body: { signIn: 'admin' } });
     const backup = core.state().ops.lastBackup;
     expect(core.prepareUpdate(true)).toBe(says('update.emergency'));
     expect(core.state().ops.lastBackup).toBe(backup);
