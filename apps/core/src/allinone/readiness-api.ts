@@ -21,7 +21,8 @@ function readiness(d: Deps): Reply {
     status: 200,
     body: {
       ok: true,
-      stations: e.stations().map((s) => {
+      // A referee's tablet is known by its seat, not by the place it scores.
+      stations: e.crew?.tablets() ?? e.stations().map((s) => {
         const lastSeenMsAgo = e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null;
         return { stationId: s.stationId, label: s.label, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS, lastSeenMsAgo };
       }),
