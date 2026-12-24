@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the unsigned Windows installer (NSIS) and writes SHA256SUMS.txt next to it.
 // Run after `npm run build` (npm run dist:win does both).
+// scripts/test-update.mjs adds --version and --out, for two builds that never mix with a release.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -8,11 +9,14 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = join(root, 'apps', 'desktop');
-const release = join(root, 'release');
-const { version } = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
+const { values: args } = parseArgs({ options: { version: { type: 'string' }, out: { type: 'string' } } });
+const release = args.out ?? join(root, 'release');
+const version = args.version ?? JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8')).version;
+const changed = [...(args.version ? [`-c.extraMetadata.version=${version}`] : []), ...(args.out ? [`-c.directories.output=${release}`] : [])];
 
 const require = createRequire(join(desktop, 'package.json'));
 const builderPkgPath = require.resolve('electron-builder/package.json');
@@ -25,10 +29,17 @@ if (!existsSync(join(desktop, 'build', 'icon.ico'))) spawnSync(process.execPath,
 
 // Releases are unsigned in the beta; never pick up a signing identity from the machine.
 const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' };
-const r = spawnSync(process.execPath, [cli, '--win', 'nsis', '--x64', '--publish', 'never', '--projectDir', desktop], { stdio: 'inherit', env, cwd: root });
+const r = spawnSync(process.execPath, [cli, '--win', 'nsis', '--x64', '--publish', 'never', '--projectDir', desktop, ...changed], { stdio: 'inherit', env, cwd: root });
 if (r.status !== 0) {
   console.error('The Windows installer build failed. See the electron-builder output above.');
   process.exit(r.status ?? 1);
+}
+
+// The hook that takes updates from this computer is only for scripts/test-update.mjs.
+const hooked = readFileSync(join(release, 'win-unpacked', 'resources', 'app.asar')).includes('OPENARENA_TEST_UPDATE_URL');
+if (hooked !== (process.env.OPENARENA_UPDATE_TEST_BUILD === '1')) {
+  console.error(hooked ? 'The packaged app has the update test hook in it. Build again without OPENARENA_UPDATE_TEST_BUILD.' : 'The test build has no update test hook in it.');
+  process.exit(1);
 }
 
 const prefix = `OpenArena-${version}-win-`;

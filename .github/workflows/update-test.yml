@@ -1,0 +1,40 @@
+name: Update test
+
+# A real update on a throwaway Windows machine: installs one build, lets it update itself to another, and checks the result.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - 'apps/desktop/src/updat*.ts'
+      - 'apps/desktop/src/main.ts'
+      - 'apps/desktop/src/supervisor.ts'
+      - 'apps/desktop/build.mjs'
+      - 'apps/desktop/package.json'
+      - 'apps/core/src/update-hold.ts'
+      - 'scripts/dist-win.mjs'
+      - 'scripts/test-update.mjs'
+      - '.github/workflows/update-test.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Install, update, and check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/test-update.mjs
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'

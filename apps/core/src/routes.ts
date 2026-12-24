@@ -57,6 +57,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/events/delete', role: 'admin', loopbackOnly: true, says: 'Deletes an event that is not open from this computer, with the admin code typed again. Backups are kept.' },
   { method: 'GET', path: '/api/events/details', role: 'admin', loopbackOnly: true, says: 'What deleting an event would lose, and its newest backup.' },
   { method: 'POST', path: '/api/core/restart', role: 'admin', loopbackOnly: true, says: 'Restarts the core between matches, from a browser on this computer.' },
+  { method: 'POST', path: '/api/update/check', role: 'admin', loopbackOnly: true, says: 'Whether an admin may start an update of OpenArena now. Changes nothing.' },
   { method: 'POST', path: '/api/codes/change', role: 'admin', loopbackOnly: true, says: 'Change the admin code, with the current one typed again.' },
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', loopbackOnly: true, says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', loopbackOnly: true, says: 'Clear device lockouts.' },

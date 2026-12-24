@@ -48,6 +48,19 @@ export interface CoreProcess {
   kill(): void;
 }
 
+/** What an update has to wait for, as the core says it in every heartbeat (apps/core/src/update-hold.ts). */
+export interface UpdateHold {
+  match: boolean;
+  emergency: boolean;
+  event: 'none' | 'before' | 'inProgress' | 'finished';
+  backedUp: boolean;
+}
+
+/** How long a core has to check and back up before an update. */
+export const UPDATE_ANSWER_MS = 60_000;
+/** How long it then has to close. It ends itself after 15 seconds. */
+const UPDATE_CLOSE_MS = 20_000;
+
 export type SupervisorEvent =
   | { t: 'ready'; port: number; url: string; restarts: number; dataDir?: string }
   | { t: 'restarting'; reason: string; restarts: number }
@@ -87,6 +100,9 @@ export class CoreSupervisor {
   #next: unknown = null;
   #restartLoses = false;
   #running: string[] = [];
+  #hold: UpdateHold | null = null;
+  /** Takes the core's answer to a stop for an update. */
+  #updateAnswer: ((refusal: string | null) => void) | null = null;
   /** The core restores a backup: it cannot answer, and nothing here ends it. */
   #restoring = false;
   /** Starts the time a core has to stop, once its restore is over. */
@@ -113,13 +129,14 @@ export class CoreSupervisor {
     this.#proc = proc;
     this.#restartLoses = false;
     this.#running = [];
+    this.#hold = null;
     this.#restoring = false;
     let exited = false;
     let fatal = false;
     let retry = false;
     this.#armWatchdog(proc);
     proc.onMessage((raw) => {
-      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[]; from?: string };
+      const msg = raw as { t?: string; port?: number; url?: string; dataDir?: string; says?: string; suggestedPort?: number; retry?: boolean; restartLoses?: boolean; running?: string[]; from?: string; update?: UpdateHold };
       if (msg?.t === 'restoring') {
         this.#restoring = true;
         this.#clearWatchdog();
@@ -130,11 +147,19 @@ export class CoreSupervisor {
       if (msg?.t === 'heartbeat') {
         this.#restartLoses = msg.restartLoses === true;
         this.#running = msg.running ?? [];
+        this.#hold = msg.update ?? null;
       }
       if (msg?.t === 'heartbeat' || msg?.t === 'ready') this.#armWatchdog(proc);
       if (msg?.t === 'ready' && typeof msg.port === 'number') this.emit({ t: 'ready', port: msg.port, url: msg.url ?? '', restarts: this.#restarts, ...(typeof msg.dataDir === 'string' ? { dataDir: msg.dataDir } : {}) });
       // A browser on this computer asked for it, or an event was chosen there.
       if (msg?.t === 'restart' && this.#proc === proc && !this.#planned) this.restart();
+      if (msg?.t === 'updateReady' || msg?.t === 'updateRefused') {
+        if (msg.t === 'updateReady' && this.#updateAnswer) {
+          this.#stopping = true;
+          this.#clearWatchdog();
+        }
+        this.#updateAnswer?.(msg.t === 'updateReady' ? null : (msg.says ?? 'The OpenArena core refused the update.'));
+      }
       if (msg?.t === 'fatal') {
         // A start failure with a reason (port in use, a damaged event) is not fixed by restarting. A disk that refuses writes may work later.
         fatal = true;
@@ -280,6 +305,37 @@ export class CoreSupervisor {
       });
       proc.send({ t: 'stop' });
     });
+  }
+
+  /**
+   * Asks the core to check, back up the event, and stop, all in one step, before an update. Null once the core is
+   * gone. Otherwise the reason it refused, and the core goes on. `asked`: an admin chose the update.
+   */
+  async stopForUpdate(asked: boolean): Promise<string | null> {
+    const proc = this.#proc;
+    if (!proc || this.#stopping || this.#restoring || this.#planned || this.#updateAnswer) return 'The OpenArena core is busy or not running. Try again in a moment.';
+    const gone = new Promise<void>((resolve) => proc.onExit(() => resolve()));
+    const refusal = await new Promise<string | null>((resolve) => {
+      const late = this.timers.setTimeout(() => done('The OpenArena core did not answer, so nothing was updated.'), UPDATE_ANSWER_MS);
+      const done = (r: string | null) => {
+        this.timers.clearTimeout(late);
+        this.#updateAnswer = null;
+        resolve(r);
+      };
+      this.#updateAnswer = done;
+      proc.onExit(() => done('The OpenArena core stopped, so nothing was updated.'));
+      proc.send({ t: 'stop', update: asked ? 'asked' : 'auto' });
+    });
+    if (refusal !== null) return refusal;
+    const force = this.timers.setTimeout(() => proc.kill(), UPDATE_CLOSE_MS);
+    await gone;
+    this.timers.clearTimeout(force);
+    return null;
+  }
+
+  /** What an update has to wait for. Null while no core says so. */
+  get hold(): UpdateHold | null {
+    return this.#proc === null ? null : this.#hold;
   }
 
   /** True when stopping the core now would lose a Stop All or banner change that is on no disk. */

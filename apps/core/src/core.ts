@@ -23,6 +23,7 @@ import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
 import { UnsavedFile } from './unsaved.js';
+import { updateHold, updateRefusal, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
@@ -115,6 +116,10 @@ export interface RunningCore {
   packs: PackRegistry;
   /** True when a stop or restart now would lose a Stop All or banner change that no disk took. */
   restartLoses: () => boolean;
+  /** What an update of OpenArena has to wait for. */
+  updateHold: () => UpdateHold;
+  /** Checks that an update may start and backs up the open event. Why it may not, or null. */
+  prepareUpdate: (asked: boolean) => string | null;
 }
 
 /** Time for the answer to a restart to reach the page. */
@@ -580,6 +585,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backedThroughSeq = r.ok && whole ? state.meta.lastSeq : -1;
     return { ok: r.ok, reason: r.reason };
   };
+  const holdNow = (): UpdateHold =>
+    updateHold(state, {
+      home: home && !options.openFailed,
+      event: events.setupComplete ? events.event : null,
+      benchRunning: robot.benchRunning(),
+      backedUp: backedThroughSeq === state.meta.lastSeq,
+      now: nowFn(),
+    });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
   const restoreDeps: RestoreDeps = {
     stager,
@@ -712,6 +725,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     snapshotOk: () => snapshotter.ok,
     deskTrust,
     afterSetupChange,
+    updateHold: holdNow,
     eventsLib: eventSwitch,
     restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
     onExperimentalChange: (on) => {
@@ -843,6 +857,18 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     packs,
     robot,
     restartLoses: () => !unsavedFile.holds(log.held) || eventSwitch.undoPending() || stopsToKeep.length > 0,
+    updateHold: holdNow,
+    prepareUpdate: (asked) => {
+      const refusal = updateRefusal(holdNow(), asked);
+      if (refusal) return refusal;
+      if (log.held.length > 0 || stopsToKeep.length > 0 || eventSwitch.undoPending()) return says('update.notSaved');
+      try {
+        const r = backupNow('manual');
+        return !r || r.ok ? null : says('update.noBackup');
+      } catch {
+        return says('update.noBackup');
+      }
+    },
     switchEvent: eventSwitch.switchTo,
     deleteEvent: eventSwitch.deleteEvent,
     async close(reason?: string, opts?: { operator?: boolean }) {

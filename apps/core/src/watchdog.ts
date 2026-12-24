@@ -5,6 +5,7 @@
  */
 
 import { matchName, type OpenArenaState } from '@openarena/domain';
+import type { UpdateHold } from './update-hold.js';
 
 export interface Heartbeat {
   t: 'heartbeat';
@@ -16,6 +17,8 @@ export interface Heartbeat {
   restartLoses: boolean;
   /** The names of the matches that run now, for the question before OpenArena stops. */
   running: string[];
+  /** What an update of OpenArena has to wait for. Absent: not known. */
+  update?: UpdateHold;
 }
 
 export const runningMatches = (state: OpenArenaState): string[] =>
@@ -80,9 +83,9 @@ export class LoopLagMonitor {
   }
 }
 
-export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, running: () => string[], everyMs = 1000): () => void {
+export function startHeartbeat(send: (beat: Heartbeat) => void, monitor: LoopLagMonitor, lastSeq: () => number, restartLoses: () => boolean, running: () => string[], everyMs = 1000, update?: () => UpdateHold): () => void {
   const timer = setInterval(() => {
-    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running() });
+    send({ t: 'heartbeat', at: Date.now(), lagMs: Math.round(monitor.lagMs), maxLagMs: Math.round(monitor.maxLagMs), lastSeq: lastSeq(), restartLoses: restartLoses(), running: running(), ...(update ? { update: update() } : {}) });
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);

@@ -154,6 +154,13 @@ export const MESSAGES = {
   'boot.eventFailed': m('boot.eventFailed', 'OpenArena could not open {event}. Its folder is {folder}.', 'Try to open it again. If that fails, send the maintainers its logs folder.'),
   'boot.logUnreadable': m('boot.logUnreadable', 'The event log could not be read to the end.', 'OpenArena started a new log that names the old one. Nothing was rewritten.'),
 
+  // An update of OpenArena itself.
+  'update.match': m('update.match', 'A match is loaded or running, so OpenArena does not update now.', 'Update after this match ends, with no match on the field.'),
+  'update.emergency': m('update.emergency', 'The emergency banner is up, so OpenArena does not update now.', 'Update after the emergency is over and the banner is cleared.'),
+  'update.event': m('update.event', 'An event is in progress, so the update waits.', 'It installs by itself after the event.'),
+  'update.notSaved': m('update.notSaved', 'The last Stop All, match end, or emergency banner change is not saved yet, so OpenArena does not update now.', 'Free disk space or check the drive, then try again.'),
+  'update.noBackup': m('update.noBackup', 'OpenArena could not back up this event first, so it did not update.', 'Check the backup folder on the Reports and backup page, then try again.'),
+
   // The event log and the disk.
   'log.writeFailed': m('log.writeFailed', 'OpenArena could not save this to the event log, so it was not recorded.', 'Free disk space or check the drive, then try again.'),
   'log.savedNotLogged': m('log.savedNotLogged', 'The change is saved, but OpenArena could not add it to the event log.', 'Free disk space or check the drive, then save it again.'),

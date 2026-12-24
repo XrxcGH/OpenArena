@@ -9,6 +9,16 @@ For the volunteers who run the OpenArena computer. OpenArena is a beta for in-ho
 - Setup asks for one admin code, and every device signs in with it. It starts as 2027. Keep that, or type your own. Everyone can look up 2027, so type your own if others can join the network. Tell it only to the crew, because anyone who has it can sign in as any role.
 - To change the code later, open **Roles and access** and press **Change code**. It takes the current code and signs out every other device.
 
+## Updates of OpenArena
+
+OpenArena updates itself. You can see how on the **Settings** page, under **Updates**.
+
+- Connect the laptop to the internet a day or more before the event, open OpenArena, and wait until **Updates** says **Up to date** or **Ready**.
+- If it says **Ready**, close OpenArena and leave the laptop on. The update installs, and OpenArena opens again in about a minute.
+- During an event an update waits by itself. Do not press **Update now** at an event unless the maintainers tell you to.
+- To stop updates, turn off **Update by itself**.
+- Beta 11 and older cannot update themselves. Install the next version once by hand.
+
 ## Set up a new event
 
 Do this before the event day. It is for an event that OpenArena scores (all-in-one).

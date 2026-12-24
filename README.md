@@ -6,7 +6,7 @@ OpenArena, a Groundwork Robotics project.
 
 > **BETA, for in-house testing only.** OpenArena is not ready for public events. Expect missing pieces, rough edges, and changes to saved data between betas. Windows only for now.
 
-OpenArena runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet.
+OpenArena runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet; it only uses it to look for updates of OpenArena itself.
 
 ## What works in this beta
 
@@ -51,6 +51,23 @@ Get-FileHash .\OpenArena-*-win-x64.exe -Algorithm SHA256
 
 The hash must match the line in `SHA256SUMS.txt`.
 
+**Coming from beta 11 or older?** Those versions cannot update themselves. Install the next version once by hand, as above. After that, OpenArena updates itself.
+
+## Updates
+
+OpenArena asks GitHub for a new release a little after it starts and every 6 hours after that. With no internet nothing happens, and it asks again later. It sends nothing about you, the event, or the computer.
+
+- **Loading.** A new version loads in the background, and never while a match is loaded or running.
+- **Installing.** It installs by itself when you close OpenArena, or at a start with no event open. OpenArena then opens again. That takes about a minute, so leave the computer on.
+- **During an event** it waits. An event is in progress from its published schedule, or from its first day, until the playoffs have a winner or a whole day has passed after its last day with every match posted. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
+- **Your events stay as they are.** OpenArena backs up the open event before it closes for an update. It never installs an older version.
+- **Betas.** A beta follows betas and full releases. A full release follows full releases only, until you turn on **Also take betas**.
+- **Turn it off.** Turn off **Update by itself** on the **Settings** page. OpenArena then asks GitHub only when you press **Check now**, and installs only when you press **Update now**.
+- **When it did not work.** The old version opens and says so once, with a link to the release page. It does not try that version again by itself. Install it by hand from there.
+- **Installed for all users of the computer?** Windows then asks for permission, so OpenArena updates only when you press **Update now**.
+
+**A known limit.** Releases are not signed yet. OpenArena checks every download against two checksums from its GitHub release. That proves the file is the one on the release. It does not prove who put it there: a person who took over the GitHub account could publish a bad release, and OpenArena would install it. If you do not want that risk, turn off **Update by itself**.
+
 ## Build from source
 
 You need Node.js 22.
@@ -62,6 +79,8 @@ npm test
 npm run build
 npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 ```
+
+`scripts/test-update.mjs` proves a real update from one build to another. It installs and removes OpenArena, so it runs on GitHub only (the **Update test** workflow). A copy run from source, or not put there by the installer, never updates itself. A release counts for updates only when its tag is `v` and the version, and it has both `OpenArena-<version>-win-x64.exe` and `SHA256SUMS.txt`.
 
 `npm run dev` opens the app with live reload for the operator UI.
 

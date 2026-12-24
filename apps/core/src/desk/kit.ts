@@ -11,6 +11,7 @@ import { LogWriteError } from '../log.js';
 import type { MachineStore } from './machine.js';
 import { refuse, type Ctx, type Handler } from './request.js';
 import type { DeskTrust } from './trust.js';
+import type { UpdateHold } from '../update-hold.js';
 
 export interface DeskDeps {
   version: string;
@@ -61,6 +62,8 @@ export interface DeskDeps {
   teamListProblems: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
   settingsProblems: (event: StoredEvent) => string[];
+  /** What an update of OpenArena has to wait for. */
+  updateHold: () => UpdateHold;
   eventsLib: DeskEvents;
   now: () => Date;
 }

@@ -6,6 +6,7 @@ import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
 import { LIBRARY_SAYS } from './library.js';
+import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
@@ -218,6 +219,14 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!deps.eventsLib.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
     json(ctx, 200, { ok: true, startedAt: deps.startedAt });
     deps.restart();
+  });
+
+  // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts.
+  on('POST', '/api/update/check', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const refusal = updateRefusal(deps.updateHold(), true);
+    if (refusal) return refuse(ctx, 409, refusal);
+    json(ctx, 200, { ok: true });
   });
 
   on('GET', '/api/events/details', (ctx) => {

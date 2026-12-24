@@ -47,7 +47,7 @@ class FakeProc implements CoreProcess {
   }
   send(m: unknown) {
     this.sent.push(m);
-    if ((m as { t: string }).t === 'stop') this.exit(0);
+    if ((m as { t: string }).t === 'stop' && !(m as { update?: string }).update) this.exit(0);
   }
   kill() {
     this.killed = true;
@@ -348,5 +348,68 @@ describe('planned restart', () => {
     expect(procs).toHaveLength(1);
     sup.restart();
     expect(procs).toHaveLength(2);
+  });
+});
+
+describe('stopping the core for an update', () => {
+  const hold = { match: false, emergency: false, event: 'finished', backedUp: true };
+
+  it('passes on what the core says about the event, and nothing from a core that is gone', () => {
+    const { procs, sup, timers } = setup();
+    expect(sup.hold).toBeNull();
+    sup.start();
+    expect(sup.hold).toBeNull();
+    procs[0]!.say({ t: 'heartbeat', update: hold });
+    expect(sup.hold).toEqual(hold);
+    procs[0]!.exit(1);
+    expect(sup.hold).toBeNull();
+    timers.advance(1000);
+    expect(sup.hold).toBeNull();
+  });
+
+  it('is done once the core said yes and is gone, and starts no other core', async () => {
+    const { procs, events, sup, timers } = setup();
+    sup.start();
+    const stopped = sup.stopForUpdate(false);
+    expect(procs[0]!.sent).toEqual([{ t: 'stop', update: 'auto' }]);
+    procs[0]!.say({ t: 'updateReady' });
+    procs[0]!.exit(0);
+    expect(await stopped).toBeNull();
+    expect(events.at(-1)).toEqual({ t: 'stopped' });
+    timers.advance(60_000);
+    expect(procs).toHaveLength(1);
+  });
+
+  it('keeps the core, and its watchdog, when the core refuses', async () => {
+    const { procs, sup, timers } = setup();
+    sup.start();
+    const stopped = sup.stopForUpdate(true);
+    expect(procs[0]!.sent).toEqual([{ t: 'stop', update: 'asked' }]);
+    procs[0]!.say({ t: 'updateRefused', says: 'A match is loaded.' });
+    expect(await stopped).toBe('A match is loaded.');
+    procs[0]!.exit(1);
+    timers.advance(1000);
+    expect(procs).toHaveLength(2);
+  });
+
+  it('gives up on a core that ends, and refuses with none running', async () => {
+    const { procs, sup } = setup();
+    expect(await sup.stopForUpdate(true)).toContain('not running');
+    sup.start();
+    const stopped = sup.stopForUpdate(true);
+    procs[0]!.exit(1);
+    expect(await stopped).toContain('stopped');
+  });
+
+  it('ends a core that said yes and then does not close', async () => {
+    const { procs, sup, timers } = setup();
+    sup.start();
+    const stopped = sup.stopForUpdate(true);
+    procs[0]!.say({ t: 'updateReady' });
+    await Promise.resolve();
+    await Promise.resolve();
+    timers.advance(20_000);
+    expect(await stopped).toBeNull();
+    expect(procs[0]!.killed).toBe(true);
   });
 });
