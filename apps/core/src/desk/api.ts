@@ -17,12 +17,17 @@ import { json, readBody, refuse, requestContext, sameOrigin } from './request.js
 import { sessionRoutes } from './sessionRoutes.js';
 import { settingsRoutes } from './settingsRoutes.js';
 
-/** Never behind a setup page's save: sign-ins, the banner, the status card, and what guards itself (eventSwitch.ts). */
-const AT_ONCE = /^\/api\/(session|emergency|status-card|core|events)(\/|$)/;
+/** Changes of event.json and teams.json: each is checked on what the one before it saved. */
+const EVENT_FILES = /^\/api\/(event|teams)\/|^\/api\/wizard\/finish$/;
+/** The admin code, and turning on what an easy one keeps off. */
+const CODES = /^\/api\/(codes\/change|wizard\/admin-code|settings\/experimental)$/;
 
 export function createDeskApi(deps: DeskDeps) {
-  /** Setup changes, one after another: each is checked on what the one before it saved. */
-  const setup = new Line();
+  const eventFiles = new Line();
+  const codes = new Line();
+  /** What a change waits for, or null: nothing that makes something safer waits for a save someone else asked for. */
+  const lineFor = (path: string, body: Record<string, unknown>): Line | null =>
+    EVENT_FILES.test(path) ? eventFiles : CODES.test(path) && body.ftcRobotControlUnverified !== false ? codes : null;
   const kit = createDeskKit(deps);
   const { routes } = kit;
   const deskInfo = createDeskInfo(deps);
@@ -52,7 +57,8 @@ export function createDeskApi(deps: DeskDeps) {
         ctx.body = body;
       }
       try {
-        await (method === 'POST' && !AT_ONCE.test(url.pathname) ? setup.add(async () => handler(ctx)) : handler(ctx));
+        const line = method === 'POST' ? lineFor(url.pathname, ctx.body) : null;
+        await (line ? line.add(async () => handler(ctx)) : handler(ctx));
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;

@@ -55,7 +55,8 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     if (!on) deps.onExperimentalChange(on);
     await deps.machine.update({ experimental: { ...deps.machine.settings.experimental, ftcRobotControlUnverified: on } });
     configChanged('experimental', 'admin');
-    if (on) deps.onExperimentalChange(on);
+    // Until that was saved, someone could still turn the robot on again.
+    if (on || (deps.state().robot.setting?.value ?? 'off') !== 'off') deps.onExperimentalChange(on);
     json(ctx, 200, { ok: true, experimental: deps.machine.settings.experimental });
   });
 
