@@ -18,6 +18,7 @@ import type { EventSettings } from './event.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
 import type { CrewSlice } from './allinone/crew.js';
+import type { HoldState } from './allinone/hold.js';
 import { emptyPits, type PitsSlice } from './allinone/pits.js';
 
 export interface MetaSlice {
@@ -247,6 +248,8 @@ export interface OpenArenaState {
   pits: PitsSlice;
   /** The referee crew, its fouls, answers, and cards. Private. Absent until an event saves a crew, so older logs give the same state. */
   crew?: CrewSlice;
+  /** HOLD EVENT, while it is on. Private. Absent until the first hold, so older logs give the same state. */
+  hold?: HoldState | null;
 }
 
 export function initialState(): OpenArenaState {

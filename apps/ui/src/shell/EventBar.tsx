@@ -5,11 +5,10 @@
  * before a restore, the mode word, robot control when it is on, and
  * the match on each field with its state badge (the Matches table's); then,
  * after a rule at the right end of the fitted part, the time of day, labeled,
- * so it never reads as part of the match state; right, the theme, Emergency, and
- * Stop All at the far right. It fits by levels, dropping detail instead of
- * wrapping. Emergency and Stop All are never dropped and never move: the right
- * cluster sits outside the fitted part, which is the only part that can clip,
- * and Stop All is always there.
+ * so it never reads as part of the match state; right, the theme, Hold event,
+ * Stop All, and Emergency, in the order of every crew screen. It fits by levels,
+ * dropping detail instead of wrapping. The three are never dropped and never
+ * move: they sit outside the fitted part, which is the only part that can clip.
  */
 
 import { useRef } from 'react';
@@ -18,6 +17,7 @@ import { KEPT_COPY, keptCopySays } from '../lib/backupCompare.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { timeOf } from '../lib/time.js';
+import { HoldButton } from './Hold.js';
 import { Icon } from './icons.js';
 import { fieldStatus } from './status.js';
 import { pressStopAll } from './stopPress.js';
@@ -48,6 +48,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
 
   return (
     <div className="connbar" aria-label="Event bar">
+      <span className="connbar-desk">Desk</span>
       <div ref={ref} className="connbar-fit">
         {mode === 'linked' ? (
           <>
@@ -103,29 +104,30 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
       <button type="button" className="btn ghost icon" aria-label={themeLabel} title={themeLabel} onClick={onTheme}>
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
-      {/* The label never changes with state; the description says what the button opens. */}
-      <button type="button" className="btn warn small connbar-emergency" aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
-        ! Emergency
-      </button>
-      <span id="connbar-emergency-says" className="sr-only">
-        {emergencySays}
-      </span>
-      {/* Stop All is always at the far right (guide 3.5, checklist 8). It never asks to confirm. */}
+      {/* Stop All never asks to confirm, never moves, and works while any dialog is open, and so does Emergency. */}
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
-        <span className="sep" aria-hidden="true" />
+        <HoldButton hold={state.hold} />
         <button
           type="button"
           className="btn stop connbar-stop-all"
+          data-live={onField.some(([, k]) => state.matches.byKey[k]?.state === 'running') ? '' : undefined}
           {...(robotUi ? {} : { title: STOP_MATCH_SAYS, 'aria-describedby': 'connbar-stop-says' })}
           onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
         >
-          <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+          <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
         </button>
         {robotUi ? null : (
           <span id="connbar-stop-says" className="sr-only">
             {STOP_MATCH_SAYS}
           </span>
         )}
+        {/* The label never changes with state; the description says what the button opens. */}
+        <button type="button" className="btn connbar-emergency" data-on={state.alerts.emergency ? '' : undefined} aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
+          <Icon name="about" size={18} /> Emergency
+        </button>
+        <span id="connbar-emergency-says" className="sr-only">
+          {emergencySays}
+        </span>
       </div>
     </div>
   );

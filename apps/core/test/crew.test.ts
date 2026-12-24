@@ -155,6 +155,10 @@ class Event {
   async review(who = 'head', matchKey?: string): Promise<any> {
     return ok(await this.on(who).get(`/api/review${matchKey ? `?match=${matchKey}` : ''}`)).crew;
   }
+  /** The tablets the desk is told have no link. */
+  async noLink(matchKey: string): Promise<string[]> {
+    return ok(await this.on('desk').get(`/api/match/console?match=${matchKey}`)).stations.filter((s: any) => !s.here).map((s: any) => s.stationId);
+  }
   async console(matchKey: string): Promise<any> {
     return ok(await this.on('desk').get(`/api/match/console?match=${matchKey}`)).crew;
   }
@@ -247,12 +251,14 @@ describe('an FRC event with a head referee tablet', () => {
     ok(await e.on('desk').post('/api/match/load', { matchKey: first }));
     e.skew += 40_000;
     await e.here(['ref3', 'blueScorer']);
+    expect(await e.noLink(first)).toEqual(['blueScorer']);
     const late = await e.on('desk').post('/api/match/start', { matchKey: first });
     expect(late.status).toBe(409);
     expect(late.body.says).toContain('RED FAR');
     expect(late.body.says).toContain('BLUE SCORER');
     expect(late.body.says).not.toContain('RED NEAR');
     await e.here();
+    expect(await e.noLink(first)).toEqual([]);
     ok(await e.on('desk').post('/api/match/start', { matchKey: first }));
     no(await e.on('head').post('/api/crew/places', { fieldId: '1', places: { ...e.state.crew!.placed['1'], blueNear: 'ref2', blueFar: 'ref1' } }), 'matchOpen');
   });

@@ -68,15 +68,19 @@ describe.skipIf(!browser)('the Matches page', () => {
         const data = JSON.stringify(given(readPack(id), each, at)).replaceAll('<', '\\u003c');
         for (const size of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
           await page.openHtml(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${styles}\n#root { display: flex; height: 100vh; }</style></head><body><div id="root"></div><script>window.given = ${data};</script><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`, size);
-          await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (${at === 'loaded' ? "document.querySelector('.mc-stations')" : "document.querySelector('.mc-rail') && document.querySelector('.mc-tile-score')"} ? done() : Date.now() - from > 5000 ? fail(new Error('The page never drew.')) : setTimeout(look, 20)); look(); })`);
+          await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (${at === 'loaded' ? "document.querySelector('.mc-stations')" : "document.querySelector('.mc-rail') && document.querySelector('.mb-half b')"} ? done() : Date.now() - from > 5000 ? fail(new Error('The page never drew.')) : setTimeout(look, 20)); look(); })`);
           if (process.env.LAYOUT_SHOTS) {
             mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true });
             writeFileSync(join(process.env.LAYOUT_SHOTS, `matches-${id}-${at}-${size.width}.png`), await page.screenshot());
           }
-          // The page scrolls, so each part is brought into view first; the card itself must never be wider than its place.
-          const spill = await page.run<string[]>(`[...document.querySelectorAll('.mc-card, .mc-card .mc-tile, .mc-card .mc-tile-score, .mc-card .btn')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > document.querySelector('.mc-card').getBoundingClientRect().right + 0.5).map((e) => e.className + ' ' + e.textContent.slice(0, 30) + ' runs past the card')`);
-          await page.run(`document.querySelector('.mc-card').scrollIntoView()`);
-          const texts = (await textProblems(page)).filter((p) => p.includes('.mc-'));
+          // The page scrolls, so the details are brought into view after the board; no part may be wider than its place.
+          const spill = await page.run<string[]>(`[...document.querySelectorAll('.mb :is(.btn, b, small, .mb-teams span), .mc-card .btn')].filter((e) => { const box = e.closest('.mb-tile, .mb-half, .mb-foot, .mb-wait, .mb-plate, .mb-bar, .mc-card').getBoundingClientRect(); const r = e.getBoundingClientRect(); return e.checkVisibility() && (r.right > box.right + 0.5 || r.left < box.left - 0.5); }).map((e) => e.className + ' ' + e.textContent.slice(0, 30) + ' runs past its place')`);
+          // The clock plate stands over both halves of the score band, and never over a number.
+          const under = await page.run<string[]>(`[...document.querySelectorAll('.mb-half :is(b, small, .mb-teams span)')].filter((e) => { const p = document.querySelector('.mb-plate').getBoundingClientRect(); const r = e.getBoundingClientRect(); return r.right > p.left && r.left < p.right; }).map((e) => e.textContent + ' is under the clock')`);
+          const foot = await page.run<boolean>(`document.querySelector('.mb-foot').getBoundingClientRect().bottom <= innerHeight + 0.5`);
+          const texts = (await textProblems(page)).filter((p) => p.includes('.mb-'));
+          await page.run(`document.querySelector('.mc-card')?.scrollIntoView()`);
+          texts.push(...(await textProblems(page)).filter((p) => p.includes('.mc-')), ...under, ...(foot ? [] : ['the next press is below the window']));
           const seen = at === 'loaded' ? PERIOD_NAMES[id]! : await periodNames(page);
           const unnamed = PERIOD_NAMES[id]!.filter((p) => !seen.includes(p)).map((p) => `the rail does not name ${p}`);
           found.push(...[...spill, ...texts, ...unnamed].map((p) => `${at}, ${size.width}: ${p}`));

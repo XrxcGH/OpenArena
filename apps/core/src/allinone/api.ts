@@ -22,6 +22,7 @@ import type { Playoffs } from './playoffs.js';
 import { CREW_API_ROUTES, headGate } from './crew-api.js';
 import type { CrewAccess } from './crew-access.js';
 import { PITS_API_ROUTES } from './pits-api.js';
+import { HOLD_API_ROUTES } from './hold-api.js';
 import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
@@ -194,6 +195,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   ...PLAYOFF_API_ROUTES,
   ...PITS_API_ROUTES,
+  ...HOLD_API_ROUTES,
   ...CREW_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
@@ -298,6 +300,8 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
       break;
     }
   }
+  // A referee's tablet is known by its seat, not by the place it scores.
+  const crewMissing = e.crew?.fieldOf(record) ? new Set(e.crew.missing(record).map((t) => t.stationId)) : null;
   return ok({
     ok: true,
     matchKey: key,
@@ -305,7 +309,7 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
     deskDecides: e.deskDecides(key),
     stations: e.stations(key).map((s) => {
       const lastSeenMsAgo = e.presence.has(s.stationId) ? now - e.presence.get(s.stationId)! : null;
-      return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS, ...e.claimView(s.stationId) };
+      return { stationId: s.stationId, label: s.label, side: s.side, lastSeenMsAgo, here: crewMissing ? !crewMissing.has(s.stationId) : lastSeenMsAgo !== null && lastSeenMsAgo <= PRESENCE_WINDOW_MS, ...e.claimView(s.stationId) };
     }),
     start: record.state === 'loaded' ? e.startCheck(key) : null,
     stopped,

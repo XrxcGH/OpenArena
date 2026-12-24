@@ -24,6 +24,7 @@ import { opsSlice } from './slices/ops.js';
 import { practiceSlice } from './slices/practice.js';
 import { playoffsSlice } from './slices/playoffs.js';
 import { pitsSlice } from './slices/pits.js';
+import { holdSlice } from './slices/hold.js';
 import { crewSlice } from './slices/crew.js';
 
 /** `crew` is folded apart from these: it needs the matches, and an event without one has no such key. */
@@ -45,6 +46,7 @@ export const SLICES: Slices = {
   practice: practiceSlice,
   playoffs: playoffsSlice,
   pits: pitsSlice,
+  hold: holdSlice,
 };
 
 /** The playoff formats of the event's season, for a bracket saved without its finals rule. */

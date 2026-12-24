@@ -885,6 +885,20 @@ export interface DeskMatchDriversTold {
   byRole: string;
 }
 
+export type HoldReason = 'safety' | 'question' | 'other';
+
+/** HOLD EVENT: nothing loads and nothing starts on any field. `reason` is null until the person who pressed says why; saying it writes this event again. */
+export interface DeskHoldSet {
+  /** The job that holds: `desk` or `headReferee`. */
+  heldBy: string;
+  reason: HoldReason | null;
+}
+
+export interface DeskHoldEnded {
+  /** The job that ended it. */
+  byRole: string;
+}
+
 // ---------------------------------------------------------------------------
 // The map from type name to payload and default visibility
 // ---------------------------------------------------------------------------
@@ -997,6 +1011,8 @@ export interface EventPayloads {
   'desk.review.submitted': DeskReviewSubmitted;
   'desk.review.takenBack': DeskReviewTakenBack;
   'desk.match.driversTold': DeskMatchDriversTold;
+  'desk.hold.set': DeskHoldSet;
+  'desk.hold.ended': DeskHoldEnded;
 }
 
 export type EventType = keyof EventPayloads;
@@ -1108,6 +1124,8 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.review.submitted': 'private',
   'desk.review.takenBack': 'private',
   'desk.match.driversTold': 'private',
+  'desk.hold.set': 'private',
+  'desk.hold.ended': 'private',
 };
 
 /** Every catalog type name. */
@@ -1211,6 +1229,8 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.review.submitted': ['matchKey', 'startedAt', 'fingerprint', 'byRole'],
   'desk.review.takenBack': ['matchKey', 'fingerprint', 'cause', 'byRole'],
   'desk.match.driversTold': ['matchKey', 'byRole'],
+  'desk.hold.set': ['heldBy', 'reason'],
+  'desk.hold.ended': ['byRole'],
 };
 
 /** True when `type` is in this catalog (shared or desk). */

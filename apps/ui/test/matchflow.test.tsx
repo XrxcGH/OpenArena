@@ -98,14 +98,14 @@ describe('the match console after a stop', () => {
     expect(html).toContain('>Load<');
   });
 
-  it('a loaded match shows Start match and the ready clock', () => {
+  it('a loaded match shows Start and Unload with the name of the match, and the ready clock', () => {
     const html = matches(eventState(record('loaded')));
-    expect(html).toContain('Start match');
-    expect(html).toContain('>Unload<');
+    expect(html).toContain('Start Q1');
+    expect(html).toContain('Unload Q1');
   });
 
   it('an emergency banner turns every start off and says to clear it first', () => {
-    const start = /<button[^>]*disabled=""[^>]*>Start match<\/button>/;
+    const start = /<button[^>]*disabled=""[^>]*>(<svg.*?<\/svg>)?Start (match|Q1)<\/button>/;
     const s = eventState(record('loaded'));
     s.alerts.emergency = { kind: 'hold', text: 'Hold', raisedAt: '' } as never;
     const html = matches(s);
@@ -164,7 +164,7 @@ describe('the field card', () => {
     } as never;
     s.scoring.committedBy = { qm1: 'official' };
     const html = matches(s);
-    for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Red · winner', 'Post to screens', 'Correct score…', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
+    for (const text of ['Committed, not posted', 'Red wins by 23', 'Committed by the head referee at', 'Post and load Q2', '>Post<', 'Correct score…', 'Load Q2', 'Loads after you post Qualification 1.']) expect(html).toContain(text);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Load Q2<\/button>/);
     s.scoring.committedBy = { qm1: 'desk' };
     expect(matches(s)).toContain('Committed by the desk at');

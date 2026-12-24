@@ -80,22 +80,127 @@
   margin-left: auto;
 }
 .connbar-time-label {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--bar-ink) 75%, transparent);
   font-size: var(--t-small);
   font-weight: 500;
 }
-.connbar-stop-slot {
-  --stop-all-w: 112px;
+/* The header of every crew screen: a dark bar in both modes, DESK, the match, then Hold event, Stop, and Emergency. */
+.connbar {
+  --bar-ink: var(--paper);
+  height: 56px;
+  padding-left: 0;
+  background: color-mix(in srgb, var(--iris-deep) 28%, black);
+  border-bottom-color: transparent;
+  color: var(--bar-ink);
+}
+.connbar .btn.ghost {
+  color: var(--bar-ink);
+}
+.connbar .btn.ghost:hover {
+  background: color-mix(in srgb, var(--bar-ink) 16%, transparent);
+}
+.connbar .chip {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--bar-ink);
+  font: 800 22px/1 var(--font-head);
+}
+.connbar-desk {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
   flex: none;
-  /* Stop All is always there; the slot keeps its width (rule, gap, and button), so Emergency never moves. */
-  min-width: calc(1px + var(--space-2) + var(--stop-all-w));
+  padding: 0 20px;
+  background: var(--iris);
+  color: var(--bar-ink);
+  font: 800 19px/1 var(--font-head);
+  text-transform: uppercase;
+}
+.connbar-stop-slot {
+  flex: none;
+  gap: 12px;
   /* Above every dialog's backdrop (.modal-backdrop, z 100) and below menus and toasts, so Stop All stays visible and
      clickable while any dialog is open. */
   position: relative;
   z-index: 101;
 }
-.connbar-stop-all {
-  min-width: var(--stop-all-w);
+/* The three keep their width whatever they say, so none of them ever moves under a finger. */
+.connbar-stop-slot .btn {
+  min-width: 152px;
+  min-height: 40px;
+  padding: 0 12px;
+  font: 800 14.5px/1 var(--font-head);
+  word-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.connbar .connbar-hold {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bar-ink) 16%, transparent);
+  color: var(--bar-ink);
+}
+.connbar .connbar-hold[data-on] {
+  background: var(--gold);
+  color: var(--graphite);
+}
+.connbar .connbar-stop-all {
+  border: 2px solid color-mix(in srgb, var(--alliance-red) 50%, var(--bar-ink));
+  background: transparent;
+  color: color-mix(in srgb, var(--alliance-red) 35%, var(--bar-ink));
+}
+.connbar .connbar-stop-all:hover,
+.connbar .connbar-stop-all[data-live] {
+  background: color-mix(in srgb, var(--alliance-red) 86%, black);
+  color: var(--bar-ink);
+}
+.connbar .connbar-emergency {
+  border: 2px solid var(--gold);
+  background: transparent;
+  color: var(--gold);
+}
+.connbar .connbar-emergency:hover,
+.connbar .connbar-emergency[data-on] {
+  background: var(--gold);
+  color: var(--graphite);
+}
+@media (max-width: 1100px) {
+  .connbar-stop-slot .btn {
+    min-width: 128px;
+    font-size: var(--t-body);
+  }
+  .connbar-stop-slot {
+    gap: 8px;
+  }
+}
+.hold-why {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+}
+.hold-why .btn {
+  min-height: 84px;
+  font: 800 20px/1 var(--font-head);
+}
+.hold-why .btn[aria-pressed='true'] {
+  border: 3px solid var(--text);
+}
+.hold-said {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-btn);
+  color: var(--on-warn);
+}
+.hold-said strong {
+  font: 800 38px/1 var(--font-head);
+}
+.modal-actions .hold-act {
+  flex: 1;
+  min-height: 56px;
+  font: 800 16px/1.2 var(--font-head);
+  text-transform: uppercase;
 }
 .connbar .connbar-status {
   font-weight: 600;
@@ -110,7 +215,7 @@
 /* The time of day is not a match clock: mono 700 stays for the match clock beside the match chip. */
 .connbar-clock-wall {
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--bar-ink);
 }
 
 /* ---------------------------------------------------------------- emergency banner in the operator UI */
@@ -519,4 +624,15 @@
 }
 .card-head .hint {
   color: var(--card-head-text);
+}
+.connbar .badge {
+  background: color-mix(in srgb, var(--bar-ink) 16%, transparent);
+  color: var(--bar-ink);
+}
+.connbar .badge.err {
+  background: color-mix(in srgb, var(--alliance-red) 86%, black);
+}
+.connbar .badge.warn {
+  background: var(--gold);
+  color: var(--graphite);
 }
