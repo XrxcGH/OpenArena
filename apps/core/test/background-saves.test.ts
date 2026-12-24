@@ -409,18 +409,48 @@ describe('a setup change on a disk that does not answer', () => {
     expect(JSON.parse(onDisk('event.json'))).toMatchObject({ fieldSystemMode: 'linked', fieldSystemSource: 'ftclive' });
   });
 
-  it('to the teams goes back when a match comes while the file takes its place', async () => {
-    await x.ok('/api/teams/save', { teams: [{ number: '99901', displayName: 'One' }] });
-    const before = onDisk('teams.json');
-    let match: Promise<string> | null = null;
-    disk.refusePlace = (file) => {
-      if (file.endsWith('teams.json')) match ??= x.qualification(1);
-      return false;
-    };
-    expect(await x.admin.post('/api/teams/save', { teams: [{ number: '99905', displayName: 'Five' }] })).toMatchObject({ status: 409 });
-    await match;
-    expect(onDisk('teams.json')).toBe(before);
-    expect(x.core.events.teams.map((t) => t.number)).toEqual(['99901']);
+  it('to the teams stands once the log has it, also when teams.json does not follow, and the answer says so', async () => {
+    const teams = (name: string, number = '99901') => ({ teams: [{ number, displayName: name, notes: `${name} notes` }] });
+    const now = () => x.core.events.teams.map((t) => [t.number, t.displayName, t.notes]);
+    await x.ok('/api/teams/save', teams('One'));
+    disk.refusePlace = (file) => file.endsWith('teams.json');
+    const answer = await x.admin.post('/api/teams/save', teams('Two'));
+    expect(answer).toMatchObject({ status: 500, body: { ok: false, says: expect.stringContaining('The change is in the event log') } });
+    disk.refusePlace = null;
+    expect(JSON.parse(onDisk('teams.json'))[0].displayName).toBe('One');
+    await x.core.close();
+    await x.start();
+    expect(now()).toEqual([['99901', 'Two', 'One notes']]);
+    expect(x.core.state().teams.byNumber['99901']!.displayName).toBe('Two');
+    await x.core.events.line.empty();
+    expect(JSON.parse(onDisk('teams.json'))[0].displayName).toBe('Two');
+  });
+
+  it('to the teams that a match refuses never comes back after a restart, whatever teams.json says', async () => {
+    await x.ok('/api/teams/save', { teams: ['99901', '99902', '99903', '99904'].map((number) => ({ number, displayName: number })) });
+    await x.qualification(1);
+    await x.core.close();
+    writeFileSync(join(x.dir, 'data', 'teams.json'), JSON.stringify([{ number: '99905', displayName: 'Five' }]));
+    await x.start();
+    expect(x.core.events.teams.map((t) => t.number)).toEqual(['99901', '99902', '99903', '99904']);
+    expect(x.core.state().teams.order).toEqual(['99901', '99902', '99903', '99904']);
+  });
+
+  it('to turn robot control on never comes after a later one to turn it off', async () => {
+    const experimental = (on: boolean) => x.admin.post('/api/settings/experimental', { ftcRobotControlUnverified: on, ...(on ? { acknowledgeUnverified: true, adminCode: CODE } : {}) });
+    disk.only = /[\\/]machine[\\/]/;
+    disk.hold = true;
+    const first = experimental(true);
+    expect(await within(first, 300)).toBe('pending');
+    const second = experimental(true);
+    await wait(100);
+    const off = experimental(false);
+    await wait(100);
+    disk.release();
+    expect((await off).status).toBe(200);
+    expect([(await first).status, (await second).status]).toEqual([409, 409]);
+    expect(x.core.machine.settings.experimental.ftcRobotControlUnverified).toBe(false);
+    expect((await experimental(true)).status).toBe(200);
   });
 
   it('to the mode is the one in the log after a restart, whatever event.json says', async () => {
@@ -480,6 +510,30 @@ describe('two saves of one file of this computer', () => {
     disk.refuse = () => true;
     disk.release();
     expect(await done).toEqual(['rejected', 'rejected']);
+  });
+});
+
+describe('a page', () => {
+  it('is told to load again when a stopped match goes on and when a team gets another name', async () => {
+    const reloads: number[] = [];
+    const ws = new WebSocket(`${x.base.replace('http', 'ws')}/ws?surface=display`);
+    ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.t === 'hello') ws.send(JSON.stringify({ t: 'resume', stream: m.stream, afterSeq: m.lastSeq }));
+      if (m.t === 'reload') reloads.push(1);
+    });
+    const told = async (change: () => Promise<unknown>) => {
+      const from = reloads.length;
+      await change();
+      await until(() => reloads.length > from, 1000);
+    };
+    await x.ok('/api/teams/save', { teams: [{ number: '99901', displayName: 'Old' }] });
+    const matchKey = await x.practice();
+    await x.ok('/api/match/abort', { matchKey });
+    await wait(200);
+    await told(() => x.ok('/api/match/resume', { matchKey }));
+    await told(() => x.ok('/api/teams/save', { teams: [{ number: '99901', displayName: 'New' }] }));
+    ws.terminate();
   });
 });
 
