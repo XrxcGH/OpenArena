@@ -48,6 +48,7 @@ import {
   rotationProblem,
   says,
   settingLock,
+  sitsOutOf,
   startPlaces,
   startingCrew,
   startingRotation,
@@ -875,10 +876,17 @@ export class Crew {
     return series && (side === 'red' || side === 'blue') ? series[side] : null;
   }
 
-  /** Teams a red card disqualifies in this match: the team, or in playoffs its whole alliance. */
+  /** The sides with every team that can get a card: the ones that play, and those of the alliance that sit out. */
+  #cardSides(record: MatchRecord): Array<{ id: string; teams: string[] }> {
+    const out = sitsOutOf(this.d.state(), record.match.matchKey);
+    return record.match.sides.map((s) => ({ id: s.id, teams: [...s.teams, ...(out[s.id as 'red' | 'blue'] ?? [])] }));
+  }
+
+  /** Teams a red card disqualifies in this match: the team, or in playoffs its whole alliance. A team that sits out has no result here to lose. */
   redTeams(record: MatchRecord): string[] {
     if (!this.fieldOf(record)) return [];
-    return [...new Set(this.#matchCards(record).filter((c) => c.now === 'red').flatMap((c) => (c.team !== null ? [c.team] : (record.match.sides.find((s) => s.id === c.side)?.teams ?? []))))];
+    const plays = new Set(record.match.sides.flatMap((s) => s.teams));
+    return [...new Set(this.#matchCards(record).filter((c) => c.now === 'red').flatMap((c) => (c.team !== null ? [c.team].filter((t) => plays.has(t)) : (record.match.sides.find((s) => s.id === c.side)?.teams ?? []))))];
   }
 
   /** A tie is played again only in a season with no tiebreakers, so only there two reds can be at the same time. */
@@ -908,7 +916,7 @@ export class Crew {
     if ('ok' in m) return m;
     const refused = this.headRefusal(actor, m.field.fieldId);
     if (refused) return refused;
-    const problem = cardProblem(input, m.record.match.sides, this.#wholeAlliance(m.record));
+    const problem = cardProblem(input, this.#cardSides(m.record), this.#wholeAlliance(m.record));
     if (problem) return no('badInput', { problem });
     const { matchKey } = m.record.match;
     const rule = words(input.rule);
@@ -1196,7 +1204,8 @@ export class Crew {
 
   /** One line for each team with a yellow or red card in this match that the log does not have yet. */
   #cardsToIssue(m: Found): object[] {
-    const { matchKey, sides } = m.record.match;
+    const { matchKey } = m.record.match;
+    const sides = this.#cardSides(m.record);
     const cards = this.#matchCards(m.record).filter((c) => c.now !== 'warning');
     if (cards.length === 0 || isPracticeMatch(m.record.match)) return [];
     const issued = new Set(this.d.events().filter((e) => e.type === 'card.issued' && (e.data as { matchKey?: string }).matchKey === matchKey).map((e) => `${(e.data as { cardId?: string }).cardId} ${(e.data as { team: string }).team}`));
@@ -1297,6 +1306,7 @@ export class Crew {
     const part = isPlayoffLevel(match.level) ? 'playoff' : match.level;
     // Cards of other matches before this one. A posted match keeps showing what it started with.
     const before = cards.filter((c) => c.matchKey !== match.matchKey && c.part === part && c.now !== 'warning' && (startedAt === null || Date.parse(c.at) <= Date.parse(startedAt)));
+    const all = this.#cardSides(m.record);
     return {
       matchKey: match.matchKey,
       short: matchShort(match),
@@ -1307,14 +1317,16 @@ export class Crew {
       startedAt,
       sides: match.sides.map((s) => {
         const alliance = this.#alliance(m.record, s.id);
+        const members = all.find((x) => x.id === s.id)!.teams;
         return {
           id: s.id,
           label: this.e.sideWord(s.id),
           alliance,
           teams: [...s.teams],
-          yellow: s.teams.filter((t) => before.some((c) => c.team === t)),
+          sitsOut: members.filter((t) => !s.teams.includes(t)),
+          yellow: members.filter((t) => before.some((c) => c.team === t)),
           allianceYellow: alliance !== null && before.some((c) => c.alliance === alliance),
-          warned: s.teams.filter((t) => cards.some((c) => c.team === t && c.now === 'warning')),
+          warned: members.filter((t) => cards.some((c) => c.team === t && c.now === 'warning')),
           score: (state === 'posted' || state === 'committed' ? result?.sides.find((x) => x.id === s.id)?.score : undefined) ?? totals[s.id] ?? 0,
         };
       }),

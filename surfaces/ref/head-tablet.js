@@ -20,6 +20,9 @@ export const wholeAlliance = (m) => m.level === 'playoff' || m.level === 'final'
 /** @param {any} m CrewMatchView @param {any} s one of its sides */
 export const sideName = (m, s) => (s.alliance !== null && wholeAlliance(m) ? `ALLIANCE ${s.alliance}` : s.id.toUpperCase());
 
+/** Every team of the alliance: the ones that play, then those that sit out. They all carry its cards. @param {any} s @returns {string[]} */
+export const membersOf = (s) => [...s.teams, ...(s.sitsOut ?? [])];
+
 /**
  * What a card would do, before it is given. The core decides again.
  * @param {any} m @param {string} sideId @param {string | null} team @param {'warning' | 'yellow' | 'red'} card @param {any[]} cards the cards of this match
@@ -33,7 +36,7 @@ export function cardEffect(m, sideId, team, card, cards, not) {
   const red = card === 'red' || had;
   const head = red ? (all ? `${who} LOSES THIS MATCH` : had ? 'SECOND YELLOW IS RED' : 'RED CARD') : card === 'yellow' ? 'YELLOW CARD' : s.warned.includes(team) ? 'ANOTHER WARNING' : 'FIRST TIME: A WARNING';
   const says = red
-    ? all ? `All ${s.teams.length > 3 ? s.teams.length : ''} teams get the card. Score shown: 0.`.replace('  ', ' ') : `${who} is out of ${m.short}: 0 ranking points.`
+    ? all ? `All ${membersOf(s).length > 3 ? membersOf(s).length : ''} teams get the card. Score shown: 0.`.replace('  ', ' ') : `${who} is out of ${m.short}: 0 ranking points.`
     : card === 'yellow' ? `${who} keeps it. The next yellow is red.` : s.warned.includes(team) ? `${who} had a warning at this event already.` : `${who} has no warning yet at this event.`;
   return { second: had, red, head, says, who, button: `GIVE ${who} A ${red ? 'RED CARD' : card === 'yellow' ? 'YELLOW CARD' : 'WARNING'}` };
 }
@@ -323,7 +326,7 @@ export function startHead(app, o) {
         'section',
         { class: `hh ${tone(s.id)}` },
         h('div', { class: 's' }, h('span', { class: `lab${name.startsWith('ALLIANCE') ? ' al1' : ''}` }, name, s.allianceYellow ? cardMark('yellow') : null), h('span', { class: 'num' }, live(() => String(score(s))))),
-        h('div', { class: 'lab fb2' }, `FOUL BY ${s.id.toUpperCase()}`),
+        h('div', { class: 'lab fb2' }, `FOUL BY ${s.id.toUpperCase()}`, s.sitsOut?.length ? h('span', { class: 'sit' }, `${s.sitsOut.join(', ')} SITS OUT`) : null),
         teams(s.teams, (t) => ({ on: ui.pick[s.id] === t, card: cardOf(s, t) }), (t) => { ui.pick[s.id] = ui.pick[s.id] === t ? null : t; redraw(); }),
         h('div', { class: 'fl' }, flag('minor'), flag('major'), btn('', () => openCard(s.id), h('i', { class: 'crd b' }), 'CARD')),
       );
@@ -647,7 +650,7 @@ export function startHead(app, o) {
     const all = wholeAlliance(match);
     const picked = b.side && (all || b.team);
     const rule = b.typed ? b.text.trim() : b.rule;
-    const col = (/** @type {any} */ s) => h('div', { class: `${tone(s.id)}${all && b.side === s.id ? ' on' : ''}` }, all ? h('div', { class: 'lab' }, sideName(match, s), s.allianceYellow ? cardMark('yellow') : null) : null, teams(s.teams, (t) => ({ on: b.side === s.id && (b.team === t), card: s.yellow.includes(t) ? 'yellow' : undefined }), (t) => { Object.assign(b, { side: s.id, team: t }); redraw(); }));
+    const col = (/** @type {any} */ s) => h('div', { class: `${tone(s.id)}${all && b.side === s.id ? ' on' : ''}` }, all ? h('div', { class: 'lab' }, sideName(match, s), s.allianceYellow ? cardMark('yellow') : null) : null, teams(membersOf(s), (t) => ({ on: b.side === s.id && (b.team === t), card: s.yellow.includes(t) ? 'yellow' : undefined }), (t) => { Object.assign(b, { side: s.id, team: t }); redraw(); }));
     const kind = (/** @type {string} */ k, /** @type {any} */ pic) => btn(b.card === k ? 'on' : '', () => { b.card = k; redraw(); }, pic, k.toUpperCase());
     const rules = crew().rules.filter((/** @type {any} */ r) => r.card);
     const known = rules.find((/** @type {any} */ r) => r.code === b.rule && !b.typed);

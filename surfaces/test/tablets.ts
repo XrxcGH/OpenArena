@@ -124,6 +124,9 @@ const head = (name: string, more: Any = {}): Any => ({ ...copy(ex[name]!.headRef
 const rulesFtc = [{ code: 'G419', label: 'Tip or tangle', fouls: ['major'], card: true, cardNeedsMajor: true }, { code: 'G420', label: 'Pinning', fouls: ['minor'], card: false }, { code: 'G201', label: 'Conduct', fouls: ['minor', 'major'], card: true }];
 const twoRed = [ex.aCard!.headReferee.cards[0], { ...ex.aCard!.headReferee.cards[0], cardId: 'c-blue00001', side: 'blue', team: '25512', given: 'red', second: false, clock: '0:20' }];
 
+/** An alliance of 4: three play, one sits out. */
+const lineup = (m: Any) => ({ ...four(m), sides: m.sides.map((s: Any, i: number) => ({ ...s, alliance: i ? 5 : 4, sitsOut: [i ? '25514' : '25504'], allianceYellow: i === 1 })) });
+
 export interface Scene {
   /** As the drawing it follows. */
   name: string;
@@ -194,5 +197,8 @@ export const SCENES: Scene[] = [
   { name: '11e-head-replay', page: 'ref', make: () => ({ at: 98, state: 'aborted', head: head('aCard', { match: { ...ex.duringTheMatch!.headReferee.match, state: 'aborted' } }), match: { stopped: { at: new Date(Date.now() - 5000).toISOString(), decided: null } }, live: [122, 135] }), tap: ['REPLAY...', 'ARENA FAULT'] },
   { name: '12-head-4-teams', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: four(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }) },
   { name: '12b-referee-4-teams', page: 'ref', make: () => ({ at: 98, state: 'running', referee: ref('duringTheMatch', { match: four(ex.duringTheMatch!.referee.match) }), station: NEAR, flat: climbs }) },
+  { name: '12d-head-sits-out', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: lineup(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }) },
+  { name: '12e-head-card-sits-out', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch', { match: lineup(ex.duringTheMatch!.headReferee.match), fouls: [] }), live: [122, 135] }), tap: ['CARD', '25514', 'RED', 'G211'] },
+  { name: '12f-referee-place-sits-out', page: 'ref', make: () => ({ at: null, state: 'loaded', referee: ref('duringTheMatch', { match: { ...lineup(ex.duringTheMatch!.referee.match), state: 'loaded' } }), station: NEAR }) },
   { name: '12c-head-ftc', page: 'ref', make: () => ({ pack: FTC, at: 98, state: 'running', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, sides: ex.duringTheMatch!.headReferee.match.sides.map((s: Any) => ({ ...s, teams: s.teams.slice(0, 2), yellow: [] })) }, rules: rulesFtc }), live: [122, 135] }) },
 ];

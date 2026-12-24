@@ -831,3 +831,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 /* STOP beside a question box: the box covers the bar, and STOP is never covered. */
 .tab .stm.beside { position: absolute; right: 6px; top: calc(50% - 130px); width: 76px; height: 260px; padding: 0; flex-direction: column; gap: 14px; font-size: 22px; z-index: 12 }
 .tab .stm.beside .i { font-size: 44px }
+
+/* A team of the alliance that does not play this match. */
+.hh .fb2 .sit { margin-left: 14px; opacity: .75; white-space: nowrap }
+.here .tm .sit { opacity: .7; font-size: 34px; text-align: center }
+.here .tm .sit small { display: block; font: 700 18px/1 var(--head); margin-top: 6px }

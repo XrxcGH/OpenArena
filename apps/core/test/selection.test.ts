@@ -232,6 +232,32 @@ describe('FRC alliances of 4', () => {
     expect(sideOf1(next)).toEqual([three, cap, one]);
     expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
   });
+
+  it('gives the card of an alliance to all four of its teams, also to the one that sits out', async () => {
+    const PIN = '64813';
+    const { starting } = (await d.admin.get('/api/crew')).body;
+    await ok(d.admin, '/api/crew/setup', { setup: { ...starting, headReferee: 'desk', fields: starting.fields.map((f: { fieldId: string }) => ({ fieldId: f.fieldId, referees: [], places: [], scorers: [] })) } });
+    await ok(d.admin, '/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE });
+    const [matchKey, s] = Object.entries(slice().bracket.matchSeries).find(([k, x]) => (x.red === 1 || x.blue === 1) && d.core.state().matches.byKey[k]!.state === 'scheduled')!;
+    const side = s.red === 1 ? 'red' : 'blue';
+    const { members } = selectionView(slice())!.alliances[0]!;
+    await ok(d.desk, '/api/match/load', { matchKey });
+    const crew = async () => (await d.desk.get(`/api/match/console?match=${matchKey}`)).body.crew;
+    const print = async () => (await d.desk.get(`/api/review?match=${matchKey}`)).body.crew.submit.fingerprint;
+    const mine = (await crew()).match.sides.find((x: { id: string }) => x.id === side);
+    expect([mine.teams.length, mine.sitsOut]).toEqual([3, members!.filter((t) => !mine.teams.includes(t))]);
+    await ok(d.desk, '/api/match/start', { matchKey });
+    await ok(d.desk, '/api/card/give', { cardId: 'c-fixture01', version: 1, matchKey, side, team: null, card: 'yellow', rule: 'Fixture words', matchClock: 20, pin: PIN });
+    await ok(d.desk, '/api/match/end', { matchKey });
+    d.clock.ms += 4_000;
+    await ok(d.desk, '/api/review/adjust', { matchKey, values: { 's.red.allianceScore': 7, 's.blue.allianceScore': 5 }, reason: 'Paper', pin: PIN });
+    await ok(d.desk, '/api/review/announced', { matchKey, fingerprint: await print() });
+    await ok(d.desk, '/api/review/post', { matchKey, fingerprint: await print(), allSeen: true });
+    const issued = d.core.log.events.filter((x) => x.type === 'card.issued').map((x) => x.data as { team: string; card: string; alliance: number });
+    expect(issued.map((x) => x.team).sort()).toEqual([...members!].sort());
+    expect(new Set(issued.map((x) => `${x.card} ${x.alliance}`))).toEqual(new Set(['yellow 1']));
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
 });
 
 describe('FTC with three alliances', () => {

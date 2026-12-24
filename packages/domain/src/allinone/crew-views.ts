@@ -129,7 +129,10 @@ export interface CrewMatchView {
     id: string;
     label: string;
     alliance: number | null;
+    /** The teams that play. */
     teams: TeamNumber[];
+    /** Teams of the alliance that sit out this match. They carry its cards all the same. */
+    sitsOut: TeamNumber[];
     /** A yellow from an earlier match, by team; in playoffs `allianceYellow`. */
     yellow: TeamNumber[];
     allianceYellow: boolean;

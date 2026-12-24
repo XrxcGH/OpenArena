@@ -229,7 +229,7 @@ export function startReferee(app, o) {
       v.you ? h('div', { class: 'lab' }, 'YOU STAND AT') : null,
       v.you ? h('div', { class: 'num big' }, v.you.label) : h('div', { class: 'num', style: 'font-size:72px' }, 'NO PLACE NOW'),
       v.you ? null : h('p', { style: 'font-size:28px' }, v.next ? 'You sit out this match.' : 'Ask the head referee for a place.'),
-      v.you && v.match && v.match.state !== 'posted' ? h('div', { class: 'tm' }, ...v.match.sides.filter((/** @type {any} */ s) => !v.you.sides.length || v.you.sides.includes(s.id)).flatMap((/** @type {any} */ s) => s.teams.map((/** @type {string} */ t) => h('b', {}, t)))) : null,
+      v.you && v.match && v.match.state !== 'posted' ? h('div', { class: 'tm' }, ...v.match.sides.filter((/** @type {any} */ s) => !v.you.sides.length || v.you.sides.includes(s.id)).flatMap((/** @type {any} */ s) => [...s.teams.map((/** @type {string} */ t) => h('b', {}, t)), ...(s.sitsOut ?? []).map((/** @type {string} */ t) => h('b', { class: 'sit' }, t, h('small', {}, 'SITS OUT')))])) : null,
       v.you?.boxes?.length ? h('div', { class: 'lab' }, 'YOU ALSO SCORE THE CLIMBS') : null,
       nextPlate(),
     ),

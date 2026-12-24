@@ -25,8 +25,8 @@ const secondYellow: CardView = {
 const match = (m: Pick<CrewMatchView, 'state'> & Partial<CrewMatchView>, red: number, blue: number): CrewMatchView => ({
   matchKey: 'demo:qm14', short: 'Q14', title: 'Qualification 14', level: 'qualification', fieldId: '1', startedAt: START,
   sides: [
-    { id: 'red', label: 'Red', alliance: null, teams: ['25501', '25502', '25503'], yellow: ['25502'], allianceYellow: false, warned: [], score: red },
-    { id: 'blue', label: 'Blue', alliance: null, teams: ['25511', '25512', '25513'], yellow: [], allianceYellow: false, warned: ['25513'], score: blue },
+    { id: 'red', label: 'Red', alliance: null, teams: ['25501', '25502', '25503'], sitsOut: [], yellow: ['25502'], allianceYellow: false, warned: [], score: red },
+    { id: 'blue', label: 'Blue', alliance: null, teams: ['25511', '25512', '25513'], sitsOut: [], yellow: [], allianceYellow: false, warned: ['25513'], score: blue },
   ],
   points: { minor: 5, major: 15 }, stopped: null, ...m,
 });
