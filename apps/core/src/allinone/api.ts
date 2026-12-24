@@ -39,7 +39,12 @@ export interface ApiDeps {
   deskTrust?: DeskTrust;
   backups: BackupStore;
   folder: EventFolder;
+  /** Every entry on the disk, oldest first. */
   events: () => AnyEnvelope[];
+  /** Stops in force that the disk does not have yet, oldest first. */
+  held: () => readonly AnyEnvelope[];
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved: () => Promise<void>;
   /** Writes a backup now, once all that is logged is on the disk, and logs it; resolves to what happened. */
   backupNow: (why: 'commit' | 'manual' | 'interval') => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Stages a restore for the next start. */
@@ -184,7 +189,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     roles: ['desk', 'admin'],
     loopbackOnly: false,
     says: 'Writes every export to the event folder.',
-    handle: async (d) => ok({ ok: true, written: await writeExports(d.engine, d.folder, d.events) }),
+    handle: async (d) => ok({ ok: true, written: await writeExports(d.engine, d.folder, d.events, d.saved) }),
   },
 
   ...PLAYOFF_API_ROUTES,
@@ -272,7 +277,7 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
   const now = d.now();
   let stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null = null;
   if (record.state === 'aborted') {
-    const events = d.events();
+    const events = [...d.events(), ...d.held()];
     for (let i = events.length - 1; i >= 0; i -= 1) {
       const ev = events[i]!;
       const data = ev.data as { matchKey?: unknown; cause?: unknown; officialOverride?: unknown };

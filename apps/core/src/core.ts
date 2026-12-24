@@ -511,6 +511,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     append,
     appendSafety,
     state: readable,
+    saved: () => log.settled(),
     now: nowFn,
     packs,
     program,
@@ -773,6 +774,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backups,
     folder,
     events: () => log.all(),
+    held: () => log.held,
+    saved: () => log.settled(),
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: (path: string) => {
