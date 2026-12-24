@@ -118,10 +118,14 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await shot('pin');
     await press('START');
     await says('MOVE IN QUALIFICATION');
-    await shot('places');
     await b.run(`document.querySelector('.stp button[aria-label=More]').click()`);
     await says('EVERY 3');
     expect(core.state().crew!.rotation['1']).toMatchObject({ qualification: 3 });
+    await press('COUNTERCLOCKWISE');
+    // RED NEAR goes to RED FAR now, not to BLUE NEAR.
+    await says('RED NEAR Referee 4 then RED FAR');
+    expect(core.state().crew!.rotation['1']).toEqual({ qualification: 3, playoff: 2, direction: 'counterclockwise' });
+    await shot('places');
 
     await ok(on('desk').post('/api/match/load', { matchKey: first }));
     for (const s of ['ref1', 'ref2', 'ref3', 'ref4']) await ok(on(s).get('/api/referee/context'));

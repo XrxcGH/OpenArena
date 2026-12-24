@@ -556,6 +556,8 @@ export function startHead(app, o) {
       const set = (/** @type {number} */ n) => void act('rotation', '/api/crew/rotation', { fieldId: f.fieldId, qualification: rot.qualification, playoff: rot.playoff, [k]: n });
       return h('div', { class: 'stp' }, h('span', {}, label), named('Less', btn('', busy || rot[k] < 1 ? null : () => set(rot[k] - 1), icon('minus'))), h('b', { class: 'num' }, rot[k] === 0 ? 'NEVER' : rot[k] === 1 ? 'EVERY MATCH' : `EVERY ${rot[k]}`), named('More', btn('', busy || rot[k] >= 20 ? null : () => set(rot[k] + 1), icon('plus'))));
     };
+    // Around the field, seen from above with the scoring table at the bottom and blue on the left.
+    const way = (/** @type {'clockwise' | 'counterclockwise'} */ d, /** @type {string} */ label) => btn(rot.direction === d ? 'on' : '', busy || rot.direction === d ? null : () => void act('rotation', '/api/crew/rotation', { fieldId: f.fieldId, qualification: rot.qualification, playoff: rot.playoff, direction: d }), label);
     const next = f.next;
     return [
       h('div', { class: `plc${now.length === 2 ? ' p2' : ''}` }, ...now.map((/** @type {any} */ x, /** @type {number} */ i) => {
@@ -566,6 +568,7 @@ export function startHead(app, o) {
       h('p', { style: 'font:600 22px var(--body);text-align:center' }, closed ?? (typeof b.from === 'number' ? 'Now tap the place to change with.' : 'Tap two places to change them.'), next ? ` They move ${next.inMatches <= 1 ? 'after this match' : `in ${next.inMatches} matches`}.` : ''),
       step('qualification', 'MOVE IN QUALIFICATION'),
       step('playoff', 'MOVE IN PLAYOFFS'),
+      now.length > 2 && rot.direction ? h('div', { class: 'stp way' }, h('span', {}, 'DIRECTION'), way('clockwise', 'CLOCKWISE'), way('counterclockwise', 'COUNTERCLOCKWISE')) : null,
     ];
   };
 

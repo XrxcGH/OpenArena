@@ -55,6 +55,7 @@ export function desk(o: Setup): Desk {
   const view = copy(o.referee ?? o.head ?? {}) as Any;
   if (view.match) Object.assign(view.match, { startedAt }, o.match);
   const sides = view.match?.sides ?? o.match?.sides ?? [{ id: 'red', teams: ['25501', '25502', '25503'].slice(0, p === FTC ? 2 : 3) }, { id: 'blue', teams: ['25511', '25512', '25513'].slice(0, p === FTC ? 2 : 3) }];
+  if (o.head) view.rotation = { direction: 'clockwise', ...view.rotation };
   const level = view.match?.level ?? 'qualification';
   const match = { matchKey: KEY, level, number: 14, fieldId: '1', scheduledStart: '2026-12-27T10:40:00.000-08:00', sides: sides.map((s: Any) => ({ id: s.id, teams: s.teams })) };
   const st = o.station;
