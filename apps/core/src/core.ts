@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, says, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -19,6 +19,7 @@ import { holdFolder, type FolderHold } from './folder-lock.js';
 import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
 import { EventLog, LogAppendError, checkLogWrites, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
+import { withChoices } from './log-loss.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -274,7 +275,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
   const backups = new BackupStore(machine.dir, { defaultPath: defaultBackupDir });
   // After a restore the event is meant to have less than its newest backup.
-  const known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
+  let known = await knownLogs(folder, `openarena:${eventKey}`, eventKey, options.home || !setup || existsSync(folder.path(RESTORE_MARKER)) ? null : backups.target());
   let log: EventLog;
   try {
     log = EventLog.open({
@@ -560,6 +561,20 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const stager = new RestoreStager(machine.dir, config.dataDir);
   let backedThroughSeq = -1;
+  /** What the event log lost, and what people decided about it. */
+  const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, state, () => log.all()), () => log.all());
+  let comparing = false;
+  /** The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all. */
+  const compareAgain = (): void => {
+    if (comparing) return;
+    comparing = true;
+    void knownLogs(folder, `openarena:${eventKey}`, eventKey, backups.target())
+      .then((now) => {
+        if (!now.backupsUnread) known = now;
+      })
+      .catch(() => undefined)
+      .finally(() => (comparing = false));
+  };
   const backupNow = (why: 'commit' | 'manual' | 'interval') => {
     // The Events home's lobby is not an event, so it has nothing to back up.
     // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
@@ -578,6 +593,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     // A failed backup, or one taken before a Stop All or banner change was saved, is made again at the next interval, also when nothing new was logged.
     backedThroughSeq = r.ok && whole ? state.meta.lastSeq : -1;
+    if (r.ok && known.backupsUnread) compareAgain();
     return { ok: r.ok, reason: r.reason };
   };
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
@@ -608,6 +624,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
     playoffs,
+    loss: { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) },
     pits: new Pits({ append, state: () => state }, engine),
   };
 
@@ -708,7 +725,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     logOk: () => logError === null,
     unsaved: () => log.held.length,
     unsavedKept: () => unsavedFile.holds(log.held),
-    logDamage: () => withMissing(log.damaged, known, state, () => log.all()),
+    logDamage: losses,
+    backupsUnread: () => known.backupsUnread,
     snapshotOk: () => snapshotter.ok,
     deskTrust,
     afterSetupChange,

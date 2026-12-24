@@ -14,6 +14,7 @@ export * from './demo.js';
 export * from './allinone/index.js';
 export * from './names.js';
 export * from './desk.js';
+export * from './log-loss.js';
 export * from './wizard.js';
 export * from './mode.js';
 export * from './network.js';

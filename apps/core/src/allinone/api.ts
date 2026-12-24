@@ -17,6 +17,7 @@ import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
+import { LOSS_API_ROUTES, lossQuestion, type LossDeps } from '../log-loss.js';
 import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
 import { PITS_API_ROUTES } from './pits-api.js';
@@ -48,6 +49,8 @@ export interface ApiDeps {
   now: () => number;
   /** Alliance selection and playoffs; absent where the core runs none. */
   playoffs?: Playoffs;
+  /** Results the event log lost (log-loss.ts); absent where nobody asks about them. */
+  loss?: LossDeps;
   /** The pit layout; absent where the core keeps none. */
   pits?: Pits;
 }
@@ -100,6 +103,12 @@ const ADMIN: Role[] = ['admin'];
 const SCORER: Role[] = ['scorer'];
 const ANY: Role[] = [];
 
+/** A start is the last moment a restore brings lost results back whole, so it asks once (log-loss.ts). */
+function startMatch(d: ApiDeps, c: Ctx): Reply {
+  const question = d.loss ? lossQuestion(d.loss.losses()) : null;
+  return question ? fail(409, question, undefined, { code: 'lostResults' }) : fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body)));
+}
+
 /** Every all-in-one route. The core's route table includes these. */
 export const API_ROUTES: readonly ApiRoute[] = [
   // Sign-in, codes, lockouts, event settings, the mode switch, and teams are the setup dashboard's (desk/api.ts).
@@ -138,7 +147,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: (d, c) => fromCommand(unload(d, c)) },
-  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.startMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: startMatch },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Aborts a match (Official).', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: (d, c) => fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
@@ -190,6 +199,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   ...PITS_API_ROUTES,
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
+  ...LOSS_API_ROUTES,
 ];
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {

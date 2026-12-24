@@ -144,6 +144,8 @@ export interface LogDamage {
   /** 0 when no entry in it could be read. */
   lastGoodSeq: number;
   lastGoodAt: string | null;
+  /** The file is whole, but a backup of the same event has results it lacks: the two are the same up to `lastGoodSeq`. */
+  parted?: boolean;
   /** The last entry a snapshot or a backup says it had. Absent when nothing says more was in it. */
   missingThrough?: number;
   /** Matches with a result there that the event does not have now, in the short form. */
@@ -154,6 +156,10 @@ export interface LogDamage {
   onlyLook?: boolean;
   /** The backup folder could not be read, so there may be a backup that has them. */
   backupsUnread?: boolean;
+  /** The desk chose to play on without these results, so a start does not ask again. */
+  goOn?: boolean;
+  /** A person confirmed that these results are lost, so nothing warns of them any more. */
+  confirmedLost?: boolean;
 }
 
 /** A setup file that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
@@ -175,6 +181,8 @@ export interface CoreHealth {
   unsavedKept?: boolean;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
+  /** True when no start and no later backup could compare this event with its backups yet. Absent from an older core. */
+  backupsUnread?: boolean;
   /** Setup files this start found damaged and replaced. Absent from an older core. */
   setupRepairs?: SetupRepair[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */

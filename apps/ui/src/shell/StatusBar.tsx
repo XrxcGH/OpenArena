@@ -9,7 +9,7 @@
  */
 
 import { useRef } from 'react';
-import type { DeskInfo, OpenArenaState } from '@openarena/domain';
+import { lossOpen, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
 import { coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
@@ -62,7 +62,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {h ? (
           <>
             <span className="statusbar-item">{short ? `Screens ${h.screensConnected}` : `Screens ${h.screensConnected} connected`}</span>
-            {h.logOk ? (
+            {h.logOk && h.logDamage?.some(lossOpen) ? null : h.logOk ? (
               <span className="statusbar-item">✓ Log OK</span>
             ) : folded ? null : (
               <span className="statusbar-item">

@@ -17,6 +17,7 @@ import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { EventBar } from './shell/EventBar.js';
+import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
@@ -296,6 +297,7 @@ export function App() {
           ) : null}
           <div className="page-wrap">
             <main className="page page-anim" key={page.id} tabIndex={-1} aria-label={page.label}>
+              <LogLossNotice page={page.id} />
               <Page state={state} />
             </main>
           </div>
@@ -317,6 +319,7 @@ export function App() {
           {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
           {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
+          <LogLossAsk />
           <SignInAsk />
         </DeskContext.Provider>
       ) : (

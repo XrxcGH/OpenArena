@@ -19,6 +19,7 @@ import {
 import { useDesk } from '../desk.js';
 import { robotControlOffered } from '../lib/program.js';
 import { usePoll } from '../pages/allinone/client.js';
+import { logLossSays } from './LogLoss.js';
 import { Card } from './pageKit.js';
 import './Readiness.css';
 
@@ -88,6 +89,7 @@ export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: Read
     defaultCode: desk.adminCode.isDefault,
     scorers: live ? live.stations.map((s) => ({ label: s.label, here: s.here })) : null,
     screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station, ...(s.sound === undefined ? {} : { sound: s.sound }) })) : null,
+    logLoss: logLossSays(desk),
     backup: live?.backup ? { label: live.backup.label, sameDrive: live.backup.sameDrive, lastOk: live.backup.lastOk } : null,
     robot: { offered: robotControlOffered(desk), setting: state.robot.setting?.value ?? 'off' },
   };

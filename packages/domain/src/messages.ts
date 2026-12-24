@@ -170,6 +170,13 @@ export const MESSAGES = {
   'log.missingEntered': m('log.missingEntered', 'Every match with a result in it has a result again. The event went on since, so do not restore the backup in {path}: that would take out newer entries.', 'Keep that backup and that file.'),
   'log.backupsUnread': m('log.backupsUnread', 'OpenArena could not read the backup folder, so there may be a backup that has more.', 'Connect the backup drive, then open Reports before the next match and check the backup there.'),
   'log.missingNoBackup': m('log.missingNoBackup', 'OpenArena found no backup that has them.', 'Check the results against the paper score sheets, enter any missing match again, and keep that file.'),
+  'log.parted': m('log.parted', 'A backup of this event has entries that the event log lacks. The two are the same up to entry {seq}.', ''),
+  'log.askMissing': m('log.askMissing', 'The event log lost results: {matches}.', ''),
+  'log.askDamaged': m('log.askDamaged', 'The event log is damaged, so results may be missing.', ''),
+  'log.askBackup': m('log.askBackup', 'A backup still has them. Once another match starts, a restore would take that match out again.', 'Restore the backup first, or start without the lost results and enter them again later.'),
+  'log.askUnread': m('log.askUnread', 'OpenArena could not read the backup folder, so a backup may still have them.', 'Connect the backup drive and restart OpenArena first, or start without them and enter them again later.'),
+  'log.askPaper': m('log.askPaper', 'OpenArena knows no backup that has them.', 'You can start now. Enter them again from the paper score sheets.'),
+  'log.backupsNotCompared': m('log.backupsNotCompared', 'OpenArena could not read the backup folder when this event opened, so it does not know whether a backup has results that are missing here.', 'Connect the backup drive, then press Back up now.'),
   'log.snapshotFailed': m('log.snapshotFailed', 'OpenArena could not save the file that makes it start faster. Every score is still in the event log.', 'Free disk space or check the drive.'),
 
   // Field system mode.

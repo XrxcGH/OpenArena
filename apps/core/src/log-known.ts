@@ -4,7 +4,7 @@
  * whole. Nothing here changes a file, and no copy is used by itself: a person restores a backup.
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AnyEnvelope } from '@openarena/event-log';
@@ -33,6 +33,11 @@ export interface KnownLog {
 export interface KnownLogs {
   /** By the name of the log file. */
   logs: Map<string, KnownLog>;
+  /**
+   * Backups of the same event that went another way than the log here, by the name of the log file, at the place where
+   * they part. An older version, or a start without the backup drive, went on after a cut without a word.
+   */
+  parted: Map<string, KnownLog & { sharedSeq: number; sharedAt: string | null }>;
   /** The backup folder, or a backup in it, did not answer or could not be read. */
   backupsUnread: boolean;
 }
@@ -72,16 +77,16 @@ function setUpAt(dir: string): string | null {
   return new EventFolder(dir).readJsonSafe<{ wizardCompletedAt?: string | null }>('event.json')?.wizardCompletedAt ?? null;
 }
 
-/** A log file as it is now, and its size. */
-type LogHere = LogReadResult & { bytes: number };
+/** A log file as it is now, read and as bytes. */
+type LogHere = LogReadResult & { bytes: Buffer };
 
-function logHere(folder: EventFolder, stream: string): LogHere {
+function logHere(folder: EventFolder, stream: string): LogHere | null {
   const file = folder.path('logs', streamFileName(stream));
   try {
-    return { ...readStreamFile(file, stream), bytes: existsSync(file) ? statSync(file).size : 0 };
+    return { ...readStreamFile(file, stream), bytes: existsSync(file) ? readFileSync(file) : Buffer.alloc(0) };
   } catch {
     // Opening the log says what is wrong with it. Until then no backup has more.
-    return { events: [], damaged: false, tornTail: false, bytes: Infinity };
+    return null;
   }
 }
 
@@ -91,32 +96,40 @@ function logHere(folder: EventFolder, stream: string): LogHere {
  * core logs each backup after it is made, so a log that nothing happened to is never the start of its backup. Throws
  * when the backup cannot be read.
  */
-async function fromBackup(folder: EventFolder, base: string, stream: string, here: LogHere, dir: string, name: string): Promise<KnownLog | null> {
+async function fromBackup(folder: EventFolder, base: string, stream: string, here: LogHere, dir: string, name: string): Promise<(KnownLog & { sharedSeq?: number; sharedAt?: string | null }) | null> {
   const file = join('logs', streamFileName(stream));
   try {
-    const { length } = await readFile(join(dir, file));
-    // The usual case, and a quick one: a whole log with everything its backup has.
-    if (!here.damaged && length <= here.bytes) return null;
+    const bytes = await readFile(join(dir, file));
+    // The usual case, and a quick one: a whole log that starts with everything its backup has.
+    if (!here.damaged && here.bytes.length >= bytes.length && bytes.equals(here.bytes.subarray(0, bytes.length))) return null;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
   const mine = here.events;
   const theirs = readStreamFile(join(dir, file), stream).events;
-  const last = mine.at(-1);
-  if (theirs.length <= mine.length || (last ? theirs[last.seq - 1]!.id !== last.id : setUpAt(dir) === null || setUpAt(dir) !== setUpAt(folder.root))) return null;
+  let same = 0;
+  while (same < mine.length && same < theirs.length && mine[same]!.id === theirs[same]!.id) same += 1;
+  if (same === theirs.length) return null;
+  // No shared start: another event with the same key, unless nothing here can be read and the setup is the same one.
+  if (same === 0 && (mine.length > 0 || setUpAt(dir) === null || setUpAt(dir) !== setUpAt(folder.root))) return null;
+  const parts = same < mine.length;
+  // A restore put an older backup back on purpose, here or in the event that this backup is of.
+  if (parts && [...mine.slice(same), ...theirs.slice(same)].some((e) => e.type === 'desk.backup.restored')) return null;
   const all = readStreams(new EventFolder(dir), base);
   return {
     throughSeq: theirs.length,
     backup: { name, path: dir, writtenAt: backupInfo(dir).writtenAt, throughSeq: theirs.length },
     inBackup: new Set(all.map((e) => e.id)),
     results: resultsIn(replay(all, initialState())),
+    ...(parts ? { sharedSeq: same, sharedAt: mine[same - 1]?.at ?? null } : {}),
   };
 }
 
 /** Reads what is known of each stream of an event. `target` null: no backups to look in. */
 export async function knownLogs(folder: EventFolder, base: string, eventKey: string, target: { path: string; isDefault: boolean } | null): Promise<KnownLogs> {
   const known = new Map<string, KnownLog>();
+  const parted: KnownLogs['parted'] = new Map();
   // A log file that is gone leaves its snapshot, and the first one may be only in a backup.
   const streams = [base];
   for (let n = 2; [folder.path('logs', streamFileName(streamName(base, n))), snapshotFile(folder, streamName(base, n))].some((f) => existsSync(f)); n += 1) streams.push(streamName(base, n));
@@ -133,7 +146,7 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
     if (more.backup && more.backup.throughSeq > (have.backup?.throughSeq ?? 0)) Object.assign(have, { backup: more.backup, inBackup: more.inBackup });
   };
   for (const stream of streams) add(stream, fromSnapshot(folder, stream));
-  if (!target) return { logs: known, backupsUnread: false };
+  if (!target) return { logs: known, parted, backupsUnread: false };
   const here = new Map(streams.map((s) => [s, logHere(folder, s)]));
   let late = false;
   let unread = false;
@@ -146,17 +159,20 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
     });
     for (const name of names.filter((x) => x === first || (x.startsWith(`${first}-`) && /^\d+$/.test(x.slice(first.length + 1))))) {
       for (const stream of streams) {
-        const found = await fromBackup(folder, base, stream, here.get(stream)!, join(target.path, name), name).catch(() => {
+        const mine = here.get(stream);
+        if (!mine) continue;
+        const found = await fromBackup(folder, base, stream, mine, join(target.path, name), name).catch(() => {
           unread = true;
           return null;
         });
         if (late) return;
-        add(stream, found);
+        if (found?.sharedSeq === undefined) add(stream, found);
+        else if (found.throughSeq > (parted.get(streamFileName(stream))?.throughSeq ?? 0)) parted.set(streamFileName(stream), { ...found, sharedSeq: found.sharedSeq, sharedAt: found.sharedAt ?? null });
       }
     }
   };
   late = !(await endsWithin(look(), BACKUP_WAIT_MS));
-  return { logs: known, backupsUnread: unread || late };
+  return { logs: known, parted, backupsUnread: unread || late };
 }
 
 /**
@@ -165,24 +181,40 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
  */
 const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(pits|schedule)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
 
-/** The damaged logs, each with what is known to be missing from it and from the results now. At most one says to restore its backup. */
-export function withMissing(damaged: readonly LogDamage[], { logs, backupsUnread }: KnownLogs, state: OpenArenaState, entries: () => readonly AnyEnvelope[]): LogDamage[] {
-  if (damaged.length === 0) return [];
+/** The known results the event does not have now, or has only in an older form, in the short form. */
+function missingFrom(k: KnownLog, state: OpenArenaState): string[] {
+  const matches: string[] = [];
+  for (const [key, was] of k.results) {
+    const now = state.matches.byKey[key];
+    const there = now?.state === 'posted' || (now?.state === 'committed' && !was.posted);
+    if (!there || (state.scoring.results[key]?.eventId ?? '') < was.score) matches.push(was.name);
+  }
+  return matches;
+}
+
+/**
+ * The damaged logs, each with what is known to be missing from it and from the results now, and every log that lacks
+ * results a backup of it has. At most one says to restore its backup.
+ */
+export function withMissing(damaged: readonly LogDamage[], { logs, parted, backupsUnread }: KnownLogs, state: OpenArenaState, entries: () => readonly AnyEnvelope[]): LogDamage[] {
+  if (damaged.length === 0 && parted.size === 0) return [];
   const all = entries();
+  const staffWentOn = (inBackup: ReadonlySet<string> | undefined): boolean => all.some((e) => STAFF_ENTRY.test(e.type) && !inBackup?.has(e.id));
   const out = damaged.map((damage): LogDamage => {
     const unread = backupsUnread ? { backupsUnread } : {};
     const k = logs.get(damage.file);
     if (!k || k.throughSeq <= damage.lastGoodSeq) return { ...damage, ...unread };
-    const matches: string[] = [];
-    for (const [key, was] of k.results) {
-      const now = state.matches.byKey[key];
-      const there = now?.state === 'posted' || (now?.state === 'committed' && !was.posted);
-      if (!there || (state.scoring.results[key]?.eventId ?? '') < was.score) matches.push(was.name);
-    }
+    const matches = missingFrom(k, state);
     const { backup, inBackup } = k;
-    const wentOn = backup !== null && all.some((e) => STAFF_ENTRY.test(e.type) && !inBackup?.has(e.id));
+    const wentOn = backup !== null && staffWentOn(inBackup);
     return { ...damage, missingThrough: k.throughSeq, missingMatches: matches, backup, ...(wentOn ? { onlyLook: true } : {}), ...(backup ? {} : unread) };
   });
+  for (const [file, k] of parted) {
+    const missingMatches = missingFrom(k, state);
+    // The damage of the same file says it already.
+    if (missingMatches.length === 0 || out.some((d) => d.file === file && d.backup)) continue;
+    out.push({ file, parted: true, lastGoodSeq: k.sharedSeq, lastGoodAt: k.sharedAt, missingThrough: k.throughSeq, missingMatches, backup: k.backup, ...(staffWentOn(k.inBackup) ? { onlyLook: true } : {}) });
+  }
   // The newest file's backup also has what was entered after the older damage.
   const newest = [...out].reverse().find((d) => d.backup);
   return out.map((d) => (d.backup && d !== newest ? { ...d, onlyLook: true } : d));
