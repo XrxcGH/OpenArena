@@ -120,7 +120,7 @@ export interface ScheduleSlice {
 
 export interface SavedDay {
   plan: DayPlan;
-  /** Counts the changes, so two windows never overwrite each other. */
+  /** Counts the changes and the new times, so two windows never overwrite each other and a newer sheet has a higher number. */
   rev: number;
   change: string;
   at: string;

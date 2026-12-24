@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskDaySaved, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDaySaved, DeskDayTimes, DeskScheduleEdited, ScheduleGenerated, SchedulePublished } from '@openarena/event-log';
 import { noShowsBefore, type ScheduleEditChange } from '@openarena/domain';
 import type { DayPlan, QualityCheck, ScheduleDraft, ScheduleEdit, ScheduleFitFacts, ScheduleRequest, ScheduleSlice, ScheduledMatch, Side } from '@openarena/domain';
 
@@ -34,6 +34,10 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
     // A draft made from the plan is not a change to undo.
     const previous = d.draftId ? before?.previous : before?.plan;
     return { ...slice, day: { plan: d.plan as DayPlan, rev: d.rev, change: d.change, at: ev.at, ...(previous ? { previous } : {}), ...(d.draftId ? { draftId: d.draftId } : {}) } };
+  }
+  if (ev.type === 'desk.day.times') {
+    const { rev } = ev.data as unknown as DeskDayTimes;
+    return slice.day && rev > slice.day.rev ? { ...slice, day: { ...slice.day, rev } } : slice;
   }
   if (ev.type === 'desk.schedule.edited') {
     // The matches slice takes the new sides from match.scheduled; this keeps the record of the change.

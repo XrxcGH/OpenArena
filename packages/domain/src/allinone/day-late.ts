@@ -3,8 +3,8 @@
  * this works out when each one will start now, and what a late day can give up.
  *
  * A late day never drops a qualification match. Fun matches go first. Then
- * breaks, awards and lunch get shorter, down to the host's own least times.
- * What is still missing after that is how much later the day ends.
+ * breaks and awards get shorter, down to the host's own least times. Lunch
+ * keeps its length. What is still missing is how much later the day ends.
  */
 
 import { ulidTime } from '@openarena/event-log';
@@ -69,6 +69,13 @@ export interface DayRun extends DayResult {
   today: number;
 }
 
+/**
+ * How much of a block must have been free of matches to count as held. A match
+ * its teams were told for after the block shows that the event has moved on, so
+ * a shorter pause is enough there than before a match that was due earlier.
+ */
+const HELD = { due: 0.75, next: 0.5 };
+
 /** The published day from here on: played matches stay, the others start as soon as their given time, the field, the teams and the blocks allow. */
 export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | { problem: string } {
   const c = dayContext(plan, s);
@@ -77,36 +84,61 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
   const cycleMs = plan.cycleSec * 1000;
   const spacingMs = cycleMs / s.fieldIds.length;
   const restMs = (s.matchSec + plan.restMin * 60) * 1000;
-  const todo: Array<{ block: DayBlock; day: number } & Span> = c.fixed.flatMap((list, day) => list.map((f) => ({ ...f, day })));
+  /** The blocks that hold matches back and are still to come, in the order they stand in. */
+  const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.map((f) => ({ ...f, day, fixed: true })));
   const afterMatch = plan.blocks.filter((b) => b.place.at === 'match').sort((a, b) => (a.place.at === 'match' && b.place.at === 'match' ? a.place.number - b.place.number : 0));
   const around: TimedBlock[] = [];
   const fieldFree = new Map<string, number>();
   const rested = new Map<string, number>();
   const expected: Record<string, number> = {};
-  const starts: number[] = [];
-  /** When the last field is clear, by day. */
+  const starts: number[] = Array.from({ length: facts.matches.length }, () => NaN);
+  /** When the last field is clear and the last placed block is over, by day. */
   const clear = new Map<number, number>();
+  /** The same for matches alone. */
+  const played = new Map<number, number>();
+  /** Where the blocks went, by day. */
+  const placed: Span[][] = plan.days.map(() => []);
   let prev: { start: number; given: number } | null = null;
   let late = 0;
   /** No waiting match seen yet. */
   let next = true;
 
-  const place = (o: (typeof todo)[number]) => {
-    // A block at a clock time waits for the match on the field, and keeps its length.
-    const start = Math.max(o.from, clear.get(o.day) ?? -Infinity);
-    const end = start + (o.to - o.from);
-    around.push({ id: o.block.id, kind: o.block.kind, title: o.block.title, day: o.day, start, end, fixed: true });
+  // A block waits for the match on the field and for the block before it, and keeps its length.
+  const startOf = (o: (typeof todo)[number]): number => Math.max(o.from, clear.get(o.day) ?? -Infinity);
+  const place = (o: (typeof todo)[number], by = Infinity) => {
+    const start = startOf(o);
+    const end = Math.min(by, start + (o.to - o.from));
+    around.push({ id: o.block.id, kind: o.block.kind, title: o.block.title, day: o.day, start, end, ...(o.fixed ? { fixed: true } : {}) });
     if (o.block.kind === 'lunch') putInside(c, around, o.block, start, o.day);
     todo.splice(todo.indexOf(o), 1);
+    placed[o.day]!.push({ from: start, to: end });
+    clear.set(o.day, end);
     return end;
   };
+  /** A match really started: the blocks held before it are over. One that was hardly begun is still to come, at its full length. */
+  const begun = (t: number, given: number) => {
+    const day = dayAt(c, t);
+    for (;;) {
+      const o = todo[0];
+      if (!o || o.day > day) break;
+      if (o.day === day) {
+        const free = t - startOf(o);
+        if (free <= 0 || free < (o.to - o.from) * (given < o.from ? HELD.due : HELD.next)) break;
+      }
+      place(o, o.day === day ? t : Infinity);
+    }
+  };
 
-  for (const [i, m] of facts.matches.entries()) {
+  // What was played goes first, as it happened: a match that was left out still waits behind it.
+  const all = [...facts.matches.entries()];
+  const started = all.filter(([, m]) => m.started !== null).sort(([, a], [, b]) => a.started! - b.started!);
+  const lastGiven = started[started.length - 1]?.[1].given ?? -Infinity;
+  let told = false;
+  for (const [i, m] of [...started, ...all.filter(([, x]) => x.started === null)]) {
     let t: number;
     if (m.started !== null) {
       t = m.started;
-      const day = dayAt(c, t);
-      for (const o of todo.filter((x) => x.day < day || (x.day === day && x.from < t))) place(o);
+      begun(t, m.given);
     } else {
       t = Math.max(m.given, now, fieldFree.get(m.fieldId) ?? -Infinity, ...m.teams.map((x) => rested.get(x) ?? -Infinity));
       if (prev) t = Math.max(t, prev.start + Math.min(spacingMs, Math.max(0, m.given - prev.given)));
@@ -117,7 +149,10 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
         const end = place(o);
         if (o.day === day) t = Math.max(t, end);
       }
-      if (next) late = t - m.given;
+      if (!told && m.given >= lastGiven) {
+        late = t - m.given;
+        told = true;
+      }
       next = false;
       expected[m.key] = t;
     }
@@ -126,39 +161,47 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     // A match that is over has left its field by now.
     const off = m.started !== null && !m.over ? Math.max(t + c.busyMs, now) : t + c.busyMs;
     clear.set(day, Math.max(clear.get(day) ?? -Infinity, off));
+    played.set(day, Math.max(played.get(day) ?? -Infinity, off));
     fieldFree.set(m.fieldId, t + cycleMs);
     for (const team of m.teams) rested.set(team, t + restMs);
-    starts.push(t);
+    starts[i] = t;
     prev = { start: t, given: m.given };
-    // Blocks that follow a match hold the next one.
+    // Blocks that follow a match hold the next one. They go after a block at a clock time that is in the way, as in the plan.
     for (const b of afterMatch.filter((x) => x.place.at === 'match' && x.place.number === m.number && i < facts.matches.length - 1)) {
-      const from = clear.get(day)!;
-      const to = from + blockSec(plan, b, s) * 1000;
-      around.push({ id: b.id, kind: b.kind, title: b.title, day, start: from, end: to });
-      clear.set(day, to);
-      for (const f of new Set([...s.fieldIds, ...fieldFree.keys()])) fieldFree.set(f, Math.max(fieldFree.get(f) ?? -Infinity, to));
+      const ms = blockSec(plan, b, s) * 1000;
+      let from = clear.get(day)!;
+      for (const o of todo) if (o.day === day && from + ms > o.from && from < o.to) from = o.to;
+      const before = todo.findIndex((o) => o.day > day || (o.day === day && o.from >= from));
+      todo.splice(before < 0 ? todo.length : before, 0, { block: b, day, fixed: false, from, to: from + ms });
     }
   }
   const last = facts.matches[facts.matches.length - 1];
   const gone = afterMatch.filter((b) => b.place.at === 'match' && b.place.number >= (last?.number ?? 0));
   const qDay = plan.selection?.day ?? plan.days.length - 1;
-  const hasMatches = clear.has(qDay);
+  const hasMatches = played.has(qDay);
   // A day whose matches ran on past its own end carries the rest with it.
-  const from = clear.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity);
-  const spans = c.fixed.map((_, day) => todo.filter((o) => o.day === day).map((o) => ({ from: Math.max(o.from, clear.get(day) ?? -Infinity), to: Math.max(o.from, clear.get(day) ?? -Infinity) + (o.to - o.from) })));
-  const after = runAfter(c, from, hasMatches, spans, gone, facts.live);
+  const from = played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity);
+  // A playoff match can start in a block too.
+  for (const t of Object.values(facts.live.played).sort((a, b) => a - b)) {
+    begun(t, t);
+    const day = dayAt(c, t);
+    clear.set(day, Math.max(clear.get(day) ?? -Infinity, t + c.busyMs));
+  }
+  while (todo.length > 0) place(todo[0]!);
+  const after = runAfter(c, from, hasMatches, placed, gone, facts.live);
   const today = dayAt(c, now);
   // With every qualification match played, the day's end against the same day on time says how late it is.
   if (next && last && today >= qDay) {
     const onTime = runAfter(c, last.given + c.busyMs, hasMatches, c.fixed, gone);
     late = (after.ends.get(today) ?? 0) - (onTime.ends.get(today) ?? 0);
   }
-  for (const o of [...todo]) place(o);
   around.push(...openingBlocks(c), ...after.blocks);
   for (let day = 0; day < qDay; day += 1) {
-    let t = clear.get(day) ?? c.first[day]!;
+    let t = played.get(day) ?? c.first[day]!;
     for (const b of plan.blocks.filter((x) => x.place.at === 'dayEnd' && x.place.day === day)) {
-      const end = t + blockSec(plan, b, s) * 1000;
+      const ms = blockSec(plan, b, s) * 1000;
+      for (const f of placed[day]!) if (t + ms > f.from && t < f.to) t = f.to;
+      const end = t + ms;
       around.push({ id: b.id, kind: b.kind, title: b.title, day, start: t, end });
       t = end;
     }
@@ -197,7 +240,7 @@ interface Shorter {
   set: (plan: DayPlan, min: number) => DayPlan;
 }
 
-/** What may get shorter today, in the order it does: breaks, playoff breaks, awards, then lunch. */
+/** What may get shorter today, in the order it does: breaks, playoff breaks, then awards. Never lunch. */
 function shorterToday(plan: DayPlan, s: DaySeason, run: DayRun, now: number): Shorter[] {
   const ahead = new Map(run.blocks.filter((b) => b.day === run.today && b.start > now).map((b) => [b.id, b]));
   const block = (b: DayBlock, least: number): Shorter => ({ name: b.title, have: b.min, least, set: (p, min) => ({ ...p, blocks: p.blocks.map((x) => (x.id === b.id ? { ...x, min } : x)) }) });
@@ -214,11 +257,6 @@ function shorterToday(plan: DayPlan, s: DaySeason, run: DayRun, now: number): Sh
   const lastDay = playoffs?.day ?? plan.selection?.day ?? plan.days.length - 1;
   if (lastDay === run.today && plan.awards.length > 0 && (ahead.has('awards') || !run.blocks.some((b) => b.id === 'awards'))) {
     out.push({ name: 'Each award', have: Math.max(...plan.awards.map((a) => a.min)), least: plan.least.awardMin, set: (p, min) => ({ ...p, awards: p.awards.map((a) => ({ ...a, min: Math.min(a.min, min) })) }) });
-  }
-  // A lunch is held open by the fun matches inside it, so they go out before it gets shorter.
-  for (const b of plan.blocks.filter((x) => x.kind === 'lunch' && ahead.has(x.id))) {
-    const own = block(b, plan.least.lunchMin);
-    out.push({ ...own, have: Math.round(blockSec(plan, b, s) / 60), set: (p, min) => own.set({ ...p, blocks: p.blocks.filter((x) => !(x.place.at === 'lunch' && x.place.block === b.id)) }, min) });
   }
   return out.filter((x) => x.have > x.least);
 }
@@ -273,7 +311,7 @@ export function lateWays(plan: DayPlan, s: DaySeason, facts: DayFacts): DayWay[]
     });
   if (cut.length > 0) ways.push({ id: 'fun', title: `${lineNumber(cut.length, 'fun match', 'fun matches')} less`, lines: [...funLines(best.plan), 'Breaks and awards stay'], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
 
-  // Then breaks, awards and lunch, each only as far as it helps.
+  // Then breaks and awards, each only as far as it helps.
   if (past(best.run, today) > 0) {
     const lines: string[] = [];
     for (const item of shorterToday(best.plan, s, best.run, now)) {
@@ -302,12 +340,11 @@ export interface NewTime {
   start: number;
 }
 
-/** The match times that change when a way or a changed plan is published: later ones only, in whole minutes. A match on the field keeps its time. */
+/** The match times that change when a way or a changed plan is published: later ones only, in whole minutes. Less than a minute is no new time, and a match on the field keeps its own. */
 export function newTimes(facts: DayFacts, run: DayRun): NewTime[] {
   return facts.matches.flatMap((m) => {
     const t = run.expected[m.key];
-    if (t === undefined || m.loaded) return [];
-    const start = Math.ceil(t / MIN - 1e-6) * MIN;
-    return start > m.given ? [{ matchKey: m.key, number: m.number, was: m.given, start }] : [];
+    if (t === undefined || m.loaded || t - m.given < MIN - 1) return [];
+    return [{ matchKey: m.key, number: m.number, was: m.given, start: Math.ceil(t / MIN - 1e-6) * MIN }];
   });
 }

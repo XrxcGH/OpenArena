@@ -162,9 +162,9 @@ export class Day {
     const changes = newTimes(facts, way.run).map((c) => ({ matchKey: c.matchKey, scheduledStart: formatAt(new Date(c.start)) }));
     const byRole = byOf(actor, ['admin', 'desk']);
     const events: AnyEnvelope[] = [];
-    let rev = saved.rev;
+    // The number is printed on every sheet, so new times always get a new one.
+    const rev = saved.rev + 1;
     if (input.way !== 'plan') {
-      rev += 1;
       events.push(this.#write('desk.day.saved', { rev, plan: way.plan, change: way.title, byRole }, byRole));
     }
     if (changes.length > 0) events.push(this.#write('desk.day.times', { rev, changes }, byRole));
