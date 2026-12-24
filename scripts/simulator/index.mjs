@@ -173,11 +173,11 @@ const actions = {
 control = createControl({
   corePort: port,
   brandDir: join(surfacesDir, 'shared', 'brand'),
-  devices: () => ({ screens: sim.viewer, desk: sim.desk, ref: sim.ref, ...Object.fromEntries(Object.entries(sim.tablets).map(([id, d]) => [`score-${id.toLowerCase()}`, d])) }),
+  devices: () => ({ screens: sim.viewer, desk: sim.desk, ref: sim.ref, ...Object.fromEntries(Object.entries(sim.tablets).map(([id, d]) => [`score-${id.toLowerCase()}`, d])), ...Object.fromEntries(Object.entries(sim.referees).map(([id, d]) => [`ref-${id.toLowerCase()}`, d])) }),
   view: () => ({
     ...sim.view(),
     folder,
-    screens: screensOf({ surfacesDir, stations: sim.stations, hold: speed === 0 ? SHORT_HOLD_S : null }).map((s) => ({ ...s, url: `http://${s.device}.localhost:${port + 1}${s.path}` })),
+    screens: screensOf({ surfacesDir, stations: sim.crew?.scorers ?? [], referees: Object.entries(sim.referees).map(([refereeId, d]) => ({ refereeId, label: d.name })), hold: speed === 0 ? SHORT_HOLD_S : null }).map((s) => ({ ...s, url: `http://${s.device}.localhost:${port + 1}${s.path}` })),
   }),
   act: async (action, value) => (Object.hasOwn(actions, action) ? ((await actions[action](value)) ?? null) : 'The simulator does not know that.'),
 });

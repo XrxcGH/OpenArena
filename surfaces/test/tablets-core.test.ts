@@ -121,8 +121,12 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await b.run(`document.querySelector('.stp button[aria-label=More]').click()`);
     await says('EVERY 3');
     expect(core.state().crew!.rotation['1']).toMatchObject({ qualification: 3 });
+    // The owner's order at the start: RED NEAR goes to RED FAR. The head referee turns it around, and back.
+    await says('RED NEAR Referee 4 then RED FAR');
+    await press('CLOCKWISE');
+    await says('RED NEAR Referee 4 then BLUE NEAR');
+    expect(core.state().crew!.rotation['1']).toEqual({ qualification: 3, playoff: 2, direction: 'clockwise' });
     await press('COUNTERCLOCKWISE');
-    // RED NEAR goes to RED FAR now, not to BLUE NEAR.
     await says('RED NEAR Referee 4 then RED FAR');
     expect(core.state().crew!.rotation['1']).toEqual({ qualification: 3, playoff: 2, direction: 'counterclockwise' });
     await shot('places');
@@ -148,6 +152,11 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
 
     await be('ref4', '/s/ref/');
     await says('TELEOP CLIMB');
+    // EMERGENCY calls the desk, and the match goes on.
+    await b.run(`document.querySelector('.cs-call').click()`);
+    for (let i = 0; i < 30 && !(await b.run(`document.querySelector('.cs-says').textContent`)).startsWith('THE DESK IS CALLED'); i += 1) await wait(100);
+    expect(core.state().calls).toMatchObject([{ from: 'ref4', label: 'RED NEAR', matchKey: first, answeredAt: null }]);
+    expect(core.state().matches.byKey[first]!.state).toBe('running');
     await press('L3');
     await press('MAJOR');
     await says('Major');

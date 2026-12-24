@@ -1,6 +1,7 @@
 // The simulated event: its crew, its settings, and the walk through the steps.
 // It only talks to the core over its routes.
 
+import { daySeason, firstDayPlan, shapeFromProfile, solveDay } from '@openarena/domain';
 import { has } from './routes.mjs';
 import { Device } from './crew.mjs';
 import { MARK } from './guard.mjs';
@@ -14,13 +15,20 @@ const KEPT_LINES = 200;
 const HERE_MS = 5000;
 const RETRY_LABEL = 'This step did not work. The simulation tries it again after Next step';
 
-/** A time as the core reads it, with this computer's offset. */
-function localIso(ms) {
-  const d = new Date(ms);
-  const offset = -d.getTimezoneOffset();
-  const two = (n) => String(n).padStart(2, '0');
-  const abs = Math.abs(offset);
-  return `${new Date(ms + offset * 60_000).toISOString().slice(0, 19)}.000${offset < 0 ? '-' : '+'}${two(Math.floor(abs / 60))}:${two(abs % 60)}`;
+/** The date and the time of day in a time zone. */
+function dayAndTime(ms, timeZone) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
+/** A whole event has to fit in the day. Later than 9 here, the event is held where it is about 8 in the morning now. */
+export function eventZone(ms, here = Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC') {
+  const { time } = dayAndTime(ms, here);
+  if (time >= '05:00' && time < '09:00') return here;
+  let ahead = 8 - new Date(ms).getUTCHours();
+  if (ahead < -12) ahead += 24;
+  // The sign of these names is the other way around.
+  return ahead === 0 ? 'UTC' : `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
 }
 
 /** The key of a simulated event. The core has to start with it. */
@@ -38,6 +46,9 @@ export class Simulation {
   done = {};
   finished = false;
   stations = [];
+  /** The referee tablets, by seat. */
+  referees = {};
+  crew = null;
   #seq = 0;
   #here = null;
 
@@ -85,8 +96,8 @@ export class Simulation {
   async setUpEvent() {
     const range = this.profile.fixtureTeamRange;
     await this.admin.must('/api/wizard/admin-code', { code: this.code, confirm: this.code });
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
-    const today = localIso(Date.now()).slice(0, 10);
+    this.timeZone = eventZone(Date.now());
+    const today = dayAndTime(Date.now(), this.timeZone).date;
     await this.admin.must('/api/event/settings', {
       settings: {
         eventKey: eventKeyOf(this.program),
@@ -94,7 +105,7 @@ export class Simulation {
         shortName: MARK,
         startDate: today,
         endDate: today,
-        timeZone,
+        timeZone: this.timeZone,
         programId: this.program,
         seasonPackId: this.profile.defaultPackId,
         eventTier: 'standard',
@@ -114,7 +125,7 @@ export class Simulation {
     // Every sixth name is long, so a screen with too little room shows it.
     const names = this.teams.map((t, i) => (i % 6 === 5 ? `Test Team ${i + 1} with a very long name` : `Test Team ${i + 1}`));
     await this.admin.must('/api/teams/import', { csv: ['number,displayName', ...this.teams.map((t, i) => `${t},${names[i]}`)].join('\n') });
-    this.say('Admin', `${this.name}: ${this.teams.length} test teams.`);
+    this.say('Admin', `${this.name}: ${this.teams.length} test teams. Its time zone is ${this.timeZone}.`);
   }
 
   async placePits() {
@@ -127,53 +138,100 @@ export class Simulation {
     this.say('Admin', 'Every team has a pit.');
   }
 
+  /** The admin makes the crew and a link for every tablet; each tablet joins with its own. The head referee takes the job with the PIN. */
   async signInCrew() {
     await this.desk.signIn();
     await this.ref.signIn();
+    const { starting } = await this.admin.get('/api/crew');
+    const setup = { ...starting, headReferee: 'tablet' };
+    const [field] = setup.fields;
+    const names = Object.fromEntries(field.referees.map((r, i) => [r.refereeId, `Test Referee ${i + 1}`]));
+    await this.admin.must('/api/crew/setup', { setup, names });
+    this.crew = field;
+    const seat = async (seatId, name) => {
+      const { path } = await this.admin.must('/api/crew/link', { seatId });
+      const tablet = new Device(name, { base: this.base, roles: [], code: this.code });
+      await tablet.must('/api/crew/join', { token: decodeURIComponent(path.split('#join=')[1]) });
+      return tablet;
+    };
+    for (const r of field.referees) this.referees[r.refereeId] = await seat(r.refereeId, names[r.refereeId]);
+    for (const s of field.scorers) this.tablets[s.stationId] = await seat(s.stationId, s.label);
+    // A PIN of this event only, five digits from its code.
+    const pin = String(10_000 + ([...this.code].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 90_000, 7)));
+    await this.admin.must('/api/crew/pin', { pin, confirm: pin, code: this.code });
+    await this.ref.must('/api/head-referee/claim', { fieldId: field.fieldId, pin });
     const { pack, stations, practiceShape } = await this.viewer.get('/api/pack');
     Object.assign(this, { pack, stations, shape: practiceShape });
-    for (const st of stations) {
-      this.tablets[st.stationId] = new Device(st.label, { base: this.base, roles: ['scorer'], code: this.code });
-      await this.tablets[st.stationId].signIn();
-    }
     await this.checkIn();
     this.#here = setInterval(() => void this.checkIn().catch(() => undefined), HERE_MS);
     this.#here.unref();
-    this.say('Desk', `The desk, the head referee and ${stations.length} scorers are signed in.`);
+    this.say('Desk', `The desk, the head referee, ${field.referees.length} referees and ${field.scorers.length} scorers are signed in.`);
   }
 
-  /** Every scorer tablet says it is here. A station somebody took with a real tablet stays theirs. */
+  /** The head referee looks at who stands where, and says after how many matches they move. */
+  async placeReferees() {
+    const { fields } = await this.ref.get('/api/crew');
+    const [{ rotation, now }] = fields;
+    if (rotation.qualification > 0 || rotation.playoff > 0) await this.ref.must('/api/crew/rotation', { fieldId: this.crew.fieldId, qualification: 2, playoff: 3 });
+    this.say('Head referee', `The referees start at ${now.map((p) => p.label).join(', ')}.${rotation.qualification > 0 ? ' They move after every 2 matches.' : ' They stay.'}`);
+  }
+
+  /** Every tablet says it is here, as its page does all day. */
   async checkIn() {
-    await Promise.all(this.stations.map((st) => this.tablets[st.stationId].post('/api/score/presence', { stationId: st.stationId })));
+    await Promise.all([
+      ...this.crew.scorers.map((s) => this.tablets[s.stationId].post('/api/score/presence', { stationId: s.stationId })),
+      ...Object.values(this.referees).map((r) => r.get('/api/referee/context')),
+      this.ref.get('/api/review'),
+    ]);
   }
 
-  async enter(station, matchKey, values, final) {
-    const r = await this.tablets[station.stationId].post('/api/score/entry', { matchKey, stationId: station.stationId, device: `sim-${station.stationId}`, seq: (this.#seq += 1), values, final });
+  /** Who stands at each place now: the referee's tablet, by place. */
+  async places() {
+    const out = {};
+    for (const tablet of Object.values(this.referees)) {
+      const { you } = await tablet.get('/api/referee/context');
+      if (you) out[you.placeId] = tablet;
+    }
+    return out;
+  }
+
+  /** One tablet sends its count. A place with boxes is scored by the referee who stands there (`places`). */
+  async enter(station, matchKey, values, final, places = {}) {
+    const tablet = this.tablets[station.stationId] ?? places[station.stationId];
+    if (!tablet) throw new Error(`Nobody stands at ${station.label}.`);
+    const r = await tablet.post('/api/score/entry', { matchKey, stationId: station.stationId, device: `sim-${station.stationId}`, seq: (this.#seq += 1), values, final });
     // Late for a match that just stopped, or a person has the station: no error, as on a real tablet.
     if (!r.ok && !['entriesClosed', 'stationTaken'].includes(r.code)) throw new Error(`${station.label}: ${[r.says, ...(r.problems ?? [])].join(' ')}`);
   }
 
+  /** The desk plans the day; the plan makes the schedule. */
   async makeSchedule() {
-    const { periods, fieldResetSec } = this.pack;
-    const matchSec = Math.max(...periods.map((p) => p.endSec));
-    // The next match every whole minute, with a little more than the field reset.
-    const cycleTimeSec = Math.ceil((matchSec + fieldResetSec + 60) / 60) * 60;
-    const perMatch = this.shape.sides.length * this.shape.teamsPerSide;
-    const count = Math.ceil((this.teams.length * this.matchesPerTeam) / perMatch);
-    this.lunchAfter = Math.ceil(count / 2);
+    const { event } = await this.state();
+    const season = daySeason(this.pack, shapeFromProfile(this.profile, []), event.settings);
+    const { date } = dayAndTime(this.pace.now(), this.timeZone);
     // Check-in and practice come first.
     const first = Math.ceil((this.pace.now() + 15 * 60_000) / 300_000) * 300_000;
-    const lunch = first + this.lunchAfter * cycleTimeSec * 1000;
-    const { result } = await this.admin.must('/api/schedule/generate', {
-      matchesPerTeam: this.matchesPerTeam,
-      cycleTimeSec,
-      seed: this.seed,
-      startAt: localIso(first),
-      iterations: 20_000,
-      breaks: [{ kind: 'lunch', startsAt: localIso(lunch), endsAt: localIso(lunch + this.lunchMin * 60_000), label: 'Lunch' }],
+    const at = (ms) => dayAndTime(ms, this.timeZone).time;
+    const plan = firstDayPlan(season, { startDate: date, endDate: date, teams: this.teams.length });
+    const count = Math.ceil((this.teams.length * this.matchesPerTeam) / season.perMatch);
+    this.lunchAfter = Math.ceil(count / 2);
+    const lunch = Math.ceil((first + this.lunchAfter * plan.cycleSec * 1000) / 300_000) * 300_000;
+    Object.assign(plan, {
+      days: [{ date, doors: at(this.pace.now()), first: at(first), stop: '23:00', closes: null }],
+      mostEach: this.matchesPerTeam,
+      blocks: plan.blocks.map((b) => (b.kind === 'lunch' ? { ...b, min: this.lunchMin, place: { at: 'time', day: 0, time: at(lunch) } } : b)),
     });
-    await this.admin.must('/api/schedule/publish', { draftId: result.draftId, acceptFailedChecks: true });
-    this.say('Admin', `The schedule has ${count} matches, one every ${cycleTimeSec / 60} minutes.`);
+    const solved = solveDay(plan, season);
+    if (solved.each !== this.matchesPerTeam) this.say('Desk', `The day has room for ${solved.each} matches for each team.`);
+    await this.desk.must('/api/day/save', { plan, rev: 0, change: 'The first plan' });
+    this.say('Desk', `The day plan is saved: first match ${at(first)}, lunch ${at(lunch)}.`);
+    const made = await this.admin.must('/api/day/schedule');
+    this.say('Admin', made.says);
+    await this.admin.must('/api/day/publish', { rev: made.day.rev, acceptFailedChecks: true });
+    const { matches } = await this.state();
+    const starts = matches.order.map((k) => matches.byKey[k].match).filter((m) => m.level === 'qualification').map((m) => Date.parse(m.scheduledStart));
+    this.lunchAfter = starts.filter((t) => t < lunch).length;
+    this.say('Admin', `The schedule has ${starts.length} matches, one every ${plan.cycleSec / 60} minutes.`);
   }
 
   // ---- During the day ----
