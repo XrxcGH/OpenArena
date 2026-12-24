@@ -1,0 +1,163 @@
+/**
+ * The event's settings on this page. A press shows at once and is saved a
+ * moment later, so ten presses of plus are one change. What was not saved
+ * stays on the page until it is, or until the person puts it back.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RuleValue, SettingArea, SettingRow } from '@openarena/domain';
+import { settingWords } from '@openarena/domain';
+import { get, post } from '../allinone/client.js';
+
+export type Draft = Record<string, RuleValue | null>;
+export interface UndoStep {
+  words: string;
+  values: Draft;
+}
+
+const WAIT_MS = 700;
+const POLL_MS = 3000;
+
+/** The rows with the values typed here laid over them, so every page shows one answer. */
+export function withDraft(rows: readonly SettingRow[], draft: Draft): SettingRow[] {
+  return rows.map((r) => {
+    if (!(r.key in draft)) return r;
+    const value = draft[r.key] ?? r.start;
+    return { ...r, value, words: settingWords(r, value), changed: r.officialValue !== null && value !== r.officialValue };
+  });
+}
+
+/** What UNDO says: the one setting, or how many. */
+export const undoWords = (rows: readonly SettingRow[], draft: Draft): string => {
+  const keys = Object.keys(draft);
+  // An event level brings its bonus numbers with it, so it is the one change the person made.
+  const key = 'event.tier' in draft ? 'event.tier' : keys.length === 1 ? keys[0] : undefined;
+  const row = rows.find((r) => r.key === key);
+  return row ? `${row.label}, ${row.words} to ${settingWords(row, draft[row.key] ?? row.start)}` : `${keys.length} CHANGES`;
+};
+
+/** The changed settings that a reset puts back, and those it skips because they are locked. */
+export function resetList(rows: readonly SettingRow[], areas?: readonly SettingArea[]): { back: SettingRow[]; locked: SettingRow[] } {
+  const changed = rows.filter((r) => r.changed && (!areas || areas.includes(r.area)));
+  const free = (r: SettingRow) => r.lockState.open && !r.lockState.needsCode;
+  return { back: changed.filter(free), locked: changed.filter((r) => !free(r)) };
+}
+
+export interface Rules {
+  rows: SettingRow[] | null;
+  /** Why the list cannot be read. */
+  problem: string | null;
+  /** Why the last change is not saved. It is still on the page. */
+  notSaved: string | null;
+  saving: boolean;
+  undo: UndoStep | null;
+  set: (key: string, value: RuleValue | null) => void;
+  /** Saves a list at once, as one change. True when it was saved. */
+  apply: (values: Draft, more?: { reason: string; adminCode: string }) => Promise<string | null>;
+  fix: (key: string, value: RuleValue, more: { reason: string; adminCode: string; headRefereeAgreed: boolean }) => Promise<string | null>;
+  undoLast: () => void;
+  tryAgain: () => void;
+  putBack: () => void;
+}
+
+export function useRules(): Rules {
+  const [rows, setRows] = useState<SettingRow[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>({});
+  const [notSaved, setNotSaved] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [steps, setSteps] = useState<UndoStep[]>([]);
+  const now = useRef({ rows, draft, busy: false });
+  now.current.rows = rows;
+  now.current.draft = draft;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const read = useCallback(async () => {
+    const r = await get('/api/event/rules');
+    // An answer from before a save would put the old values back for a moment.
+    if (now.current.busy) return;
+    if (r.ok) {
+      setRows(r.settings as SettingRow[]);
+      setProblem(null);
+    } else setProblem(r.says ?? 'OpenArena could not read the settings.');
+  }, []);
+  useEffect(() => {
+    void read();
+    const t = setInterval(() => void read(), POLL_MS);
+    return () => clearInterval(t);
+  }, [read]);
+
+  /** Sends one list. The reason it was refused, or null. */
+  const send = useCallback(async (path: string, values: Draft, body: object, isUndo = false): Promise<string | null> => {
+    const before = now.current.rows ?? [];
+    now.current.busy = true;
+    setSaving(true);
+    const r = await post(path, body);
+    now.current.busy = false;
+    setSaving(false);
+    if (!r.ok) return r.status === 0 ? 'NO ANSWER FROM OPENARENA' : (r.says ?? 'NOT SAVED');
+    const after = r.settings as SettingRow[];
+    setRows(after);
+    // Only what is still as it was sent: a press made while it was on its way stays.
+    setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in values) || values[k] !== v)));
+    const level = before.find((b) => b.key === 'event.tier')?.value !== after.find((a) => a.key === 'event.tier')?.value;
+    // A bonus that only followed the level follows it back.
+    const was = Object.fromEntries(before.filter((b) => after.find((a) => a.key === b.key)?.value !== b.value && !(level && b.kind === 'goal' && b.value === b.start)).map((b) => [b.key, b.value]));
+    if (!isUndo && Object.keys(was).length > 0) setSteps((s) => [...s.slice(-19), { words: undoWords(after, was), values: was }]);
+    return null;
+  }, []);
+
+  const listOf = (values: Draft) => ({ changes: Object.entries(values).map(([key, value]) => ({ key, value })) });
+
+  const flush = useCallback(async () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (now.current.busy || Object.keys(now.current.draft).length === 0) return;
+    setNotSaved(await send('/api/event/rules', now.current.draft, listOf(now.current.draft)));
+  }, [send]);
+  // Leaving the page saves what is still waiting.
+  useEffect(() => () => {
+    if (timer.current) void flush();
+  }, [flush]);
+  // A press made while a save was on its way is sent after it.
+  useEffect(() => {
+    if (!saving && !notSaved && !timer.current && Object.keys(draft).length > 0) void flush();
+  }, [saving, notSaved, draft, flush]);
+
+  return {
+    rows: rows && withDraft(rows, draft),
+    problem,
+    notSaved,
+    saving: saving || (Object.keys(draft).length > 0 && !notSaved),
+    // A step whose setting locked since can only be fixed, not undone.
+    undo: steps.at(-1) && Object.keys(steps.at(-1)!.values).every((k) => rows?.some((r) => r.key === k && r.lockState.open && !r.lockState.needsCode)) ? steps.at(-1)! : null,
+    set: (key, value) => {
+      setNotSaved(null);
+      const saved = rows?.find((r) => r.key === key)?.value;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        void flush();
+      }, WAIT_MS);
+      setDraft((d) => {
+        const { [key]: _old, ...rest } = d;
+        return value === saved && !now.current.busy ? rest : { ...rest, [key]: value };
+      });
+    },
+    apply: async (values, more) => send('/api/event/rules', values, { ...listOf(values), ...more }),
+    fix: async (key, value, more) => send('/api/event/rules/fix', { [key]: value }, { change: { key, value }, ...more }),
+    undoLast: () => {
+      const last = steps.at(-1);
+      if (!last) return;
+      void send('/api/event/rules', last.values, listOf(last.values), true).then((why) => {
+        if (why === null) setSteps((s) => s.slice(0, -1));
+        else setNotSaved(why);
+      });
+    },
+    tryAgain: () => void flush(),
+    putBack: () => {
+      setDraft({});
+      setNotSaved(null);
+    },
+  };
+}

@@ -219,8 +219,10 @@ async function refresh() {
   }
   offline = false;
   context = r;
-  if ((r.packName ?? '') !== seasonFor) {
-    seasonFor = r.packName ?? '';
+  // Another season, or this event's own points changed.
+  const seasonIs = `${r.packName ?? ''} ${r.rulesSeq ?? 0}`;
+  if (seasonIs !== seasonFor) {
+    seasonFor = seasonIs;
     fetchSeason().then((v) => {
       season = v;
       render();

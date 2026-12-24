@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, says, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -504,10 +504,15 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
   };
   let waiting = options.openFailed?.stops ?? null;
+  /** The pack another event plays by, with its own match lengths. */
+  const playedPack = (s: OpenArenaState): SeasonPack | null => {
+    const base = packs.pack(s.event.settings?.seasonPackId);
+    return base && packWithRules(base, s.event.rules, s.event.settings?.eventTier);
+  };
   /** The matches a Stop All here at `at` stops in the event that waits to open. null: its log could not be read, so any. */
   const stoppedThere = (at: number): MatchRecord[] | null => {
     const left = waiting?.state;
-    return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, packs.pack(left.event.settings?.seasonPackId), at)) : null;
+    return left ? Object.values(left.matches.byKey).filter((r) => r.state === 'running' && !ranOut(r, playedPack(left), at)) : null;
   };
   if (home) {
     bus.subscribe((ev) => {
@@ -725,6 +730,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
     teamListProblems: (teams) => engine.teamListProblems(teams.map((t) => t.number)),
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
+    seasonPack: () => engine.seasonPack(),
     now: nowFn,
   });
   const api = {
@@ -770,8 +776,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     clients,
     screens,
     api,
-    // The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
-    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs()),
+    // With this event's own lengths and points. The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
+    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p))),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),

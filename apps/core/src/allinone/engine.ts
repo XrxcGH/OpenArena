@@ -37,6 +37,7 @@ import {
   sidesPlayed,
   outcomeWords,
   overLimit,
+  packWithRules,
   planScheduleEdit,
   offeredCycleSec,
   planScheduleFit,
@@ -174,6 +175,9 @@ export class Engine {
   /** The schedule being worked out now, or null. One at a time, so a second one does not slow the event down. */
   #making: { stopped: boolean } | null = null;
 
+  /** The last pack made from the event's own values, so each is made once. */
+  #made: { base: SeasonPack; rules: object; tier: string | undefined; pack: SeasonPack } | null = null;
+
   constructor(private readonly d: EngineDeps) {
     for (const [stationId, device] of Object.entries(d.holders?.load() ?? {})) if (typeof device === 'string') this.claims.set(stationId, { device, seenAt: this.d.now().getTime() });
   }
@@ -190,7 +194,18 @@ export class Engine {
     return this.state.event.settings;
   }
 
+  /** The season as this event plays it: the pack with the event's own values in it. */
   pack(): SeasonPack | null {
+    const base = this.seasonPack();
+    const { rules } = this.state.event;
+    if (!base || !rules) return base;
+    const tier = this.settings()?.eventTier;
+    if (this.#made?.base !== base || this.#made.rules !== rules || this.#made.tier !== tier) this.#made = { base, rules, tier, pack: packWithRules(base, rules, tier) };
+    return this.#made.pack;
+  }
+
+  /** The season pack as it was published. */
+  seasonPack(): SeasonPack | null {
     return this.d.packs.pack(this.settings()?.seasonPackId);
   }
 

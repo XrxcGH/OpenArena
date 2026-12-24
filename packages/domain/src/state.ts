@@ -92,6 +92,10 @@ export interface ScoringSlice {
 /** The event's settings (event.json), as last saved through the log. */
 export interface EventSlice {
   settings: EventSettings | null;
+  /** The values this event set for itself, by setting key (settings/rules.ts). Absent until the first one is saved. */
+  rules?: Record<string, number | string>;
+  /** The log number of the last change to them, so a screen knows to read the season again. */
+  rulesSeq?: number;
 }
 
 export interface TeamsSlice {

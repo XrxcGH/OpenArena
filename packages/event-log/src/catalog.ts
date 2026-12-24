@@ -435,6 +435,16 @@ export interface DeskEventSet {
   byRole: string;
 }
 
+/** Values this event set for itself (match lengths, points, bonus goals). `to` null: back to the season's own value. */
+export interface DeskSettingsApplied {
+  changes: Array<{ key: string; from: number | string | null; to: number | string | null }>;
+  byRole: string;
+  reason?: string;
+  /** FIX A MISTAKE: changed after the lock, and the head referee said yes at the desk. */
+  fix?: true;
+  headRefereeAgreed?: true;
+}
+
 /** The team list: team-level fields only, never people. */
 export interface DeskTeamsSet {
   teams: Array<{ number: TeamNumber; displayName: string; shortName: string; pronunciation: string; city: string; region: string; pitLocation: string }>;
@@ -965,6 +975,7 @@ export interface EventPayloads {
   'desk.mode.changed': DeskModeChanged;
   'desk.score.dispute': DeskScoreDispute;
   'desk.event.set': DeskEventSet;
+  'desk.settings.applied': DeskSettingsApplied;
   'desk.teams.set': DeskTeamsSet;
   'desk.pits.set': DeskPitsSet;
   'desk.score.stationLost': DeskScoreStationLost;
@@ -1078,6 +1089,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.mode.changed': 'private',
   'desk.score.dispute': 'private',
   'desk.event.set': 'private',
+  'desk.settings.applied': 'private',
   'desk.teams.set': 'private',
   'desk.pits.set': 'private',
   'desk.score.stationLost': 'private',
@@ -1183,6 +1195,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.mode.changed': ['byRole', 'afterMatch'],
   'desk.score.dispute': ['matchKey', 'team', 'state'],
   'desk.event.set': ['settings', 'byRole'],
+  'desk.settings.applied': ['changes', 'byRole'],
   'desk.teams.set': ['teams', 'byRole'],
   'desk.pits.set': ['action', 'areas', 'placements', 'seed', 'teams', 'byRole'],
   'desk.score.stationLost': ['matchKey', 'stationId', 'reason', 'byRole'],

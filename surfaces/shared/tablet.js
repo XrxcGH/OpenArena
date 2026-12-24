@@ -242,7 +242,10 @@ export function startTablet(options) {
   connect({
     onState: (state) => {
       if (state.live && typeof state.live === 'object') tabletLiveScores = { ...state.live };
+      const rules = last && state.event?.rulesSeq !== last.event?.rulesSeq;
       show(state);
+      // The event changed its own lengths or points: read the season again.
+      if (rules) fetchSeason().then((v) => { season = v; if (last) show(last); }, () => undefined);
     },
     onUrgent: (change) => {
       if (last) show(change(last));

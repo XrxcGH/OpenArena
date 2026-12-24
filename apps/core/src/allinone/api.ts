@@ -234,7 +234,7 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device, c.actor) : 'free';
-  return ok({ mode: state.mode, packName: pack?.gameName ?? null, stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
+  return ok({ mode: state.mode, packName: pack?.gameName ?? null, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}), stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
 }
 
 function reviewView(d: ApiDeps, c: Ctx): Reply {

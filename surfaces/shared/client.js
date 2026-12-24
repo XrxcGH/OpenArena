@@ -50,7 +50,7 @@ export async function fetchSeason() {
 
 /**
  * Reads the season now, and again when the open event has another season
- * pack. Returns the function that takes each public state.
+ * pack or its own lengths or points changed. Returns the function that takes each public state.
  * @param {(season: any) => void} onSeason
  * @returns {(state: any) => void}
  */
@@ -59,6 +59,8 @@ export function followSeason(onSeason) {
   let asked = null;
   /** @type {string | null} */
   let have = null;
+  /** The last change to the event's own values this page has read the season for. Null: none yet. @type {number | null} */
+  let rules = null;
   /** @param {string | null} packId */
   const load = (packId) => {
     asked = packId;
@@ -70,13 +72,17 @@ export function followSeason(onSeason) {
       () => {
         // The page works without it. The next state asks again.
         asked = null;
+        rules = null;
       },
     );
   };
   load(null);
   return (state) => {
     const packId = state?.event?.seasonPackId;
-    if (packId && packId !== asked && packId !== have) load(packId);
+    const seq = state?.event?.rulesSeq ?? 0;
+    // The first state may be newer than the first read, so an event with its own values is read once more.
+    if (packId && ((packId !== asked && packId !== have) || seq !== (rules ?? 0))) load(packId);
+    if (packId) rules = seq;
   };
 }
 

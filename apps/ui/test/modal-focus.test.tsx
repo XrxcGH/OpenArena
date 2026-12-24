@@ -146,6 +146,8 @@ const find = (what: string, by: (e: El) => boolean) => {
   return e;
 };
 const button = (label: string) => find(label, (e) => e.nodeName === 'BUTTON' && e.textContent === label);
+/** One part of the Event page, from its first page. */
+const tile = (title: string) => find(title, (e) => e.nodeName === 'BUTTON' && e.textContent.startsWith(title));
 const field = (id: string) => find(id, (e) => e.attrs.get('id') === id);
 const codeField = () => find('Admin code', (e) => e.attrs.get('aria-label') === 'Admin code');
 const click = (e: El) => {
@@ -182,6 +184,7 @@ describe('the sign-in over another dialog', () => {
       desk(),
       () => <ui.EventPage state={state} />,
       async () => {
+        await click(tile('FIELD SYSTEM'));
         await click(button('Switch mode'));
         await type(field('sw-reason'), 'League asked');
         await type(field('sw-code'), 'Kestrel-Harbor-42');
@@ -237,6 +240,7 @@ describe('two desks on the Event page', () => {
     const page = () => <ui.EventPage state={initialState()} />;
     const event = desk().event!;
     await draw(desk(), page);
+    await click(tile('EVENT DETAILS'));
     await type(field('ev-host'), 'Shop crew');
     await draw(desk({ event: { ...event, name: 'Shop finals' } }), page);
     expect(props(field('ev-name')).value).toBe('Shop finals');
