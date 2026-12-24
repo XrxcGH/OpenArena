@@ -1,9 +1,9 @@
 /** The score cards and ranking point goals a posted result shows: they add up to the score, for every pack. */
 import { readFileSync, readdirSync } from 'node:fs';
-import { computeSideScores, randomBreakdown } from '@openarena/domain';
+import { computeSideScores, emptyBreakdown, randomBreakdown } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { describe, expect, it } from 'vitest';
-import { cardPoints, rpGoals, scoreCards } from '../src/score-cards.js';
+import { cardPoints, pieceCounter, piecesOf, rpGoals, scoreCards } from '../src/score-cards.js';
 
 const DIR = new URL('../../../packages/schemas/data/packs/', import.meta.url);
 const packs = readdirSync(DIR).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')) as SeasonPack);
@@ -24,7 +24,20 @@ describe('score cards', () => {
 
   it('name the parts a viewer knows, fouls last', () => {
     expect(scoreCards(pack('frc-2026-rebuilt')).map((c) => c.label)).toEqual(['AUTO FUEL', 'TELEOP FUEL', 'CLIMB', 'FOUL PTS']);
-    expect(scoreCards(pack('ftc-2026-27-biobuzz')).map((c) => c.label)).toEqual(['LEAVE + PARK', 'HIVE', 'FLOWERS', 'GARDEN', 'FOUL PTS']);
+    expect(scoreCards(pack('ftc-2026-27-biobuzz')).map((c) => c.label)).toEqual(['HIVE', 'FLOWERS', 'GARDEN', 'LEAVE + PARK', 'FOUL PTS']);
+  });
+
+  it('count the game piece of the season for the live score', () => {
+    const of = (id: string, values: Record<string, number>) => {
+      const p = pack(id);
+      const b = emptyBreakdown(p, [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }] as never);
+      Object.assign(b.sides.red!.values, values);
+      const counter = pieceCounter(p)!;
+      return [counter.label, piecesOf(counter, b, 'red'), piecesOf(counter, b, 'blue')];
+    };
+    expect(of('frc-2026-rebuilt', { autoFuel: 12, teleopFuel: 46, majorFouls: 2 })).toEqual(['FUEL', 58, 0]);
+    expect(of('ftc-2026-27-biobuzz', { autoTips: 1, teleopTips: 3, gardenElements: 9 })).toEqual(['TIPS', 4, 0]);
+    expect(pieceCounter(pack('frc-2026-alliance-score'))).toBeNull();
   });
 
   it('take the ranking point goals of the event tier, and leave out one with no number', () => {

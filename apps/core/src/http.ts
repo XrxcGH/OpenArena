@@ -10,9 +10,10 @@ import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicCards, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
+import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
@@ -96,7 +97,7 @@ export interface ServerDeps {
   bus: EventBus;
   getState: () => OpenArenaState;
   /** The last live score per open match (side totals only). Absent: screens get no live score in public state. */
-  getLive?: () => Record<string, Array<{ id: string; score: number }>>;
+  getLive?: () => Record<string, LiveSides>;
   getStream: () => string;
   /** When this core started: screens reload when it changes, since a new core may serve another event's log under the same stream. */
   startedAt?: string;
@@ -226,15 +227,21 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
  * a team whose disqualification a correction took back.
  * A result with no breakdown (copied from a field system) gets no parts.
  */
-export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined): Record<string, MatchResult> {
+export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined, playoffs?: OpenArenaState['playoffs']): Record<string, MatchResult> {
   const out: Record<string, MatchResult> = {};
   for (const [k, { wasThere: _wasThere, ...r }] of Object.entries(results)) {
     if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) {
-      out[k] = r;
+      out[k] = publicResult(playoffs, r);
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cardPoints: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
+    const zero = zeroedSides(playoffs, k, r);
+    const withParts = r.sides.map((s) => {
+      if (!scores[s.id]) return s;
+      const points = cardPoints(pack, scores[s.id]!.contributions);
+      return { ...s, parts: scores[s.id]!.parts, cardPoints: zero.includes(s.id) ? points.map(() => 0) : points };
+    });
+    out[k] = publicResult(playoffs, { ...r, sides: withParts });
   }
   return out;
 }
@@ -243,23 +250,24 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
  * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of matches not
  * posted yet, the last ones shown before the commit. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
  */
-export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
+export function publicState(full: OpenArenaState, live: Record<string, LiveSides> = {}, pack: SeasonPack | null = null, unposted = false) {
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const pits = publicPits(state);
   const cards = publicCards(state);
   const waiting = unpostedMatches(full);
-  const openLive: Record<string, Array<{ id: string; score: number }>> = {};
+  const openLive: Record<string, LiveSides> = {};
+  const moves = rankMoves(state, pack);
   for (const [k, sides] of Object.entries(live)) {
     const s = state.matches.byKey[k]?.state;
-    if (s === 'running' || s === 'scoring' || s === 'underReview' || waiting.has(k)) openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
+    if (s === 'running' || s === 'scoring' || s === 'underReview' || waiting.has(k)) openLive[k] = sides.map((x) => ({ id: x.id, score: x.score, ...(x.pieces !== undefined ? { pieces: x.pieces } : {}) }));
   }
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
     matches: state.matches,
-    results: publicResults(state.scoring.results, pack),
-    rankings: state.rankings,
+    results: publicResults(state.scoring.results, pack, state.playoffs),
+    rankings: { ...state.rankings, ...(moves ? { moves } : {}) },
     alerts: state.alerts,
     event: state.event.settings
       ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}) }
@@ -283,11 +291,44 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
  * are the reviewer's own words and may name a person, so they stay in the log
  * and off the feed. The scorer tablets get a send back's reason from their own route.
  */
-export function forViewers(e: AnyEnvelope): AnyEnvelope {
+export function forViewers(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
+  if (e.type === 'score.final' || e.type === 'score.corrected') e = withoutPlayed(e, playoffs);
   if (e.type !== 'score.corrected' && e.type !== 'score.review.decided') return e;
   if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
   return { ...e, data } as unknown as AnyEnvelope;
+}
+
+/** A result event with 0 for a disqualified playoff alliance, and never the score it had. */
+function withoutPlayed(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
+  const data = e.data as unknown as ScoreFinal;
+  const { playedScores, ...pack } = (data.pack ?? {}) as Partial<CommitPack>;
+  const zero = zeroedSides(playoffs, data.matchKey, { sides: data.sides.map((s) => ({ ...s, disqualified: pack.dq?.[s.id] ?? [] })), ...(pack.cards ? { cards: pack.cards } : {}), ...(playedScores ? { playedScores } : {}) });
+  if (zero.length === 0) return playedScores ? ({ ...e, data: { ...data, pack } } as unknown as AnyEnvelope) : e;
+  const without = <T,>(by: Record<string, T> | undefined) => Object.fromEntries(Object.entries(by ?? {}).filter(([id]) => !zero.includes(id)));
+  const sides = data.sides.map((s) => (zero.includes(s.id) ? { ...s, score: 0 } : s));
+  const { breakdown: _breakdown, ...rest } = pack;
+  return { ...e, data: { ...data, sides, ...(data.result ? { result: resultFlag(Object.fromEntries(sides.map((s) => [s.id, s]))) } : {}), pack: { ...rest, aggregates: without(pack.aggregates), rp: without(pack.rp) } } } as unknown as AnyEnvelope;
+}
+
+/**
+ * How the last posted qualification match moved its teams: the rank each of them had without it. A team with no match
+ * before it had no rank to move from. Kept until a result changes.
+ */
+let lastMoves: { results: unknown; matchKey: string; pack: SeasonPack; moves: { matchKey: string; before: Record<string, number> } } | null = null;
+export function rankMoves(state: OpenArenaState, pack: SeasonPack | null): { matchKey: string; before: Record<string, number> } | null {
+  if (!pack || !state.rankings.standings || state.mode.fieldMode !== 'allInOne') return null;
+  let last: OpenArenaState['matches']['byKey'][string] | null = null;
+  for (const r of Object.values(state.matches.byKey)) if (r.postedSeq !== undefined && (last?.postedSeq ?? 0) < r.postedSeq) last = r;
+  const matchKey = last?.match.matchKey;
+  if (!last || !matchKey || last.match.level !== 'qualification' || !state.scoring.results[matchKey]) return null;
+  if (lastMoves && lastMoves.results === state.scoring.results && lastMoves.matchKey === matchKey && lastMoves.pack === pack) return lastMoves.moves;
+  const { [matchKey]: _last, ...results } = state.scoring.results;
+  const rows = qualificationStandings(state, results, pack, state.event.settings?.eventKey ?? state.meta.eventKey ?? '').rows;
+  const mine = new Set(last.match.sides.flatMap((s) => s.teams));
+  const moves = { matchKey, before: Object.fromEntries(rows.filter((r) => mine.has(r.team) && r.matchesCounted > 0).map((r) => [r.team, r.rank])) };
+  lastMoves = { results: state.scoring.results, matchKey, pack, moves };
+  return moves;
 }
 
 /**
@@ -324,15 +365,15 @@ function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
 function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map(forViewers) };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map((e) => forViewers(e, state.playoffs)) };
 }
 
 /** Each event's text as viewers get it, made once and shared by every link. */
 const viewerTexts = new WeakMap<AnyEnvelope, string>();
-function viewerText(e: AnyEnvelope): string {
+function viewerText(e: AnyEnvelope, state: OpenArenaState): string {
   let text = viewerTexts.get(e);
   if (text === undefined) {
-    text = JSON.stringify(forViewers(e));
+    text = JSON.stringify(forViewers(e, state.playoffs));
     viewerTexts.set(e, text);
   }
   return text;
@@ -720,7 +761,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         const next = () => {
           if (!last) resend(stream, r.events.at(-1)!.seq, false);
         };
-        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map(viewerText);
+        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map((e) => viewerText(e, deps.getState()));
         // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
         if (texts.length === 0 && !first && !last) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
@@ -740,7 +781,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
-      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState())}}`);
       // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
       else if ((live || resending) && changesPublicState(event, deps.getState())) send({ t: 'reload', reason: 'setup' });
     });

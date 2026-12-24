@@ -493,7 +493,22 @@ describe('red cards in playoffs', () => {
     expect(result.sides[0]!.disqualified).toEqual(e.sides(matchKey).red);
     expect(result.result).toEqual({ winner: 'blue', tie: false });
     expect(e.state.playoffs.bracket.advanced).toMatchObject([{ winner: blue, loser: red }]);
-    expect((await e.public()).state.cards.alliances).toEqual({ [red!]: 'yellow' });
+    const { state, text } = await e.public();
+    expect(state.cards.alliances).toEqual({ [red!]: 'yellow' });
+    // Everyone else sees 0 for it, in every number, and nothing that says what it had.
+    const played = result.playedScores!.red!;
+    const [mine, other] = state.results[matchKey].sides;
+    expect(mine.parts.length).toBeGreaterThan(0);
+    expect([mine.score, mine.rankingPoints, ...mine.parts.map((p: any) => p.points), ...mine.cardPoints].filter((n) => n !== 0)).toEqual([{}]);
+    expect(Object.values(mine.aggregates).filter((n) => n !== 0)).toEqual([]);
+    expect(other.score).toBe(result.sides[1]!.score);
+    expect(state.playoffs.bracket.series.find((s: any) => s.matchKey === matchKey || s.seriesId === 'M1').scores).toMatchObject({ red: 0 });
+    expect(text).not.toContain('playedScores');
+    expect(text).not.toContain(`"score":${played}`);
+    const final = (await e.feed()).filter((x) => x.type === 'score.final' && x.matchKey === matchKey);
+    expect(final).toHaveLength(1);
+    expect(final[0].data.sides[0].score).toBe(0);
+    expect(JSON.stringify(final[0].data)).not.toMatch(new RegExp(`playedScores|breakdown|\\b${played}\\b`));
     e.sound();
   });
 
@@ -503,5 +518,102 @@ describe('red cards in playoffs', () => {
     expect(result.sides.map((s) => s.score)).toEqual([0, 0]);
     expect(result.outcome).toMatchObject({ winner: 'red', tie: false });
     e.sound();
+  });
+});
+
+describe('goals that take turns, in the season that has them', () => {
+  const e = new Event('goals');
+  let key: string;
+  /** Seconds into the match, on the clock of the core. */
+  const at = (sec: number) => {
+    e.skew += Date.parse(e.startedAt(key)!) + sec * 1000 - (Date.now() + e.skew);
+  };
+  const count = async (red: number | null, blue: number | null) => {
+    if (red !== null) ok(await e.score('redScorer', key, 'redScorer', { 's.red.autoFuel': red }, false));
+    if (blue !== null) ok(await e.score('blueScorer', key, 'blueScorer', { 's.blue.autoFuel': blue }, false));
+  };
+  const say = (who: string, first: unknown, startedAt = e.startedAt(key)) => e.on(who).post('/api/match/goal-first', { matchKey: key, startedAt, first });
+  const now = () => e.state.matches.byKey[key]!.goalFirst;
+  const load = async (n: number) => {
+    key = e.state.matches.order[n]!;
+    await e.run(key);
+  };
+  const finish = async () => {
+    at(170);
+    await e.end(key);
+  };
+
+  beforeAll(async () => {
+    await e.setUp('frc', 'frc-2026-rebuilt', 8, 3);
+    await e.crew();
+    for (const seat of ['ref1', 'ref2', 'ref3', 'ref4', 'redScorer', 'blueScorer']) await e.join(seat);
+    ok(await e.on('admin').post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
+    const head = await e.signIn('head', 'official');
+    ok(await head.post('/api/head-referee/claim', { fieldId: '1', pin: PIN }));
+  }, 60_000);
+  afterAll(() => e.core.close());
+
+  it('says nothing until AUTO is over and both sides sent a count, then the side with less FUEL is first', async () => {
+    await load(0);
+    at(12);
+    await count(5, 3);
+    expect(now()).toBeUndefined();
+    at(21);
+    await count(6, null);
+    expect(now()).toEqual({ side: 'blue', by: 'count' });
+    expect((await e.public()).state.matches.byKey[key].goalFirst).toEqual({ side: 'blue', by: 'count' });
+    // Level: the field picks, so nobody knows until a person says it.
+    await count(null, 6);
+    expect(now() ?? null).toBeNull();
+    await count(null, 8);
+    expect(now()).toEqual({ side: 'red', by: 'count' });
+    // The rule is in the pack, and the screens get it with the season.
+    expect(e.core.engine.pack()!.goalShifts).toMatchObject({ goal: 'HUB', inactiveFirst: 'most', periods: ['shift1', 'shift2', 'shift3', 'shift4'] });
+  });
+
+  it('stays as it is once the first shift runs, whatever the counts say, and a person can still change it', async () => {
+    at(40);
+    await count(20, null);
+    expect(now()).toEqual({ side: 'red', by: 'count' });
+    ok(await say('redScorer', 'blue'));
+    expect(now()).toEqual({ side: 'blue', by: 'scorer' });
+  });
+
+  it('is the word of the head referee from the first tap on, and never changes a score', async () => {
+    const before = e.core.log.lastSeq;
+    const totals = JSON.stringify(e.core.engine.liveTotals(key));
+    ok(await say('head', 'red'));
+    ok(await say('head', 'red'));
+    expect(e.types(before)).toEqual(['desk.match.goalFirst']);
+    expect(now()).toEqual({ side: 'red', by: 'referee' });
+    no(await say('blueScorer', 'blue'), 'headSetIt');
+    ok(await say('blueScorer', 'red'));
+    await count(1, null);
+    expect(now()).toEqual({ side: 'red', by: 'referee' });
+    await count(20, null);
+    expect(JSON.stringify(e.core.engine.liveTotals(key))).toBe(totals);
+    ok(await say('head', 'blue'));
+    expect(now()).toEqual({ side: 'blue', by: 'referee' });
+    e.sound();
+  });
+
+  it('refuses a referee tablet, a stranger, a wrong side, an earlier run, and a match that is over', async () => {
+    expect((await say('ref1', 'red')).status).toBe(403);
+    expect((await say('stranger', 'red')).status).toBeGreaterThanOrEqual(401);
+    expect((await say('head', 'green')).status).toBe(422);
+    no(await say('head', 'red', '2020-01-01T00:00:00.000Z'), 'earlierRun');
+    await finish();
+    expect((await say('head', 'red')).status).toBe(409);
+    expect(now()).toEqual({ side: 'blue', by: 'referee' });
+  });
+
+  it('puts the game pieces of both sides with the live score, and nothing more', async () => {
+    expect(e.core.engine.liveTotals(key)).toEqual([expect.objectContaining({ id: 'red', pieces: 20 }), expect.objectContaining({ id: 'blue', pieces: 8 })]);
+    let live: any;
+    for (let i = 0; i < 40 && !live?.some((s: any) => s.pieces === 20); i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      live = (await e.public()).state.live[key];
+    }
+    expect(live).toEqual([{ id: 'red', score: expect.any(Number), pieces: 20 }, { id: 'blue', score: expect.any(Number), pieces: 8 }]);
   });
 });

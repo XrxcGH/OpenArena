@@ -42,6 +42,8 @@ export interface Setup {
   flat?: Record<string, unknown>;
   match?: Any;
   live?: [number, number];
+  /** Whose goal the core has as active first, and who said so. */
+  goalFirst?: { side: string; by: string };
   entry?: Any;
   crew?: boolean;
   /** The desk no longer lists the match for a scorer: it was stopped, or it is played again. */
@@ -49,7 +51,7 @@ export interface Setup {
 }
 
 export const seasonOf = (p: any) => ({
-  pack: { packId: p.packId, gameName: p.gameName, fictional: false, periods: p.periods, clockAxis: p.clockAxis, sounds: p.sounds, stations: p.stations, scoringFields: p.scoringSchema.fields },
+  pack: { packId: p.packId, gameName: p.gameName, fictional: false, periods: p.periods, goalShifts: p.goalShifts ?? null, clockAxis: p.clockAxis, sounds: p.sounds, stations: p.stations, scoringFields: p.scoringSchema.fields },
   profile: { programId: p.programId, displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] },
 });
 
@@ -74,7 +76,7 @@ export function desk(o: Setup): Desk {
     down: false,
     answered: false,
     view,
-    state: stateWith([{ match, state: o.state, isReplay: false, period: null, startedAt } as any], {
+    state: stateWith([{ match, state: o.state, isReplay: false, period: null, startedAt, ...(o.goalFirst ? { goalFirst: o.goalFirst } : {}) } as any], {
       meta: { stream: 'openarena:demo', lastSeq: 10, eventKey: 'demo', program: p.programId },
       event: { name: 'Demo', seasonPackId: p.packId, fields: [{ fieldId: '1', label: 'Field 1' }] },
       ...(o.crew === false ? {} : { cards: {} }),
@@ -183,6 +185,8 @@ export const SCENES: Scene[] = [
   { name: '05e-referee-ready-asks', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [1, 2, 3, 4, 5, 6].map((i) => foul(i)) }), station: NEAR, flat: climbs }), tap: ['READY'] },
   { name: '05f-referee-count-only-thumbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { foulRecord: 'countOnly', fouls: [], count: { red: { minor: 2, major: 1 }, blue: { minor: 0, major: 0 } } }), station: NEAR, flat: climbs }) },
   { name: '06-head-match', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135] }) },
+  { name: '06e-head-goal-counted', page: 'ref', make: () => ({ at: 98, state: 'running', head: head('duringTheMatch'), live: [122, 135], goalFirst: { side: 'blue', by: 'count' } }) },
+  { name: '06f-head-goal-first', page: 'ref', make: () => ({ at: 25, state: 'running', head: head('duringTheMatch'), live: [122, 135], goalFirst: { side: 'blue', by: 'count' } }) },
   { name: '06c-head-places', page: 'ref', make: () => ({ at: null, state: 'loaded', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, state: 'loaded' } }) }), tap: ['PLACES'] },
   { name: '06d-head-between', page: 'ref', make: () => ({ at: null, state: 'scheduled', head: head('duringTheMatch', { match: null }) }) },
   { name: '07-head-review', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('thumbsMixed') }) },

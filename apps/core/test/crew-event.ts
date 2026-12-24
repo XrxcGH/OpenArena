@@ -177,6 +177,12 @@ export class Event {
     const r = await new Device(() => `http://127.0.0.1:${this.core.port}`).get('/api/public-state');
     return { state: r.body, text: r.text };
   }
+  /** Every event a screen gets. */
+  async feed(): Promise<any[]> {
+    const viewer = new Device(() => `http://127.0.0.1:${this.core.port}`);
+    const { stream } = (await viewer.get('/api/public-state')).body.meta;
+    return ok(await viewer.get(`/api/feed?stream=${encodeURIComponent(stream)}&afterSeq=0`)).events;
+  }
   /** The log alone gives this state again. */
   sound(): void {
     expect(stateDigestInput(replay([...this.core.log.previous, ...this.core.log.events], initialState()))).toBe(stateDigestInput(this.state));

@@ -28,7 +28,7 @@ const FIELD = 'North practice field';
 const FIELDS = [{ fieldId: '1', label: FIELD }, { fieldId: '2', label: 'South practice field' }];
 const CARD = 'Please stay in your seats. The field crew is fixing the net and will be done soon';
 
-type Opts = Partial<MatchRecord> & { level?: string; set?: number; number?: number; at?: number; field?: string };
+type Opts = Partial<MatchRecord> & { teams?: [string[], string[]]; level?: string; set?: number; number?: number; at?: number; field?: string };
 
 /** One event at `each` teams a side, with the words and numbers that take the most room. */
 function world(each: number, pack: any) {
@@ -40,23 +40,27 @@ function world(each: number, pack: any) {
   const red = side(1);
   const blue = side(1 + each);
   const rec = (key: string, state: string, o: Opts = {}): MatchRecord => {
-    const { level = 'qualification', set, number = 128, at = 0, field = '1', ...extra } = o;
-    return { match: { matchKey: key, level, number, ...(set ? { set } : {}), fieldId: field, scheduledStart: iso(now + at), sides: [{ id: 'red', teams: red }, { id: 'blue', teams: blue }] }, state, isReplay: false, period: null, startedAt: null, ...extra };
+    const { level = 'qualification', set, number = 128, at = 0, field = '1', teams: [r, b] = [red, blue], ...extra } = o;
+    return { match: { matchKey: key, level, number, ...(set ? { set } : {}), fieldId: field, scheduledStart: iso(now + at), sides: [{ id: 'red', teams: r }, { id: 'blue', teams: b }] }, state, isReplay: false, period: null, startedAt: null, ...(state === 'running' && pack.goalShifts ? { goalFirst: { side: 'red', by: 'count' } } : {}), ...extra };
   };
-  /** Three matches still to play, the first `at` ms from now. */
-  const later = (at: number) => [1, 2, 3].map((i) => rec(`later${i}`, 'scheduled', { number: 128 + i, at: at + (i - 1) * 7 * MIN }));
-  const league = { playoffs: { byMatch: Object.fromEntries(['now', 'later1', 'later2', 'later3'].map((k) => [k, { red: 8, blue: 5 }])) } };
+  /** Three matches still to play, the first `at` ms from now, each with other teams. */
+  const later = (at: number) => [1, 2, 3].map((i) => rec(`later${i}`, 'scheduled', { number: 128 + i, at: at + (i - 1) * 7 * MIN, teams: [0, each].map((n) => side(1 + 2 * each * i + n).map((t) => team((Number(t) - 99900) % 24))) as [string[], string[]] }));
+  const league = { playoffs: { byMatch: { now: { red: 8, blue: 5 }, later1: { red: 1, blue: 4 }, later2: { red: 6, blue: 2 }, later3: { red: 7, blue: 3 } } } };
   const show = (records: MatchRecord[], patch: Partial<PublicState> = {}, events: Shown['events'] = []): Shown => ({
     state: stateWith(records, {
       teams,
       event: { name: EVENT, fields: [{ fieldId: '1', label: FIELD }] },
-      rankings: { standings: { asOfMatch: null, official: true, rows: Object.keys(teams).map((t, i) => ({ rank: i + 1, team: t, matchesCounted: 12, wins: 10, losses: 11, ties: 1, rankingScore: 12.34 })) } },
+      rankings: {
+        standings: { asOfMatch: [...records].reverse().find((r) => r.state === 'posted' && r.match.level === 'qualification')?.match.matchKey ?? null, official: true, rows: Object.keys(teams).map((t, i) => ({ rank: i + 1, team: t, matchesCounted: 22, wins: i < 12 ? 11 : 10, losses: i < 12 ? 10 : 11, ties: 1, rankingScore: 5.96 - i * 0.18 })) },
+        moves: { matchKey: 'now', before: { [red[0]!]: 14, [red[1]!]: 1, [blue[0]!]: blue.length + 2, [blue[1]!]: 23 } },
+      },
       ...patch,
     }),
     season: { pack, profile: { programId: 'x', displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] } },
     events,
   });
-  const live = (r = 287, b = 264) => ({ live: { now: [{ id: 'red', score: r }, { id: 'blue', score: b }] } });
+  /** The live score with its game pieces: three digits, the most a match has. */
+  const live = (r = 287, b = 264) => ({ live: { now: [{ id: 'red', score: r, pieces: 158 }, { id: 'blue', score: b, pieces: 134 }] } });
   /** A match scored to these totals by the rules of the season, as the core commits it, so the points, the ranking points, and the score agree. A side with 0 scored nothing. */
   const scored = (totals: number[]) => {
     const raw = readPack(pack.packId);
@@ -91,10 +95,12 @@ function world(each: number, pack: any) {
       },
     } as unknown as PublicState['results'],
   });
-  /** The same result with the blue side's first team disqualified. */
-  const without = (r: ReturnType<typeof result>) => {
-    Object.assign(r.results.now!.sides[1]!, { disqualified: [blue[0]] });
-    return r;
+  /** The result with these alliances disqualified by a red card, as the core sends it: 0 in the score and in every part. */
+  const without = (r: ReturnType<typeof result>, ids = ['blue']) => {
+    for (const s of r.results.now!.sides as any[]) {
+      if (ids.includes(s.id)) Object.assign(s, { disqualified: [...s.teams], score: 0, rankingPoints: {}, parts: s.parts.map((p: any) => ({ ...p, points: 0 })), cardPoints: s.cardPoints.map(() => 0) });
+    }
+    return withCards(r, ids.map((side) => ({ side, team: null, card: 'red' })));
   };
   const started = (sec: number) => ({ startedAt: iso(now - sec * 1000) });
   const posted = { ...started(300), postedAt: iso(now - 1000) };
@@ -180,6 +186,12 @@ function states(each: number, pack: any): Record<string, Shown> {
     'setting up, status card': show([rec('now', 'loaded'), ...later(7 * MIN)], card),
     ...Object.fromEntries(pack.periods.map((p: any) => [`live, ${p.label}`, show([rec('now', 'running', started(mid(p))), ...later(7 * MIN)], live())])),
     ...Object.fromEntries(pack.periods.map((p: any) => [`live, no score yet, ${p.label}`, show([rec('now', 'running', started(mid(p))), ...later(7 * MIN)])])),
+    ...(pack.goalShifts
+      ? {
+          'live, goal about to close': show([rec('now', 'running', started(56)), ...later(7 * MIN)], live()),
+          'live, nobody said whose goal is first': show([rec('now', 'running', { ...started(45), goalFirst: undefined }), ...later(7 * MIN)], live()),
+        }
+      : {}),
     'two fields, setting up': show([rec('now', 'loaded'), other, ...later(7 * MIN)], two),
     'two fields, live': show([rec('now', 'running', started(5)), other, ...later(7 * MIN)], { ...live(), ...two }),
     'two fields, scorers entering': show([rec('now', 'scoring', started(200)), other, ...later(7 * MIN)], { ...live(), ...two }),
@@ -203,8 +215,8 @@ function states(each: number, pack: any): Record<string, Shown> {
     'final, tie': show([rec('now', 'posted', posted), ...later(7 * MIN)], result(287, 287)),
     'final, no ranking point goals': noGoals(show([rec('now', 'posted', posted), ...later(7 * MIN)], result(287, 264))),
     'final, playoff': show([rec('now', 'posted', { ...posted, ...M }), ...later(7 * MIN)], { ...result(264, 287), ...league }),
-    'final, disqualified': show([rec('now', 'posted', { ...posted, ...M }), ...later(7 * MIN)], { ...without(result(264, 287, w.dq)), ...league }),
-    'final, both disqualified': show([rec('now', 'posted', { ...posted, ...M }), ...later(7 * MIN)], { ...result(264, 287, { winner: null, tie: true, reason: 'disqualification' }), ...league }),
+    'final, disqualified': show([rec('now', 'posted', { ...posted, ...M7 })], { ...without(result(264, 287, w.dq)), ...bracket(8) }),
+    'final, both disqualified': show([rec('now', 'posted', { ...posted, ...M }), ...later(7 * MIN)], { ...without(result(264, 287, { winner: null, tie: true, reason: 'disqualification' }), ['red', 'blue']), ...league }),
     'final, overtime on a tiebreaker': show([rec('now', 'posted', { ...posted, ...OT }), ...later(7 * MIN)], { ...result(287, 287, { winner: 'blue', tie: false, reason: 'tiebreak', criterion: 'major foul points' }), ...league }),
     'final, status card': show([rec('now', 'posted', posted), ...later(7 * MIN)], { ...result(287, 264), ...card }),
     'status card': show([rec('now', 'posted', started(300)), ...later(7 * MIN)], { ...result(287, 264), ...card }),
@@ -353,7 +365,7 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       const of = (side) => {
         const at = [...document.querySelectorAll('[data-side="' + side + '"]')].find((e) => e.checkVisibility() && e.querySelector('.side-alliance'));
         const name = at.querySelector('.side-alliance > span');
-        const marks = [...at.querySelectorAll('.side-alliance .cd')].map((e) => { const b = e.getBoundingClientRect(); return (b.top + b.bottom) / 2 - mid(name); });
+        const marks = [...at.querySelectorAll('.side-alliance :is(.cd, .cw)')].map((e) => { const b = e.getBoundingClientRect(); return (b.top + b.bottom) / 2 - mid(name); });
         const teams = [...at.querySelectorAll('.tn')].map((tn) => mid(text(tn)));
         return { name: mid(name), marks, teams, score: at.querySelector('.pts') ? mid(at.querySelector('.pts')) : 0 };
       };

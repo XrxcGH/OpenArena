@@ -41,7 +41,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, stopped?: { at: string } }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -50,7 +50,7 @@ import {
  *   mode: { fieldMode: 'linked' | 'allInOne' | null, fieldSystem: string | null, official: boolean },
  *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null> },
  *   results: Record<string, MatchResult>,
- *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
+ *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,
@@ -61,7 +61,7 @@ import {
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
- * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
+ * @typedef {Record<string, Array<{ id: string, score: number, pieces?: number }>>} LiveScores
  */
 
 /** Words for match levels, for titles such as "Qualification 12". */

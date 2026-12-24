@@ -17,7 +17,7 @@ import type { AnyEnvelope } from '@openarena/event-log';
 /** The least time between two live score writes for one match. */
 export const LIVE_SCORE_GAP_MS = 1000;
 
-export type LiveSides = Array<{ id: string; score: number }>;
+export type LiveSides = Array<{ id: string; score: number; pieces?: number }>;
 
 export interface LiveScoreDeps {
   /** Side totals of an open match, or null when it has none to show. */
@@ -35,7 +35,7 @@ const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'd
 const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.posted', 'desk.practice.closed']);
 
 function sameSides(a: LiveSides | undefined, b: LiveSides): boolean {
-  return !!a && a.length === b.length && a.every((s, i) => s.id === b[i]!.id && s.score === b[i]!.score);
+  return !!a && a.length === b.length && a.every((s, i) => s.id === b[i]!.id && s.score === b[i]!.score && s.pieces === b[i]!.pieces);
 }
 
 export class LiveScoreFeed {
@@ -52,7 +52,7 @@ export class LiveScoreFeed {
     if (typeof k !== 'string') return;
     if (ev.type === 'score.realtime') {
       const sides = (ev.data as unknown as { sides?: unknown }).sides;
-      if (Array.isArray(sides)) this.#last.set(k, sides.map((s: { id: string; score: number }) => ({ id: String(s.id), score: Number(s.score) })));
+      if (Array.isArray(sides)) this.#last.set(k, sides.map((s: LiveSides[number]) => ({ id: String(s.id), score: Number(s.score), ...(s.pieces !== undefined ? { pieces: Number(s.pieces) } : {}) })));
     } else if (CLEARS.has(ev.type) || ev.type === 'match.committed') {
       if (ev.type !== 'match.committed') {
         this.#last.delete(k);

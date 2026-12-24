@@ -6,8 +6,9 @@
  * it into elements with the shared board renderers.
  */
 
-import { barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, isAgain, kindOf, plateOf, resultView, roundOf } from '../shared/board-view.js';
-import { isPractice, matchOnField, matchViewKind, plainSides, shownScoreView, upcomingWithTimes } from '../shared/model.js';
+import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, countsWins, dayTime, fieldTag, isAgain, kindOf, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
+import { isPractice, matchOnField, matchViewKind, plainSides, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
+import { bracketBoard } from '../shared/bracket-view.js';
 import { ESTIMATE, LATE, copyOfField } from '../shared/says.js';
 
 /**
@@ -19,10 +20,10 @@ import { ESTIMATE, LATE, copyOfField } from '../shared/says.js';
  * @typedef {import('../shared/board-view.js').BoardSide} BoardSide
  * @typedef {import('../shared/board-view.js').PlateView} PlateView
  * @typedef {import('../shared/board-view.js').BarPart} BarPart
- * @typedef {{ word: string, tone?: 'late' | 'ok' }} Tag
+ * @typedef {{ word: string, tone?: 'late' | 'ok', icon?: import('../shared/icons.js').IconName }} Tag
  * @typedef {{ title: string, round: string, tag: Tag | null, field: string }} Head
  * @typedef {{ kind: 'board', head: Head, sides: BoardSide[], plate: PlateView, bar: BarPart[], alarm: 'stop' | 'link' | '' }} BoardFrame
- * @typedef {{ code: string, time: string, sides: Array<{ id: string, alliance: number | null, teams: string[], from: string }> }} LaterRow
+ * @typedef {{ code: string, time: string, sides: Array<{ id: string, word: string, alliance: number | null, teams: string[], from: string }> }} LaterRow
  * @typedef {{ kind: 'next', head: Head, code: string, when: string, sides: BoardSide[], later: LaterRow[], timed: boolean }} NextFrame
  * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView }} ResultFrame
  */
@@ -69,7 +70,7 @@ export function matchFrame(state, record, opts) {
   const field = fieldTag(state, record.match.fieldId);
   const linked = state.mode.fieldMode === 'linked';
   /** @param {string} word @returns {Head} */
-  const head = (word) => ({ title: boardTitle(record.match), round: roundOf(state, record), tag: { word: practice ? 'PRACTICE' : word }, field: linked ? copyOfField(field || `Field ${record.match.fieldId}`) : field });
+  const head = (word) => ({ title: boardTitle(record.match), round: roundOf(state, record), tag: practice ? { word: 'PRACTICE' } : { word, ...(word === 'OFFICIAL' ? { icon: 'check' } : {}) }, field: linked ? copyOfField(field || `Field ${record.match.fieldId}`) : field });
 
   const result = state.results[record.match.matchKey];
   if (kind === 'final' && result) return { kind: 'result', head: head(linked ? 'FINAL' : 'OFFICIAL'), view: resultView(state, record, result, view.sides, { labels, pack, clockText: clockTime }) };
@@ -78,11 +79,14 @@ export function matchFrame(state, record, opts) {
   // Only a running clock can be wrong: with no link a screen cannot know whether the match still runs.
   const lost = Boolean(opts.lost) && record.state === 'running';
   // A stopped match keeps the last live score this screen saw.
-  const scores = stopped ? (opts.live?.[record.match.matchKey] ?? null) : view.kind === 'none' ? null : view.sides;
+  const live = opts.live?.[record.match.matchKey] ?? null;
+  const scores = stopped ? live : view.kind === 'none' ? null : view.sides;
+  // A match that just started has no count yet: it starts from 0, as its score does.
+  const counted = live ?? (record.state === 'running' && state.mode.fieldMode === 'allInOne' ? record.match.sides.map((s) => ({ id: s.id, pieces: 0 })) : null);
   return {
     kind: 'board',
     head: head(lost ? 'LAST KNOWN' : 'UNOFFICIAL'),
-    sides: boardSides(state, record, labels, scores),
+    sides: withPieces(boardSides(state, record, labels, scores), pack, record, counted, lost ? null : opts.nowMs),
     plate: plateOf(pack, record, opts.nowMs, { stoppedAt: opts.stoppedAt, lost }),
     bar: barView(pack, record, opts.nowMs, opts.stoppedAt),
     alarm: lost ? 'link' : stopped ? 'stop' : '',
@@ -92,7 +96,7 @@ export function matchFrame(state, record, opts) {
 /** @param {PublicState} state @param {MatchRecord} record @param {SideLabel[]} labels @returns {LaterRow['sides']} */
 function rowSides(state, record, labels) {
   const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
-  return plainSides(state, record, labels).map((s) => ({ id: s.id, alliance: alliances?.[s.id] ?? null, teams: s.teams.map((t) => t.number), from: '' }));
+  return plainSides(state, record, labels).map((s) => ({ id: s.id, word: sideLabel(s.id, labels).toUpperCase(), alliance: alliances?.[s.id] ?? null, teams: s.teams.map((t) => t.number), from: '' }));
 }
 
 /**
@@ -118,8 +122,8 @@ export function nextFrame(state, nowMs, opts = {}) {
     kind: 'next',
     head: {
       title: 'UP NEXT',
-      round: kindOf(state, record).replace(/ ?REPLAY$/, ''),
-      tag: again ? { word: 'PLAYED AGAIN', tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
+      round: kindOf(state, record),
+      tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
       field: fieldTag(state, record.match.fieldId),
     },
     code: codeOf(record.match),
@@ -137,6 +141,23 @@ export function nextFrame(state, nowMs, opts = {}) {
 export function comingUp(state, nowMs, fieldId, labels) {
   const up = upcomingWithTimes(state, nowMs, fieldId)[0];
   return up ? { code: codeOf(up.record.match), time: up.atMs === null ? '' : dayTime(up.atMs, nowMs).toUpperCase(), sides: rowSides(state, up.record, labels) } : null;
+}
+
+/** The part of the event a delay card stands in: QUALIFICATION or PLAYOFFS. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId @param {MatchRecord} [record] The match that is loaded. */
+export function delayPart(state, nowMs, fieldId, record) {
+  return partOf(state, (record ?? upcomingWithTimes(state, nowMs, fieldId)[0]?.record)?.match.level);
+}
+
+/**
+ * The finals under the champion, the higher number first: "FINALS 2 - 0" in
+ * matches won, or "FINAL 118 - 104", the score of the match that decided.
+ * @param {PublicState} state
+ * @returns {{ word: string, score: string } | null}
+ */
+export function finalsLine(state) {
+  const box = bracketBoard(state).boxes.find((b) => b.champion);
+  const last = box?.scores[box.scores.length - 1];
+  return last ? { word: countsWins(state) ? 'FINALS' : 'FINAL', score: [last.red, last.blue].sort((a, b) => b - a).join(' - ') } : null;
 }
 
 /**

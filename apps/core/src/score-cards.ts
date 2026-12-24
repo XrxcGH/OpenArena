@@ -5,13 +5,22 @@
  * under its period. Totals only, never a station, a tablet, or a team.
  */
 
-import type { Contribution } from '@openarena/domain';
+import type { Contribution, MatchBreakdown } from '@openarena/domain';
 import type { ScoringField, SeasonPack } from '@openarena/schemas';
 
 export interface ScoreCard {
   id: string;
   label: string;
   icon: string;
+}
+
+/** What the live score counts beside the points: "58 FUEL", "1 TIP". */
+export interface PieceCounter {
+  label: string;
+  one: string;
+  icon: string;
+  /** The side counts that add up to it. */
+  fields: string[];
 }
 
 export interface RpGoal {
@@ -32,6 +41,14 @@ const BY_TAG: Record<string, ScoreCard> = {
 };
 /** Game pieces scored in both periods get a card for each. */
 const PIECES: Record<string, string> = { fuel: 'FUEL', gears: 'GEARS' };
+/** The game piece a viewer follows during a match, by the tag its counts have. */
+const COUNTERS: Record<string, Omit<PieceCounter, 'fields'>> = {
+  fuel: { label: 'FUEL', one: 'FUEL', icon: 'goal' },
+  tips: { label: 'TIPS', one: 'TIP', icon: 'hive' },
+  gears: { label: 'GEARS', one: 'GEAR', icon: 'goal' },
+};
+/** The order the cards stand in after the game pieces, where the fields have another one. */
+const LATER = ['park'];
 const FOULS: ScoreCard = { id: 'foul', label: 'FOUL PTS', icon: 'flag' };
 
 function cardOf(pack: SeasonPack, field: ScoringField): ScoreCard {
@@ -54,8 +71,22 @@ export function scoreCards(pack: SeasonPack): ScoreCard[] {
   }
   if (pack.scoringSchema.fields.some((f) => f.credit.to === 'opponent' && f.points !== 0)) out.set(FOULS.id, FOULS);
   // The game pieces of both periods stand side by side.
-  const piece = (c: ScoreCard) => (/^(auto|teleop)-/.test(c.id) ? 0 : 1);
+  const piece = (c: ScoreCard) => (/^(auto|teleop)-/.test(c.id) ? 0 : c === FOULS ? 3 : LATER.includes(c.id) ? 2 : 1);
   return [...out.values()].sort((a, b) => piece(a) - piece(b));
+}
+
+/** The game piece of the pack, or null when it counts none. */
+export function pieceCounter(pack: SeasonPack): PieceCounter | null {
+  for (const [tag, words] of Object.entries(COUNTERS)) {
+    const fields = pack.scoringSchema.fields.filter((f) => f.scope === 'side' && f.kind === 'count' && f.tags?.includes(tag)).map((f) => f.id);
+    if (fields.length > 0) return { ...words, fields };
+  }
+  return null;
+}
+
+/** How many game pieces a side has in a breakdown. */
+export function piecesOf(counter: PieceCounter, breakdown: MatchBreakdown, side: string): number {
+  return counter.fields.reduce((n, id) => n + (Number(breakdown.sides[side]?.values[id]) || 0), 0);
 }
 
 /** A side's points for each of `scoreCards(pack)`, in the same order. */

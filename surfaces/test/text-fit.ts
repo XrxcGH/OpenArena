@@ -69,6 +69,8 @@ const CHECK = `(() => {
         if (!long && !el.closest(${JSON.stringify(MAY_SHORTEN)})) { cut = part(a); break; }
         for (const k of ['left', 'top']) ink[k] = Math.max(ink[k], box[k]);
         for (const k of ['right', 'bottom']) ink[k] = Math.min(ink[k], box[k]);
+        // A line past the last one that is shown: nothing of it is drawn.
+        if (ink.right <= ink.left || ink.bottom <= ink.top) { gone = true; break; }
       }
       if (cut) out.push(says + ' is cut by ' + cut);
       if (cut || gone || (band && !band.contains(el) && inside(ink, band.getBoundingClientRect(), 2))) continue;

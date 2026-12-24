@@ -10,6 +10,7 @@ import { replay, stateDigestInput } from '../src/state/reduce.js';
 // @ts-expect-error The screens' model is plain JavaScript; the test reads a real answer of the core with it.
 import { boardSides } from '../../../surfaces/shared/board-view.js';
 import { findBrowser, startDisplay } from '../../../surfaces/test/browser.js';
+import { textProblems } from '../../../surfaces/test/text-fit.js';
 import { Device } from './device.js';
 import { everyoneHere } from './roll-call.js';
 
@@ -163,6 +164,20 @@ describe('FRC alliances of 4', () => {
     expect(view()).toMatchObject({ now: 2, wait: [1] });
   });
 
+  it('is drawn whole on the audience page, with the key of the next captain in its line', { timeout: 60_000 }, async () => {
+    const browser = findBrowser();
+    if (!browser) return;
+    const page = await startDisplay(browser);
+    try {
+      await page.visit(`http://127.0.0.1:${d.core.port}/s/display/`, { width: 1920, height: 1080 }, "document.querySelector('#selection .key-next')", new Map());
+      expect(await page.run("[...document.querySelectorAll('#selection .key')].map((e) => getComputedStyle(e).position)")).not.toContain('absolute');
+      expect(await page.run<number>("document.querySelector('#selection .key-next').offsetHeight")).toBeLessThan(60);
+      expect(await textProblems(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('undoes a press, and the clock stands where it stood', async () => {
     await ok(d.desk, `${S}undo`, { rev: run().rev });
     expect(view()).toMatchObject({ now: 1, wait: [] });
@@ -306,7 +321,8 @@ describe('FRC alliances of 4', () => {
     expect(result.cards).toHaveLength(2);
     expect(result.cards).toEqual(expect.arrayContaining([expect.objectContaining({ side: clean, team: null, card: 'yellow' }), expect.objectContaining({ side: other, team: null, card: 'red' })]));
     expect(result.sides.find((x: any) => x.id === other).score).toBe(0);
-    for (const side of result.sides) expect(side.cardPoints, side.id).toEqual(expect.arrayContaining([side.id === 'red' ? 7 : 5]));
+    // The alliance with the red card has 0 in every part too; the other one keeps its points.
+    for (const side of result.sides) expect(side.cardPoints, side.id).toEqual(side.id === other ? side.cardPoints.map(() => 0) : expect.arrayContaining([side.id === 'red' ? 7 : 5]));
     expect(board(state, result.cards).map((x) => [x.id, x.card, x.out])).toEqual(['red', 'blue'].map((id, i) => [id, id === clean ? 'yellow' : 'red', out(state)[i]![0]]));
     // Both carry a yellow now.
     expect(state.cards.alliances).toMatchObject({ [s.red!]: 'yellow', [s.blue!]: 'yellow' });
@@ -320,6 +336,13 @@ describe('FRC alliances of 4', () => {
       const words = await page.run<string>("document.querySelector('#result-view').innerText.replace(/\\s+/g, ' ')");
       for (const team of out(state).flat()) expect(words).toContain(team);
       expect(words).toContain(`ALLIANCE ${s.red}`);
+      // The cards of the match in words, and nowhere the score the alliance with the red card had.
+      expect(words).toContain('RED CARD');
+      expect(words).toContain('YELLOW CARD');
+      const shown = await page.run<{ score: string; parts: string[] }>(`(() => { const q = (s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()); return { score: q('#result-view .rb[data-side="${other}"] .pts')[0].textContent, parts: q('#result-view .why [data-side="${other}"]').map((e) => e.textContent.trim()) }; })()`);
+      expect(shown.score).toBe('0');
+      expect(shown.parts.length).toBeGreaterThan(0);
+      expect(shown.parts.every((t) => /^\+?0$/.test(t)), shown.parts.join()).toBe(true);
     } finally {
       await page.close();
     }

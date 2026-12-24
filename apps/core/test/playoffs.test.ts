@@ -404,6 +404,13 @@ describe('a disqualification, a late correction, and a commit that stops partway
     expect((core.log.events.find((e) => e.type === 'score.final' && e.matchKey === 'sf1m1')!.data as { outcome?: unknown }).outcome).toEqual(outcome);
     const pub = await new Device(() => `http://127.0.0.1:${core.port}`).get('/api/public-state');
     expect(pub.body.results.sf1m1.outcome).toEqual(outcome);
+    // The score it had stays with the desk: everyone else sees 0 for the disqualified alliance, in the score and in every part.
+    const shown = pub.body.results.sf1m1.sides[0];
+    expect(core.state().scoring.results.sf1m1!.sides[0]!.score).toBeGreaterThan(0);
+    expect(shown.parts.length).toBeGreaterThan(0);
+    expect([shown.score, ...shown.parts.map((p: { points: number }) => p.points), ...shown.cardPoints].every((n) => n === 0)).toBe(true);
+    expect(pub.body.results.sf1m1.sides[1].score).toBe(core.state().scoring.results.sf1m1!.sides[1]!.score);
+    expect(pub.body.playoffs.bracket.series.find((s: { seriesId: string }) => s.seriesId === 'M1').scores.red).toBe(0);
     const results = await text('results.csv');
     const rows = results.split(/\r?\n/).map((l) => l.split(','));
     const head = rows.find((x) => x[0] === 'match')!;

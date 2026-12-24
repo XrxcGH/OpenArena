@@ -439,7 +439,7 @@ export function showEmergency(el, emergency) {
   const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
   el.dataset.kind = word ? emergency.kind : 'custom';
   // Each line of the word is its own box, so its letters can be centered by eye (surface.css).
-  const lines = emergency.kind === 'shelter' && word ? ['Shelter in ', 'place'] : [word ?? emergency.message];
+  const lines = emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
   kind.append(
     ...lines.map((text) => {
       const line = document.createElement('span');

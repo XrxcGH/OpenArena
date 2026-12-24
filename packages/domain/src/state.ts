@@ -54,6 +54,8 @@ export interface MatchRecord {
   postedSeq?: number;
   /** Who stopped it and when, and when the drivers were told, until it is loaded again. Absent in older logs. */
   stopped?: StoppedBy & { at: string; driversTold?: string };
+  /** Whose goal is active in the first shift of this run, and who said so. Absent while nobody knows. */
+  goalFirst?: { side: string; by: 'count' | 'scorer' | 'referee' };
 }
 
 export interface MatchesSlice {

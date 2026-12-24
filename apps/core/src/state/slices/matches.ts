@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskDayTimes, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDayTimes, DeskMatchGoalFirst, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
@@ -24,6 +24,7 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, for
     period: existing?.period ?? null,
     startedAt: existing?.startedAt ?? null,
     ...(existing?.stopped ? { stopped: existing.stopped } : {}),
+    ...(existing?.goalFirst ? { goalFirst: existing.goalFirst } : {}),
   };
   return {
     ...slice,
@@ -69,7 +70,7 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const data = ev.data as unknown as MatchLoaded;
       const moved = move(slice, data.matchKey, 'load', { isReplay: data.isReplay, period: null, startedAt: null });
       if (moved === slice) return slice;
-      const { stopped: _stopped, ...record } = moved.byKey[data.matchKey]!;
+      const { stopped: _stopped, goalFirst: _goalFirst, ...record } = moved.byKey[data.matchKey]!;
       const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
       return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
     }
@@ -84,6 +85,13 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const record = slice.byKey[matchKey];
       if (!record?.stopped) return slice;
       return { ...slice, byKey: { ...slice.byKey, [matchKey]: { ...record, stopped: { ...record.stopped, driversTold: ev.at } } } };
+    }
+    case 'desk.match.goalFirst': {
+      const d = ev.data as unknown as DeskMatchGoalFirst;
+      const record = slice.byKey[d.matchKey];
+      if (!record || record.startedAt !== d.startedAt) return slice;
+      const { goalFirst: _was, ...rest } = record;
+      return { ...slice, byKey: { ...slice.byKey, [d.matchKey]: d.first === null ? rest : { ...rest, goalFirst: { side: d.first, by: d.by } } } };
     }
     case 'desk.practice.closed': {
       // A discarded practice match leaves every list and screen. The log keeps its events.

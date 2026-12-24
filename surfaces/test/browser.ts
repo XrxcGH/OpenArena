@@ -51,6 +51,8 @@ export interface Display {
   resize(size: Size): Promise<void>;
   /** Cuts the page's link to the core, and waits for its Reconnecting band. */
   drop(): Promise<void>;
+  /** Presses the middle of an element with the mouse, as a person does. */
+  press(selector: string): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
   screenshot(): Promise<Buffer>;
@@ -190,6 +192,11 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = true;
       for (const ws of feed.clients) ws.terminate();
       await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
+    },
+    async press(selector) {
+      const at = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

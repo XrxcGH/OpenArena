@@ -11,6 +11,7 @@
  */
 
 import { clockView, formatClock } from './clock.js';
+import { goalAt } from './goal-shifts.js';
 import { laterDay, timeText } from './event-time.js';
 import { fieldLabel, halfWord, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView } from './model.js';
 import { BRACKETS } from './bracket-view.js';
@@ -26,8 +27,10 @@ import { STATUS_CARD_LABELS } from './says.js';
  * @typedef {import('./icons.js').IconName} IconName
  * @typedef {'yellow' | 'red'} CardColor
  * @typedef {{ side: string, team: string | null, card: CardColor }} GivenCard A card in a posted result.
- * @typedef {{ number: string, name: string, card: CardColor | null, rank: number | null }} BoardTeam
- * @typedef {{ id: string, word: string, alliance: number | null, card: CardColor | null, score: number | null, teams: BoardTeam[], out: string }} BoardSide
+ * @typedef {{ number: string, name: string, card: CardColor | null, given: boolean, rank: number | null, move: number }} BoardTeam
+ *   `given`: the card is from this match and is written in words; else it is a yellow carried from an earlier one. `move`: places up after this match, below 0 for down.
+ * @typedef {{ count: number, word: string, icon: IconName, open: boolean, aim: boolean }} PieceChip The game pieces of a side: "58 FUEL". `open`: its goal counts now. `aim`: it is active too.
+ * @typedef {{ id: string, word: string, alliance: number | null, card: CardColor | null, given: boolean, score: number | null, pieces: PieceChip | null, teams: BoardTeam[], out: string }} BoardSide
  * @typedef {{ clock: string, icon: IconName, per: string, sec: string, dark: boolean, dead: boolean }} PlateView
  * @typedef {{ id: string, label: string, icon: IconName | null, flex: number, state: 'done' | 'now' | 'next', fill: number, half: string }} BarPart
  */
@@ -56,6 +59,9 @@ export function countsWins(state) {
   return /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []).filter((s) => s.column === 'finals' && !/^OT/.test(s.seriesId)).length >= 3;
 }
 
+/** A match that is played a second time. REPLAY is the word for a video. */
+export const AGAIN = 'PLAYED AGAIN';
+
 /** "UPPER ROUND 2" for a bracket match, "FIRST TO 2 WINS" for such a final, else empty. @param {PublicState} state @param {MatchRecord} record */
 export function roundOf(state, record) {
   const s = isPlayoff(record.match.level) ? seriesOf(state, record.match.matchKey) : null;
@@ -65,7 +71,7 @@ export function roundOf(state, record) {
     const col = BRACKETS[state.playoffs.bracket.formatId]?.at[s.seriesId]?.[0];
     word = `${s.column === 'lower' ? 'LOWER' : 'UPPER'}${col === undefined ? ' BRACKET' : ` ROUND ${col + 1}`}`;
   }
-  return [word, isAgain(record) ? 'REPLAY' : ''].filter(Boolean).join(' ');
+  return [word, isAgain(record) ? AGAIN : ''].filter(Boolean).join(', ');
 }
 
 /** The header's match name: "QUALIFICATION 14", "M8", "FINAL 1". @param {import('./model.js').Match} match */
@@ -76,9 +82,22 @@ export function boardTitle(match) {
 
 /** The kind of match, for "UP NEXT": "QUALIFICATION", "PRACTICE", "UPPER ROUND 2". @param {PublicState} state @param {MatchRecord} record */
 export function kindOf(state, record) {
-  const again = isAgain(record) ? ' REPLAY' : '';
-  if (isPlayoff(record.match.level)) return roundOf(state, record) || `FINAL${again}`;
-  return `${matchTitle(record.match).replace(/ [\d-]+$/, '').toUpperCase()}${again}`;
+  if (isPlayoff(record.match.level)) return roundOf(state, record).replace(/(, )?PLAYED AGAIN$/, '') || 'FINAL';
+  return matchTitle(record.match).replace(/ [\d-]+$/, '').toUpperCase();
+}
+
+/** The part of the event a screen is in, from the level of its next match. @param {PublicState} state @param {string} [level] Empty when no match is left. */
+export function partOf(state, level = '') {
+  if (level === 'practice') return 'PRACTICE';
+  if (level === 'playoff' || (!level && state.playoffs?.bracket)) return 'PLAYOFFS';
+  return level || state.matches.order.length ? 'QUALIFICATION' : '';
+}
+
+/** The match the rankings were worked out after: "AFTER Q16". @param {PublicState} state */
+export function afterMatch(state) {
+  const key = state.rankings.standings?.asOfMatch;
+  const last = key ? state.matches.byKey[key] : undefined;
+  return last ? `AFTER ${matchShort(last.match).toUpperCase()}` : '';
 }
 
 /** The field's name, only when the event has more than one. @param {PublicState} state @param {string} fieldId */
@@ -89,7 +108,8 @@ export function fieldTag(state, fieldId) {
 /**
  * Both sides of a match for the board: the side word, its alliance in the
  * playoffs, and its teams. A card mark is the yellow a team or an alliance
- * carries from a posted match, or, with `given`, the cards of a posted result.
+ * carries from a posted match. With `given`, the cards of a posted result come
+ * before it, and those are written in words.
  * @param {PublicState} state
  * @param {MatchRecord} record
  * @param {SideLabel[]} labels
@@ -99,17 +119,43 @@ export function fieldTag(state, fieldId) {
  */
 export function boardSides(state, record, labels, scores = null, given = null) {
   const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
+  /** @param {GivenCard[]} mine @param {CardColor | null | undefined} carried */
+  const card = (mine, carried) => ({ card: cardOf(mine) ?? carried ?? null, given: mine.length > 0 });
   return plainSides(state, record, labels).map((side) => {
     const alliance = alliances?.[side.id] ?? null;
     return {
       id: side.id,
       word: sideLabel(side.id, labels).toUpperCase(),
       alliance,
-      card: given ? cardOf(given.filter((c) => c.side === side.id && c.team === null)) : ((alliance !== null && state.cards?.alliances[alliance]) || null),
+      ...card((given ?? []).filter((c) => c.side === side.id && c.team === null), alliance === null ? null : state.cards?.alliances[alliance]),
       score: scores?.find((s) => s.id === side.id)?.score ?? null,
-      teams: side.teams.map((t) => ({ number: t.number, name: t.name, card: given ? cardOf(given.filter((c) => c.team === t.number)) : (state.cards?.teams[t.number] ?? null), rank: null })),
+      pieces: null,
+      teams: side.teams.map((t) => ({ number: t.number, name: t.name, ...card((given ?? []).filter((c) => c.team === t.number), state.cards?.teams[t.number]), rank: null, move: 0 })),
       out: (alliances?.sitsOut?.[side.id] ?? []).join(' '),
     };
+  });
+}
+
+/**
+ * The live sides with the game pieces each of them has, and whether its goal
+ * counts now. Without a live count there is no chip, and with a clock that
+ * does not run, or before anybody said whose goal is first, none is marked.
+ * @param {BoardSide[]} sides
+ * @param {(Timing & BoardPack) | null} pack
+ * @param {MatchRecord} record
+ * @param {Array<{ id: string, pieces?: number }> | null} live
+ * @param {number | null} nowMs Null when the clock of the match does not run, or may be wrong.
+ * @returns {BoardSide[]}
+ */
+export function withPieces(sides, pack, record, live, nowMs) {
+  const p = pack?.pieces;
+  if (!p) return sides;
+  const elapsed = nowMs !== null && record.state === 'running' && record.startedAt ? (nowMs - Date.parse(record.startedAt)) / 1000 : null;
+  return sides.map((side) => {
+    const count = live?.find((s) => s.id === side.id)?.pieces;
+    if (count === undefined) return side;
+    const goal = elapsed === null ? null : goalAt(pack.goalShifts, pack.periods, elapsed, side.id, record.goalFirst?.side);
+    return { ...side, pieces: { count, word: count === 1 ? p.one : p.label, icon: /** @type {IconName} */ (p.icon), open: Boolean(goal && (goal.on || goal.late)), aim: Boolean(goal?.on) } };
   });
 }
 
@@ -240,7 +286,7 @@ export function barView(timing, record, nowMs, stoppedAt) {
  * @typedef {{ id: string, label: string, icon: IconName | null, values: Record<string, string> }} ScoreCard
  * @typedef {{ first: string, goals: Array<{ need: number, label: string }>, sides: Record<string, { first: boolean, bars: Array<{ have: number, got: boolean, part: number }>, total: number }> }} RpCard
  * @typedef {{ sides: ResultSide[], band: { word: string, icon: IconName | null, note: string, small: boolean } | null, cards: ScoreCard[], rp: RpCard | null }} ResultView
- * @typedef {{ cards?: Array<{ id: string, label: string, icon: string }>, rpGoals?: Array<{ id: string, label: string, aggregate: string, need: number }> }} BoardPack
+ * @typedef {{ pieces?: { label: string, one: string, icon: string } | null, goalShifts?: import('./goal-shifts.js').GoalRule | null, cards?: Array<{ id: string, label: string, icon: string }>, rpGoals?: Array<{ id: string, label: string, aggregate: string, need: number }> }} BoardPack
  */
 
 /**
@@ -262,7 +308,7 @@ export function goLine(state, series, alliance) {
     const finals = all.filter((s) => s.column === 'finals');
     const mine = finals.filter((s) => s.winner === alliance).length;
     const theirs = finals.filter((s) => typeof s.winner === 'number' && s.winner !== alliance).length;
-    return { icon: null, word: mine > theirs ? 'LEADS' : mine < theirs ? 'TRAILS' : 'SERIES', what: `${mine}-${theirs}` };
+    return { icon: null, word: mine > theirs ? 'LEADS' : mine < theirs ? 'TRAILS' : 'SERIES', what: `${mine} - ${theirs}` };
   }
   const next = all.find((s) => s !== series && (s.red === alliance || s.blue === alliance) && s.status !== 'decided' && s.status !== 'notNeeded');
   if (!next) return series.winner === alliance ? { icon: 'to', word: 'ADVANCES', what: '' } : { icon: 'x', word: 'ELIMINATED', what: '' };
@@ -287,6 +333,14 @@ export function resultView(state, record, result, view, opts) {
   const series = playoff ? seriesOf(state, record.match.matchKey) : null;
   const tie = view.some((s) => halfWord(s) === 'tie');
   const ranks = playoff || practice ? [] : (state.rankings.standings?.rows ?? []);
+  // Only the match posted last says how its teams moved.
+  const moves = state.rankings.moves;
+  const before = moves?.matchKey === record.match.matchKey ? moves.before : {};
+  /** @param {string} team */
+  const place = (team) => {
+    const rank = ranks.find((r) => r.team === team)?.rank ?? null;
+    return { rank, move: rank === null ? 0 : (before[team] ?? rank) - rank };
+  };
   const saved = (/** @type {string} */ id) => /** @type {any} */ (result.sides.find((s) => s.id === id));
 
   const sides = boardSides(state, record, opts.labels, view, result.cards ?? []).map((side) => {
@@ -294,7 +348,7 @@ export function resultView(state, record, result, view, opts) {
     const word = view.find((v) => v.id === side.id);
     return {
       ...side,
-      teams: side.teams.map((t) => ({ ...t, rank: ranks.find((r) => r.team === t.number)?.rank ?? null })),
+      teams: side.teams.map((t) => ({ ...t, ...place(t.number) })),
       won: word ? halfWord(word) === 'winner' : false,
       verdict: word?.word ?? '',
       dq: playoff && dqTeams.length > 0,
@@ -310,7 +364,7 @@ export function resultView(state, record, result, view, opts) {
     if (series?.column === 'finals' && countsWins(state)) {
       const finals = /** @type {any[]} */ (state.playoffs.bracket.series).filter((s) => s.column === 'finals');
       const wins = (/** @type {number | null} */ n) => finals.filter((s) => s.winner !== null && s.winner === n).length;
-      band.note = `SERIES ${wins(sides[0]?.alliance ?? null)}-${wins(sides[1]?.alliance ?? null)}`;
+      band.note = `SERIES ${wins(sides[0]?.alliance ?? null)} - ${wins(sides[1]?.alliance ?? null)}`;
     } else if (series) {
       const again = state.matches.order.map((k) => state.matches.byKey[k]).find((r) => r && r.match.matchKey !== record.match.matchKey && r.state === 'scheduled' && series.matchKeys?.includes(r.match.matchKey));
       const at = again ? Date.parse(again.match.scheduledStart) : NaN;

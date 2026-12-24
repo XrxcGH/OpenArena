@@ -241,10 +241,11 @@ describe('the posted result', () => {
     expect(view.rp).toBeNull();
   });
 
-  it('marks the cards of the match, not the ones carried into it', () => {
+  it('gives a card of the match in words, and a yellow carried into it only its mark', () => {
     const cards = [{ side: 'red', team: '99901', card: 'yellow' as const }, { side: 'blue', team: null, card: 'red' as const }];
     const { sides } = show(result({ cards }), { cards: { teams: { '99902': 'yellow', '99903': 'yellow' }, alliances: {} } }).view;
-    expect(sides.map((s) => [s.card, ...s.teams.map((t) => t.card)])).toEqual([[null, 'yellow', null], ['red', null, null]]);
+    expect(sides.map((s) => [s.card, ...s.teams.map((t) => t.card)])).toEqual([[null, 'yellow', 'yellow'], ['red', 'yellow', null]]);
+    expect(sides.map((s) => [Boolean(s.given), ...s.teams.map((t) => Boolean(t.given))])).toEqual([[false, true, false], [true, false, false]]);
   });
 
   it('says where each alliance goes next', () => {
@@ -258,7 +259,7 @@ describe('the posted result', () => {
     const f1 = series('F1', 'finals', 1, 2, 2);
     expect(goLine(at(2, f1), f1, 2)?.word).toBe('CHAMPIONS');
     // First to two: the wins so far.
-    expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null), series('F3', 'finals', 1, 2, null)), f1, 2)).toMatchObject({ word: 'LEADS', what: '1-0' });
+    expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null), series('F3', 'finals', 1, 2, null)), f1, 2)).toMatchObject({ word: 'LEADS', what: '1 - 0' });
     // Double elimination with one loss each: a second final.
     expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null)), f1, 1)).toMatchObject({ word: 'PLAY AGAIN', what: 'FINAL 2' });
   });
