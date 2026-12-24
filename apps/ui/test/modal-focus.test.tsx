@@ -685,8 +685,12 @@ describe('a part that fails', () => {
     ));
     const stop = find('Stop All', (e) => e.nodeName === 'BUTTON' && e.textContent.endsWith('Stop All'));
     const asked: string[] = [];
-    core = (path) => (asked.push(path), Response.json({ ok: true, stops: [] }));
+    let answer = () => {};
+    core = (path) => (asked.push(path), new Promise((done) => (answer = () => done(Response.json({ ok: true, stops: [] })))));
     await click(stop);
+    expect(body.textContent).toContain('Stop All sent. Waiting for the answer.');
+    expect(body.textContent).toContain('raise Emergency');
+    await act(async () => answer());
     expect(asked).toEqual(['/api/robot/stop-all']);
     expect(body.textContent).toContain('Stop All logged.');
     quiet.mockRestore();

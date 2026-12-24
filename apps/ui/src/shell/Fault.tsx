@@ -50,7 +50,10 @@ export function DialogFault({ onClose }: { onClose: () => void }) {
 /** In place of the whole window, when even the event bar failed. Stop All stays, and uses no other part of the desk. */
 export function WindowFault() {
   const [says, setSays] = useState('');
-  const stop = () => void stopAll().then((r) => setSays([...r.refused, r.says].filter(Boolean).join(' ')));
+  const stop = () => {
+    setSays('Stop All sent. Waiting for the answer.');
+    void stopAll().then((r) => setSays([...r.refused, r.says].filter(Boolean).join(' ')));
+  };
   return (
     <div className="shell">
       <div className="connbar" aria-label="Event bar">
@@ -62,9 +65,9 @@ export function WindowFault() {
         </div>
       </div>
       <div className="standby" role="alert">
-        {says ? <p>{says}</p> : null}
+        {says ? <h1>{says}</h1> : null}
         <h1>This window stopped working.</h1>
-        <p>The match, the scores, and the screens go on. Load the window again to go on here.</p>
+        <p>The match, the scores, and the screens go on. Load the window again to go on here, also to raise Emergency.</p>
         <button type="button" className="btn primary" onClick={() => window.location.reload()}>
           Load the window again
         </button>
