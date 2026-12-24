@@ -44,7 +44,7 @@ function cardOf(pack: SeasonPack, field: ScoringField): ScoreCard {
   return { id: `period-${field.period}`, label: (period?.scoreLabel ?? period?.label ?? 'SCORE').split(',')[0]!.toUpperCase(), icon: field.period === 'auto' ? 'auto' : 'goal' };
 }
 
-/** The pack's score cards in the order its fields score, fouls last. */
+/** The pack's score cards in the order its fields score, game pieces first and fouls last. */
 export function scoreCards(pack: SeasonPack): ScoreCard[] {
   const out = new Map<string, ScoreCard>();
   for (const f of pack.scoringSchema.fields) {
@@ -53,7 +53,9 @@ export function scoreCards(pack: SeasonPack): ScoreCard[] {
     if (card !== FOULS && !out.has(card.id)) out.set(card.id, card);
   }
   if (pack.scoringSchema.fields.some((f) => f.credit.to === 'opponent' && f.points !== 0)) out.set(FOULS.id, FOULS);
-  return [...out.values()];
+  // The game pieces of both periods stand side by side.
+  const piece = (c: ScoreCard) => (/^(auto|teleop)-/.test(c.id) ? 0 : 1);
+  return [...out.values()].sort((a, b) => piece(a) - piece(b));
 }
 
 /** A side's points for each of `scoreCards(pack)`, in the same order. */

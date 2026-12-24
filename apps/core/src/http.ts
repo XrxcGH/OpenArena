@@ -234,7 +234,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cards: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cardPoints: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
   }
   return out;
 }

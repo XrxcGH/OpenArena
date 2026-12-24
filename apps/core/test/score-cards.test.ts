@@ -23,7 +23,7 @@ describe('score cards', () => {
   });
 
   it('name the parts a viewer knows, fouls last', () => {
-    expect(scoreCards(pack('frc-2026-rebuilt')).map((c) => c.label)).toEqual(['AUTO FUEL', 'CLIMB', 'TELEOP FUEL', 'FOUL PTS']);
+    expect(scoreCards(pack('frc-2026-rebuilt')).map((c) => c.label)).toEqual(['AUTO FUEL', 'TELEOP FUEL', 'CLIMB', 'FOUL PTS']);
     expect(scoreCards(pack('ftc-2026-27-biobuzz')).map((c) => c.label)).toEqual(['LEAVE + PARK', 'HIVE', 'FLOWERS', 'GARDEN', 'FOUL PTS']);
   });
 
