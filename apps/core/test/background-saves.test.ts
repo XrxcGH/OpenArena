@@ -365,6 +365,60 @@ describe('a setup change on a disk that does not answer', () => {
   });
 });
 
+describe('robot control while the disk does not take the log', () => {
+  const ON = { value: 'test', transport: 'sim', adminCode: CODE, reason: 'Shop trial', acknowledgeUnverified: true, fieldLeadConfirmed: true };
+  const robot = async () => (await x.admin.get('/api/robot')).body as { setting: { value: string }; stations: unknown[] };
+  const logged = () => x.core.log.all().filter((e) => e.type === 'desk.robot.setting').map((e) => (e.data as { value: string }).value);
+
+  beforeEach(async () => {
+    await x.ok('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE });
+    await x.core.saved();
+  });
+
+  it('is on only once that is saved', async () => {
+    disk.hold = true;
+    const on = x.admin.post('/api/robot/setting', ON);
+    expect(await within(on, 700)).toBe('pending');
+    expect(await robot()).toMatchObject({ setting: { value: 'off' }, stations: [] });
+    disk.release();
+    expect(await on).toMatchObject({ status: 200, body: { ok: true } });
+    expect(await robot()).toMatchObject({ setting: { value: 'test' }, stations: [{}] });
+    expect(logged()).toEqual(['test']);
+  });
+
+  it('stays off when the disk refuses it, and says so', async () => {
+    disk.refuse = (text) => text.includes('desk.robot.setting');
+    expect(await x.admin.post('/api/robot/setting', ON)).toMatchObject({ status: 500, body: { ok: false } });
+    expect(await robot()).toMatchObject({ setting: { value: 'off' }, stations: [] });
+    expect(logged()).toEqual([]);
+    disk.refuse = null;
+    expect(await x.admin.post('/api/robot/setting', ON)).toMatchObject({ status: 200 });
+  });
+
+  it('stays off when a Stop All comes before the save is done, and the log ends with off', async () => {
+    disk.hold = true;
+    const on = x.admin.post('/api/robot/setting', ON);
+    expect(await within(on, 500)).toBe('pending');
+    await x.ok('/api/robot/stop-all');
+    disk.release();
+    expect(await on).toMatchObject({ status: 409 });
+    await x.core.saved();
+    expect(await robot()).toMatchObject({ setting: { value: 'off' }, stations: [] });
+    expect(logged()).toEqual(['test', 'off']);
+  });
+
+  it('turning it off acts at once, and the answer says what the log does not have yet', async () => {
+    await x.ok('/api/robot/setting', ON);
+    disk.hold = true;
+    const off = x.admin.post('/api/robot/setting', { value: 'off', reason: 'Done' });
+    await until(async () => (await robot()).stations.length === 0);
+    expect(await within(off, 4000)).toMatchObject({ status: 200, body: { ok: true, saved: false } });
+    disk.release();
+    await x.core.saved();
+    expect((await x.admin.post('/api/robot/setting', { value: 'off', reason: 'Again' })).body).not.toHaveProperty('saved');
+  });
+});
+
 it.each([['the check before it', 0], ['the choice itself', 2]])('an emergency raised while another event is chosen and the disk stands still at %s keeps this event', async (_name, after) => {
   const root = join(x.dir, 'events');
   const settingsDir = join(x.dir, 'switch-machine');

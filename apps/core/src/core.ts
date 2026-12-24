@@ -531,6 +531,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   });
   playoffs = new Playoffs({ append, state: readable, now: nowFn }, engine);
 
+  /** The robot service's last log entry. */
+  let robotLogged: AnyEnvelope | null = null;
   const robot = new RobotService({
     program: () => engine.program(),
     eventKey: () => engine.eventKey(),
@@ -538,7 +540,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       const pack = engine.pack();
       return pack ? matchTimingFromPack(pack) : null;
     },
-    append: (input) => (input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
+    append: (input) => (robotLogged = input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
+    saved: () => log.settled(),
     getState: readable,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
     abortRunning: (byRole, via, cause, only) => engine.stopAllAborts(byRole, via, cause, only),
@@ -943,21 +946,17 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     return { roles, label: actorLabel(roles), device: codeDevice(req) };
   };
-  // Stop All says so when it acted but the log does not have it yet.
+  /** True once all asked for so far is saved. False after SAFETY_ANSWER_MS, or as soon as the disk refuses it. */
+  const savedSoon = (): Promise<boolean> =>
+    Promise.race([log.settled().then(() => true, () => false), new Promise<boolean>((done) => setTimeout(() => done(false), SAFETY_ANSWER_MS).unref())]);
+  // Everything here acts at once, and says so when the log does not have it yet. Only turning robot control on waits (robot.ts).
   const robotApi: RobotApi = {
     view: () => robot.view(),
     act: async (action, body, actor) => {
+      const before = robotLogged;
       const r = await robot.act(action, body, actor);
-      // Turned on, it is on record before the page says so. Everything else here acts at once and claims nothing.
-      if (action === 'setting' && body.value !== 'off' && r.ok) {
-        try {
-          await log.settled();
-        } catch {
-          // It is on, and its panel says that the log lacks this.
-          return { ...r, view: robot.view() };
-        }
-      }
-      if (action !== 'stop-all' || !r.ok) return r;
+      if (!r.ok) return r;
+      if (action !== 'stop-all') return robotLogged === before || (await savedSoon()) ? r : { ...r, view: robot.view(), saved: false };
       await safetySaved();
       const there = waits(nowFn().getTime());
       return { ...r, ...(unsaved() > 0 || stopsToKeep.length > 0 ? { saved: false } : {}), ...(there ? { waits: there } : {}) };
