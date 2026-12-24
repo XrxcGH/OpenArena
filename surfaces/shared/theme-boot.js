@@ -8,7 +8,6 @@
  *   2. else the event theme this screen last saw (saved by event-theme.js),
  *   3. else Iris.
  *
- * ?station= marks a station plate, which never shows the page glow.
  * Public state then applies the event's own choice (surface.js).
  */
 (() => {
@@ -22,5 +21,4 @@
   }
   const p = q.get('theme');
   root.setAttribute('data-event-theme', p === 'iris' || p === 'graphite' ? p : saved === 'graphite' ? 'graphite' : 'iris');
-  if (q.get('station')) root.setAttribute('data-station-plate', '');
 })();

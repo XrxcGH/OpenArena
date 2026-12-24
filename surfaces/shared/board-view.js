@@ -5,8 +5,8 @@
  * clock plate, the period bar, and the posted result with its score cards
  * and ranking points. Pure, so tests run it in Node; board.js draws it.
  *
- * Card marks and a team that sits out are read from the match's sides when a
- * core sends them (`cards`, `sitsOut`). Until then nothing is drawn for them.
+ * Card marks and a team that sits out are drawn only when the core sends them:
+ * `cards` of the state and of a posted result, and `sitsOut` on a side.
  */
 
 import { clockView, formatClock } from './clock.js';
@@ -24,6 +24,7 @@ import { STATUS_CARD_LABELS } from './says.js';
  * @typedef {import('./clock.js').Timing} Timing
  * @typedef {import('./icons.js').IconName} IconName
  * @typedef {'yellow' | 'red'} CardColor
+ * @typedef {{ side: string, team: string | null, card: CardColor }} GivenCard A card in a posted result.
  * @typedef {{ number: string, name: string, card: CardColor | null, rank: number | null }} BoardTeam
  * @typedef {{ id: string, word: string, alliance: number | null, card: CardColor | null, score: number | null, teams: BoardTeam[], out: string }} BoardSide
  * @typedef {{ clock: string, icon: IconName, per: string, sec: string, dark: boolean, dead: boolean }} PlateView
@@ -34,6 +35,9 @@ import { STATUS_CARD_LABELS } from './says.js';
 export function codeOf(match) {
   return isPractice(match) ? `P${match.number}` : (matchShort(match).split(' ')[0] ?? '');
 }
+
+/** The mark for the cards one team or one alliance got: red over yellow. @param {GivenCard[]} cards @returns {CardColor | null} */
+const cardOf = (cards) => (cards.some((c) => c.card === 'red') ? 'red' : cards.length ? 'yellow' : null);
 
 /** A bracket match played again after a tie, or any match the desk replays. @param {MatchRecord} record */
 export function isAgain(record) {
@@ -83,25 +87,27 @@ export function fieldTag(state, fieldId) {
 
 /**
  * Both sides of a match for the board: the side word, its alliance in the
- * playoffs, and its teams.
+ * playoffs, and its teams. A card mark is the yellow a team or an alliance
+ * carries from a posted match, or, with `given`, the cards of a posted result.
  * @param {PublicState} state
  * @param {MatchRecord} record
  * @param {SideLabel[]} labels
  * @param {Array<{ id: string, score: number | null }> | null} [scores]
+ * @param {GivenCard[] | null} [given]
  * @returns {BoardSide[]}
  */
-export function boardSides(state, record, labels, scores = null) {
+export function boardSides(state, record, labels, scores = null, given = null) {
   const alliances = state.playoffs?.byMatch?.[record.match.matchKey];
   return plainSides(state, record, labels).map((side, i) => {
-    const raw = /** @type {{ cards?: Array<{ team?: string, color: CardColor }>, sitsOut?: string } | undefined} */ (/** @type {unknown} */ (record.match.sides[i]));
-    const cards = raw?.cards ?? [];
+    const raw = /** @type {{ sitsOut?: string } | undefined} */ (/** @type {unknown} */ (record.match.sides[i]));
+    const alliance = alliances?.[side.id] ?? null;
     return {
       id: side.id,
       word: sideLabel(side.id, labels).toUpperCase(),
-      alliance: alliances?.[side.id] ?? null,
-      card: cards.find((c) => !c.team)?.color ?? null,
+      alliance,
+      card: given ? cardOf(given.filter((c) => c.side === side.id && c.team === null)) : ((alliance !== null && state.cards?.alliances[alliance]) || null),
       score: scores?.find((s) => s.id === side.id)?.score ?? null,
-      teams: side.teams.map((t) => ({ number: t.number, name: t.name, card: cards.find((c) => c.team === t.number)?.color ?? null, rank: null })),
+      teams: side.teams.map((t) => ({ number: t.number, name: t.name, card: given ? cardOf(given.filter((c) => c.team === t.number)) : (state.cards?.teams[t.number] ?? null), rank: null })),
       out: raw?.sitsOut ?? '',
     };
   });
@@ -283,7 +289,7 @@ export function resultView(state, record, result, view, opts) {
   const ranks = playoff || practice ? [] : (state.rankings.standings?.rows ?? []);
   const saved = (/** @type {string} */ id) => /** @type {any} */ (result.sides.find((s) => s.id === id));
 
-  const sides = boardSides(state, record, opts.labels, view).map((side) => {
+  const sides = boardSides(state, record, opts.labels, view, result.cards ?? []).map((side) => {
     const dqTeams = /** @type {string[]} */ (saved(side.id)?.disqualified ?? []);
     const word = view.find((v) => v.id === side.id);
     return {
@@ -329,7 +335,7 @@ const MOST_CARDS = 5;
  */
 export function scoreCards(result, pack, level) {
   const groups = pack?.cards ?? [];
-  const points = (/** @type {any} */ side) => /** @type {number[] | undefined} */ (side.cards);
+  const points = (/** @type {any} */ side) => /** @type {number[] | undefined} */ (side.cardPoints);
   if (groups.length && groups.length <= MOST_CARDS && result.sides.every((s) => points(s)?.length === groups.length)) {
     return groups.map((g, i) => ({
       id: g.id,

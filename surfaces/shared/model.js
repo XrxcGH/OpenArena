@@ -41,9 +41,9 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, stopped?: { at: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
@@ -57,6 +57,7 @@ import {
  *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
+ *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
@@ -739,12 +740,6 @@ export function deckTimesNote(rows, nowMs) {
 
 /** Rankings rows a page on the audience display. */
 export const RANK_PAGE = 8;
-/** Rankings rows on the pit screen at the dense tier; more teams page by this many. */
-export const PIT_RANK_ROWS = 12;
-/** Rows of the pit list on the pit screen; each holds one, two, or four teams. */
-export const PIT_LIST_ROWS = 10;
-/** Schedule rows on the pit screen at the dense tier. */
-export const PIT_SCHEDULE_ROWS = 11;
 
 /**
  * @typedef {{ id: string, label: string, flex: number, gap: boolean, state: 'done' | 'now' | 'next', fill: number }} RailSegment

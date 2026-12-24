@@ -75,7 +75,7 @@ export function startSurface(options) {
   const posted = {};
   /**
    * @type {Record<string, number>} When each match was stopped, in core ms, from the public match.aborted event,
-   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has none.
+   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has it from the match's own `stopped`, or none.
    */
   const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
@@ -141,6 +141,9 @@ export function startSurface(options) {
       for (const [k, r] of Object.entries(s.matches?.byKey ?? {})) {
         const at = r.state === 'posted' ? Date.parse(r.postedAt ?? '') : NaN;
         if (Number.isFinite(at)) posted[k] = at;
+        // A core that keeps the time of the stop tells a screen that joined after it.
+        const stop = r.state === 'aborted' ? Date.parse(r.stopped?.at ?? '') : NaN;
+        if (Number.isFinite(stop)) stopped[k] = stop;
       }
       state = s;
       draw();

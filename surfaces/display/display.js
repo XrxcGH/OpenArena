@@ -269,7 +269,7 @@ function renderResult(v) {
       const ranked = side.teams.some((t) => t.rank !== null);
       const out = side.out ? outBox(side.out, 'SAT OUT') : null;
       const cells = side.teams.map((t) =>
-        h('div', {}, h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null), ranked || side.dqTeams.includes(t.number) ? h('small', {}, !side.dq && side.dqTeams.includes(t.number) ? '0 RP' : t.rank === null ? '' : `#${t.rank}`) : null),
+        h('div', {}, h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, side.dqTeams.includes(t.number) ? '0 RP' : t.rank === null ? '' : `#${t.rank}`) : null),
       );
       const row = h('div', { class: 'tm n', 'data-ranked': ranked }, ...(i && out ? [out] : []), ...cells, ...(!i && out ? [out] : []));
       row.style.gridTemplateColumns = `repeat(${cells.length + (out ? 1 : 0)}, 1fr)`;

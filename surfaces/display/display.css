@@ -31,6 +31,8 @@
 .strip .side { font-size: calc(26 * var(--px)); }
 .strip .side-alliance { --card: calc(32 * var(--px)); }
 .strip .pts { font-size: calc(86 * var(--px)); }
+.strip .sc:has(.cd) .side { font-size: calc(24 * var(--px)); }
+.strip .sc { gap: calc(12 * var(--px)); }
 .strip .pts[data-wide] { font-size: calc(72 * var(--px)); }
 .strip .tm { height: calc(50 * var(--px)); font-size: calc(31 * var(--px)); padding: 0 calc(188 * var(--px)) 0 calc(36 * var(--px)); }
 .strip [data-at='right'] .tm { padding: 0 calc(36 * var(--px)) 0 calc(188 * var(--px)); }

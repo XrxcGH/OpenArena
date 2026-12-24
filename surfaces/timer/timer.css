@@ -7,8 +7,9 @@
 .timer .hb small { font-size: calc(28 * var(--px)); letter-spacing: 0.04em; }
 
 /* The period, and the clock. */
-.tper { position: absolute; left: 0; right: 0; top: calc(134 * var(--px)); height: calc(96 * var(--px)); display: flex; justify-content: center; align-items: center; gap: calc(34 * var(--px)); font-size: calc(84 * var(--px)); white-space: nowrap; }
-.tper b { font-weight: 800; background: var(--b-vio); color: var(--b-paper); padding: calc(7 * var(--px)) calc(24 * var(--px)); }
+.tper { position: absolute; left: 0; right: 0; top: calc(134 * var(--px)); height: calc(104 * var(--px)); padding: 0 calc(40 * var(--px)); display: flex; justify-content: center; align-items: center; gap: calc(34 * var(--px)); font-size: calc(84 * var(--px)); white-space: nowrap; }
+.tper span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tper b { flex: none; font-weight: 800; background: var(--b-vio); color: var(--b-paper); padding: calc(7 * var(--px)) calc(24 * var(--px)); }
 .tclk { position: absolute; left: 0; right: 0; top: calc(262 * var(--px)); height: calc(620 * var(--px)); display: flex; align-items: center; justify-content: center; font-size: var(--t-clock); letter-spacing: -0.04em; white-space: nowrap; }
 .timer:not([data-side]) .tper b { background: var(--b-paper); color: var(--b-vio); }
 .timer[data-view='station'] .tper { left: calc(340 * var(--px)); font-size: calc(76 * var(--px)); }
@@ -20,8 +21,8 @@
 .own .nick { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); bottom: calc(120 * var(--px)); text-align: center; font-size: calc(68 * var(--px)); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .own .nick[data-long] { font-size: calc(52 * var(--px)); }
 /* During the match: the side, the position, and the number in a white column. */
-.timer[data-view='station'] .own { position: absolute; left: 0; top: calc(84 * var(--px)); bottom: calc(96 * var(--px)); width: calc(340 * var(--px)); background: var(--b-paper); color: var(--c); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(56 * var(--px)) 0; font-size: calc(72 * var(--px)); }
-.timer[data-view='station'] .own::before { content: ''; position: absolute; top: calc(-1 * var(--tall)); bottom: calc(-1 * var(--tall)); right: 0; width: calc(calc(340 * var(--px)) + max(0px, 50vw - calc(960 * var(--px)))); background: var(--b-paper); }
+.timer[data-view='station'] .own { isolation: isolate; position: absolute; left: 0; top: calc(84 * var(--px)); bottom: calc(96 * var(--px)); width: calc(340 * var(--px)); background: var(--b-paper); color: var(--c); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(56 * var(--px)) 0; font-size: calc(72 * var(--px)); }
+.timer[data-view='station'] .own::before { content: ''; z-index: -1; position: absolute; top: calc(-1 * var(--tall)); bottom: calc(-1 * var(--tall)); right: 0; width: calc(calc(340 * var(--px)) + max(0px, 50vw - calc(960 * var(--px)))); background: var(--b-paper); }
 .own > span { position: relative; }
 .own .pos { font-size: calc(280 * var(--px)); }
 .own .num { font-size: calc(92 * var(--px)); color: var(--b-ink); text-align: center; }

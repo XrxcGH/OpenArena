@@ -68,10 +68,10 @@ export function sideName(side) {
  */
 export function renderHead(els, head) {
   setText(els.title, head.title);
-  setText(els.round, head.round ?? '');
   setText(els.tag, head.tag?.word ?? '');
   els.tag.dataset.tone = head.tag?.tone ?? '';
-  // A long event name takes two smaller lines beside the match.
+  // A long event name, or the long name of a pit area, takes two smaller lines.
+  setFitText(els.round, head.round ?? '', 26);
   setFitText(els.event, head.event ?? '', 30);
 }
 

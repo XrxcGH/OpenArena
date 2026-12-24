@@ -71,7 +71,7 @@ export function pitStrip(state, nowMs, opts) {
     const sides = scoreView(state, last, {}, labels).sides;
     const won = sides.find((s) => halfWord(s) === 'winner');
     const per = won ? `${sideLabel(won.id, labels).toUpperCase()} WINS` : sides.some((s) => halfWord(s) === 'tie') ? 'TIE' : '';
-    return { kind: 'last', small: 'LAST', code: codeOf(last.match), sides: boardSides(state, last, labels, sides), plate: { clock: 'FINAL', icon: 'check', per, sec: '', dark: false, dead: false }, bar: [], lost: false };
+    return { kind: 'last', small: 'LAST', code: codeOf(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []), plate: { clock: 'FINAL', icon: 'check', per, sec: '', dark: false, dead: false }, bar: [], lost: false };
   }
   return { kind: 'none' };
 }
