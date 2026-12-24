@@ -53,9 +53,9 @@ const run = (cmd, args, env = {}) => {
 };
 const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
 
-/** The installed app: its folder and version from the installer's own registry entry. */
+/** The installed app: its folder and version from the installer's own registry entry. A new Windows account has no such list yet. */
 function installed() {
-  const text = ps("Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall | Get-ItemProperty | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'OpenArena*' } | ForEach-Object { $_.DisplayVersion + '|' + $_.UninstallString }");
+  const text = ps("$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'; if (-not (Test-Path $key)) { exit 0 }; Get-ChildItem $key | Get-ItemProperty | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'OpenArena*' } | ForEach-Object { $_.DisplayVersion + '|' + $_.UninstallString }");
   const [version, uninstall] = text.split('|');
   const file = /"([^"]+)"/.exec(uninstall ?? '')?.[1];
   return file ? { version, dir: dirname(file), uninstaller: file } : null;
