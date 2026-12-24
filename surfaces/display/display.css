@@ -3,8 +3,12 @@
 /* A running match full screen. A stop or a lost link makes it shorter, for the wide band under it. */
 .big { position: absolute; left: calc(70 * var(--px)); right: calc(70 * var(--px)); top: calc(174 * var(--px)); height: calc(716 * var(--px)); --k: calc(98 * var(--px)); }
 .big[data-small] { top: calc(126 * var(--px)); height: calc(560 * var(--px)); --k: calc(76 * var(--px)); }
-.big .side { position: absolute; top: calc(44 * var(--px)); left: calc(64 * var(--px)); font-size: calc(46 * var(--px)); }
-.big [data-at='right'] .side { left: auto; right: calc(64 * var(--px)); }
+.big .side { position: absolute; top: calc(44 * var(--px)); left: calc(64 * var(--px)); display: flex; align-items: center; gap: calc(30 * var(--px)); font-size: calc(46 * var(--px)); white-space: nowrap; }
+.big [data-at='right'] .side { left: auto; right: calc(64 * var(--px)); flex-direction: row-reverse; }
+/* Room for three digits and the arrow beside ALLIANCE. */
+.big[data-playoff] .side { gap: calc(14 * var(--px)); }
+.big[data-playoff] .goal { gap: 0.22em; }
+.big[data-playoff]:has(.side .cd) .side { font-size: calc(43 * var(--px)); }
 .big .side-alliance { --card: calc(43 * var(--px)); }
 .big .pts { position: absolute; top: calc(326 * var(--px)); left: calc(97 * var(--px)); width: calc(502 * var(--px)); transform: translateY(-50%); text-align: center; font-size: var(--a-score); }
 .big [data-at='right'] .pts { left: auto; right: calc(97 * var(--px)); }
@@ -28,10 +32,14 @@
 .strip .halves { position: relative; }
 .strip .sc { display: flex; align-items: center; justify-content: space-between; padding: 0 calc(222 * var(--px)) 0 calc(52 * var(--px)); }
 .strip [data-at='right'] .sc { flex-direction: row-reverse; padding: 0 calc(52 * var(--px)) 0 calc(222 * var(--px)); }
-.strip .side { font-size: calc(26 * var(--px)); }
-.strip .side-alliance { --card: calc(32 * var(--px)); }
+.strip .side { display: flex; flex-direction: column; align-items: flex-start; gap: calc(7 * var(--px)); font-size: calc(26 * var(--px)); }
+.strip [data-at='right'] .side { align-items: flex-end; }
+.strip .goal { padding: 0.24em 0.5em; }
+.strip .goal .wd, .strip .cw { font-size: calc(24 * var(--px)); }
+.strip .goal[data-word='FUEL'] .wd { display: none; }
+.strip .side-alliance { --card: calc(27 * var(--px)); }
 .strip .pts { font-size: calc(86 * var(--px)); }
-.strip .sc:has(.cd) .side { font-size: calc(24 * var(--px)); }
+.strip:has(.sc .cd) .side { font-size: calc(24 * var(--px)); }
 .strip .sc { gap: calc(12 * var(--px)); }
 .strip .pts[data-wide] { font-size: calc(72 * var(--px)); }
 .strip .tm { height: calc(50 * var(--px)); font-size: calc(31 * var(--px)); padding: 0 calc(188 * var(--px)) 0 calc(36 * var(--px)); }
@@ -96,13 +104,29 @@
 .rb .tm { display: grid; justify-items: center; height: calc(128 * var(--px)); font-size: calc(48 * var(--px)); padding: 0 calc(10 * var(--px)); flex: none; }
 .rb[data-won] .tm { font-size: calc(62 * var(--px)); }
 .rb .tn { --card: calc(34 * var(--px)); }
-.rb:not([data-won]) .tm:has(.out) { font-size: calc(40 * var(--px)); }
-.rb:not([data-won]) .tm:has(.out):has(.cd) { font-size: calc(36 * var(--px)); }
+/* Beside a team that sat out: even gaps, and the same space at both ends. */
+.rb .tm[data-out] { column-gap: calc(14 * var(--px)); padding: 0 calc(20 * var(--px)); }
+.rb:not([data-won]) .tm[data-out] { font-size: calc(41 * var(--px)); }
+.rb:not([data-won]) .tm[data-out]:has(.cd) { --card: calc(30 * var(--px)); font-size: calc(37 * var(--px)); column-gap: calc(10 * var(--px)); }
 .rb .tm > div { display: flex; flex-direction: column; align-items: center; gap: calc(18 * var(--px)); }
-.rb .tm small { font-size: calc(44 * var(--px)); height: calc(56 * var(--px)); }
+.rb .tm small { display: flex; align-items: center; gap: 0.4em; font-size: calc(44 * var(--px)); height: calc(56 * var(--px)); letter-spacing: -0.02em; }
+.rb .mv { display: flex; align-items: center; gap: 0.3em; padding: 0.16em 0.3em; font-size: calc(33 * var(--px)); font-variant-numeric: proportional-nums; background: var(--b-paper); color: var(--b-ink); }
+.rb[data-won] .mv { font-size: calc(40 * var(--px)); }
+.rb .mv[data-up] { background: var(--b-green); }
+.rb .mv .ic { width: 0.8em; height: 0.8em; }
 .rb[data-won] .tm small { font-size: calc(54 * var(--px)); }
 .rb .tm[data-ranked] { height: calc(172 * var(--px)); }
-.rb .out { flex-direction: column; font-size: calc(41 * var(--px)); }
+/* A card from this match: the whole place is the card, in words. */
+.rb .tm[data-tall] { height: calc(164 * var(--px)); }
+.rb .tm[data-tall][data-ranked] { height: calc(222 * var(--px)); }
+.rb .tm[data-tall] > div { align-self: stretch; justify-content: flex-end; margin: calc(10 * var(--px)) 0; width: calc(100% - calc(16 * var(--px))); padding-bottom: calc(18 * var(--px)); }
+.rb .tm > [data-given] { position: relative; border-radius: var(--d-corner-xs); }
+.rb .tm > [data-given] .cw { position: absolute; top: calc(20 * var(--px)); padding: 0; background: none; box-shadow: none; font-size: calc(24 * var(--px)); letter-spacing: 0; }
+.rb .tm > [data-given='yellow'] { background: var(--b-card-yellow); color: var(--b-ink); }
+.rb .tm > [data-given='red'] { background: var(--b-card-red); box-shadow: inset 0 0 0 calc(4 * var(--px)) var(--b-paper); }
+.rb .out { flex-direction: column; align-self: center; font-size: calc(41 * var(--px)); }
+.rb:not([data-won]) .out { font-size: calc(34 * var(--px)); }
+.rb:not([data-won]) .tm:has(.cd) .out { font-size: calc(31 * var(--px)); }
 .rb .out small { font-size: calc(24 * var(--px)); height: calc(24 * var(--px)); }
 .rb[data-won] .out small { font-size: calc(24 * var(--px)); }
 .rb .go { height: calc(86 * var(--px)); flex: none; display: flex; align-items: center; justify-content: center; gap: calc(14 * var(--px)); font-size: calc(30 * var(--px)); letter-spacing: 0.02em; background: var(--b-ink); }
@@ -129,10 +153,14 @@
 .why .l .ic { width: calc(36 * var(--px)); height: calc(36 * var(--px)); color: var(--b-vio); }
 .why .nb { background: var(--c); color: var(--b-paper); display: grid; place-items: center; font-size: calc(54 * var(--px)); letter-spacing: -0.02em; }
 .why .nb[data-off] { background: var(--b-gone); color: var(--b-mute); }
-.why[data-cards='5'] .l, .why[data-cards='6'] .l { font-size: calc(24 * var(--px)); letter-spacing: 0; gap: calc(7 * var(--px)); white-space: normal; text-align: center; }
+.why[data-cards='5'] .l, .why[data-cards='6'] .l { font-size: calc(24 * var(--px)); letter-spacing: 0; gap: calc(7 * var(--px)); white-space: nowrap; text-align: left; }
 .why[data-cards='5'] .l .ic, .why[data-cards='6'] .l .ic { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
+.why[data-cards='5'] .part:not(.rp), .why[data-cards='6'] .part:not(.rp) { padding-left: calc(12 * var(--px)); padding-right: calc(12 * var(--px)); }
 .why .rp { column-gap: calc(18 * var(--px)); padding: calc(24 * var(--px)) calc(18 * var(--px)) calc(18 * var(--px)); }
 .why .h { display: grid; place-items: center; font-size: calc(24 * var(--px)); letter-spacing: 0; text-align: center; }
+/* Over a bar the heading starts where the number and the bar start. */
+.why .h[data-goal] { justify-items: start; text-align: left; white-space: nowrap; }
+.why .h[data-goal][data-long] { white-space: normal; line-height: 1; }
 .why .pg { display: grid; align-content: center; gap: calc(12 * var(--px)); color: var(--b-mute); min-width: 0; }
 .why .pg[data-got] { color: var(--c); }
 .why .have { display: flex; align-items: center; gap: calc(14 * var(--px)); font-size: calc(40 * var(--px)); letter-spacing: -0.02em; }

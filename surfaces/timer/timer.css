@@ -11,6 +11,8 @@
 .tper span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tper b { flex: none; font-weight: 800; background: var(--b-vio); color: var(--b-paper); padding: calc(7 * var(--px)) calc(24 * var(--px)); }
 .tclk { position: absolute; left: 0; right: 0; top: calc(262 * var(--px)); height: calc(620 * var(--px)); display: flex; align-items: center; justify-content: center; font-size: var(--t-clock); letter-spacing: -0.04em; white-space: nowrap; }
+/* One fixed shift for every time, so the clock never jumps: it is right for the empty space at the left of a 1, which most of a match shows. */
+.timer:not([data-state='lost']) .tclk { transform: translateX(-0.028em); }
 .timer:not([data-side]) .tper b { background: var(--b-paper); color: var(--b-vio); }
 .timer[data-view='station'] .tper { left: calc(340 * var(--px)); font-size: calc(76 * var(--px)); }
 .timer[data-view='station'] .tclk { left: calc(340 * var(--px)); font-size: calc(520 * var(--px)); }
@@ -26,6 +28,16 @@
 .own > span { position: relative; }
 .own .pos { font-size: calc(280 * var(--px)); }
 .own .num { font-size: calc(92 * var(--px)); color: var(--b-ink); text-align: center; }
+
+/* The station's own goal, when the goals of the season take turns. */
+.act { position: absolute; left: calc(420 * var(--px)); right: calc(80 * var(--px)); bottom: calc(126 * var(--px)); height: calc(130 * var(--px)); display: flex; font-size: calc(88 * var(--px)); background: var(--b-gold); color: var(--b-ink); white-space: nowrap; }
+.act > span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.4em; }
+.act .ic[data-icon='aim'] { width: 0.64em; }
+.act[data-off] { background: var(--d); color: var(--b-paper); }
+.act .nxt { flex: 0 0 calc(560 * var(--px)); gap: 0.3em; background: var(--b-ink); color: var(--b-gold); }
+.act .nxt[data-only] { flex-basis: calc(340 * var(--px)); }
+.act .nxt b { font-weight: 800; }
+.act[data-warn]:not([data-off]) > span:first-child { background: repeating-linear-gradient(-45deg, var(--b-gold-l) 0 calc(34 * var(--px)), var(--b-gold) calc(34 * var(--px)) calc(68 * var(--px))); }
 
 /* STOP: the clock at the stop in gold on ink, and the wide band. */
 .timer[data-state='stop'] { background: var(--b-ink); color: var(--b-gold); }

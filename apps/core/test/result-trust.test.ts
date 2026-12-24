@@ -108,7 +108,7 @@ describe('a trustworthy committed result', () => {
     expect((await good(d.ref.get('/api/review'))).matchKey).toBe('qm1');
     await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.blue.minorFouls': 2 }, reason: 'Blue pinned twice.' }));
     // The audience's live score moves at once.
-    await vi.waitFor(async () => expect((await d.viewer.get('/api/public-state')).body.live.qm1).toEqual([{ id: 'red', score: 10 }, { id: 'blue', score: 0 }]));
+    await vi.waitFor(async () => expect((await d.viewer.get('/api/public-state')).body.live.qm1).toEqual([{ id: 'red', score: 10, pieces: 0 }, { id: 'blue', score: 0, pieces: 0 }]));
     const closed = [
       await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1 }, reason: 'Saw one.' }),
       await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1, 's.red.minorFouls': 1 }, reason: 'Saw one.' }),

@@ -15,7 +15,7 @@ import { Device } from './device.js';
 const ev = (type: string, data: Record<string, unknown>) => ({ type, data }) as unknown as AnyEnvelope;
 
 /** A feed with a fake clock, totals, and write. The write goes back through track(), as the bus does. */
-function rig(startTotals: LiveSides | null = [{ id: 'red', score: 4 }, { id: 'blue', score: 0 }]) {
+function rig(startTotals: LiveSides | null = [{ id: 'red', score: 4, pieces: 1 }, { id: 'blue', score: 0, pieces: 0 }]) {
   let totals: LiveSides | null | (() => LiveSides | null) = startTotals;
   const reads: string[] = [];
   const writes: Array<{ k: string; sides: LiveSides }> = [];
@@ -47,7 +47,7 @@ describe('LiveScoreFeed', () => {
     expect(r.reads).toEqual([]);
     expect(r.writes).toEqual([]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(r.writes).toEqual([{ k: 'pm1', sides: [{ id: 'red', score: 4 }, { id: 'blue', score: 0 }] }]);
+    expect(r.writes).toEqual([{ k: 'pm1', sides: [{ id: 'red', score: 4, pieces: 1 }, { id: 'blue', score: 0, pieces: 0 }] }]);
   });
 
   it('writes five entries inside a second once more, at the gap, with the latest totals', async () => {
@@ -229,12 +229,12 @@ describe('the live score in a practice match', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     await vi.waitFor(() => expect(realtime(core, 'pm1')).toHaveLength(1));
     const live = realtime(core, 'pm1')[0]!;
-    expect(live.data).toEqual({ matchKey: 'pm1', sides: [{ id: 'red', score: 12 }, { id: 'blue', score: 0 }] });
+    expect(live.data).toEqual({ matchKey: 'pm1', sides: [{ id: 'red', score: 12, pieces: 3 }, { id: 'blue', score: 0, pieces: 0 }] });
     expect(live.visibility).toBe('public');
     expect(live.confidence).toBe('derived');
     expect(JSON.stringify(live.data)).not.toMatch(/device|stationId|flat|pack/);
     const pub = await d.viewer.get('/api/public-state');
-    expect(pub.body.live.pm1).toEqual([{ id: 'red', score: 12 }, { id: 'blue', score: 0 }]);
+    expect(pub.body.live.pm1).toEqual([{ id: 'red', score: 12, pieces: 3 }, { id: 'blue', score: 0, pieces: 0 }]);
     const feed = (await d.viewer.get('/api/feed?afterSeq=0')).body as { events: Array<{ type: string }> };
     const types = feed.events.map((e) => e.type);
     expect(types).toContain('score.realtime');
@@ -282,7 +282,7 @@ describe('an entry the live score still waits with', () => {
   it('is shown after a restart', async () => {
     await (await waiting('restarted')).core.close();
     const core = await boot('restarted');
-    await vi.waitFor(() => expect(newest(core)).toEqual([{ id: 'red', score: 12 }, { id: 'blue', score: 0 }]));
+    await vi.waitFor(() => expect(newest(core)).toEqual([{ id: 'red', score: 12, pieces: 3 }, { id: 'blue', score: 0, pieces: 0 }]));
     const count = realtime(core, 'pm1').length;
     await core.close();
     // Shown already, it is not written again.
@@ -297,7 +297,7 @@ describe('an entry the live score still waits with', () => {
     expect((await d.desk.post('/api/match/end', { matchKey: 'pm1' })).status).toBe(200);
     const c = await d.desk.post('/api/review/commit', { matchKey: 'pm1' });
     expect(c.status, JSON.stringify(c.body)).toBe(200);
-    expect(newest(core)).toEqual([{ id: 'red', score: 12 }, { id: 'blue', score: 0 }]);
+    expect(newest(core)).toEqual([{ id: 'red', score: 12, pieces: 3 }, { id: 'blue', score: 0, pieces: 0 }]);
     const types = core.log.events.map((e) => e.type);
     expect(types.lastIndexOf('score.realtime')).toBeLessThan(types.indexOf('score.final'));
     await core.close();
@@ -327,9 +327,9 @@ describe('the live score in a qualification match at a team-hosted practice', ()
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     await vi.waitFor(() => expect(realtime(core, 'qm1')).toHaveLength(1));
     const live = realtime(core, 'qm1')[0]!;
-    expect((live.data as { sides: LiveSides }).sides).toEqual([{ id: 'red', score: 8 }, { id: 'blue', score: 0 }]);
+    expect((live.data as { sides: LiveSides }).sides).toEqual([{ id: 'red', score: 8, pieces: 2 }, { id: 'blue', score: 0, pieces: 0 }]);
     expect(typeof live.matchClock).toBe('number');
-    expect((await d.viewer.get('/api/public-state')).body.live).toEqual({ qm1: [{ id: 'red', score: 8 }, { id: 'blue', score: 0 }] });
+    expect((await d.viewer.get('/api/public-state')).body.live).toEqual({ qm1: [{ id: 'red', score: 8, pieces: 2 }, { id: 'blue', score: 0, pieces: 0 }] });
     // Stop All: no live score is written after the stop, and public state drops it.
     core.engine.stopAllAborts('desk');
     expect(core.engine.liveTotals('qm1')).toBeNull();
@@ -359,9 +359,9 @@ it('a correction before the post shows in the live score, and the post ends it',
     await post('/api/score/entry', { stationId, device: `tablet-${stationId}`, seq: 1, values: {}, final: true }, other);
   }
   await post('/api/review/commit', { confirm: true }, official);
-  expect(await live()).toEqual({ qm1: [{ id: 'red', score: 24 }, { id: 'blue', score: 0 }] });
+  expect(await live()).toEqual({ qm1: [{ id: 'red', score: 24, pieces: 6 }, { id: 'blue', score: 0, pieces: 0 }] });
   await post('/api/correction', { values: { 's.red.autoGears': 1 }, reason: 'Counted again' }, official);
-  await vi.waitFor(async () => expect(await live()).toEqual({ qm1: [{ id: 'red', score: 4 }, { id: 'blue', score: 0 }] }));
+  await vi.waitFor(async () => expect(await live()).toEqual({ qm1: [{ id: 'red', score: 4, pieces: 1 }, { id: 'blue', score: 0, pieces: 0 }] }));
   await post('/api/match/post', {});
   expect(await live()).toEqual({});
   await core.close();

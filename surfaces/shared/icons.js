@@ -8,7 +8,7 @@
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** @typedef {'check' | 'clock' | 'x' | 'star' | 'dot' | 'up' | 'arrow' | 'bang' | 'lock' | 'equal' | 'auto' | 'swap' | 'tele' | 'stop' | 'noscreen' | 'cup' | 'flag' | 'to' | 'down' | 'redo' | 'dash' | 'climb' | 'goal' | 'hive' | 'flower' | 'garden' | 'park' | 'dots' | 'plus' | 'arrowDown' | 'arrowUp'} IconName */
+/** @typedef {'check' | 'clock' | 'x' | 'star' | 'dot' | 'up' | 'arrow' | 'bang' | 'lock' | 'equal' | 'auto' | 'swap' | 'tele' | 'stop' | 'noscreen' | 'cup' | 'flag' | 'to' | 'down' | 'redo' | 'aim' | 'dash' | 'climb' | 'goal' | 'hive' | 'flower' | 'garden' | 'park' | 'dots' | 'plus' | 'arrowDown' | 'arrowUp'} IconName */
 
 /** Shapes on a 24 by 24 grid: [tag, attributes]. Filled shapes say so; the rest are 2.6 strokes. */
 /** @type {Record<IconName, Array<[string, Record<string, string>]>>} */
@@ -59,12 +59,16 @@ export const ICON_SHAPES = {
   flower: [['circle', { cx: '12', cy: '8.5', r: '2.2', fill: 'currentColor', stroke: 'none' }], ['path', { d: 'M12 2.5a3 3 0 0 1 3 3 3 3 0 0 1 0 6 3 3 0 0 1-6 0 3 3 0 0 1 0-6 3 3 0 0 1 3-3zM12 14.5V22M12 21c3 0 5-1.5 5.5-4' }]],
   garden: [['path', { d: 'M3 21h18M12 21v-9M12 12c0-4 2.5-6.5 7-6.5 0 4-2.5 6.5-7 6.5zM12 15.5c0-3-2-5-6-5 0 3 2 5 6 5z' }]],
   park: [['rect', { x: '3.5', y: '3.5', width: '17', height: '17', rx: '2' }], ['path', { d: 'M9.5 17V7.5h3.5a3 3 0 0 1 0 6H9.5' }]],
+  aim: [['path', { d: 'M12 3v15M5.5 11.5L12 18l6.5-6.5' }]],
   // Alliance selection.
   dots: [['path', { d: 'M4.5 12h.01M12 12h.01M19.5 12h.01', 'stroke-width': '5.2' }]],
   plus: [['path', { d: 'M12 4v16M4 12h16' }]],
   arrowDown: [['path', { d: 'M12 3v15M5.5 11.5L12 18l6.5-6.5' }]],
   arrowUp: [['path', { d: 'M12 20V5M5.5 11.5L12 5l6.5 6.5' }]],
 };
+
+/** The part of the grid a narrow glyph fills, so it stands close to its number. @type {Partial<Record<IconName, string>>} */
+const TIGHT_BOX = { aim: '4.3 -1.5 15.4 24' };
 
 /**
  * An icon as an inline SVG element with class `ic`, hidden from screen
@@ -75,7 +79,8 @@ export const ICON_SHAPES = {
 export function icon(name) {
   const svg = /** @type {SVGSVGElement} */ (document.createElementNS(SVG, 'svg'));
   svg.setAttribute('class', 'ic');
-  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.dataset.icon = name;
+  svg.setAttribute('viewBox', TIGHT_BOX[name] ?? '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   svg.setAttribute('fill', 'none');

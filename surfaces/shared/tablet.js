@@ -256,7 +256,7 @@ export function startTablet(options) {
       const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;
       if (!k) return;
       if (ev.type === 'score.realtime') {
-        tabletLiveScores = { ...tabletLiveScores, [k]: /** @type {Array<{ id: string, score: number }>} */ (ev.data.sides) };
+        tabletLiveScores = { ...tabletLiveScores, [k]: /** @type {Array<{ id: string, score: number, pieces?: number }>} */ (ev.data.sides) };
       } else if (ev.type === 'match.loaded' || ev.type === 'match.started') {
         const { [k]: _gone, ...rest } = tabletLiveScores;
         tabletLiveScores = rest;

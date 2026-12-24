@@ -61,7 +61,7 @@ function render(ctx) {
   byId('back').dataset.back = list ? 'hall' : 'field';
   byId('now-view').classList.toggle('fs-hidden', Boolean(list));
   byId('list-view').classList.toggle('fs-hidden', !list);
-  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: list ? '' : state.event?.name });
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: state.event?.name });
   setText(byId('wall'), shortClock(now));
 
   if (list) {
@@ -74,7 +74,7 @@ function render(ctx) {
   renderStrip(byId('strip'), strip);
   renderNext(byId('next'), next.rows, labels);
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
-  else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : ''].filter(Boolean));
+  else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
   const live = strip.kind === 'field' ? strip : null;
   byId('bar').classList.toggle('fs-hidden', !live);
   if (live) renderBar(byId('bar'), live.bar, live.lost);
@@ -99,8 +99,8 @@ function renderStrip(el, strip) {
       ...order.map((side, i) => {
         // A posted score takes the room of a team that sat out.
         const out = side.out && side.score === null ? outBox(side.out, 'SITS OUT') : null;
-        const numbers = side.teams.map((t) => h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null));
-        const score = side.score === null ? null : h('span', { class: 'n pts', 'data-long': side.score > 999 && side.teams.length > 2 }, String(side.score));
+        const numbers = side.teams.map((t) => h('span', { class: 'tn' }, t.number, t.card === 'yellow' ? cardMark(t.card) : null));
+        const score = side.score === null ? null : h('span', { class: 'n pts', 'data-long': side.score > 999 && (side.teams.length > 2 || side.given) }, String(side.score));
         const words = h('div', { class: 'who' }, sideName(side), h('div', { class: 'tm n', 'data-count': String(numbers.length + (out ? 1 : 0)) }, ...(i && out ? [out] : []), ...numbers, ...(!i && out ? [out] : [])));
         return h('div', { class: 'h', 'data-side': side.id, 'data-at': i ? 'right' : 'left' }, ...(i && score ? [score, words] : [words, score]));
       }),
@@ -156,7 +156,7 @@ function renderList(el, teams) {
   const rows = onSide.matches ? PIT_LIST_ROWS * 2 : PIT_LIST_ROWS;
   const columns = Math.max(onSide.matches ? 2 : 3, Math.ceil(teams.length / rows));
   if (same(el, [teams, rows, columns])) return;
-  // With three columns or fewer there is room for the names.
+  // With three columns or fewer there is room for the names, and the word PIT stands over the place.
   const named = columns <= (onSide.matches ? 2 : 3);
   // A long pit label needs the room of the word PIT.
   const word = teams.some((t) => t.pit.length > 4) ? '' : 'PIT';
@@ -164,7 +164,7 @@ function renderList(el, teams) {
   el.style.setProperty('--rows', String(rows));
   el.replaceChildren(
     ...Array.from({ length: columns }, (_, c) =>
-      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, t.pit)))),
+      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, named ? h('em', {}, 'PIT') : null, h('span', {}, t.pit))))),
     ),
   );
 }

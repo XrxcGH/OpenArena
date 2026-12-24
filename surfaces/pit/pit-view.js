@@ -10,10 +10,10 @@
  * pit list on.
  */
 
-import { barView, boardSides, cardFrame, codeOf, isAgain, plateOf } from '../shared/board-view.js';
+import { afterMatch, barView, boardSides, cardFrame, codeOf, isAgain, plateOf } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { laterDay } from '../shared/event-time.js';
-import { deckRows, halfWord, isPractice, lastResult, matchShort, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
+import { deckRows, halfWord, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { ESTIMATE } from '../shared/says.js';
 
 /** Rankings rows on a page, matches in the schedule, and teams in a column of the pit list. */
@@ -70,8 +70,9 @@ export function pitStrip(state, nowMs, opts) {
   if (last) {
     const sides = scoreView(state, last, {}, labels).sides;
     const won = sides.find((s) => halfWord(s) === 'winner');
-    const per = won ? `${sideLabel(won.id, labels).toUpperCase()} WINS` : sides.some((s) => halfWord(s) === 'tie') ? 'TIE' : '';
-    return { kind: 'last', small: 'LAST', code: codeOf(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []), plate: { clock: 'FINAL', icon: 'check', per, sec: '', dark: false, dead: false }, bar: [], lost: false };
+    const word = won ? `${sideLabel(won.id, labels).toUpperCase()} WINS` : sides.some((s) => halfWord(s) === 'tie') ? 'TIE' : 'RESULT';
+    // Never LAST or FINAL here: beside the FINALS of the table that reads as the end of the event.
+    return { kind: 'last', small: 'JUST PLAYED', code: codeOf(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []), plate: { clock: word, icon: 'check', per: '', sec: '', dark: false, dead: false }, bar: [], lost: false };
   }
   return { kind: 'none' };
 }
@@ -88,13 +89,14 @@ export function pitStrip(state, nowMs, opts) {
  */
 export function pitNext(state, nowMs, opts) {
   const deck = deckRows(state, nowMs, null).filter((r) => r.now === '');
+  const bracket = Boolean(state.playoffs?.bracket);
   /** @type {NextRow[]} */
   const rows = deck.slice(0, PIT_NEXT).map((r, i) => {
     const alliances = state.playoffs?.byMatch?.[r.record.match.matchKey];
     const day = laterDay(r.atMs, nowMs).split(',')[0];
     return {
       code: codeOf(r.record.match) + (isAgain(r.record) ? ' AGAIN' : ''),
-      time: r.atMs === null ? '' : [day, opts.clockText(r.atMs)].filter(Boolean).join(' ').toUpperCase(),
+      time: r.atMs === null ? (bracket ? 'TIME LATER' : '') : [day, opts.clockText(r.atMs)].filter(Boolean).join(' ').toUpperCase(),
       first: i === 0,
       sides: boardSides(state, r.record, []).map((s) => ({ id: s.id, alliance: alliances?.[s.id] ?? null, teams: s.teams.map((t) => t.number), from: '' })),
     };
@@ -104,7 +106,7 @@ export function pitNext(state, nowMs, opts) {
     for (const box of bracketBoard(state).boxes) {
       if (rows.length >= PIT_NEXT) break;
       if (box.red.alliance !== null && box.blue.alliance !== null) continue;
-      rows.push({ code: box.name, time: '', first: false, sides: ids.map((id) => ({ id, alliance: (id === 'red' ? box.red : box.blue).alliance, teams: (id === 'red' ? box.red : box.blue).teams, from: (id === 'red' ? box.red : box.blue).from })) });
+      rows.push({ code: box.name, time: 'TIME LATER', first: false, sides: ids.map((id) => ({ id, alliance: (id === 'red' ? box.red : box.blue).alliance, teams: (id === 'red' ? box.red : box.blue).teams, from: (id === 'red' ? box.red : box.blue).from })) });
     }
   }
   const first = deck[0];
@@ -130,9 +132,7 @@ export function lateTag(late, held = false) {
 export function rankingsPages(state) {
   const ranks = rankingsView(state);
   if (!ranks) return null;
-  const key = state.rankings.standings?.asOfMatch;
-  const after = key ? state.matches.byKey[key] : undefined;
-  return { pages: pages(ranks.rows.map((r) => ({ rank: r.rank, team: r.team, score: r.score })), PIT_RANKS), asOf: after ? `AFTER ${matchShort(after.match).toUpperCase()}` : '' };
+  return { pages: pages(ranks.rows.map((r) => ({ rank: r.rank, team: r.team, score: r.score })), PIT_RANKS), asOf: afterMatch(state) };
 }
 
 /**

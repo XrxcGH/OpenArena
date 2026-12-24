@@ -16,8 +16,8 @@
  * stays up after the desk posts it.
  */
 
-import { boardCredit, cardMark, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, sideName } from '../shared/board.js';
-import { cardFrame } from '../shared/board-view.js';
+import { boardCredit, cardMark, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, sideName } from '../shared/board.js';
+import { afterMatch, cardFrame } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
@@ -26,7 +26,7 @@ import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
-import { asPostedPreview, beforeFirstMatch, comingUp, matchFrame, nextFrame } from './frame.js';
+import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, finalsLine, matchFrame, nextFrame } from './frame.js';
 import { renderBracket } from './bracket.js';
 
 const PARAMS = new URLSearchParams(location.search);
@@ -62,7 +62,7 @@ const rotator = new Rotator(DWELL_MS);
  * Shows one panel on its background, with or without the header.
  * @param {keyof typeof panels} panel
  * @param {'field' | 'hall' | 'calm' | 'stop' | 'off' | 'rays-red' | 'rays-blue'} back
- * @param {{ title: string, round?: string, tag?: { word: string, tone?: 'late' | 'ok' } | null, field?: string } | null} head
+ * @param {{ title: string, round?: string, tag?: import('./frame.js').Tag | null, field?: string } | null} head
  * @param {string} event
  */
 function show(panel, back, head, event) {
@@ -110,7 +110,7 @@ function render(live) {
       renderNote(byId('result-note'), card, now);
     } else if (card) {
       // A delay beats a match that is only loaded: its start time would be wrong.
-      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '' })) }, event, now);
+      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, word: s.word, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '' })) }, delayPart(state, now, fieldId, record), event, now);
     } else {
       show('next', 'field', f.head, event);
       renderNext(f);
@@ -125,7 +125,7 @@ function render(live) {
 
   // Nothing on the field: a status card, else what is next and the standings in turn.
   if (card) {
-    renderCard(card, comingUp(state, now, fieldId, labels), event, now);
+    renderCard(card, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now);
     return;
   }
 
@@ -170,7 +170,7 @@ function render(live) {
     const page = Number(active.slice('rank:'.length));
     show('rankings', 'field', { title: 'RANKINGS' }, event);
     renderRanks(byId('rank-board'), rankPages[page] ?? []);
-    setText(byId('rank-after'), (ranks?.asOf ?? '').toUpperCase());
+    setText(byId('rank-after'), afterMatch(state));
     setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
   } else {
     show('idle', 'calm', null, event);
@@ -184,11 +184,12 @@ function render(live) {
  * The status card over the whole screen, with the next match under it.
  * @param {StatusCard} card
  * @param {import('./frame.js').LaterRow | null} next
+ * @param {string} part QUALIFICATION or PLAYOFFS.
  * @param {string} event
  * @param {number} now
  */
-function renderCard(card, next, event, now) {
-  show('card', 'field', { title: event.length > 30 ? '' : event }, event.length > 30 ? event : '');
+function renderCard(card, next, part, event, now) {
+  show('card', 'field', { title: part }, event);
   const c = cardFrame(card, now);
   const el = byId('card');
   if (!same(el, c)) {
@@ -283,7 +284,7 @@ function lineBar(side) {
 function renderComing(el, row) {
   el.classList.toggle('fs-hidden', !row);
   if (!row || same(el, row)) return;
-  el.replaceChildren(h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code), ...leftToRight(row.sides).map(lineBar));
+  el.replaceChildren(h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code), ...leftToRight(row.sides).map((s) => h('div', { class: 's', 'data-side': s.id }, h('span', { class: 'sw' }, s.word), ...lineCells(s))));
 }
 
 /** The posted result: the two blocks, the band over a tie, and the score cards. @param {import('../shared/board-view.js').ResultView} v */
@@ -299,10 +300,12 @@ function renderResult(v) {
       const ranked = side.teams.some((t) => t.rank !== null);
       const out = side.out ? outBox(side.out, 'SAT OUT') : null;
       const cells = side.teams.map((t) =>
-        h('div', {}, h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, side.dqTeams.includes(t.number) ? '0 RP' : t.rank === null ? '' : `#${t.rank}`) : null),
+        // A card from this match turns the whole place into a card, in words. A card from an earlier match stays a small mark.
+        h('div', { 'data-given': (t.given && t.card) || undefined }, t.given && t.card ? cardWord(t.card) : null, h('span', { class: 'tn' }, t.number, t.card && !t.given ? cardMark(t.card) : null), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, ...(side.dqTeams.includes(t.number) ? ['0 RP'] : t.rank === null ? [] : [h('span', {}, `#${t.rank}`), t.move ? moveMark(t.move) : null])) : null),
       );
-      const row = h('div', { class: 'tm n', 'data-ranked': ranked }, ...(i && out ? [out] : []), ...cells, ...(!i && out ? [out] : []));
-      row.style.gridTemplateColumns = `repeat(${cells.length + (out ? 1 : 0)}, 1fr)`;
+      const row = h('div', { class: 'tm n', 'data-ranked': ranked, 'data-tall': v.sides.some((s) => s.teams.some((t) => t.given)), 'data-out': Boolean(out) }, ...(i && out ? [out] : []), ...cells, ...(!i && out ? [out] : []));
+      const each = `repeat(${cells.length}, minmax(0, 1fr))`;
+      row.style.gridTemplateColumns = !out ? each : i ? `auto ${each}` : `${each} auto`;
       return h(
         'section',
         { class: 'rb', 'data-side': side.id, 'data-at': i ? 'right' : 'left', 'data-won': side.won, 'data-dq': side.dq, 'aria-label': side.word },
@@ -319,11 +322,24 @@ function renderResult(v) {
   const sides = v.sides.map((s) => s.id);
   const box = (/** @type {string} */ id, /** @type {string | Node} */ value, off = false) => h('div', { class: 'nb', 'data-side': id, 'data-off': off }, value);
   why.style.gridTemplateColumns = v.rp ? `repeat(${v.cards.length}, minmax(0, 1fr)) minmax(0, ${1 + v.rp.goals.length * 0.8}fr)` : '';
+  if (v.rp && v.cards.length === 4) why.style.gridTemplateColumns = 'repeat(4, calc(238 * var(--px))) minmax(0, 1fr)';
+  const small = v.cards.length + (v.rp ? 1 : 0) > 4;
   why.dataset.cards = String(v.cards.length + (v.rp ? 1 : 0));
   why.replaceChildren(
-    ...v.cards.map((c) => h('div', { class: 'part' }, h('div', { class: 'l' }, c.icon ? icon(c.icon) : null, h('span', {}, c.label)), ...sides.map((id) => box(id, c.values[id] ?? '0')))),
+    ...v.cards.map((c) => h('div', { class: 'part' }, h('div', { class: 'l' }, c.icon ? icon(c.icon) : null, h('span', {}, ...(small ? twoLines(c.label) : [c.label]))), ...sides.map((id) => box(id, c.values[id] ?? '0')))),
     ...(v.rp ? [rpPart(v.rp, sides, box)] : []),
   );
+}
+
+/** How many places a team moved up or down after this match. @param {number} move */
+function moveMark(move) {
+  return h('span', { class: 'mv', 'data-up': move > 0, 'aria-label': `${move > 0 ? 'up' : 'down'} ${Math.abs(move)}` }, icon(move > 0 ? 'arrowUp' : 'arrowDown'), String(Math.abs(move)));
+}
+
+/** A heading too long for a narrow card, in two lines of its own words, so its icon stays beside them. @param {string} label @returns {Array<string | Node>} */
+function twoLines(label) {
+  const cuts = [...label.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - label.length / 2) - Math.abs(b - label.length / 2));
+  return label.length < 12 || cuts[0] === undefined ? [label] : [label.slice(0, cuts[0]), h('br', {}), label.slice(cuts[0] + 1)];
 }
 
 /**
@@ -333,7 +349,7 @@ function renderResult(v) {
  * @param {(id: string, value: string | Node, off?: boolean) => HTMLElement} box
  */
 function rpPart(rp, sides, box) {
-  const el = h('div', { class: 'part rp' }, h('div', { class: 'h' }, rp.first), ...rp.goals.map((g) => h('div', { class: 'h' }, `${g.need} ${g.label}`)), h('div', { class: 'h' }, 'RP'));
+  const el = h('div', { class: 'part rp' }, h('div', { class: 'h' }, rp.first), ...rp.goals.map((g) => h('div', { class: 'h', 'data-goal': true, 'data-long': g.label.length > 9 }, `${g.need} ${g.label}`)), h('div', { class: 'h' }, 'RP'));
   // Without goals the two end columns share the card: repeat(0, ...) is not valid CSS.
   el.style.gridTemplateColumns = rp.goals.length ? `${GOAL_ENDS} repeat(${rp.goals.length}, minmax(0, 1fr)) ${GOAL_ENDS}` : 'repeat(2, minmax(0, 1fr))';
   for (const id of sides) {
@@ -351,22 +367,15 @@ function rpPart(rp, sides, box) {
 /** The width of the first and the last column of the ranking point card. */
 const GOAL_ENDS = 'calc(80 * var(--px))';
 
-/** @param {HTMLElement} el @param {NonNullable<import('../shared/bracket-view.js').BracketBoard['champion']>} champion @param {string} finals */
+/** @param {HTMLElement} el @param {NonNullable<import('../shared/bracket-view.js').BracketBoard['champion']>} champion @param {ReturnType<typeof finalsLine>} finals */
 function renderChampion(el, champion, finals) {
   if (same(el, [champion, finals])) return;
   el.replaceChildren(
     h('div', { class: 'cup' }, icon('cup')),
     h('h1', {}, 'CHAMPIONS'),
     h('div', { class: 'who n', 'data-count': String(champion.teams.length) }, h('div', { class: 'a' }, h('small', { class: 'lab' }, 'ALLIANCE'), ink(champion.alliance)), ...champion.teams.map((t) => h('span', { class: 't' }, t))),
-    ...(finals ? [h('div', { class: 'sub' }, h('span', {}, 'FINALS'), h('b', {}, finals))] : []),
+    ...(finals ? [h('div', { class: 'sub' }, h('span', {}, finals.word), h('b', {}, finals.score))] : []),
   );
-}
-
-/** The finals' score for the champion, the higher number first: "2-1", or the points of the last final. @param {import('../shared/model.js').PublicState} state */
-function finalsLine(state) {
-  const box = bracketBoard(state).boxes.find((b) => b.champion);
-  const last = box?.scores[box.scores.length - 1];
-  return last ? [last.red, last.blue].sort((a, b) => b - a).join(' - ') : '';
 }
 
 /** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string, record: string }>} rows */

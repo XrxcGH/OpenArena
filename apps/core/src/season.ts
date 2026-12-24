@@ -1,8 +1,8 @@
 /** The public part of the season, for screens and tablets. Game rules only; nothing about an event, a team, or a person. */
 
-import type { ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
+import type { GoalShifts, ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
 import { BUILTIN, defaultPackFor } from './packs.js';
-import { rpGoals, scoreCards, type RpGoal, type ScoreCard } from './score-cards.js';
+import { pieceCounter, rpGoals, scoreCards, type PieceCounter, type RpGoal, type ScoreCard } from './score-cards.js';
 
 export interface PublicSeason {
   pack: {
@@ -24,6 +24,10 @@ export interface PublicSeason {
     cards: ScoreCard[];
     /** What a side needs for each ranking point beside the win, at this event's tier. */
     rpGoals: RpGoal[];
+    /** The game piece the live score counts, or null. */
+    pieces: PieceCounter | null;
+    /** The rule for goals that take turns, or null when every goal always counts. */
+    goalShifts: GoalShifts | null;
   } | null;
   profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }> } | null;
 }
@@ -71,6 +75,8 @@ export function publicSeason(programId: string, packId?: string | null, packs: S
           })),
           cards: scoreCards(pack),
           rpGoals: rpGoals(pack, tier),
+          pieces: pieceCounter(pack),
+          goalShifts: pack.goalShifts ?? null,
         }
       : null,
     profile: profile ? { programId: profile.programId, displayName: profile.displayName, sides: sidesOf(profile) } : null,

@@ -41,11 +41,12 @@ const TIGHT = 0.02;
  * touches the edge.
  * @param {string | number} n
  * @param {'left' | 'right' | ''} [edge]
+ * @param {number} [tight] How much closer than normal the page sets the digits, in em.
  */
-export function ink(n, edge = '') {
+export function ink(n, edge = '', tight = TIGHT) {
   const s = String(n);
   const l = FIRST[s[0] ?? ''] ?? LEFT[Number(s[0])] ?? 0;
-  const r = (RIGHT[Number(s[s.length - 1])] ?? 0.033) - TIGHT;
+  const r = (RIGHT[Number(s[s.length - 1])] ?? 0.033) - tight;
   const el = h('span', { class: 'ink' }, s);
   el.style.left = `${(edge === 'left' ? -l : edge === 'right' ? r : (r - l) / 2).toFixed(3)}em`;
   return el;
@@ -56,23 +57,35 @@ export function cardMark(color) {
   return h('i', { class: 'cd', 'data-card': color, role: 'img', 'aria-label': `${color} card` }, h('b', {}, color === 'yellow' ? 'Y' : 'R'));
 }
 
-/** "RED ALLIANCE 2", with the alliance's card on its inner side. @param {BoardSide} side */
+/** A card from this match, in words. @param {'yellow' | 'red'} color */
+export function cardWord(color) {
+  return h('i', { class: 'cw', 'data-card': color }, `${color.toUpperCase()} CARD`);
+}
+
+/** "RED ALLIANCE 2", with the alliance's card on its inner side, so the name stays over the team numbers. @param {BoardSide} side */
 export function sideName(side) {
-  return h('span', { class: 'lab side-alliance' }, h('span', {}, side.alliance === null ? side.word : `${side.word} ALLIANCE ${side.alliance}`), side.card ? cardMark(side.card) : null);
+  return h('span', { class: 'lab side-alliance' }, h('span', {}, side.alliance === null ? side.word : `${side.word} ALLIANCE ${side.alliance}`), !side.card ? null : side.given ? cardWord(side.card) : cardMark(side.card));
+}
+
+/** The game pieces of a side: "58 FUEL". Gold while its goal counts, with an arrow on the inner side while it is active. @param {import('./board-view.js').PieceChip} p @param {boolean} right */
+function pieceChip(p, right) {
+  const count = [icon(p.icon), h('span', { class: 'n', 'data-one': String(p.count).startsWith('1') }, String(p.count)), h('span', { class: 'wd' }, p.word)];
+  const aim = p.aim ? [icon('aim')] : [];
+  return h('span', { class: 'goal', 'data-open': p.open, 'data-word': p.word }, ...(right ? [...aim, ...count] : [...count, ...aim]));
 }
 
 /**
  * The header bar: the match, its round, a tag, then the event and the credit.
  * @param {{ title: HTMLElement, round: HTMLElement, tag: HTMLElement, event: HTMLElement }} els
- * @param {{ title: string, round?: string, tag?: { word: string, tone?: 'late' | 'ok' } | null, event?: string }} head
+ * @param {{ title: string, round?: string, tag?: { word: string, tone?: 'late' | 'ok', icon?: IconName } | null, event?: string }} head
  */
 export function renderHead(els, head) {
   setText(els.title, head.title);
-  setText(els.tag, head.tag?.word ?? '');
+  if (!same(els.tag, head.tag ?? null)) els.tag.replaceChildren(...(head.tag?.icon ? [icon(head.tag.icon)] : []), head.tag?.word ?? '');
   els.tag.dataset.tone = head.tag?.tone ?? '';
   // A long event name, or the long name of a pit area, takes two smaller lines.
   setFitText(els.round, head.round ?? '', 26);
-  setFitText(els.event, head.event ?? '', 30);
+  setFitText(els.event, head.event ?? '', 28);
 }
 
 /**
@@ -163,7 +176,7 @@ export function renderHalves(el, sides, opts) {
       return h(
         'section',
         { class: 'half', 'data-side': side.id, 'data-at': at, 'aria-label': side.word },
-        h('div', { class: 'sc' }, h('div', { class: 'side' }, sideName(side)), h('span', { class: 'n pts', 'data-wide': wide }, side.score === null ? '' : ink(side.score))),
+        h('div', { class: 'sc' }, h('div', { class: 'side' }, sideName(side), side.pieces ? pieceChip(side.pieces, i > 0) : null), h('span', { class: 'n pts', 'data-wide': wide }, side.score === null ? '' : ink(side.score))),
         h('div', { class: 'tm n', 'data-count': String(side.teams.length + (out ? 1 : 0)) }, ...(i && out ? [out] : []), ...teams, ...(!i && out ? [out] : [])),
       );
     }),
@@ -207,5 +220,5 @@ export function boardCredit() {
   const dot = document.createElementNS(MARK, 'rect');
   for (const [k, v] of Object.entries({ x: '37', y: '37', width: '26', height: '26', fill: 'currentColor' })) dot.setAttribute(k, v);
   svg.append(corners, dot);
-  return h('span', { class: 'brand' }, svg, 'OpenArena');
+  return h('span', { class: 'brand' }, svg, h('span', {}, 'OpenArena'));
 }

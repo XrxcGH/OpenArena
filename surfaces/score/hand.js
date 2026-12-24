@@ -10,36 +10,10 @@
 import { post, signInForm } from '../shared/act.js';
 import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, some, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
+import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
 import { onTabletState, tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { load, robotPaths, save, startEntry } from './entry.js';
-
-/** Fuel still counts this long after a HUB goes off. */
-export const HUB_LATE_SEC = 3;
-
-/**
- * Whether a HUB is on, and until when. Both are on in the first seconds of
- * TELEOP and in END GAME; between them they take turns.
- * @param {any[]} periods @param {number} elapsed @param {string} side @param {string | null} first the HUB that is on in SHIFT 1, or null when nobody said yet
- * @returns {{ on: boolean, late: boolean, sec: number } | null} `late`: just off, and what flies still counts. `sec`: until it changes.
- */
-export function hubAt(periods, elapsed, side, first) {
-  const shift = (/** @type {any} */ p) => Number(/^shift(\d+)$/.exec(p?.id ?? '')?.[1] ?? 0);
-  const play = periods.filter((p) => p.robotPhase === 'teleop');
-  const at = play.findIndex((p) => elapsed >= p.startSec && elapsed < p.endSec);
-  const now = play[at];
-  if (!now) return null;
-  if (shift(now) > 0 && first === null) return null;
-  const isOn = (/** @type {any} */ p) => {
-    const n = shift(p);
-    return n === 0 || (side === first ? n % 2 === 1 : n % 2 === 0);
-  };
-  const on = isOn(now);
-  let to = at;
-  while (to + 1 < play.length && (first === null ? shift(play[to + 1]) === 0 : isOn(play[to + 1]) === on)) to += 1;
-  const late = !on && at > 0 && isOn(play[at - 1]) && elapsed - now.startSec < HUB_LATE_SEC;
-  return { on, late, sec: Math.max(0, Math.ceil((late ? now.startSec + HUB_LATE_SEC : play[to].endSec) - elapsed)) };
-}
 
 const KNOWN = ['autoFuel', 'teleopFuel', 'autoTower', 'towerLevel', 'autoLeave', 'autoPark', 'autoTips', 'teleopTips', 'cellElements', 'gardenElements', 'teleopPark', 'flowerOwner', 'flowerElements', 'flowerBottomNectar'];
 
@@ -82,7 +56,7 @@ export function startHand() {
     reopened: '',
     turned: Boolean(load('turned', false)),
   };
-  /** Kept for one run of a match, so a reload changes nothing. @type {{ run: string, checked: string[], first: string | null, undo: Array<{ label: string, set?: Record<string, any>, check?: string, first?: string | null }> }} */
+  /** Kept for one run of a match, so a reload changes nothing. `first` is what this scorer said about the HUBs, until the core has an answer. @type {{ run: string, checked: string[], first: string | null, undo: Array<{ label: string, set?: Record<string, any>, check?: string }> }} */
   let mem = load('hand', { run: '', checked: [], first: null, undo: [] });
   const keep = () => save('hand', mem);
 
@@ -140,7 +114,6 @@ export function startHand() {
     const u = mem.undo.pop();
     if (!u) return;
     if (u.check) mem.checked = mem.checked.filter((x) => x !== u.check);
-    if (u.first !== undefined) mem.first = u.first;
     keep();
     if (u.set) entry.set(match().matchKey, u.set);
     redraw();
@@ -225,26 +198,37 @@ export function startHand() {
     if (id === 'flowers' && over()) check('flowers');
     redraw();
   });
-  const hub = () => hubAt(season.pack?.periods ?? [], clock().elapsed, shape().side ?? '', mem.first);
+  /** Whose HUB is on in SHIFT 1. The core holds it for every tablet and screen; this tablet's own answer counts only until then. */
+  const first = () => record(match())?.goalFirst?.side ?? mem.first;
+  const hub = () => (phase() === 'auto' ? null : goalAt(season.pack?.goalShifts, season.pack?.periods ?? [], clock().elapsed, shape().side ?? '', first()));
   const inShift = () => /^shift/.test(clock().periodId ?? '');
-  const say = (/** @type {string | null} */ first, /** @type {string} */ name) => {
-    mem.undo.push({ label: name, first: mem.first });
-    mem.first = first;
+  const say = async (/** @type {string} */ side) => {
+    const m = match();
+    mem.first = side;
     ui.box = null;
     keep();
+    redraw();
+    const r = await post('/api/match/goal-first', { matchKey: m.matchKey, startedAt: record(m)?.startedAt ?? null, first: side });
+    if (r.ok) return;
+    // With no link the answer waits here; the next good answer of the core sends it again.
+    if (r.status !== 0) {
+      mem.first = null;
+      keep();
+      ui.line = { bad: true, text: r.says ?? 'That did not work.' };
+    }
     redraw();
   };
   const hubStrip = () => {
     const side = shape().side ?? '';
     const off = side === 'red' ? 'blue' : 'red';
-    if (stateOf(match()) !== 'running' || phase() === 'auto') return strip('');
+    if (stateOf(match()) !== 'running' || phase() === 'auto' || !season.pack?.goalShifts) return strip('');
     const x = hub();
-    if (inShift() && mem.first === null) {
+    if (inShift() && first() === null) {
       // SHIFT 1 and 3 have the same HUB, SHIFT 2 and 4 the other one.
       const odd = Number(clock().periodId?.slice(5)) % 2 === 1;
-      return strip(h('b', { class: 'num whb' }, 'WHICH HUB IS ON?'), h('span', { class: 'hbs' }, ...['red', 'blue'].map((s) => btn(s, () => say(odd ? s : s === 'red' ? 'blue' : 'red', 'HUB'), s.toUpperCase()))));
+      return strip(h('b', { class: 'num whb' }, 'WHICH HUB IS ON?'), h('span', { class: 'hbs' }, ...['red', 'blue'].map((s) => btn(s, () => void say(odd ? s : s === 'red' ? 'blue' : 'red'), s.toUpperCase()))));
     }
-    if (ui.box?.kind === 'switch') return strip(h('b', { class: 'num whb' }, x?.on ? `${side.toUpperCase()} OFF, ${off.toUpperCase()} ON?` : `${side.toUpperCase()} ON, ${off.toUpperCase()} OFF?`), h('span', { class: 'hbs' }, btn('go', () => say(mem.first === 'red' ? 'blue' : 'red', 'SWITCH'), icon('swap'), 'SWITCH'), btn('gh', () => { ui.box = null; redraw(); }, 'CANCEL')));
+    if (ui.box?.kind === 'switch') return strip(h('b', { class: 'num whb' }, x?.on ? `${side.toUpperCase()} OFF, ${off.toUpperCase()} ON?` : `${side.toUpperCase()} ON, ${off.toUpperCase()} OFF?`), h('span', { class: 'hbs' }, btn('go', () => void say(first() === 'red' ? 'blue' : 'red'), icon('swap'), 'SWITCH'), btn('gh', () => { ui.box = null; redraw(); }, 'CANCEL')));
     const sec = live(() => `:${String(hub()?.sec ?? 0).padStart(2, '0')}`);
     const pill = !x ? null : x.late ? h('span', { class: 'pill yes' }, icon('clock'), 'STILL COUNT ', sec) : x.on ? h('span', { class: 'pill yes' }, icon('check'), 'HUB ACTIVE ', sec) : h('span', { class: 'pill no' }, icon('x'), 'HUB OFF ', sec);
     return strip(pill, inShift() ? btn('swh', () => { ui.box = { kind: 'switch' }; redraw(); }, icon('swap'), 'SWITCH HUB...') : null);
@@ -424,7 +408,7 @@ export function startHand() {
       name: `${p === 'flowers' || p === 'tips' ? 'tips' : p}|${m?.matchKey ?? ''}`,
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
-      key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
+      key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
         ...(p === 'station' ? stationPage() : p === 'wait' ? waitPage(m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         entry.held.length ? toast({ bad: true, text: `Not taken: ${entry.held[0]?.title}. ${entry.held[0]?.says}`, more: [btn('', () => { ui.box = { kind: 'held' }; redraw(); }, 'LOOK')], close: () => { ui.box = { kind: 'held' }; redraw(); } })
@@ -462,6 +446,7 @@ export function startHand() {
         params.set('look', 'list');
         return void location.replace(`${location.pathname}?${params}`);
       }
+      if (r.ok && m && mem.first && !record(m)?.goalFirst && stateOf(m) === 'running' && mem.run.startsWith(`${m.matchKey}|`)) void say(mem.first);
       page ??= mountStage(app, view);
       redraw();
     } finally {

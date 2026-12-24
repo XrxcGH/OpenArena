@@ -100,7 +100,7 @@ describe('the strip at the top of the pit', () => {
 
   it('shows the last posted result between matches, with who won', () => {
     const strip = pitStrip(schedule(0, 'scheduled'), T0, opts);
-    expect(strip).toMatchObject({ kind: 'last', small: 'LAST', code: 'Q1', plate: { clock: 'FINAL', per: 'RED WINS' }, sides: [{ score: 87 }, { score: 64 }] });
+    expect(strip).toMatchObject({ kind: 'last', small: 'JUST PLAYED', code: 'Q1', plate: { clock: 'RED WINS', per: '' }, sides: [{ score: 87 }, { score: 64 }] });
   });
 
   it("puts the host's status card first", () => {
@@ -203,7 +203,7 @@ describe('the field timer', () => {
   it('waits with the next match, its start, and the team due at this station', () => {
     const waiting = { ...schedule(0, 'scheduled'), teams: { '99904': 'Demo Team 4' } };
     const v = timerView(waiting, season, T0, { station: 'blue2', clockText });
-    expect(v).toMatchObject({ state: 'waiting', title: 'UP NEXT', round: 'Q2', starts: 'T+7', bar: [], station: { label: 'BLUE 2', team: '99904', name: 'Demo Team 4' } });
+    expect(v).toMatchObject({ state: 'waiting', title: 'UP NEXT', round: 'Q2', starts: { word: 'STARTS', time: 'T+7' }, bar: [], station: { label: 'BLUE 2', team: '99904', name: 'Demo Team 4' } });
     expect(timerView(waiting, season, T0)).toMatchObject({ station: null, plate: { clock: 'Q2', per: 'QUALIFICATION' } });
     expect(timerView(stateWith([]), season, T0).plate).toMatchObject({ clock: '', per: 'NO MATCH LOADED' });
     expect(timerView(stateWith([record(1, 'posted', ['99901'], ['99902'])], { playoffs: { bracket: { series: [], champion: 1 }, byMatch: {} } as never }), season, T0).plate.per).toBe('ALL MATCHES PLAYED');

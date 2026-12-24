@@ -76,6 +76,6 @@ describe('a next match on another day', () => {
     expect(nextFrame(state, T0).when).toBe(`STARTS ${clockTime(q(2))}`);
     expect(dayTime(T0, evening)).toBe(`Sun ${clockTime(T0)}`);
     expect(dayTime(T0, T0)).toBe(clockTime(T0));
-    expect(timerView(state, { pack: null, profile: null }, evening, { clockText: clockTime }).starts).toBe(day(q(2), 'SUN'));
+    expect(timerView(state, { pack: null, profile: null }, evening, { clockText: clockTime }).starts).toEqual({ word: 'STARTS', time: day(q(2), 'SUN') });
   });
 });

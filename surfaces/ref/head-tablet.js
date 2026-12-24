@@ -349,8 +349,26 @@ export function startHead(app, o) {
       ),
       stopped
         ? foot([btn('ghost', busy ? null : () => open({ kind: 'replay', why: -1, text: '', cards: {} }), icon('redo'), 'REPLAY...'), savedNote()], [btn('go', busy || offline ? null : () => void act('resume', '/api/match/resume', { matchKey: key() }), 'SCORE WHAT WAS PLAYED')])
-        : foot([savedNote() ?? h('span', {}, h('span', { class: t.here < t.of ? 'bad' : 'ok' }, icon(t.here < t.of ? 'nolink' : 'link')), `${t.here} OF ${t.of} LINKED`), nextNote()], [locked('REVIEW', offline ? 'NEEDS LINK' : 'AFTER MATCH')]),
+        : foot([savedNote() ?? h('span', {}, h('span', { class: t.here < t.of ? 'bad' : 'ok' }, icon(t.here < t.of ? 'nolink' : 'link')), `${t.here} OF ${t.of}${goalLine() ? '' : ' LINKED'}`), goalLine() ?? nextNote()], [locked('REVIEW', offline ? 'NEEDS LINK' : 'AFTER MATCH')]),
     ];
+  };
+  /** Whose goal is on, in a season where they take turns: one tap confirms what the counts say, or changes it. Every screen follows. */
+  const goalLine = () => {
+    const pack = o.season()?.pack;
+    const rule = pack?.goalShifts;
+    const p = pubOf();
+    const now = pack?.periods.find((/** @type {any} */ x) => x.id === clock().periodId);
+    if (!rule || p?.state !== 'running' || offline || !now || now.robotPhase !== 'teleop') return null;
+    const n = rule.periods.indexOf(now.id);
+    // Before the first shift it asks about that one; after the last one both are on.
+    if (n < 0 && now.endSec > Math.min(...pack.periods.filter((/** @type {any} */ x) => rule.periods.includes(x.id)).map((/** @type {any} */ x) => x.startSec))) return null;
+    const other = (/** @type {string} */ s) => m().sides.find((/** @type {any} */ x) => x.id !== s).id;
+    const turn = (/** @type {string} */ s) => (n > 0 && n % 2 === 1 ? other(s) : s);
+    const say = (/** @type {string} */ s) => () => void act('goal', '/api/match/goal-first', { matchKey: key(), startedAt: p.startedAt, first: turn(s) });
+    const off = Boolean(busy);
+    if (!p.goalFirst) return h('span', { class: 'gfirst' }, h('b', {}, `${rule.goal} ON ${n < 0 ? 'FIRST' : 'NOW'}?`), ...m().sides.map((/** @type {any} */ s) => btn(tone(s.id), off ? null : say(s.id), s.id.toUpperCase())));
+    const on = turn(p.goalFirst.side);
+    return h('span', { class: 'gfirst' }, h('b', { class: tone(on) }, `${on.toUpperCase()} ${rule.goal} ${n < 0 ? 'FIRST' : 'ON'}`), p.goalFirst.by === 'referee' ? null : btn('go', off ? null : say(on), icon('check'), 'OK'), btn('ghost', off ? null : say(other(on)), icon('swap'), 'SWITCH'));
   };
   const nextNote = () => {
     const n = crew()?.next;
@@ -706,7 +724,7 @@ export function startHead(app, o) {
       name: `${p}|${key()}|${m()?.state === 'aborted'}`,
       box: ui.box ? `${ui.box.kind}${ui.box.id ?? ''}` : '',
       cls: p === 'match' ? `${st ? 'al' : ''}${offline ? ' old' : ''}` : '',
-      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, pubOf()?.state, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
+      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, pubOf()?.state, pubOf()?.goalFirst, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
       body: () => [
         ...(p === 'idle' ? idlePage() : p === 'match' ? matchPage() : p === 'review' ? reviewPage() : p === 'replay' ? [top(), h('section', { class: 'said nt' }, icon('redo'), h('div', { class: 'num' }, 'REPLAY'), h('p', {}, `${m().short} starts again from zero.`)), foot([], [locked('WAIT', 'FOR THE FIELD')])] : donePage(p)),
         refused ? toast({ bad: true, text: `Not saved: ${refused.call.says}. ${refused.says}`, close: () => calls.read() }) : ui.line ? toast({ ...ui.line, close: () => { ui.line = null; redraw(); } }) : null,

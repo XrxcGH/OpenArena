@@ -70,6 +70,8 @@ export function bracketBoard(state) {
   /** @type {any[]} */
   const series = (bracket?.series ?? []).filter((/** @type {any} */ s) => s.status !== 'notNeeded' || !/^OT/.test(s.seriesId));
   const alliances = /** @type {Array<{ alliance: number, lineup: string[] }>} */ (state.playoffs?.selection?.alliances ?? []);
+  /** Everybody of an alliance, also who sat out: they all won. */
+  const all = (/** @type {number} */ n) => /** @type {{ members?: string[] } | undefined} */ (alliances.find((a) => a.alliance === n))?.members ?? lineup(n);
   const lineup = (/** @type {number | null} */ n) => alliances.find((a) => a.alliance === n)?.lineup ?? [];
   const finals = series.filter((s) => s.column === 'finals');
   const rest = series.filter((s) => s.column !== 'finals');
@@ -148,7 +150,7 @@ export function bracketBoard(state) {
     layout,
     boxes,
     lines,
-    champion: champion !== null && last ? { alliance: champion, teams: lineup(champion), side: last.red.alliance === champion ? 'red' : 'blue', x: last.x } : null,
+    champion: champion !== null && last ? { alliance: champion, teams: all(champion), side: last.red.alliance === champion ? 'red' : 'blue', x: last.x } : null,
     cup: champion === null && last && (layout || !rest.length) ? last.x : null,
   };
 }

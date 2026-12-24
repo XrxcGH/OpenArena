@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { answerOf, startCalls, withCalls } from '../ref/calls.js';
 import { cardEffect, headPage, peopleOf } from '../ref/head-tablet.js';
-import { hubAt, layoutOf } from '../score/hand.js';
+import { layoutOf } from '../score/hand.js';
+import { goalAt } from '../shared/goal-shifts.js';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -56,8 +57,11 @@ describe('the calls of a referee tablet', () => {
 describe('the scorer tablet', () => {
   const p = (id: string, startSec: number, endSec: number, robotPhase = 'teleop') => ({ id, startSec, endSec, robotPhase });
   const periods = [p('auto', 0, 20, 'auto'), p('pause', 20, 23, 'disabled'), p('teleop', 23, 33), p('shift1', 33, 58), p('shift2', 58, 83), p('shift3', 83, 108), p('shift4', 108, 133), p('endGame', 133, 163)];
+  const rule = { goal: 'HUB', periods: ['shift1', 'shift2', 'shift3', 'shift4'], graceSec: 3 };
+  const hubAt = (_: unknown, elapsed: number, side: string, first: string | null) => goalAt(rule, periods, elapsed, side, first);
   it('says which HUB is on, and never guesses in a shift', () => {
-    expect(hubAt(periods, 10, 'red', 'red')).toBeNull();
+    // Both are on in AUTO.
+    expect(hubAt(periods, 10, 'red', 'red')).toMatchObject({ on: true });
     expect(hubAt(periods, 40, 'red', null)).toBeNull();
     expect(hubAt(periods, 40, 'red', 'red')).toMatchObject({ on: true, sec: 18 });
     expect(hubAt(periods, 40, 'blue', 'red')).toMatchObject({ on: false, late: false, sec: 18 });

@@ -9,7 +9,8 @@
 import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
 import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SeasonPack, SlotRef } from '@openarena/schemas';
 import { LAST_FINAL, type MatchLevel, type MatchState } from '../match.js';
-import type { MatchResult } from '../results.js';
+import type { MatchResult, SideResult } from '../results.js';
+import { resultFlag } from '../scoring.js';
 import { emptyPlayoffs, type OpenArenaState, type PlayoffsSlice } from '../state.js';
 import { selectionView, type AllianceView, type SelectionClock } from './alliance-selection.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
@@ -83,6 +84,31 @@ export function playoffMatchOutcome(result: Pick<MatchResult, 'sides' | 'result'
 /** Who won a committed playoff match: its stored outcome first, then its disqualifications and its score. */
 export function playoffWinner(result: Pick<MatchResult, 'sides' | 'result' | 'outcome'>, dqLosesForAlliance: boolean): 'red' | 'blue' | 'tie' | null {
   return result.outcome ? playoffMatchOutcome({ sides: [], result: result.outcome }, false) : playoffMatchOutcome(result, dqLosesForAlliance);
+}
+
+/**
+ * The sides a disqualification or a red card takes a whole playoff score from. Everyone outside the desk and the head
+ * referee sees 0 for them, in every number.
+ */
+export function zeroedSides(slice: PlayoffsSlice | undefined, matchKey: string, result: Pick<MatchResult, 'cards'> & { sides: ReadonlyArray<Pick<SideResult, 'id' | 'score' | 'disqualified'>>; playedScores?: Record<string, number> }): string[] {
+  const loses = slice?.bracket.dqLosesForAlliance === true && slice.bracket.matchSeries[matchKey] !== undefined;
+  const red = (id: string) => result.playedScores !== undefined && (result.cards ?? []).some((c) => c.card === 'red' && c.side === id);
+  return result.sides.filter((s) => (loses && s.disqualified.length > 0) || (s.score === 0 && red(s.id))).map((s) => s.id);
+}
+
+/** A result as everyone may see it: a disqualified alliance has 0 in every number, and nothing says what it had. Read who won from `outcome` first, as before. */
+export function publicResult(slice: PlayoffsSlice | undefined, result: MatchResult): MatchResult {
+  const zero = zeroedSides(slice, result.matchKey, result);
+  const { playedScores: _played, ...r } = result;
+  if (zero.length === 0) return r;
+  const none = (values: Record<string, number>) => Object.fromEntries(Object.keys(values).map((k) => [k, 0]));
+  const sides = r.sides.map((s) =>
+    zero.includes(s.id)
+      ? { ...s, score: 0, rankingPoints: {}, aggregates: none(s.aggregates), ...(s.parts ? { parts: s.parts.map((p) => ({ ...p, points: 0 })) } : {}) }
+      : s,
+  );
+  // The other side's own fouls would say what this one got from them.
+  return { ...r, sides, ...(r.result ? { result: resultFlag(Object.fromEntries(sides.map((s) => [s.id, s]))) } : {}), breakdown: { sides: {}, field: {} } };
 }
 
 /**
@@ -464,7 +490,8 @@ export function bracketView(state: OpenArenaState): BracketView | null {
     if (p.status === 'decided' || p.status === 'tied' || p.status === 'notNeeded') status = p.status;
     // Committed with no result here: its score waits for the desk to post it.
     else if (record) status = ON_FIELD.includes(record.state) || (record.state === 'committed' && !result) ? 'onField' : 'scheduled';
-    const score = (side: string) => result?.sides.find((s) => s.id === side)?.score ?? 0;
+    const zero = result ? zeroedSides(slice, result.matchKey, result) : [];
+    const score = (side: string) => (zero.includes(side) ? 0 : (result?.sides.find((s) => s.id === side)?.score ?? 0));
     return {
       seriesId: id,
       title: seriesTitle(format, id),

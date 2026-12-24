@@ -56,11 +56,13 @@ import {
   HEAD_REFEREE_STATION,
   HOLD_SAYS,
   allPaths,
+  zeroedSides,
   FIELD_STATION_SIDE,
   type CrewRefusalCode,
   type EventSettings,
   type OpenArenaState,
   type MatchAction,
+  type MatchBreakdown,
   type MatchRecord,
   type MatchResult,
   type NoShowCount,
@@ -78,7 +80,9 @@ import {
   type MergedEntries,
 } from '@openarena/domain';
 import type { MatchLevel, ProgramProfile, SeasonPack } from '@openarena/schemas';
-import { matchLengthSec } from '@openarena/schemas';
+import { matchLengthSec, robotPhaseTimes } from '@openarena/schemas';
+import { pieceCounter, piecesOf } from '../score-cards.js';
+import type { LiveSides } from './live-score.js';
 import type { StationPack } from '../state/slices/scoring.js';
 import { seqKey } from '../state/slices/scoring.js';
 import { runInSlices } from './slices.js';
@@ -87,7 +91,7 @@ import { stoppedHere } from '../robot.js';
 import type { Crew } from './crew.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue' | CrewRefusalCode;
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue' | 'headSetIt' | CrewRefusalCode;
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -749,7 +753,7 @@ export class Engine {
   timerPeriod(matchKey: string, period: string, startsAt: string, matchClock: number): CommandResult {
     const record = this.#match(matchKey);
     if (!record || record.state !== 'running' || record.period === period) return refuse('Not running.');
-    return { ok: true, events: [this.#write('match.period', { matchKey, period, startsAt }, { visibility: 'public', matchKey, matchClock })] };
+    return { ok: true, events: [this.#write('match.period', { matchKey, period, startsAt }, { visibility: 'public', matchKey, matchClock }), ...this.#proposeGoalFirst(matchKey)] };
   }
 
   /** Written by the match timer at the end of the last period, or by the desk to end early. */
@@ -1108,7 +1112,7 @@ export class Engine {
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: station.side, scorerRole: by, rev, pack }, { visibility: 'private', by, matchKey: record.match.matchKey });
     this.#claim(actor, station.stationId);
     this.presence.set(station.stationId, this.d.now().getTime());
-    return { ok: true, events: [ev, ...this.#crewChanged(record.match.matchKey), ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
+    return { ok: true, events: [ev, ...this.#proposeGoalFirst(record.match.matchKey), ...this.#crewChanged(record.match.matchKey), ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
   }
 
   /** The refusal when new values give a side more of something than the season allows, or null. At an event with a crew only. */
@@ -1188,19 +1192,100 @@ export class Engine {
   }
 
   /** Side totals of an open match from its merged scorer entries, for the live score. Null when it is not open or the engine may not score. */
-  liveTotals(matchKey: string): Array<{ id: string; score: number }> | null {
+  liveTotals(matchKey: string): LiveSides | null {
     if (this.#scoringGate()) return null;
     const record = this.#match(matchKey);
     // Committed and not posted: what the screens still show as live is the result, also after a correction.
-    if (record?.state === 'committed') return this.state.scoring.results[record.match.matchKey]?.sides.map((s) => ({ id: s.id, score: s.score })) ?? null;
+    const pack = this.pack();
+    const counter = pack && pieceCounter(pack);
+    const pieces = (b: MatchBreakdown, side: string) => (counter ? { pieces: piecesOf(counter, b, side) } : {});
+    if (record?.state === 'committed') {
+      const result = this.state.scoring.results[record.match.matchKey];
+      const zero = result ? zeroedSides(this.state.playoffs, matchKey, result) : [];
+      return result?.sides.map((s) => (zero.includes(s.id) ? { id: s.id, score: 0, ...(counter ? { pieces: 0 } : {}) } : { id: s.id, score: s.score, ...pieces(result.breakdown, s.id) })) ?? null;
+    }
     if (!record || (record.state !== 'running' && record.state !== 'scoring' && record.state !== 'underReview')) return null;
     const view = this.reviewView(matchKey);
     if (!view) return null;
-    return record.match.sides.map((s) => ({ id: s.id, score: view.totals[s.id] ?? 0 }));
+    return record.match.sides.map((s) => ({ id: s.id, score: view.totals[s.id] ?? 0, ...pieces(view.breakdown, s.id) }));
   }
 
-  /** Writes the public live score: side totals only, never a breakdown, a station, or a tablet. */
-  writeLiveScore(matchKey: string, sides: Array<{ id: string; score: number }>): AnyEnvelope {
+  // -------------------------------------------------------------------------
+  // Goals that take turns (the pack's `goalShifts`)
+  // -------------------------------------------------------------------------
+
+  /** Seconds since a running match started. */
+  #elapsed(record: MatchRecord): number {
+    return record.startedAt ? (this.d.now().getTime() - Date.parse(record.startedAt)) / 1000 : 0;
+  }
+
+  /**
+   * What the AUTO counts say about whose goal is active first: a side, null when they are level, or undefined when they
+   * say nothing yet. Both sides must have sent a count, and nobody may disagree about one: a count nobody made is no answer.
+   */
+  #goalFirstByCount(record: MatchRecord, pack: SeasonPack): string | null | undefined {
+    const rule = pack.goalShifts;
+    if (!rule?.countField || record.match.sides.length !== 2) return undefined;
+    const view = this.reviewView(record.match.matchKey);
+    if (!view) return undefined;
+    const paths = record.match.sides.map((s) => `s.${s.id}.${rule.countField}`);
+    if (paths.some((p) => view.flat[p] === undefined) || view.differences.some((x) => paths.includes(x.path) && !x.settled)) return undefined;
+    const [a, b] = paths.map((p) => Number(view.flat[p]));
+    if (a === b) return null;
+    const most = a! > b! ? 0 : 1;
+    return record.match.sides[rule.inactiveFirst === 'most' ? 1 - most : most]!.id;
+  }
+
+  /**
+   * Lets the AUTO counts say whose goal is active first. They count from the end of AUTO, and a change in them moves
+   * the answer until the first shift starts: from then on a known answer stays until a person changes it. It never
+   * touches a score, and a failed write never refuses the entry before it.
+   */
+  #proposeGoalFirst(matchKey: string): AnyEnvelope[] {
+    try {
+      const record = this.#match(matchKey);
+      const pack = this.pack();
+      const rule = pack?.goalShifts;
+      if (!record || !pack || !rule || record.state !== 'running' || !record.startedAt || (record.goalFirst && record.goalFirst.by !== 'count')) return [];
+      const t = this.#elapsed(record);
+      const shifts = pack.periods.filter((p) => rule.periods.includes(p.id));
+      const from = robotPhaseTimes(pack).autoEndSec ?? 0;
+      if (t < from || t >= Math.max(...shifts.map((p) => p.endSec))) return [];
+      if (record.goalFirst && t >= Math.min(...shifts.map((p) => p.startSec))) return [];
+      const first = this.#goalFirstByCount(record, pack);
+      if (first === undefined || first === (record.goalFirst?.side ?? null)) return [];
+      return [this.#write('desk.match.goalFirst', { matchKey, startedAt: record.startedAt, first, by: 'count', byRole: 'core' }, { visibility: 'public', by: 'core', matchKey, confidence: 'derived' })];
+    } catch (err) {
+      console.error(`Whose goal is active first in ${matchKey} was not saved: ${err instanceof Error ? err.message : String(err)}`);
+      return [];
+    }
+  }
+
+  /**
+   * A person says whose goal is active first in the running match: the head referee, or a scorer until the head referee
+   * has said it. `startedAt` is the run the tablet showed, so an answer that waited never lands in a replay.
+   */
+  setGoalFirst(actor: Actor, input: { matchKey?: unknown; startedAt?: unknown; first?: unknown }): CommandResult {
+    const record = this.#match(input.matchKey);
+    if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const goal = this.pack()?.goalShifts?.goal;
+    if (!goal) return refuse('The goals of this season do not take turns.');
+    const crewed = this.crew?.fieldOf(record) != null;
+    const refused = has(actor, 'official', 'desk') ? (crewed ? this.crew!.headRefusal(actor, record.match.fieldId) : null) : has(actor, 'scorer') ? null : refuse(says('auth.needRole'), 403);
+    if (refused) return refused;
+    const by = has(actor, 'official', 'desk') ? 'referee' : 'scorer';
+    if (by === 'scorer' && crewed && !this.stations(record.match.matchKey).some((s) => this.#holds(actor, s.stationId))) return crewNo('noPlace');
+    if (record.state !== 'running') return refuse(`${matchName(record.match)} is not running, so its ${goal} order is closed.`);
+    if (input.startedAt !== record.startedAt) return refuse(`This is from an earlier run of ${matchName(record.match)}.`, 409, undefined, 'earlierRun');
+    if (!record.match.sides.some((s) => s.id === input.first)) return refuse('Pick RED or BLUE.', 422);
+    if (by === 'scorer' && record.goalFirst?.by === 'referee') return record.goalFirst.side === input.first ? { ok: true, events: [] } : refuse(`The head referee set the ${goal} order. Ask the head referee to change it.`, 409, undefined, 'headSetIt');
+    if (record.goalFirst?.side === input.first && record.goalFirst?.by === by) return { ok: true, events: [] };
+    const byRole = byOf(actor, by === 'referee' ? ['official', 'desk'] : ['scorer']);
+    return { ok: true, events: [this.#write('desk.match.goalFirst', { matchKey: record.match.matchKey, startedAt: record.startedAt!, first: input.first as string, by, byRole }, { visibility: 'public', by: byRole, matchKey: record.match.matchKey })] };
+  }
+
+  /** Writes the public live score: side totals and game pieces only, never a breakdown, a station, or a tablet. */
+  writeLiveScore(matchKey: string, sides: LiveSides): AnyEnvelope {
     const record = this.#match(matchKey);
     const started = record?.state === 'running' && record.startedAt ? Date.parse(record.startedAt) : NaN;
     const clock = Number.isFinite(started) ? Math.max(0, Math.floor((this.d.now().getTime() - started) / 1000)) : undefined;
@@ -1353,7 +1438,7 @@ export class Engine {
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
     const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.nowIso(), reason, set: Object.keys(set), ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };
     const ev = this.#write('score.scorer.committed', { matchKey: record.match.matchKey, side: FIELD_STATION_SIDE, scorerRole: HEAD_REFEREE_STATION, rev, pack }, { visibility: 'private', by: role, matchKey: record.match.matchKey });
-    return { ok: true, events: [ev, ...this.#crewChanged(record.match.matchKey)] };
+    return { ok: true, events: [ev, ...this.#proposeGoalFirst(record.match.matchKey), ...this.#crewChanged(record.match.matchKey)] };
   }
 
   markStationLost(actor: Actor, input: { matchKey?: unknown; stationId?: unknown; reason?: unknown }): CommandResult {

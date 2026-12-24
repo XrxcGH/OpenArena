@@ -138,13 +138,29 @@ export interface MatchPeriod {
   startsAt: string;
 }
 
+/**
+ * Which alliance's goal is the active one in the first shift, for a season whose goals take turns (the pack's
+ * `goalShifts`). The other shifts follow from it. It changes no score.
+ */
+export interface DeskMatchGoalFirst {
+  matchKey: string;
+  /** The start of the run it is for: a replay asks again. */
+  startedAt: string;
+  /** Null when the counts that said it are level now, so nobody knows. */
+  first: string | null;
+  /** `count`: the AUTO counts said so. The others are a person's answer, which a count never changes. */
+  by: 'count' | 'scorer' | 'referee';
+  byRole: string;
+}
+
 // ---------------------------------------------------------------------------
 // Scores
 // ---------------------------------------------------------------------------
 
 export interface ScoreRealtime {
   matchKey: string;
-  sides: Array<{ id: string; score: number }>;
+  /** `pieces`: the game pieces a viewer follows (FUEL, TIPS), when the season counts any. */
+  sides: Array<{ id: string; score: number; pieces?: number }>;
 }
 
 export interface ScoreFinal {
@@ -1093,6 +1109,7 @@ export interface EventPayloads {
   'desk.review.submitted': DeskReviewSubmitted;
   'desk.review.takenBack': DeskReviewTakenBack;
   'desk.match.driversTold': DeskMatchDriversTold;
+  'desk.match.goalFirst': DeskMatchGoalFirst;
   'desk.hold.set': DeskHoldSet;
   'desk.hold.ended': DeskHoldEnded;
   'desk.emergency.called': DeskEmergencyCalled;
@@ -1215,6 +1232,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.review.submitted': 'private',
   'desk.review.takenBack': 'private',
   'desk.match.driversTold': 'private',
+  'desk.match.goalFirst': 'public',
   'desk.hold.set': 'private',
   'desk.hold.ended': 'private',
   'desk.emergency.called': 'private',
@@ -1329,6 +1347,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.review.submitted': ['matchKey', 'startedAt', 'fingerprint', 'byRole'],
   'desk.review.takenBack': ['matchKey', 'fingerprint', 'cause', 'byRole'],
   'desk.match.driversTold': ['matchKey', 'byRole'],
+  'desk.match.goalFirst': ['matchKey', 'startedAt', 'first', 'by', 'byRole'],
   'desk.hold.set': ['heldBy', 'reason'],
   'desk.hold.ended': ['byRole'],
   'desk.emergency.called': ['callId', 'from', 'label', 'fieldId', 'matchKey', 'pressedAt', 'byRole'],

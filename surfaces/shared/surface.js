@@ -147,7 +147,7 @@ export function startSurface(options) {
     },
     onEvent: (ev) => {
       if (ev.type === 'score.realtime') {
-        const data = /** @type {{ matchKey: string, sides: Array<{ id: string, score: number }> }} */ (/** @type {unknown} */ (ev.data));
+        const data = /** @type {{ matchKey: string, sides: LiveScores[string] }} */ (/** @type {unknown} */ (ev.data));
         live[data.matchKey] = data.sides;
         draw();
         return;

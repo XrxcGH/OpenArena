@@ -252,6 +252,26 @@ export interface PlayoffFormat {
   ruleRef?: string;
 }
 
+/**
+ * A season whose two goals take turns: in each of `periods` one alliance's goal is active and the other's is not, and
+ * the next one swaps them. In every other period both are active.
+ */
+export interface GoalShifts {
+  /** What the game calls the goal, such as "HUB". */
+  goal: string;
+  /** Period ids in order. */
+  periods: string[];
+  /** The side count that says who is inactive first. Absent: a person says it. */
+  countField?: string;
+  /** Which alliance's goal is inactive in the first of `periods`: the one with the most or the fewest of `countField`. */
+  inactiveFirst: 'most' | 'fewest';
+  /** Level counts: the field picks one, so OpenArena never works it out and a person says what the field shows. */
+  onTie: 'fieldPicks';
+  /** What goes in still counts this long after a goal closes. */
+  graceSec: number;
+  ruleRef?: string;
+}
+
 export interface SeasonPack {
   packId: string;
   programId: string;
@@ -279,6 +299,8 @@ export interface SeasonPack {
   playoffTiebreakers?: PlayoffTiebreaker[];
   /** Event tiers the thresholds know, `standard` first. */
   eventTiers: string[];
+  /** Goals that take turns being active. Absent when every goal always counts. */
+  goalShifts?: GoalShifts;
   fieldResetSec: number;
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;

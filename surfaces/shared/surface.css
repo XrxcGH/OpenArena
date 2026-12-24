@@ -119,7 +119,7 @@ body {
 .fs-emergency[data-kind='hold'] span { --ink-x: -0.0152em; --ink-y: 0.009em; }
 .fs-emergency[data-kind='evacuate'] span { --ink-x: -0.0143em; --ink-y: 0.0125em; }
 .fs-emergency[data-kind='medical'] span { --ink-x: -0.0286em; --ink-y: 0.0125em; }
-.fs-emergency[data-kind='shelter'] span { --ink-x: 0.0161em; }
+.fs-emergency[data-kind='shelter'] span { --ink-x: -0.0072em; }
 .fs-emergency[data-kind='shelter'] span + span { --ink-x: -0.0143em; }
 /* These two tell people where to go, so their message is larger. */
 .fs-emergency:is([data-kind='evacuate'], [data-kind='shelter']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }

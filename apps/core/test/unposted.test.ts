@@ -135,7 +135,7 @@ describe('a committed result that is not posted yet', () => {
     const after = await pub();
     expect(after.live).toEqual({});
     expect(after.results.qm1.sides[0].score).toBeGreaterThan(0);
-    expect(after.rankings).toEqual(core.state().rankings);
+    expect(after.rankings).toEqual({ ...core.state().rankings, moves: { matchKey: 'qm1', before: {} } });
     expect(ofMatch(await feed(), 'score.final', 'qm1')).toHaveLength(1);
     expect((await feed()).map((e) => e.type)).toContain('rankings.updated');
   });
@@ -166,8 +166,13 @@ describe('a committed result that is not posted yet', () => {
     core = await boot();
     expect((await pub()).rankings).toEqual(corrected.rankings);
     expect((await pub()).results.qm2).toBeUndefined();
+    const ranks = new Map(corrected.rankings.standings.rows.map((r: { team: string; rank: number }) => [r.team, r.rank]));
     await post('qm2');
-    expect((await pub()).rankings).toEqual(core.state().rankings);
+    // The teams of the last posted match, with the rank each had before it. A team in its first match had none.
+    const teams = core.state().matches.byKey.qm2!.match.sides.flatMap((s) => s.teams);
+    const played = new Set(core.state().matches.byKey.qm1!.match.sides.flatMap((s) => s.teams));
+    const moves = { matchKey: 'qm2', before: Object.fromEntries(teams.filter((x) => played.has(x)).map((x) => [x, ranks.get(x)])) };
+    expect((await pub()).rankings).toEqual({ ...core.state().rankings, moves });
     expect((await pub()).results.qm2.sides).toHaveLength(2);
   }, 60_000);
 
@@ -183,7 +188,7 @@ describe('a committed result that is not posted yet', () => {
     await score('qm3', 4);
     const path = '/api/public-state?unposted=1';
     expect((await fromAway(path, desk)).results.qm3).toBeDefined();
-    expect((await fromAway(path, ref)).rankings).toEqual(core.state().rankings);
+    expect((await fromAway(path, ref)).rankings).toMatchObject(core.state().rankings);
     expect((await fromAway(path)).results.qm3).toBeUndefined();
     expect((await fromAway(path, tablets.red)).results.qm3).toBeUndefined();
     expect((await good(desk.get('/api/public-state'))).results.qm3).toBeUndefined();
@@ -198,7 +203,7 @@ describe('a committed result that is not posted yet', () => {
     // An older version could leave a match committed for good and go on with the next one.
     const passed = with3((s) => ({ ...s, matches: { ...s.matches, onField: { '1': 'qm4' } } }));
     expect(passed.results.qm3).toBeDefined();
-    expect(passed.rankings).toEqual(state.rankings);
+    expect(passed.rankings).toMatchObject(state.rankings);
     const record = state.matches.byKey.qm3!;
     const practice = with3((s) => ({ ...s, matches: { ...s.matches, byKey: { ...s.matches.byKey, qm3: { ...record, match: { ...record.match, level: 'practice' } } } } }));
     expect(practice.results.qm3).toBeDefined();

@@ -189,6 +189,7 @@
     }
   ],
   "eventTiers": ["standard", "districtChampionship", "firstChampionship"],
+  "goalShifts": { "goal": "HUB", "periods": ["shift1", "shift2", "shift3", "shift4"], "countField": "autoFuel", "inactiveFirst": "most", "onTie": "fieldPicks", "graceSec": 3, "ruleRef": "Game Manual 6.4.1 and 6.5" },
   "fieldResetSec": 180,
   "explainerSlides": [
     { "id": "how", "title": "How REBUILT scores", "body": "Alliances score FUEL in their HUB while it is active and climb the TOWER. Both HUBs are active in AUTO, the transition shift, and END GAME. In SHIFT 1 to 4 they take turns, starting with the alliance that scored less FUEL in AUTO." }
@@ -212,5 +213,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "fc922eb139f8cb2ba88446f5da754b7455b761ab1a0a6e0ca683a2bea4dc676e"
+  "digest": "72e90a895413dda1d1a3167790b8f0f408530787543a965e7b774e6269cbc165"
 }
