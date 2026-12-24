@@ -66,6 +66,18 @@ describe('LiveScoreFeed', () => {
     expect(r.writes[1]!.sides).toEqual([{ id: 'red', score: 9 }, { id: 'blue', score: 5 }]);
   });
 
+  it('goes on after the gap when the clock of the computer is set back', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    r.feed.onEvent(entry());
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    r.set([{ id: 'red', score: 60 }, { id: 'blue', score: 60 }]);
+    r.feed.onEvent(entry());
+    await vi.advanceTimersByTimeAsync(LIVE_SCORE_GAP_MS);
+    expect(r.writes.at(-1)!.sides[0]!.score).toBe(60);
+  });
+
   it('writes nothing when the totals did not change', async () => {
     vi.useFakeTimers();
     const r = rig();

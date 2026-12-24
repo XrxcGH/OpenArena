@@ -84,7 +84,8 @@ export class LiveScoreFeed {
   schedule(k: string): void {
     if (this.#stopped || this.#pending.has(k)) return;
     const gap = this.d.gapMs ?? LIVE_SCORE_GAP_MS;
-    const wait = Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now());
+    // Never longer than the gap: a clock set back would make the score wait for hours.
+    const wait = Math.min(gap, Math.max(0, (this.#lastAt.get(k) ?? -Infinity) + gap - this.d.now()));
     const t = setTimeout(() => {
       this.#pending.delete(k);
       this.#emit(k);

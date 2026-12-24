@@ -16,6 +16,7 @@ import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
+import { ClockBackNotice } from './shell/ClockBack.js';
 import { EventBar } from './shell/EventBar.js';
 import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { FieldKeys } from './shell/FieldKeys.js';
@@ -286,6 +287,7 @@ export function App() {
         <div className="main">
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
+          <ClockBackNotice state={state} now={now.getTime()} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>
