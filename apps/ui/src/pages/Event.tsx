@@ -89,41 +89,53 @@ function FieldSystem({ state }: PageProps) {
   );
 }
 
-/** What was typed in the event details and not saved, so leaving the page does not lose it. */
-let kept: { eventKey: string; typed: Partial<StoredEvent> } | null = null;
+/** What was typed in the event details and not saved, so leaving the page does not lose it. `from`: what each of these fields was before. */
+let kept: { eventKey: string; typed: Partial<StoredEvent>; from: Partial<StoredEvent> } | null = null;
 const keptFor = (event: StoredEvent): Partial<StoredEvent> => (kept?.eventKey === event.eventKey ? kept.typed : {});
+
+/** These fields of an event. A field it does not have is null, so the core can still compare it. */
+const only = (event: Partial<StoredEvent>, keys: string[]): Partial<StoredEvent> => Object.fromEntries(keys.map((k) => [k, event[k as keyof StoredEvent] ?? null]));
 
 function EventDetails({ event }: { event: StoredEvent }) {
   const { refresh, toast } = useDesk();
   // Only what was typed here is kept and sent, so a save never puts back what another desk changed.
   const [typed, setTyped] = useState<Partial<StoredEvent>>(() => keptFor(event));
-  kept = { eventKey: event.eventKey, typed };
+  const [from, setFrom] = useState<Partial<StoredEvent>>(() => (kept?.eventKey === event.eventKey ? kept.from : {}));
+  kept = { eventKey: event.eventKey, typed, from };
+  const type = (patch: Partial<StoredEvent>) => {
+    setTyped((d) => ({ ...d, ...patch }));
+    setFrom((f) => ({ ...only(event, Object.keys(patch)), ...f }));
+  };
   const unsaved = Object.keys(typed).length > 0;
   const draft = { ...event, ...typed };
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await post('/api/event/settings', { settings: typed });
+    const r = await post('/api/event/settings', { settings: typed, from: only(from, Object.keys(typed)) });
     setBusy(false);
+    // The person has read what it is now, so the next save counts from there.
+    if (!r.ok && r.code === 'settingsChanged') setFrom(only(r.body!.event as StoredEvent, Object.keys(typed)));
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     toast(says('setup.saved'));
     await refresh();
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([k, v]) => typed[k as keyof StoredEvent] !== v)));
+    const left = Object.entries(kept?.typed ?? {}).filter(([k, v]) => typed[k as keyof StoredEvent] !== v);
+    setTyped(Object.fromEntries(left));
+    setFrom((f) => only({ ...f, ...typed }, left.map(([k]) => k)));
   };
   return (
     <>
       <Problems items={problems} />
-      <EventFields draft={draft} set={(p) => setTyped((d) => ({ ...d, ...p }))} keyLocked />
+      <EventFields draft={draft} set={type} keyLocked />
       <div className="field-row">
         <label htmlFor="ev-host">Host name</label>
-        <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => setTyped((d) => ({ ...d, hostName: e.target.value }))} />
+        <input id="ev-host" className="input" maxLength={80} value={draft.hostName} onChange={(e) => type({ hostName: e.target.value })} />
       </div>
       {draft.fields.map((f, i) => (
         <div key={f.fieldId} className="field-row">
           <label htmlFor={`ev-field-${i}`}>{draft.fields.length === 1 ? 'Field name' : `Name of field ${i + 1}`}</label>
-          <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => setTyped((d) => ({ ...d, fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) }))} />
+          <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => type({ fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) })} />
         </div>
       ))}
       <div className="actions end">

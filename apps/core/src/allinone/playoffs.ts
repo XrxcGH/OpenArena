@@ -231,17 +231,20 @@ export class Playoffs {
     return { ok: true, events, says: takingPart ? PLAYOFF_SAYS.back(team) : PLAYOFF_SAYS.out(team) };
   }
 
-  undo(actor: Actor, input: { rev?: unknown } = {}): CommandResult {
+  /** `supersedes`: the step the page showed as the last one. A press that comes late never takes back the one before it. */
+  undo(actor: Actor, input: { rev?: unknown; supersedes?: unknown } = {}): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
     const slice = this.#slice;
     if (slice.bracket.published) return refuse(PLAYOFF_SAYS.locked);
     if (slice.selection.status === 'final' && slice.selection.finalEventId) {
+      if (input.supersedes !== undefined && input.supersedes !== slice.selection.finalEventId) return refuse(PLAYOFF_SAYS.oldPress);
       return { ok: true, events: [this.#write(actor, 'alliances.selection.undone', { supersedes: slice.selection.finalEventId })], says: PLAYOFF_SAYS.undoneFinal };
     }
     if (slice.selection.run) return this.desk.undo(actor, input);
     const last = slice.selection.answers[slice.selection.answers.length - 1];
     if (slice.selection.status !== 'open' || !last) return refuse(PLAYOFF_SAYS.nothingToUndo);
+    if (input.supersedes !== undefined && input.supersedes !== last.eventId) return refuse(PLAYOFF_SAYS.oldPress);
     const events = [this.#write(actor, 'alliances.selection.undone', { supersedes: last.eventId }), this.#updated(actor)];
     return { ok: true, events, says: PLAYOFF_SAYS.undone(last) };
   }

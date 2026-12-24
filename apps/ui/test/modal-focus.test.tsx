@@ -87,7 +87,7 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
@@ -108,7 +108,7 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
   // Loading the pages is slow while the computer is busy.
 }, 60_000);
 afterAll(() => vi.unstubAllGlobals());
@@ -245,7 +245,49 @@ describe('two desks on the Event page', () => {
     await draw(desk({ event: { ...event, name: 'Shop finals' } }), page);
     expect(props(field('ev-name')).value).toBe('Shop finals');
     await click(button('Save'));
-    expect(sent).toEqual([['/api/event/settings', { settings: { hostName: 'Shop crew' } }]]);
+    expect(sent).toEqual([['/api/event/settings', { settings: { hostName: 'Shop crew' }, from: { hostName: event.hostName } }]]);
+  });
+});
+
+describe('two desks on one schedule and one selection', () => {
+  it('never moves on to another match or team by itself', async () => {
+    signedIn = true;
+    const match = (n: number, state = 'scheduled') => ({ match: { matchKey: `qm${n}`, level: 'qualification', number: n, fieldId: '1', scheduledStart: '2027-02-06T17:00:00.000Z', sides: [{ id: 'red', teams: [`9990${n}`] }, { id: 'blue', teams: [`9991${n}`] }] }, state, isReplay: false, period: null, startedAt: null });
+    const at = (first: string) => {
+      const s = initialState();
+      s.mode = { ...s.mode, fieldMode: 'allInOne' };
+      const order = ['99901', '99902', '99911', '99912', '99920'];
+      s.teams = { order, byNumber: Object.fromEntries(order.map((t) => [t, emptyTeam(t, 'ftc')])) };
+      s.matches = { ...s.matches, order: ['qm1', 'qm2'], byKey: { qm1: match(1, first), qm2: match(2) } as never };
+      s.schedule.publishedLevels = ['qualification'];
+      return s;
+    };
+    await draw(desk(), () => <ui.ScheduleChanges state={at('scheduled')} />);
+    const picks = () => body.all().filter((e) => e.nodeName === 'SELECT').map((e) => props(e).value as unknown);
+    expect(picks()).toEqual(['swap', 'qm1', '99901', '99902']);
+    await type(find('reason', (e) => e.nodeName === 'INPUT' && e.attrs.has('required')), 'Broken robot');
+    // Another desk loads the match.
+    await draw(desk(), () => <ui.ScheduleChanges state={at('loaded')} />);
+    expect(picks().slice(0, 3)).toEqual(['swap', '', '']);
+    expect(body.textContent).toContain('Changed meanwhile. Pick again');
+    expect(props(button('Apply the change')).disabled).toBe(true);
+  });
+
+  it('asks before UNDO takes back what another desk pressed', async () => {
+    const s = initialState();
+    const seeds = ['99901', '99902', '99903', '99904'];
+    const clock = { mode: 'off', at: '2027-02-06T17:00:00.000Z', leftMs: 0, ofMs: 0 };
+    s.playoffs.selection = { ...s.playoffs.selection, status: 'open', seedOrder: seeds, startedEventId: 'start', run: { size: 2, playing: 2, count: 2, down: [true], skippedCaptains: true, absent: [], steps: [{ kind: 'join', team: '99903', alliance: 1, eventId: 'theirs' }], clock, invite: null, rev: 2 } } as never;
+    const runs: unknown[] = [];
+    const act = { busy: false, reply: null, run: async (...a: unknown[]) => (runs.push(a), { ok: true, status: 200 }) } as never;
+    const page = () => <ui.SelectionStage state={s} pack={{ alliances: {}, playoffFormats: [] } as never} act={act} />;
+    await draw(desk(), page);
+    await new Promise((r) => setTimeout(r, 450));
+    await click(tile('UNDO'));
+    expect(dialogs()).toEqual(['Take back what another desk did?']);
+    expect(runs).toEqual([]);
+    await click(button('TAKE IT BACK'));
+    expect(runs).toEqual([['/api/playoffs/selection/undo', { rev: 2 }]]);
   });
 });
 

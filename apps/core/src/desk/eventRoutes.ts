@@ -1,6 +1,6 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
-import type { FieldMode } from '@openarena/event-log';
+import { canonicalize, type FieldMode } from '@openarena/event-log';
 import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
@@ -11,6 +11,16 @@ import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.j
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
 const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
+
+/** What a person calls these fields when another desk changed one. */
+const FIELD_NAMES: Record<(typeof EVENT_FIELDS)[number], string> = {
+  eventKey: 'event key', name: 'event name', shortName: 'short name', startDate: 'first day', endDate: 'last day', timeZone: 'time zone', programId: 'program', seasonPackId: 'season', eventTier: 'event level',
+  fieldSystemMode: 'field system', fieldSystemSource: 'field system', official: 'official or not', hostKind: 'host', hostName: 'host name', venueName: 'venue', playoffFormat: 'playoff format', allianceCount: 'alliances', fields: 'fields',
+  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list',
+};
+/** The ones whose value is words a person typed. */
+const SHOWN = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'hostName', 'venueName', 'backupLocationLabel'];
+const sameValue = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
 
 function cleanTeam(t: Partial<Team>, programId: string): Team {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -55,6 +65,14 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     for (const k of EVENT_FIELDS) if (k in patch) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
     for (const k of Object.keys(patch)) {
       if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `OpenArena does not know the setting "${k}".`);
+    }
+    // A page sends what each field was when it was typed over. A field that another desk changed since is not overwritten unseen.
+    const from = (ctx.body.from ?? {}) as Record<string, unknown>;
+    const now = current as unknown as Record<string, unknown>;
+    const changed = EVENT_FIELDS.filter((k) => k in patch && Object.hasOwn(from, k) && !sameValue(from[k], now[k]) && !sameValue((patch as Record<string, unknown>)[k], now[k]));
+    if (changed.length > 0) {
+      const list = changed.map((k) => `${FIELD_NAMES[k]}${SHOWN.includes(k) ? `, now ${now[k] ? `"${String(now[k])}"` : 'empty'}` : ''}`);
+      return refuse(ctx, 409, `Another desk changed this meanwhile: ${list.join('; ')}. Yours is not saved. Look at it, then save again to use yours.`, { code: 'settingsChanged', event: current });
     }
     if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
@@ -159,6 +177,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
     if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
+    if (ctx.body.replace === true && typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(r.teams)) return refuse(ctx, 409, 'Another desk changed the team list after you opened this. Look at the list, then import again.', { code: 'teamsChanged', version: deps.events.teamsVersion });
     const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
     const listProblems = deps.teamListProblems(merged);
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });

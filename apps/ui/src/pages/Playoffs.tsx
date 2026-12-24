@@ -397,7 +397,7 @@ function Running({ state, season, act }: { state: OpenArenaState; season: Pack; 
                 ))}
               </select>
             ) : null}
-            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/playoffs/selection/undo')}>
+            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/playoffs/selection/undo', { supersedes: state.playoffs.selection.finalEventId })}>
               REOPEN SELECTION
             </button>
             <button type="button" className="go" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish', fieldId ? { fieldId } : {})}>
@@ -581,7 +581,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
         {invite ? <InvitePanel view={view} rules={rules} seedOrder={seedOrder} team={invite} onAnswer={answer} onCancel={() => setInvite(null)} /> : null}
         <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} open={open} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
         <div className="aio-actions">
-          <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo')}>
+          <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo', { supersedes: open ? slice.selection.answers.at(-1)?.eventId : slice.selection.finalEventId })}>
             {open ? 'Undo the last answer' : 'Reopen alliance selection'}
           </button>
           {open ? (

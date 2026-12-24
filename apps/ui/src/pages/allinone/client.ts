@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coreNow } from '../../lib/coreClock.js';
+import { linkBack, linkDown, readSignal } from '../../lib/link.js';
 import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
@@ -29,21 +30,34 @@ async function read(res: Response): Promise<Reply> {
   return { ...body, status: res.status, ok: res.ok && body.ok !== false } as Reply;
 }
 
+const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' });
+
 export async function post(path: string, body: unknown = {}): Promise<Reply> {
   try {
+    if (linkDown.get()) return NO_ANSWER();
     const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what) })));
     return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
+    return NO_ANSWER();
   }
 }
 
-export async function get(path: string): Promise<Reply> {
+/** One read, for a poll: a later one makes up for it. */
+export async function getOnce(path: string): Promise<Reply> {
   try {
-    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: readSignal() });
     return await read(res);
   } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
+    return NO_ANSWER();
+  }
+}
+
+/** A read that a page makes only once. The page stays while the link is lost, so the read is made again when it is back. */
+export async function get(path: string): Promise<Reply> {
+  for (;;) {
+    await linkBack();
+    const r = await getOnce(path);
+    if (r.status !== 0 || !linkDown.get()) return r;
   }
 }
 
@@ -65,7 +79,7 @@ export function useAction() {
   return { busy, reply, run, retry, clear };
 }
 
-/** Polls a GET route while the page is open. */
+/** Polls a GET route while the page is open. `askedAt` (performance.now()) tells whether an answer is older than a save. */
 export function usePoll(path: string | null, everyMs = 1000): Reply | null {
   const [reply, setReply] = useState<Reply | null>(null);
   useEffect(() => {
@@ -75,8 +89,11 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
     }
     let cancelled = false;
     const tick = async () => {
-      const r = await get(path);
-      if (!cancelled) setReply(r);
+      if (linkDown.get()) return;
+      const askedAt = performance.now();
+      const r = { ...(await getOnce(path)), askedAt };
+      // The page keeps the last answer while the link is lost.
+      if (!cancelled && !(r.status === 0 && linkDown.get())) setReply(r);
     };
     void tick();
     const t = setInterval(tick, everyMs);

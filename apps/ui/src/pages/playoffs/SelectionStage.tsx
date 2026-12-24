@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { clockNow, runView, selectionSettings, type OpenArenaState, type RunTeam, type RunView, type SelectionRun } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { useKept } from '../../lib/kept.js';
 import { useNow, type useAction } from '../allinone/client.js';
 import { AllianceRows, Ask, Ico, Side, TeamPicker, list, mmss, useSettled } from './stage.js';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
-type Dialog = { kind: 'skip' | 'give' | 'restart' | 'noTeam' | 'captainGone' | 'invitedGone' } | { kind: 'isHere'; team: RunTeam };
+type Dialog = { kind: 'skip' | 'give' | 'restart' | 'noTeam' | 'captainGone' | 'invitedGone' | 'undoOther' } | { kind: 'isHere'; team: RunTeam };
 
 const S = '/api/playoffs/selection/';
 
@@ -22,6 +23,8 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const run = selection.run as SelectionRun;
   const seeds = selection.seedOrder;
   const now = useNow(200);
+  /** The steps pressed in this window. To take back one of another desk, UNDO asks first. */
+  const [mine, setMine] = useKept<string[]>(`selectionMine|${selection.startedEventId}`, () => []);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const s = selectionSettings(state, pack);
   const v = runView(seeds, run);
@@ -31,7 +34,10 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const send = (path: string, body: Record<string, unknown> = {}) => {
     if (act.busy || !settled()) return;
     setDialog(null);
-    void act.run(`${S}${path}`, { ...body, rev: run.rev });
+    void act.run(`${S}${path}`, { ...body, rev: run.rev }).then((r) => {
+      const id = (r.result as { stepId?: string } | undefined)?.stepId;
+      if (r.ok && id) setMine((m) => [...m, id]);
+    });
   };
   const clock = (action: string, more: object = {}) => send('clock', { action, ...more });
   const step = (action: string, more: object = {}) => send('step', { action, ...more });
@@ -318,7 +324,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
           ) : (
             <>
               {last && !run.invite ? (
-                <button type="button" onClick={() => send('undo')}>
+                <button type="button" onClick={() => (last.eventId && mine.includes(last.eventId) ? send('undo') : ask({ kind: 'undoOther' }))}>
                   <Ico n="undo" />
                   {`UNDO: ${v.last}`}
                 </button>
@@ -332,12 +338,14 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
           )}
         </span>
       </footer>
-      {dialog ? <StageDialog d={dialog} v={v} run={run} seeds={seeds} own={!s.clockOn} give={give} onNo={() => setDialog(null)} step={step} onRestart={() => send('restart')} /> : null}
+      {dialog ? <StageDialog d={dialog} v={v} run={run} seeds={seeds} own={!s.clockOn} give={give} onNo={() => setDialog(null)} step={step} onRestart={() => send('restart')} onUndo={() => send('undo')} /> : null}
     </div>
   );
 }
 
-function StageDialog({ d, v, run, seeds, own, give, onNo, step, onRestart }: { d: Dialog; v: RunView; run: SelectionRun; seeds: string[]; own: boolean; give: string; onNo: () => void; step: (action: string, more?: object) => void; onRestart: () => void }) {
+function StageDialog({ d, v, run, seeds, own, give, onNo, step, onRestart, onUndo }: { d: Dialog; v: RunView; run: SelectionRun; seeds: string[]; own: boolean; give: string; onNo: () => void; step: (action: string, more?: object) => void; onRestart: () => void; onUndo: () => void }) {
+  if (d.kind === 'undoOther')
+    return <Ask title="Take back what another desk did?" lines={[['undo', v.last ?? 'The last step'], ['warn', 'It was not pressed in this window. Ask that desk first.']]} yes="TAKE IT BACK" danger onNo={onNo} onYes={onUndo} />;
   if (d.kind === 'restart')
     return <Ask title="Start selection again?" lines={[['x', 'Every pick is taken back.'], ['check', 'Roll call and settings open again.']]} yes="TAKE BACK ALL PICKS" danger onNo={onNo} onYes={onRestart} />;
   if (d.kind === 'skip')

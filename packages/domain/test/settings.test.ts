@@ -127,7 +127,7 @@ describe('what the desk is told', () => {
   it('leaves a value alone that another window changed since', () => {
     const rows = settingRows(frc, event(frc), { 'match.autoSec': 25 }, initialState());
     const undo = (from: number) => planChanges(rows, { 'match.autoSec': 25 }, [{ key: 'match.autoSec', value: 20, from }]);
-    expect(undo(22)).toEqual({ ok: false, says: 'AUTO WAS CHANGED IN ANOTHER WINDOW' });
+    expect(undo(22)).toEqual({ ok: false, says: 'AUTO WAS CHANGED IN ANOTHER WINDOW. IT IS 0:25 NOW', moved: true });
     expect(undo(25)).toMatchObject({ ok: true, rules: [{ key: 'match.autoSec', from: 25, to: null }] });
   });
 

@@ -82,8 +82,9 @@ export class Day {
     const season = this.#season();
     if ('ok' in season) return season;
     const old = this.#old(input.rev);
-    if (old) return old;
     const r = readDayPlan(input.plan, season);
+    // The same plan again, after a lost answer, is saved already.
+    if (old) return r.ok && canonicalize(followSettings(r.plan, season)) === canonicalize(this.d.state().schedule.day?.plan ?? null) ? { ok: true, events: [] } : old;
     if (!r.ok) return refuse('The plan was not saved.', 422, r.problems);
     const plan = followSettings(r.plan, season);
     const before = planOf(this.e, season);

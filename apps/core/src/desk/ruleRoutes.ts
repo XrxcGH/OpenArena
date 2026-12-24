@@ -42,7 +42,7 @@ export function ruleRoutes(kit: DeskKit): void {
       }
       const p = planChanges(now, deps.state().event.rules, wanted, fix);
       if (p.ok) return p;
-      refuse(ctx, 409, p.says);
+      refuse(ctx, 409, p.says, p.moved ? { code: 'settingsChanged' } : {});
       return null;
     };
     let p = plan();

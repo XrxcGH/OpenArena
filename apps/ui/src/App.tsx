@@ -8,6 +8,7 @@ import { eventMenuItems } from './events/menu.js';
 import { restartFromBrowser } from './events/eventsApi.js';
 import { windowTitle } from './lib/backupCompare.js';
 import { coreNow, followCore } from './lib/coreClock.js';
+import { LINK_MS, linkDown, setLinkDown } from './lib/link.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -76,26 +77,6 @@ export function App() {
     if (!narrow) setNarrowOpen(false);
   }, [narrow]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const tick = async () => {
-      try {
-        const up = await fetchState();
-        void followCore(up.coreNow);
-        if (!cancelled) setStatus({ kind: 'up', ...up });
-      } catch {
-        if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
-      }
-      if (!cancelled) setNow(new Date(coreNow()));
-    };
-    void tick();
-    const timer = setInterval(tick, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
   const refresh = useCallback(async () => {
     try {
       setDesk(await fetchDesk());
@@ -108,6 +89,38 @@ export function App() {
     void refresh();
     const timer = setInterval(() => void refresh(), DESK_POLL_MS);
     return () => clearInterval(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // One at a time: reads that hang on a dead link must not take every connection the browser has.
+    const tick = async () => {
+      const began = performance.now();
+      try {
+        const up = await fetchState();
+        if (cancelled) return;
+        void followCore(up.coreNow);
+        if (linkDown.get()) {
+          setLinkDown(false);
+          // The core may be another one now, or have another event open.
+          await Promise.race([refresh(), new Promise((done) => setTimeout(done, LINK_MS))]);
+          if (cancelled) return;
+        }
+        setStatus({ kind: 'up', ...up });
+      } catch {
+        if (cancelled) return;
+        setLinkDown(true);
+        setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now(), ...(s.kind === 'up' ? { state: s.state } : {}) }));
+      }
+      setNow(new Date(coreNow()));
+      timer = setTimeout(tick, Math.max(0, POLL_MS - (performance.now() - began)));
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [refresh]);
 
   const toast = useCallback((text: string, kind: 'ok' | 'err' | 'info' | 'warn' = 'ok') => {
@@ -151,8 +164,10 @@ export function App() {
 
   const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go, matchRunning } : null), [desk, refresh, toast, restartCore, go, matchRunning]);
 
-  const state = status.kind === 'up' ? status.state : null;
-  const inShell = Boolean(state && desk && !desk.wizard.needed);
+  // While the link is lost the page stays as it was, out of sight, so nothing typed in it is lost.
+  const lost = status.kind === 'down';
+  const state = status.kind === 'connecting' ? null : (status.state ?? null);
+  const inShell = Boolean(live && desk && !desk.wizard.needed);
   const page = PAGES.find((p) => p.id === pageId) ?? PAGES.find((p) => p.id === HOME_PAGE)!;
 
   // UI scale keys: Ctrl+=, Ctrl+-, Ctrl+0.
@@ -202,7 +217,7 @@ export function App() {
     colors,
     collapsed: collapsedPref,
     scale,
-    emergencyUp: Boolean(state?.alerts.emergency),
+    emergencyUp: Boolean(live?.alerts.emergency),
     matchRunning,
     go,
     setTheme: setMode,
@@ -211,7 +226,7 @@ export function App() {
     openStatusCard: () => setCardOpen(true),
     eventItems: eventMenuItems(desk?.library, setEventRequest),
   });
-  const modeWord = state?.mode.fieldMode === 'linked' ? 'Linked' : state?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
+  const modeWord = live?.mode.fieldMode === 'linked' ? 'Linked' : live?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
   const segments = inShell ? [page.label, desk?.event?.shortName || desk?.event?.name || '', modeWord] : [desk?.library?.home ? 'Events' : desk?.wizard.needed ? 'Setup' : ''];
 
   // Stop All is on every screen. With no state yet (connecting, or the core unreachable) the event bar cannot draw, so this bar carries Stop All alone.
@@ -229,20 +244,10 @@ export function App() {
   const eventBar =
     state && desk ? <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => setMode(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} /> : null;
 
+  const unreachable = message('ui.coreUnreachable');
   let body;
-  if (status.kind === 'down') {
-    const m = message('ui.coreUnreachable');
-    body = (
-      <>
-        {standbyStopAll}
-        <div className="standby" role="alert">
-          <h1>{m.what}</h1>
-          <p>{m.todo}</p>
-        </div>
-      </>
-    );
-  } else if (!state || !desk) {
-    body = (
+  if (!state || !desk) {
+    body = lost ? null : (
       <>
         {standbyStopAll}
         <div className="standby" role="status">
@@ -315,12 +320,33 @@ export function App() {
               </Fault>
             </main>
           </div>
-          <ToastHost />
-          <StatusBar status={status} desk={desk} />
+          {lost ? null : (
+            <>
+              <ToastHost />
+              <StatusBar status={status} desk={desk} />
+            </>
+          )}
         </div>
       </div>
     );
   }
+  body = (
+    <>
+      {lost ? (
+        <>
+          {standbyStopAll}
+          <div className="standby" role="alert">
+            <h1>{unreachable.what}</h1>
+            <p>{unreachable.todo}</p>
+          </div>
+        </>
+      ) : null}
+      {/* A core that started again may have another event, so its pages start new. */}
+      <div key={desk ? `${desk.dataDir}|${desk.health.startedAt}` : ''} className="link-part" hidden={lost}>
+        {body}
+      </div>
+    </>
+  );
 
   return (
     <div className="shell">
@@ -341,13 +367,13 @@ export function App() {
               />
             )}
           >
-            {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
+            {emergencyOpen && live ? <EmergencyDialog mode={emergencyOpen} state={live} onClose={() => setEmergencyOpen(null)} /> : null}
             {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
-            {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
+            {eventRequest && live && desk ? <EventFlow request={eventRequest} state={live} desk={desk} onClose={closeEventFlow} /> : null}
             <LogLossAsk />
             <SignInAsk />
           </Fault>
-          {inShell && state ? <FieldKeys state={state} /> : null}
+          {inShell && live ? <FieldKeys state={live} /> : null}
         </DeskContext.Provider>
       ) : (
         body

@@ -256,7 +256,8 @@ export class SelectionDesk {
     const back = run.invite ? this.#standing({ ...run.invite.clock, at }) : this.#standing(run.clock);
     const events = [this.d.write(actor, 'alliances.selection.step', { ...step, back, clock }), this.d.updated(actor)];
     const text = step.kind === 'join' ? PLAYOFF_SAYS.accepted(team, runView(seeds, run).now) : step.kind === 'no' ? [PLAYOFF_SAYS.declined(team, o.view.now), PLAYOFF_SAYS.declinedNote(team)].join(' ') : step.kind === 'notHere' ? PLAYOFF_SAYS.out(team) : step.kind === 'here' ? PLAYOFF_SAYS.back(team) : '';
-    return { ok: true, events, ...(text ? { says: text } : {}) };
+    // The page keeps which steps are its own, for its UNDO.
+    return { ok: true, events, body: { stepId: events[0]!.id }, ...(text ? { says: text } : {}) };
   }
 
   /** An answer in one press, without the invitation before it. */
@@ -278,6 +279,7 @@ export class SelectionDesk {
     if (o.run.invite) return refuse(PLAYOFF_SAYS.answerFirst);
     const last = o.run.steps.at(-1);
     if (!last?.eventId) return refuse(PLAYOFF_SAYS.nothingToUndo);
+    if (input.supersedes !== undefined && input.supersedes !== last.eventId) return refuse(PLAYOFF_SAYS.oldPress);
     const clock = { ...(last.back ?? { mode: 'off' as const, leftMs: 0, ofMs: 0 }), at: this.#at() };
     const events = [this.d.write(actor, 'alliances.selection.undone', { supersedes: last.eventId, clock }), this.d.updated(actor)];
     const says = last.kind === 'join' || last.kind === 'no' ? PLAYOFF_SAYS.undone({ team: last.team ?? '', alliance: last.alliance ?? 0, response: last.kind === 'join' ? 'accepted' : 'declined' }) : undefined;

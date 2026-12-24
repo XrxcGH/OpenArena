@@ -51,6 +51,8 @@ export function Wizard() {
   const [keptStep, setStep] = useKept<WizardStep>(setupKey(desk, 'step'), () => (adminSet && desk.event && desk.session?.role === 'admin' ? 'host' : 'adminCode'));
   const step = adminSet ? keptStep : 'adminCode';
   const [draft, setDraft] = useKept<StoredEvent>(setupKey(desk, 'draft'), () => desk.event ?? blankEvent());
+  /** The event as this page last saw it saved, so another desk's setup is not overwritten unseen. */
+  const [base, setBase] = useKept<StoredEvent>(setupKey(desk, 'base'), () => desk.event ?? blankEvent());
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   // Whose event has no default: nothing is picked until the person picks it (event.json exists after the first save).
@@ -60,14 +62,20 @@ export function Wizard() {
 
   const save = async (fields: Array<keyof StoredEvent>): Promise<boolean> => {
     const settings: Record<string, unknown> = {};
-    for (const f of fields) settings[f] = draft[f];
+    const from: Record<string, unknown> = {};
+    for (const f of fields) {
+      settings[f] = draft[f];
+      from[f] = base[f] ?? null;
+    }
     setBusy(true);
-    const r = await post('/api/event/settings', { settings });
+    const r = await post<{ event: StoredEvent }>('/api/event/settings', { settings, from });
     setBusy(false);
     if (!r.ok) {
+      if (r.code === 'settingsChanged') setBase(r.body!.event as StoredEvent);
       setProblems(r.problems ?? [r.says]);
       return false;
     }
+    setBase(r.event);
     setProblems([]);
     await refresh();
     return true;

@@ -6,19 +6,21 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
+import { linkDown, readSignal } from './lib/link.js';
 import { withSignIn } from './lib/signInAsk.js';
 
-export async function fetchDesk(signal?: AbortSignal): Promise<DeskInfo> {
-  const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
+export async function fetchDesk(): Promise<DeskInfo> {
+  const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', signal: readSignal() });
   if (!res.ok) throw new Error(`desk ${res.status}`);
   return (await res.json()) as DeskInfo;
 }
 
-export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: false; says: string; problems?: string[]; code?: string; status: number };
+export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok: false; says: string; problems?: string[]; code?: string; status: number; body?: Record<string, unknown> };
 
 /** POSTs JSON to a desk route. Codes go only in this body, never in the address. A refusal for want of a sign-in asks for the code, then sends again. */
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
+    if (linkDown.get()) throw new Error('no link');
     const { res, data } = await withSignIn(async () => {
       const res = await fetch(path, {
         method: 'POST',
@@ -30,7 +32,7 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
       return { res, data, status: res.status, signIn: data.signIn };
     });
     if (!res.ok || data.ok === false) {
-      return { ok: false, status: res.status, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}), ...(typeof data.code === 'string' ? { code: data.code } : {}) };
+      return { ok: false, status: res.status, body: data, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}), ...(typeof data.code === 'string' ? { code: data.code } : {}) };
     }
     return { ...(data as T), ok: true } as PostResult<T>;
   } catch {

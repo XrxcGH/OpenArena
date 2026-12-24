@@ -29,13 +29,13 @@ export interface RuleChange {
   to: RuleValue | null;
 }
 
-export type ChangePlan = { ok: true; rules: RuleChange[]; event: Partial<EventSettings>; needsCode: boolean } | { ok: false; says: string };
+export type ChangePlan = { ok: true; rules: RuleChange[]; event: Partial<EventSettings>; needsCode: boolean } | { ok: false; says: string; moved?: true };
 
 /**
  * Checks a list of changes as one: all of them, or none. `fix`: FIX A MISTAKE,
  * for one value whose lock still allows it. Changing the event level puts every
  * ranking bonus back to the number of that level. `from`: the value it must
- * still have, so an undo never takes back what another window changed.
+ * still have, so neither a change nor an undo covers what another window changed.
  */
 export function planChanges(rows: readonly SettingRow[], rules: EventRules | undefined, wanted: ReadonlyArray<{ key: string; value: unknown; from?: unknown }>, fix = false): ChangePlan {
   const out: RuleChange[] = [];
@@ -51,7 +51,7 @@ export function planChanges(rows: readonly SettingRow[], rules: EventRules | und
     const problem = w.value === null ? null : settingProblem(row, w.value);
     if (problem) return { ok: false, says: problem };
     if (fix ? !row.lockState.fix : !row.lockState.open) return { ok: false, says: `${row.label}: ${fix && row.lockState.open ? 'THIS IS NOT LOCKED. CHANGE IT ON ITS PAGE' : row.lockState.says}` };
-    if (w.from !== undefined && w.from !== row.value) return { ok: false, says: `${row.label} WAS CHANGED IN ANOTHER WINDOW` };
+    if (w.from !== undefined && w.from !== row.value && w.value !== row.value) return { ok: false, says: `${row.label} WAS CHANGED IN ANOTHER WINDOW. IT IS ${row.words} NOW`, moved: true };
     needsCode ||= row.lockState.needsCode === true;
     const value = (w.value ?? row.start) as RuleValue | null;
     // The start value here is the old level's, so a bonus sent with a new level is kept as it was sent.

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { BENCH_NOTES_MAX, BENCH_RULES, BENCH_TESTS, ROLE_LABELS, benchFields, benchTest, benchVariant, framesToMs, type BenchField, type Role } from '@openarena/domain';
+import { useDesk } from '../../desk.js';
+import { timeOf } from '../../lib/time.js';
 import { Callout } from '../../shell/pageKit.js';
 import { BENCH_MARK_WORDS, BENCH_STATUS_WORDS, benchAction, formatFor, type BenchMark, type BenchPanel, type BenchGatePanel, type BenchRunPanel, type BenchValue } from '../robotApi.js';
 
@@ -99,11 +101,6 @@ export function BenchView({ bench, gate, fieldLead }: { bench: BenchPanel; gate:
 }
 
 const UNIT_PLURAL = { Trial: 'trials', Cycle: 'cycles', Run: 'runs', Pairing: 'pairings', Match: 'matches' } as const;
-
-/** A time on this computer's wall clock, as people in the shop read it. */
-function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
 
 function saveFile(report: { name: string; mime: string; text: string }): void {
   const url = URL.createObjectURL(new Blob([report.text], { type: report.mime }));
@@ -261,6 +258,7 @@ function HubCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; field
 function RulesCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; fieldLead: boolean }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const rules = bench.rules;
+  const tz = useDesk().desk.event?.timeZone || undefined;
   return (
     <section className="card bench" aria-label="Bench rules">
       <div className="card-head">
@@ -269,7 +267,7 @@ function RulesCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; fie
       <div className="card-body">
         {rules?.valid ? (
           <Callout kind="ok">
-            {`Confirmed by ${ROLE_LABELS[rules.byRole as Role] ?? rules.byRole} at ${clockTime(rules.at)}. They hold until ${clockTime(rules.until)}.`}
+            {`Confirmed by ${ROLE_LABELS[rules.byRole as Role] ?? rules.byRole} at ${timeOf(rules.at, tz)}. They hold until ${timeOf(rules.until, tz)}.`}
           </Callout>
         ) : (
           <p>Tick every rule before a bench test sends anything. They hold for 2 hours.</p>

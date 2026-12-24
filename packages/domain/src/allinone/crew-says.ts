@@ -10,6 +10,7 @@ const no = (status: number, says: string) => ({ status, says });
 export const CREW_REFUSALS = {
   badInput: no(422, '{problem}'),
   noCrew: no(409, 'No crew is set up for this event. An admin sets it up on the Crew page.'),
+  crewChanged: no(409, 'Another desk changed the crew meanwhile. Look at it, then make your change again.'),
   notHead: no(403, 'Only the head referee can do this. Type the head referee PIN on this device first.'),
   headElsewhere: no(403, 'Another device is the head referee now. Type the head referee PIN here to take over.'),
   takeOver: no(409, 'The head referee is on another device now. Take over here?'),

@@ -164,7 +164,9 @@ describe('FRC alliances of 4', () => {
   });
 
   it('undoes a press, and the clock stands where it stood', async () => {
-    await ok(d.desk, `${S}undo`, { rev: run().rev });
+    // A late press for the step before it takes nothing back.
+    expect(await no(d.desk, `${S}undo`, { supersedes: 'an-older-step' })).toBe('The other desk was faster. Look at the screen again, then press.');
+    await ok(d.desk, `${S}undo`, { rev: run().rev, supersedes: run().steps.at(-1)!.eventId });
     expect(view()).toMatchObject({ now: 1, wait: [] });
     expect(now()).toMatchObject({ mode: 'run', leftMs: 0 });
     await ok(d.desk, `${S}step`, { action: 'skip' });
@@ -207,6 +209,12 @@ describe('FRC alliances of 4', () => {
       else if (c.mode === 'next' || c.mode === 'ask') await ok(d.desk, `${S}clock`, { action: 'start' });
       else await invite(view().best!.team);
     }
+    expect(view().done).toBe(true);
+    await ok(d.desk, `${S}finish`);
+    // REOPEN pressed on two desks: the second press never takes back the last pick too.
+    const set = { supersedes: slice().selection.finalEventId };
+    await ok(d.desk, `${S}undo`, set);
+    expect(await no(d.desk, `${S}undo`, set)).toBe('The other desk was faster. Look at the screen again, then press.');
     expect(view().done).toBe(true);
     await ok(d.desk, `${S}finish`);
     // Selection can still be opened again, so a lineup now could name a team that ends up on another alliance.

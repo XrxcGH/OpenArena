@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { linkDown } from '../lib/link.js';
 import { Callout } from './pageKit.js';
 
 /** Open dialogs, the newest last. Only that one takes Esc and the focus: the sign-in opens over another dialog. */
@@ -15,7 +16,7 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
     const before = document.activeElement as HTMLElement | null;
     openDialogs.push(id);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && openDialogs.at(-1) === id && !now.current.busy) now.current.onClose();
+      if (e.key === 'Escape' && openDialogs.at(-1) === id && !now.current.busy && !linkDown.get()) now.current.onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {

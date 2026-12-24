@@ -16,16 +16,20 @@ export const coreNow = (): number => Date.now() + offset;
 const FITS_MS = { ahead: 500, behind: 2500 };
 /** An answer that took longer says too little about the time. */
 const SLOW_MS = 2000;
+/** An answer is never this late, so a clock was set. */
+const ROUGH_MS = 5000;
 
 /** Call with the core's time from each state answer. Reads the exact time at the start, and again after a clock was set. */
 export async function followCore(answeredAt: number): Promise<void> {
   const behind = coreNow() - answeredAt;
   if (measuring || (measured && !(behind < -FITS_MS.ahead || behind > FITS_MS.behind))) return;
+  // The state answer is right to a second or two: far better than another computer's own clock while the exact time is read.
+  if (Number.isFinite(answeredAt) && (!measured || Math.abs(behind) > ROUGH_MS)) offset = answeredAt + 500 - Date.now();
   measuring = true;
   try {
     const sent = Date.now();
     const tick = performance.now();
-    const res = await fetch('/api/time', { cache: 'no-store' });
+    const res = await fetch('/api/time', { cache: 'no-store', signal: AbortSignal.timeout(SLOW_MS) });
     const { now } = (await res.json()) as { now: number };
     const took = performance.now() - tick;
     if (!Number.isFinite(now) || took > SLOW_MS) return;

@@ -133,7 +133,7 @@ export const MESSAGES = {
   'scorer.sentBackWhy': m('scorer.sentBackWhy', 'The head referee sent this back: {reason}.', 'Check every value against the field, change anything that is wrong, then send final again.'),
 
   // Operator UI.
-  'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'It restarts on its own. If this stays for a minute, press Stop OpenArena and start it again.'),
+  'ui.coreUnreachable': m('ui.coreUnreachable', 'OpenArena cannot reach its core right now.', 'Stop All keeps trying. The core restarts on its own. On a second computer, check its network. If this stays for a minute, stop OpenArena on its own computer and start it again.'),
   'ui.coreRestarting': m('ui.coreRestarting', 'The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.'),
   'ui.coreGaveUp': m('ui.coreGaveUp', 'The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events.'),
 

@@ -8,7 +8,7 @@ import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card, EmptyState, Segmented, Switch } from '../shell/pageKit.js';
-import { post } from './allinone/client.js';
+import { get, post } from './allinone/client.js';
 import type { PageProps } from './index.js';
 import './Pits.css';
 
@@ -25,7 +25,7 @@ type Dialog =
   | { kind: 'losing'; body: Record<string, unknown>; says: string; problems: string[] };
 
 /** A layout typed but not saved, kept while the window is open: another page takes this one off the screen. */
-let typed: { event: string; draft: AreaDraft[] } | null = null;
+let typed: { event: string; draft: AreaDraft[]; from: AreaDraft[] } | null = null;
 
 /** The pit map: rows and columns, a random draw, and changes by hand. */
 export function PitsPage(_props: PageProps) {
@@ -35,7 +35,8 @@ export function PitsPage(_props: PageProps) {
   const event = desk.event?.eventKey ?? '';
   const [draft, setDraftState] = useState<AreaDraft[] | null>(() => (typed?.event === event ? typed.draft : null));
   const setDraft = (next: AreaDraft[] | null) => {
-    typed = next && { event, draft: next };
+    // The areas the typing began with. The core refuses the layout when another desk saved one since.
+    typed = next && { event, draft: next, from: typed?.event === event ? typed.from : (pits?.areas ?? []).map(draftOf) };
     setDraftState(next);
   };
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -49,10 +50,19 @@ export function PitsPage(_props: PageProps) {
     setRefused(null);
     setDialog(next);
   };
+  /** The areas now, as the core compares them. */
+  const areasNow = () => (pits ? areasOf(pits.areas.map(draftOf)) : []);
   const send: Send = async (action, body, stay = false) => {
     setBusy(true);
-    const r = await post(`/api/pits/${action}`, body);
+    const r = await post(`/api/pits/${action}`, action === 'layout' && !('from' in body) ? { ...body, from: areasNow() } : body);
     setBusy(false);
+    if (r.code === 'pitsChanged') {
+      const now = await get('/api/pits');
+      if (now.ok) {
+        setPits(now.pits as PitsView);
+        if (typed) typed.from = (now.pits as PitsView).areas.map(draftOf);
+      }
+    }
     if (r.ok) {
       const next = r.pits as PitsView;
       setPits(next);
@@ -126,7 +136,7 @@ export function PitsPage(_props: PageProps) {
         {pits ? (
           <Card title="Layout">
             {problems('layout')}
-            <LayoutForm drafts={drafts} teams={pits.counts.teams} dirty={draft !== null} made={hasLayout} busy={busy} onChange={changeDraft} onSave={() => void send('layout', { areas: areasOf(drafts) })} />
+            <LayoutForm drafts={drafts} teams={pits.counts.teams} dirty={draft !== null} made={hasLayout} busy={busy} onChange={changeDraft} onSave={() => void send('layout', { areas: areasOf(drafts), ...(typed && pits ? { from: areasOf(withCellsOf(typed.from, pits)) } : {}) })} />
           </Card>
         ) : null}
         {pits ? (
