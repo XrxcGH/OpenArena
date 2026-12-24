@@ -19,6 +19,8 @@ export const disk = {
   hold: false,
   /** Writes of this text fail. */
   refuse: null as ((text: string) => boolean) | null,
+  /** Asked before a new file takes this one's place: true refuses it. */
+  refusePlace: null as ((file: string) => boolean) | null,
   /** The files both are about. */
   only: LOGS,
   /** Files that a call held up the core's thread for while `hold` was set. */
@@ -30,6 +32,7 @@ export const disk = {
   },
   reset(): void {
     disk.refuse = null;
+    disk.refusePlace = null;
     disk.release();
     disk.only = LOGS;
     disk.stood = [];
@@ -41,7 +44,7 @@ const mine = (fd: number): boolean => disk.only.test(names.get(fd) ?? '');
 
 /** Puts the disk under node:fs; the result takes it out again. */
 export function useHeldDisk(): () => void {
-  const real = { open: fs.open, openSync: fs.openSync, write: fs.write, writeSync: fs.writeSync, fsync: fs.fsync, fsyncSync: fs.fsyncSync } as Record<string, (...args: any[]) => any>;
+  const real = { open: fs.open, openSync: fs.openSync, rename: fs.rename, write: fs.write, writeSync: fs.writeSync, fsync: fs.fsync, fsyncSync: fs.fsyncSync } as Record<string, (...args: any[]) => any>;
   const gate = (fd: number, go: () => void) => void (disk.hold && mine(fd) ? waiting.push(go) : go());
   const refused = (fd: number, data: Uint8Array): boolean => disk.refuse !== null && mine(fd) && disk.refuse(Buffer.from(data).toString('utf8'));
   const error = () => Object.assign(new Error('The disk refused it.'), { code: 'EIO' });
@@ -62,6 +65,7 @@ export function useHeldDisk(): () => void {
     write: (fd: number, data: Uint8Array, offset: number, length: number, position: number | null, done: Done) =>
       gate(fd, () => (refused(fd, data) ? void setImmediate(done, error()) : real.write!(fd, data, offset, length, position, done))),
     fsync: (fd: number, done: Done) => gate(fd, () => real.fsync!(fd, done)),
+    rename: (from: string, to: string, done: Done) => void (disk.refusePlace?.(String(to)) ? setImmediate(done, error()) : real.rename!(from, to, done)),
     writeSync: (fd: number, data: Uint8Array, ...rest: unknown[]) => {
       now(fd);
       if (typeof data !== 'string' && refused(fd, data)) throw error();

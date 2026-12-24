@@ -397,6 +397,32 @@ describe('a setup change on a disk that does not answer', () => {
     expect(x.core.state().mode.fieldMode).toBe('allInOne');
   });
 
+  it('to the mode stands once the log has it, also when the disk does not let event.json follow', async () => {
+    disk.refusePlace = (file) => file.endsWith('event.json');
+    expect(await x.admin.post('/api/event/mode', mode)).toMatchObject({ status: 200 });
+    expect(JSON.parse(onDisk('event.json')).fieldSystemMode).toBe('allInOne');
+    disk.refusePlace = null;
+    await x.core.close();
+    await x.start();
+    expect(x.core.state().mode.fieldMode).toBe('linked');
+    await x.core.events.line.empty();
+    expect(JSON.parse(onDisk('event.json'))).toMatchObject({ fieldSystemMode: 'linked', fieldSystemSource: 'ftclive' });
+  });
+
+  it('to the teams goes back when a match comes while the file takes its place', async () => {
+    await x.ok('/api/teams/save', { teams: [{ number: '99901', displayName: 'One' }] });
+    const before = onDisk('teams.json');
+    let match: Promise<string> | null = null;
+    disk.refusePlace = (file) => {
+      if (file.endsWith('teams.json')) match ??= x.qualification(1);
+      return false;
+    };
+    expect(await x.admin.post('/api/teams/save', { teams: [{ number: '99905', displayName: 'Five' }] })).toMatchObject({ status: 409 });
+    await match;
+    expect(onDisk('teams.json')).toBe(before);
+    expect(x.core.events.teams.map((t) => t.number)).toEqual(['99901']);
+  });
+
   it('to the mode is the one in the log after a restart, whatever event.json says', async () => {
     await x.core.close();
     const file = join(x.dir, 'data', 'event.json');
