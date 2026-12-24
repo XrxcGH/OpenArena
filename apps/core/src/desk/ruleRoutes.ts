@@ -76,13 +76,11 @@ export function ruleRoutes(kit: DeskKit): void {
       const event = { ...deps.events.event!, ...p.event };
       const problems = deps.settingsProblems(event);
       if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
-      // A match may be loaded, or a setting changed, while the file is on its way to the disk.
-      const seq = deps.state().event.rulesSeq;
+      // A match may be loaded while the file is on its way to the disk.
       const since = await deps.events.saveEvent(event, () => {
         const now = rows();
         const again = now && planChanges(now, deps.state().event.rules, wanted, fix);
-        if (!again?.ok || deps.state().event.rulesSeq !== seq) return [again && !again.ok ? again.says : 'The settings changed at the same moment, so these were not saved. Look at them and save again.'];
-        return deps.settingsProblems(event);
+        return again && !again.ok ? [again.says] : deps.settingsProblems(event);
       });
       if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
       configChanged('event', 'admin');

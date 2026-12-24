@@ -228,11 +228,9 @@ export class EventStore {
     });
   }
 
-  /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. `next` is made from the settings of now: one saved meanwhile is never written over. */
+  /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. */
   saveEvent(next: StoredEvent, problems: () => string[] = () => []): Promise<string[]> {
-    const from = this.#event;
-    const moved = () => (this.#event === from ? [] : ['The event settings changed at the same moment, so these were not saved. Look at them and save again.']);
-    return this.#save('event.json', next, () => this.#event, () => [...moved(), ...problems()], () => (this.#event = next));
+    return this.#save('event.json', next, () => this.#event, problems, () => (this.#event = next));
   }
 
   /**
