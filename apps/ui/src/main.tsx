@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { initUiScale } from './lib/uiScale.js';
+import { Fault, WindowFault } from './shell/Fault.js';
 import '@brand/fonts.css';
 import '@brand/tokens.css';
 import './styles/kit.css';
@@ -12,7 +13,9 @@ initUiScale();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <Fault fallback={() => <WindowFault />}>
+      <App />
+    </Fault>
   </StrictMode>,
 );
 

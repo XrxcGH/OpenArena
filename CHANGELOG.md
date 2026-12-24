@@ -2,6 +2,21 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.11.1
+
+Released 2026-12-23. A small fix release. **Do not use beta 11 at an event; use this version.**
+
+- **Correct a committed score**: answering the question before a correction no longer empties the desk window. In beta 11 it took every page away, with **Stop All** and **Emergency**, while the match and the screens went on.
+- **Stop All stays when something fails**: if a page stops working, only that page says so, and it can be opened again. The event bar with Stop All and Emergency stays. If the whole window fails, it still has Stop All and a button to load the window again.
+- **Score what was played**: the audience, pit, and timer screens now follow at once when a stopped match goes on to scoring. Before, they could go on showing it as stopped. A corrected team name also reaches them at once when the pit list is off.
+- **Stop All in FTC** now says that drivers stop their own robots at their Driver Stations when no robot is connected to OpenArena.
+
+**Known limits**
+
+- **A slow disk can delay a Stop All, and can even lose it.** Beta 11 said that a press only waits. That was wrong: when the disk needs more than a second for each save, OpenArena can restart its core while the press waits, and then the match runs on. Do not copy large files, install updates, or change setup on the event computer during matches. After a Stop All, look that the match has stopped, and keep a person ready to stop the robots by hand. The next version saves in the background, so a stop does not wait.
+- **Tap once on a button that asks a question.** On the head referee page, a double tap on Commit score also answers the question.
+- The known limits of beta 11 and beta 10 still apply.
+
 ## 0.1.0-beta.11
 
 Released 2026-12-23.

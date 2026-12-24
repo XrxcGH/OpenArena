@@ -17,6 +17,7 @@ import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { EventBar } from './shell/EventBar.js';
+import { DialogFault, Fault, PageFault } from './shell/Fault.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
@@ -252,7 +253,9 @@ export function App() {
         <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Events">
-            <EventsHome onRequest={setEventRequest} />
+            <Fault fallback={(again) => <PageFault again={again} />}>
+              <EventsHome onRequest={setEventRequest} />
+            </Fault>
           </main>
         </div>
       </>
@@ -263,7 +266,9 @@ export function App() {
         {eventBar}
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
-            <Wizard />
+            <Fault fallback={(again) => <PageFault again={again} />}>
+              <Wizard />
+            </Fault>
           </main>
         </div>
       </>
@@ -295,7 +300,9 @@ export function App() {
           ) : null}
           <div className="page-wrap">
             <main className="page page-anim" key={page.id} tabIndex={-1} aria-label={page.label}>
-              <Page state={state} />
+              <Fault fallback={(again) => <PageFault again={again} />}>
+                <Page state={state} />
+              </Fault>
             </main>
           </div>
           <ToastHost />
@@ -311,11 +318,24 @@ export function App() {
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
-          {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
-          {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
-          {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
+          <Fault
+            fallback={(again) => (
+              <DialogFault
+                onClose={() => {
+                  setEmergencyOpen(null);
+                  setCardOpen(false);
+                  closeEventFlow();
+                  again();
+                }}
+              />
+            )}
+          >
+            {emergencyOpen && state ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} /> : null}
+            {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
+            {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
+            <SignInAsk />
+          </Fault>
           {inShell && state ? <FieldKeys state={state} /> : null}
-          <SignInAsk />
         </DeskContext.Provider>
       ) : (
         body

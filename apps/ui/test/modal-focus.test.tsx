@@ -626,3 +626,65 @@ describe('setup keeps what was picked', () => {
     expect(kept.get('openarena.kept.C:/events/shop|step')).toBe('"ready"');
   });
 });
+
+describe('a part that fails', () => {
+  it('answers the question before a correction both ways, also where scrollIntoView returns a promise', async () => {
+    const { ConfirmCorrection } = await import('../src/pages/Results.js');
+    const scroll = vi.fn(() => Promise.resolve());
+    (El.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = scroll;
+    for (const label of ['Keep the old result', 'Yes, correct it anyway']) {
+      let open = true;
+      const close = () => void (open = false);
+      const page = () => (
+        <div>
+          Results
+          {open ? <ConfirmCorrection question="Alliance 2 instead of Alliance 1." busy={false} onYes={close} onNo={close} /> : null}
+        </div>
+      );
+      await draw(desk(), page);
+      await click(button(label));
+      await draw(desk(), page);
+      expect(body.textContent).toContain('Results');
+      expect(body.textContent).not.toContain('Alliance 2');
+    }
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the event bar in place, and opens again', async () => {
+    const { Fault, PageFault, WindowFault } = await import('../src/shell/Fault.js');
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let broken = true;
+    const Part = () => {
+      if (broken) throw new Error('broken');
+      return <p>The page</p>;
+    };
+    const page = () => (
+      <div>
+        <button type="button">Stop All</button>
+        <Fault fallback={(again) => <PageFault again={again} />}>
+          <Part />
+        </Fault>
+      </div>
+    );
+    await draw(desk(), page);
+    expect(body.textContent).toContain('Stop All');
+    expect(body.textContent).toContain('This page stopped working.');
+    broken = false;
+    await click(button('Open this page again'));
+    expect(body.textContent).toContain('The page');
+
+    broken = true;
+    await draw(desk(), () => (
+      <Fault key="window" fallback={() => <WindowFault />}>
+        <Part />
+      </Fault>
+    ));
+    const stop = find('Stop All', (e) => e.nodeName === 'BUTTON' && e.textContent.endsWith('Stop All'));
+    const asked: string[] = [];
+    core = (path) => (asked.push(path), Response.json({ ok: true, stops: [] }));
+    await click(stop);
+    expect(asked).toEqual(['/api/robot/stop-all']);
+    expect(body.textContent).toContain('Stop All logged.');
+    quiet.mockRestore();
+  });
+});

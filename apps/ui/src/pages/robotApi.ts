@@ -255,7 +255,7 @@ export async function stopAll(): Promise<StopAllOutcome> {
     const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
     // The Events home, while an event with a running match waits to open.
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
-    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena.${stopped}`}` };
+    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.${stopped}`}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };
