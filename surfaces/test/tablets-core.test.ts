@@ -59,9 +59,9 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
   const link = async (seatId: string) => (await ok(on('admin').post('/api/crew/link', { seatId }))).path as string;
   const joinByApi = async (seatId: string) => ok(on(seatId).post('/api/crew/join', { token: (await link(seatId)).split('#join=')[1] }));
 
-  const setUp = async (program: 'frc' | 'ftc', pack: string, teams: number) => {
+  const setUp = async (program: 'frc' | 'ftc', pack: string, teams: number, folder: string = program) => {
     core = await startCore(
-      { dataDir: join(root, program, 'data'), settingsDir: join(root, program, 'machine'), lan: false, surfacesDir: fileURLToPath(new URL('..', import.meta.url)), uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'crew-shop', program, version: 'test' },
+      { dataDir: join(root, folder, 'data'), settingsDir: join(root, folder, 'machine'), lan: false, surfacesDir: fileURLToPath(new URL('..', import.meta.url)), uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'crew-shop', program, version: 'test' },
       { loopbackIsDesk: false, now: () => new Date(Date.now() + skew) },
     );
     const admin = on('admin');
@@ -77,7 +77,7 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await ok(admin.post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
   };
   const restart = async () => {
-    await core.close();
+    await core?.close();
     devices.clear();
     who = '';
   };
@@ -228,6 +228,84 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await press('REPLAY Q2');
     await says('starts again from zero');
     expect(core.state().matches.byKey[second]!.state).toBe('replayPending');
+  }, 120_000);
+
+  it('changes who a tablet is, and never leaves one on an old page', async () => {
+    await restart();
+    await setUp('frc', 'frc-2026-rebuilt', 8, 'frc-2');
+    const [first] = core.state().matches.order as [string];
+    const free = (seatId: string) => ok(on('admin').post('/api/crew/free', { seatId }));
+    const signIn = async (role: string) => {
+      await b.run(`(() => { const f = document.querySelector('form'); ${role ? `[...f.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(role)}).click();` : ''} f.querySelector('input[type=password]').value = ${JSON.stringify(CODE)}; f.requestSubmit(); })()`);
+    };
+    for (const s of ['ref1', 'ref2', 'ref3', 'blueScorer']) await joinByApi(s);
+
+    // Nobody is picked before the person says so. Then a tablet that is a referee's becomes the head referee's.
+    await be('ref4', '/s/ref/', "document.querySelector('form')");
+    await signIn('');
+    await says('Say who you are first');
+    await signIn('Referee');
+    await says('Which referee are you?');
+    await press('RED NEAR');
+    await says('YOU STAND AT');
+    await press('SIGN IN AGAIN');
+    await signIn('Head referee');
+    await says('Type the head referee PIN');
+    await b.run(`document.querySelector('.pinb input').value = '${PIN}'`);
+    await press('START');
+    await says('MOVE IN QUALIFICATION');
+    await be('ref4', '/s/ref/');
+    await says('MOVE IN QUALIFICATION');
+    const crew = await ok(on('admin').get('/api/crew'));
+    expect(crew.fields[0].seats.find((s: any) => s.seatId === 'ref4').state).not.toBe('here');
+    who = '';
+    devices.set('head', devices.get('ref4')!);
+    devices.delete('ref4');
+    await joinByApi('ref4');
+
+    // A scorer whose seat was freed says so, and does not ask for a code by itself.
+    await be('redScorer', await link('redScorer'));
+    await says('RED SCORER');
+    await free('redScorer');
+    await says('This tablet has no place');
+    await b.visit(`http://127.0.0.1:${core.port}/`, SIZE, 'true', await b.cookies());
+    await be('redScorer', await link('redScorer'));
+    await says('RED SCORER');
+
+    await ok(on('desk').post('/api/match/load', { matchKey: first }));
+    for (const s of ['ref1', 'ref2', 'ref3', 'ref4']) await ok(on(s).get('/api/referee/context'));
+    for (const s of ['redScorer', 'blueScorer']) await ok(on(s).post('/api/score/presence', { stationId: s }));
+    await ok(on('desk').post('/api/match/start', { matchKey: first }));
+    await says('AUTO FUEL');
+    skew += 30_000;
+    // Stopped, and then scored as it was played: the scorer goes on by itself.
+    await ok(on('head').post('/api/match/abort', { matchKey: first }));
+    await says('MATCH STOPPED');
+    await ok(on('head').post('/api/match/resume', { matchKey: first }));
+    const done = `[...document.querySelectorAll('.stage button')].some((x) => !x.disabled && x.innerText.trim() === 'DONE')`;
+    for (let i = 0; i < 60 && !(await b.run(done)); i += 1) await wait(100);
+    expect(await text()).not.toContain('MATCH STOPPED');
+    await press('DONE');
+    await says('Your count is with the head referee');
+
+    // A referee finds a mistake after SUBMIT.
+    skew += 4000;
+    const { startedAt } = core.state().matches.byKey[first]!;
+    for (const [s, station] of [['ref1', 'blueNear'], ['ref4', 'redNear'], ['blueScorer', 'blueScorer']]) await ok(on(s!).post('/api/score/entry', { matchKey: first, stationId: station, device: `tablet-${s}`, seq: 1, values: {}, final: true }));
+    for (const s of ['ref1', 'ref2', 'ref3', 'ref4']) await ok(on(s).post('/api/referee/vote', { matchKey: first, startedAt, vote: 'ready', calls: 0 }));
+    const view = await ok(on('head').get(`/api/review?match=${encodeURIComponent(first)}`));
+    await ok(on('head').post('/api/review/submit', { matchKey: first, fingerprint: view.crew.submit.fingerprint, allSeen: true }));
+    await be('ref4', '/s/ref/');
+    await says('WITH THE DESK');
+    await press('CHANGE MY CALLS');
+    await press('ADD FOUL');
+    await press('BLUE');
+    await press('MINOR');
+    await press('SAVE');
+    await says('READY');
+    expect((await ok(on('desk').get(`/api/match/console?match=${first}`))).crew.submit.state).toBe('changed');
+    await press('READY');
+    await says('Sent to the head referee');
   }, 120_000);
 
   it('plays an FTC match with the shared FLOWERS on the red scorer', async () => {

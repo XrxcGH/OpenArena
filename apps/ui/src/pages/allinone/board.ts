@@ -71,6 +71,12 @@ export function crewCanPost(crew: DeskCrewView): boolean {
   return crew.submit.state === 'submitted' && crew.canPost;
 }
 
+/** A head referee tablet has the job, so the core takes the head referee's decisions from that tablet only. */
+export const headElsewhere = (crew: DeskCrewView | null): boolean => crew !== null && crew.head.mode === 'tablet' && crew.head.holder !== 'you';
+
+/** What blocks the result, in the words of an event with a crew: there the head referee goes on without a tablet, not the desk. */
+export const crewBlocker = (text: string): string => text.replace('mark the station lost with a reason', 'the head referee presses GO WITHOUT');
+
 /** The head referee tablet is gone while everybody waits for its Submit. */
 export function headRefereeLost(crew: DeskCrewView | null, state: MatchRecord['state'] | undefined): boolean {
   return Boolean(crew && crew.head.mode === 'tablet' && crew.head.link === 'lost' && crew.submit.state !== 'submitted' && (state === 'scoring' || state === 'underReview'));

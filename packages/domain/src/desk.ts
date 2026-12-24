@@ -49,6 +49,8 @@ export interface LockoutInfo {
   device: string;
   until: string;
   misses: number;
+  /** Locked out of the head referee PIN, not of the admin code. */
+  pin?: true;
 }
 
 export interface LanEndpoint {

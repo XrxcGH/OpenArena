@@ -111,6 +111,49 @@
 .mb-half[data-last] > div {
   flex-direction: row-reverse;
 }
+/* Four teams stand two and two. */
+.mb-half[data-many] .mb-teams span {
+  padding: 9px 12px;
+  font-size: 21px;
+}
+.mb-half[data-many] .mb-teams {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 6px;
+}
+.mb-half[data-many][data-scored] .mb-teams span {
+  padding: 6px 9px;
+  font-size: 17px;
+}
+/* A red card in playoffs: 0 counts, and what was played stands small beside it. */
+.mb-red {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.mb-red i {
+  width: 24px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  outline: 2px solid var(--mb-ink);
+  background: var(--mb-red);
+  font: 800 17px/1 var(--font-head);
+}
+.mb-half .mb-red small {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.mb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font: 800 24px/1.1 var(--font-head);
+  text-transform: uppercase;
+}
 .mb-half b {
   font: 800 66px/0.9 var(--font-head);
   font-variant-numeric: tabular-nums;

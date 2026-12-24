@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, note, other, periodStart, plate, pointsWord, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, newPress, note, other, periodStart, plate, pointsWord, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, withCalls, withTaps } from './calls.js';
@@ -44,7 +44,7 @@ const placeTone = (place) => tone(place?.sides?.[0] ?? (/^(RED|BLUE)\b/.exec(pla
 
 /**
  * @param {HTMLElement} app
- * @param {{ first: any, season: () => any, entry: import('../score/entry.js').Entry, calls: import('./calls.js').Calls, lost: () => void }} o `lost`: the sign-in is over.
+ * @param {{ first: any, season: () => any, entry: import('../score/entry.js').Entry, calls: import('./calls.js').Calls, lost: () => void, signIn: () => void }} o `lost`: the sign-in is over. `signIn`: another person takes this tablet.
  */
 export function startReferee(app, o) {
   /** @type {any} */
@@ -65,6 +65,8 @@ export function startReferee(app, o) {
     match: '',
     /** @type {{ side: string, kind: 'minor' | 'major' } | null} Count only: what UNDO takes back. */
     lastTap: null,
+    /** The calls are open again after the head referee sent the match to the desk. */
+    late: false,
   };
   const { entry, calls } = o;
 
@@ -97,7 +99,7 @@ export function startReferee(app, o) {
       v = r;
       entry.use(v.you?.boxes?.length ? (v.you.stationId ?? v.you.placeId) : null);
       if (key() !== ui.match) {
-        Object.assign(ui, { match: key(), pick: { red: null, blue: null }, box: null, tab: null, lastTap: null });
+        Object.assign(ui, { match: key(), pick: { red: null, blue: null }, box: null, tab: null, lastTap: null, late: false });
       }
       if (entry.station) await entry.refresh();
       void calls.flush();
@@ -190,10 +192,12 @@ export function startReferee(app, o) {
       }
       if (!(await calls.flush())) return say('Some calls are not sent yet. Press it again when the link is back.');
       const mine = fouls().filter((f) => !f.removed).length;
-      const r = await post('/api/referee/vote', { matchKey: key(), startedAt: v.match.startedAt, vote, ...(only() ? {} : { calls: mine }) });
+      const taps = Object.values(counts()).reduce((n, c) => n + c.minor + c.major, 0);
+      const r = await post('/api/referee/vote', { matchKey: key(), startedAt: v.match.startedAt, vote, calls: only() ? taps : mine });
       if (!r.ok) return say(r.says ?? 'That did not work.');
       v = { ...v, vote };
       ui.line = null;
+      ui.late = false;
     } finally {
       busy = false;
       page.draw();
@@ -233,7 +237,7 @@ export function startReferee(app, o) {
       v.you?.boxes?.length ? h('div', { class: 'lab' }, 'YOU ALSO SCORE THE CLIMBS') : null,
       nextPlate(),
     ),
-    foot([saved()], [locked('WAIT', 'FOR THE MATCH')]),
+    foot([saved()], [btn('ghost', () => o.signIn(), 'SIGN IN AGAIN'), locked('WAIT', 'FOR THE MATCH')]),
   ];
 
   const matchPage = () => {
@@ -255,6 +259,7 @@ export function startReferee(app, o) {
     const half = (/** @type {any} */ s) => {
       const word = `FOUL BY ${s.id.toUpperCase()}`;
       const flag = (/** @type {'minor' | 'major'} */ kind, /** @type {number | null} */ count) => btn(kind === 'major' ? 'maj' : '', () => {
+        if (!newPress(`${s.id} ${kind}`)) return;
         if (count === null) addFoul(s.id, kind, ui.pick[s.id] ?? null, null);
         else {
           tap(s.id, kind, 1);
@@ -290,11 +295,11 @@ export function startReferee(app, o) {
 
   /** The last call, with its rule and UNDO. @param {any} f @param {(() => void) | null} rule @param {() => void} undo */
   const lastRow = (f, rule, undo) => f
-    ? h('section', { class: `last ${tone(f.side)}` }, h('span', { class: 's' }, f.side.toUpperCase()), f.team === undefined ? null : h('span', {}, f.team ?? 'No team'), h('span', {}, kindWord(f.kind)), h('span', { class: 'to' }, pointsWord(f)), f.wait && offline ? waits('NOT SENT') : null, rule ? btn('add sp', rule, f.rule ? f.rule.code : '+ RULE') : h('span', { class: 'sp' }), btn('dk', undo, icon('undo'), 'UNDO'))
+    ? h('section', { class: `last ${tone(f.side)}` }, h('span', { class: 's' }, f.side.toUpperCase()), f.team === undefined ? null : h('span', {}, f.team ?? 'No team'), h('span', {}, kindWord(f.kind)), h('span', { class: 'to' }, pointsWord(f)), f.wait && offline ? waits('NOT SENT') : null, only() ? null : h('span', { class: 'mine' }, 'MY FOULS ', h('b', { class: 'num' }, String(fouls().filter((x) => !x.removed).length))), rule ? btn('add sp', rule, f.rule ? f.rule.code : '+ RULE') : h('span', { class: 'sp' }), btn('dk', undo, icon('undo'), 'UNDO'))
     : h('section', { class: 'last' }, h('span', {}, only() ? 'Tap to count a foul.' : 'No fouls from you yet.'));
 
   /** @param {string} s */
-  const climbLine = (s) => h('div', { class: `cl ${tone(s)}` }, h('span', { class: 'ci' }, icon('climb')), ...levels(s).map((/** @type {any} */ r) => h('div', {}, h('b', { class: 'num' }, r.team), h('span', {}, 'AUTO'), h('i', { class: r.auto ? '' : 'no' }, r.auto ? 'L1' : '-'), h('span', {}, 'TELEOP'), h('i', { class: r.tele ? '' : 'no' }, r.tele ? `L${r.tele}` : '-'))), btn('', () => { ui.box = { kind: 'climb', side: s }; page.draw(); }, icon('pen'), 'CHANGE'));
+  const climbLine = (s) => h('div', { class: `cl ${tone(s)}${side(s).teams.length > 3 ? ' n4' : ''}` }, h('span', { class: 'ci' }, icon('climb')), ...levels(s).map((/** @type {any} */ r) => h('div', {}, h('b', { class: 'num' }, r.team), h('span', {}, 'AUTO'), h('i', { class: r.auto ? '' : 'no' }, r.auto ? 'L1' : '-'), h('span', {}, 'TELEOP'), h('i', { class: r.tele ? '' : 'no' }, r.tele ? `L${r.tele}` : '-'))), btn('', () => { ui.box = { kind: 'climb', side: s }; page.draw(); }, icon('pen'), 'CHANGE'));
 
   const thumbsPage = () => {
     const stopped = v.match.stopped;
@@ -323,10 +328,16 @@ export function startReferee(app, o) {
           ? h('section', { class: 'tl2', style: 'position:static;height:auto;flex:none' }, ...v.match.sides.map((/** @type {any} */ s) => h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`)), ...['minor', 'major'].map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), btn('gh', () => { tap(s.id, k, -1); page.draw(); }, icon('minus')), h('b', { class: 'num' }, String(c[s.id]?.[/** @type {'minor'} */ (k)] ?? 0)), btn('act', () => { tap(s.id, k, 1); page.draw(); }, icon('plus')))))))
           : box.el,
         ...own().map(climbLine),
-        h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY'), btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST')),
+        v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY'), btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST')),
       ),
       foot([saved()], only() ? [] : [btn('ghost', () => openFoul(null), icon('plus'), 'ADD FOUL')]),
     ];
+  };
+
+  /** The page now: with CHANGE MY CALLS the calls stay open until the next answer. */
+  const pageNow = () => {
+    const p = refereePage(v);
+    return ui.late && !['place', 'match', 'replay'].includes(p) ? 'thumbs' : p;
   };
 
   const saidPage = () => {
@@ -340,7 +351,7 @@ export function startReferee(app, o) {
       talk: ['dn', 'down', 'TALK FIRST', 'Go to the head referee.', done, [change, btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW')]],
       talked: ['', 'talk', 'YOU TALKED', 'The head referee has your calls.', done, [change, h('span', { class: 'slot' })]],
       without: ['nt', 'clock', 'WENT ON WITHOUT YOU', 'The head referee has what you sent.', done, [change, btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW')]],
-      sent: ['', 'check', 'WITH THE DESK', 'The head referee sent this match to the desk.', done, [locked('WAIT', 'FOR THE NEXT MATCH')]],
+      sent: ['', 'check', 'WITH THE DESK', 'The head referee sent this match to the desk.', done, [btn('ghost', () => { ui.late = true; page.draw(); }, icon('pen'), 'CHANGE MY CALLS'), locked('WAIT', 'FOR THE NEXT MATCH')]],
       replay: ['nt', 'redo', 'REPLAY', `${v.match?.short} starts again from zero. The head referee decides about cards.`, [note('check', 'CLEARED')], [btn('locked', null, icon('clock'), 'WAIT FOR THE FIELD')]],
     };
     const [cls, pic, big, text, left, right] = say[p] ?? /** @type {any} */ (say.sent);
@@ -373,7 +384,7 @@ export function startReferee(app, o) {
   };
 
   const view = () => {
-    const p = refereePage(v);
+    const p = pageNow();
     const c = clock();
     const st = p === 'match' && (offline || v.match.state === 'aborted');
     const refused = calls.refused[0];

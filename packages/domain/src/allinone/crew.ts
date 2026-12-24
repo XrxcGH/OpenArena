@@ -344,6 +344,8 @@ export interface CrewMatch {
   places: Record<string, string | null>;
   /** Oldest first, removed ones too. */
   fouls: CrewFoul[];
+  /** The fouls as they were at the post, from then until the score is saved: a call after the post never changes it. */
+  postedFouls?: CrewFoul[];
   /** Count only: from the last Submit. */
   counted: FoulCounts | null;
   /** By place. A place that is not here is waiting. */

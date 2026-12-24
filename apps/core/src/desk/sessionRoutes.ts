@@ -30,7 +30,7 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
     if (ctx.body.viaQr === true && NO_QR_SIGN_IN.includes(role as Role)) return refuse(ctx, 403, says('access.noQrForRole'));
     const r = await deps.access.check(codeDevice(ctx.req), str(ctx.body.code, 256), ctx.source);
     if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
-    if (deps.access.addRole(ctx.token, role as Role)) {
+    if (deps.access.addRole(ctx.token, role as Role, true)) {
       const s = deps.access.session(ctx.token)!;
       ctx.res.setHeader('Set-Cookie', deviceCookie(ctx));
       return json(ctx, 200, { ok: true, session: { role: s.role, roles: rolesOf(s), expiresAt: s.expiresAt }, roles: rolesOf(s) });
@@ -102,7 +102,7 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
   on('POST', '/api/codes/clear-lockouts', (ctx) => {
     const device = typeof ctx.body.device === 'string' ? ctx.body.device : undefined;
     if (ctx.session?.roles.includes('admin')) {
-      const n = deps.access.clearLockouts(device);
+      const n = deps.access.clearLockouts(device) + deps.pinDoor.clearLockouts(device);
       configChanged('lockouts', 'admin');
       return json(ctx, 200, { ok: true, cleared: n });
     }

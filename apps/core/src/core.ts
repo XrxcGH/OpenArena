@@ -734,6 +734,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     eventKey: () => eventKey,
     machine,
     access,
+    pinDoor: crewAccess,
     events,
     state: () => state,
     recent: () => log.events,

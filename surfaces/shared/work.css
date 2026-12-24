@@ -18,6 +18,8 @@
 .fs-work input, .fs-signin input, .fs-work select, .fs-signin select { border-color: var(--border-input); background: var(--bg-2); font-weight: 400; }
 .fs-work button:hover, .fs-signin button:hover { background: var(--panel-hover); }
 .fs-work button.primary, .fs-signin button { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
+.fs-signin .fs-roles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.fs-signin .fs-roles button:not([aria-pressed=true]) { background: var(--bg-2); color: var(--text); border-color: var(--border-input); }
 .fs-work button.primary:hover, .fs-signin button:hover { background: var(--btn-primary-hover); border-color: var(--btn-primary-border-hover); }
 .fs-work button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Rows in a run read as one box with the card radius, as Kinetic's tables do. */

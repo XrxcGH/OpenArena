@@ -195,11 +195,14 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .dnb { background: var(--warn); color: var(--ink) !important }
 .said { position: absolute; inset: 76px 0 90px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; color: var(--paper); background: var(--go) }
 .said.dn { background: var(--warn); color: var(--ink) }
-.said .i { font-size: 250px; stroke-width: 1.5 }
+.said > .i { font-size: 250px; stroke-width: 1.5 }
 .said .num { font-size: 78px }
 .said p { font: 600 32px var(--body) }
 .sc { position: absolute; top: 76px; height: 92px; width: 50%; background: var(--c); color: var(--paper); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; font-size: 26px }
 .sc .num { font-size: 70px }
+.sc .num:has(.crd) { display: flex; align-items: center; gap: 12px }
+.sc .num .crd { width: 34px; height: 46px; border-radius: 6px }
+.sc .pl { font: 800 17px/1.1 var(--head); letter-spacing: 0; max-width: 92px }
 .sc.red { left: 0 }
 .sc.blue { right: 0; flex-direction: row-reverse }
 .sc.red { padding-right: 150px }
@@ -441,6 +444,17 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .th { position: static; flex: 1; height: auto }
 .c1 .th.lo .i { font-size: 92px }
 .c1 .th.lo button { font-size: 46px; gap: 18px }
+.c1 .cl.n4 { grid-template-columns: 34px repeat(4, 1fr) 100px; gap: 9px; padding-left: 10px }
+.c1 .cl.n4 .ci { font-size: 34px }
+.c1 .cl.n4 div { gap: 4px 7px; font-size: 17px }
+.c1 .cl.n4 div b { font-size: 25px }
+.c1 .cl.n4 i { width: 44px }
+.c1 .my .cl.n4 button { width: 100px; font-size: 20px }
+.c1 .cl.n4 button .i { display: none }
+.c1 .th.one { grid-template-columns: 1fr 1fr; align-items: center }
+.c1 .th.one p { font: 600 28px/1.25 var(--body); text-align: center }
+.c1 .th.one button { height: 100%; background: var(--paper); color: var(--ink); font-size: 36px }
+.c1 .th.one .i { font-size: 44px }
 .c1 .my.two .cl { height: 84px }
 .c1 .my.two .cl div { grid-template-rows: 36px 36px }
 .c1 .my.two .cl i { height: 34px }
@@ -458,6 +472,15 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .r .to { display: flex; align-items: center; gap: 12px; white-space: nowrap }
 .c1 .r .to .ns { height: 40px }
 .c1 .log .cd { grid-template-columns: 82px 82px auto auto 1fr auto auto auto; gap: 10px }
+.c1 .log .cd.al8 { grid-template-columns: 82px auto auto auto 1fr auto auto auto }
+.c1 .log .cd.al8 button { min-width: 0 }
+.c1 .log .cd.al8 button .i { display: none }
+.c1 .cd :is(.rl, .to, span:nth-child(2)) { white-space: nowrap }
+.c1 .lst .cd { grid-template-columns: 82px 82px auto auto 1fr auto auto; gap: 10px }
+.c1 .lst .cd.al8 { grid-template-columns: 82px auto auto auto 1fr auto auto }
+.c1 .lst .cd button { font-size: 20px; padding: 0 12px; min-width: 0 }
+.c1 .lst .cd button .i { display: none }
+.c1 .lst .cd .rl { font-size: 18px }
 .c1 .cd .eqs { gap: 7px }
 .c1 .log .cd button { font-size: 20px; padding: 0 12px; min-width: 134px; gap: 10px }
 .c1 .log .cd .rl { font-size: 18px }
@@ -490,6 +513,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .nof { position: absolute; left: 24px; right: 24px; top: 314px; height: 330px; background: var(--paper); border-radius: 14px; display: grid; justify-items: center; align-content: center; gap: 24px }
 .nof>.i { font-size: 76px; color: var(--go) }
 .nof .num { font-size: 62px }
+.nof.lo { grid-auto-flow: column; align-items: center; justify-content: center }
 .nof button { height: 88px; padding: 0 44px; font: 800 30px var(--head) }
 .c1 .hv div { gap: 11px }
 .c1 .hv span { width: 28px; display: grid; place-items: center; flex: none; margin: 0 }
@@ -726,7 +750,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .said .mv .i { font-size: 1.2em; stroke-width: 2.4 }
 .said .mv b { font: 800 34px/1 var(--head); color: var(--c) }
 .said { text-align: center }
-.said.sent .i { font-size: 190px }
+.said.sent > .i { font-size: 190px }
 .wait1 { background: var(--ink) }
 
 /* More people than two to wait for: one chip each. A chip with something to do is a button. */
@@ -734,7 +758,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .okr.top > * { overflow: hidden }
 .okr .wt { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 4px var(--edge) }
 .okr .dn, .okr .nl { background: var(--warn); color: var(--ink) }
-.okr .do { font: 800 18px/1 var(--head); background: var(--ink); color: var(--paper); border-radius: 7px; padding: 9px 12px; margin-top: 1px }
+.okr .do { font: 800 18px/1 var(--head); background: var(--ink); color: var(--paper); border-radius: 7px; padding: 6px 12px }
 .c1 .okr.top .has { gap: 7px }
 .c1 .okr.top .has .i { font-size: 30px }
 .c1 .okr.six b { font-size: 19px; letter-spacing: -.01em }
@@ -812,6 +836,10 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 #app .fs-signin h1 { font: 800 32px/1.1 var(--head) }
 #app .fs-signin :is(select, input, button) { height: 60px; font: 700 21px var(--body); border-radius: 10px; border: 2px solid var(--edge); padding: 0 16px; background: var(--paper); color: var(--ink); user-select: text }
 #app .fs-signin button { background: var(--vio); color: var(--paper); border: 0; font: 800 23px var(--head) }
+#app .fs-signin .back { background: var(--soft); color: var(--ink) }
+#app .fs-roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+#app .fs-signin .fs-roles button { height: 84px; padding: 0 8px; background: var(--soft); color: var(--ink); border: 3px solid var(--edge) }
+#app .fs-signin .fs-roles [aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink) }
 
 /* The FTC field seen from the audience. */
 .fmap { position: absolute; inset: 0 }

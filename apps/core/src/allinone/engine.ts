@@ -122,6 +122,10 @@ export interface Actor {
   cookie?: string;
   /** The tablet of the crew this session is, at one event. */
   seat?: { event: string; seatId: string };
+  /** This sign-in is from a join link, so nobody typed the admin code on it. */
+  joined?: boolean;
+  /** The fields whose head referee PIN was typed in this sign-in. */
+  head?: { event: string; fieldIds: string[] };
   /** True on the OpenArena computer. */
   here?: boolean;
 }
@@ -858,7 +862,8 @@ export class Engine {
 
   /** Who a stop names on every screen. Never an address, a cookie, or a name. */
   #stopper(actor: Actor, record: MatchRecord): StoppedBy {
-    if (this.crew?.isHead(actor, record.match.fieldId)) return { role: 'headReferee', device: 'HEAD REFEREE TABLET' };
+    // Also when it stops the other field.
+    if (this.crew && this.crew.headField(actor) !== null) return { role: 'headReferee', device: 'HEAD REFEREE TABLET' };
     return { role: byOf(actor, ['official', 'desk']), device: actor.here ? 'THIS COMPUTER' : 'DESK' };
   }
 
@@ -932,11 +937,11 @@ export class Engine {
   // Scorer stations
   // -------------------------------------------------------------------------
 
-  /** The refusal for a referee's place that another tablet asks for, or null: only the referee who stands there scores it. */
+  /** The refusal for a referee's place that another tablet asks for, or null: only the referee who stands there scores it. A scorer tablet with a seat scores only that one. */
   placeRefusal(actor: Actor, stationId: unknown, record?: MatchRecord): CommandResult<never> | null {
     if (typeof stationId !== 'string') return null;
     const place = this.crew?.isPlace(stationId) === true;
-    if (place ? this.crew!.standsAt(actor, stationId, record) : !has(actor, 'referee') || has(actor, 'scorer')) return null;
+    if (place ? this.crew!.standsAt(actor, stationId, record) : (!has(actor, 'referee') || has(actor, 'scorer')) && this.crew?.scoresAt(actor, stationId) !== false) return null;
     return crewNo('noPlace');
   }
 
@@ -1254,7 +1259,8 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const matchKey = record.match.matchKey;
     // A commit that stopped before it saved a score still takes marks: committing again uses them.
-    const why = this.commitUnfinished(matchKey) ? null : this.#reviewClosed(record, 'A team can be disqualified');
+    // With a crew the head referee's Submit has the marks, so a change needs a new one.
+    const why = this.commitUnfinished(matchKey) && !this.#crewDecides(record) ? null : this.#reviewClosed(record, 'A team can be disqualified');
     if (why) return refuse(why);
     if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
     const marked = input.marked !== false;

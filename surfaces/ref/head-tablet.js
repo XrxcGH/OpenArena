@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, note, numberBox, other, plate, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { callId, unsent, withCalls, withCards } from './calls.js';
@@ -321,7 +321,7 @@ export function startHead(app, o) {
     const st = offline ? 'link' : stopped ? 'stop' : '';
     const half = (/** @type {any} */ s) => {
       const name = sideName(match, s);
-      const flag = (/** @type {'minor' | 'major'} */ kind) => btn(kind === 'major' ? 'maj' : '', () => { addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); }, icon('flag'), kind.toUpperCase());
+      const flag = (/** @type {'minor' | 'major'} */ kind) => btn(kind === 'major' ? 'maj' : '', () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); }, icon('flag'), kind.toUpperCase());
       return h(
         'section',
         { class: `hh ${tone(s.id)}` },
@@ -415,9 +415,11 @@ export function startHead(app, o) {
         h('section', { class: 'okr', style: `grid-template-columns:repeat(${rest.length},1fr)` }, ...rest.map((p) => h('div', { class: p.state }, icon(/** @type {any} */ (pic)[p.state]), h('b', {}, p.label), rest.length < 5 ? h('span', {}, p.says) : null))),
       ];
     }
+    // Six chips are narrow: the short words.
+    const brief = (/** @type {any} */ p) => (people.length > 5 ? p.says.replace('went without', 'without').replace(/ since .*/, '') : p.says);
     return [h('section', { class: `okr top${people.length > 5 ? ' six' : ''}`, style: `grid-template-columns:repeat(${people.length},1fr)` }, ...people.map((p) => {
       const g = todo.includes(p) ? /** @type {[string, () => void] | null} */ (go(p)) : null;
-      const kids = [icon(/** @type {any} */ (pic)[p.state]), h('b', {}, p.label), h('span', {}, p.state === 'wt' && p.sec && !g ? `waiting 0:${String(Math.min(59, p.sec)).padStart(2, '0')}` : p.says), g ? h('span', { class: 'do' }, g[0]) : null];
+      const kids = [icon(/** @type {any} */ (pic)[p.state]), h('b', {}, p.label), h('span', {}, p.state === 'wt' && p.sec && !g ? `waiting 0:${String(Math.min(59, p.sec)).padStart(2, '0')}` : brief(p)), g ? h('span', { class: 'do' }, g[0]) : null];
       return g ? btn(`${p.state} has`, busy ? null : g[1], ...kids) : h('div', { class: p.state }, ...kids);
     }))];
   };
@@ -432,7 +434,7 @@ export function startHead(app, o) {
 
   const scoreBar = () => {
     const openScore = crew().submit.blockers.some((/** @type {any} */ b) => b.code === 'toPick') || peopleOf(crew(), rv).some((p) => p.scorer && p.state !== 'up' && p.state !== 'wo');
-    return m().sides.map((/** @type {any} */ s) => h('section', { class: `sc ${tone(s.id)}${openScore ? ' op' : ''}` }, h('span', { class: 'lab' }, sideName(m(), s), openScore ? h('small', {}, 'NOT SETTLED') : null), h('span', { class: 'num' }, String(s.score))));
+    return m().sides.map((/** @type {any} */ s) => h('section', { class: `sc ${tone(s.id)}${openScore ? ' op' : ''}` }, h('span', { class: 'lab' }, sideName(m(), s), openScore ? h('small', {}, 'NOT SETTLED') : null), h('span', { class: 'num' }, s.played === undefined ? null : cardMark('red'), String(s.score), s.played === undefined ? null : h('small', { class: 'pl' }, `PLAYED ${s.played}`))));
   };
   const endPlate = () => plate({ y: 122, w: 210, h: 100, size: 54, clock, st: offline ? 'link' : m().stopped ? 'stop' : '', per: m().stopped ? 'STOPPED' : '' });
 
@@ -458,7 +460,7 @@ export function startHead(app, o) {
         })),
       ];
     } else if (none && !inside.length) {
-      middle = [h('section', { class: 'nof', style: `--top:${at}px` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
+      middle = [h('section', { class: `nof${fixed.length > 1 ? ' lo' : ''}`, style: `--top:${at}px` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
     } else {
       const box = scrollList('rv', 'rs', [...inside, ...list.map(rowOf), ...(none ? [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, 'No fouls.'))] : [])], (below) => {
         if (below === 0 && !allSeen() && !ui.box) return sawAll();

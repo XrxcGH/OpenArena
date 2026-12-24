@@ -7,6 +7,7 @@
  */
 
 import {
+  type SubmitState,
   EMERGENCY_LABELS,
   PLAYOFF_SAYS,
   STATUS_CARD_LABELS,
@@ -88,12 +89,13 @@ export function tabletLine(t: TabletSeen): { tone: 'ok' | 'warn' | 'off'; text: 
 /**
  * The heading while a match waits for its result: how many scorer stations
  * sent final, then that the head referee may commit. A station marked lost
- * counts as in. The match state word stays in the log; this is what the desk reads.
+ * counts as in. With a crew the head referee sends the score, and the desk posts it. The match state word stays in the log; this is what the desk reads.
  */
-export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[] }): string {
+export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[]; crew?: SubmitState }): string {
   const lost = review.lost ?? [];
   const inCount = new Set([...review.sentFinal, ...lost]).size;
   // With no scorer stations there is nothing to wait for.
+  if (inCount >= review.stations && review.crew) return review.crew === 'submitted' ? 'Ready for the desk to post' : 'Ready for the head referee to send';
   if (inCount >= review.stations) return (review.blockers ?? []).length > 0 ? 'Ready for the head referee' : 'Ready for the head referee to commit';
   return `${review.sentFinal.length} of ${review.stations} stations sent final`;
 }
