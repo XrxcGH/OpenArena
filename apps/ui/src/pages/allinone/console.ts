@@ -352,6 +352,8 @@ export interface FieldNow {
   held?: Pick<MatchRecord, 'match'> | null;
   /** What the audience display shows with no match on the field and none next (idleWords). */
   idle?: string;
+  /** The bracket has its champion and nothing is left to play, as the timer says (surfaces/shared/model.js allPlayed). */
+  allPlayed?: boolean;
 }
 
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
@@ -403,7 +405,7 @@ const cardWords = (kind: StatusCardKind) => `${STATUS_CARD_LABELS[kind]} card`;
 
 function timerWords(f: FieldNow): string {
   const r = f.record;
-  if (!r) return 'Waiting for the next match';
+  if (!r) return f.allPlayed && !f.next ? message('surface.allPlayed').what.replace('.', '') : 'Waiting for the next match';
   if (r.state === 'running') return f.clock || 'Running';
   if (r.state === 'loaded' || r.state === 'replayPending') return `${matchShort(r.match)}, ready`;
   if (r.state === 'aborted') return 'Stopped';

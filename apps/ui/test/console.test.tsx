@@ -406,6 +406,13 @@ describe('the screens card', () => {
     expect(shows(idleWords(playoffs(1), true), 'lunch')).toBe('Lunch card');
   });
 
+  it('says all matches are played on the timer row once the bracket is over, as the timer does', () => {
+    const timer = (over: object) => screenRows([screen('timer', { field: '1' })], [{ ...field('loaded'), record: null, next: null, ...over }])[0]!.shows;
+    expect(timer({ allPlayed: true })).toBe('All matches are played');
+    expect(timer({})).toBe('Waiting for the next match');
+    expect(timer({ allPlayed: true, next: field('loaded').next })).toBe('Waiting for the next match');
+  });
+
   it('names the emergency message, which covers every screen but the test card', () => {
     const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1', sound: true }), screen('testcard')];
     expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
