@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
-import { Line, atomicWriteLater, jsonText, removeLater, type EventFolder } from '../folder.js';
+import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
 import { replay } from '../state/reduce.js';
 
@@ -170,28 +170,64 @@ export class EventStore {
 
   /**
    * The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. The
-   * core goes on meanwhile, so a match may load or start: `problems` asks the rules again once the file is there. What
-   * it finds is the answer, and the old file goes back. No problem: `inForce` runs at once, before anything else can.
+   * core goes on meanwhile, so a match may load or start: `problems` asks the rules again once all of the change is on
+   * the disk beside the file. Only a change without problems takes the file's place. They are asked once more after that
+   * one step, since `inForce` must run at once after an answer; the old file goes back in the rare case of a problem.
    */
-  #save(name: string, next: unknown, old: () => unknown, problems: () => string[], inForce: () => void): Promise<string[]> {
+  #save(name: string, next: unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, inLog = false): Promise<string[]> {
     return this.line.add(async () => {
-      const file = this.folder.path(name);
-      try {
-        await atomicWriteLater(file, jsonText(next));
-        const found = problems();
-        if (found.length === 0) inForce();
-        else if (old() === null) await removeLater(file);
-        else await atomicWriteLater(file, jsonText(old()));
-        return found;
-      } catch (err) {
+      const refused = (err: unknown): never => {
         throw new SetupWriteError(err);
+      };
+      const file = this.folder.path(name);
+      const ready = await prepareLater(file, jsonText(next)).catch(refused);
+      let found: string[];
+      try {
+        found = await problems();
+      } catch (err) {
+        await ready.drop();
+        throw err;
       }
+      if (found.length > 0) {
+        await ready.drop();
+        return found;
+      }
+      if (inLog) {
+        await ready.place().catch((err: Error) => console.warn(`OpenArena could not write ${name}. The next start takes the change from the event log. (${err.message})`));
+      } else {
+        await ready.place().catch(refused);
+        found = await problems();
+        if (found.length > 0) {
+          await (old() === null ? removeLater(file) : atomicWriteLater(file, jsonText(old()))).catch(refused);
+          return found;
+        }
+      }
+      inForce();
+      return found;
     });
   }
 
   /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. */
   saveEvent(next: StoredEvent, problems: () => string[] = () => []): Promise<string[]> {
     return this.#save('event.json', next, () => this.#event, problems, () => (this.#event = next));
+  }
+
+  /**
+   * saveEvent for a new mode, which the log has too. `log` asks the rules, logs the mode, and resolves once that is
+   * saved; it rejects when the disk refused it, and then the file is as it was. From then on the log decides (takeMode).
+   */
+  saveMode(next: StoredEvent, log: () => Promise<string[]>): Promise<string[]> {
+    return this.#save('event.json', next, () => this.#event, log, () => (this.#event = next), true);
+  }
+
+  /** At a start: the mode in the log is the event's. event.json has another one when the disk refused one of the two. */
+  takeMode({ fieldMode, fieldSystem }: Pick<OpenArenaState['mode'], 'fieldMode' | 'fieldSystem'>): void {
+    const event = this.#event;
+    if (!event?.wizardCompletedAt || !fieldMode) return;
+    // An older log may not name the field system.
+    if (event.fieldSystemMode === fieldMode && (!fieldSystem || event.fieldSystemSource === fieldSystem)) return;
+    this.#event = { ...event, fieldSystemMode: fieldMode, fieldSystemSource: fieldSystem };
+    this.saveEvent(this.#event).catch(() => undefined); // The next start finds the same.
   }
 
   /** See saveEvent. */

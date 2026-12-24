@@ -95,22 +95,17 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!(await stepUp(ctx))) return;
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
-    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
+    // The file changes only once the log has the switch, so a refusal of either changes nothing.
     const next: StoredEvent = { ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem };
-    const [since] = await deps.events.saveEvent(next, () => [modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason)].filter((r) => r !== null));
-    if (since) return refuse(ctx, 409, since);
-    try {
+    const [since] = await deps.events.saveMode(next, async () => {
+      const found = modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason);
+      if (found) return [found];
       write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
       write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
       await deps.saved();
-    } catch (err) {
-      try {
-        await deps.events.saveEvent(event);
-      } catch {
-        // The log's error is the one to report.
-      }
-      throw err;
-    }
+      return [];
+    });
+    if (since) return refuse(ctx, 409, since);
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
