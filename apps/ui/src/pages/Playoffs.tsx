@@ -84,7 +84,7 @@ function useFresh(polled: OpenArenaState, act: Act): OpenArenaState {
     if (!reply) return undefined;
     let gone = false;
     fetchState().then(
-      (s) => !gone && setRead(s),
+      (s) => !gone && setRead(s.state),
       () => {},
     );
     return () => {

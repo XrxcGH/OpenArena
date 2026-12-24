@@ -56,9 +56,35 @@ describe('the schedule form filled in from the event', () => {
     const p = plan({ cycleTimeSec: 450 });
     s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
     s.schedule.latestDraftId = 'd1';
-    expect(fitFormFor(s, second)).toMatchObject({ days: [{ date: '2027-03-14', start: '09:00' }], cycleMin: '7.5' });
+    expect(fitFormFor(s, second)).toMatchObject({ days: [{ date: '2027-03-14', start: '12:00' }], cycleMin: '7.5' });
     // An event that is all over keeps its days.
     expect(fitFormFor(eventState(), new Date('2027-03-20T12:00:00Z')).days).toHaveLength(2);
+  });
+
+  it('moves the start of a draft from this morning, and leaves today out late in the evening', () => {
+    const s = eventState();
+    const p = plan();
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    expect(fitFormFor(s, new Date('2027-03-14T19:20:00Z')).days).toMatchObject([{ start: '15:30', lunchFrom: '', stop: '18:30' }]);
+    expect(fitFormFor(s, new Date('2027-03-14T12:55:00Z')).days).toMatchObject([{ start: '09:00', lunchFrom: '12:00', stop: '15:00' }]);
+    const late = new Date('2027-03-14T03:36:00Z');
+    for (const x of [s, eventState()]) expect(fitFormFor(x, late).days.map((d) => d.date)).toEqual(['2027-03-14']);
+  });
+
+  it('asks before it publishes a start that has passed', () => {
+    const s = eventState();
+    const p = plan();
+    const matches = [{ matchKey: 'qm1', level: 'qualification', number: 1, fieldId: '1', scheduledStart: '2020-03-13T09:00:00-05:00', sides: [] }] as unknown as ScheduleDraft['matches'];
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches, quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    const html = render(<SchedulePage state={s} />);
+    expect(html).toContain('1 match starts at a time that has passed.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publish this schedule/);
+    matches[0]!.scheduledStart = '2099-03-13T09:00:00-05:00';
+    const ahead = render(<SchedulePage state={s} />);
+    expect(ahead).not.toContain('has passed');
+    expect(ahead).toMatch(/<button(?![^>]*disabled)[^>]*>Publish this schedule/);
   });
 
   it('does not take an offered time between starts for a typed one', () => {

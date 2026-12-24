@@ -1,4 +1,4 @@
-import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch, type MatchRecord } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { openSurface } from '../lib/openSurface.js';
@@ -8,6 +8,7 @@ import { ReadinessCard } from '../shell/Readiness.js';
 import { Callout, EmptyState, UrlText } from '../shell/pageKit.js';
 import { notify } from '../shell/toast.js';
 import { useNow } from './allinone/client.js';
+import { upcomingStart } from './allinone/console.js';
 import type { PageProps } from './index.js';
 
 /** Screens the Overview opens on this computer, in an app window in the desktop app. */
@@ -30,6 +31,11 @@ export function OverviewPage({ state }: PageProps) {
   const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
   const played = qual.filter((k) => state.scoring.results[k]).length;
   const next = nextMatch(state);
+  // A playoff match past its time shows the same estimate as Matches and the screens.
+  const nextAt = (m: MatchRecord['match']) => {
+    const at = m.level === 'playoff' || m.level === 'final' ? (upcomingStart(state.matches, now, m.fieldId, m.matchKey)?.atMs ?? null) : null;
+    return at === null ? m.scheduledStart : new Date(at).toISOString();
+  };
   const onLaterDay = next !== null && Date.parse(next.match.scheduledStart) > now && dateOf(next.match.scheduledStart, tz) !== dateOf(now, tz);
   const open = (path: string) =>
     void openSurface(path).then((says) => {
@@ -75,7 +81,7 @@ export function OverviewPage({ state }: PageProps) {
                 {qual.length === 0
                   ? 'No schedule published yet.'
                   : next
-                    ? `${[`${matchShort(next.match)} at ${startOf(next.match.scheduledStart, tz, now)}`, onLaterDay ? null : matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
+                    ? `${[`${matchShort(next.match)} at ${startOf(nextAt(next.match), tz, now)}`, onLaterDay ? null : matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
                     : 'Every scheduled match is played.'}
               </dd>
               <dt>Teams</dt>

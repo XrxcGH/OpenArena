@@ -45,11 +45,23 @@ function usualDay(date: string, last: boolean): DayForm {
 
 /** The usual day, or what is left of it when the event is today and the morning has gone. */
 function dayFrom(date: string, last: boolean, now: { date: string; min: number }): DayForm {
-  const day = usualDay(date, last);
-  const start = Math.ceil((now.min + 10) / 15) * 15;
-  if (date !== now.date || start <= 9 * 60 || start >= 23 * 60) return day;
-  const stop = Math.min(24 * 60 - 1, Math.max(last ? 15 * 60 : 17 * 60, start + 3 * 60));
-  return { ...day, start: clock(start), stop: clock(stop), ...(start >= 12 * 60 ? { lunchFrom: '', lunchTo: '' } : {}) };
+  return restOf(usualDay(date, last), now);
+}
+
+/** The first start a day can still have: ten minutes from now, on a quarter of an hour. */
+const nextStart = (now: { min: number }): number => Math.ceil((now.min + 10) / 15) * 15;
+
+/** Too late in the evening to start a day of matches. */
+const isLate = (now: { min: number }): boolean => nextStart(now) >= 23 * 60;
+
+/** What is left of a day when it is today and its start is too close or over. Breaks that began before the new start go. */
+function restOf(day: DayForm, now: { date: string; min: number }): DayForm {
+  const start = nextStart(now);
+  const from = clock(start);
+  if (day.date !== now.date || from <= day.start || isLate(now)) return day;
+  const [h, m] = day.stop.split(':').map(Number);
+  const stop = Math.min(24 * 60 - 1, Math.max(h! * 60 + m!, start + 3 * 60));
+  return { ...day, start: from, stop: clock(stop), ...(from >= day.lunchFrom ? { lunchFrom: '', lunchTo: '' } : {}), breaks: day.breaks.filter((b) => b.from > from) };
 }
 
 /** The form of the last draft, so a second try starts from the first, without its days that are over. Null when it was not made to fit these days. */
@@ -87,8 +99,12 @@ export function fitFormFor(state: OpenArenaState, now = new Date()): FitForm {
   const today = eventNow(s?.timeZone || undefined, now);
   const last = dates[dates.length - 1]!;
   // An event with every day behind it keeps them: its dates are wrong, or it is planned again on purpose.
-  const isOver = (date: string): boolean => date < today.date && last >= today.date;
-  return formOfDraft(draft, dates, isOver) ?? { days: dates.filter((d) => !isOver(d)).map((d) => dayFrom(d, d === last, today)), cycleMin: null, restMin: null, most: null, takeTurns: false };
+  // Late in the evening today is over too, when another day follows.
+  const isOver = (date: string): boolean => last >= today.date && (date < today.date || (date === today.date && date < last && isLate(today)));
+  const ofDraft = formOfDraft(draft, dates, isOver);
+  // A start of the draft that is still ahead stays as the host set it.
+  if (ofDraft) return { ...ofDraft, days: ofDraft.days.map((d) => (d.start <= clock(today.min) ? restOf(d, today) : d)) };
+  return { days: dates.filter((d) => !isOver(d)).map((d) => dayFrom(d, d === last, today)), cycleMin: null, restMin: null, most: null, takeTurns: false };
 }
 
 /** A number, or the text as typed: the core answers a wrong one with a sentence, and never takes it for an empty box. */

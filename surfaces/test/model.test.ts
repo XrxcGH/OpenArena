@@ -217,6 +217,19 @@ describe('pace of play', () => {
     }
   });
 
+  it('does not count planned playoff breaks as the pace of play', () => {
+    // Four alliances, every match on plan: a break of 15 minutes and more before matches 3 and 4.
+    const plan = [0, 9, 32, 50, 68];
+    const s = stateWith(
+      plan.map((min, i) => {
+        const r = record(i + 1, i < 3 ? 'posted' : 'scheduled', ['99901'], ['99902'], i < 3 ? { startedAt: iso(T0 + min * 60_000) } : {});
+        return { ...r, match: { ...r.match, matchKey: `sf${i + 1}m1`, level: 'playoff', set: i + 1, number: 1, scheduledStart: iso(T0 + min * 60_000) } };
+      }),
+    );
+    expect(upcomingWithTimes(s, T0 + 36 * 60_000).map((t) => [t.label, t.atMs])).toEqual([50, 68].map((m) => [SCHEDULED, T0 + m * 60_000]));
+    expect(upcomingWithTimes(s, T0 + 52 * 60_000).map((t) => [t.label, t.atMs])).toEqual([52, 70].map((m) => [ESTIMATE, T0 + m * 60_000]));
+  });
+
   it('puts a loaded match first', () => {
     const s = stateWith([record(1, 'scheduled', ['99901'], ['99902']), record(2, 'loaded', ['99903'], ['99904'])]);
     expect(upcomingWithTimes(s, T0).map((t) => t.record.match.number)).toEqual([2, 1]);

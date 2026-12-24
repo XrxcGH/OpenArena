@@ -1,3 +1,4 @@
+import { guardFormula, unguardFormula } from './allinone/csv.js';
 import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
 
 /** Splits one CSV line, honoring double quotes. */
@@ -45,7 +46,7 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
     const cells = splitCsvLine(line);
     const team = emptyTeam('', programId);
     header.forEach((h, j) => {
-      (team as unknown as Record<string, string>)[h] = cells[j] ?? '';
+      (team as unknown as Record<string, string>)[h] = unguardFormula(cells[j] ?? '');
     });
     const p = teamProblems(team, numberPattern, numberRule);
     if (p.length > 0) problems.push(`Line ${i + 2}: ${p.join(' ')}`);
@@ -79,6 +80,6 @@ export function teamProblems(team: Team, numberPattern: string, numberRule: stri
 
 export function teamsToCsv(teams: Team[]): string {
   const esc = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const rows = teams.map((t) => TEAM_CSV_COLUMNS.map((c) => esc(String(t[c] ?? ''))).join(','));
+  const rows = teams.map((t) => TEAM_CSV_COLUMNS.map((c) => esc(guardFormula(String(t[c] ?? '')))).join(','));
   return `${[TEAM_CSV_COLUMNS.join(','), ...rows].join('\n')}\n`;
 }

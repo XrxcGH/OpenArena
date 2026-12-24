@@ -1191,6 +1191,8 @@ export class Engine {
   liveTotals(matchKey: string): Array<{ id: string; score: number }> | null {
     if (this.#scoringGate()) return null;
     const record = this.#match(matchKey);
+    // Committed and not posted: what the screens still show as live is the result, also after a correction.
+    if (record?.state === 'committed') return this.state.scoring.results[record.match.matchKey]?.sides.map((s) => ({ id: s.id, score: s.score })) ?? null;
     if (!record || (record.state !== 'running' && record.state !== 'scoring' && record.state !== 'underReview')) return null;
     const view = this.reviewView(matchKey);
     if (!view) return null;

@@ -4,7 +4,7 @@
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import { DISK_LOW_BYTES, MATCH_STATE_TONE, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
@@ -96,17 +96,18 @@ export function restartWaits(health: DeskInfo['health'] | null): string | null {
   return says(health.unsavedKept === false ? 'log.restartLoses' : 'log.restartWaits');
 }
 
-/** What each damaged log file means for the results, one sentence pair per file. */
-export function logDamageNotes(desk: DeskInfo | null): string[] {
-  return (desk?.health?.logDamage ?? []).map((d) => {
+/** What each damaged log file means for the results, one sentence pair per file. `open`: only those someone must still act on. */
+export function logDamageNotes(desk: DeskInfo | null, open = false): string[] {
+  return (desk?.health?.logDamage ?? []).filter((d) => !open || lossOpen(d)).map((d) => {
     const fill = (text: string) => text.replace('{file}', d.file).replace('{seq}', String(d.lastGoodSeq));
     const unread = d.backupsUnread ? [says('log.backupsUnread')] : [];
     if (d.missingThrough === undefined) return [fill(says('log.damaged')), ...unread].join(' ');
     const backup = !d.backup ? null : says(!d.onlyLook ? 'log.missingBackup' : d.missingMatches?.length ? 'log.missingWentOn' : 'log.missingEntered');
     return [
-      fill(says('log.missing')).replace('{through}', String(d.missingThrough)),
+      fill(says(d.parted ? 'log.parted' : 'log.missing')).replace('{through}', String(d.missingThrough)),
       ...(d.missingMatches?.length ? [says('log.missingResults').replace('{matches}', () => d.missingMatches!.join(', '))] : []),
       ...(backup ? [backup.replace('{path}', () => d.backup!.path).replace('{through}', String(d.backup!.throughSeq))] : unread.length ? unread : [says('log.missingNoBackup')]),
+      ...(d.backup && !d.onlyLook && d.setupChanged ? [says('log.missingSetup')] : []),
     ].join(' ');
   });
 }
@@ -147,8 +148,8 @@ export interface DeskFault {
 /** Faults of the disk and the certificate that the status bar keeps up until they are over. */
 export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const faults: DeskFault[] = [];
-  const damage = logDamageNotes(desk);
-  if (damage.length > 0) faults.push({ tone: 'err', text: 'Event log damaged', says: damage.join(' ') });
+  const damage = logDamageNotes(desk).filter((_n, i) => !desk?.health?.logDamage?.[i]?.confirmedLost);
+  if (damage.length > 0) faults.push({ tone: 'err', text: desk?.health?.logDamage?.every((d) => d.parted) ? 'Results missing' : 'Event log damaged', says: damage.join(' ') });
   const repairs = setupRepairNotes(desk);
   if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? 'Event file damaged' : 'Event file missing', says: repairs.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });

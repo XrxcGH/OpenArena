@@ -17,6 +17,7 @@ import { freePath, paperFor, saveFolder } from './saves.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { stopQuestion } from './stopQuestion.js';
 import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyPress } from './stopKey.js';
+import { StopButton, restartWords } from './stopButton.js';
 import { sendStopAll } from './stopSend.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
@@ -115,6 +116,9 @@ function launchCore(): CoreProcess {
   };
 }
 
+/** The main window shows the standby page, not the operator page. */
+let onStandby = false;
+
 /** Loads what the main window shows now: the operator page, or the last standby page. */
 let loadPage = (): void => undefined;
 const pageGuard = new PageGuard(() => loadPage(), () => void pageStopped(null, pageGuard));
@@ -141,8 +145,11 @@ async function pageStopped(screenTitle: string | null, guard: PageGuard): Promis
 /** The standby page from the app's resources, so its fonts are the bundled brand fonts. `boot` draws the startup screen. */
 function showStandby(title: string, body: string, state: StandbyState = 'busy'): void {
   loadPage = () => showStandby(title, body, state);
+  onStandby = true;
   if (!win) return;
-  void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(title, body, theme, state, colors) });
+  // A Stop All with no answer comes first. The startup screen has no heading, so it turns into the plain page.
+  const words = stopButton.standby(title, body);
+  void win.loadFile(join(surfacesDir, ...STANDBY_PAGE), { query: standbyQuery(words.title, words.body, theme, state === 'boot' && words.title !== title ? 'busy' : state, colors) });
 }
 
 function applyTheme(next: Theme, nextColors: Colors = colors): void {
@@ -194,9 +201,11 @@ function onSupervisor(event: SupervisorEvent): void {
     coreOrigin = `http://127.0.0.1:${event.port}`;
     const page = devUiUrl ?? `${coreOrigin}/app/`;
     loadPage = () => void win?.loadURL(page);
+    onStandby = false;
+    stopButton.pageLoaded();
     pageGuard.again();
   } else if (event.t === 'restarting') {
-    showStandby('The OpenArena core stopped and is restarting.', 'Screens keep their last picture. Nothing to do unless this repeats.');
+    showStandby('The OpenArena core stopped and is restarting.', restartWords(event.running));
   } else if (event.t === 'gaveUp') {
     showStandby('The OpenArena core stopped 3 times in 10 minutes, so OpenArena stopped restarting it.', 'Close OpenArena and start it again. If it happens again, send the maintainers the logs folder of this event, in Documents, OpenArena, events. A newer version may fix it: see github.com/XrxcGH/OpenArena/releases.', 'done');
   } else if (event.t === 'planned') {
@@ -673,9 +682,31 @@ function createWindow(): void {
   });
 }
 
+/** The Stop All button of the main window goes on here when the page has no answer (stopButton.ts). */
+const stopButton = new StopButton({
+  origin: () => coreOrigin,
+  gone: () => coreGone || quitting,
+  say: (r, wait) => sayPress({ ...r, wait, focused: windowInFront() }),
+  standby: () => onStandby,
+  changed: () => {
+    if (onStandby) loadPage();
+    else tellPage('openarena:stop-all:news', stopButton.news());
+  },
+});
+
+// A window with no page shows no answer, so the notification does.
+const windowInFront = () => Boolean(win?.isFocused() && !win.webContents.isCrashed());
+
 function onStopKeyPress(press: StopKeyPress): void {
   tellPage('openarena:stop-key:pressed', press);
   if (press.mode !== 'armed') return;
+  const key = `key-${press.at}`;
+  if (press.wait === 'waiting') stopButton.waits(key);
+  else stopButton.answered(key, press);
+  sayPress(press);
+}
+
+function sayPress(press: { ok: boolean; says: string; focused: boolean; wait?: 'waiting' | 'over' }): void {
   if (!press.ok) {
     shell.beep();
     if (Notification.isSupported()) new Notification({ title: press.wait === 'waiting' ? 'OpenArena: Stop All is not confirmed yet' : 'OpenArena: Stop All failed', body: press.says, urgency: 'critical' }).show();
@@ -697,8 +728,7 @@ const stopKey = new StopKeyMachine({
   register: (accelerator, onPress) => globalShortcut.register(accelerator, onPress),
   unregister: (accelerator) => globalShortcut.unregister(accelerator),
   send: (accelerator, waiting) => sendStopAll(accelerator, { origin: () => coreOrigin, gone: () => coreGone || quitting, now: () => Date.now(), id: randomUUID }, waiting),
-  // A window with no page shows no answer, so the notification does.
-  focused: () => Boolean(win?.isFocused() && !win.webContents.isCrashed()),
+  focused: windowInFront,
   now: () => Date.now(),
   elapsed: () => performance.now(),
   onPress: onStopKeyPress,
@@ -707,6 +737,14 @@ const stopKey = new StopKeyMachine({
 
 function setUpStopKey(): void {
   const isKeyInput = (v: unknown): v is KeyInput => typeof v === 'object' && v !== null && typeof (v as { code?: unknown }).code === 'string';
+  const mine = (e: { sender: unknown }) => e.sender === win?.webContents;
+  ipcMain.handle('openarena:stop-all:press', (e, press: unknown) => {
+    if (mine(e)) void stopButton.press(press);
+  });
+  ipcMain.handle('openarena:stop-all:done', (e, id: unknown) => {
+    if (mine(e)) stopButton.done(id);
+  });
+  ipcMain.handle('openarena:stop-all:get', () => stopButton.news());
   ipcMain.handle('openarena:stop-key:get', () => stopKey.snapshot());
   ipcMain.handle('openarena:stop-key:learn', (_e, input: unknown) => {
     if (!isKeyInput(input)) return stopKey.snapshot();

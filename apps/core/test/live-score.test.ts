@@ -66,6 +66,18 @@ describe('LiveScoreFeed', () => {
     expect(r.writes[1]!.sides).toEqual([{ id: 'red', score: 9 }, { id: 'blue', score: 5 }]);
   });
 
+  it('goes on after the gap when the clock of the computer is set back', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    r.feed.onEvent(entry());
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    r.set([{ id: 'red', score: 60 }, { id: 'blue', score: 60 }]);
+    r.feed.onEvent(entry());
+    await vi.advanceTimersByTimeAsync(LIVE_SCORE_GAP_MS);
+    expect(r.writes.at(-1)!.sides[0]!.score).toBe(60);
+  });
+
   it('writes nothing when the totals did not change', async () => {
     vi.useFakeTimers();
     const r = rig();
@@ -324,3 +336,33 @@ describe('the live score in a qualification match at a team-hosted practice', ()
     expect((await d.viewer.get('/api/public-state')).body.live).toEqual({});
   });
 });
+
+it('a correction before the post shows in the live score, and the post ends it', async () => {
+  const core = await boot('corrected');
+  const d = await setUp(core, 'teamHostedPractice');
+  const official = new Device(d.base);
+  expect((await official.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
+  const gen = await d.admin.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+  expect((await d.admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
+  const post = async (path: string, body: object, by = d.desk) => {
+    const r = await by.post(path, { matchKey: 'qm1', ...body });
+    expect(r.status, `${path} ${JSON.stringify(r.body)}`).toBe(200);
+  };
+  const live = async () => (await d.viewer.get('/api/public-state')).body.live;
+  await post('/api/match/load', {});
+  await post('/api/match/start', { override: true });
+  await post('/api/score/entry', { stationId: 'red', device: 'tablet-red', seq: 1, values: { 's.red.autoGears': 6 }, final: true }, d.red);
+  await post('/api/match/end', {});
+  for (const { stationId } of core.engine.stations().filter((x) => x.stationId !== 'red')) {
+    const other = new Device(d.base);
+    await other.post('/api/session/sign-in', { role: 'scorer', code: CODE });
+    await post('/api/score/entry', { stationId, device: `tablet-${stationId}`, seq: 1, values: {}, final: true }, other);
+  }
+  await post('/api/review/commit', { confirm: true }, official);
+  expect(await live()).toEqual({ qm1: [{ id: 'red', score: 24 }, { id: 'blue', score: 0 }] });
+  await post('/api/correction', { values: { 's.red.autoGears': 1 }, reason: 'Counted again' }, official);
+  await vi.waitFor(async () => expect(await live()).toEqual({ qm1: [{ id: 'red', score: 4 }, { id: 'blue', score: 0 }] }));
+  await post('/api/match/post', {});
+  expect(await live()).toEqual({});
+  await core.close();
+}, 60_000);

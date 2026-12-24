@@ -182,6 +182,7 @@ export function MatchesPage({ state }: PageProps) {
       next: nextOnField(state, fieldId, key),
       held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
       idle: idleWords(publicPlayoffs(state), (state.rankings.standings?.rows.length ?? 0) > 0),
+      allPlayed: publicPlayoffs(state)?.bracket?.champion != null && !nextOnField(state, null, null),
     };
   };
   const fieldsNow = fieldIds.map(fieldNow);

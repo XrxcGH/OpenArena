@@ -17,7 +17,9 @@ import { SignInAsk } from './shell/AdminGate.js';
 import { EmergencyDialog, EmergencyStrip, StatusCardDialog } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { CallStrip } from './shell/Calls.js';
+import { ClockBackNotice } from './shell/ClockBack.js';
 import { EventBar } from './shell/EventBar.js';
+import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
@@ -25,6 +27,7 @@ import { SideNav } from './shell/SideNav.js';
 import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { pressStopAll } from './shell/stopPress.js';
+import { StopWaiting } from './shell/StopWaiting.js';
 import { TitleBar } from './shell/TitleBar.js';
 import { ERROR_MS, notify, ToastHost } from './shell/toast.js';
 import { Wizard } from './wizard/Wizard.js';
@@ -75,8 +78,8 @@ export function App() {
     let cancelled = false;
     const tick = async () => {
       try {
-        const state = await fetchState();
-        if (!cancelled) setStatus({ kind: 'up', state });
+        const up = await fetchState();
+        if (!cancelled) setStatus({ kind: 'up', ...up });
       } catch {
         if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
       }
@@ -287,6 +290,7 @@ export function App() {
           {eventBar}
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
           <CallStrip state={state} />
+          <ClockBackNotice state={state} now={status.kind === 'up' ? status.coreNow : undefined} />
           {desk.lan.restartNeeded ? (
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>
@@ -298,6 +302,7 @@ export function App() {
           ) : null}
           <div className="page-wrap">
             <main className="page page-anim" key={page.id} tabIndex={-1} aria-label={page.label}>
+              <LogLossNotice page={page.id} />
               <Page state={state} />
             </main>
           </div>
@@ -311,6 +316,7 @@ export function App() {
   return (
     <div className="shell">
       <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
+      <StopWaiting />
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
@@ -318,6 +324,7 @@ export function App() {
           {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
           {eventRequest && state && desk ? <EventFlow request={eventRequest} state={state} desk={desk} onClose={closeEventFlow} /> : null}
           {inShell && state ? <FieldKeys state={state} /> : null}
+          <LogLossAsk />
           <SignInAsk />
         </DeskContext.Provider>
       ) : (
