@@ -34,9 +34,8 @@
   --theme-corner: 12px;
   --theme-motion: low;
 
-  /* The Iris glow, on the page background of the audience display, the pit,
-     and the field timer only (body data-glow). The same string as the
-     operator tokens' Iris dark glow. */
+  /* The Iris glow, the same string as the operator tokens' Iris dark glow.
+     The audience screens draw their own ground (board.css). */
   --bg-glow: rgba(107, 74, 148, 0.2);
   --paper-grain: radial-gradient(1100px 520px at 10% -10%, rgba(107, 74, 148, 0.2), transparent 62%), radial-gradient(900px 480px at 104% 112%, rgba(107, 74, 148, 0.2), transparent 60%);
 

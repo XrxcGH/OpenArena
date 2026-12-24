@@ -834,7 +834,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     screens,
     api,
     // With this event's own lengths and points. The event's own pack once the event is set up; before that, OPENARENA_PACK_ID or the program's default pack.
-    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p))),
+    getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     ...(options.now ? { now: options.now } : {}),

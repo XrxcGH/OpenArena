@@ -1,26 +1,24 @@
 /* The alliance selection screen. One page, laid out at 1920 by 1080 and scaled to the screen.
    It is not transparent and it covers the frame; the safety plate (100) and the reconnect band (50) stay above it. */
 .as {
-  /* The colors of the audience pages: light cards on the field picture. */
-  --as-ink: #120d2b; --as-mute: #524b72; --as-paper: #f8f7fd; --as-card: #fdfcff; --as-panel: #eeebf7; --as-line: #cdc6e3;
-  --as-vio: #5a34c4; --as-lil: #ddd4ff; --as-gold: #ffc21a; --as-dim: #d5d0e4; --as-dim-ink: #5f587c; --as-green: #7ff0b4;
+  /* The colors of the board (shared/brand/board.css), and two of its own for a team that is out. */
+  --as-ink: var(--b-ink); --as-mute: var(--b-mute); --as-paper: var(--b-paper); --as-card: var(--b-paper); --as-panel: var(--b-panel); --as-line: var(--b-line);
+  --as-vio: var(--b-vio); --as-lil: var(--b-lil); --as-gold: var(--b-gold); --as-dim: #d5d0e4; --as-dim-ink: #5f587c; --as-green: var(--b-green);
   position: fixed; inset: 0; z-index: 40; overflow: hidden;
-  background: var(--as-ink) url('./selection-field.svg') center / cover;
+  background: var(--b-mid) url('/s/shared/brand/art/field.svg') center / cover;
   color: var(--as-ink); font-family: var(--theme-font-display); font-weight: 800; line-height: 1;
   font-variant-numeric: tabular-nums lining-nums; word-spacing: 0.1em;
 }
 .as * { box-sizing: border-box; margin: 0; padding: 0; }
 .as-stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform: translate(-50%, -50%) scale(var(--as-scale, 1)); }
-.as-i { display: block; flex: none; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.as-i.g-dots { stroke-width: 5.2; }
-.as-i.g-rise { fill: currentColor; }
+.as .ic { display: block; flex: none; width: 1em; height: 1em; }
 
 .as-head { position: absolute; inset: 0 0 auto; height: 84px; padding: 0 60px; display: flex; align-items: center; justify-content: space-between; gap: 40px; background: var(--as-ink); color: var(--as-paper); white-space: nowrap; }
 .as-head h1 { font: inherit; font-size: 40px; }
 .as-head > div { display: flex; align-items: center; gap: 26px; min-width: 0; }
 .as-head .ev { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--as-lil); text-transform: uppercase; }
 .as-head .brand { display: flex; align-items: center; gap: 0.4em; font-size: 26px; }
-.as-head .brand i { width: 28px; height: 28px; background: currentColor; -webkit-mask: url('/s/shared/brand/openarena-mark.svg') center / contain no-repeat; mask: url('/s/shared/brand/openarena-mark.svg') center / contain no-repeat; }
+.as-head .brand svg { width: 28px; height: 28px; }
 
 .as-card { position: absolute; top: 112px; bottom: 36px; background: var(--as-card); box-shadow: 0 16px 22px -12px rgba(8, 6, 30, 0.6); letter-spacing: -0.02em; }
 
@@ -68,7 +66,7 @@
 .as-list.page .g div { background: var(--as-gold); }
 .as-list.page .g small { color: inherit; }
 .as-list.picked { padding: 0 0 31px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 44px; font-size: 50px; letter-spacing: 0.01em; }
-.as-list.picked .as-i { font-size: 190px; color: var(--as-vio); }
+.as-list.picked .ic { font-size: 190px; color: var(--as-vio); }
 
 /* the clock plate */
 .as-plate { position: absolute; left: calc(970px + var(--board) / 2); top: 204px; width: 430px; height: 180px; transform: translate(-50%, -50%); isolation: isolate; filter: drop-shadow(0 6px 14px rgba(8, 6, 30, 0.45)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; white-space: nowrap; }

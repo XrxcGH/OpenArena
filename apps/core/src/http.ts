@@ -16,6 +16,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
+import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
@@ -233,7 +234,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts, cardPoints: cardPoints(pack, scores[s.id]!.contributions) } : s)) };
   }
   return out;
 }

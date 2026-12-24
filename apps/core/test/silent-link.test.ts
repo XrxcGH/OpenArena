@@ -122,7 +122,7 @@ const screens = async () => (await desk.get('/api/desk')).body.screens as Array<
 const count = async () => (await desk.get('/api/desk')).body.health.screensConnected as number;
 
 describe('a link that goes silent and never closes', () => {
-  it('the timer keeps counting, says it lost the link, and shows the stop once the network is back', { timeout: 60_000 }, async () => {
+  it('the timer shows no clock, says it lost the link, and shows the stop once the network is back', { timeout: 60_000 }, async () => {
     const at = `127.0.0.1:${relay.port}`;
     class PageSocket extends WebSocket {
       constructor(url: string) {
@@ -141,7 +141,7 @@ describe('a link that goes silent and never closes', () => {
     expect((await desk.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
 
     const surface = (await import(/* @vite-ignore */ '../../../surfaces/shared/surface.js' as string)) as { startSurface: (o: unknown) => void };
-    const timer = (await import(/* @vite-ignore */ '../../../surfaces/timer/timer-view.js' as string)) as { timerView: (...a: unknown[]) => { state: string; clock: string; what: string; word: string } };
+    const timer = (await import(/* @vite-ignore */ '../../../surfaces/timer/timer-view.js' as string)) as { timerView: (...a: unknown[]) => { state: string; plate: { clock: string; dead: boolean } } };
     const band = new El('div');
     band.classList.add('fs-hidden');
     let view: ReturnType<typeof timer.timerView> | null = null;
@@ -151,7 +151,7 @@ describe('a link that goes silent and never closes', () => {
       seen.push(view.state);
     };
     surface.startSurface({ render, tick: render, reconnectStrip: band });
-    await took(() => view?.state === 'running' && view.clock !== '', 5000);
+    await took(() => view?.state === 'running' && view.plate.clock !== '', 5000);
     await took(async () => (await screens()).some((s) => s.kind === 'timer'), 2000);
     // A quiet link that still answers raises nothing.
     await new Promise((r) => setTimeout(r, 6000));
@@ -168,11 +168,9 @@ describe('a link that goes silent and never closes', () => {
     expect(page).toBeLessThan(5500);
     expect(dropped).toBeLessThan(7000);
     expect((await screens()).some((s) => s.kind === 'timer')).toBe(false);
-    // The clock still counts, and nothing says the match is in progress.
-    expect(`${view!.word} ${view!.what}`).not.toMatch(/in progress/i);
-    const clock = view!.clock;
-    expect(clock).toMatch(/^\d:\d\d$/);
-    await took(() => view!.clock !== clock, 3000);
+    // No clock to trust: the match was stopped, and this screen cannot know it.
+    expect(view!.plate.dead).toBe(true);
+    expect(view!.plate.clock).not.toMatch(/\d/);
 
     // The network is back: old sockets stay dead, and so does the first state request. The event brings the stop at once, and the next request the rest.
     relay.swallow = 'GET /api/public-state';

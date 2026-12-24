@@ -1,28 +1,24 @@
 // @ts-check
 /**
- * Field timer: the period word, one big steady clock, and the period rail,
- * for drive teams and referees. During a skipped period (a transition with
- * robots still) the big number is that period's own countdown and the main
- * clock waits under it. While waiting it names the next match; bound to a
- * station, it names the team due there. Link lost puts Gold bands top and
- * bottom; the clock keeps counting, and the words say it cannot show a stop.
+ * Field timer: one big steady clock with its period and the period bar, for
+ * drive teams and referees. While waiting it names the next match. Bound to a
+ * station it fills with that side's color: before a match the team number
+ * alone, during one the clock beside the position and the number. Link lost:
+ * the clock is dashes and the screen says so, because it could miss a stop.
  *
  * URL settings: `field=<id>` picks a field; `station=<id>` (such as red1)
- * makes this a station plate (flat, no glow) with that station's label and
- * team in the corner; `reversed=1` swaps the sides; `motion=none` removes fades.
+ * makes this a station screen; `credit=off` hides the software credit on this
+ * screen; `motion=none` removes fades.
  */
 
-import { h, setFitText, setMono, setText, shortClock } from '../shared/dom.js';
+import { boardCredit, renderAlarm, renderBar, renderHead, same } from '../shared/board.js';
+import { creditOn, h, setText, shortClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { TIMER_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
-import { renderRail } from '../shared/views.js';
 import { CuePlayer, endedFrom } from '../shared/cues.js';
 import { matchLength } from '../shared/match-clock.js';
 import { timerView } from './timer-view.js';
-
-/** A title longer than this takes smaller lines, up to three, beside the sound button and the station chip. */
-const LONG_TITLE = 20;
 
 /** Sound cues from the season pack. Cues play only as their moment passes on this screen, never in a burst on reload. */
 const cues = new CuePlayer();
@@ -81,19 +77,11 @@ function playCues(ctx, record) {
   lastCue = { key, sec, state };
 }
 
-/** True when `el` already shows `input`; else remembers it. @param {HTMLElement} el @param {unknown} input */
-function same(el, input) {
-  const key = JSON.stringify(input);
-  if (el.dataset.key === key) return true;
-  el.dataset.key = key;
-  return false;
-}
-
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
 function render(ctx) {
   const { state, season, params } = ctx;
   const now = ctx.now();
-  const view = timerView(state, season, now, { fieldId: params.get('field'), station: params.get('station'), stoppedAt: ctx.stopped, lostForMs: ctx.lostForMs });
+  const view = timerView(state, season, now, { fieldId: params.get('field'), station: params.get('station'), stoppedAt: ctx.stopped, lostForMs: ctx.lostForMs, clockText: shortClock });
   playCues(ctx, view.record);
   playing = view.record?.state === 'running';
   showSound();
@@ -102,47 +90,41 @@ function render(ctx) {
   const el = byId('plate');
   el.classList.remove('fs-hidden');
   el.dataset.state = view.state;
-  const lost = view.state === 'lost';
-  byId('lost-top').classList.toggle('fs-hidden', !lost);
-  byId('lost-bot').classList.toggle('fs-hidden', !lost);
+  const { station, plate } = view;
+  const before = view.state === 'waiting' || view.state === 'pre';
+  // Before a match a station screen is its team's number and nothing else.
+  const alone = station !== null && before && station.team !== '';
+  el.dataset.view = alone ? 'team' : station ? 'station' : 'field';
+  if (station) el.dataset.side = station.side;
+  else delete el.dataset.side;
 
-  setText(byId('field'), view.field);
-  setFitText(byId('match'), view.title, LONG_TITLE);
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: view.title, round: view.round, tag: view.tag ? { word: view.tag } : null, event: [view.field, state.event?.name ?? ''].filter(Boolean).join(' \u00b7 ') });
+  const starts = byId('starts');
+  if (!same(starts, view.starts)) starts.replaceChildren(...(view.starts ? [h('small', {}, 'STARTS'), view.starts] : []));
+  const credit = creditOn(state, params) && !view.starts;
+  if (!same(byId('mark'), credit)) byId('mark').replaceChildren(...(credit ? [boardCredit()] : []));
 
-  const chip = byId('station');
-  chip.classList.toggle('fs-hidden', !view.chip);
-  if (view.chip && !same(chip, view.chip)) {
-    chip.dataset.side = view.chip.side;
-    chip.replaceChildren(h('span', { class: 'station-lbl' }, view.chip.label), ...(view.chip.team ? [h('span', { class: 'tn' }, view.chip.team, view.chip.noShow ? h('span', { class: 'noshow' }, TIMER_WORDS.noShow) : null), h('span', { class: 'nm' }, view.chip.name)] : []));
-  }
-
-  const word = byId('word');
-  word.dataset.tone = view.tone;
-  if (!same(word, [view.word, view.icon])) {
-    word.replaceChildren();
-    setMono(word, view.word);
-    if (view.icon) word.prepend(icon(view.icon));
+  const own = byId('station');
+  own.classList.toggle('fs-hidden', !station);
+  if (station && !same(own, [alone, station])) {
+    const name = station.noShow ? h('span', { class: 'nick' }, TIMER_WORDS.noShow.toUpperCase()) : h('span', { class: 'nick', dir: 'auto', 'data-long': station.name.length > 34 }, station.name);
+    own.replaceChildren(
+      ...(alone
+        ? [h('div', { class: 'where' }, station.label), h('div', { class: 'team n', 'data-digits': String(station.team.length) }, station.team), name]
+        : [h('span', {}, station.label.replace(/ \d+$/, '')), h('span', { class: 'pos n' }, station.position), h('span', { class: 'num n' }, station.noShow ? TIMER_WORDS.noShow.toUpperCase() : station.team)]),
+    );
   }
 
   const clock = byId('clock');
-  clock.classList.toggle('fs-hidden', !view.clock);
-  clock.toggleAttribute('data-quiet', view.clockQuiet);
-  setText(clock, view.clock);
-  setText(byId('clock-label'), view.clockLabel);
-
-  const next = byId('next');
-  next.classList.toggle('fs-hidden', !view.next);
-  if (view.next && !same(next, view.next)) {
-    const time = view.next.atMs !== null ? [h('span', { class: 'timer-next-time' }, shortClock(view.next.atMs))] : [];
-    next.replaceChildren(h('span', { class: 'lbl' }, view.next.label), h('span', { class: 'timer-next-title' }, view.next.title), ...time, h('span', { class: 'lbl' }, view.next.line));
-  }
-
-  const sub = byId('sub');
-  if (!same(sub, [view.what, view.todo])) sub.replaceChildren(view.what, ...(view.todo ? [h('span', { class: 'todo' }, view.todo)] : []));
-
-  const rail = byId('rail');
-  rail.classList.toggle('fs-hidden', !view.rail || view.rail.segments.length === 0);
-  if (view.rail) renderRail(rail, view.rail);
+  const per = byId('per');
+  clock.classList.toggle('fs-hidden', alone);
+  per.classList.toggle('fs-hidden', alone);
+  if (!same(clock, [plate.clock, plate.dead])) clock.replaceChildren(plate.dead ? h('span', { class: 'none', 'aria-label': 'No time' }, h('i', {}, '-'), h('b', {}, ':'), h('i', {}, '-'), h('i', {}, '-')) : plate.clock);
+  if (!same(per, [plate.icon, plate.per, plate.sec])) per.replaceChildren(...(plate.per ? [icon(plate.icon), h('span', {}, plate.per), ...(plate.sec ? [h('b', {}, plate.sec)] : [])] : []));
+  const lost = view.state === 'lost';
+  renderAlarm(byId('alarm'), lost ? 'link' : view.state === 'stop' ? 'stop' : '', lost ? 'LOOK AT THE BIG SCREEN' : '');
+  byId('bar').classList.toggle('fs-hidden', view.bar.length === 0);
+  renderBar(byId('bar'), view.bar, lost);
 }
 
 const link = startSurface({
