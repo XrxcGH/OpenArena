@@ -8,6 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build } from 'esbuild';
@@ -19,38 +20,53 @@ import { Device } from './device.js';
 
 const CODE = 'Kestrel-Harbor-42';
 const EVENT = 'shop-slow';
-const PORT = 8874;
 const SETTINGS = { eventKey: EVENT, name: 'Shop slow', shortName: 'Shop slow', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Shop', fields: [{ fieldId: '1', label: 'Field 1' }] };
 
 /**
  * The disk of the child. {hang: ms, only: 'log' | null}: from now on nothing on it, or on the log alone, moves for that
- * long. A call of node:fs that waits holds up the whole process, as a real one does.
+ * long. A call of node:fs that waits holds up the whole process, as a real one does. What the disk was already doing
+ * ends first, and nothing new begins meanwhile: the hang starts, and 'hung' goes out, once nothing is on its way. So
+ * nothing saved before the hang can be answered in it.
  */
 const DISK = `
 {
   const fs = require('node:fs');
   const { open, openSync, write, fsync, writeSync, fsyncSync } = fs;
   const names = new Map();
-  let until = 0, only = null, at = 0;
-  process.on('message', (m) => { if (m && m.hang) { until = performance.now() + m.hang; only = m.only; at = m.at; process.send({ t: 'hung' }); } });
+  let until = 0, only = null, at = 0, busy = 0, next = null, queue = [];
+  const begin = () => {
+    if (!next || busy > 0) return;
+    ({ only, at } = next);
+    until = performance.now() + next.hang;
+    next = null;
+    process.send({ t: 'hung' });
+    for (const go of queue.splice(0)) go();
+  };
+  process.on('message', (m) => { if (m && m.hang) { next = m; begin(); } });
+  const run = (call, done) => {
+    busy += 1;
+    call((...r) => { busy -= 1; try { done(...r); } finally { begin(); } });
+  };
   const left = (fd) => (only === 'log' && !/[\\\\/]logs[\\\\/]/.test(names.get(fd) || '') ? 0 : Math.max(0, until - performance.now()));
   fs.openSync = (p, ...r) => { const fd = openSync(p, ...r); names.set(fd, String(p)); return fd; };
   fs.open = (p, ...r) => { const done = r.pop(); open(p, ...r, (e, fd) => { if (!e) names.set(fd, String(p)); done(e, fd); }); };
-  const stand = (fd) => { const ms = left(fd); if (ms > 0) { process.send({ t: 'stood', ms, file: names.get(fd) }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } };
+  const stand = (fd) => { const ms = next ? 1 : left(fd); if (ms > 0) { process.send({ t: 'stood', ms, file: names.get(fd) }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } };
   fs.writeSync = (fd, ...r) => { stand(fd); return writeSync(fd, ...r); };
   fs.fsyncSync = (fd) => { stand(fd); return fsyncSync(fd); };
   fs.write = (fd, data, offset, length, position, done) => {
+    if (next) return void queue.push(() => fs.write(fd, data, offset, length, position, done));
     const ms = left(fd);
-    if (ms <= 0) return write(fd, data, offset, length, position, done);
+    if (ms <= 0) return run((d) => write(fd, data, offset, length, position, d), done);
     if (at === 0) return setTimeout(() => write(fd, data, offset, length, position, done), ms);
     const now = at === 1 ? Math.ceil(length / 2) : length;
     write(fd, data, offset, now, position, (e, n) => setTimeout(() => done(e, n, data), ms));
   };
-  fs.fsync = (fd, done) => { const ms = left(fd); ms > 0 ? setTimeout(() => fsync(fd, done), ms) : fsync(fd, done); };
+  fs.fsync = (fd, done) => { if (next) return void queue.push(() => fs.fsync(fd, done)); const ms = left(fd); ms > 0 ? setTimeout(() => fsync(fd, done), ms) : run((d) => fsync(fd, d), done); };
 }
 `;
 
 let dir: string;
+let port = 0;
 let child: ChildProcess;
 let out = '';
 let stood: unknown[] = [];
@@ -63,13 +79,22 @@ const random = (n: number): number => {
   return Math.floor((seed / 2147483648) * n);
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const url = () => `http://127.0.0.1:${PORT}`;
+const url = () => `http://127.0.0.1:${port}`;
 const logEvents = () => readStreamFile(join(dir, 'data', 'logs', `${encodeURIComponent(`openarena:${EVENT}`)}.ndjson`), `openarena:${EVENT}`);
+
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port: free } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  return free;
+}
 
 async function start(): Promise<void> {
   out = '';
+  port = await freePort();
   child = spawn(process.execPath, [join(dir, 'core.cjs')], {
-    env: { ...process.env, OPENARENA_DATA_DIR: join(dir, 'data'), OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_EVENT_KEY: EVENT, OPENARENA_PORT: String(PORT), OPENARENA_LAN: '0', OPENARENA_EVENTS_DIR: '' },
+    env: { ...process.env, OPENARENA_DATA_DIR: join(dir, 'data'), OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_EVENT_KEY: EVENT, OPENARENA_PORT: String(port), OPENARENA_LAN: '0', OPENARENA_EVENTS_DIR: '' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   child.stdout!.on('data', (b) => (out += b));
@@ -102,7 +127,7 @@ async function hang(ms: number, only: 'log' | null): Promise<void> {
 
 /** A screen. `aborted` has the time each match was seen to stop. */
 async function screen() {
-  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?surface=display`);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?surface=display`);
   const aborted = new Map<string, number>();
   ws.on('error', () => undefined);
   ws.on('message', (raw) => {
