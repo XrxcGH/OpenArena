@@ -7,7 +7,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -256,10 +256,16 @@ describe('a disk that hangs', () => {
 
     // It never goes quiet, so the desktop app never restarts a core that only waits for the disk.
     const quiet = () => Math.max(...[...beats, performance.now()].map((at, i, all) => (i === 0 ? 0 : at - all[i - 1]!)));
-    if (round.kill) await wait(random(Math.min(round.ms, 2000)) + (round.only === 'log' ? 300 : 0));
+    const stopLogged = () => logEvents().events.some((e) => e.type === 'match.aborted' && (e.data as { matchKey?: string }).matchKey === matchKey);
+    // With only the log hung, the file beside the machine settings has the stop soon, also on a computer with much to do.
+    const kept = () => readdirSync(join(dir, 'machine')).some((f) => /^unsaved-\w+\.json$/.test(f) && readFileSync(join(dir, 'machine', f), 'utf8').includes(`"matchKey":"${matchKey}"`));
+    if (round.kill && round.only === 'log' && answer.body.saved === false) {
+      for (const end = performance.now() + 3000; !kept() && !stopLogged() && performance.now() < end; ) await wait(20);
+      expect(kept() || stopLogged(), `the stop is kept beside the log, ${say}`).toBe(true);
+    }
+    if (round.kill) await wait(random(Math.min(round.ms, 2000)));
     else await wait(Math.max(0, hungAt + round.ms - performance.now()) + 300);
     // Without a kill the stop gets on the disk by itself, however busy the computer is.
-    const stopLogged = () => logEvents().events.some((e) => e.type === 'match.aborted' && (e.data as { matchKey?: string }).matchKey === matchKey);
     if (!round.kill) for (const end = performance.now() + 5000; !stopLogged() && performance.now() < end; ) await wait(50);
     expect(quiet(), `the longest time without a heartbeat in ms, ${say}`).toBeLessThan(3000);
     if (round.kill) await kill();
