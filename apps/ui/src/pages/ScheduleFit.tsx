@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
+import { coreNow } from '../lib/coreClock.js';
 import { clock, dateOf, eventNow, timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
@@ -91,7 +92,7 @@ function formOfDraft(draft: ScheduleDraft | undefined, dates: string[], isOver: 
 }
 
 /** The form filled in from the event: one row for each of its days that is not over. */
-export function fitFormFor(state: OpenArenaState, now = new Date()): FitForm {
+export function fitFormFor(state: OpenArenaState, now = new Date(coreNow())): FitForm {
   const s = state.event.settings;
   const dates = [s?.startDate ?? ''];
   while (s && dates.length < MOST_DAYS && DATE.test(dates[0]!) && dates[dates.length - 1]! < s.endDate) dates.push(dayAfter(dates[dates.length - 1]!));

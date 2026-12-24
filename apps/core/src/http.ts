@@ -486,6 +486,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
       // The crew's fouls, answers, and cards stay out too.
       const { pits: _pits, crew: _crew, ...state } = deps.getState();
+      // The desk page counts its clocks by the core's own time.
+      res.setHeader('Date', now().toUTCString());
       return sendJson(res, 200, state);
     }
     if (path === '/api/public-state') {

@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { coreNow } from '../../lib/coreClock.js';
 import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
@@ -87,11 +88,11 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
   return reply;
 }
 
-/** Ticks once a second so clocks redraw. */
+/** The core's time, read again every `everyMs` so clocks redraw. */
 export function useNow(everyMs = 250): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(coreNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), everyMs);
+    const t = setInterval(() => setNow(coreNow()), everyMs);
     return () => clearInterval(t);
   }, [everyMs]);
   return now;

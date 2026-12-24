@@ -31,9 +31,9 @@ export function OverviewPage({ state }: PageProps) {
   const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
   const played = qual.filter((k) => state.scoring.results[k]).length;
   const next = nextMatch(state);
-  // A playoff match past its time shows the same estimate as Matches and the screens.
+  // A playoff match past its time, and any match under a delay card, shows the same estimate as Matches and the screens.
   const nextAt = (m: MatchRecord['match']) => {
-    const at = m.level === 'playoff' || m.level === 'final' ? (upcomingStart(state.matches, now, m.fieldId, m.matchKey)?.atMs ?? null) : null;
+    const at = m.level === 'playoff' || m.level === 'final' || Date.parse(state.alerts.statusCard?.returnAt ?? '') > now ? (upcomingStart(state.matches, now, m.fieldId, m.matchKey, state.alerts.statusCard)?.atMs ?? null) : null;
     return at === null ? m.scheduledStart : new Date(at).toISOString();
   };
   const onLaterDay = next !== null && Date.parse(next.match.scheduledStart) > now && dateOf(next.match.scheduledStart, tz) !== dateOf(now, tz);

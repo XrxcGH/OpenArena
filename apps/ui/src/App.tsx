@@ -7,6 +7,7 @@ import { EventsHome } from './events/EventsHome.js';
 import { eventMenuItems } from './events/menu.js';
 import { restartFromBrowser } from './events/eventsApi.js';
 import { windowTitle } from './lib/backupCompare.js';
+import { coreNow, followCore } from './lib/coreClock.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -45,7 +46,7 @@ export function App() {
   const [eventRequest, setEventRequest] = useState<EventRequest | null>(null);
   // One function for the dialog's life, so a live update never moves the focus back to Cancel.
   const closeEventFlow = useCallback(() => setEventRequest(null), []);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date(coreNow()));
   const scale = useUiScale();
   const collapsedPref = useNavCollapsed();
   const narrow = useNarrowWindow();
@@ -79,11 +80,12 @@ export function App() {
     const tick = async () => {
       try {
         const up = await fetchState();
+        void followCore(up.coreNow);
         if (!cancelled) setStatus({ kind: 'up', ...up });
       } catch {
         if (!cancelled) setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now() }));
       }
-      if (!cancelled) setNow(new Date());
+      if (!cancelled) setNow(new Date(coreNow()));
     };
     void tick();
     const timer = setInterval(tick, POLL_MS);

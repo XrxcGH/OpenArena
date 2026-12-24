@@ -499,13 +499,15 @@ function paceOf(records: Timed[]): number | null {
  * an estimate from the pace of play once there is one, never earlier than now
  * or the published time; else the published time, or now for a playoff match
  * past its time, because OpenArena made that time itself. A playoff match has no pace: its plan holds the breaks. The playoff matches
- * after it follow as far apart as they were planned. Null when the match is not upcoming.
+ * after it follow as far apart as they were planned. A status `card` with a return time moves them all: none starts
+ * before play goes on. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
   nowMs: number,
   fieldId: string | null,
   matchKey: string,
+  card: { returnAt: string | null } | null = null,
 ): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
   const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
   const upcoming = matches.order
@@ -523,6 +525,7 @@ export function upcomingStart(
   /** The playoff match listed before. */
   let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
+  const list: Array<{ matchKey: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
@@ -542,7 +545,19 @@ export function upcomingStart(
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }
-    if (record.match.matchKey === matchKey) return out;
+    list.push({ matchKey: record.match.matchKey, ...out });
   }
-  return null;
+  const at = list.findIndex((u) => u.matchKey === matchKey);
+  if (at < 0) return null;
+  const { atMs, kind } = list[at]!;
+  const back = Date.parse(card?.returnAt ?? '');
+  if (!(back > nowMs)) return { atMs, kind };
+  // The first waits for the return, and the ones after it stay as far apart as they were.
+  let least = back;
+  for (let i = 0; i < at; i += 1) {
+    const own = list[i]!.atMs;
+    if (own === null) continue;
+    least = Math.max(own, least) + Math.min(Math.max(0, (list[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
+  }
+  return atMs === null || atMs >= least ? { atMs, kind } : { atMs: least, kind: 'estimate' };
 }

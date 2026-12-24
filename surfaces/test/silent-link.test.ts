@@ -303,6 +303,37 @@ describe('surface.js and a clock that is set', () => {
   });
 });
 
+describe('tablet.js and a clock that is set', () => {
+  it("counts by the core's clock again when the tablet's own clock is set, with no clock strip on the page", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.setSystemTime(T0);
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('window', { addEventListener: () => undefined });
+    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null, querySelector: () => null });
+    const from = performance.now();
+    const core = () => T0 + 90_000 + performance.now() - from;
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url === '/api/time') asked += 1;
+      return { ok: true, json: async () => (url === '/api/time' ? { now: core() } : url === '/api/public-state' ? structuredClone(stateWith([])) : { pack: null, profile: null }) };
+    });
+    const tablet = (await import('../shared/tablet.js')) as any;
+    tablet.startTablet({ onState: () => undefined });
+    last().receive(hello({ beatMs: 1000, now: core() }));
+    expect(tablet.tabletNow()).toBe(core());
+    await beats(last(), 3);
+    expect(asked).toBe(1);
+    for (const ms of [-3_600_000, 30_000]) {
+      vi.setSystemTime(Date.now() + ms);
+      await beats(last(), 2);
+      expect(tablet.tabletNow()).toBe(core());
+    }
+    expect(asked).toBe(3);
+  });
+});
+
 describe('surface.js after a reload', () => {
   it("holds a posted final by the time the core saved and the core's clock, though this device's clock is 10 min off", async () => {
     vi.useFakeTimers();

@@ -5,6 +5,7 @@
  */
 
 import { DISK_LOW_BYTES, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { coreNow } from '../lib/coreClock.js';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
@@ -126,7 +127,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString();
 const newCertificate = (desk: DeskInfo) => says(desk.lan.tls.authorityWhy === 'upgraded' ? 'net.certUpgraded' : desk.lan.tls.authorityWhy === 'lost' ? 'net.certLost' : 'net.certNew');
 
 /** What the desk must know about the certificate devices install: a new one was made, or one will be soon. Null when nothing. */
-export function certificateNote(desk: DeskInfo | null, now = Date.now()): string | null {
+export function certificateNote(desk: DeskInfo | null, now = coreNow()): string | null {
   const tls = desk?.lan?.tls;
   if (desk && tls?.authorityReplacedAt) return newCertificate(desk);
   if (tls?.oldAuthorityUntil) return says('net.certOldUntil').replace('{date}', day(tls.oldAuthorityUntil));
