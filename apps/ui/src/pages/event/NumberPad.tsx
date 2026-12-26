@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { GOAL_OFF, settingProblem, type RuleValue, type SettingRow } from '@openarena/domain';
+import { Icon } from '../../shell/icons.js';
 import { Modal } from '../../shell/Modal.js';
 
 /** Digits as they are typed: 60 is 60, and on a clock 130 is 1:30. */
@@ -82,7 +83,7 @@ export function NumberPad({ row, onClose, onDone }: { row: SettingRow; onClose: 
             0
           </button>
           <button type="button" aria-label="Delete the last digit" onClick={() => setDigits((s) => s.slice(0, -1))}>
-            ⌫
+            <Icon name="backspace" size={18} />
           </button>
         </div>
       </div>

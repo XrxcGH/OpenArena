@@ -79,7 +79,7 @@ export function UpdateCardView({ view: v, blocked, act, now }: { view: OpenArena
             </button>
           </>
         )}
-        <button type="button" className="btn ghost" onClick={act.whatsNew}>
+        <button type="button" className="btn" onClick={act.whatsNew}>
           {v.state === 'failed' ? 'Open the release page' : 'What is new'}
         </button>
       </div>

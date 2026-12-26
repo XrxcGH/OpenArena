@@ -33,9 +33,9 @@ const sources = (desk: DeskInfo) => render(<SourcesPage state={initialState()} /
 describe('Sources and health', () => {
   it('warns Slow only while the worst lag in the window is high', () => {
     const slow = sources(stubDesk({ maxLoopLagMs: 562 }));
-    expect(slow).toContain('! Slow');
-    expect(slow).toContain('worst in the last 10 minutes');
-    expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('! Slow');
+    expect(slow).toContain('</svg> Slow');
+    expect(slow).toContain('Longest wait in the last 10 minutes');
+    expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('</svg> Slow');
   });
 
   it('shows its times by the event clock, as the top bar does', () => {
@@ -47,7 +47,7 @@ describe('Sources and health', () => {
 
   it('says when the event log is not writing', () => {
     const html = sources(stubDesk({ logOk: false }));
-    expect(html).toContain('Not writing');
+    expect(html).toContain('Not saving');
     expect(html).toContain('The last write to the event log failed');
   });
 
@@ -77,7 +77,7 @@ describe('disk and certificate notices', () => {
 
   it('names a damaged log file and its last good entry, on the page and in the status bar', () => {
     expect(flat(sources(damaged))).toContain('The event log file openarena%3Ashop.ndjson is damaged after entry 41');
-    expect(bar(damaged)).toContain('✕ Event log damaged');
+    expect(bar(damaged)).toContain('Event log damaged');
     expect(bar(stubDesk())).not.toContain('damaged');
   });
 
@@ -109,30 +109,30 @@ describe('disk and certificate notices', () => {
   it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
     const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
     expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
-    expect(bar(repaired)).toContain('! Event file damaged');
+    expect(bar(repaired)).toContain('Event file damaged');
     const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
     expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
-    expect(bar(missing)).toContain('! Event file missing');
+    expect(bar(missing)).toContain('Event file missing');
   });
 
   it('says a start file that failed loses no score', () => {
     const html = flat(sources(stubDesk({ snapshotOk: false })));
     expect(html).toContain('Every score is still in the event log.');
-    expect(html).not.toContain('Not writing');
-    expect(bar(stubDesk({ snapshotOk: false }))).toContain('! Disk write failed');
+    expect(html).not.toContain('Not saving');
+    expect(bar(stubDesk({ snapshotOk: false }))).toContain('Disk write failed');
   });
 
   it('says when OpenArena made a new certificate', () => {
     const desk = tls({ authorityReplacedAt: '2027-01-10T00:00:00Z', authorityRenewsAt: '2028-01-10T00:00:00Z' });
     expect(certificateNote(desk, NOW)).toContain('OpenArena made a new security certificate');
     expect(flat(sources(desk))).toContain('OpenArena made a new security certificate');
-    expect(bar(desk)).toContain('! New certificate');
+    expect(bar(desk)).toContain('New certificate');
   });
 
   it.each([
-    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', '! New certificate'],
-    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', '! New certificate'],
-    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', '! Old certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', 'New certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', 'New certificate'],
+    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', 'Old certificate'],
     [{ authorityHeld: true, authorityExpiresAt: '2027-01-20T12:00:00Z', authorityRenewsAt: '2026-12-21T12:00:00Z' }, 'keeps its security certificate for this event', null],
   ])('says what changed or ends: %o', (over, words, inBar) => {
     const desk = tls(over);
@@ -142,7 +142,7 @@ describe('disk and certificate notices', () => {
   });
 
   it('says when an old key could not be removed', () => {
-    expect(bar(tls({ oldKeyLeft: true }))).toContain('! Old certificate key');
+    expect(bar(tls({ oldKeyLeft: true }))).toContain('Old certificate key');
   });
 
   it('shows the root to install, who refused it, and how to remove an old one', () => {

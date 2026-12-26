@@ -22,7 +22,10 @@ export function NotAnswering({ since, timeZone }: { since: number; timeZone?: st
   return (
     <div className="desk-emergency" role="alert">
       <span className="kind">OpenArena is not answering</span>
-      <span>{`This page shows how things were at ${timeOf(new Date(since), timeZone)}. Nothing you press is confirmed. If a robot must stop, stop it by hand now.`}</span>
+      <span className="desk-emergency-text">
+        <span>If a robot must stop, stop it by hand now.</span>
+        <span className="more">{`This page shows how things were at ${timeOf(new Date(since), timeZone)}. Nothing you press is confirmed.`}</span>
+      </span>
     </div>
   );
 }
@@ -53,8 +56,10 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
       {e ? (
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
-          <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}.</span>
+          <span className="desk-emergency-text">
+            <span>{e.message}</span>
+            <span className="more">{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}.</span>
+          </span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>

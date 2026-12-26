@@ -44,7 +44,7 @@ export const BACKUP_FILES = ['event.json', 'teams.json'] as const;
 
 export const BACKUP_SAYS = {
   sameDrive: 'This backup folder is on the same drive as the event folder. If that drive fails, both copies are lost. Choose a USB drive or another drive.',
-  onThisComputer: 'Backups go to a folder on this computer until you choose another. Choose a USB drive for a copy that survives a failed drive.',
+  onThisComputer: 'Backups are on this computer only. Choose a USB drive, so a copy survives if the computer breaks.',
   insideEvent: 'The backup must be somewhere other than the event folder, such as a USB drive.',
   insideLibrary: 'The backup cannot go in the folder that holds the events. Choose a USB drive or another folder.',
   staged: 'The restore is ready. It runs when you restart OpenArena from here. Nothing changes until then.',
@@ -181,7 +181,7 @@ export class BackupStore {
   targetWarnings(eventDir: string): string[] {
     const t = this.target();
     if (!t) return [];
-    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : []), ...(sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : []), ...(this.#kept ? [BACKUP_SAYS.keptOther(this.#kept.backup.name, this.#kept.used)] : [])];
+    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : []), ...(this.#kept ? [BACKUP_SAYS.keptOther(this.#kept.backup.name, this.#kept.used)] : [])];
   }
 
   /** The backup the last write left alone, if any. The one with the most log entries when there are several. */

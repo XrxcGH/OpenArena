@@ -843,7 +843,7 @@ function FieldConsole({
                 <>
                   <div className="mc-phase">Match over</div>
                   <div className="mc-winner">{heading || 'Waiting for the head referee'}</div>
-                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Level'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
+                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Tied'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
                 </>
               ) : record.state === 'aborted' ? (
                 <>
@@ -876,8 +876,8 @@ function FieldConsole({
                   <th>Station</th>
                   <th>Team</th>
                   <th>Tablet</th>
-                  <th>Values</th>
-                  <th>Entry</th>
+                  <th>Filled in</th>
+                  <th>Count</th>
                 </tr>
               </thead>
               <tbody>
@@ -911,10 +911,10 @@ function FieldConsole({
                       <td>
                         {entry
                           ? sentFinal.has(s.stationId) || entry.final
-                            ? `Sent final, revision ${entry.rev}`
+                            ? entry.rev > 1 ? `Done, sent ${entry.rev} times` : 'Done'
                             : lostHere[s.stationId]
-                              ? `Lost, revision ${entry.rev} stands`
-                              : `Revision ${entry.rev}`
+                              ? 'Marked lost. What it sent counts'
+                              : 'Counting'
                           : lostHere[s.stationId]
                             ? 'Marked lost'
                             : record?.state === 'loaded'
@@ -1027,7 +1027,10 @@ function FieldConsole({
                 ))}
               </div>
             ) : null}
-            <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}</p>
+            <p className={`mc-tablet ${review.view?.foulsChecked ? 'ok' : 'warn'}`}>
+              <Icon name={review.view?.foulsChecked ? 'check' : 'alert'} size={14} />
+              {foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}
+            </p>
             {(review.view?.dqMarks ?? []).length > 0 ? <p className="mc-sub">{`Marked for disqualification: ${review.view!.dqMarks!.join(', ')}. It takes effect with the commit.`}</p> : null}
             <div className="mc-actions">
               <a className="btn" href="/s/ref/" target="_blank" rel="noreferrer">
@@ -1087,6 +1090,7 @@ function ProjectorCard({ field }: { field: FieldNow }) {
   const held = field.record?.state === 'committed' && !practice;
   return (
     <Section title="On the projector">
+      <div className="mc-proj">
       {held ? (
         <div className="mc-thumbs">
           <figure className="mc-thumb">
@@ -1113,6 +1117,7 @@ function ProjectorCard({ field }: { field: FieldNow }) {
           <dd>{then}</dd>
         </dl>
       ) : null}
+      </div>
     </Section>
   );
 }

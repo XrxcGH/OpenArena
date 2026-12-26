@@ -1,6 +1,6 @@
 /**
  * The status words Groundwork products share: a noun,
- * a colon, and a lowercase state, always with a glyph, so color is never the
+ * a colon, and a lowercase state, always with an icon, so color is never the
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
@@ -11,11 +11,12 @@ export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
 export interface StatusWord {
   tone: Tone;
-  glyph: string;
+  /** A name in icons.tsx. */
+  icon: string;
   text: string;
 }
 
-const TONE_GLYPH: Record<Exclude<Tone, 'off'>, string> = { ok: '✓', info: '●', warn: '!', err: '✕' };
+const TONE_ICON: Record<Exclude<Tone, 'off'>, string> = { ok: 'check', info: 'dot', warn: 'alert', err: 'x' };
 
 /**
  * The field: in linked mode the field adapter's state; in all-in-one mode the match on the field and what it is
@@ -27,41 +28,41 @@ export function fieldStatus(state: OpenArenaState | null, desk: DeskInfo | null)
     const row = desk?.sources.find((s) => s.id === 'field');
     return fieldWord(row?.state ?? 'absent');
   }
-  if (mode === null) return { tone: 'off', glyph: '⏻', text: 'Field: not set up' };
+  if (mode === null) return { tone: 'off', icon: 'power', text: 'Field: not set up' };
   const on = Object.entries(state?.matches.onField ?? {}).find(([, k]) => k && state?.matches.byKey[k]);
-  if (!on || !state) return { tone: 'info', glyph: '●', text: 'Field: no match loaded' };
+  if (!on || !state) return { tone: 'info', icon: 'dot', text: 'Field: no match loaded' };
   const m = state.matches.byKey[on[1]!]!;
   const fields = state.event.settings?.fields ?? desk?.event?.fields ?? [];
   const prefix = fields.length > 1 ? (fields.find((f) => f.fieldId === on[0])?.label ?? on[0]) : 'Field';
   const t = MATCH_STATE_TONE[m.state];
   const tone: Exclude<Tone, 'off'> = t === 'off' ? 'info' : t;
-  return { tone, glyph: TONE_GLYPH[tone], text: `${prefix}: ${matchShort(m.match)} ${MATCH_STATE_LABELS[m.state === 'scheduled' ? 'loaded' : m.state].toLowerCase()}` };
+  return { tone, icon: TONE_ICON[tone], text: `${prefix}: ${matchShort(m.match)} ${MATCH_STATE_LABELS[m.state === 'scheduled' ? 'loaded' : m.state].toLowerCase()}` };
 }
 
 export function fieldWord(s: SourceState): StatusWord {
   switch (s) {
     case 'live':
-      return { tone: 'ok', glyph: '✓', text: 'Field: connected' };
+      return { tone: 'ok', icon: 'check', text: 'Field: connected' };
     case 'connecting':
-      return { tone: 'info', glyph: '…', text: 'Field: connecting…' };
+      return { tone: 'info', icon: 'clock', text: 'Field: connecting…' };
     case 'stale':
     case 'changed':
-      return { tone: 'warn', glyph: '⟲', text: 'Field: reconnecting' };
+      return { tone: 'warn', icon: 'undo', text: 'Field: reconnecting' };
     case 'off':
-      return { tone: 'off', glyph: '⏻', text: 'Field: off' };
+      return { tone: 'off', icon: 'power', text: 'Field: off' };
     default:
-      return { tone: 'err', glyph: '✕', text: 'Field: disconnected' };
+      return { tone: 'err', icon: 'x', text: 'Field: disconnected' };
   }
 }
 
 /** The core has not answered for a while: everything on the page is as old as its last answer. */
-export const NOT_ANSWERING: StatusWord = { tone: 'err', glyph: '!', text: 'OpenArena is not answering' };
+export const NOT_ANSWERING: StatusWord = { tone: 'err', icon: 'alert', text: 'OpenArena is not answering' };
 
 /** The core link, shown in place of the field while the core cannot be reached. */
 export function coreStatus(kind: 'connecting' | 'up' | 'down'): StatusWord {
-  if (kind === 'up') return { tone: 'ok', glyph: '✓', text: 'OpenArena: connected' };
-  if (kind === 'down') return { tone: 'err', glyph: '✕', text: 'OpenArena: disconnected' };
-  return { tone: 'info', glyph: '…', text: 'OpenArena: connecting…' };
+  if (kind === 'up') return { tone: 'ok', icon: 'check', text: 'OpenArena: connected' };
+  if (kind === 'down') return { tone: 'err', icon: 'x', text: 'OpenArena: disconnected' };
+  return { tone: 'info', icon: 'clock', text: 'OpenArena: connecting…' };
 }
 
 /**

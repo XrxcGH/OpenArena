@@ -1,5 +1,6 @@
 import { Callout } from '../../shell/pageKit.js';
 import { HUB_LINK_WORDS, ROBOT_STATE_WORDS, formatAgo, formatFor, type HubPanel, type HubPanelOpMode } from '../robotApi.js';
+import { Icon } from '../../shell/icons.js';
 
 /**
  * The hub status panel: what the hub reports over the one link OpenArena
@@ -28,7 +29,7 @@ export function HubStatusPanel({ hub }: { hub: HubPanel | null | undefined }) {
         <h2 className="card-title truncate">Hub status{hub.source === 'bench' ? ' (bench test link)' : ''}</h2>
         <span className="spacer" />
         <span className={`badge ${linkOk ? 'ok' : link.state === 'notStarted' || link.state === 'discovering' ? 'off' : 'err'}`}>
-          {linkOk ? '✓' : '!'} {HUB_LINK_WORDS[link.state] ?? link.state}
+          <Icon name={linkOk ? 'check' : 'alert'} size={14} /> {HUB_LINK_WORDS[link.state] ?? link.state}
         </span>
       </div>
       <div className="card-body">

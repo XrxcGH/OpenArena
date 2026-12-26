@@ -271,7 +271,7 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
         return (
           <div key={t} className="aio-row">
             <strong>{named(t)}</strong>
-            <button type="button" className="btn ghost" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
+            <button type="button" className="btn" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
               Bring back
             </button>
             {problem ? <span className="aio-muted">{problem === PLAYOFF_SAYS.notInRankings(t) ? notSeededSays(state, t) : problem}</span> : null}
@@ -440,7 +440,7 @@ function AllianceTable({ state, view, picks, open = false, onInvite }: { state: 
                 <td>
                   <TeamCell state={state} team={a.captain} />
                   {invitable ? (
-                    <button type="button" className="btn po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
+                    <button type="button" className="btn small po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
                       Invite
                     </button>
                   ) : null}
@@ -499,7 +499,7 @@ export function InvitePanel({
           <button type="button" className="btn" onClick={() => onAnswer('declined')}>
             Declined
           </button>
-          <button type="button" className="btn ghost" onClick={onCancel}>
+          <button type="button" className="btn" onClick={onCancel}>
             Cancel
           </button>
         </div>
@@ -627,7 +627,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
                   <th>
                     <span className="sr-only">Status</span>
                   </th>
-                  <th>
+                  <th className="actions">
                     <span className="sr-only">Invite</span>
                   </th>
                 </tr>
@@ -639,10 +639,10 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
                     <td className="num">{t}</td>
                     <td className="po-name">{nameOf(state, t)}</td>
                     <td>{view.declined.includes(t) ? <span className="badge warn">Declined</span> : null}</td>
-                    <td>
+                    <td className="actions">
                       <button
                         type="button"
-                        className="btn ghost"
+                        className="btn small"
                         aria-label={`Invite team ${t}`}
                         disabled={act.busy || !view.onClock || (rules.declinedCannotBePicked && view.declined.includes(t))}
                         onClick={() => setInvite(t)}

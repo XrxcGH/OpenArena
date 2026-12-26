@@ -53,7 +53,7 @@ describe('field tools pages', () => {
     w.window!.openarena = { desktop: { version: 't', platform: 'win32', stop: async () => {}, stopKey: { get: () => snap, learn: () => snap, arm: () => snap, test: () => snap, off: () => snap, onPressed: () => () => {} } } };
     const html = render(<FieldToolsPage state={oneField()} />, desk([]));
     expect(html).toContain('Stop All key');
-    expect(html).toContain('The on-screen Stop All button is the main path. This key is an extra.');
+    expect(html).toContain('Always use the Stop All button at the top right first. A key is only an extra.');
     delete w.window!.openarena;
   });
 

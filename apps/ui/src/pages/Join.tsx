@@ -81,7 +81,7 @@ export function JoinPage({ state }: PageProps) {
 
   return (
     <div className="join">
-      <PageHeader title="Join codes" sub="Scan a code with a tablet or phone camera to open that screen. Each device trusts the certificate once first." />
+      <PageHeader title="Join codes" sub={endpoint ? 'Scan a code with a tablet or phone camera to open that screen. The first time, follow the certificate steps on the Displays page.' : 'Open a screen on this computer. Codes for tablets show after you pick a network.'} />
       {!endpoint ? (
         <Callout>
           <p>{says('net.loopbackOnly')}</p>

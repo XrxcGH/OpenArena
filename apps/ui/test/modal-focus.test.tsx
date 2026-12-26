@@ -152,7 +152,8 @@ const field = (id: string) => find(id, (e) => e.attrs.get('id') === id);
 const codeField = () => find('Admin code', (e) => e.attrs.get('aria-label') === 'Admin code');
 const click = (e: El) => {
   e.focus();
-  return act(async () => props(e).onClick!({}));
+  // A press a while after the page came up, so nothing takes it for the second half of a double tap.
+  return act(async () => props(e).onClick!({ timeStamp: performance.now() + 1000 }));
 };
 const type = (e: El, value: string) => {
   e.focus();

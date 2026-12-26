@@ -654,7 +654,7 @@ describe('desk trust, codes file, and staged restores', () => {
       const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
       const b = (await call('/api/backup')).json;
       expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
-      expect(b.warnings[0]).toMatch(/folder on this computer/);
+      expect(b.warnings[0]).toMatch(/on this computer only/);
       expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
       expect((await call('/api/backup/now', {})).status).toBe(200);
       const from = join(root, 'backups', 'openarena-backup-unconfigured');

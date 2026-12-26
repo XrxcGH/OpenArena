@@ -42,6 +42,9 @@ interface PathInfo {
   min: number | null;
   max: number | null;
   choices: string[] | null;
+  /** Absent from an older core. */
+  side?: string | null;
+  team?: string | null;
 }
 
 const nameOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
@@ -82,7 +85,7 @@ export function ResultsPage({ state }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Results and rankings" sub="Committed results, live comparisons, rankings, and audited corrections." />
+      <PageHeader title="Results and rankings" sub="Results, rankings, and score corrections." />
       {allInOne ? <Callout>{`${RECORD_LINE}.`}</Callout> : null}
 
       {pending.length > 0 ? (
@@ -227,15 +230,15 @@ export function RankingsTable({ state, pack }: { state: OpenArenaState; pack: Pi
   return (
     <>
       <div className="table-box">
-        <table className="table aio">
+        <table className="table aio rank-table">
           <thead>
             <tr>
-              <th>Rank</th>
-              <th>Team</th>
-              <th>Played</th>
-              <th>W-L-T</th>
+              <th className="num">Rank</th>
+              <th className="team">Team</th>
+              <th className="num">Played</th>
+              <th className="num">W-L-T</th>
               {cols.map((c) => (
-                <th key={c.id}>{c.label}</th>
+                <th key={c.id} className="num">{c.label}</th>
               ))}
             </tr>
           </thead>
@@ -376,6 +379,89 @@ export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: s
   );
 }
 
+/** The values of a match: one row for each value, with a column for each side, so Red and Blue read across. */
+export function CorrectionValues({ sides, paths, valueOf, onEdit }: { sides: string[]; paths: Record<string, PathInfo>; valueOf: (path: string) => string | undefined; onEdit: (path: string, value: string) => void }) {
+  const rows = new Map<string, { label: string; cells: Record<string, string>; whole?: string }>();
+  const place = new Map<string, number>();
+  for (const [p, info] of Object.entries(paths)) {
+    const side = info.side;
+    if (!side || !sides.includes(side)) {
+      rows.set(p, { label: info.label, cells: {}, whole: p });
+      continue;
+    }
+    const [scope, , station, field] = p.split('.');
+    let key = p.replace(`.${side}.`, '.');
+    let robot = '';
+    if (scope === 'r') {
+      // The first robot of Red beside the first robot of Blue, whatever the pack calls their stations.
+      const at = `${side}.${field}`;
+      const n = place.get(at) ?? 0;
+      place.set(at, n + 1);
+      key = `r.${n}.${field}`;
+      robot = `, robot ${n + 1}`;
+    }
+    const row = rows.get(key) ?? { label: `${info.label.slice(info.label.indexOf(': ') + 2)}${robot}`, cells: {} };
+    row.cells[side] = p;
+    rows.set(key, row);
+  }
+  const input = (p: string) => {
+    const info = paths[p]!;
+    return info.kind === 'boolean' ? (
+      <select className="select" aria-label={info.label} value={valueOf(p) ?? 'false'} onChange={(e) => onEdit(p, e.target.value)}>
+        <option value="false">No</option>
+        <option value="true">Yes</option>
+      </select>
+    ) : info.kind === 'choice' ? (
+      <select className="select" aria-label={info.label} value={valueOf(p) ?? ''} onChange={(e) => onEdit(p, e.target.value)}>
+        <option value="">None</option>
+        {(info.choices ?? []).map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <input className="input mono" aria-label={info.label} inputMode="numeric" value={valueOf(p) ?? '0'} onChange={(e) => onEdit(p, e.target.value)} />
+    );
+  };
+  return (
+    <div className="table-box">
+      <table className="table aio fix-table">
+        <thead>
+          <tr>
+            <th>Value</th>
+            {sides.map((id) => (
+              <th key={id} className="fix-side" data-side={id}>
+                {sideLabel(id)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...rows].map(([key, row]) => (
+            <tr key={key}>
+              <td>{row.label}</td>
+              {row.whole ? (
+                <td colSpan={Math.max(1, sides.length)}>{input(row.whole)}</td>
+              ) : (
+                sides.map((id) => {
+                  const p = row.cells[id];
+                  return (
+                    <td key={id}>
+                      {p ? input(p) : null}
+                      {p && paths[p]!.team ? <span className="aio-muted num">{paths[p]!.team}</span> : null}
+                    </td>
+                  );
+                })
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: string[] }) {
   const [matchKey, setMatchKey] = useState(keys[keys.length - 1]!);
   const [paths, setPaths] = useState<Record<string, PathInfo>>({});
@@ -462,39 +548,10 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           </select>
         </Labeled>
       </div>
+      <CorrectionValues sides={(result?.sides ?? []).map((x) => x.id)} paths={paths} valueOf={(p) => edits[p] ?? (current[p] === undefined || current[p] === null ? undefined : String(current[p]))} onEdit={edit} />
       <div className="table-box">
         <table className="table aio">
         <tbody>
-          {Object.entries(paths).map(([p, info]) => (
-            <tr key={p}>
-              <td>{info.label}</td>
-              <td>
-                {info.kind === 'boolean' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => edit(p, e.target.value)}>
-                    <option value="false">No</option>
-                    <option value="true">Yes</option>
-                  </select>
-                ) : info.kind === 'choice' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => edit(p, e.target.value)}>
-                    <option value="">None</option>
-                    {(info.choices ?? []).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    className="input mono"
-                    inputMode="numeric"
-                    size={5}
-                    value={edits[p] ?? String(current[p] ?? 0)}
-                    onChange={(e) => edit(p, e.target.value)}
-                  />
-                )}
-              </td>
-            </tr>
-          ))}
           {(result?.sides ?? []).flatMap((s) =>
             s.teams.map((t) => {
               const on = dq.teams.includes(t);
@@ -506,7 +563,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
                   </td>
                   <td>
                     <div className="aio-row">
-                      <span>{out ? 'No-show. This match does not count for it.' : `${on ? '✕ Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
+                      <span>{out ? 'No-show. This match does not count for it.' : `${on ? 'Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
                       {out ? null : (
                         <button type="button" className="btn" aria-label={on ? `Take back the disqualification of ${t}` : `Disqualify ${t}`} disabled={act.busy} onClick={() => mark(t, !on)}>
                           {on ? 'Take back' : 'Disqualify'}

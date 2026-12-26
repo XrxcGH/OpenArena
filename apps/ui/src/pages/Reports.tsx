@@ -6,7 +6,7 @@ import { compareSays } from '../lib/backupCompare.js';
 import { stampOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal } from '../shell/Modal.js';
-import { Callout } from '../shell/pageKit.js';
+import { Callout, CopyPath } from '../shell/pageKit.js';
 import { Settle } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 import { useAction, usePoll } from './allinone/client.js';
@@ -196,7 +196,7 @@ export function ReportsPage(_props: PageProps) {
           </table>
         </div>
         {bridge?.showSaved ? <p className="aio-muted">Files are saved in the exports folder of this event: {desk.dataDir}</p> : null}
-        <div className="actions end">
+        <div className="actions">
           {bridge?.showSaved ? (
             <button type="button" className="btn" onClick={() => void bridge.showSaved?.()}>
               Open folder
@@ -216,8 +216,9 @@ export function ReportsPage(_props: PageProps) {
         ) : backup && backup.status === 200 && backup.target ? (
           <>
             <p>
-              Location: <strong>{backup.target.label}</strong> <span className="aio-muted">({backup.target.path})</span>
+              Location: <strong>{backup.target.label}</strong>
             </p>
+            <CopyPath path={backup.target.path} label="Copy the backup folder path" />
             <p>
               {backup.lastGoodBackup
                 ? `Last good backup ${minutesAgo(backup.ageMs ?? 0)}.`
@@ -228,7 +229,7 @@ export function ReportsPage(_props: PageProps) {
                 {n.text}
               </Callout>
             ))}
-            <div className="actions end">
+            <div className="actions">
               <button type="button" className="btn primary" disabled={now.busy} onClick={() => void now.run('/api/backup/now')}>
                 Back up now
               </button>
@@ -239,18 +240,18 @@ export function ReportsPage(_props: PageProps) {
           <ReplyLine reply={backupReply} />
         )}
         <p className="aio-muted">
-          OpenArena backs up after every commit and every 5 minutes. Until you choose a folder, backups go to a folder on this computer. Choose a USB drive or another drive.
+          OpenArena backs up after every commit and every 5 minutes.
         </p>
         <AdminGate what="set the backup folder">
           <div className="field-grid">
-            <Labeled label="Backup folder">
+            <Labeled label="Backup folder" wide>
               <input className="input" value={path} onChange={(e) => setPath(e.target.value)} />
             </Labeled>
-            <Labeled label="Label (shown on screens)">
+            <Labeled label="Name for this folder (for example: Blue USB drive)" wide>
               <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
             </Labeled>
           </div>
-          <div className="actions end">
+          <div className="actions">
             <button type="button" className="btn" disabled={location.busy || !path.trim()} onClick={() => void location.run('/api/backup/location', { path, label })}>
               Set backup folder
             </button>
@@ -290,11 +291,11 @@ export function ReportsPage(_props: PageProps) {
             the next match before anything starts.
           </p>
           <div className="field-grid">
-            <Labeled label="Backup folder to restore">
+            <Labeled label="Backup folder to restore" wide>
               <input className="input" value={restorePath} onChange={(e) => setRestorePath(e.target.value)} />
             </Labeled>
           </div>
-          <div className="actions end">
+          <div className="actions">
             {kept ? (
               <button
                 type="button"

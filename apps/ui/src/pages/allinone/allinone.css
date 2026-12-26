@@ -94,12 +94,12 @@
   margin: 4px 0;
 }
 .aio-check.pass::before {
-  content: '✓ Passes: ';
+  content: 'Passes: ';
   color: var(--go);
   font-weight: 700;
 }
 .aio-check.fail::before {
-  content: '! Check: ';
+  content: 'Check: ';
   color: var(--warn);
   font-weight: 700;
 }
@@ -319,7 +319,7 @@
 .mc-tile {
   position: relative;
   display: grid;
-  justify-items: end;
+  justify-items: start;
   gap: 4px;
   min-width: 120px;
   padding: 6px 14px 6px 22px;
@@ -578,4 +578,58 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
+}
+/* A side's chip and the names of its teams, on one line while they fit. */
+.aio-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+}
+.aio-names + .aio-names {
+  margin-top: 6px;
+}
+.sc-apply {
+  margin-top: var(--space-4);
+}
+/* Rankings: long column heads wrap, and numbers line up on the right. */
+.table.rank-table th {
+  white-space: normal;
+  max-width: 18ch;
+  vertical-align: bottom;
+}
+.table.rank-table .num:is(th, td) {
+  text-align: right;
+}
+.table.rank-table th.team {
+  min-width: 220px;
+}
+/* Correcting a score: a column for each side. */
+.fix-table :is(.input, .select) {
+  width: 96px;
+}
+.fix-table .fix-side {
+  border-bottom: 3px solid var(--border-strong);
+}
+.fix-table .fix-side[data-side='red'] {
+  border-bottom-color: var(--alliance-red);
+}
+.fix-table .fix-side[data-side='blue'] {
+  border-bottom-color: var(--alliance-blue);
+}
+.fix-table td .aio-muted {
+  margin-left: var(--space-2);
+}
+/* In a narrower window the picture and what comes next stand side by side. */
+@media (max-width: 1180px) {
+  .mc-proj {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-4);
+  }
+  .mc-proj > .mc-kv {
+    flex: 1 1 240px;
+    margin-top: 0;
+  }
 }

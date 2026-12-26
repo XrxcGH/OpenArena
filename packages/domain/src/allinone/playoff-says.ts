@@ -135,7 +135,7 @@ export const PLAYOFF_SAYS = {
   backupNotFree: (team: string) => `Team ${team} is already on an alliance.`,
   replacedNotOn: (team: string, alliance: number) => `Team ${team} is not on alliance ${alliance}.`,
   backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,
-  backupPool: (teams: string[]) => (teams.length > 0 ? `Backup teams, in rank order: ${teams.join(', ')}` : 'There are no backup teams left.'),
+  backupPool: (teams: string[]) => (teams.length > 0 ? `In rank order: ${teams.join(', ')}.` : 'There are no backup teams left.'),
   status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', tied: 'Tied', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,
   rest: 'Rest time counts from when the head referee commits the result, not from the post. After a correction it counts from the end of that match. If you post late, start its next match later.',
   replayed: 'Replayed after a tie',

@@ -168,7 +168,7 @@ describe('the Alliances and playoffs page', () => {
     const s = publishedState();
     s.playoffs.selection.run = { ...running(3, 4).playoffs.selection.run!, steps: [{ kind: 'no', team: '99906' }, { kind: 'join', team: '99905' }] };
     const page = html(s, frc);
-    const backups = page.slice(page.indexOf('Backup teams, in rank order'));
+    const backups = page.slice(page.indexOf('In rank order: '));
     expect(backups).toContain('99907');
     expect(backups).not.toContain('99906');
   });

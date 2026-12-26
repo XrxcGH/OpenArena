@@ -85,6 +85,14 @@ describe('team CSV', () => {
     const reports = toCsv([['number', 'displayName'], ...teams.map((t) => [t.number, t.displayName])]);
     for (const csv of [own, reports]) expect(parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule).teams.map((t) => t.displayName)).toEqual(names);
   });
+  it('reads the names people see on the page as the columns', () => {
+    const r = parseTeamsCsv('Number,Team name,Say it as,Pit\n99901,Gears,Geers,A1', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears', pronunciation: 'Geers', pitLocation: 'A1' });
+    const twice = parseTeamsCsv('number,Team name,displayName\n99901,a,b', 'ftc', FTC.pattern, FTC.rule);
+    expect(twice.teams).toEqual([]);
+    expect(twice.problems[0]).toMatch(/same column twice/);
+  });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);
     expect(r.teams).toEqual([]);

@@ -551,6 +551,9 @@ a:hover {
 }
 .page-header h1 {
   min-width: 0;
+  /* As tall as a button, so the title stays put when the toolbar comes and goes. */
+  min-height: var(--control-h);
+  align-content: center;
   font-size: var(--t-h1);
 }
 /* The subtitle drops to its own line under the title; the toolbar stays on the title's row, right-aligned. */
@@ -891,6 +894,8 @@ a:hover {
 }
 .select {
   padding-right: 8px;
+  /* The browser adds 4 px of its own, so the text lines up with an input's. */
+  padding-left: 8px;
   cursor: pointer;
 }
 .textarea {
@@ -1310,6 +1315,7 @@ input[type='range']:focus-visible {
 }
 .kv {
   display: grid;
+  align-items: baseline;
   grid-template-columns: max-content 1fr;
   gap: 6px var(--space-4);
   font-size: var(--t-body);
@@ -1440,7 +1446,6 @@ input[type='range']:focus-visible {
 .modal .modal-head .modal-x {
   margin-left: auto;
   flex: none;
-  font-size: 18px;
 }
 .modal .modal-actions {
   display: flex;
@@ -1459,13 +1464,19 @@ input[type='range']:focus-visible {
 .modal-sticky > .modal-head {
   flex: none;
   margin: 0;
-  padding: var(--space-5) var(--space-5) var(--space-3) var(--space-6);
+  padding: var(--space-5) var(--space-6) var(--space-3);
 }
 .modal-sticky > .modal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: var(--space-1) var(--space-6) var(--space-6);
+}
+.modal-sticky > .modal-body ul {
+  padding-left: 1.2rem;
+}
+.modal-sticky > .modal-body > :last-child {
+  margin-bottom: 0;
 }
 .modal-sticky > .modal-actions {
   flex: none;
@@ -1577,6 +1588,10 @@ input[type='range']:focus-visible {
 .menu-item:disabled {
   opacity: 0.5;
   cursor: default;
+}
+/* Muted under the half opacity is too pale to read. */
+.menu-item:disabled :is(.menu-desc, .menu-shortcut) {
+  color: var(--text);
 }
 .menu-sep {
   height: 1px;
@@ -1977,4 +1992,12 @@ a.gw-endorse:hover .gw-endorse-line {
   .modal {
     max-height: calc(100vh - var(--titlebar-offset, 0px) - 16px);
   }
+}
+/* A chip, badge, or status in a table sits on the middle of its row. */
+.table :is(.chip, .badge, .mc-tablet) {
+  vertical-align: middle;
+}
+/* No sentence ends in a line of one word. */
+:is(p, .hint, .page-sub, .cd-callout) {
+  text-wrap: pretty;
 }

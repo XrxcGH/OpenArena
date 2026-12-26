@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { createPortal } from 'react-dom';
 import { captureReturnFocus, focusIsLost, menuOpeners, restoreFocus } from '../lib/focus.js';
 import { cssZoomFactor } from '../lib/uiScale.js';
+import { Icon } from './icons.js';
 
 export type MenuEntry =
   | {
@@ -162,7 +163,7 @@ export function PopupMenu({ x, y, items, onClose, label, minWidth }: { x: number
             tabIndex={-1}
           >
             <span className="menu-icon" aria-hidden="true">
-              {it.checked ? '✓' : ''}
+              {it.checked ? <Icon name="check" size={14} /> : null}
             </span>
             <span className="menu-label">
               {it.label}

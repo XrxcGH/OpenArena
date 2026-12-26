@@ -4,6 +4,7 @@ import { ago, gb } from '../lib/labels.js';
 import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { certificateNote, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
+import { Icon } from '../shell/icons.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { usePoll } from './allinone/client.js';
@@ -40,7 +41,7 @@ const STATE_WORD: Record<SourceState, string> = {
 };
 
 /** Sources and health: where each kind of data comes from, and how the core itself is doing. */
-export function SourcesPage({ state }: PageProps) {
+export function SourcesPage(_props: PageProps) {
   const { desk } = useDesk();
   const h = desk.health;
   const tz = desk.event?.timeZone;
@@ -51,7 +52,7 @@ export function SourcesPage({ state }: PageProps) {
   const lastBackupFailed = backup?.lastBackup && !backup.lastBackup.ok ? backup.lastBackup : null;
   return (
     <>
-      <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how the OpenArena core is doing." />
+      <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how this computer is doing." />
       <Card title="Sources">
         <TableBox>
           <table className="table">
@@ -59,7 +60,7 @@ export function SourcesPage({ state }: PageProps) {
               <tr>
                 <th style={NOWRAP}>Source</th>
                 <th>State</th>
-                <th style={NOWRAP}>Feeds</th>
+                <th style={NOWRAP}>Gives</th>
                 <th>Last good</th>
                 <th>Per minute</th>
                 <th>Errors (10 min)</th>
@@ -74,7 +75,7 @@ export function SourcesPage({ state }: PageProps) {
                     {/* Live with nothing heard yet is ready, not live. */}
                     {s.state === 'live' && s.lastGoodAt === null ? <span className="badge off">Ready, no data yet</span> : <span className={`badge ${STATE_TONE[s.state]}`}>{STATE_WORD[s.state]}</span>}
                   </td>
-                  <td style={NOWRAP}>{s.domains.join(', ')}</td>
+                  <td style={NOWRAP}>{s.domains.map((d, i) => (i === 0 ? d[0]!.toUpperCase() + d.slice(1) : d)).join(', ')}</td>
                   <td>{ago(s.lastGoodAt)}</td>
                   <td className="mono">{s.eventsPerMinute}</td>
                   <td className="mono">{s.errors10m}</td>
@@ -87,14 +88,14 @@ export function SourcesPage({ state }: PageProps) {
       </Card>
       <div className="cards">
         <section className="card">
-          <div className="card-head">Core watchdog</div>
+          <div className="card-head">This computer</div>
           <div className="card-body">
             <dl className="kv">
               <dt>Running since</dt>
               <dd className="mono">{stampOf(h.startedAt, tz, true)}</dd>
               <dt>Event log</dt>
               <dd>
-                {h.logOk ? <span className="badge ok">Writing</span> : <span className="badge err">Not writing</span>} at {h.lastSeq}
+                {h.logOk ? <span className="badge ok">Saving</span> : <span className="badge err">Not saving</span>}
                 {h.logOk ? null : <div className="muted">The last write to the event log failed. Free disk space or check the drive. New entries are not saved until a write works.</div>}
                 {logDamageNotes(desk).map((n) => (
                   <div key={n}>
@@ -108,7 +109,7 @@ export function SourcesPage({ state }: PageProps) {
                 ))}
                 {h.snapshotOk === false ? (
                   <div>
-                    <span className="badge warn">! Disk write failed</span> {says('log.snapshotFailed')}
+                    <span className="badge warn"><Icon name="alert" size={14} /> Disk write failed</span> {says('log.snapshotFailed')}
                   </div>
                 ) : null}
               </dd>
@@ -116,16 +117,20 @@ export function SourcesPage({ state }: PageProps) {
                 <>
                   <dt>Certificate</dt>
                   <dd>
-                    <span className="badge warn">! Set up devices</span> {certNote}
+                    <span className="badge warn"><Icon name="alert" size={14} /> Set up devices</span> {certNote}
                   </dd>
                 </>
               ) : null}
-              <dt>Event loop delay</dt>
+              <dt>Response</dt>
               <dd>
-                {h.maxLoopLagMs > 200 ? <span className="badge warn">! Slow</span> : null}{' '}
-                <span className="mono">
-                  {h.loopLagMs} ms now, {h.maxLoopLagMs} ms worst in the last 10 minutes
-                </span>
+                {h.maxLoopLagMs > 200 ? (
+                  <span className="badge warn">
+                    <Icon name="alert" size={14} /> Slow
+                  </span>
+                ) : (
+                  'Normal'
+                )}
+                <div className="muted">Longest wait in the last 10 minutes: {h.maxLoopLagMs} ms</div>
               </dd>
               {desk.accessFault ? (
                 <>
@@ -135,10 +140,12 @@ export function SourcesPage({ state }: PageProps) {
                   </dd>
                 </>
               ) : null}
-              <dt>Restarts (10 min)</dt>
-              <dd className={h.restarts === null ? undefined : 'mono'}>{h.restarts === null ? 'Run without the desktop app' : h.restarts}</dd>
+              <dt>Restarts in the last 10 minutes</dt>
+              <dd className={h.restarts === null ? undefined : 'mono'}>{h.restarts === null ? 'Not counted without the desktop app' : h.restarts}</dd>
               <dt>Screens connected</dt>
               <dd className="mono">{h.screensConnected}</dd>
+              <dt>Log entries</dt>
+              <dd className="mono">{h.lastSeq}</dd>
             </dl>
           </div>
         </section>
@@ -148,7 +155,7 @@ export function SourcesPage({ state }: PageProps) {
             <dl className="kv">
               <dt>Free space</dt>
               <dd>
-                {low ? <span className="badge warn">! Disk low</span> : null}{' '}
+                {low ? <span className="badge warn"><Icon name="alert" size={14} /> Disk low</span> : null}{' '}
                 <span className="mono">
                   {gb(h.diskFreeBytes)} of {gb(h.diskTotalBytes)}
                 </span>
@@ -158,11 +165,10 @@ export function SourcesPage({ state }: PageProps) {
                   <dt>Backup folder</dt>
                   <dd>
                     {backup.target.label}
-                    {backup.target.isDefault ? ' (on this computer)' : ''}
                     {backup.target.sameDrive ? (
                       <>
                         {' '}
-                        <span className="badge warn">! Same drive</span>
+                        <span className="badge warn"><Icon name="alert" size={14} /> Same drive</span>
                       </>
                     ) : null}
                   </dd>
@@ -180,8 +186,6 @@ export function SourcesPage({ state }: PageProps) {
               <dd>
                 <CopyPath path={desk.dataDir} label="Copy the event folder path" />
               </dd>
-              <dt>Log stream</dt>
-              <dd className="mono">{state.meta.stream}</dd>
             </dl>
           </div>
         </section>

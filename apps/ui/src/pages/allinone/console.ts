@@ -35,7 +35,7 @@ import {
   type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
-import { stampOf } from '../../lib/time.js';
+import { timeOf } from '../../lib/time.js';
 
 /** A tablet as the console sees it. */
 export interface TabletSeen {
@@ -107,7 +107,7 @@ export function endEarlyWords(name: string): { title: string; body: string } {
 
 /** Whether the head referee checked the fouls, for the desk. The review state never says it: it only means the scorers are done. */
 export function foulsLine(checked: { at: string } | null | undefined, timeZone?: string): string {
-  return checked ? `Fouls checked at ${stampOf(checked.at, timeZone)}.` : 'The head referee has not checked the fouls yet.';
+  return checked ? `Fouls checked at ${timeOf(checked.at, timeZone)}.` : 'The head referee has not checked the fouls yet.';
 }
 
 /** Who committed a score, from the role in the log. A correction replaces it, and only an Official corrects. */
@@ -207,7 +207,7 @@ export function commitWords(name: string, v: ResultFacts, sides: ReadonlyArray<{
   }
   const ranked = sides.map((s) => ({ id: s.id, n: v.totals[s.id] ?? 0 })).sort((a, b) => b.n - a.n);
   const [a, b] = ranked;
-  const lead = a && b ? (a.n === b.n ? ' Level.' : ` ${side(a.id)} leads by ${a.n - b.n}.`) : '';
+  const lead = a && b ? (a.n === b.n ? ' Tied.' : ` ${side(a.id)} leads by ${a.n - b.n}.`) : '';
   const checked = Boolean(v.foulsChecked);
   return {
     title: `Commit ${name}?`,

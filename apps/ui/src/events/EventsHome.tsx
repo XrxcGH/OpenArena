@@ -129,7 +129,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
   const root = list?.library?.root ?? desk.library?.root ?? null;
 
   const content = (
-    <Card title="Events">
+    <Card title="On this computer">
       {problem ? <Problems items={[problem]} /> : null}
       {deleted ? <Callout role="status">{deleted}</Callout> : null}
       {list === null && !problem ? <p className="muted">Reading the events on this computer.</p> : null}
@@ -175,9 +175,12 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
   return (
     <>
       <PageHeader title="Events" sub="Events on this computer. Open one to run it, or set up a new one.">
-        <button type="button" className="btn primary" onClick={() => onRequest({ kind: 'new' })} disabled={adminSet && desk.session?.role !== 'admin'}>
-          New event
-        </button>
+        {/* An empty list has its own button. */}
+        {list !== null && events.length === 0 && (!adminSet || desk.session?.role === 'admin') ? null : (
+          <button type="button" className="btn primary" onClick={() => onRequest({ kind: 'new' })} disabled={adminSet && desk.session?.role !== 'admin'}>
+            New event
+          </button>
+        )}
       </PageHeader>
       {desk.library?.openFailed ? (
         <Callout kind="err" role="alert">

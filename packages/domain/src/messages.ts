@@ -217,7 +217,7 @@ export const MESSAGES = {
   'restart.port': m('restart.port', 'The port changed on the Displays page.', 'Restart OpenArena between matches to use it.'),
 
   // Setup and the first-run wizard.
-  'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the first-run wizard. Every other page opens after it.'),
+  'setup.wizardNeeded': m('setup.wizardNeeded', 'This event is not set up yet.', 'Finish the setup steps on the desk. The other pages open after that.'),
   // The fallback restart notice, for a core that sends no restart reasons.
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when OpenArena restarts.', 'Press Restart OpenArena now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
@@ -238,7 +238,7 @@ export const MESSAGES = {
   'access.signInNeeded': m('access.signInNeeded', 'This needs a signed-in role.', 'Sign in as that role with the admin code.'),
   'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
   'access.lockedOut': m('access.lockedOut', 'This device is locked out for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
-  'access.defaultCode': m('access.defaultCode', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it on the Roles and access page if you want one that only your crew knows.'),
+  'access.defaultCode': m('access.defaultCode', `Still the default, ${DEFAULT_ADMIN_CODE}. That is fine while only this computer is used.`, 'To change it, open Roles and access.'),
   'access.defaultCodeHere': m('access.defaultCodeHere', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it here if you want one that only your crew knows.'),
   'access.defaultCodeServed': m('access.defaultCodeServed', `The admin code is still ${DEFAULT_ADMIN_CODE}, which is public, so anyone on this network can sign in and change scores.`, 'To change it, press Change code on the Roles and access page.'),
   'access.adminCodeNeeded': m('access.adminCodeNeeded', 'This change needs the admin code.', 'Type the admin code and try again.'),
@@ -307,7 +307,7 @@ export const MESSAGES = {
   'aio.packMissing': m('aio.packMissing', 'The season pack for this event is not on this computer.', 'Choose a season pack OpenArena has on the Event page.'),
   'aio.partlySaved': m('aio.partlySaved', 'OpenArena saved only part of this.', 'Check that the disk is not full, then check the match before you try again.'),
   'aio.rankingsCaughtUp': m('aio.rankingsCaughtUp', 'The score already has these values. The rankings are up to date now.', ''),
-  'aio.reviewWaiting': m('aio.reviewWaiting', 'Results show Leading or Level until the head referee commits them.', ''),
+  'aio.reviewWaiting': m('aio.reviewWaiting', 'It opens here when a match ends.', ''),
   'aio.scoreOffline': m('aio.scoreOffline', 'This tablet is offline. Entries are kept here and sent when it reconnects.', 'Keep scoring. Do not close this page.'),
   'aio.scoreSaved': m('aio.scoreSaved', 'Entry received by the desk.', ''),
   'aio.staleEntry': m('aio.staleEntry', 'Another tablet has been the {station} since this entry was made.', 'Check the values, then tap Send again, or discard the entry.'),

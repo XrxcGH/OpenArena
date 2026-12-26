@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BENCH_NOTES_MAX, BENCH_RULES, BENCH_TESTS, ROLE_LABELS, benchFields, benchTest, benchVariant, framesToMs, type BenchField, type Role } from '@openarena/domain';
 import { Callout } from '../../shell/pageKit.js';
 import { BENCH_MARK_WORDS, BENCH_STATUS_WORDS, benchAction, formatFor, type BenchMark, type BenchPanel, type BenchGatePanel, type BenchRunPanel, type BenchValue } from '../robotApi.js';
+import { Icon } from '../../shell/icons.js';
 
 type Act = (action: string, body?: Record<string, unknown>) => Promise<string | null>;
 
@@ -298,7 +299,7 @@ function GateCard({ bench, gate }: { bench: BenchPanel; gate: BenchGatePanel | n
       <div className="card-head">
         <h2 className="card-title truncate">Practice matches with this hub</h2>
         <span className="spacer" />
-        <span className={`badge ${gate.open ? 'ok' : 'off'}`}>{gate.open ? '✓ Allowed' : 'Locked'}</span>
+        <span className={`badge ${gate.open ? 'ok' : 'off'}`}>{gate.open ? <><Icon name="check" size={14} /> Allowed</> : 'Locked'}</span>
       </div>
       <div className="card-body">
         {gate.open ? (

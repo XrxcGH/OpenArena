@@ -11,6 +11,7 @@
 import { useRef } from 'react';
 import { lossOpen, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
+import { Icon } from './icons.js';
 import { screenCounts } from './alerts.js';
 import { NOT_ANSWERING, coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
@@ -48,7 +49,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
       <div className="statusbar-cell" role="status" aria-live="polite">
         <span className={`statusbar-conn ${link.tone}`}>
           <span className="statusbar-icon" aria-hidden="true">
-            {link.glyph}
+            <Icon name={link.icon} size={14} />
           </span>
           {link.text}
         </span>
@@ -67,13 +68,13 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
             <span className="statusbar-item">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : `${h.screensConnected} connected`}</span>
             {waiting ? (
               <span className="statusbar-item">
-                <span className="badge err">! Saving is not confirmed</span>
+                <span className="badge err"><Icon name="alert" size={14} /> Saving is not confirmed</span>
               </span>
             ) : h.logOk && h.logDamage?.some(lossOpen) ? null : h.logOk ? (
-              <span className="statusbar-item">✓ Saving works</span>
+              <span className="statusbar-item"><Icon name="check" size={14} /> Saving works</span>
             ) : folded ? null : (
               <span className="statusbar-item">
-                <span className="badge err">✕ Log not writing</span>
+                <span className="badge err"><Icon name="x" size={14} /> Log not writing</span>
               </span>
             )}
           </>
@@ -81,17 +82,17 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {/* Low disk never drops; a disk with room is the first item to go after the version. */}
         {disk !== null && low && !folded ? (
           <span className="statusbar-item">
-            <span className="badge warn">! Disk low: {short ? disk : `${disk} free`}</span>
+            <span className="badge warn"><Icon name="alert" size={14} /> Disk low: {short ? disk : `${disk} free`}</span>
           </span>
         ) : null}
         {backupFailed && !folded ? (
           <span className="statusbar-item">
-            <span className="badge err">✕ Backup failed</span>
+            <span className="badge err"><Icon name="x" size={14} /> Backup failed</span>
           </span>
         ) : null}
         {codesFault && !folded ? (
           <span className="statusbar-item">
-            <span className="badge err" title={desk?.accessFault ?? undefined}>✕ Codes file unreadable</span>
+            <span className="badge err" title={desk?.accessFault ?? undefined}><Icon name="x" size={14} /> Codes file unreadable</span>
           </span>
         ) : null}
         {folded
@@ -99,7 +100,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
           : more.map((f) => (
               <span key={f.text} className="statusbar-item">
                 <span className={`badge ${f.tone}`} title={f.says}>
-                  {f.tone === 'err' ? '✕' : '!'} {f.text}
+                  <Icon name={f.tone === 'err' ? 'x' : 'alert'} size={14} /> {f.text}
                 </span>
               </span>
             ))}
@@ -108,7 +109,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
           <span className="statusbar-item">
             {/* The names ride in an sr-only child: a plain span cannot carry a name of its own. */}
             <span className="badge warn" title={faultText}>
-              ! {faults.length === 1 ? 'Fault' : `${faults.length} faults`}
+              <Icon name="alert" size={14} /> {faults.length === 1 ? 'Fault' : `${faults.length} faults`}
               <span className="sr-only">: {faultText}</span>
             </span>
           </span>

@@ -128,7 +128,7 @@ export const RECORD_LINE = 'Results recorded by OpenArena for this event';
 export const PRACTICE_LINE = 'Practice. Not an official result.';
 
 /** Words for a live comparison before an authoritative final. Never "Winner". */
-export function liveComparisonWord(scores: number[]): 'Leading' | 'Level' {
+export function liveComparisonWord(scores: number[]): 'Leading' | 'Tied' {
   const [a, b] = [...scores].sort((x, y) => y - x);
-  return a !== undefined && b !== undefined && a === b ? 'Level' : 'Leading';
+  return a !== undefined && b !== undefined && a === b ? 'Tied' : 'Leading';
 }

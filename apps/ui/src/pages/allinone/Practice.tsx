@@ -303,7 +303,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
             <button type="button" className="btn primary" disabled={act.busy || blockers.length > 0} onClick={() => void act.run('/api/review/commit', { matchKey: key })}>
               Show final score
             </button>
-            <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+            <a className="btn" href="/s/ref/" target="_blank" rel="noreferrer">
               Open the head referee panel
             </a>
             {discardButton}

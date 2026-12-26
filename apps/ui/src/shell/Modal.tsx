@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as KeyPress, type ReactNode } from 'react';
 import { cssZoomFactor } from '../lib/uiScale.js';
+import { Icon } from './icons.js';
 import { Callout } from './pageKit.js';
 import { dropPress, moveClear, openingPress, useSettling } from './Settle.js';
 
@@ -57,7 +58,7 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
         <div className="modal-head">
           <h2>{title}</h2>
           <button type="button" className="btn ghost modal-x" aria-label="Close" onClick={onClose} disabled={busy}>
-            ×
+            <Icon name="x" size={18} />
           </button>
         </div>
         <div className="modal-body">{children}</div>

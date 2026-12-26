@@ -154,7 +154,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             </select>
           </Labeled>
         ) : null}
-        <Labeled label="Team">
+        <Labeled label="Team" wide>
           <select className="select" value={team} onChange={(e) => setTeamPick(e.target.value)}>
             {teamChoices.length === 0 ? <option value="">{kind === 'putBack' ? 'No team is withdrawn' : 'No team'}</option> : null}
             {teamChoices.map((t) => (
@@ -165,7 +165,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           </select>
         </Labeled>
         {takesReplacement ? (
-          <Labeled label={kind === 'swap' ? 'Plays in its place' : 'Replacement'}>
+          <Labeled label={kind === 'swap' ? 'Plays in its place' : 'Replacement'} wide>
             <select className="select" value={pickedReplacement} onChange={(e) => setReplacement(e.target.value)}>
               {kind === 'withdraw' ? <option value="">No replacement</option> : null}
               {replacementChoices.map((t) => (
@@ -184,7 +184,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             </select>
           </Labeled>
         ) : null}
-        <Labeled label="Reason (at least 3 characters)">
+        <Labeled label="Reason (at least 3 characters)" wide>
           <input className="input" required value={reason} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
       </div>
@@ -195,7 +195,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           Plays as a surrogate, so it does not count toward its ranking
         </label>
       ) : null}
-      <div className="actions end">
+      <div className="actions end sc-apply">
         {needsPreview ? (
           <button type="button" className="btn" disabled={preview.busy || team === ''} onClick={() => void runPreview()}>
             Preview

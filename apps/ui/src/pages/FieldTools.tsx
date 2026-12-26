@@ -43,7 +43,7 @@ export function FieldToolsPage({ state }: PageProps) {
         <StopKeySection label={label} />
         <p className="hint">
           {label === 'Stop All'
-            ? 'The on-screen Stop All button is the main path. This key is an extra.'
+            ? 'Always use the Stop All button at the top right first. A key is only an extra.'
             : 'On this event the key is the same press as the Stop match button at the top right: it stops the match clock only. It does not stop robots.'}
         </p>
       </Card>
@@ -253,7 +253,7 @@ function PadSection({ label }: { label: string }) {
         </div>
       ) : null}
       <Callout kind="warn">
-        {`A gamepad works only while OpenArena is in front, so it cannot press ${label}. Use the on-screen ${label} button or the ${label} key.${label === 'Stop All' ? ' Do not use a gamepad from the Driver Hub here.' : ''}`}
+        {`A gamepad works only while OpenArena is in front, so it cannot press ${label}. Use the ${label} button at the top right.${label === 'Stop All' ? ' Do not use a gamepad from the Driver Hub here.' : ''}`}
       </Callout>
     </>
   );

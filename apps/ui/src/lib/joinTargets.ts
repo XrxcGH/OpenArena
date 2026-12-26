@@ -51,18 +51,18 @@ export function stationSides(stations: readonly string[]): string[] {
 export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null, scorers?: readonly string[]): JoinTarget[] {
   const field: [string, string | null] = ['field', fieldId];
   const out: JoinTarget[] = [
-    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match, then rankings and the next match.', ...address(baseUrl, 's/display/', [field]) },
-    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drivers and referees.', ...address(baseUrl, 's/timer/', [field]) },
-    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'Next matches and rankings for the pits.', ...address(baseUrl, 's/pit/', []) },
-    { id: 'testcard', group: 'screens', title: 'Test card', purpose: 'Checks a screen for cropping, stretching, and color.', ...address(baseUrl, 's/testcard/', []) },
+    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match on a field, then rankings and the next match.', ...address(baseUrl, 's/display/', [field]) },
+    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drive teams and referees.', ...address(baseUrl, 's/timer/', [field]) },
+    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'The next matches, the rankings, and each team\'s next match.', ...address(baseUrl, 's/pit/', []) },
+    { id: 'testcard', group: 'screens', title: 'Test card', purpose: 'Checks a display for cropping, stretching, color, and type size.', ...address(baseUrl, 's/testcard/', []) },
   ];
   for (const s of stations) {
-    out.push({ id: `timer-${s}`, group: 'stations', title: `Field timer, ${stationWords(s)}`, purpose: `The match clock with ${stationWords(s)} in the corner.`, ...address(baseUrl, 's/timer/', [['station', s], field]) });
+    out.push({ id: `timer-${s}`, group: 'stations', title: `${stationWords(s)} timer`, purpose: `The match clock with ${stationWords(s)} in the corner.`, ...address(baseUrl, 's/timer/', [['station', s], field]) });
   }
   for (const s of scorers ?? stationSides(stations)) {
-    out.push({ id: `score-${s}`, group: 'tablets', title: `Scorer, ${stationWords(s)}`, purpose: 'Asks for the admin code on the tablet. It never goes in a join code.', ...address(baseUrl, 's/score/', [['station', s], field]) });
+    out.push({ id: `score-${s}`, group: 'tablets', title: `${stationWords(s)} scorer`, purpose: 'Score entry for this station. Sign in with the admin code on the tablet.', ...address(baseUrl, 's/score/', [['station', s], field]) });
   }
-  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Asks for the admin code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
+  out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Review and commit. Sign in with the admin code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
   return out;
 }
 

@@ -1,5 +1,5 @@
 import { guardFormula, unguardFormula } from './allinone/csv.js';
-import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
+import { TEAM_COLUMN_LABELS, TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
 
 /** Splits one CSV line, honoring double quotes. */
 export function splitCsvLine(line: string): string[] {
@@ -24,6 +24,10 @@ export function splitCsvLine(line: string): string[] {
   return out.map((s) => s.trim());
 }
 
+const plain = (head: string) => head.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Each column by its own name and by the name people read. */
+const COLUMN_OF = new Map(TEAM_CSV_COLUMNS.flatMap((c) => [[plain(c), c], [plain(TEAM_COLUMN_LABELS[c as keyof typeof TEAM_COLUMN_LABELS]), c]] as const));
+
 export interface TeamImport {
   teams: Team[];
   problems: string[];
@@ -33,20 +37,22 @@ export interface TeamImport {
 export function parseTeamsCsv(csv: string, programId: string, numberPattern: string, numberRule: string): TeamImport {
   const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length === 0) return { teams: [], problems: ['The file is empty.'] };
-  const header = splitCsvLine(lines[0]!).map((h) => h.trim());
-  const known = new Set<string>(TEAM_CSV_COLUMNS);
-  const unknown = header.filter((h) => !known.has(h));
+  const typed = splitCsvLine(lines[0]!);
+  const header = typed.map((h) => COLUMN_OF.get(plain(h)));
+  const unknown = typed.filter((_h, i) => !header[i]);
   if (unknown.length > 0) {
-    return { teams: [], problems: [`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${TEAM_CSV_COLUMNS.join(', ')}.`] };
+    return { teams: [], problems: [`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${Object.values(TEAM_COLUMN_LABELS).join(', ')}.`] };
   }
-  if (!header.includes('number')) return { teams: [], problems: ['The first line must name the columns, and one must be "number".'] };
+  const twice = typed.filter((_h, i) => header.indexOf(header[i]) !== i);
+  if (twice.length > 0) return { teams: [], problems: [`The first line names the same column twice: ${twice.map((h) => `"${h}"`).join(', ')}.`] };
+  if (!header.includes('number')) return { teams: [], problems: ['The first line must name the columns, and one must be Number.'] };
   const teams: Team[] = [];
   const problems: string[] = [];
   lines.slice(1).forEach((line, i) => {
     const cells = splitCsvLine(line);
     const team = emptyTeam('', programId);
     header.forEach((h, j) => {
-      (team as unknown as Record<string, string>)[h] = unguardFormula(cells[j] ?? '');
+      (team as unknown as Record<string, string>)[h!] = unguardFormula(cells[j] ?? '');
     });
     const p = teamProblems(team, numberPattern, numberRule);
     if (p.length > 0) problems.push(`Line ${i + 2}: ${p.join(' ')}`);

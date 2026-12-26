@@ -299,10 +299,10 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
                   {mayMove ? (
                     <span>
                       <button type="button" className="btn" aria-label="Fewer matches" disabled={act.busy || field.rotation[kind] <= 0} onClick={() => move(kind, -1)}>
-                        −
+                        <Icon name="minus" size={14} />
                       </button>
                       <button type="button" className="btn" aria-label="More matches" disabled={act.busy || field.rotation[kind] >= 20} onClick={() => move(kind, 1)}>
-                        +
+                        <Icon name="plus" size={14} />
                       </button>
                     </span>
                   ) : null}

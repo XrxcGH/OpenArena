@@ -5,7 +5,7 @@
 }
 .ready-list {
   list-style: none;
-  margin: 0;
+  margin: 0 0 var(--space-3);
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -18,6 +18,10 @@
   gap: var(--space-2);
 }
 .ready-glyph {
+  align-self: flex-start;
+  display: grid;
+  place-items: center;
+  height: 1.5em;
   width: 1.2em;
   flex: none;
   font-weight: 700;
@@ -32,6 +36,7 @@
 .ready-item.err .ready-glyph {
   color: var(--stop);
 }
+.ready-item.note .ready-glyph,
 .ready-item.wait .ready-glyph,
 .ready-item.wait .ready-says {
   color: var(--muted);

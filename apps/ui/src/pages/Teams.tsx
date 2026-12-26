@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
+import { TEAM_COLUMN_LABELS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
 import { pitByTeam, usePits, type PitsView } from '../lib/pits.js';
@@ -13,19 +13,12 @@ import { Card, TableBox } from '../shell/pageKit.js';
 import { Settle, useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
-const COLUMN_LABELS: Record<string, string> = {
-  number: 'Number',
-  displayName: 'Team name',
-  shortName: 'Short name',
-  pronunciation: 'Say it as',
-  city: 'City',
-  region: 'Region',
-  pitLocation: 'Pit',
-  notes: 'Desk notes (private)',
-};
+const COLUMN_LABELS: Record<string, string> = { ...TEAM_COLUMN_LABELS, notes: 'Desk notes (private)' };
 
 export function TeamsPage(_props: PageProps) {
   const { desk, toast } = useDesk();
+  // Read once, so the import card never moves under a press of Import.
+  const [listFirst] = useState(desk.teams.length > 0);
   const exportCsv = async () => {
     // With a pit layout the pit comes from it, as in the table below.
     const r = await get('/api/pits');
@@ -50,10 +43,11 @@ export function TeamsPage(_props: PageProps) {
         ) : null}
       </PageHeader>
       <AdminGate what="change the team list" standalone>
-        <Card title="Import from CSV">
+        {listFirst ? <TeamTable /> : null}
+        <Card title="Import a team list">
           <TeamImport />
         </Card>
-        <TeamTable />
+        {listFirst ? null : <TeamTable />}
       </AdminGate>
     </>
   );
@@ -183,12 +177,11 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
     <>
       {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true, losing.then)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
-        Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
-        <span className="mono">number,displayName</span>. Paste the list, or drop a CSV file on this page.
+        Paste a list, or drop a CSV file on this page. The first line names the columns: {Object.values(TEAM_COLUMN_LABELS).join(', ')}. Only Number is required. {program ? program.teamNumberRule : ''}
       </p>
       <Problems items={problems.slice(0, 8)} />
       <div className="field-row">
-        <label htmlFor="team-csv">CSV</label>
+        <label htmlFor="team-csv">Team list, one team on each line</label>
         <textarea id="team-csv" className="textarea mono" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} />
       </div>
       <div className="actions">
@@ -199,7 +192,7 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
         ) : null}
         <label className="checkbox">
           <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-          Replace the whole list (otherwise teams merge by number)
+          Replace the whole list. If this is off, new teams are added and teams with the same number are updated.
         </label>
         <span className="spacer" />
         <button type="button" className="btn primary" disabled={busy || !csv.trim()} onClick={() => void submit()}>
@@ -286,7 +279,7 @@ function TeamTable() {
       title="Team list"
       actions={
         rows.length > 0 ? (
-          <button type="button" className="btn ghost small" onClick={addRow}>
+          <button type="button" className="btn small" onClick={addRow}>
             <Icon name="plus" size={14} />
             Add a team
           </button>
@@ -310,11 +303,11 @@ function TeamTable() {
             : null
         }
       >
-        <table className="table">
+        <table className="table team-table">
           <thead>
             <tr>
               {cols.map((c) => (
-                <th key={c}>{COLUMN_LABELS[c]}</th>
+                <th key={c} className={`col-${c}`}>{COLUMN_LABELS[c]}</th>
               ))}
               <th className="actions" aria-label="Remove" />
             </tr>
@@ -323,11 +316,11 @@ function TeamTable() {
             {rows.map((t, i) => (
               <tr key={i}>
                 {cols.map((c) => (
-                  <td key={c}>
+                  <td key={c} className={`col-${c}`}>
                     {c === 'pitLocation' && !typedPit ? (
                       <span className="mono">{pitOf.get(t.number)?.label ?? (pits ? <span className="muted">None</span> : null)}</span>
                     ) : (
-                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} title={t[c] || undefined} maxLength={c === 'notes' ? 200 : 80} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
                     )}
                   </td>
                 ))}

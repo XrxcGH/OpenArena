@@ -55,7 +55,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
             <div className="connbar-group">
               <span className={`connbar-status statusbar-conn ${field.tone}`} role="status" aria-live="polite" title={field.text}>
                 <span className="connbar-status-icon" aria-hidden="true">
-                  {field.glyph}
+                  <Icon name={field.icon} size={14} />
                 </span>
                 {level >= 3 ? <span className="sr-only">{field.text}</span> : field.text}
               </span>
@@ -66,7 +66,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
         <div className="connbar-group">
           {copySays ? (
             <span className="badge warn" title={copySays}>
-              ! {KEPT_COPY}
+              <Icon name="alert" size={14} /> {KEPT_COPY}
               <span className="sr-only">. {copySays}</span>
             </span>
           ) : null}
@@ -75,10 +75,10 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           </span>
           {!robotUi ? null : robotBadge ? (
             <span className="badge warn" title="FTC robot control is experimental and unverified">
-              ! {robotBadge}
+              <Icon name="alert" size={14} /> {robotBadge}
             </span>
           ) : desk.app.experimental.ftcRobotControlUnverified ? (
-            <span className="badge warn">! Robot control switch: experimental</span>
+            <span className="badge warn"><Icon name="alert" size={14} /> Robot control switch: experimental</span>
           ) : null}
           {onField.map(([fieldId, k]) => {
             const m = state.matches.byKey[k];

@@ -194,7 +194,7 @@ function SwitchModeDialog({ state, onClose }: PageProps & { onClose: () => void 
       <div className="label" style={{ marginBottom: 6 }}>
         What changes
       </div>
-      <ul style={{ marginTop: 0 }}>
+      <ul>
         {modeSwitchEffects(target, fieldSystemLabel(desk, fs)).map((e) => (
           <li key={e}>{e}</li>
         ))}

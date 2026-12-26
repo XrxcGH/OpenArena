@@ -80,13 +80,13 @@ function allInOne(records: MatchRecord[] = [], onField: Record<string, string | 
 describe('fieldStatus', () => {
   const desk = stubDesk();
   it('says so with no match on the field, and never that all is well', () => {
-    expect(fieldStatus(allInOne(), desk)).toEqual({ tone: 'info', glyph: '●', text: 'Field: no match loaded' });
+    expect(fieldStatus(allInOne(), desk)).toEqual({ tone: 'info', icon: 'dot', text: 'Field: no match loaded' });
   });
 
   it('names the match on the field and what it is doing', () => {
-    expect(fieldStatus(allInOne([record('qm4', 4, 'running')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'info', glyph: '●', text: 'Field: Q4 running' });
+    expect(fieldStatus(allInOne([record('qm4', 4, 'running')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'info', icon: 'dot', text: 'Field: Q4 running' });
     expect(fieldStatus(allInOne([record('qm4', 4, 'loaded')], { '1': 'qm4' }), desk).text).toBe('Field: Q4 loaded');
-    expect(fieldStatus(allInOne([record('qm4', 4, 'aborted')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'err', glyph: '✕', text: 'Field: Q4 stopped' });
+    expect(fieldStatus(allInOne([record('qm4', 4, 'aborted')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'err', icon: 'x', text: 'Field: Q4 stopped' });
   });
 
   it('starts with the field label when the event has two fields', () => {

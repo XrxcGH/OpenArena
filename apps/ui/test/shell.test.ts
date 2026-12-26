@@ -1,8 +1,10 @@
 // The title bar's narrow-width ladder, the UI scale steps, the status words, and the nav sections.
 // The ladder and scale cases are ported from Kinetic's tests (Apache-2.0, Copyright 2026 Eric Dean).
+import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { fitCenter, titlebarLayout, type TitlebarInput, type TitlebarLayout } from '../src/shell/titlebarLayout.js';
 import { UI_SCALES, nearestUiScale, stepUiScale } from '../src/lib/uiScale.js';
+import { Icon } from '../src/shell/icons.js';
 import { coreStatus, fieldWord } from '../src/shell/status.js';
 import { HOME_PAGE, PAGES, PAGE_SECTIONS } from '../src/pages/index.js';
 
@@ -80,11 +82,11 @@ describe('UI scale', () => {
 });
 
 describe('status words', () => {
-  it('say a noun, a colon, and a lowercase state, with a glyph', () => {
+  it('say a noun, a colon, and a lowercase state, with an icon', () => {
     const words = [fieldWord('live'), fieldWord('connecting'), fieldWord('stale'), fieldWord('failed'), fieldWord('absent'), fieldWord('off'), coreStatus('up'), coreStatus('down'), coreStatus('connecting')];
     for (const w of words) {
       expect(w.text).toMatch(/^(Field|OpenArena): [a-z]/);
-      expect(w.glyph.length).toBeGreaterThan(0);
+      expect(renderToString(Icon({ name: w.icon })), w.icon).toContain('d="M');
     }
     expect(fieldWord('live')).toMatchObject({ tone: 'ok', text: 'Field: connected' });
     expect(fieldWord('failed')).toMatchObject({ tone: 'err', text: 'Field: disconnected' });
