@@ -311,7 +311,7 @@ describe('tablet.js and a clock that is set', () => {
     vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('window', { addEventListener: () => undefined });
-    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null, querySelector: () => null });
+    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null, querySelector: () => null, addEventListener: () => undefined });
     const from = performance.now();
     const core = () => T0 + 90_000 + performance.now() - from;
     let asked = 0;

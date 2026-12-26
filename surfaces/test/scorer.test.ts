@@ -278,7 +278,7 @@ describe('the clock gate', () => {
     expect(endClockText(TIMING)).toBe('0:00');
     expect(endClockText({ ...TIMING, clockAxis: { ...TIMING.clockAxis, direction: 'up' as const } })).toBe('2:30');
     expect(endClockText(null)).toBe('0:00');
-    expect(sendFinalOpensAt('0:00')).toBe('Send final opens at 0:00');
+    expect(sendFinalOpensAt('0:00')).toBe('You can send at 0:00');
   });
 });
 

@@ -152,11 +152,12 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
       await wait(700);
       const added = () => d.posts.filter((p) => p.path === '/api/foul/add').length;
       await b.run(twice);
-      await wait(600);
-      expect(added()).toBe(1);
+      // At once: the made-up desk never lists this foul, so the next answer takes it away again.
       if (name === '04a-referee-far') expect(await b.run(`document.querySelector('.last .mine')?.textContent`)).toBe('MY FOULS 1');
+      await wait(900);
+      expect(added()).toBe(1);
       await b.run(twice);
-      await wait(600);
+      await wait(900);
       expect(added()).toBe(2);
     }
   }, 30_000);

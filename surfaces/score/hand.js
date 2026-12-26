@@ -8,7 +8,7 @@
  */
 
 import { post, signInForm } from '../shared/act.js';
-import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, some, strip, tabs, toast, tone } from '../shared/crew-parts.js';
+import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, some, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { matchShort, matchTitle } from '../shared/model.js';
 import { onTabletState, tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
@@ -269,7 +269,7 @@ export function startHand() {
       top([tabBar([['auto', 'AUTO'], ['teleop', 'TELEOP']])]),
       plate({ y: 122, w: 250, h: 92, size: 50, clock, st: trouble(), per: (c) => c.periodId === 'teleop' ? 'TELEOP' : c.periodLabel }),
       hubStrip(),
-      h('section', { class: 'pan cnt' }, named('Take one off', btn('gh', n > 0 ? add(-1) : null, '\u22121')), named('Type the number', btn('val num', () => pad(p, word), h('span', { class: 'fu' }, h('span', {}, word), h('span', { class: 'au' }, `${auto ? 'TELEOP' : 'AUTO'} ${count(bySide(o ?? ''))}`)), icon('ball'), h('b', { class: 'lead1' }, String(n)), type())), btn('act one', add(1), '+1'), h('div', { class: 'col' }, btn('alt', add(5), '+5'), btn('alt', add(10), '+10'))),
+      h('section', { class: 'pan cnt' }, repeats(named('Take one off', btn('gh', n > 0 ? add(-1) : null, '\u22121')), `${p} -1`), named('Type the number', btn('val num', () => pad(p, word), h('span', { class: 'fu' }, h('span', {}, word), h('span', { class: 'au' }, `${auto ? 'TELEOP' : 'AUTO'} ${count(bySide(o ?? ''))}`)), icon('ball'), h('b', { class: 'lead1' }, String(n)), type())), repeats(btn('act one', add(1), '+1'), `${p} +1`), h('div', { class: 'col' }, repeats(btn('alt', add(5), '+5'), `${p} +5`), repeats(btn('alt', add(10), '+10'), `${p} +10`))),
       l.climbs ? climbs({ side, teams: teams.map((/** @type {string} */ t, /** @type {number} */ i) => ({ team: t, level: on[i] ?? 0 })), cap: auto ? 1 : 3, full: auto && on.filter(Boolean).length >= 2, pick: (i, v) => set(rp[i] ?? '', auto ? v === 1 : v, 'CLIMB') }) : null,
       foot([status(), score()], [undoBtn(), doneBtn()]),
     ];
@@ -294,7 +294,7 @@ export function startHand() {
         set(p, count(p) + by, word?.split(' ').at(-1) ?? '');
         if (ends && over()) check(p);
       };
-      return h('div', { class: `pan${ends && over() && !mem.checked.includes(p) ? ' nw' : ''}` }, h('div', { class: 'hd' }, h('span', { class: 'lab' }, word), ends ? tag(p, 'COUNT NOW') : auto ? null : h('small', {}, `AUTO ${count(bySide('autoTips'))}`)), named('Type the number', btn('val num', () => pad(p, word ?? ''), String(count(p)), type())), h('div', { class: 'k' }, named('Take one off', btn('gh', count(p) > 0 ? change(-1) : null, icon('minus'))), named('Add one', btn('act', change(1), icon('plus')))));
+      return h('div', { class: `pan${ends && over() && !mem.checked.includes(p) ? ' nw' : ''}` }, h('div', { class: 'hd' }, h('span', { class: 'lab' }, word), ends ? tag(p, 'COUNT NOW') : auto ? null : h('small', {}, `AUTO ${count(bySide('autoTips'))}`)), named('Type the number', btn('val num', () => pad(p, word ?? ''), String(count(p)), type())), h('div', { class: 'k' }, repeats(named('Take one off', btn('gh', count(p) > 0 ? change(-1) : null, icon('minus'))), `${p} -1`), repeats(named('Add one', btn('act', change(1), icon('plus'))), `${p} +1`)));
     };
     const rows = auto ? [['autoLeave', 'LEAVE'], ['autoPark', 'PARK']] : [['teleopPark', 'PARK']];
     return [
@@ -310,8 +310,9 @@ export function startHand() {
             set(p, v, word ?? '');
             if (!auto && over()) check(p);
           };
-          const on = values()[p] === true;
-          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), btn(on ? '' : 'act', pick(false), 'NO'), btn(on ? 'act' : '', pick(true), 'YES'));
+          const v = values()[p];
+          const on = v === true;
+          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), btn(on ? '' : v === false ? 'act' : 'un1', pick(false), 'NO'), btn(on ? 'act' : '', pick(true), 'YES'));
         })));
       })),
       foot([status(), score()], [undoBtn(), doneBtn()]),
@@ -333,7 +334,7 @@ export function startHand() {
         const on = String(v[path] ?? 'none') === x;
         return btn(on ? `on ${x}` : '', () => set(path, x, name), x.toUpperCase());
       }));
-      return h('div', { class: `pan fw f${k}` }, h('div', { class: 'hd num' }, name), h('div', { class: 'fc' }, named('Take one off', btn('gh', n(i) > 0 ? () => set(p, n(i) - 1, name) : null, icon('minus'))), named('Type the number', btn('val num', () => pad(p, name), String(n(i)))), named('Add one', btn('dk', () => set(p, n(i) + 1, name), icon('plus')))), whose('TOP', `f.flowerOwner.${i}`), whose('BOTTOM', `f.flowerBottomNectar.${i}`));
+      return h('div', { class: `pan fw f${k}` }, h('div', { class: 'hd num' }, name), h('div', { class: 'fc' }, repeats(named('Take one off', btn('gh', n(i) > 0 ? () => set(p, n(i) - 1, name) : null, icon('minus'))), `${p} -1`), named('Type the number', btn('val num', () => pad(p, name), String(n(i)))), repeats(named('Add one', btn('dk', () => set(p, n(i) + 1, name), icon('plus'))), `${p} +1`)), whose('TOP', `f.flowerOwner.${i}`), whose('BOTTOM', `f.flowerBottomNectar.${i}`));
     };
     const l = shape();
     return [
@@ -352,7 +353,8 @@ export function startHand() {
     return [
       top([]),
       h('section', { class: 'said' }, icon('check'), h('div', { class: 'num' }, 'DONE'), h('p', {}, 'Your count is with the head referee.')),
-      foot([status(), score()], [open ? btn('ghost', () => { ui.reopened = match().matchKey; redraw(); }, icon('pen'), 'CHANGE MY COUNT') : locked('IN REVIEW')]),
+      // On the left: DONE is on the right of the page it opens.
+      foot([open ? btn('ghost', () => { ui.reopened = match().matchKey; redraw(); }, icon('pen'), 'CHANGE MY COUNT') : null, status(), score()], [open ? null : locked('IN REVIEW')]),
     ];
   };
   /** What happened to the match on this field when there is nothing to score: the core lists a stopped match for no scorer. @returns {[string, string] | null} */
@@ -419,7 +421,7 @@ export function startHand() {
     }
     if (b?.kind === 'left') {
       const left = toCheck();
-      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), btn('go', () => void done(), 'DONE')));
+      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), btn('go', () => void done(), 'COUNT IS RIGHT')));
     }
     if (b?.kind === 'held') {
       const x = entry.held[0];
@@ -440,7 +442,7 @@ export function startHand() {
     const back = m?.sentBack && m.myEntry?.final !== true;
     return {
       name: `${p === 'flowers' || p === 'tips' ? 'tips' : p}|${m?.matchKey ?? ''}`,
-      box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
+      box: ui.box?.kind ?? '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
       key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [

@@ -244,10 +244,10 @@ export function droppedUnseen(paths: readonly string[], saw: Record<string, Reco
   return paths.filter((path) => path in (entries[HEAD_REFEREE_STATION]?.flat ?? {}) && Object.entries(entries).some(([id, e]) => e.flat !== undefined && path in e.flat && !same(e.flat[path], saw[path]?.[id])));
 }
 
-/** The values among `paths` that a scorer changed after the screen showed them (`saw`, by path and station). One that is the same as the new value is left out. */
+/** The values among `paths` that a scorer, or the head referee on another device, changed after the screen showed them (`saw`, by path and station). One that is the same as the new value is left out. */
 export function newerThanSeen(values: Record<string, unknown>, saw: Record<string, Record<string, unknown> | undefined>, entries: Record<string, StationEntry>): string[] {
   return Object.keys(values).filter((path) =>
-    Object.entries(entries).some(([id, e]) => id !== HEAD_REFEREE_STATION && e.flat !== undefined && path in e.flat && !same(e.flat[path], values[path]) && !same(e.flat[path], saw[path]?.[id])),
+    Object.entries(entries).some(([id, e]) => e.flat !== undefined && path in e.flat && !same(e.flat[path], values[path]) && !same(e.flat[path], saw[path]?.[id])),
   );
 }
 

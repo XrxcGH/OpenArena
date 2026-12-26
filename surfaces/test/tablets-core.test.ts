@@ -334,7 +334,7 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await says('TO CHECK');
     await press('DONE');
     await says('not checked');
-    await press('DONE');
+    await press('COUNT IS RIGHT');
     await says('Your count is with the head referee');
     expect(core.state().scoring.entries[first]!.redScorer).toMatchObject({ final: true, flat: { 's.red.teleopTips': 1, 'f.flowerElements.0': 1 } });
     await be('ref1', '/s/ref/');

@@ -75,7 +75,7 @@ body.tablet { line-height: 1.45; }
 .open-list li { break-inside: avoid; padding: 2px 0; }
 .open-head { margin: var(--space-2) 0 0; font-weight: 600; }
 .frow .fl { font-size: 17px; font-weight: 500; }
-.frow .fl small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.frow .fl small { display: block; font-size: 15px; font-weight: 400; color: var(--muted); }
 .frow .val-ro { font: 700 24px/1 var(--font-mono); }
 .inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
 .reason { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
@@ -84,7 +84,10 @@ body.tablet { line-height: 1.45; }
 
 /* Counters on this panel: 56 px tall, the value in a fixed slot. */
 .fs-work .fs-count button { min-height: 56px; min-width: 56px; font-size: 26px; }
-.fs-work .fs-count output { min-width: 60px; font-size: 28px; }
+.fs-work .fs-count output { min-width: 60px; }
+.fs-work .fs-count output, .fs-work .fs-count .fs-count-input { font-size: 28px; }
+.fs-work .fs-count button { padding-bottom: 3px; }
+.tside .label { font-size: 18px; font-weight: 700; color: var(--text); }
 
 /* Differences: what differs and who said what, with the values to settle on as one segmented control. */
 .diff { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
@@ -98,7 +101,7 @@ body.tablet { line-height: 1.45; }
 
 /* Tables: the breakdown and the stations, mono caps heads, numbers right. */
 .ttable { width: 100%; border-collapse: separate; border-spacing: 0; }
-.ttable th { font: 500 12px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.ttable th { font: 500 14px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .ttable td { padding: 0 14px; height: 50px; border-bottom: 1px solid var(--border); font-size: 16px; }
 .ttable.tight td { height: 42px; }
 .ttable tr:last-child td { border-bottom: 0; }
@@ -108,7 +111,7 @@ body.tablet { line-height: 1.45; }
 .ttable tr.tot td.m { font-size: 24px; }
 .ttable td .sent { font: 500 13px/1 var(--font-mono); color: var(--text-2); }
 .ttable .chip { min-height: 30px; padding: 0 10px; font: 600 14px/1 var(--font-mono); border-radius: var(--radius-pill); }
-.ttable .chip[data-side]::before { margin: 7px 0; border-radius: var(--radius-dot); }
+.ttable .chip[data-side]::before { margin: 7px 0; }
 .fs-work .ttable button.small { min-height: var(--target-touch); margin-left: var(--space-2); padding: 0 var(--space-3); font-size: 14px; }
 .st-ok { color: var(--go); font-weight: 600; }
 .st-warn { color: var(--warn); font-weight: 600; }
@@ -128,6 +131,8 @@ body.tablet { line-height: 1.45; }
   .tb-page { padding: var(--space-3) var(--space-3) 190px; }
   .tb-actions { flex-wrap: wrap; }
   .tb-actions .btn.big, .tb-actions .btn.primary.big { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-3); }
+  .ttable th, .ttable td { padding: 8px; }
+  .st-ok, .ttable td .sent { white-space: nowrap; }
 }
 
 /* The commit sheet rises from the bottom over a scrim. Both sit under the bar
@@ -143,3 +148,7 @@ body.tablet { line-height: 1.45; }
 .fs-work .fs-confirm .set-list { max-height: 32vh; overflow-y: auto; border-block: 1px solid var(--border); }
 .fs-work .fs-confirm .fs-confirm-actions { display: flex; gap: var(--space-3); justify-content: space-between; }
 .fs-work .fs-confirm button.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
+/* On a phone the answer has the line that the tapped button did not have. */
+@media (max-width: 700px) {
+  .fs-work .fs-confirm .fs-confirm-actions { flex-direction: column; }
+}

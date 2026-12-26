@@ -44,6 +44,10 @@ export interface Setup {
   live?: [number, number];
   entry?: Any;
   crew?: boolean;
+  /** The answer of GET /api/review at an event without a crew. */
+  plain?: Any;
+  /** Whole answers by path, before every other rule. */
+  answers?: Record<string, { status: number; body: unknown }>;
   /** The desk no longer lists the match for a scorer: it was stopped, or it is played again. */
   unlisted?: boolean;
 }
@@ -88,7 +92,7 @@ export function desk(o: Setup): Desk {
       const no = { status: 403, body: { ok: false, says: 'This device may not do that.' } };
       if (body !== null) {
         if (path !== '/api/score/presence') posts.push({ path, body });
-        const r = out.refuse[path];
+        const r = out.refuse[path] ?? o.answers?.[path];
         if (r) return r;
         if (path === '/api/score/entry') {
           Object.assign(entry, { rev: entry.rev + 1, device: body.device, flat: body.values, final: body.final === true });
@@ -98,10 +102,12 @@ export function desk(o: Setup): Desk {
         if (path === '/api/referee/vote' && o.referee) view.vote = body.vote;
         return ok({ version: 1 });
       }
+      if (o.answers?.[path]) return o.answers[path]!;
       if (path === '/api/emergency/call') return ok({ callId: url.split('call=')[1], answered: out.answered });
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
       if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
+      if (path === '/api/review' && o.plain) return ok(plainReview(p, match, o));
       if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;
       return no;
     },
@@ -116,6 +122,18 @@ function reviewOf(p: any, match: Any, more: Any = {}) {
   const paths = Object.fromEntries([...pathsForStation(p, { stationId: 'headReferee', side: 'field', fields: [] }, match.sides)].map(([k, i]: any) => [k, { label: i.field.label, kind: i.field.kind, min: i.field.min ?? null, max: i.field.max ?? null, choices: i.field.choices ?? null, side: i.side, entry: i.field.entry, team: i.team }]));
   const flat = Object.fromEntries(Object.entries(paths).map(([k, i]: any) => [k, i.kind === 'boolean' ? false : i.kind === 'choice' ? 'none' : 7 % ((i.max ?? 99) + 1)]));
   return { paths, flat, entries: {}, lost: {}, differences: [], missing: [], notFinal: [], sentFinal: ['redScorer', 'blueScorer'], lostUnset: [], adjusted: [], ...more };
+}
+
+/** The review as the panel of an event without a crew gets it. */
+function plainReview(p: any, match: Any, o: Setup) {
+  const at = '2026-12-27T18:43:00.000Z';
+  const stations = ['red', 'blue'].map((id) => ({ stationId: id, side: id, label: `${id === 'red' ? 'Red' : 'Blue'} scorer`, lastSeenMsAgo: 500 }));
+  const entries = Object.fromEntries(stations.map((s) => [s.stationId, { rev: 1, flat: {}, final: true, enteredAt: at }]));
+  const view = {
+    ...reviewOf(p, match), record: { match, state: o.state, startedAt: at }, totals: { red: 122, blue: 135 }, parts: { red: [], blue: [] }, entries, sentFinal: ['red', 'blue'], counts: { sentFinal: 2, stations: 2 },
+    blockers: [], result: null, dqMarks: [], foulsChecked: null, refereeValues: [], zeroed: [], noShows: [], entered: stations.map((s) => ({ stationId: s.stationId, entered: 5, total: 5, untouched: [] })), ...o.plain,
+  };
+  return { mode: 'manual', candidates: [{ matchKey: KEY, state: o.state, title: 'Qualification 14' }], matchKey: KEY, view, stations };
 }
 
 // ---- the states
@@ -230,4 +248,32 @@ export const SCENES: Scene[] = [
   { name: '08i-head-playoff-cards', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red', 'blue']), redFirst: { first: 'red', record: 'red' }, match: { ...lineup(ex.aCard!.headReferee.match) } }) }) },
   { name: '08j-head-playoff-red-score', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red']), match: { ...lineup(ex.aCard!.headReferee.match), sides: lineup(ex.aCard!.headReferee.match).sides.map((x: Any, i: number) => (i ? x : { ...x, score: 0, played: 142 })) } }) }) },
   { name: '12c-head-ftc', page: 'ref', make: () => ({ pack: FTC, at: 98, state: 'running', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, sides: ex.duringTheMatch!.headReferee.match.sides.map((s: Any) => ({ ...s, teams: s.teams.slice(0, 2), yellow: [] })) }, rules: rulesFtc }), live: [122, 135] }) },
+];
+
+const plain = (more: Any = {}, state = 'underReview'): Setup => ({ at: 180, state, crew: false, plain: more });
+const setValue = (path: string, team: string) => ({ path, label: 'TOWER level', value: 2, said: [{ stationId: 'red', value: 1 }], team });
+const list = (more: Partial<Setup> = {}): Setup => ({ at: 40, state: 'running', crew: false, station: { ...scorer('red', true), stationId: 'red', label: 'Red scorer' }, flat: { 's.red.teleopFuel': 118 }, ...more });
+const refused = { status: 409, body: { ok: false, code: 'staleEntry', says: 'Another tablet changed these values. Check them.' } };
+const jobs = (says: Any) => ({ '/api/crew': { status: 200, body: { ok: true, setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: [], next: null, head: { mode: 'tablet', holder: 'other' } }] } }, '/api/head-referee/claim': { status: 409, body: { ok: false, ...says } } });
+
+/** The pages of an event without a crew, and the ones before the match pages. */
+export const PLAIN_SCENES: Scene[] = [
+  { name: '20-panel-review', page: 'ref', make: () => plain({ dqMarks: ['25501', '25512'], refereeValues: ['r.red.red1.towerLevel', 'r.red.red2.towerLevel', 'r.red.red3.towerLevel'].map((x, i) => setValue(x, `2550${i + 1}`)) }) },
+  { name: '20a-panel-dq-pick', page: 'ref', make: () => plain(), tap: ['Disqualify a team'] },
+  { name: '20b-panel-dq-asks', page: 'ref', make: () => plain(), tap: ['Disqualify a team', '25502'] },
+  { name: '20c-panel-commit', page: 'ref', make: () => plain({ foulsChecked: { at: '2026-12-27T18:44:00.000Z', byRole: 'official' } }), tap: ['ommit'] },
+  { name: '20d-panel-send-back', page: 'ref', make: () => plain(), tap: ['Send back to scorers'] },
+  { name: '20e-panel-lost', page: 'ref', make: () => plain({ sentFinal: ['red'], counts: { sentFinal: 1, stations: 2 }, lost: { blue: 'gone' }, lostUnset: [{ stationId: 'blue', paths: ['s.blue.autoFuel'], zeros: { 's.blue.autoFuel': 0 } }], blockers: ['Set the lost values.'] }) },
+  { name: '20f-panel-running', page: 'ref', make: () => plain({ sentFinal: [], counts: { sentFinal: 0, stations: 2 } }, 'running') },
+  { name: '20g-panel-stopped', page: 'ref', make: () => ({ at: 60, state: 'aborted', crew: false, answers: { '/api/review': { status: 200, body: { ok: true, mode: 'manual', candidates: [{ matchKey: KEY, state: 'aborted', title: 'Qualification 14' }], matchKey: null, view: null, stations: [], reviewWaiting: 'It opens here when a match ends.' } } } }) },
+  { name: '21-list-live', page: 'score', query: '&look=list&station=red', make: () => list() },
+  { name: '21a-list-check', page: 'score', query: '&look=list&station=red', make: () => list({ at: 180, state: 'scoring' }) },
+  { name: '21b-list-missing', page: 'score', query: '&look=list&station=red', make: () => list({ at: 180, state: 'scoring' }), tap: ['Send final'] },
+  { name: '21c-list-refused', page: 'score', query: '&look=list&station=red', make: () => list({ answers: { '/api/score/entry': refused } }), tap: ['+'] },
+  { name: '21d-list-refused-earlier', page: 'score', query: '&look=list&station=red', make: () => list({ answers: { '/api/score/entry': { ...refused, body: { ...refused.body, code: 'earlierRun' } } } }), tap: ['+'] },
+  { name: '22-hand-refused', page: 'score', make: () => list({ crew: true, station: scorer('red', true), answers: { '/api/score/entry': refused } }), tap: ['+1', 'LOOK'] },
+  { name: '23-head-start', page: 'ref', make: () => ({ at: null, state: 'scheduled', answers: jobs({ code: 'takeOver', says: 'Another device is the head referee.' }) }) },
+  { name: '23-head-pin', page: 'ref', make: () => ({ at: null, state: 'scheduled', answers: jobs({ code: 'pinWrong', says: 'That PIN is not right.' }) }) },
+  { name: '23a-head-take-over', page: 'ref', make: () => ({ at: null, state: 'scheduled', answers: jobs({ code: 'takeOver', says: 'Another device is the head referee.' }) }), tap: ['START'] },
+  { name: '23b-pick-a-place', page: 'ref', make: () => ({ at: null, state: 'scheduled', answers: { '/api/referee/context': { status: 403, body: { ok: false, code: 'noPlace', says: 'Pick your place.', seats: [{ seatId: 'ref1', label: 'RED NEAR' }, { seatId: 'ref2', label: 'BLUE NEAR', free: false }] } } } }) },
 ];

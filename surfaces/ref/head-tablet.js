@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { TWICE_MS, ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { callId, unsent, withCalls, withCards } from './calls.js';
@@ -228,7 +228,7 @@ export function startHead(app, o) {
   /** @param {any} f @param {boolean} removed */
   const remove = (f, removed) => {
     calls.add('/api/foul/remove', { foulId: f.foulId, matchKey: key(), version: f.version, removed }, `${words(f)}, ${removed ? 'removed' : 'put back'}`);
-    shut(300);
+    shut(TWICE_MS);
     redraw();
   };
   /** @param {any} f */
@@ -272,7 +272,8 @@ export function startHead(app, o) {
   const top = (st = offline ? 'link' : '') => bar({
     who: 'HEAD REFEREE', match: m()?.short ?? '', st,
     link: !offline,
-    right: [m()?.state === 'running' || pubOf()?.state === 'running' || ui.stopping ? stopBtn() : crew() && m()?.state !== 'aborted' ? btn('hld', () => open({ kind: 'places' }), icon('ppl'), 'PLACES') : null],
+    // STOP keeps its own place, so a tap on PLACES never lands on a STOP that just came.
+    right: m()?.state === 'running' || pubOf()?.state === 'running' || ui.stopping ? [stopBtn()] : [crew() && m()?.state !== 'aborted' ? btn('hld', () => open({ kind: 'places' }), icon('ppl'), 'PLACES') : null, h('span', { class: 'stm-room' })],
   });
   /** @param {boolean} [beside] next to a question box, which covers the bar */
   const stopBtn = (beside = false) => {
@@ -388,7 +389,8 @@ export function startHead(app, o) {
     }
     for (const x of cards()) {
       out.push(cardRow(x));
-      if (x.noMajorFoul) out.push(h('div', { class: 'r ask' }, h('span', { class: 'hi7' }, icon('flag')), h('span', { class: 'to' }, `${x.rule.code} IS ALSO A MAJOR FOUL`), btn('', () => { addFoul(x.side, 'major', x.team, x.rule.code); redraw(); }, icon('plus'), `ADD IT, +${m().points.major} ${other(x.side).toUpperCase()}`)));
+      // The foul is on its way once it is added here, also with no link.
+      if (x.noMajorFoul && !liveFouls().some((f) => f.side === x.side && f.kind === 'major')) out.push(h('div', { class: 'r ask' }, h('span', { class: 'hi7' }, icon('flag')), h('span', { class: 'to' }, `${x.rule.code} IS ALSO A MAJOR FOUL`), btn('', () => { addFoul(x.side, 'major', x.team, x.rule.code); redraw(); }, icon('plus'), `ADD IT, +${m().points.major} ${other(x.side).toUpperCase()}`)));
     }
     return out;
   };
@@ -456,7 +458,7 @@ export function startHead(app, o) {
       middle = [
         h('section', { class: 'tl2', style: `--top:${at}px` }, ...m().sides.map((/** @type {any} */ s) => {
           const t = total[s.id] ?? { minor: 0, major: 0 };
-          return h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`), h('span', { class: 'gv' }, `+${t.minor * m().points.minor + t.major * m().points.major} ${other(s.id).toUpperCase()}`)), ...(/** @type {const} */ (['minor', 'major'])).map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), named('One less', btn('gh', busy || t[k] < 1 ? null : () => void setTotal(s.id, k, t[k] - 1, t[k]), icon('minus'))), h('b', { class: 'num' }, String(t[k])), named('One more', btn('act', busy ? null : () => void setTotal(s.id, k, t[k] + 1, t[k]), icon('plus'))))));
+          return h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`), h('span', { class: 'gv' }, `+${t.minor * m().points.minor + t.major * m().points.major} ${other(s.id).toUpperCase()}`)), ...(/** @type {const} */ (['minor', 'major'])).map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', busy || t[k] < 1 ? null : () => void setTotal(s.id, k, t[k] - 1, t[k]), icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(t[k])), repeats(named('One more', btn('act', busy ? null : () => void setTotal(s.id, k, t[k] + 1, t[k]), icon('plus'))), `${s.id} ${k} +1`))));
         })),
       ];
     } else if (none && !inside.length) {
@@ -559,7 +561,7 @@ export function startHead(app, o) {
     const rot = f.rotation;
     const step = (/** @type {'qualification' | 'playoff'} */ k, /** @type {string} */ label) => {
       const set = (/** @type {number} */ n) => void act('rotation', '/api/crew/rotation', { fieldId: f.fieldId, qualification: rot.qualification, playoff: rot.playoff, [k]: n });
-      return h('div', { class: 'stp' }, h('span', {}, label), named('Less', btn('', busy || rot[k] < 1 ? null : () => set(rot[k] - 1), icon('minus'))), h('b', { class: 'num' }, rot[k] === 0 ? 'NEVER' : rot[k] === 1 ? 'EVERY MATCH' : `EVERY ${rot[k]}`), named('More', btn('', busy || rot[k] >= 20 ? null : () => set(rot[k] + 1), icon('plus'))));
+      return h('div', { class: 'stp' }, h('span', {}, label), repeats(named('Less', btn('', busy || rot[k] < 1 ? null : () => set(rot[k] - 1), icon('minus'))), `${k} -1`), h('b', { class: 'num' }, rot[k] === 0 ? 'NEVER' : rot[k] === 1 ? 'EVERY MATCH' : `EVERY ${rot[k]}`), repeats(named('More', btn('', busy || rot[k] >= 20 ? null : () => set(rot[k] + 1), icon('plus'))), `${k} +1`));
     };
     // Around the field, seen from above with the scoring table at the bottom and blue on the left.
     const way = (/** @type {'clockwise' | 'counterclockwise'} */ d, /** @type {string} */ label) => btn(rot.direction === d ? 'on' : '', busy || rot.direction === d ? null : () => void act('rotation', '/api/crew/rotation', { fieldId: f.fieldId, qualification: rot.qualification, playoff: rot.playoff, direction: d }), label);
@@ -594,7 +596,7 @@ export function startHead(app, o) {
           const why = ['Wrong team', 'Wrong card or rule', 'No card after a second look'][b.on];
           calls.add('/api/card/take-back', { cardId: b.card.cardId, version: b.card.version, reason: why }, `Take back the card of ${b.card.team ?? b.card.side.toUpperCase()}`);
           close();
-        }, icon('undo'), 'TAKE BACK')));
+        }, icon('undo'), 'TAKE BACK THE CARD')));
       case 'without': {
         const p = b.who;
         return ask(`Go without ${p.label}?`, '', h('div', { class: 'hv' }, p.scorer
@@ -603,7 +605,7 @@ export function startHead(app, o) {
       }
       case 'zero': {
         const v = rv.view;
-        return ask(`Count 0 for ${b.label}?`, m().short, h('div', { class: 'hv' }, h('div', {}, h('span', { class: 'wa2' }, icon('warn')), `${some(b.lost.paths.length, 'number')} nobody sent will be 0 or NO.`)), two(cancel, btn('rm', () => { close(); void act('adjust', '/api/review/adjust', { matchKey: key(), values: b.lost.zeros, saw: sawValues(b.lost.paths, v.entries), reason: `${b.label} lost, counted as zero` }); }, 'COUNT 0')));
+        return ask(`Count 0 for ${b.label}?`, m().short, h('div', { class: 'hv' }, h('div', {}, h('span', { class: 'wa2' }, icon('warn')), `${some(b.lost.paths.length, 'number')} nobody sent will be 0 or NO.`)), h('div', { class: 'da two3' }, btn('rm', () => { close(); void act('adjust', '/api/review/adjust', { matchKey: key(), values: b.lost.zeros, saw: sawValues(b.lost.paths, v.entries), reason: `${b.label} lost, counted as zero` }); }, 'COUNT 0'), cancel));
       }
       case 'first':
         return firstBox(b, cancel, two);

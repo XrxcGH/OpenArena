@@ -10,6 +10,7 @@
 import { connect, fetchSeason, showEmergency } from './client.js';
 import { coreClock } from './core-clock.js';
 import { h } from './dom.js';
+import { TWICE_MS, guardPresses, shut } from './guard.js';
 import { icon } from './icons.js';
 import { stationLabel, sideLabel } from './model.js';
 import { SAYS } from './says.js';
@@ -223,9 +224,12 @@ export function startTablet(options) {
   let status = 'connecting';
   /** @type {any} */
   let last = null;
+  guardPresses(document);
   const emergency = document.getElementById('emergency');
   /** @param {any} state */
   const show = (state) => {
+    // The band pushes the page down or lets it up again: no tap counts just then.
+    if (last && JSON.stringify(last.alerts?.emergency ?? null) !== JSON.stringify(state.alerts?.emergency ?? null)) shut(TWICE_MS);
     last = state;
     tabletPub = state;
     // The safety band first, before anything below can throw.

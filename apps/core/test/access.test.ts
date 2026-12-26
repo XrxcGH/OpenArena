@@ -37,6 +37,17 @@ describe('the admin code and lockouts', () => {
     expect(store.lockouts()).toHaveLength(1);
   });
 
+  it('gives the end of a lock on the clock of the event, not of this computer', async () => {
+    const at = (timeZone: string) => new AccessStore(new MachineStore(join(dir, `tz-${timeZone.slice(-5)}`)), () => new Date('2027-02-06T19:20:00Z'), async () => undefined, { timeZone: () => timeZone });
+    for (const [zone, time] of [['America/New_York', '2:'], ['Asia/Tokyo', '4:']] as const) {
+      const s = at(zone);
+      await s.setCode('Otter-Pine-5');
+      for (let i = 0; i < 5; i += 1) await s.check('deviceAAAAAAAAAAAAAA', 'wrong');
+      const locked = await s.check('deviceAAAAAAAAAAAAAA', 'Otter-Pine-5');
+      expect(locked).toMatchObject({ ok: false, says: expect.stringContaining(`locked out until ${time}`) });
+    }
+  });
+
   it('doubles the lock on repeat, up to the cap', async () => {
     t += FIRST_LOCK_MS + 1;
     for (let i = 0; i < 5; i += 1) await store.check('deviceAAAAAAAAAAAAAA', 'wrong');

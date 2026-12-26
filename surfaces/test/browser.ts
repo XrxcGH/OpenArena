@@ -51,6 +51,8 @@ export interface Display {
   resize(size: Size): Promise<void>;
   /** Cuts the page's link to the core, and waits for its Reconnecting band. */
   drop(): Promise<void>;
+  /** A tap of a finger at this point of the page. */
+  tap(x: number, y: number): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
   screenshot(): Promise<Buffer>;
@@ -156,7 +158,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      const ready = page === 'ref' || page === 'score' ? '.stage .tb' : '.arena, #selection';
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb, .fs-work .totals, .fs-work .sc-match, .fs-work .empty-sub, .fs-signin' : '.arena, #selection';
       await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
     },
     async visit(url, size, ready, cookies) {
@@ -190,6 +192,9 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = true;
       for (const ws of feed.clients) ws.terminate();
       await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
+    },
+    async tap(x, y) {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

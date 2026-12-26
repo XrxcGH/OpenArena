@@ -19,11 +19,10 @@
 .scorer .sc-list, .scorer .sc-match { display: grid; gap: 14px; }
 .scorer .sc-list:empty, .scorer .fs-notices:empty { display: none; }
 .scorer .sc-pick:has(> .fs-hidden + .fs-hidden) { display: none; }
-/* With rows on the page, everything that comes and goes sits under them, and the emergency band covers the side strip instead of pushing the rows. */
+/* With rows on the page, everything that comes and goes sits under them. Only the emergency band pushes them: it covers no team, clock or score. */
 .scorer .has-rows > .fs-held-list { order: 1; }
 .scorer .has-rows > .sc-pick { order: 2; }
 .scorer .has-rows > .fs-notices { order: 3; }
-.scorer:has(.sc-match) .fs-emergency { position: fixed; left: 0; right: 0; }
 
 .scorer .tlabel { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); }
 .scorer .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
@@ -58,10 +57,10 @@
 .scorer .frow { display: flex; align-items: center; gap: var(--space-3); min-height: 68px; border-bottom: 1px solid var(--border); }
 .scorer .frow:last-child { border-bottom: 0; }
 .scorer .frow .side-tag { flex: 0 0 150px; display: inline-flex; flex-direction: column; min-width: 0; }
-.scorer .frow .side-tag b { font: 700 18px/1.1 var(--font-mono); }
-.scorer .frow .side-tag span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scorer .frow .fl { flex: 1 1 auto; min-width: 0; font-size: 17px; font-weight: 500; }
-.scorer .frow .fl small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.scorer .frow .side-tag b { font: 700 18px/24px var(--font-mono); }
+.scorer .frow .side-tag span { font-size: 15px; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scorer .frow .fl { flex: 1 1 auto; min-width: 0; font-size: 17px; line-height: 24px; font-weight: 500; }
+.scorer .frow .fl small { display: block; font-size: 15px; line-height: 20px; font-weight: 400; color: var(--text-2); }
 .scorer .frow .ctl { flex: none; display: inline-flex; }
 .scorer .frow .v { flex: none; min-width: 3ch; font: 700 22px/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 .scorer .frow .cell { flex: none; display: grid; justify-items: end; align-items: center; }
@@ -72,12 +71,15 @@
 .scorer .card-body[data-locked] .v { color: var(--text-2); }
 
 /* Counter: minus, value, plus. */
-.scorer .fs-count button { min-width: 64px; min-height: 56px; font-size: 26px; padding: 0; }
-.scorer .fs-count output { min-width: 80px; font-size: 28px; }
+.scorer .fs-count button { min-width: 64px; min-height: 56px; font-size: 26px; padding: 0 0 3px; }
+.scorer .fs-count output { min-width: 80px; }
+.scorer .fs-count output, .scorer .fs-count .fs-count-input { font-size: 28px; }
 
 /* Segmented choice and Yes / No: the pack's words, one pressed. */
 .scorer .seg { gap: 3px; padding: 3px; border-radius: var(--radius-md); }
 .scorer .fs-work .seg button { min-height: 50px; min-width: 78px; padding: 0 var(--space-4); font: 600 16px/1 var(--font-ui); color: var(--text-2); border-radius: var(--radius-xs); }
+/* Counted as it stands, but nobody tapped it. */
+.scorer .fs-work .frow[data-untouched] .seg button[aria-pressed='true']:not(:focus-visible) { background: transparent; color: var(--text-2); outline: 2px dashed var(--border-input); outline-offset: -2px; }
 .scorer .fs-work .seg button[aria-pressed='true'] { background: var(--btn-primary-bg); color: var(--btn-primary-text); }
 
 /* The band's place: the hidden copies hold it at the height of its tallest line, so a new line moves no row. A line longer still scrolls inside it. */
@@ -89,6 +91,7 @@
 .scorer .sc-now { display: flex; flex-direction: column; gap: var(--space-2); }
 .scorer .sc-slot > .sc-now { position: absolute; inset: 0; overflow-y: auto; }
 .scorer .sc-now > .band { flex: 1; align-items: center; }
+.scorer .sc-now > .band .g { padding-top: 0; margin-top: -2px; }
 
 /* Bands: entry open, check, sent, sent back, offline, closed. */
 .scorer .band { display: flex; align-items: flex-start; gap: var(--space-3); padding: 14px var(--space-4); border-radius: var(--radius-sm); font-size: 16px; overflow-wrap: anywhere; }
@@ -136,7 +139,7 @@
 .scorer .sc-missing ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; max-height: 40vh; overflow-y: auto; }
 .scorer .sc-missing li { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
 .scorer .sc-missing li b { font-family: var(--font-mono); }
-.scorer .sc-missing-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
+.scorer .sc-missing-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); }
 
 /* A phone: the side strip and each row take two lines, and the bottom bar stacks. */
 @media (max-width: 640px) {
