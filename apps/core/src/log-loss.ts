@@ -4,7 +4,7 @@
  */
 
 import type { AnyEnvelope } from '@openarena/event-log';
-import { andList, lossAsks, says, type LogDamage } from '@openarena/domain';
+import { andList, lossAsks, says, type LogDamage, type Yes, type YesWho } from '@openarena/domain';
 import type { ApiRoute } from './allinone/api.js';
 
 export const LOSS_SECTION = 'logLoss';
@@ -13,6 +13,8 @@ interface Choice {
   section: string;
   action: 'goOn' | 'lost';
   losses: Array<{ file: string; lastGoodSeq: number; matches: string[] }>;
+  /** Who said that they are lost (two-yes.ts). */
+  yes?: Record<YesWho, Yes>;
 }
 
 /** The losses with what was decided about each. A result that goes missing after a decision is a new loss, so it warns again. */
@@ -47,11 +49,12 @@ export const LOSS_API_ROUTES: ApiRoute[] = [
     path: '/api/log/loss',
     roles: ['desk', 'admin', 'official'],
     loopbackOnly: false,
-    says: 'Records that the event goes on without lost results, or that they are lost.',
+    says: 'Records that the event goes on without lost results.',
     handle: (d, c) => {
       const { action } = c.body;
       const loss = d.loss;
-      if (!loss || (action !== 'goOn' && action !== 'lost')) return { status: 400, body: { ok: false, says: 'Choose to go on, or that the results are lost.' } };
+      if (action === 'lost') return { status: 409, body: { ok: false, says: 'The event lead and the head referee say together that results are lost.' } };
+      if (!loss || action !== 'goOn') return { status: 400, body: { ok: false, says: 'Choose to go on without the lost results.' } };
       const losses = loss.losses().map((l) => ({ file: l.file, lastGoodSeq: l.lastGoodSeq, matches: l.missingMatches ?? [] }));
       if (losses.length > 0) loss.log({ section: LOSS_SECTION, action, losses, byRole: c.actor.roles[0] ?? 'desk' });
       return { status: 200, body: { ok: true } };

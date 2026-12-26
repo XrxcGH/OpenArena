@@ -19,6 +19,7 @@ import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
 import { LOSS_API_ROUTES, lossQuestion, type LossDeps } from '../log-loss.js';
+import { AGREE_API_ROUTES, type TwoYes } from '../two-yes.js';
 import { PLAYOFF_API_ROUTES } from './playoffs-api.js';
 import type { Playoffs } from './playoffs.js';
 import { CREW_API_ROUTES, headGate } from './crew-api.js';
@@ -65,6 +66,8 @@ export interface ApiDeps {
   playoffs?: Playoffs;
   /** Results the event log lost (log-loss.ts); absent where nobody asks about them. */
   loss?: LossDeps;
+  /** What the event lead and the head referee decide together (two-yes.ts). */
+  yes?: TwoYes;
   /** The pit layout; absent where the core keeps none. */
   pits?: Pits;
   /** The head referee PIN and the join links; absent where the core runs no crew. */
@@ -225,6 +228,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   ...BACKUP_API_ROUTES,
   ...READINESS_API_ROUTES,
   ...LOSS_API_ROUTES,
+  ...AGREE_API_ROUTES,
 ];
 
 function scoreContext(d: ApiDeps, c: Ctx): Reply {

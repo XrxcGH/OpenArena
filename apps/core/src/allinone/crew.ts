@@ -405,6 +405,12 @@ export class Crew {
     if (fieldId) this.#headSeen.set(fieldId, this.#ms());
   }
 
+  /** Where the head referee can say yes: on a linked tablet, on one with no link now, or only at the desk. */
+  headTablet(): 'here' | 'away' | 'none' {
+    if (this.setup?.headReferee !== 'tablet') return 'none';
+    return this.setup.fields.some((f) => this.slice?.heads[f.fieldId] && this.#link(this.#headSeen.get(f.fieldId)) === 'here') ? 'here' : 'away';
+  }
+
   #headJob(actor: Actor, fieldId: string): HeadJob {
     if (this.setup?.headReferee === 'desk') return { mode: 'desk', holder: has(actor, 'official', 'desk') ? 'you' : 'other', link: 'here', lastSeenMsAgo: null };
     const at = this.#headSeen.get(fieldId);

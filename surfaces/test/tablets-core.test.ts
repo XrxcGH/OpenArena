@@ -213,12 +213,31 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     expect(blue!.score).toBe(5 + 15);
     expect(red!.score).toBe(25 + 30 + 15);
 
+    // The event level was wrong. The event lead says yes at the desk, and this tablet asks the head referee.
+    const level = { kind: 'recount', change: { key: 'event.tier', value: 'districtChampionship' }, reason: 'The level was wrong' };
+    await ok(on('desk').post('/api/agree/yes', { ...level, who: 'eventLead', adminCode: CODE }));
+    await says('Count the ranking again?');
+    await shot('head-agree');
+    await press('NO');
+    for (let i = 0; i < 50 && (await text()).includes('Count the ranking again?'); i += 1) await wait(100);
+    expect(core.state().scoring.recounts).toBeUndefined();
+    await ok(on('desk').post('/api/agree/yes', { ...level, who: 'eventLead', adminCode: CODE }));
+    await says('Count the ranking again?');
+    await press('YES, COUNT AGAIN');
+    for (let i = 0; i < 50 && !core.state().scoring.recounts; i += 1) await wait(100);
+    expect(core.state().scoring.recounts).toMatchObject([{ level: 'districtChampionship' }]);
+    // A question that is open when the next match loads goes off the page.
+    await ok(on('desk').post('/api/agree/yes', { ...level, change: { key: 'event.tier', value: 'standard' }, who: 'eventLead', adminCode: CODE }));
+    await says('Count the ranking again?');
+
     // The next match: STOP answers at once, also in the first second of the page.
     const second = core.state().matches.order[1]!;
     await ok(on('desk').post('/api/match/load', { matchKey: second }));
     for (const s of ['ref1', 'ref2', 'ref3', 'ref4']) await ok(on(s).get('/api/referee/context'));
     for (const s of ['redScorer', 'blueScorer']) await ok(on(s).post('/api/score/presence', { stationId: s }));
     await ok(on('desk').post('/api/match/start', { matchKey: second }));
+    await says('STOP MATCH');
+    expect(await text()).not.toContain('Count the ranking again?');
     await b.run(`new Promise((done) => { const look = () => { const el = document.querySelector('.stm'); if (el) { el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); document.body.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); done(); } else setTimeout(look, 5); }; look(); })`);
     for (let i = 0; i < 20 && core.state().matches.byKey[second]!.state !== 'aborted'; i += 1) await wait(50);
     expect(core.state().matches.byKey[second]!.state).toBe('aborted');

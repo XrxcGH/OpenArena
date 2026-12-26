@@ -175,12 +175,20 @@ export function startHead(app, o) {
       if (!crew() || headPage(crew()) !== 'match') {
         const c = await get('/api/crew');
         if (c.ok) crewPage = c;
-      }
+        askTwo(await get('/api/agree'));
+      } else if (ui.box?.kind === 'agree') ui.box = null;
       // Another device took the job over, or the desk does it now.
       const head = crew()?.head ?? fieldOf()?.head;
       if (head && head.holder !== 'you') return o.lost();
     }
     redraw();
+  };
+  /** What the event lead said yes to and the head referee did not answer yet. Never during a match, and never over another box. @param {any} r GET /api/agree */
+  const askTwo = (r) => {
+    if (!r.ok) return;
+    const q = r.youAreHead ? r.questions.find((/** @type {any} */ x) => x.yes.eventLead && !x.yes.headReferee) : null;
+    if (ui.box?.kind === 'agree' && ui.box.id !== q?.id) ui.box = null;
+    if (q && !ui.box) ui.box = { kind: 'agree', id: q.id, q };
   };
   /** Posts, says what went wrong, and asks again. @param {string} what @param {string} path @param {any} body @param {() => void} [done] */
   const act = async (what, path, body, done) => {
@@ -627,6 +635,11 @@ export function startHead(app, o) {
         return firstBox(b, cancel, two);
       case 'replay':
         return replayBox(b, cancel, two);
+      case 'agree': {
+        const { kind, id, title, lines } = b.q;
+        const say = (/** @type {string} */ path, /** @type {any} */ more) => (busy || offline ? null : () => void act('agree', path, { kind, id, ...more }, () => { ui.box = null; }));
+        return ask(title, 'The event lead said yes', ...lines.map((/** @type {string} */ x) => h('p', { style: 'font:600 24px/1.3 var(--body);overflow-wrap:anywhere' }, x)), two(btn('gh', say('/api/agree/no', {}), 'NO'), btn('go', say('/api/agree/yes', { who: 'headReferee' }), icon('check'), kind === 'recount' ? 'YES, COUNT AGAIN' : 'YES, THEY ARE LOST')));
+      }
       case 'places': {
         const f = fieldOf() ?? { fieldId: m()?.fieldId ?? '1', now: crew().now, next: crew().next, rotation: crew().rotation, closed: 'Places change between matches.' };
         return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, btn('go', close, 'DONE')));

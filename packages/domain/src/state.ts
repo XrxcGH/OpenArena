@@ -15,6 +15,7 @@ import type { CardRecord, Correction, Dispute, MatchResult, Standings } from './
 import type { LatchScope } from './robot.js';
 import type { StationEntry } from './scoring.js';
 import type { EventSettings } from './event.js';
+import type { RecountRecord } from './recount.js';
 import type { ScheduleDraft, ScheduleEdit } from './schedule.js';
 import type { TeamRecord } from './allinone/teams.js';
 import type { CrewSlice } from './allinone/crew.js';
@@ -91,6 +92,8 @@ export interface ScoringSlice {
   foulsChecked?: Record<string, { byRole: string; at: string }>;
   /** The role that committed each score ("desk", "official"). */
   committedBy?: Record<string, string>;
+  /** The times the ranking points were counted again, oldest first. Absent until the first one. */
+  recounts?: RecountRecord[];
 }
 
 /** The event's settings (event.json), as last saved through the log. */

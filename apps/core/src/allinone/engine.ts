@@ -1583,6 +1583,10 @@ export class Engine {
     return counted(this.standings().rows) !== counted(this.state.rankings.standings?.rows ?? []);
   }
 
+  rankingsBehind(): boolean {
+    return this.#rankingsBehind();
+  }
+
   /** Writes the rankings again when an earlier write of them failed; writes nothing when they are up to date. */
   catchUpRankings(): AnyEnvelope[] {
     return this.state.mode.fieldMode === 'allInOne' && this.#rankingsBehind() ? [this.#writeRankings()] : [];

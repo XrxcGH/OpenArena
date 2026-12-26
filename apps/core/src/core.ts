@@ -21,6 +21,7 @@ import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
 import { withChoices } from './log-loss.js';
+import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
@@ -853,6 +854,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     logChange: (data) => void engine.writeDesk('desk.config.changed', data, data.byRole),
   };
+  const loss = { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) };
   const apiDeps = {
     engine,
     packs,
@@ -876,8 +878,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
     now: () => nowFn().getTime(),
     playoffs,
+    loss,
+    yes: new TwoYes({ engine, loss, now: () => nowFn().getTime(), events: () => log.all(), setupChanged: afterSetupChange }),
     pits: new Pits({ append, state: readable }, engine),
-    loss: { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) },
     crewAccess,
     day: new Day({ append, state: readable, now: nowFn }, engine),
   };

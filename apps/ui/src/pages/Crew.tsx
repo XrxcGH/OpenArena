@@ -399,7 +399,7 @@ function JoinDialog({ seat, path, onClose }: { seat: JoinSeat; path: string; onC
   );
 }
 
-function PinDialog({ set, onClose }: { set: boolean; onClose: () => void }) {
+export function PinDialog({ set, onClose }: { set: boolean; onClose: () => void }) {
   const act = useAction();
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');

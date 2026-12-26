@@ -1,0 +1,109 @@
+/* Two people say yes: one box for each, green with a check once it is said. Tokens only. */
+.two {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-top: var(--space-4);
+}
+.two p {
+  margin: 0;
+}
+.two-lead {
+  font-weight: 600;
+}
+.two-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+}
+.two-box {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+  padding: var(--space-4);
+  background: var(--panel-2);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.two-box.yes {
+  border-color: var(--go);
+}
+.two-box h3 {
+  margin: 0;
+  font: 800 19px/1 var(--font-head);
+}
+.two-box form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+.two-said {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--go);
+  font-weight: 700;
+}
+.two-no {
+  color: var(--warn);
+  font-weight: 600;
+}
+/* The recount: what was wrong as big choices, then every rank that moves. */
+.rc-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+.rc-list label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.rc-list label:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.rc-list legend {
+  padding: 0 0 var(--space-2);
+  font-weight: 700;
+}
+.rc-list small {
+  display: block;
+  color: var(--text-2);
+}
+.rc-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.rc-moves li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 6px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.rc-moves .up {
+  color: var(--go);
+  font-weight: 700;
+}
+.rc-moves .down {
+  color: var(--warn);
+  font-weight: 700;
+}
