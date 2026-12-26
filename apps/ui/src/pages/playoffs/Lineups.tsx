@@ -28,7 +28,7 @@ export function Lineups({ state, act, middle }: { state: OpenArenaState; act: Re
           setFrom(null);
           if (from.team === team) return;
           const next = row.map((t) => (t === team ? from.team : t === from.team ? team : t)).slice(0, play.length);
-          if (next.join() !== play.join()) void act.run('/api/playoffs/lineup', { alliance: a.alliance, teams: next });
+          if (next.join() !== play.join()) void act.run('/api/playoffs/lineup', { alliance: a.alliance, teams: next, saw: play });
         };
         return (
           <div key={a.alliance} className="ps-lineup" role="group" aria-label={`Alliance ${a.alliance}`}>

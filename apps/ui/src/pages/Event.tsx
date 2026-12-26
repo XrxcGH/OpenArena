@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HOST_KIND_LABELS, modeBadge, modeSwitchEffects, modeSwitchRefusal, says, type StoredEvent } from '@openarena/domain';
+import { HOST_KIND_LABELS, modeBadge, modeSwitchEffects, modeSwitchRefusal, says, settingLock, type StoredEvent } from '@openarena/domain';
 import type { FieldMode } from '@openarena/event-log';
 import { post, useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
@@ -49,7 +49,7 @@ export function EventPage({ state }: PageProps) {
       ) : open === 'details' ? (
         <Card title="Event details">
           <AdminGate what="change the event details">
-            <EventDetails key={event.eventKey} event={event} />
+            <EventDetails key={event.eventKey} event={event} state={state} />
           </AdminGate>
         </Card>
       ) : open === 'system' ? (
@@ -96,7 +96,14 @@ const keptFor = (event: StoredEvent): Partial<StoredEvent> => (kept?.eventKey ==
 /** These fields of an event. A field it does not have is null, so the core can still compare it. */
 const only = (event: Partial<StoredEvent>, keys: string[]): Partial<StoredEvent> => Object.fromEntries(keys.map((k) => [k, event[k as keyof StoredEvent] ?? null]));
 
-function EventDetails({ event }: { event: StoredEvent }) {
+/** The next field: the lowest number that no field has. */
+export function newField(fields: StoredEvent['fields']): StoredEvent['fields'][number] {
+  let n = 1;
+  while (fields.some((f) => f.fieldId === String(n))) n += 1;
+  return { fieldId: String(n), label: `Field ${n}` };
+}
+
+function EventDetails({ event, state }: PageProps & { event: StoredEvent }) {
   const { refresh, toast } = useDesk();
   // Only what was typed here is kept and sent, so a save never puts back what another desk changed.
   const [typed, setTyped] = useState<Partial<StoredEvent>>(() => keptFor(event));
@@ -108,6 +115,7 @@ function EventDetails({ event }: { event: StoredEvent }) {
   };
   const unsaved = Object.keys(typed).length > 0;
   const draft = { ...event, ...typed };
+  const lock = settingLock({ lock: 'schedule' }, state);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -135,9 +143,27 @@ function EventDetails({ event }: { event: StoredEvent }) {
       {draft.fields.map((f, i) => (
         <div key={f.fieldId} className="field-row">
           <label htmlFor={`ev-field-${i}`}>{draft.fields.length === 1 ? 'Field name' : `Name of field ${i + 1}`}</label>
-          <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => type({ fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) })} />
+          <div className="row">
+            <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => type({ fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) })} />
+            {lock.open && draft.fields.length > 1 ? (
+              <button type="button" className="btn" aria-label={`Remove ${f.label || `field ${i + 1}`}`} title="Remove" onClick={() => type({ fields: draft.fields.filter((x) => x.fieldId !== f.fieldId) })}>
+                <Icon name="x" />
+              </button>
+            ) : null}
+          </div>
         </div>
       ))}
+      <div className="field-row">
+        {lock.open ? (
+          <div>
+            <button type="button" className="btn" onClick={() => type({ fields: [...draft.fields, newField(draft.fields)] })}>
+              <Icon name="plus" /> Add a field
+            </button>
+          </div>
+        ) : (
+          <p className="hint">The schedule is published for {event.fields.length === 1 ? 'this field' : 'these fields'}. A field can get another name. None can be added or removed.</p>
+        )}
+      </div>
       <div className="actions end">
         {unsaved ? <span className="hint">Not saved yet</span> : null}
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>

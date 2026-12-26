@@ -6,8 +6,8 @@
  * byte-identical canonical JSON.
  */
 
-import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
-import { initialState, withCorrectedBracket, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
+import { canonicalize, type AnyEnvelope, type MatchLoaded } from '@openarena/event-log';
+import { initialState, nextMatchState, wasStarted, withCorrectedBracket, withNewLineup, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { BUILTIN_PACKS } from '../allinone/packs.js';
 import { alertsSlice } from './slices/alerts.js';
@@ -54,7 +54,15 @@ export const SLICES: Slices = {
 /** The playoff formats of the event's season, for a bracket saved without its finals rule. */
 const seasonFormats = (state: OpenArenaState) => BUILTIN_PACKS.find((p) => p.packId === state.event?.settings?.seasonPackId)?.playoffFormats;
 
+/** A match that was started is a replay at every later load. An earlier version forgot it at the second one. */
+function stillReplay(state: OpenArenaState, ev: AnyEnvelope): AnyEnvelope {
+  const d = ev.data as unknown as MatchLoaded;
+  const record = state.matches.byKey[d.matchKey];
+  return d.isReplay || !record || !wasStarted(record) || !nextMatchState(record.state, 'load').ok ? ev : { ...ev, data: { ...ev.data, isReplay: true } };
+}
+
 export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
+  if (ev.type === 'match.loaded') ev = stillReplay(state, ev);
   const next = { ...state };
   const format = state.playoffs?.bracket.format ?? null;
   for (const key of Object.keys(SLICES) as Key[]) {
@@ -64,6 +72,7 @@ export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   if (crew) next.crew = crew;
   // A bracket an earlier version published names no finals rule; it is worked out here.
   if (ev.type === 'playoff.bracket.published') return withPlayoffRules(next, seasonFormats(next));
+  if (ev.type === 'alliances.final' || ev.type === 'alliances.lineup.set') return withNewLineup(next, ev);
   // A log from before the outcome was stored names no disqualification that decided a playoff match; it is worked out here.
   if (ev.type === 'score.final') return withPlayoffOutcomes(next);
   if (ev.type !== 'score.corrected') return next;

@@ -52,7 +52,7 @@ async function open(shell: (typeof SHELLS)[number]) {
   vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('window', { addEventListener: () => undefined });
-  vi.stubGlobal('document', { documentElement: new El('html'), createElement: (t: string) => new El(t), getElementById: (id: string) => (id === 'emergency' ? plate : null), body: new El('body') });
+  vi.stubGlobal('document', { documentElement: new El('html'), createElement: (t: string) => new El(t), createTextNode: (t: string) => t, getElementById: (id: string) => (id === 'emergency' ? plate : null), body: new El('body') });
   vi.stubGlobal('fetch', (url: string) => new Promise((done) => url === '/api/public-state' && waiting.push((s) => done({ ok: true, json: async () => structuredClone(s) }))));
   const drawn: any[] = [];
   const scores: any[] = [];
@@ -83,6 +83,15 @@ async function open(shell: (typeof SHELLS)[number]) {
     ask: () => vi.advanceTimersByTimeAsync(60),
   };
 }
+
+it('marks a tablet of a made-up event, on every page of it (12-31)', async () => {
+  const p = await open('tablet');
+  FakeSocket.last.receive(hello(10));
+  await p.ask();
+  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, event: { name: 'SIMULATION FTC test event' } } as object));
+  await vi.advanceTimersByTimeAsync(0);
+  expect((document.body as unknown as El).textContent).toBe('SIMULATION');
+});
 
 describe.each(SHELLS)('the emergency plate on a %s page', (shell) => {
   const ready = async () => {

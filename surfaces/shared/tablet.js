@@ -169,6 +169,14 @@ export function yesNoControl(onPick, label) {
   };
 }
 
+/** Says that a made-up event of the simulator is not real, over any page. Its name starts with this word. @param {any} state */
+function markSimulation(state) {
+  const on = typeof state.event?.name === 'string' && state.event.name.startsWith('SIMULATION');
+  const mark = document.getElementById('tb-simulation');
+  if (on && !mark) document.body.append(h('div', { id: 'tb-simulation', class: 'tb-simulation' }, 'SIMULATION'));
+  else if (!on) mark?.remove();
+}
+
 /** @type {any} The last public state the tablet shell saw, or null before the first. */
 let tabletPub = null;
 /** @type {Set<(state: any) => void>} */
@@ -230,6 +238,7 @@ export function startTablet(options) {
     tabletPub = state;
     // The safety band first, before anything below can throw.
     if (emergency) showEmergency(emergency, state.alerts.emergency);
+    markSimulation(state);
     options.onState(state, status);
     for (const fn of tabletListeners) {
       try {

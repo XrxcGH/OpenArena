@@ -65,7 +65,7 @@ async function open(name: string, o: { teams: number; matchesPerTeam: number; pa
   const set = await admin.post('/api/event/settings', { settings });
   expect(set.status, JSON.stringify(set.body)).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
-  const csv = ['number,displayName', ...Array.from({ length: o.teams }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+  const csv = ['number,displayName', ...Array.from({ length: o.teams }, (_, i) => `${(o.program === 'frc' ? 25501 : 99901) + i},Fixture Team ${i + 1}`)].join('\n');
   expect((await admin.post('/api/teams/import', { csv })).status).toBe(200);
   const gen = o.fit ? await admin.post('/api/schedule/fit', { ...o.fit, maxMatchesPerTeam: o.matchesPerTeam, seed: 'fixture', iterations: 2000 }) : await admin.post('/api/schedule/generate', { matchesPerTeam: o.matchesPerTeam, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
   const pub = await admin.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });

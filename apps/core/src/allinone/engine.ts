@@ -54,6 +54,7 @@ import {
   teamNumberProblem,
   unpostedMatches,
   unpostedPlayoffMatches,
+  wasStarted,
   HEAD_REFEREE_STATION,
   HOLD_SAYS,
   allPaths,
@@ -549,6 +550,8 @@ export class Engine {
       ].filter(Boolean);
       if (changed.length > 0) return refuse(`The settings changed after this schedule was made: ${changed.join(', ')}. Make the schedule again.`);
     }
+    const away = [...new Set(draft.matches.map((m) => m.fieldId))].filter((id) => !this.settings()!.fields.some((f) => f.fieldId === id));
+    if (away.length > 0) return refuse(`Field ${away.join(', ')} is no longer part of the event. Make the schedule again.`);
     // Check again against the team list now, in case it changed since the draft.
     const shape = shapeFromProfile(this.profile()!, this.settings()!.tables.map((t) => t.tableId));
     const quality = checkScheduleQuality(draft.matches, { ...draft.request }, shape);
@@ -680,7 +683,7 @@ export class Engine {
     // A correction whose bracket writes failed leaves the old alliances here until the bracket is updated.
     if (record.match.level !== 'qualification' && playoffWrites(this.state).some((w) => w.kind !== 'advance' && w.matchKey === record.match.matchKey)) return refuse(PLAYOFF_SAYS.updateFirst(matchName(record.match)));
     // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
-    const isReplay = record.state === 'replayPending' || record.startedAt !== null;
+    const isReplay = record.state === 'replayPending' || wasStarted(record);
     // A move whose write failed after the last post: the referees stand at their new places before this match is loaded.
     const moved = this.crew?.moveIfDue(fieldId) ?? [];
     const ev = this.#write(

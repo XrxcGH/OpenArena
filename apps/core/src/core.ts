@@ -1175,7 +1175,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const going = backupNow('manual');
         if (!(await endsWithin(going, PREPARE_UPDATE_MS))) return says('update.noBackup');
         const r = await going;
-        if (r && !r.ok) return says('update.noBackup');
+        if (r ? !r.ok : !home && backups.unread && !backups.target()) return says('update.noBackup');
       } catch {
         return says('update.noBackup');
       }

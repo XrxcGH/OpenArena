@@ -47,7 +47,7 @@ async function open(name: string, program: 'frc' | 'ftc', pack: string, teams: n
   const settings = { eventKey: `sel-${name}`, name: 'Shop scrimmage', shortName: 'Shop scrim', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: program, seasonPackId: pack, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] };
   await ok(admin, '/api/event/settings', { settings });
   await ok(admin, '/api/wizard/finish');
-  await ok(admin, '/api/teams/import', { csv: ['number,displayName', ...Array.from({ length: teams }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n') });
+  await ok(admin, '/api/teams/import', { csv: ['number,displayName', ...Array.from({ length: teams }, (_, i) => `${(program === 'frc' ? 25501 : 99901) + i},Fixture Team ${i + 1}`)].join('\n') });
   const gen = await admin.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 0, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 200 });
   await ok(admin, '/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true });
   const signIn = async (role: string) => {

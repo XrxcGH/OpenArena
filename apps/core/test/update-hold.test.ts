@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, says, updateWaitsFor, updateWaitsForPost, type OpenArenaState } from '@openarena/domain';
+import { BACKUP_SAYS, BackupStore } from '../src/allinone/backup.js';
 import type { RunningCore } from '../src/core.js';
 import { EventLibrary } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
@@ -149,6 +150,20 @@ describe('a running core', () => {
     expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
     expect(core.updateHold().backedUp).toBe(true);
     expect(existsSync(join(dir, 'events', 'shop-a', 'event.json'))).toBe(true);
+  });
+
+  it.each(['{"path":"E:', '{}', 'null'])('still backs up when the file that names the backup folder is damaged: %s (12-29)', async (text) => {
+    writeFileSync(join(dir, 'machine', 'backup.json'), text);
+    const store = new BackupStore(join(dir, 'machine'), { defaultPath: join(dir, 'backups') });
+    expect(store.target()).toMatchObject({ isDefault: true });
+    expect(store.targetWarnings(dir)).toContain(BACKUP_SAYS.unread);
+    expect(new BackupStore(join(dir, 'machine')).unread).toBe(true);
+    const { port } = core;
+    await core.close();
+    core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, now: () => now });
+    expect(core.updateHold().backsUp).toBe(true);
+    expect(await core.prepareUpdate(false)).toBeNull();
+    expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
   });
 
   it('refuses when a match is loaded while the backup waits for the disk', async () => {

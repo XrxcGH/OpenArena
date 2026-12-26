@@ -11,7 +11,7 @@ import { closeSync, createReadStream, openSync, readFileSync, renameSync, rmSync
 import { lstat, mkdir, open, readdir, rename, rm, stat, statfs } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { UpdateHold } from './supervisor.js';
-import { MOST_BYTES, ROOM_BYTES, SUMS_FILE, closeInstalls, installerArgs, installerName, isBeta, isNewer, parseVersion, pickRelease, startInstalls, sumOf, type Update, type UpdateSource } from './updatePlan.js';
+import { LOG_ROOM_BYTES, MOST_BYTES, ROOM_BYTES, SUMS_FILE, closeInstalls, installerArgs, installerName, isBeta, isNewer, parseVersion, pickRelease, startInstalls, sumOf, type Update, type UpdateSource } from './updatePlan.js';
 
 export const FIRST_CHECK_MS = 30_000;
 export const CHECK_EVERY_MS = 6 * 60 * 60_000;
@@ -102,6 +102,7 @@ export interface UpdaterDeps {
 }
 
 class WrongFile extends Error {}
+class DiskFull extends Error {}
 /** Why a download was stopped on purpose: a match, or a switch on the Settings page. */
 const HELD = 'held';
 const FROM_API = { Accept: 'application/vnd.github+json' };
@@ -185,6 +186,8 @@ export class Updater {
   /** A person asked for this download, so it runs with updates by itself off, and after a failed install. */
   #wanted = false;
   #wrong = 0;
+  /** The last download found too little disk space. */
+  #full = false;
   #installing = false;
   #sweep: string[] = [];
   #sweepTries = 0;
@@ -240,7 +243,7 @@ export class Updater {
       : this.#busy === 'loading' ? 'loading'
       : ready ? (hold?.event === 'inProgress' || hold?.waits ? 'waits' : 'ready')
       : newest && (failed?.version === newest.version || this.#wrong > 0) ? 'failed'
-      : newest ? (byItself || this.#wanted ? 'loading' : 'available')
+      : newest ? ((byItself && !this.#full) || this.#wanted ? 'loading' : 'available')
       : checkedAt ? 'upToDate' : 'notChecked';
     return {
       version: this.deps.version,
@@ -311,7 +314,9 @@ export class Updater {
     if (this.#sweep.length > 0) return void this.#sweepNow();
     if (this.#saved.byItself && this.#now() >= this.#nextCheck) return void this.check();
     const { newest, ready, failed } = this.#saved;
-    const mayLoad = this.#wanted || (this.#saved.byItself && failed?.version !== newest?.version && this.#wrong < MOST_WRONG);
+    // The disk belongs to the event while there is one.
+    const spare = !this.#full || (hold !== null && hold.event !== 'inProgress');
+    const mayLoad = this.#wanted || (spare && this.#saved.byItself && failed?.version !== newest?.version && this.#wrong < MOST_WRONG);
     if (newest && !ready && mayLoad && this.#now() >= this.#nextLoad) void this.#download(newest);
   }
 
@@ -363,6 +368,7 @@ export class Updater {
     this.#nextCheck = this.#now() + CHECK_EVERY_MS;
     if (byPerson) {
       this.#wrong = 0;
+      this.#full = false;
       this.#nextLoad = 0;
       this.#percent = 0;
     }
@@ -409,7 +415,10 @@ export class Updater {
     this.#tell();
     try {
       await mkdir(this.deps.dir, { recursive: true });
+      const have = await stat(part).then((s) => s.size, () => 0);
+      if ((await (this.deps.room ?? freeRoom)(this.deps.dir).catch(() => Infinity)) < u.size - have + LOG_ROOM_BYTES) throw new DiskFull();
       await this.#fill(u, part, stop);
+      this.#full = false;
       const sums = sumOf((await this.#text(this.deps.source.file(u.tag, SUMS_FILE), {}, MOST_SUMS_BYTES)) ?? '', u.name);
       if (sums !== u.sha256 || !(await this.#isRight(part, u))) throw new WrongFile();
       if (this.#saved.newest?.sha256 !== u.sha256) return;
@@ -427,8 +436,12 @@ export class Updater {
       } else if (stop.signal.reason === HELD) {
         // It goes on when the field is free.
         this.#nextLoad = 0;
-      } else if ((err as NodeJS.ErrnoException).code === 'ENOSPC') this.#says = 'The disk is full, so the update is not loaded. Free disk space. OpenArena tries again by itself.';
-      else this.#says = 'The download stopped. That is normal with a weak connection. It goes on by itself later.';
+      } else if (err instanceof DiskFull || (err as NodeJS.ErrnoException).code === 'ENOSPC') {
+        this.#full = true;
+        this.#wanted = false;
+        await rm(part, { force: true }).catch(() => undefined);
+        this.#says = 'The disk has too little free space for the update and the event log, so the update is not loaded. Free disk space, then press Load the update. OpenArena also tries again by itself when no event is in progress.';
+      } else this.#says = 'The download stopped. That is normal with a weak connection. It goes on by itself later.';
     } finally {
       this.#busy = null;
       this.#load = null;
@@ -502,6 +515,7 @@ export class Updater {
   want(): void {
     if (this.deps.notHere !== null || !this.#saved.newest || this.#saved.ready) return;
     this.#wanted = true;
+    this.#full = false;
     this.#wrong = 0;
     this.#nextLoad = 0;
     this.tick();

@@ -23,7 +23,7 @@ const HELP = `npm run simulate -- [choices]
                         selection, playoffs, awards.
   --port <number>       The core's port, 8890. The control page has the next one.
   --folder <path>       A new folder for the test event. Left out: one in the temporary folder.
-  --exit                Ends when the day is over. The exit code says if there were errors.
+  --exit                Ends when the day is over, or when a step fails twice. The exit code says if there were errors.
   --no-build            Uses OpenArena as it was built last.`;
 
 const { values: opt } = parseArgs({
@@ -155,6 +155,8 @@ const sim = new Simulation({
   teamCount,
   matchesPerTeam,
   speed,
+  // Nobody is there to help a step along, so a failed one ends the run.
+  onFail: opt.exit,
   onLine: (l) => console.log(`${new Date(l.at).toTimeString().slice(0, 8)}  ${l.who}: ${l.text}`),
 });
 if (opt.from) sim.pace.jump(opt.from);
@@ -198,7 +200,8 @@ Ctrl+C ends it.
 try {
   await sim.play();
 } catch (err) {
-  sim.fail(err.message);
+  // play() has said it already when a step failed.
+  if (!sim.errors.some((e) => e.text.endsWith(err.message))) sim.fail(err.message);
 }
 const missing = sim.view().steps.filter((s) => s.status === 'missing').map((s) => s.title);
 const todo = sim.view().steps.filter((s) => s.status === 'todo').map((s) => s.title);

@@ -2,9 +2,15 @@
 
 export type CsvCell = string | number | boolean | null | undefined;
 
-export function parseCsv(text: string): string[][] {
+export const parseCsv = (text: string): string[][] => readCsv(text).rows.map((r) => r.cells);
+
+/** The rows with the line of the file each starts on. `open`: the line of a quote that never closes, or null. */
+export function readCsv(text: string, separator = ','): { rows: Array<{ line: number; cells: string[] }>; open: number | null } {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  const rows: string[][] = [];
+  const rows: Array<{ line: number; cells: string[] }> = [];
+  let line = 1;
+  let rowLine = 1;
+  let quoteLine = 1;
   let row: string[] = [];
   let cell = '';
   let quoted = false;
@@ -15,7 +21,7 @@ export function parseCsv(text: string): string[][] {
   };
   const endRow = () => {
     endCell();
-    if (!(row.length === 1 && row[0] === '')) rows.push(row);
+    if (!(row.length === 1 && row[0] === '')) rows.push({ line: rowLine, cells: row });
     row = [];
   };
   while (i < src.length) {
@@ -31,18 +37,23 @@ export function parseCsv(text: string): string[][] {
         i += 1;
         continue;
       }
+      if (ch === '\n' || (ch === '\r' && src[i + 1] !== '\n')) line += 1;
       cell += ch;
       i += 1;
       continue;
     }
-    if (ch === '"' && cell === '') {
+    if (ch === '"' && cell.trim() === '') {
+      cell = '';
       quoted = true;
+      quoteLine = line;
       i += 1;
-    } else if (ch === ',') {
+    } else if (ch === separator) {
       endCell();
       i += 1;
     } else if (ch === '\r' || ch === '\n') {
       endRow();
+      line += 1;
+      rowLine = line;
       i += ch === '\r' && src[i + 1] === '\n' ? 2 : 1;
     } else {
       cell += ch;
@@ -50,7 +61,7 @@ export function parseCsv(text: string): string[][] {
     }
   }
   if (cell !== '' || row.length > 0) endRow();
-  return rows;
+  return { rows, open: quoted ? quoteLine : null };
 }
 
 const isFormula = (text: string): boolean => /^[=+@\t\r]/.test(text) || (text.startsWith('-') && !/^-\d+(\.\d+)?$/.test(text));
