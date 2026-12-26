@@ -5,6 +5,8 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { says } from '@openarena/domain';
+import { asking } from '../answers.js';
+import { Line } from '../folder.js';
 import { LogWriteError } from '../log.js';
 import { alertRoutes } from './alertRoutes.js';
 import { eventRoutes } from './eventRoutes.js';
@@ -16,7 +18,18 @@ import { ruleRoutes } from './ruleRoutes.js';
 import { sessionRoutes } from './sessionRoutes.js';
 import { settingsRoutes } from './settingsRoutes.js';
 
+/** Changes of event.json and teams.json: each is checked on what the one before it saved. */
+const EVENT_FILES = /^\/api\/(event|teams)\/|^\/api\/wizard\/finish$/;
+/** The admin code, and turning on what an easy one keeps off. */
+const CODES = /^\/api\/(codes\/change|wizard\/admin-code|settings\/experimental)$/;
+
 export function createDeskApi(deps: DeskDeps) {
+  const eventFiles = new Line();
+  const codes = new Line();
+  let turns = 0;
+  /** What a change waits for, or null: nothing that makes something safer waits for a save someone else asked for. */
+  const lineFor = (path: string, body: Record<string, unknown>): Line | null =>
+    EVENT_FILES.test(path) ? eventFiles : CODES.test(path) && body.ftcRobotControlUnverified !== false ? codes : null;
   const kit = createDeskKit(deps);
   const { routes } = kit;
   const deskInfo = createDeskInfo(deps);
@@ -45,13 +58,14 @@ export function createDeskApi(deps: DeskDeps) {
         const body = await readBody(req);
         if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
+        ctx.turn = turns += 1;
       }
-      const before = deps.state().meta.lastSeq;
       try {
-        await handler(ctx);
+        const line = method === 'POST' ? lineFor(url.pathname, ctx.body) : null;
+        await (line ? line.add(async () => handler(ctx)) : handler(ctx));
       } catch (err) {
         if (res.headersSent) throw err;
-        const partly = err instanceof LogWriteError && deps.state().meta.lastSeq !== before;
+        const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;
         refuse(ctx, 500, partly ? says('log.partlySaved') : err instanceof SavedNotLogged || err instanceof LogWriteError || err instanceof SetupWriteError ? err.message : 'OpenArena hit an error answering this request. Try again.');
       }
     },

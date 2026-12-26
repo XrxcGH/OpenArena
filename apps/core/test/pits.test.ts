@@ -229,7 +229,9 @@ describe('who can see pits', () => {
     const again = await link(seq);
     expect(await publicTexts()).not.toMatch(PIT_DATA);
     expect([...l.got, ...again.got].join('\n')).not.toMatch(PIT_DATA);
-    expect(l.reloads()).toBe(0);
+    // Once, for the setup that the link from 0 was sent past. The swap asks nobody to look again.
+    expect(l.reloads()).toBe(1);
+    expect(again.reloads()).toBe(0);
     l.ws.close();
     again.ws.close();
     expect((await new Device(base).get('/api/export/pits.csv')).status).toBe(401);

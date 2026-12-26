@@ -8,7 +8,7 @@
  *   exports/    result exports
  */
 
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { access, close, closeSync, existsSync, fstat, fsync, fsyncSync, mkdir, mkdirSync, open, openSync, readFile, readFileSync, rename, renameSync, rm, rmSync, truncate, write, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
@@ -19,6 +19,11 @@ export class EventFolder {
   ensure(): void {
     mkdirSync(this.root, { recursive: true });
     for (const part of FOLDER_PARTS) mkdirSync(join(this.root, part), { recursive: true });
+  }
+
+  /** ensure, without holding up the core's thread. */
+  async ensureLater(): Promise<void> {
+    for (const part of FOLDER_PARTS) await makeDirLater(join(this.root, part));
   }
 
   path(...parts: string[]): string {
@@ -41,9 +46,12 @@ export class EventFolder {
   }
 
   writeJson(name: string, value: unknown): void {
-    atomicWrite(this.path(name), `${JSON.stringify(value, null, 2)}\n`);
+    atomicWrite(this.path(name), jsonText(value));
   }
 }
+
+/** A setup file's text. */
+export const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Writes every byte. The system may write only some of them (a disk that is filling up), so it goes on from there. */
 export function writeAll(fd: number, bytes: Uint8Array): void {
@@ -74,5 +82,123 @@ export function atomicWrite(file: string, content: string | Uint8Array): void {
       // The first error is the one to report.
     }
     throw err;
+  }
+}
+
+/** One call of node:fs that does not hold up the core's thread, however long the disk takes. */
+function later<T = void>(call: (done: (err: NodeJS.ErrnoException | null, value?: T) => void) => void): Promise<T> {
+  return new Promise((resolve, reject) => call((err, value) => (err ? reject(err) : resolve(value as T))));
+}
+
+export const fsyncLater = (fd: number): Promise<void> => later((done) => fsync(fd, done));
+export const sizeLater = async (fd: number): Promise<number> => (await later<{ size: number }>((done) => fstat(fd, done))).size;
+export const truncateLater = (file: string, length: number): Promise<void> => later((done) => truncate(file, length, done));
+
+/** writeAll, without holding up the core's thread. */
+export async function writeAllLater(fd: number, bytes: Uint8Array): Promise<void> {
+  for (let done = 0; done < bytes.length; ) {
+    const wrote = await later<number>((cb) => write(fd, bytes, done, bytes.length - done, null, cb));
+    if (wrote <= 0) throw Object.assign(new Error('The disk took no more data.'), { code: 'ENOSPC' });
+    done += wrote;
+  }
+}
+
+/** A new content of a file, whole and on the disk beside it. The file changes only with `place`. */
+export interface ReadyFile {
+  place(): Promise<void>;
+  drop(): Promise<void>;
+}
+
+/** The first half of atomicWriteLater, for a change that may still be called off. */
+export async function prepareLater(file: string, content: string | Uint8Array): Promise<ReadyFile> {
+  await makeDirLater(dirname(file));
+  const tmp = `${file}.${process.pid}.later.tmp`;
+  const drop = (): Promise<void> => removeLater(tmp).catch(() => undefined);
+  try {
+    const fd = await later<number>((done) => open(tmp, 'w', done));
+    try {
+      await writeAllLater(fd, typeof content === 'string' ? Buffer.from(content, 'utf8') : content);
+      await fsyncLater(fd);
+    } finally {
+      await later((done) => close(fd, done));
+    }
+  } catch (err) {
+    await drop(); // The first error is the one to report.
+    throw err;
+  }
+  return {
+    drop,
+    async place() {
+      try {
+        await renameLater(tmp, file);
+      } catch (err) {
+        await drop();
+        throw err;
+      }
+    },
+  };
+}
+
+/** atomicWrite, without holding up the core's thread. Two of these for one file must not run at once (see Line). */
+export async function atomicWriteLater(file: string, content: string | Uint8Array): Promise<void> {
+  await (await prepareLater(file, content)).place();
+}
+
+/** readFileSync, without holding up the core's thread. */
+export const readLater = (file: string): Promise<Buffer> => later<Buffer>((done) => readFile(file, done));
+
+/** existsSync, without holding up the core's thread. */
+export const existsLater = (file: string): Promise<boolean> => later((done) => access(file, done)).then(() => true, () => false);
+
+/** Makes a folder and the ones above it, without holding up the core's thread. */
+export const makeDirLater = (dir: string): Promise<void> => later((done) => mkdir(dir, { recursive: true }, (err) => done(err)));
+
+export const renameLater = (from: string, to: string): Promise<void> => later((done) => rename(from, to, done));
+
+/** Adds text to a file, on the disk before it resolves. */
+export async function appendLater(file: string, text: string): Promise<void> {
+  await makeDirLater(dirname(file));
+  const fd = await later<number>((done) => open(file, 'a', done));
+  try {
+    await writeAllLater(fd, Buffer.from(text, 'utf8'));
+    await fsyncLater(fd);
+  } finally {
+    await later((done) => close(fd, done));
+  }
+}
+
+/** Rejects when a file cannot be opened to add to it. With `trial`, also when it does not take these bytes; they are taken out again. */
+export async function checkOpensLater(file: string, trial: Uint8Array | null): Promise<void> {
+  const fd = await later<number>((done) => open(file, 'a', done));
+  try {
+    if (!trial) return;
+    const size = await sizeLater(fd);
+    try {
+      await writeAllLater(fd, trial);
+      await fsyncLater(fd);
+    } finally {
+      // A kill here, or a disk that is almost full, leaves some of them. Every reader of a log skips them, also after a last line that a crash cut off.
+      await truncateLater(file, size);
+    }
+  } finally {
+    await later((done) => close(fd, done));
+  }
+}
+
+export const removeLater = (file: string): Promise<void> => later((done) => rm(file, { force: true }, done));
+
+/** Jobs for one disk, one after another, so a disk that hangs holds one of the system's few file threads and not all. */
+export class Line {
+  #last: Promise<unknown> = Promise.resolve();
+
+  add<T>(job: () => Promise<T>): Promise<T> {
+    const mine = this.#last.then(job);
+    this.#last = mine.catch(() => undefined);
+    return mine;
+  }
+
+  /** Resolves once every job added so far is over, however it went. */
+  async empty(): Promise<void> {
+    await this.#last;
   }
 }

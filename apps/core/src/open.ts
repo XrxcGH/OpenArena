@@ -8,7 +8,6 @@
  * the Events home asks for that start itself once the disk works.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { initialState, says, type OpenArenaState } from '@openarena/domain';
@@ -18,8 +17,8 @@ import { CoreStartError, startCore, type RunningCore, type StartOptions } from '
 import { SetupWriteError, eventInLog } from './desk/eventStore.js';
 import { LOBBY_KEY, fillEvent, resolveEventFolder, type ResolvedEvent } from './desk/library.js';
 import { holdFolder } from './folder-lock.js';
-import { EventFolder } from './folder.js';
-import { LogWriteError, checkLogWrites, readStreams } from './log.js';
+import { EventFolder, readLater } from './folder.js';
+import { LogWriteError, checkLogWritesLater, readStreams } from './log.js';
 import { replay } from './state/reduce.js';
 import { UnsavedFile } from './unsaved.js';
 
@@ -52,14 +51,19 @@ export async function openCore(config: CoreConfig, options: StartOptions = {}): 
     const left = machineDir ? stateOf(eventDir, config.eventKey, new UnsavedFile(machineDir, dataDir)) : null;
     // The key is read now: a locked log may not be readable later either.
     const stream = `openarena:${keyIn(eventDir, config.eventKey)}`;
+    // On the disk that just failed: no step holds up the core's thread, so a Stop All on the Events home never waits for it.
     const check = async () => {
       const free = await holdFolder(dataDir, 0);
       if (!free) throw new Error('Another OpenArena has this event open.');
       try {
-        library.checkSave();
-        if (machineDir) returnEvent(machineDir, dataDir);
-        for (const name of BACKUP_FILES) if (existsSync(join(dataDir, name))) readFileSync(join(dataDir, name));
-        checkLogWrites(new EventFolder(dataDir), stream, true);
+        await library.checkSave();
+        if (machineDir) await returnEvent(machineDir, dataDir);
+        for (const name of BACKUP_FILES) {
+          await readLater(join(dataDir, name)).catch((err: NodeJS.ErrnoException) => {
+            if (err.code !== 'ENOENT') throw err;
+          });
+        }
+        await checkLogWritesLater(new EventFolder(dataDir), stream, true);
       } finally {
         await free.release();
       }

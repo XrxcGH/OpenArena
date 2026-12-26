@@ -194,15 +194,15 @@ describe('FRC playoff ties by the manual', () => {
 
   it('takes a correction that keeps a tie an earlier version already replayed', async () => {
     // Beta 7 wrote no outcome for this tie, though blue has more auto fuel, and scheduled the replay.
-    const append = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof append>[0]) => {
+    const append = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof append>[0]) => {
       if (input.type !== 'score.final') return append(input);
       const { outcome: _outcome, ...data } = input.data as unknown as Record<string, unknown>;
       return append({ ...input, data } as never);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     await toReview(core, c, 'sf4m1', fuel(20, 10, { red: 5, blue: 15 }));
     await commit(c, 'sf4m1');
-    core.log.append = append as typeof core.log.append;
+    core.log.queue = append as typeof core.log.queue;
     expect(core.state().matches.byKey.sf4m2).toBeDefined();
 
     const both = await c.ref.post('/api/correction', { matchKey: 'sf4m1', values: { 's.red.minorFouls': 1, 's.blue.minorFouls': 1 }, reason: 'One minor foul each was missed.', confirm: true });
@@ -388,16 +388,16 @@ describe('a double elimination bracket an earlier version published', () => {
     await pickAll(core, c);
     expect((await c.desk.post('/api/playoffs/selection/finish')).status).toBe(200);
     // Beta 7 wrote no finals rule, and three finals played to two wins.
-    const append = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof append>[0]) => {
+    const append = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof append>[0]) => {
       if (input.type !== 'playoff.bracket.published') return append(input);
       const { finals: _finals, ...data } = input.data as unknown as { finals?: unknown; matches: Array<{ id: string; ifNeeded?: boolean }> };
       const f1 = data.matches.find((m) => m.id === 'F1')!;
       const matches = [...data.matches.filter((m) => m.id !== 'F2'), { ...f1, id: 'F2', label: 'Final 2' }, { ...f1, id: 'F3', label: 'Final 3', ifNeeded: true }];
       return append({ ...input, data: { ...data, matches } } as never);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     expect((await c.desk.post('/api/playoffs/bracket/publish')).status).toBe(200);
-    core.log.append = append as typeof core.log.append;
+    core.log.queue = append as typeof core.log.queue;
     expect(core.state().playoffs.bracket.format!.finals).toEqual({ endsWhen: 'secondLoss' });
     const gears = { red: { 's.red.teleopGears': 6 }, blue: { 's.blue.teleopGears': 2 }, field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 } };
     for (const key of ['sf1m1', 'sf2m1', 'sf3m1', 'sf4m1', 'sf5m1', 'f1m1']) {

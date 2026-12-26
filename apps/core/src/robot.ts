@@ -107,6 +107,8 @@ export interface RobotServiceDeps {
   /** How long a match runs, in ms. Absent or null: not known. */
   matchMs?: () => number | null;
   append: (input: EnvelopeInput) => unknown;
+  /** Resolves once all that was logged so far is on the disk; rejects when the disk refused it. Absent: append writes at once. */
+  saved?: () => Promise<void>;
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
@@ -337,7 +339,7 @@ export class RobotService {
     };
   }
 
-  private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): void => {
+  private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): boolean => {
     try {
       this.recent.push({ at: systemClock.now(), text: robotLogSentence(e) });
       if (this.recent.length > RECENT_MAX) this.recent.shift();
@@ -354,11 +356,18 @@ export class RobotService {
         type: e.type,
         data: e.data,
       } as unknown as EnvelopeInput);
+      return true;
     } catch {
       // A log failure never holds up a robot action; it is counted and shown.
       this.logFailures += 1;
+      return false;
     }
   };
+
+  /** The disk refused robot log entries that were already asked for. */
+  notLogged(count: number): void {
+    this.logFailures += count;
+  }
 
   view(): RobotPanelView {
     const setting = this.setting();
@@ -733,13 +742,25 @@ export class RobotService {
 
     const benchHubKey = purpose ? (this.benchSvc?.selectedHubKey() ?? null) : null;
     const purposeData = purpose ? { purpose, ...(benchHubKey ? { benchHubKey } : {}) } : {};
+    /** On only once the log has it on the disk: a refusal changes nothing. */
+    const onRecord = async (): Promise<RobotResult | null> => {
+      const notSaved = this.no('OpenArena could not save this to the event log, so robot control did not change. Free some disk space, then try again.', 500);
+      if (!this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } })) return notSaved;
+      try {
+        await this.deps.saved?.();
+      } catch {
+        return notSaved;
+      }
+      return this.stoppedSince(gen) ? this.notOn(byRole, STOPPED_WHILE_CHECKING) : null;
+    };
     if (purpose === 'bench') {
       if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+      const refused = await onRecord();
+      if (refused) return refused;
       // Bench tests open their own socket only while a test runs.
       if (this.engine) this.retire(byRole);
       this.turnedOn = true;
       this.offAtStart = false;
-      this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
       return this.ok();
     }
     if (purpose === 'practice') {
@@ -751,26 +772,35 @@ export class RobotService {
     }
 
     if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+    const refused = await onRecord();
+    if (refused) return refused;
     if (this.engine) this.retire(byRole);
     let started: Engine;
     try {
       started = await this.startEngine(transport, team, hubAddress);
     } catch {
-      return this.no('OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
+      return this.notOn(byRole, 'OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
     }
     if (this.stoppedSince(gen)) {
       // Never leave running an engine a stop or turn-off overtook.
       this.retireEngine(started, byRole);
       this.ensureLoop();
-      return this.no(STOPPED_WHILE_CHECKING);
+      return this.notOn(byRole, STOPPED_WHILE_CHECKING);
     }
     if (this.engine) this.retire(byRole);
     this.engine = started;
     this.turnedOn = true;
     this.offAtStart = false;
-    this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
     this.ensureLoop();
     return this.ok();
+  }
+
+  /** The log says on, but it did not come to that: off, and the log says so too. */
+  private notOn(byRole: string, says: string): RobotResult {
+    this.retire(byRole);
+    this.turnedOn = false;
+    this.log({ type: 'desk.robot.setting', data: { value: 'off', transport: null, byRole, reason: says, acknowledgedUnverified: false } });
+    return this.no(says);
   }
 
   /** True when a stop or turn-off happened since `gen`, or the experimental switch or the admin code no longer allows a start. */
@@ -935,6 +965,11 @@ export class RobotService {
   }
 
   /** At shutdown: stop the robot and close the socket. */
+  /** Resolves once the bench records asked for are on the disk or refused. */
+  async benchSaved(): Promise<void> {
+    await this.benchSvc?.saved();
+  }
+
   shutdown(): void {
     this.stopBench('admin');
     this.benchSvc?.close();

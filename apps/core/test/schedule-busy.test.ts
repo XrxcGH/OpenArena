@@ -32,7 +32,7 @@ beforeEach(async () => {
     mkdirSync(join(root, id), { recursive: true });
     writeFileSync(join(root, id, 'event.json'), JSON.stringify({ ...blankEvent(), eventKey: id, name: id, shortName: id, startDate: '2027-01-16', endDate: '2027-01-16', timeZone: 'America/Chicago', programId: 'frc', seasonPackId: 'frc-2026-rebuilt', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
   }
-  new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
+  await new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
   core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'frc', version: 'test', lan: false }, { robotManualLoop: true });
   admin = new Device(() => `http://127.0.0.1:${core.port}`);
   expect((await admin.post('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).status).toBe(200);

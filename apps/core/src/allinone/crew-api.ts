@@ -152,8 +152,8 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     says: 'The referee crew: its setup, its tablets, and who stands where.',
     handle: (d, c) => withCrew(d, (crew) => crewView(crew, c)),
   },
-  post('/api/crew/setup', ['admin'], 'Saves the referee crew of this event.', (crew, c) => {
-    const r = crew.saveSetup(c.actor, c.body);
+  post('/api/crew/setup', ['admin'], 'Saves the referee crew of this event.', async (crew, c) => {
+    const r = await crew.saveSetup(c.actor, c.body);
     return r.ok ? crewView(crew, c) : no(r);
   }),
   { method: 'POST', path: '/api/crew/pin', roles: ['admin'], loopbackOnly: false, says: 'Sets the head referee PIN.', handle: (d, c) => withCrew(d, () => setPin(d, c)) },
@@ -189,6 +189,8 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     if (refused) return no(refused);
     const r = crew.claimHead(c.actor, c.body);
     if (!r.ok) return no(r);
+    // A claim the disk refuses never takes the place of a referee tablet.
+    await d.saved();
     // The job goes with this sign-in, so the next person on this device types the PIN again. The desk's own window may have none yet.
     let token = c.sessionToken;
     let headers: Record<string, string> | undefined;
@@ -205,8 +207,9 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     }
     return { ...reply(r), ...(headers ? { headers } : {}) };
   }),
-  post('/api/head-referee/release', HEAD, 'This device gives the head referee job back.', (crew, c, d) => {
+  post('/api/head-referee/release', HEAD, 'This device gives the head referee job back.', async (crew, c, d) => {
     const r = crew.releaseHead(c.actor, c.body);
+    if (r.ok) await d.saved();
     if (r.ok) d.access.setHead(c.sessionToken, d.engine.eventKey(), String(c.body.fieldId), false);
     return reply(r);
   }),

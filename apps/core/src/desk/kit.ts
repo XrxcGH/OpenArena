@@ -3,6 +3,7 @@
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
 import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LockoutInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { asking } from '../answers.js';
 import { codeDevice, type AccessStore } from './access.js';
 import type { EventStore } from './eventStore.js';
 import type { LanState } from './lan.js';
@@ -27,6 +28,10 @@ export interface DeskDeps {
   state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];
   append: (input: EnvelopeInput) => AnyEnvelope;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. An answer waits for this by itself (answers.ts). */
+  saved: () => Promise<void>;
+  /** Gives a Stop All or banner change a moment to be saved before the answer says whether it is. */
+  safetySaved: () => Promise<unknown>;
   /** For the emergency banner: on every screen first, then the log, now or once the disk works. */
   appendSafety: (input: EnvelopeInput) => AnyEnvelope;
   lan: () => LanState;
@@ -63,6 +68,8 @@ export interface DeskDeps {
   /** Restarts the core once this answer is out. Null: no one can start this run again. */
   restart: (() => void) | null;
   onExperimentalChange: (on: boolean) => void;
+  /** Logs a team list that is about to be saved. False when the log has it already, or is not this event's. */
+  logTeams: (teams: readonly Team[]) => boolean;
   /** Problems a change to the team list would cause, such as dropping a scheduled team. */
   teamListProblems: (teams: Team[]) => string[];
   /** Problems with saved settings the scoring engine checks, such as scorer stations and the event tier. */
@@ -94,6 +101,8 @@ export function createDeskKit(deps: DeskDeps) {
     append({ program: deps.program(), eventKey: deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility, type, data, by } as EnvelopeInput);
   /** Runs a log write that follows a saved change. If the disk refuses it, the change itself stands, and the answer says so. */
   const afterSave = <T>(log: () => T): T => {
+    const request = asking.getStore();
+    if (request) request.fileFirst = true;
     try {
       return log();
     } catch (err) {

@@ -10,7 +10,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
   const notSaved = (id: 'emergency.raisedNotSaved' | 'emergency.clearedNotSaved') => (deps.unsaved() > 0 ? { saved: false, says: says(id) } : {});
 
   // Emergency is never gated on this computer: any plain browser here raises and clears it.
-  on('POST', '/api/emergency/raise', (ctx) => {
+  on('POST', '/api/emergency/raise', async (ctx) => {
     if (!ctx.loopback && !needDesk(ctx)) return;
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmRaise'));
     const kind = ctx.body.kind as EmergencyKind;
@@ -25,16 +25,18 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     // The banner never stops a match by itself, so the desk is told what still runs.
     const { matches, event } = deps.state();
     const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
+    await deps.safetySaved();
     json(ctx, 200, { ok: true, id: ev.id, ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
-  on('POST', '/api/emergency/clear', (ctx) => {
+  on('POST', '/api/emergency/clear', async (ctx) => {
     if (!ctx.loopback && !needDesk(ctx)) return;
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmClear'));
     const current = deps.state().alerts.emergency;
     if (!current) return refuse(ctx, 409, says('emergency.noneUp'));
     const role = ctx.session?.role ?? 'desk';
     write('emergency.cleared', { kind: current.kind, clearedBy: role }, 'public', role, deps.appendSafety);
+    await deps.safetySaved();
     json(ctx, 200, { ok: true, ...notSaved('emergency.clearedNotSaved') });
   });
 

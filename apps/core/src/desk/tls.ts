@@ -33,7 +33,7 @@ import { X509Certificate, createPrivateKey, createPublicKey } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CertificateWhy } from '@openarena/domain';
-import { atomicWrite } from '../folder.js';
+import { Line, atomicWrite, atomicWriteLater } from '../folder.js';
 import { fingerprint256, hasNameConstraints, makeAuthority, makeServerCert, toPem, type Authority } from './x509.js';
 
 export interface TlsMaterial {
@@ -118,20 +118,25 @@ function readReplaced(dir: string, caFingerprint: string): Replaced | null {
   }
 }
 
-const writeReplaced = (dir: string, r: Replaced) => atomicWrite(join(dir, REPLACED_FILE), `${JSON.stringify(r)}\n`);
+const replacedText = (r: Replaced): string => `${JSON.stringify(r)}\n`;
+const writeReplaced = (dir: string, r: Replaced) => atomicWrite(join(dir, REPLACED_FILE), replacedText(r));
+/** The notes a running core makes, one after another. */
+const notes = new Line();
+const noteReplaced = (dir: string, caFingerprint: string, change: (r: Replaced) => Replaced | null): Promise<void> =>
+  notes.add(async () => {
+    const r = readReplaced(dir, caFingerprint);
+    const next = r && change(r);
+    if (next) await atomicWriteLater(join(dir, REPLACED_FILE), replacedText(next));
+  });
 
 /** Notes that a device took the certificate of the authority in use, when that authority took the place of another one. */
-export function noteAuthorityTaken(machineDir: string, caFingerprint: string): void {
-  const dir = join(machineDir, 'tls');
-  const r = readReplaced(dir, caFingerprint);
-  if (r && !r.taken) writeReplaced(dir, { ...r, taken: true });
+export function noteAuthorityTaken(machineDir: string, caFingerprint: string): Promise<void> {
+  return noteReplaced(join(machineDir, 'tls'), caFingerprint, (r) => (r.taken ? null : { ...r, taken: true }));
 }
 
 /** The desk said every device has the authority in use, so its notice goes. */
-export function noteDevicesSetUp(machineDir: string, caFingerprint: string): void {
-  const dir = join(machineDir, 'tls');
-  const r = readReplaced(dir, caFingerprint);
-  if (r) writeReplaced(dir, { ...r, taken: true, done: true });
+export function noteDevicesSetUp(machineDir: string, caFingerprint: string): Promise<void> {
+  return noteReplaced(join(machineDir, 'tls'), caFingerprint, (r) => ({ ...r, taken: true, done: true }));
 }
 
 /**

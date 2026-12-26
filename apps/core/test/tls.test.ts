@@ -31,7 +31,7 @@ describe('the local certificate over time', () => {
     expect(t.authorityRenewsAt.slice(0, 10)).toBe(day(370).toISOString().slice(0, 10));
   });
 
-  it('says it replaced the authority, still after a restart, until the desk is done', () => {
+  it('says it replaced the authority, still after a restart, until the desk is done', async () => {
     const first = at(0);
     const second = at(371);
     expect(second.caFingerprint).not.toBe(first.caFingerprint);
@@ -40,7 +40,7 @@ describe('the local certificate over time', () => {
     expect(restarted).toMatchObject({ newAuthority: false, caFingerprint: second.caFingerprint, authorityReplacedAt: day(371).toISOString() });
     // The laptop may have been off for the month of warnings before, so the notice never ends by itself.
     expect(at(395).authorityReplacedAt).toBe(day(371).toISOString());
-    noteDevicesSetUp(dir, second.caFingerprint);
+    await noteDevicesSetUp(dir, second.caFingerprint);
     expect(at(396)).toMatchObject({ caFingerprint: second.caFingerprint, authorityReplacedAt: null });
   });
 
@@ -88,20 +88,20 @@ describe('the local certificate over time', () => {
     [3, [0, 1], 4],
     [13, [0, 1, 6], 14],
     [60, [0, 1], 61],
-  ])('keeps an authority a device took after a clock %s days ahead, though it was in use for a short time', (ahead, starts, later) => {
+  ])('keeps an authority a device took after a clock %s days ahead, though it was in use for a short time', async (ahead, starts, later) => {
     at(ahead);
     const real = at(0);
-    noteAuthorityTaken(dir, real.caFingerprint);
+    await noteAuthorityTaken(dir, real.caFingerprint);
     for (const n of starts) expect(at(n).caFingerprint).toBe(real.caFingerprint);
     expect(at(later).caFingerprint).toBe(real.caFingerprint);
     expect(at(later + 1).caFingerprint).toBe(real.caFingerprint);
   });
 
-  it('still goes back when the certificate a device took was the other one', () => {
+  it('still goes back when the certificate a device took was the other one', async () => {
     const trusted = at(0);
-    noteAuthorityTaken(dir, trusted.caFingerprint);
+    await noteAuthorityTaken(dir, trusted.caFingerprint);
     at(-20);
-    noteAuthorityTaken(dir, trusted.caFingerprint);
+    await noteAuthorityTaken(dir, trusted.caFingerprint);
     expect(at(1).caFingerprint).toBe(trusted.caFingerprint);
   });
 });
@@ -154,14 +154,14 @@ describe('the root and the working authority', () => {
     expect(new X509Certificate(moved.certPem).checkIP('10.0.0.7')).toBe('10.0.0.7');
   });
 
-  it('writes no root key anywhere: after setup, a backup, a restart, and a renewal', () => {
+  it('writes no root key anywhere: after setup, a backup, a restart, and a renewal', async () => {
     const eventDir = join(dir, 'events', 'shop');
     mkdirSync(join(eventDir, 'logs'), { recursive: true });
     writeFileSync(join(eventDir, 'logs', 'a.ndjson'), '{}\n');
     const roots: X509Certificate[] = [];
     for (const n of [0, 1, 371]) {
       roots.push(new X509Certificate(at(n).caDer));
-      expect(new BackupStore(dir, { defaultPath: join(dir, 'backups') }).write(eventDir, 'shop').ok).toBe(true);
+      expect((await new BackupStore(dir, { defaultPath: join(dir, 'backups') }).write(eventDir, 'shop')).ok).toBe(true);
     }
     const keys = keysUnder(dir);
     expect(keys.map((k) => k.name).sort()).toEqual(['chain-copy.pem', 'chain-previous.pem', 'chain.pem', 'server-key.pem']);
@@ -186,7 +186,7 @@ describe('files that are missing or damaged', () => {
     expect(at(1).caFingerprint).toBe(first.caFingerprint);
   });
 
-  it('says so, until the desk is done, when both are lost', () => {
+  it('says so, until the desk is done, when both are lost', async () => {
     const first = at(0);
     rmSync(tls('chain.pem'));
     writeFileSync(tls('chain-copy.pem'), 'no');
@@ -194,7 +194,7 @@ describe('files that are missing or damaged', () => {
     expect(next.caFingerprint).not.toBe(first.caFingerprint);
     expect(next).toMatchObject({ authorityWhy: 'lost', authorityReplacedAt: day(1).toISOString() });
     expect(at(60)).toMatchObject({ caFingerprint: next.caFingerprint, authorityWhy: 'lost' });
-    noteDevicesSetUp(dir, next.caFingerprint);
+    await noteDevicesSetUp(dir, next.caFingerprint);
     expect(at(61)).toMatchObject({ caFingerprint: next.caFingerprint, authorityWhy: null, authorityReplacedAt: null });
   });
 
@@ -310,12 +310,12 @@ describe('coming from beta 7 or older', () => {
     expect(files().filter((f) => f.startsWith('old-chain'))).toEqual([]);
   });
 
-  it('stays on the new root after the clock goes back, when a device took it', () => {
+  it('stays on the new root after the clock goes back, when a device took it', async () => {
     beta7();
     const on = event(-1, 1);
     ensureTls(dir, ['192.168.1.20'], day(1), on);
     const next = ensureTls(dir, ['192.168.1.20'], day(3), on);
-    noteAuthorityTaken(dir, next.caFingerprint);
+    await noteAuthorityTaken(dir, next.caFingerprint);
     expect(ensureTls(dir, ['192.168.1.20'], day(2.1), on).caFingerprint).toBe(next.caFingerprint);
   });
 
@@ -329,12 +329,12 @@ describe('coming from beta 7 or older', () => {
     expect(files().filter((f) => OLD_KEY_FILES.test(f))).toEqual([]);
   });
 
-  it('still says to set devices up after a wrong clock came and went', () => {
+  it('still says to set devices up after a wrong clock came and went', async () => {
     beta7();
     const t = at(0);
     expect(at(3000).authorityWhy).toBe('upgraded');
     expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded' });
-    noteDevicesSetUp(dir, t.caFingerprint);
+    await noteDevicesSetUp(dir, t.caFingerprint);
     at(-20);
     expect(at(2)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: null, authorityReplacedAt: null });
   });
@@ -363,23 +363,23 @@ describe('coming from beta 7 or older', () => {
     expect(files().filter((f) => OLD_KEY_FILES.test(f))).toEqual([]);
   });
 
-  it('removes a key that an older version made again after this one, and says so', () => {
+  it('removes a key that an older version made again after this one, and says so', async () => {
     const t = at(0);
     beta7();
     expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded' });
     expect(files().filter((f) => OLD_KEY_FILES.test(f))).toEqual([]);
     // Again after the desk was done with the first change.
-    noteDevicesSetUp(dir, t.caFingerprint);
+    await noteDevicesSetUp(dir, t.caFingerprint);
     expect(at(2).authorityWhy).toBeNull();
     beta7();
     expect(at(3)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: 'upgraded', authorityReplacedAt: day(3).toISOString() });
   });
 
-  it('does not say it again for a key that only could not be removed', () => {
+  it('does not say it again for a key that only could not be removed', async () => {
     beta7();
     const key = readFileSync(tls('ca-key.pem'));
     const t = at(0);
-    noteDevicesSetUp(dir, t.caFingerprint);
+    await noteDevicesSetUp(dir, t.caFingerprint);
     writeFileSync(tls('ca-key.pem'), key);
     expect(at(1)).toMatchObject({ caFingerprint: t.caFingerprint, authorityWhy: null });
   });

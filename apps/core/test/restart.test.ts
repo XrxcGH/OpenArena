@@ -36,7 +36,7 @@ afterEach(async () => {
 
 async function boot(options: StartOptions = {}) {
   const library = new EventLibrary({ root, machineDir: join(dir, 'machine') });
-  library.setCurrent('shop-a', null);
+  await library.setCurrent('shop-a', null);
   core = await startCore({ dataDir: join(root, 'shop-a'), settingsDir: join(dir, 'machine'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-a', program: 'ftc', version: 'test', lan: false }, { library, currentId: 'shop-a', ...options });
   const admin = new Device(() => `http://127.0.0.1:${core!.port}`);
   expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
@@ -96,7 +96,7 @@ describe('closing the core', () => {
     const lanHooks = { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] };
     const config = { dataDir: join(root, 'shop-a'), settingsDir: join(dir, 'machine'), surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-a', program: 'ftc', version: 'test', lan: true };
     core = await startCore(config, { lanHooks });
-    core.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
+    await core.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
     await core.close();
     core = await startCore(config, { lanHooks });
     expect(core.lan().endpoints[0]).toMatchObject({ listening: true });
@@ -137,7 +137,7 @@ describe('the core process', () => {
   it.each(['alone', 'with a parent that does not answer'])('opens the chosen event after a switch from a plain browser, %s', async (how) => {
     const entry = join(dir, 'core.cjs');
     await build({ entryPoints: [resolve('apps/core/src/main.ts')], outfile: entry, bundle: true, platform: 'node', format: 'cjs', target: 'node20', conditions: ['openarena-source'], external: ['bufferutil', 'utf-8-validate'], logLevel: 'silent' });
-    new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
+    await new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
     const port = await freePort();
     const env = { ...process.env, OPENARENA_EVENTS_DIR: root, OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_PORT: String(port), OPENARENA_DATA_DIR: '' };
     const child: ChildProcess = spawn(process.execPath, [entry], { env, stdio: how === 'alone' ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'ipc'] });

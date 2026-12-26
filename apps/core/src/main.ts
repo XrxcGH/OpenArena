@@ -144,16 +144,22 @@ async function main(): Promise<void> {
     setTimeout(here, PARENT_RESTART_MS).unref();
   };
 
+  /** Backs up and checks, then answers. The last check and the stop are one step, so no match is loaded in between. */
+  const stopForUpdate = async (asked: boolean) => {
+    const refused = (says: string) => toParent({ t: 'updateRefused', says, running: runningMatches(core.state()) });
+    if (restarting) return refused(sayLine('core.restarting'));
+    const from = core;
+    const says = await from.prepareUpdate(asked).catch(() => sayLine('update.noBackup'));
+    if (stopping) return;
+    if (says !== null || restarting || core !== from) return refused(says ?? sayLine('core.restarting'));
+    toParent({ t: 'updateReady' });
+    await stop(undefined, true);
+  };
+
   onParent((message) => {
     const m = message as { t?: unknown; update?: unknown } | null;
     if (m?.t !== 'stop') return;
-    // Checked, backed up, and stopped in one step, so no match is loaded in between.
-    if (m.update === 'auto' || m.update === 'asked') {
-      const says = restarting ? sayLine('core.restarting') : core.prepareUpdate(m.update === 'asked');
-      toParent(says === null ? { t: 'updateReady' } : { t: 'updateRefused', says, running: runningMatches(core.state()) });
-      if (says !== null) return;
-    }
-    void stop(undefined, true);
+    void (m.update === 'auto' || m.update === 'asked' ? stopForUpdate(m.update === 'asked') : stop(undefined, true));
   });
   process.on('SIGINT', () => void stop(undefined, true));
   process.on('SIGTERM', () => void stop());

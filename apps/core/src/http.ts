@@ -350,15 +350,27 @@ export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean 
 }
 const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
 
-/** Private events that may change where a team's pit is. */
-const PIT_CHANGES = new Set(['desk.pits.set', 'desk.schedule.edited']);
+/** Whether two values from the state are the same. Parts an event did not touch are the same object, so this is quick. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 
-/** Private events that always change what public state shows: setup, team names, a crew, and a stopped match that goes on to scoring. */
-const PUBLIC_CHANGES = new Set(['desk.event.set', 'desk.teams.set', 'desk.crew.set', 'desk.settings.applied', 'desk.match.resumed']);
+/**
+ * Whether each private event changed what public state shows, so screens must load it again. Worked out from the state
+ * before and after it, never from its type, so a new type cannot be forgotten. Shared by every server of this core.
+ */
+const changedPublic = new WeakMap<AnyEnvelope, boolean>();
 
-/** Whether a private event changes what public state shows. Pits count only while the pit list is on. */
-function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return PUBLIC_CHANGES.has(e.type) || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+/** Everything a page may be shown of a state: what screens get, and the desk's preview of a result that waits. Without the live scores, which are events of their own, and the seq, which every event moves. */
+function shownOf(state: OpenArenaState, pack: SeasonPack | null): unknown {
+  const view = (unposted: boolean) => {
+    const { meta, ...shown } = publicState(state, {}, pack, unposted);
+    return { ...shown, meta: { ...meta, lastSeq: 0 } };
+  };
+  return [view(false), unpostedMatches(state).size > 0 ? view(true) : null];
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
@@ -448,7 +460,27 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number }>();
   const waiting = new WeakMap<object, number>();
   let feedsOpen = 0;
+  /** The state as of the last event, and what it showed once that was needed. */
+  let before: { state: OpenArenaState; shown?: unknown } = { state: deps.getState() };
   let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
+
+  // Before any link hears of the event.
+  const stopWatching = deps.bus.subscribe((e) => {
+    const last = before;
+    before = { state: deps.getState() };
+    if (e.visibility === 'public' || changedPublic.has(e)) return;
+    const { state } = before;
+    if ((Object.keys(state) as Array<keyof OpenArenaState>).every((k) => k === 'meta' || state[k] === last.state[k])) {
+      before.shown = last.shown;
+      changedPublic.set(e, false);
+      return;
+    }
+    const pack = deps.getPack?.() ?? null;
+    before.shown = shownOf(state, pack);
+    changedPublic.set(e, !same(last.shown ?? shownOf(last.state, pack), before.shown));
+  });
+  /** Whether a page must load the state again for an event it is not sent. Tablets also show settings that are not in public state. */
+  const needsReload = (e: AnyEnvelope): boolean => e.type === 'desk.event.set' || changedPublic.get(e) === true;
 
   const listener = (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -748,7 +780,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
      * Sends the events after `afterSeq` a few at a time, in the shared turns, each lot once the last has left. New
      * events wait for their place at the end, so a screen gets every event once and in order.
      */
-    const resend = (stream: string, afterSeq: number, first: boolean): void =>
+    const resend = (stream: string, afterSeq: number, first: boolean, reload = false): void =>
       deps.bus.turns.add(() => {
         if (ws.readyState !== ws.OPEN) return;
         const r = stream === deps.getStream() ? deps.bus.since(stream, afterSeq, RESEND_EVENTS) : { ok: false as const, reason: 'otherStream' };
@@ -758,13 +790,17 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
           resending = false;
         }
         if (!r.ok) return send({ t: 'reload', reason: r.reason });
+        const sent = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState()));
+        // A change the page is not sent may be newer than the state it loaded: it loads it again, after the last lot.
+        const owes = reload || r.events.some((e) => (e.visibility === 'public' ? preview && heldFromViewers(e, deps.getState()) : needsReload(e)));
         const next = () => {
-          if (!last) resend(stream, r.events.at(-1)!.seq, false);
+          if (!last) resend(stream, r.events.at(-1)!.seq, false, owes);
         };
-        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map((e) => viewerText(e, deps.getState()));
+        const texts = sent.map((e) => viewerText(e, deps.getState()));
         // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
         if (texts.length === 0 && !first && !last) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
+        if (last && owes) send({ t: 'reload', reason: 'setup' });
       });
     /** Answers the resume asked for: the first at once, repeats at most once a beat. */
     const answer = () => {
@@ -776,14 +812,20 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       resending = true;
       resend(stream, afterSeq, true);
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
-    const unsubscribe = deps.bus.subscribe((event) => {
+    const { rewrites } = deps.bus;
+    // A page from before `rewrites` loads everything when the core's start is another one, so it names that here too.
+    const startedAt = deps.startedAt && (rewrites === 0 ? deps.startedAt : `${deps.startedAt}/${rewrites}`);
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, rewrites, ...(startedAt ? { startedAt } : {}) });
+    const unsubscribe = deps.bus.subscribe((event, late) => {
+      // A link counts by seq, so it would leave this one out: it loads the state again. Also one that has not asked for
+      // anything yet: its hello was from before this.
+      if (late) return void ((event.visibility === 'public' || needsReload(event)) && send({ t: 'reload', reason: 'late' }));
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
       } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState())}}`);
-      // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
-      else if ((live || resending) && changesPublicState(event, deps.getState())) send({ t: 'reload', reason: 'setup' });
+      // Setup changes and some of the desk's are private, but screens show some of what they set: ask them to reload public state. While missed events go out, the last lot does.
+      else if (live && event.visibility !== 'public' && needsReload(event)) send({ t: 'reload', reason: 'setup' });
     });
     let missed = 0;
     // A message that is too large or malformed ends the link.
@@ -833,11 +875,17 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     });
   }
 
+  // Links connect again and start from the core's seq.
+  deps.bus.onRenumber(() => {
+    for (const client of wss.clients) client.terminate();
+  });
+
   // A server waits for its open links before it closes, so they end first; else one screen would hold up a restart.
   const close = server.close.bind(server);
   server.close = (done) => {
     for (const client of wss.clients) client.terminate();
     wss.close();
+    stopWatching();
     return close(done);
   };
   return server;

@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
+import { says } from '@openarena/domain';
 import { Device } from './device.js';
+import { LOGS, disk, useHeldDisk, within } from './held-disk.js';
 
 const CODE = 'gw-admin-71x';
 /** Fixture teams from the FRC profile's fixture range, never real team numbers. */
@@ -36,7 +38,9 @@ const change = (changes: Record<string, unknown>, more = {}) => admin.post('/api
 const fix = (key: string, value: unknown, more: Record<string, unknown> = {}) => admin.post('/api/event/rules/fix', { change: { key, value }, reason: 'Typed it wrong', headRefereeAgreed: true, adminCode: CODE, ...more });
 const row = async (key: string) => (await desk.get('/api/event/rules')).body.settings.find((r: { key: string }) => r.key === key);
 
+let undo: () => void;
 beforeAll(async () => {
+  undo = useHeldDisk();
   root = mkdtempSync(join(tmpdir(), 'openarena-rules-'));
   core = await boot();
   admin = new Device(() => `http://127.0.0.1:${core.port}`);
@@ -50,6 +54,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   await core.close();
+  undo();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -63,6 +68,55 @@ describe('the settings of one event', () => {
   it('saves a list as one: a bad value leaves all of it as it was', async () => {
     expect((await change({ 'match.autoSec': 15, 'points.teleopFuel': 101 })).body.says).toBe('FUEL IN TELEOP: 0 TO 100');
     expect(core.state().event).not.toHaveProperty('rules');
+  });
+
+  describe('on a disk that refuses or hangs', () => {
+    afterEach(() => disk.reset());
+    const now = () => [core.state().event.settings!.eventTier, core.events.event!.eventTier, core.state().event.rules?.['points.teleopFuel'] ?? null];
+    const both = { 'event.tier': 'districtChampionship', 'points.teleopFuel': 2 };
+
+    it('changes nothing when event.json is refused, and says what is saved when the log is', async () => {
+      disk.only = /event\.json/;
+      disk.refuse = () => true;
+      expect((await change(both)).status).toBe(500);
+      expect(now()).toEqual(['standard', 'standard', null]);
+      disk.only = LOGS;
+      const r = await change(both);
+      expect([r.status, r.body.says]).toEqual([500, says('log.partlySaved')]);
+      expect(now()).toEqual(['standard', 'districtChampionship', null]);
+      disk.reset();
+      expect((await change(both)).status).toBe(200);
+      expect(now()).toEqual(['districtChampionship', 'districtChampionship', 2]);
+      expect((await change({ 'event.tier': 'standard', 'points.teleopFuel': 1 })).status).toBe(200);
+      expect(now()).toEqual(['standard', 'standard', null]);
+    });
+
+    it('takes two changes that were sent together one after the other', async () => {
+      disk.only = /event\.json/;
+      disk.hold = true;
+      const [level, name] = [change({ 'event.tier': 'districtChampionship' }), admin.post('/api/event/settings', { settings: { name: 'New name' } })];
+      expect(await within(Promise.race([level, name]), 300)).toBe('pending');
+      expect(now()).toEqual(['standard', 'standard', null]);
+      expect(disk.stood).toEqual([]);
+      disk.release();
+      expect([(await level).status, (await name).status]).toEqual([200, 200]);
+      expect(core.events.event).toMatchObject({ eventTier: 'districtChampionship', name: 'New name' });
+      expect((await change({ 'event.tier': 'standard' })).status).toBe(200);
+    });
+
+    it('takes the values of the old season back together with the season', async () => {
+      const season = (seasonPackId: string) => admin.post('/api/event/settings', { settings: { seasonPackId } });
+      expect((await change({ 'points.teleopFuel': 2 })).status).toBe(200);
+      const from = core.log.lastSeq;
+      disk.refuse = (text) => text.includes('"type":"desk.event.set"');
+      expect((await season('frc-2026-alliance-score')).status).toBe(500);
+      expect([core.state().event.settings!.seasonPackId, core.state().event.rules]).toEqual(['frc-2026-rebuilt', { 'points.teleopFuel': 2 }]);
+      disk.reset();
+      expect((await season('frc-2026-alliance-score')).status).toBe(200);
+      expect([core.state().event.settings!.seasonPackId, core.state().event.rules?.['points.teleopFuel']]).toEqual(['frc-2026-alliance-score', undefined]);
+      expect(core.log.events.filter((e) => e.seq > from && e.type === 'desk.settings.applied')).toHaveLength(1);
+      expect((await season('frc-2026-rebuilt')).status).toBe(200);
+    });
   });
 
   it('gives the clock, the screens, and the schedule the new values', async () => {

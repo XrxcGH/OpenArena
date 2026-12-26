@@ -79,7 +79,7 @@ export function callStrip(station = () => null) {
       if (r.answered) {
         call = null;
         answeredAt = Date.now();
-      } else call = { callId: r.callId ?? now.callId, at: now.at, sent: true };
+      } else call = { callId: r.callId ?? now.callId, at: now.at, sent: r.saved !== false }; // Not saved yet: a core that stops now has not kept it, so it goes out again.
       keep(call);
       return call ? paint(CALL_WORDS.called, 'called') : paint(CALL_WORDS.answered, 'answered');
     }

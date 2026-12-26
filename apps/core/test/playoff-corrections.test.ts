@@ -225,15 +225,15 @@ describe('a correction that changes who won a playoff match', () => {
   });
 
   it('brings the bracket up to date when a write after the corrected score failed', async () => {
-    const real = core.log.append.bind(core.log);
+    const real = core.log.queue.bind(core.log);
     let n = 0;
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       n += 1;
       if (n === 2) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const cut = await correct('sf1m1', gears(2, 6));
-    core.log.append = real as typeof core.log.append;
+    core.log.queue = real as typeof core.log.queue;
     ok(cut);
     expect(cut.body.says).toContain('The bracket did not update');
     expect(alliances('sf4m1')).toEqual([1, 3]);

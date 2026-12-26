@@ -1,10 +1,11 @@
 import { X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DeskInfo } from '@openarena/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { says, type DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
@@ -194,14 +195,14 @@ describe('field system mode switch', () => {
   });
 
   it('says only part was saved when the disk fails halfway through a switch, and finishes when it is sent again', async () => {
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'desk.mode.changed') throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const body = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN };
     const half = await call('/api/event/mode', body);
-    core.log.append = real;
+    core.log.queue = real;
     expect(half.status).toBe(500);
     expect(half.json.says).toBe('OpenArena saved only part of this. Free disk space or check the drive, then try again.');
     expect((await call('/api/event/mode', body)).status).toBe(200);
@@ -366,13 +367,26 @@ describe('event log health', () => {
 
   it('says the log is not writing after a disk error, and writing again after the next good append', async () => {
     expect((await desk()).health.logOk).toBe(true);
-    const spy = vi.spyOn(core.log, 'append').mockImplementationOnce(() => {
-      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
-    });
-    expect(() => core.append(input)).toThrow(/no space/);
+    const { fsync } = fs;
+    let failed = false;
+    fs.fsync = ((fd: number, done: (err: Error | null) => void) => {
+      if (failed) return fsync(fd, done);
+      failed = true;
+      setImmediate(done, Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    }) as unknown as typeof fsync;
+    syncBuiltinESMExports();
+    try {
+      const { lastSeq } = core.state().meta;
+      core.append(input);
+      await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
+      expect(core.state().meta.lastSeq).toBe(lastSeq);
+    } finally {
+      fs.fsync = fsync;
+      syncBuiltinESMExports();
+    }
     expect((await desk()).health.logOk).toBe(false);
-    spy.mockRestore();
     core.append(input);
+    await core.saved();
     expect((await desk()).health.logOk).toBe(true);
   });
 
@@ -401,7 +415,7 @@ describe('LAN serving over local TLS', () => {
       { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
     );
     try {
-      lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
+      await lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
       await lanCore.close();
       const again = await startCore(
         { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
@@ -456,7 +470,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
       await c1.close();
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }], teamTools: () => ['driverstation.exe'] } });
       expect(c2.lan().endpoints[0]).toMatchObject({ listening: false });
@@ -504,7 +518,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
       await c1.close();
       // The interface list names it, but the address cannot be bound (a network still coming up).
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '203.0.113.9', looksLikeField: false }], teamTools: () => [] } });
@@ -524,7 +538,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
       await c1.close();
       let ifaces: Array<{ name: string; address: string; looksLikeField: boolean }> = [];
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => ifaces, teamTools: () => [] } });
@@ -570,7 +584,7 @@ describe('desk trust, codes file, and staged restores', () => {
       const call = at(c);
       // Browsers on this computer are the desk by default in this build.
       expect((await call('/api/desk')).json.deskAccess).toMatchObject({ trusted: true, window: false, trustBrowsers: true, windowRequired: true });
-      c.machine.update({ trustBrowsersOnThisComputer: false });
+      await c.machine.update({ trustBrowsersOnThisComputer: false });
       expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).json.says).toBe('Set the admin code in the OpenArena window on this computer.');
       const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }, { window: true });
       expect(set.status).toBe(200);

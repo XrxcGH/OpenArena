@@ -275,17 +275,17 @@ describe('a disqualification, a late correction, and a commit that stops partway
   const teamsOf = (key: string, side: 'red' | 'blue') => core.state().matches.byKey[key]!.match.sides.find((s) => s.id === side)!.teams;
   const text = async (name: string) => (await c.desk.get(`/api/export/${name}`)).text;
 
-  /** Makes the log refuse the nth write from now, once, as a full disk does. A live score, which may go before a commit, is not counted. */
+  /** Makes the nth entry from now fail, once, as a full disk did when each entry was a save of its own. Logs from then are still opened. A live score, which may go before a commit, is not counted. */
   const failWrite = (nth: number): (() => void) => {
-    const real = core.log.append.bind(core.log);
+    const real = core.log.queue.bind(core.log);
     let n = 0;
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type !== 'score.realtime') n += 1;
       if (n === nth) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     return () => {
-      core.log.append = real as typeof core.log.append;
+      core.log.queue = real as typeof core.log.queue;
     };
   };
 

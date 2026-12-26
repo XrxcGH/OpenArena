@@ -1,17 +1,12 @@
-import { canonicalize, type AnyEnvelope, type DeskTeamsSet, type EnvelopeInput } from '@openarena/event-log';
+import { canonicalize, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
 import type { EventSettings, OpenArenaState, StoredEvent, Team } from '@openarena/domain';
 import type { Engine } from '../allinone/engine.js';
-import type { EventStore } from './eventStore.js';
+import { loggedTeams, type EventStore } from './eventStore.js';
 
 /** The settings the log carries for an event: event.json without the wizard stamp. */
 export function settingsFromStored(stored: StoredEvent): EventSettings {
   const { wizardCompletedAt: _done, ...settings } = stored;
   return settings;
-}
-
-/** The team list the log carries: no private notes, no program id. */
-function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
-  return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
 }
 
 export interface SetupSyncDeps {
@@ -39,13 +34,24 @@ export function syncSetup({ events, program, eventKey, state, append, engine }: 
     append({ ...base, visibility: 'private', type: 'desk.mode.changed', data: { byRole: 'admin', afterMatch: null } });
   }
   const settings = settingsFromStored(stored);
-  if (canonicalize(settings) !== canonicalize(state().event.settings)) {
+  const { settings: before, rules } = state().event;
+  if (canonicalize(settings) !== canonicalize(before)) {
+    // Another season has other settings, so the event starts from that season's own values. First: a crash after it makes the next start log the season too.
+    if (before && before.seasonPackId !== settings.seasonPackId && rules && Object.keys(rules).length > 0) {
+      append({ ...base, visibility: 'private', type: 'desk.settings.applied', data: { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' } as never });
+    }
     append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
   }
-  const teams = loggedTeams(events.teams);
-  const logged = state().teams;
-  if (canonicalize(teams) !== canonicalize(logged.order.map((n) => logged.byNumber[n]))) {
-    append({ ...base, visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
-  }
+  logTeams({ events, program, eventKey, state, append }, events.teams);
   engine.catchUpRankedTeams();
+}
+
+/** Logs a team list, unless the log has it or is not this event's. True when it did. */
+export function logTeams({ events, program, eventKey, state, append }: Omit<SetupSyncDeps, 'engine'>, list: readonly Team[]): boolean {
+  if (!events.setupComplete || events.event!.eventKey !== eventKey) return false;
+  const teams = loggedTeams(list);
+  const logged = state().teams;
+  if (canonicalize(teams) === canonicalize(logged.order.map((n) => logged.byNumber[n]))) return false;
+  append({ program, eventKey, source: 'openarena', confidence: 'authoritative', by: 'admin', visibility: 'private', type: 'desk.teams.set', data: { teams, byRole: 'admin' } as never });
+  return true;
 }

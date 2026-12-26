@@ -10,6 +10,7 @@ import { EventLibrary } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
 import { updateHold, updateRefusal, type HoldFacts } from '../src/update-hold.js';
 import { Device } from './device.js';
+import { disk, until, useHeldDisk, within } from './held-disk.js';
 
 const EVENT = { startDate: '2027-01-16', endDate: '2027-01-17', timeZone: 'America/Los_Angeles' };
 const facts = (over: Partial<HoldFacts> = {}): HoldFacts => ({ home: false, event: EVENT, benchRunning: false, restore: false, tablets: 0, backedUp: true, backsUp: true, others: [], now: new Date('2027-01-10T18:00:00Z'), ...over });
@@ -132,7 +133,7 @@ describe('a running core', () => {
     const root = join(dir, 'events');
     mkdirSync(join(root, 'shop-a', 'logs'), { recursive: true });
     writeFileSync(join(root, 'shop-a', 'event.json'), JSON.stringify({ ...blankEvent(), ...EVENT, eventKey: 'shop-a', name: 'Practice A', shortName: 'A', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', fieldSystemMode: 'allInOne', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
-    new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
+    await new EventLibrary({ root, machineDir: join(dir, 'machine') }).setCurrent('shop-a', null);
     core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, now: () => now });
   });
   afterEach(async () => {
@@ -142,15 +143,33 @@ describe('a running core', () => {
   });
   const device = () => new Device(() => `http://127.0.0.1:${core.port}`);
 
-  it('backs up the open event before it says yes', () => {
+  it('backs up the open event before it says yes', async () => {
     expect(core.updateHold()).toEqual({ match: false, onField: null, emergency: false, restore: false, waits: null, event: 'before', backedUp: false, backsUp: true, lastDayOver: false, nextStart: null });
-    expect(core.prepareUpdate(false)).toBeNull();
+    expect(await core.prepareUpdate(false)).toBeNull();
     expect(core.state().ops.lastBackup).toMatchObject({ ok: true });
     expect(core.updateHold().backedUp).toBe(true);
     expect(existsSync(join(dir, 'events', 'shop-a', 'event.json'))).toBe(true);
   });
 
-  it('sees the other events in the folder, and one it cannot read only while it is new', () => {
+  it('refuses when a match is loaded while the backup waits for the disk', async () => {
+    const undo = useHeldDisk();
+    try {
+      const base = { program: 'ftc', eventKey: 'shop-a', source: 'openarena', confidence: 'authoritative', visibility: 'public' } as const;
+      const sides = [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99903'] }];
+      core.append({ ...base, type: 'match.scheduled', data: { matchKey: 'Q1', level: 'qualification', number: 1, fieldId: '1', scheduledStart: '2027-01-16T09:00:00.000-08:00', sides } } as never);
+      disk.hold = true;
+      const answer = core.prepareUpdate(true);
+      expect(await within(answer, 200)).toBe('pending');
+      core.append({ ...base, type: 'match.loaded', data: { matchKey: 'Q1', fieldId: '1', isReplay: false, sides } } as never);
+      disk.release();
+      expect(await answer).toContain('Qualification 1');
+      await until(() => core.updateHold().match);
+    } finally {
+      undo();
+    }
+  });
+
+  it('sees the other events in the folder, and one it cannot read only while it is new', async () => {
     const root = join(dir, 'events');
     const put = (id: string, event: string) => {
       mkdirSync(join(root, id, 'logs'), { recursive: true });
@@ -168,7 +187,7 @@ describe('a running core', () => {
     expect(library.otherDays('shop-a')).toEqual([EVENT]);
     // The core reads them again before it says yes.
     put('today', JSON.stringify({ ...blankEvent(), ...EVENT, startDate: '2027-01-10', endDate: '2027-01-10', eventKey: 'd', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
-    expect(core.prepareUpdate(false)).toBe(says('update.event'));
+    expect(await core.prepareUpdate(false)).toBe(says('update.event'));
   });
 
   it('answers only an admin on this computer, and refuses under the banner', async () => {
@@ -182,7 +201,7 @@ describe('a running core', () => {
     expect((await admin.post('/api/update/check', { settings: true })).status).toBe(200);
     expect(await device().post('/api/update/check', { settings: true })).toMatchObject({ status: 401, body: { signIn: 'admin' } });
     const backup = core.state().ops.lastBackup;
-    expect(core.prepareUpdate(true)).toBe(says('update.emergency'));
+    expect(await core.prepareUpdate(true)).toBe(says('update.emergency'));
     expect(core.state().ops.lastBackup).toBe(backup);
   });
 });

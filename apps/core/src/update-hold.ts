@@ -3,8 +3,8 @@
  * or running, whether the emergency banner is up, and whether an event is in
  * progress. "No event" also means that no event of today is open, no saved
  * match waits for its post, no restore is under way, and no tablet is
- * connected (owner decision H1). A backup is written in one go while nothing
- * else runs, so none is ever under way here. The desktop app reads it from
+ * connected (owner decision H1). A stop for an update waits for its own backup
+ * and then checks all of this again. The desktop app reads it from
  * every heartbeat and never installs against it. What is not sure counts as
  * in progress.
  */

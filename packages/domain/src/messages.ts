@@ -219,6 +219,7 @@ export const MESSAGES = {
   'setup.restartNeeded': m('setup.restartNeeded', 'This change takes effect when the OpenArena core restarts.', 'Press Restart the core now, between matches.'),
   'setup.eventKeyLocked': m('setup.eventKeyLocked', 'The event key cannot change after the wizard, because the event log is named for it.', 'Set up a new event folder to use a different key.'),
   'setup.modeUseSwitch': m('setup.modeUseSwitch', 'The field system mode changes only through Switch mode, with the admin code and a reason.', 'Use Switch mode on the Event page, between matches.'),
+  'setup.fileBehind': m('setup.fileBehind', 'The change is in the event log, but OpenArena could not write it to its file too.', 'Free disk space or check the drive, then save it again.'),
   'setup.notSaved': m('setup.notSaved', 'OpenArena could not save this change, so nothing changed.', 'Free disk space or check the drive, then try again.'),
   // A setup file that was damaged at start. {kept} is the name it has now.
   'setup.eventRepaired': m('setup.eventRepaired', 'The event settings file, event.json, was damaged, so OpenArena used the copy in the event log.', 'Check the Event page. The damaged file is kept in the event folder as {kept}.'),
@@ -326,6 +327,7 @@ export const MESSAGES = {
   'events.switchCalledOff': m('events.switchCalledOff', 'The emergency banner went up, so OpenArena did not switch events.', 'When the emergency is over, clear the banner and choose the event again. Other devices must sign in again.'),
 
   // Deleting an event from the Events home or the Open an event dialog. {name} marks a value the page fills in.
+  'events.closedNoBackup': m('events.closedNoBackup', 'OpenArena could not write a backup as it closed this event, so the newest results have no second copy.', 'Check the backup drive, open the event again, and press Back up now on Reports.'),
   'events.deleteBackup': m('events.deleteBackup', 'The backup that holds the most of this event is from {when}, in {folder}. It is kept.', ''),
   'events.deleteNoBackup': m('events.deleteNoBackup', 'OpenArena found no backup of this event.', 'Back it up first if you may need it.'),
   'events.deleteNoBackupIn': m('events.deleteNoBackupIn', 'OpenArena found no backup of this event in {folder}.', 'Back it up first if you may need it.'),

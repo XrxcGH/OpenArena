@@ -15,7 +15,7 @@ import { matchLengthSec } from '@openarena/schemas';
 import { BACKUP_EVERY_MS } from '../src/allinone/backup.js';
 import { CoreStartError, startCore } from '../src/core.js';
 import { EventFolder, atomicWrite } from '../src/folder.js';
-import { EventLog, LogAppendError, LogWriteError, checkLogWrites, readStreamFile } from '../src/log.js';
+import { EventLog, LogAppendError, LogWriteError, checkLogWritesLater, readStreamFile } from '../src/log.js';
 import { Snapshotter } from '../src/snapshots.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
@@ -32,8 +32,8 @@ const fault = vi.hoisted(() => ({
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   real.write = fs.writeSync as unknown as Write;
-  return {
-    ...fs,
+  const { laterToo } = await import('./disk.js');
+  return laterToo(fs, {
     writeSync: (fd: number, data: Uint8Array | string, offset?: number, length?: number) => {
       const bytes = typeof data === 'string' ? Buffer.from(data) : data;
       return (fault.write ?? real.write)(fd, bytes, offset ?? 0, length ?? bytes.length - (offset ?? 0));
@@ -41,7 +41,7 @@ vi.mock('node:fs', async (importOriginal) => {
     fsyncSync: (fd: number) => (fault.fsync ? fault.fsync() : fs.fsyncSync(fd)),
     truncateSync: (file: string, length: number) => (fault.truncate ? fault.truncate() : fs.truncateSync(file, length)),
     ftruncateSync: (fd: number, length: number) => (fault.truncate ? fault.truncate() : fs.ftruncateSync(fd, length)),
-  };
+  });
 });
 
 const full = () => {
@@ -109,14 +109,14 @@ describe('the event log on a failing disk', () => {
     again.close();
   });
 
-  it('reads a last line a crash cut off as one, also when the check of the disk was cut off after it', () => {
+  it('reads a last line a crash cut off as one, also when the check of the disk was cut off after it', async () => {
     const log = open();
     log.append(note('one'));
     log.close();
     appendFileSync(log.file, '{"schemaVersion":0,"stream":"openar');
     // A kill between the write of the check and the cut leaves what the check wrote.
     fault.truncate = broken;
-    expect(() => checkLogWrites(new EventFolder(dir), 'openarena:demo-event', true)).toThrow();
+    await expect(checkLogWritesLater(new EventFolder(dir), 'openarena:demo-event', true)).rejects.toThrow();
     fault.truncate = null;
     const again = open();
     expect(again.damaged).toEqual([]);
@@ -269,11 +269,14 @@ describe('the core on a failing disk', () => {
   it('says the log is not writing, then writing again, and loses nothing it acknowledged', async () => {
     let core = await startCore(config());
     core.append(note('one'));
+    await core.saved();
     fault.write = fullAfter(20);
-    expect(() => core.append(note('lost'))).toThrow(says('log.writeFailed'));
+    core.append(note('lost'));
+    await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
     fault.write = null;
     expect((await health(core.port)).logOk).toBe(false);
     core.append(note('two'));
+    await core.saved();
     expect((await health(core.port)).logOk).toBe(true);
     await core.close();
     core = await startCore(config());
@@ -285,6 +288,7 @@ describe('the core on a failing disk', () => {
   it('shows a damaged log on the desk at every start', async () => {
     let core = await startCore(config());
     core.append(note('one'));
+    await core.saved();
     const file = core.log.file;
     await core.close();
     appendFileSync(file, 'not json\n');
@@ -302,15 +306,18 @@ describe('the core on a failing disk', () => {
     mkdirSync(blocked, { recursive: true });
     const core = await startCore(config(), { now: () => new Date(at) });
     core.append(note('one'));
+    await core.saved();
     expect(core.state().meta.lastSeq).toBe(core.log.lastSeq);
-    expect(await health(core.port)).toMatchObject({ logOk: true, snapshotOk: false });
+    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ logOk: true, snapshotOk: false }));
     expect(readdirSync(join(dir, 'data', 'snapshots'))).toEqual(['openarena%3Ademo-event.json']);
     rmSync(blocked, { recursive: true });
     core.append(note('two'));
+    await core.saved();
     expect(readdirSync(join(dir, 'data', 'snapshots'))).toEqual([]);
     at += 61_000;
     core.append(note('three'));
-    expect((await health(core.port)).snapshotOk).toBe(true);
+    await core.saved();
+    await vi.waitFor(async () => expect((await health(core.port)).snapshotOk).toBe(true));
     expect(statSync(blocked).isFile()).toBe(true);
     await core.close();
   });
@@ -369,16 +376,17 @@ describe('the core on a failing disk', () => {
     });
     await new Promise((r) => ws.addEventListener('message', r, { once: true }));
     await fetch(`http://127.0.0.1:${port}/api/time`);
-    return { heard, close: () => ws.close() };
+    return { ws, heard, close: () => ws.close() };
   };
   const pub = async (port: number) => (await (await fetch(`http://127.0.0.1:${port}/api/public-state`)).json()) as OpenArenaState;
   const types = (events: readonly { type: string }[]) => events.map((e) => e.type).filter((t) => /^(emergency|match)\.|stopAll|desk\.config/.test(t));
   const sides = [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }];
-  const startMatch = (core: Awaited<ReturnType<typeof startCore>>, k: string, n: number) => {
+  const startMatch = async (core: Awaited<ReturnType<typeof startCore>>, k: string, n: number) => {
     const ev = (type: string, data: object) => core.append({ ...base, visibility: 'public', type, data } as unknown as EnvelopeInput);
     ev('match.scheduled', { matchKey: k, level: 'practice', number: n, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
     ev('match.loaded', { matchKey: k, fieldId: '1', isReplay: false, sides });
     ev('match.started', { matchKey: k, fieldId: '1' });
+    await core.saved();
   };
 
   it('raises and clears the emergency banner on every screen while the log cannot be written, and logs each once it can', async () => {
@@ -393,7 +401,8 @@ describe('the core on a failing disk', () => {
     await vi.waitFor(() => expect(tv.heard).toEqual(['emergency.raised']));
     expect(await health(core.port)).toMatchObject({ logOk: false, unsaved: 1 });
     // Nothing else goes on without a log.
-    expect(() => core.append(note('lost'))).toThrow(says('log.writeFailed'));
+    core.append(note('lost'));
+    await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
     expect((await desk.post('/api/status-card', { kind: 'lunch' })).status).toBe(500);
 
     const down = await desk.post('/api/emergency/clear', { confirm: true });
@@ -406,6 +415,7 @@ describe('the core on a failing disk', () => {
     // The next entry that can be written goes in after them, in the order it all happened.
     fault.write = null;
     core.append(note('kept'));
+    await core.saved();
     expect(await health(core.port)).toMatchObject({ logOk: true, unsaved: 0 });
     expect(types(core.log.events)).toEqual(['emergency.raised', 'emergency.cleared', 'emergency.raised', 'desk.config.changed']);
     expect(tv.heard).toEqual(['emergency.raised', 'emergency.cleared', 'emergency.raised']);
@@ -440,7 +450,7 @@ describe('the core on a failing disk', () => {
   it('stops the match on every screen with Stop All while the log cannot be written', async () => {
     let core = await startCore(config());
     const desk = new Device(() => `http://127.0.0.1:${core.port}`);
-    startMatch(core, 'demo-event:p1', 1);
+    await startMatch(core, 'demo-event:p1', 1);
     const tv = await screen(core.port);
     expect((await pub(core.port)).matches.byKey['demo-event:p1']!.state).toBe('running');
     fault.write = full;
@@ -451,7 +461,8 @@ describe('the core on a failing disk', () => {
     expect(core.timer.active).toEqual([]);
     await vi.waitFor(() => expect(tv.heard).toEqual(['match.aborted']));
     // The stopped match goes nowhere until the log works.
-    expect(() => core.append({ ...base, visibility: 'public', type: 'match.unloaded', data: { matchKey: 'demo-event:p1' } })).toThrow(LogWriteError);
+    core.append({ ...base, visibility: 'public', type: 'match.unloaded', data: { matchKey: 'demo-event:p1' } });
+    await expect(core.saved()).rejects.toThrow(LogWriteError);
     expect(core.state().matches.byKey['demo-event:p1']!.state).toBe('aborted');
     fault.write = null;
     expect((await desk.post('/api/robot/stop-all')).body.saved).toBeUndefined();
@@ -461,6 +472,38 @@ describe('the core on a failing disk', () => {
     await core.close();
     core = await startCore(config());
     expect(core.state().matches.byKey['demo-event:p1']!.state).toBe('aborted');
+    await core.close();
+  });
+
+  it('keeps a stop pressed while the disk still had a change to save: in order when it takes both, alone when it refuses the change', async () => {
+    const core = await startCore(config());
+    await startMatch(core, k, 1);
+    const tv = await screen(core.port);
+    const reloads: string[] = [];
+    tv.ws.addEventListener('message', (e) => void (JSON.parse(String(e.data)).t === 'reload' && reloads.push('reload')));
+    // The change has the lower seq. The screens hear of the stop first, and then load again.
+    core.append({ ...base, visibility: 'public', type: 'match.scheduled', data: { matchKey: 'demo-event:p2', level: 'practice', number: 2, fieldId: '1', scheduledStart: '2027-02-06T09:10:00.000-08:00', sides } } as unknown as EnvelopeInput);
+    core.engine.stopAllAborts('desk');
+    expect((await pub(core.port)).matches.byKey[k]!.state).toBe('aborted');
+    await core.saved();
+    await vi.waitFor(() => expect(reloads).toEqual(['reload']));
+    expect(tv.heard).toEqual(['match.aborted']);
+    expect(types(core.log.events).slice(3)).toEqual(['match.scheduled', 'match.aborted']);
+
+    const gone = new Promise((r) => tv.ws.addEventListener('close', r, { once: true }));
+    fault.write = (fd, data, offset, length) => (Buffer.from(data).includes('"lost"') ? full() : real.write(fd, data, offset, length));
+    core.append(note('lost'));
+    (core.engine as unknown as { d: { appendSafety: typeof core.append } }).d.appendSafety({ ...base, visibility: 'public', type: 'emergency.raised', data: { kind: 'evacuate', message: 'Leave.', raisedBy: 'desk' } } as unknown as EnvelopeInput);
+    await expect(core.saved()).rejects.toThrow(LogWriteError);
+    await core.log.heldSettled();
+    // Its seq moved up, so every screen connects again.
+    await gone;
+    expect(types(core.log.events).slice(3)).toEqual(['match.scheduled', 'match.aborted', 'emergency.raised']);
+    expect(core.log.events.map((e) => e.seq)).toEqual(core.log.events.map((_, i) => i + 1));
+    expect((await pub(core.port)).alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expectWhole(core.log);
+    expect(stateDigestInput(replay(core.log.events))).toBe(stateDigestInput(core.state()));
+    fault.write = null;
     await core.close();
   });
 
@@ -476,6 +519,7 @@ describe('the core on a failing disk', () => {
     ev('match.scheduled', { matchKey: k, level: 'practice', number: 1, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
     ev('match.loaded', { matchKey: k, fieldId: '1', isReplay: false, sides });
     ev('match.started', { matchKey: k, fieldId: '1' }, new Date(Date.now() - matchLengthSec(core.engine.pack()!) * 1000 + leftMs).toISOString());
+    await core.saved();
     return desk;
   };
 
@@ -487,7 +531,7 @@ describe('the core on a failing disk', () => {
     await vi.waitFor(async () => expect((await pub(core.port)).matches.byKey[k]!.state).toBe('scoring'), { timeout: 3000 });
     const ended = Date.now();
     expect(tv.heard).toContain('match.ended');
-    expect(await health(core.port)).toMatchObject({ logOk: false, unsaved: 1 });
+    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ logOk: false, unsaved: 1 }));
     await new Promise((r) => setTimeout(r, 600));
     expect(types(core.log.events)).not.toContain('match.ended');
     fault.write = null;
@@ -539,7 +583,7 @@ describe('the core on a failing disk', () => {
 
   it.each(['restart', 'crash'])('keeps an unsaved Stop All and banner through a %s, and logs them before the next start', async (how) => {
     const first = await startCore(config());
-    startMatch(first, k, 1);
+    await startMatch(first, k, 1);
     fault.write = logRefuses;
     await stopAndEvacuate(first);
     expect(await health(first.port)).toMatchObject({ unsaved: 3, unsavedKept: true });
@@ -584,7 +628,7 @@ describe('the core on a failing disk', () => {
 
   it('puts an unsaved Stop All and banner back in force when the log goes on in a new file', async () => {
     const first = await startCore(config());
-    startMatch(first, k, 1);
+    await startMatch(first, k, 1);
     fault.write = logRefuses;
     await stopAndEvacuate(first);
     await first.close();
@@ -602,7 +646,7 @@ describe('the core on a failing disk', () => {
 
   it('keeps the file when the next start cannot write the log either', async () => {
     const first = await startCore(config());
-    startMatch(first, k, 1);
+    await startMatch(first, k, 1);
     fault.write = logRefuses;
     await stopAndEvacuate(first);
     await first.close();
@@ -631,7 +675,7 @@ describe('the core on a failing disk', () => {
 
   it('says a restart would lose the change when no other disk takes it, and keeps it once one does', async () => {
     const core = await startCore(config(), { saveRetryMs: 20 });
-    startMatch(core, k, 1);
+    await startMatch(core, k, 1);
     fault.write = full;
     await stopAndEvacuate(core);
     expect(await health(core.port)).toMatchObject({ unsaved: 3, unsavedKept: false });
@@ -645,7 +689,7 @@ describe('the core on a failing disk', () => {
 
   it('starts though the kept file cannot be read', async () => {
     let core = await startCore(config());
-    startMatch(core, k, 1);
+    await startMatch(core, k, 1);
     fault.write = logRefuses;
     await stopAndEvacuate(core);
     const file = join(dir, 'machine', keptFiles()[0]!);
@@ -668,9 +712,12 @@ describe('the core on a failing disk', () => {
       expect((await desk.post('/api/backup/now', {})).status).toBe(200);
       expect(inBackup()).toEqual([]);
       fault.write = null;
-      vi.advanceTimersByTime(5000);
+      // A try that began while the disk was full may still be on its way.
+      do vi.advanceTimersByTime(5000);
+      while (!(await core.log.heldSettled()));
       expect(await health(core.port)).toMatchObject({ unsaved: 0 });
       vi.advanceTimersByTime(BACKUP_EVERY_MS);
+      for (let i = 0; i < 100 && inBackup().length === 0; i += 1) await new Promise((r) => setTimeout(r, 20));
       expect(inBackup()).toEqual(['emergency.raised']);
       await core.close();
     } finally {

@@ -28,8 +28,8 @@ vi.mock('node:fs', async (importOriginal) => {
   const refuseStuck = (from: unknown) => {
     if (stuck.folder && String(from) === stuck.folder) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
   };
-  return {
-    ...fs,
+  const { laterToo } = await import('./disk.js');
+  return laterToo(fs, {
     renameSync: (...args: Parameters<typeof fs.renameSync>) => {
       refuseStuck(args[0]);
       fs.renameSync(...args);
@@ -56,7 +56,7 @@ vi.mock('node:fs', async (importOriginal) => {
       }
       return real.write(fd, bytes, offset ?? 0, length ?? bytes.length - (offset ?? 0));
     },
-  };
+  });
 });
 
 const ADMIN = 'Kestrel-Harbor-42';
@@ -99,7 +99,7 @@ const teams = [
   { number: '99902', displayName: 'Torque Turtles' },
 ];
 
-beforeEach(() => {
+beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'openarena-switch-'));
   root = join(dir, 'events');
   machine = join(dir, 'machine');
@@ -107,7 +107,7 @@ beforeEach(() => {
     mkdirSync(join(root, id, 'logs'), { recursive: true });
     writeFileSync(join(root, id, 'event.json'), JSON.stringify(readyEvent(id)));
   }
-  library().setCurrent('shop-a', null);
+  await library().setCurrent('shop-a', null);
 });
 afterEach(async () => {
   full.under = null;
@@ -254,7 +254,7 @@ describe('the Events home that stands in for an event that could not be written'
     expect((await desk()).library!.openFailed).toContain('then open the event again');
     expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
     await core!.close();
-    library().setCurrent('shop-a', null);
+    await library().setCurrent('shop-a', null);
     asked = await standIn();
     const admin = await signIn();
     expect((await admin.post('/api/events/open', { id: 'shop-b' })).status).toBe(200);
@@ -323,12 +323,12 @@ describe('what staff do on the Events home while it stands in', () => {
   });
 
   it('a Stop All there for no event, with the clock ahead, never stops a later match', async () => {
-    library().setCurrent(null, null);
+    await library().setCurrent(null, null);
     await boot({ now: () => new Date(Date.now() + 60_000) });
     const admin = await signIn();
     expect((await admin.post('/api/robot/stop-all')).body).toMatchObject({ ok: true });
     await core!.close();
-    library().setCurrent('shop-a', null);
+    await library().setCurrent('shop-a', null);
     await boot();
     expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
     expect((await admin.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
@@ -609,7 +609,7 @@ describe('a damaged settings file', () => {
     await withTeams();
     const bad = readFileSync(eventFile(), 'utf8').slice(0, 40);
     writeFileSync(eventFile(), bad);
-    library().setCurrent('shop-b', null);
+    await library().setCurrent('shop-b', null);
     await boot({ requestRestart: () => undefined });
     const admin = await again();
     const rows = (await admin.get('/api/events')).body.events as Array<{ id: string }>;
@@ -634,7 +634,7 @@ describe('a damaged settings file', () => {
     writeFileSync(join(root, 'shop-b', 'event.json'), JSON.stringify(readyEvent('shop-a')));
     mkdirSync(join(root, 'shop-c'));
     writeFileSync(join(root, 'shop-c', 'event.json'), '{');
-    library().setCurrent(null, null);
+    await library().setCurrent(null, null);
     await boot();
     const admin = await again();
     const twin = await admin.post('/api/events/open', { id: 'shop-a' });
@@ -729,7 +729,7 @@ describe('a setup file that is missing or empty at a start', () => {
     expect((await desk()).health.setupRepairs).toEqual([]);
     await core!.close();
     rmSync(join(root, 'shop-b', 'event.json'));
-    library().setCurrent('shop-b', null);
+    await library().setCurrent('shop-b', null);
     await boot();
     expect((await desk()).wizard.needed).toBe(true);
     expect((await desk()).health.setupRepairs).toEqual([]);

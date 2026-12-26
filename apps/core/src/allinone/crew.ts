@@ -84,20 +84,26 @@ import {
   type SubmitState,
 } from '@openarena/domain';
 import { matchLengthSec } from '@openarena/schemas';
+import { asking } from '../answers.js';
 import type { AccessStore } from '../desk/access.js';
 import type { MachineStore } from '../desk/machine.js';
-import type { EventFolder } from '../folder.js';
+import { Line, type EventFolder } from '../folder.js';
 import { deviceRef, type CrewAccess } from './crew-access.js';
 import { CLAIM_LIVE_MS, byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface CrewDeps {
   state: () => OpenArenaState;
   now: () => Date;
+  /** Every entry, also those that still wait for the disk. */
   events: () => readonly AnyEnvelope[];
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved: () => Promise<void>;
   access: AccessStore;
   crewAccess: CrewAccess;
   machine: MachineStore;
   folder: EventFolder;
+  /** Writes a file of the event folder; rejects when the disk refuses it. */
+  saveFile: (name: string, value: unknown) => Promise<void>;
   /** A count changed that no event says: the live score looks again. */
   scoreChanged: (matchKey: string) => void;
 }
@@ -173,7 +179,17 @@ export class Crew {
   readonly #headSeen = new Map<string, number>();
   readonly #startedAt: number;
   #names: Record<string, string>;
+  readonly #nameLine = new Line();
   #counts: Record<string, OpenCount>;
+  /** The counts in the file. */
+  #countsSaved: Record<string, OpenCount>;
+  /** The counts on their way to the file, whose log lines are saved. */
+  #countsGoing: Record<string, OpenCount> | null = null;
+  readonly #countLine = new Line();
+  /** The newest save of the counts. */
+  #countSave: Promise<void> = Promise.resolve();
+  /** Goes up each time counts are taken back, so no save that waited counts them as saved. */
+  #countRound = 0;
 
   constructor(
     private readonly d: CrewDeps,
@@ -188,6 +204,7 @@ export class Crew {
       const counted = this.slice?.matches[k]?.counted;
       if (counted && canonicalize(counted) !== canonicalize(c.base)) this.#counts[k] = logged(c, counted);
     }
+    this.#countsSaved = this.#counts;
   }
 
   // -------------------------------------------------------------------------
@@ -464,7 +481,7 @@ export class Crew {
     };
   }
 
-  saveSetup(actor: Actor, input: Input): CommandResult {
+  async saveSetup(actor: Actor, input: Input): Promise<CommandResult> {
     const s = this.e.settings();
     const pack = this.e.pack();
     if (!s || !pack) return { ok: false, status: 409, says: says(s ? 'aio.packMissing' : 'aio.eventNotSetUp') };
@@ -486,10 +503,12 @@ export class Crew {
       events.push(this.#write('desk.crew.placed', { fieldId: f.fieldId, places: startPlaces(f), cause: 'start', byRole: 'admin' }, 'admin'));
     }
     if (given.length > 0) {
-      const names = { ...this.#names, ...Object.fromEntries(given.map(([id, n]) => [id, words(n)])) };
-      for (const [id, n] of Object.entries(names)) if (!n) delete names[id];
-      this.d.folder.writeJson(NAMES_FILE, { names });
-      this.#names = names;
+      await this.#nameLine.add(async () => {
+        const names = { ...this.#names, ...Object.fromEntries(given.map(([id, n]) => [id, words(n)])) };
+        for (const [id, n] of Object.entries(names)) if (!n) delete names[id];
+        await this.d.saveFile(NAMES_FILE, { names });
+        this.#names = names;
+      });
     }
     return done(events, undefined, 'The crew is saved.');
   }
@@ -705,17 +724,48 @@ export class Crew {
 
   // --- Count only ---
 
-  #saveCounts(): void {
-    try {
-      this.d.machine.writeJson(COUNTS_FILE, { eventKey: this.e.eventKey(), matches: this.#counts });
-    } catch (err) {
-      // The count goes on in memory, and the next tap tries again.
-      console.error(`The foul counts were not saved: ${err instanceof Error ? err.message : String(err)}`);
-    }
+  /**
+   * Puts new counts in force. The answer waits until they are in the file, and that follows the log lines written just
+   * before this, so the file is never ahead of the log. What the disk refuses is taken back, with every tap after it:
+   * no tablet was told that those are counted, so each sends them again.
+   */
+  #setCounts(next: Record<string, OpenCount>): void {
+    this.#counts = next;
+    const round = this.#countRound;
+    const lines = this.d.saved();
+    const saved = this.#countLine.add(async () => {
+      await lines;
+      if (round !== this.#countRound) throw new Error('The foul count before this one was not saved.');
+      this.#countsGoing = next;
+      try {
+        await this.d.machine.writeLater(COUNTS_FILE, { eventKey: this.e.eventKey(), matches: next });
+        this.#countsSaved = next;
+      } catch (err) {
+        console.error(`The foul counts were not saved: ${err instanceof Error ? err.message : String(err)}`);
+        this.#countsBack(this.#countsSaved);
+        throw err;
+      } finally {
+        this.#countsGoing = null;
+      }
+    });
+    lines.catch(() => {
+      if (round === this.#countRound) this.#countsBack(this.#countsGoing ?? this.#countsSaved);
+    });
+    saved.catch(() => undefined);
+    this.#countSave = saved;
+    asking.getStore()?.saves.push(saved);
+  }
+
+  #countsBack(to: Record<string, OpenCount>): void {
+    const from = this.#counts;
+    this.#countRound += 1;
+    this.#counts = to;
+    for (const k of Object.keys(from)) if (from[k] !== to[k]) this.d.scoreChanged(k);
   }
 
   #openCount(m: Found): OpenCount | null {
-    const c = this.#counts[m.record.match.matchKey];
+    // A page sees what is saved, as it does of the state.
+    const c = (asking.getStore()?.reads ? this.#countsSaved : this.#counts)[m.record.match.matchKey];
     return c && c.startedAt === m.record.startedAt ? c : null;
   }
 
@@ -743,8 +793,8 @@ export class Crew {
 
   #keepCount(m: Found, c: OpenCount): CommandResult {
     const { matchKey } = m.record.match;
-    this.#counts = { ...this.#counts, [matchKey]: c };
-    this.#saveCounts();
+    // Before `changed`: that looks at the new count. Its line goes out in the same save as the lines before it.
+    this.#setCounts({ ...this.#counts, [matchKey]: c });
     this.d.scoreChanged(matchKey);
     return done(this.changed(matchKey));
   }
@@ -762,13 +812,17 @@ export class Crew {
     const closed = this.#foulsClosed(m, input.startedAt) ?? (m.record.state === 'posted' || m.record.state === 'committed' ? no('foulsClosed', { match: matchName(m.record.match), state: STATE_WORDS[m.record.state] }) : null);
     const c = this.#startCount(m);
     const own = (c.tablets[who.placeId] ??= { counts: noFouls(m.record.match.sides.map((s) => s.id)), taps: [] });
-    if (own.taps.includes(tap)) return done();
+    if (own.taps.includes(tap)) {
+      // Sent again while the first one still waits for the disk: this answer waits for it too.
+      if (this.#counts !== this.#countsSaved) asking.getStore()?.saves.push(this.#countSave);
+      return done();
+    }
     if (closed) return closed;
     // A tablet takes back only what it counted itself. The head referee sets the total for anything else.
     if (own.counts[side]![kind] + by < 0) return done();
     own.counts[side]![kind] += by;
     own.taps = [...own.taps, tap].slice(-TAPS_KEPT);
-    // As with a foul: a new call after READY or TALK takes that answer back. First, so a full disk loses neither.
+    // As with a foul: a new call after READY or TALK takes that answer back. First: the count follows the log lines before it.
     const vote = m.cm.votes[who.placeId]?.vote;
     const { matchKey } = m.record.match;
     const back = vote === 'ready' || vote === 'talk' ? [this.#write('desk.referee.vote', { matchKey, startedAt: m.record.startedAt, placeId: who.placeId, refereeId: who.refereeId, vote: 'waiting', byPlace: who.placeId }, who.by, matchKey)] : [];
@@ -903,7 +957,7 @@ export class Crew {
       const p = this.#people(m).find((x) => x.placeId === placeId)!;
       if (p.link === 'here' && p.waitingSec < WITHOUT_AFTER_SEC) return no('tooSoonWithout', { place: p.label, seconds: WITHOUT_AFTER_SEC - p.waitingSec });
     }
-    // The boxes first: a write that fails after them leaves the person open, and the same press finishes it.
+    // The boxes first: a crash after them leaves the person open, and the same press finishes it.
     const lost = vote === 'without' && boxesOpen ? this.e.markStationLost(actor, { matchKey, stationId: placeId, reason: `Went on without ${this.#label(m.field, placeId)}` }) : null;
     if (lost && !lost.ok) return lost;
     const events = [...(lost?.events ?? []), this.#write('desk.referee.vote', { matchKey, startedAt: m.record.startedAt, placeId, refereeId: m.cm.places[placeId] ?? null, vote, byPlace: who.placeId }, who.by, matchKey)];
@@ -1083,15 +1137,11 @@ export class Crew {
     return cause === 'desk' ? 'sentBack' : cause === 'headReferee' ? 'takenBack' : cause === 'changed' ? 'changed' : 'open';
   }
 
-  /** Records that something in a submitted score changed. The proof is the fingerprint, so a write that fails only loses the line. */
+  /** Records that something in a submitted score changed. The proof is the fingerprint, so a crash that keeps only the change loses nothing but this line. */
   changed(matchKey: string): AnyEnvelope[] {
     const m = this.#find(matchKey);
     if ('ok' in m || !m.cm.submitted || (m.record.state !== 'scoring' && m.record.state !== 'underReview') || this.#submitState(m) !== 'changed') return [];
-    try {
-      return [this.#write('desk.review.takenBack', { matchKey, fingerprint: m.cm.submitted.fingerprint, cause: 'changed', byRole: 'core' }, 'core', matchKey)];
-    } catch {
-      return [];
-    }
+    return [this.#write('desk.review.takenBack', { matchKey, fingerprint: m.cm.submitted.fingerprint, cause: 'changed', byRole: 'core' }, 'core', matchKey)];
   }
 
   /** What the core still waits for before a Submit. */
@@ -1156,8 +1206,7 @@ export class Crew {
     if (open) {
       // Of the matches before this one nothing is needed any more.
       const { byKey } = this.d.state().matches;
-      this.#counts = { ...Object.fromEntries(Object.entries(this.#counts).filter(([k]) => byKey[k]?.state !== 'posted')), [matchKey]: logged(open, counts) };
-      this.#saveCounts();
+      this.#setCounts({ ...Object.fromEntries(Object.entries(this.#counts).filter(([k]) => byKey[k]?.state !== 'posted')), [matchKey]: logged(open, counts) });
     }
     return [ev];
   }

@@ -86,7 +86,9 @@ export function RobotPage({ state }: PageProps) {
 
   const act = async (action: string, body: Record<string, unknown> = {}) => {
     setSent(null);
-    setRefused(await robotAction(action, body));
+    const r = await robotAction(action, body);
+    setRefused(r.refused);
+    setSent(r.notSaved);
     try {
       setPanel(await fetchRobot());
     } catch {

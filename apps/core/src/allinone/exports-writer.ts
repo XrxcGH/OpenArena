@@ -29,7 +29,8 @@ import {
   teamLabel,
   teamsCsv,
 } from '@openarena/domain';
-import { atomicWrite, type EventFolder } from '../folder.js';
+import { asking } from '../answers.js';
+import { atomicWriteLater, Line, type EventFolder } from '../folder.js';
 import type { Engine } from './engine.js';
 
 export interface ExportFile {
@@ -123,14 +124,17 @@ function withoutPitLocks(log: AnyEnvelope[]): AnyEnvelope[] {
   });
 }
 
-/** Writes every export to exports/; returns the names written. */
-export function writeExports(engine: Engine, folder: EventFolder, events: () => AnyEnvelope[]): string[] {
-  const written: string[] = [];
-  for (const name of EXPORT_NAMES) {
-    const f = buildExport(engine, name, events);
-    if (!f) continue;
-    atomicWrite(folder.path('exports', name), f.body);
-    written.push(name);
-  }
-  return written;
+const line = new Line();
+
+/**
+ * Writes every export to exports/; returns the names written. The files stay, so they are made once all that is
+ * logged is saved, in one go, and of nothing that came since. Rejects, with no file written, when the disk refused it.
+ */
+export function writeExports(engine: Engine, folder: EventFolder, events: () => AnyEnvelope[], saved: () => Promise<void>): Promise<string[]> {
+  return line.add(async () => {
+    await saved();
+    const files = asking.run({ reads: true, saves: [] }, () => EXPORT_NAMES.map((name) => buildExport(engine, name, events)).filter((f) => f !== null));
+    for (const f of files) await atomicWriteLater(folder.path('exports', f.name), f.body);
+    return files.map((f) => f.name);
+  });
 }

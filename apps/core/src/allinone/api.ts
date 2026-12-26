@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
 import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/domain';
+import { asking } from '../answers.js';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
 import type { BackupStore } from './backup.js';
@@ -45,11 +46,18 @@ export interface ApiDeps {
   deskTrust?: DeskTrust;
   backups: BackupStore;
   folder: EventFolder;
+  /** Every entry on the disk, oldest first. */
   events: () => AnyEnvelope[];
-  /** Writes a backup now and logs it; returns what happened. */
-  backupNow: (why: 'commit' | 'manual' | 'interval') => { ok: boolean; reason: string | null } | null;
+  /** Stops in force that the disk does not have yet, oldest first. */
+  held: () => readonly AnyEnvelope[];
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved: () => Promise<void>;
+  /** True once every stop, banner change and call so far is saved; false when that takes too long (core.ts). */
+  safetySaved: () => Promise<boolean>;
+  /** Writes a backup now, once all that is logged is on the disk, and logs it; resolves to what happened. */
+  backupNow: (why: 'commit' | 'manual' | 'interval') => Promise<{ ok: boolean; reason: string | null } | null>;
   /** Stages a restore for the next start. */
-  stageRestore: (path: string) => string[];
+  stageRestore: (path: string) => Promise<string[]>;
   /** Logs that a setting section changed (never values). */
   configChanged: (section: string, byRole: string) => void;
   now: () => number;
@@ -205,7 +213,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     roles: ['desk', 'admin'],
     loopbackOnly: false,
     says: 'Writes every export to the event folder.',
-    handle: (d) => ok({ ok: true, written: writeExports(d.engine, d.folder, d.events) }),
+    handle: async (d) => ok({ ok: true, written: await writeExports(d.engine, d.folder, d.events, d.saved) }),
   },
 
   ...PLAYOFF_API_ROUTES,
@@ -309,7 +317,7 @@ function consoleView(d: ApiDeps, c: Ctx): Reply {
   const now = d.now();
   let stopped: { cause: 'stopAll' | 'eventClosed' | 'abort'; by: string | null; at: string; officialOverride: boolean } | null = null;
   if (record.state === 'aborted') {
-    const events = d.events();
+    const events = [...d.events(), ...d.held()];
     for (let i = events.length - 1; i >= 0; i -= 1) {
       const ev = events[i]!;
       const data = ev.data as { matchKey?: unknown; cause?: unknown; officialOverride?: unknown };
@@ -377,13 +385,13 @@ function followed(d: ApiDeps, c: Ctx, r: CommandResult, saved = r.ok ? r.says : 
 }
 
 /** A commit or correction answers with the backup it wrote, so the page can say when that failed. */
-function withBackup(d: ApiDeps, r: CommandResult): Reply {
-  const backup = r.ok ? d.backupNow('commit') : null;
+async function withBackup(d: ApiDeps, r: CommandResult): Promise<Reply> {
+  const backup = r.ok ? await d.backupNow('commit') : null;
   const reply = fromCommand(r);
   return r.ok ? { ...reply, body: { ...(reply.body as Record<string, unknown>), backup } } : reply;
 }
 
-function commit(d: ApiDeps, c: Ctx): Reply {
+async function commit(d: ApiDeps, c: Ctx): Promise<Reply> {
   const before = d.engine.state.meta.lastSeq;
   let r: CommandResult;
   try {
@@ -396,7 +404,7 @@ function commit(d: ApiDeps, c: Ctx): Reply {
   return withBackup(d, followed(d, c, r));
 }
 
-function correction(d: ApiDeps, c: Ctx): Reply {
+async function correction(d: ApiDeps, c: Ctx): Promise<Reply> {
   const before = d.engine.state.meta.lastSeq;
   let r: CommandResult;
   try {
@@ -547,12 +555,11 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
         return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
       }
     }
-    const before = d.engine.state.meta.lastSeq;
     try {
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));
     } catch (err) {
       // Part of it is in the log, so "Nothing was changed" would be false.
-      if (d.engine.state.meta.lastSeq !== before) return finish(fail(500, says('aio.partlySaved')));
+      if (asking.getStore()?.wrote) return finish(fail(500, says('aio.partlySaved')));
       const problems = (err as { problems?: Array<{ message: string }> }).problems;
       finish(fail(500, 'OpenArena could not do that. Nothing was changed. Try again.', problems?.map((p) => p.message)));
     }

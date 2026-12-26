@@ -13,7 +13,7 @@ import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, now?: number, beatMs?: number }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
@@ -128,12 +128,15 @@ const SLEPT_MS = 2000;
 /** The shortest silence that ends a link. With CHECK_MS, a page notices a dead link within 5 s. */
 const SILENT_MS = 4000;
 
+/** The longest wait before a new connection. The core is on the local network, and a screen shows old things until it is back. */
+const LONGEST_WAIT_MS = 2000;
+
 /** How long a new connection may take to say hello before the page tries another. */
 const HELLO_MS = 8000;
 
 /**
- * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
- * fetch that fails is tried again with the same backoff.
+ * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
+ * fetch that fails is tried again with backoff too, up to 10 s.
  *
  * A link can die and stay open, and a browser never says so. The core sends a
  * small message every `beatMs` (from its hello); when nothing at all comes for
@@ -157,6 +160,8 @@ export function connect(options) {
   let lastSeq = 0;
   /** @type {string | null} The core start the client last loaded from. */
   let startedAt = null;
+  /** How often the core had changed what was already out (its hello's `rewrites`) at the last load of everything. */
+  let rewrites = 0;
   let delay = 500;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let refresh = null;
@@ -168,6 +173,8 @@ export function connect(options) {
   let log = 0;
   /** The sequence of the state the screen shows; -1 before the first of this log. */
   let loadedSeq = -1;
+  /** The fetch that brought that state. */
+  let loadedBy = 0;
   /** True once a state has landed: the page has a picture, which may be old. */
   let drawn = false;
   /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
@@ -234,8 +241,10 @@ export function connect(options) {
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
     if (from !== log) return;
-    if (state.meta.lastSeq < loadedSeq || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
+    // At the same sequence, the one asked first is the older one: an event may have been saved late between them.
+    if (state.meta.lastSeq < loadedSeq || (state.meta.lastSeq === loadedSeq && mine < loadedBy) || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    loadedBy = mine;
     ahead = ahead.filter((ev) => ev.seq > loadedSeq);
     unsettled = unsettled.filter((ev) => ev.seq > loadedSeq);
     drawn = true;
@@ -293,7 +302,7 @@ export function connect(options) {
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
       setTimeout(open, jittered(delay));
-      delay = Math.min(delay * 2, 10_000);
+      delay = Math.min(delay * 2, LONGEST_WAIT_MS);
     };
     const watch = setInterval(() => {
       const at = performance.now();
@@ -326,12 +335,14 @@ export function connect(options) {
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
-        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
+        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt) || (msg.rewrites ?? 0) !== rewrites) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
           // So is a core that started again: two setup events share one stream name.
+          // So is one that saved an event late or gave stops a new number while this page was away: its last sequence says nothing of it.
           stream = msg.stream;
           startedAt = msg.startedAt ?? null;
+          rewrites = msg.rewrites ?? 0;
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;

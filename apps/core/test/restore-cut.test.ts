@@ -55,7 +55,7 @@ function holds(at: string): string {
 }
 
 let n = 0;
-function setup() {
+async function setup() {
   n += 1;
   const root = join(dir, String(n), 'events');
   const machine = join(dir, String(n), 'machine');
@@ -66,7 +66,7 @@ function setup() {
   mkdirSync(machine, { recursive: true });
   writeFileSync(join(machine, 'library.json'), JSON.stringify({ version: 1, roots: { [root]: { version: 1, current: 'shop', openedAt: {}, openMarker: null, made: [] } } }));
   const stager = new RestoreStager(machine, event);
-  stager.stage({ path: backup, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+  await stager.stage({ path: backup, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
   stager.onCleanClose(true);
   /** What a start does up to the point where it opens the event. */
   const start = () => {
@@ -98,11 +98,11 @@ describe('a restore that is cut off', () => {
     ['and nothing else goes wrong', null],
     ['while Windows does not let the backup go in place', /\.restoring-shop > /],
     ['while Windows lets neither the backup nor the event go in place', /(\.restoring-shop|-before-restore-\d+) > /],
-  ])('before any file step, %s: the next start has a whole event and says which', (_name, locked) => {
+  ])('before any file step, %s: the next start has a whole event and says which', async (_name, locked) => {
     const seen = new Set<string>();
     let cuts = 0;
     for (let at = 0; ; at += 1) {
-      const s = setup();
+      const s = await setup();
       power.locked = locked;
       const cut = stopped(at, s.start);
       expect(s.everywhere(), `after a stop before step ${at}`).toContain('old');
@@ -137,8 +137,8 @@ describe('a restore that is cut off', () => {
     expect(seen).toContain('old failed');
   }, 120_000);
 
-  it('copies nothing into the event folder before the backup is whole', () => {
-    const s = setup();
+  it('copies nothing into the event folder before the backup is whole', async () => {
+    const s = await setup();
     rmSync(join(s.backup, 'event.json'));
     mkdirSync(join(s.backup, 'event.json'));
     expect(s.start().outcome).toMatchObject({ ok: false });

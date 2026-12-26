@@ -31,24 +31,41 @@ export interface CrewAccessDeps {
   now: () => Date;
 }
 
+interface Open {
+  event: string;
+  store: MachineStore;
+  pin: AccessStore;
+  joins: Record<string, Join>;
+}
+
 export class CrewAccess {
-  #open: { event: string; store: MachineStore; pin: AccessStore } | null = null;
+  #open: Open | null = null;
+  #later = false;
 
   constructor(private readonly d: CrewAccessDeps) {}
 
   /** The files of the event that is open now: its key may still change in the first-run wizard. */
-  #event(): { store: MachineStore; pin: AccessStore } {
+  #event(): Open {
     const event = this.d.eventKey();
     if (this.#open?.event !== event) {
       this.#open?.pin.close();
       const store = new MachineStore(`${this.d.machineDir}/crew-${hash(event).slice(0, 12)}`);
-      this.#open = { event, store, pin: new AccessStore(store, this.d.now) };
+      if (this.#later) store.runLater();
+      this.#open = { event, store, pin: new AccessStore(store, this.d.now), joins: store.readJson(JOIN_FILE) ?? {} };
     }
     return this.#open;
   }
 
-  close(): void {
+  /** From here on no save holds up the core's thread (machine.ts). */
+  runLater(): void {
+    this.#later = true;
+    this.#open?.store.runLater();
+  }
+
+  /** Resolves once its files are on the disk. */
+  async close(): Promise<void> {
     this.#open?.pin.close();
+    await this.#open?.store.line.empty();
   }
 
   pinSet(): boolean {
@@ -83,11 +100,16 @@ export class CrewAccess {
   }
 
   #joins(): Record<string, Join> {
-    return this.#event().store.readJson<Record<string, Join>>(JOIN_FILE) ?? {};
+    return this.#event().joins;
   }
 
   #saveJoins(joins: Record<string, Join>): void {
-    this.#event().store.writeJson(JOIN_FILE, joins);
+    const open = this.#event();
+    open.joins = joins;
+    // The answer waits for it. What the disk refuses is not in force either, so the old link still works.
+    open.store.writeLater(JOIN_FILE, joins, { claimed: true }).catch(() => {
+      if (open.joins === joins) open.joins = open.store.readJson(JOIN_FILE) ?? {};
+    });
   }
 
   /** A new token for one seat. The one before it stops working. */

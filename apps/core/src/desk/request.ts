@@ -11,6 +11,8 @@ export interface Ctx {
   res: ServerResponse;
   url: URL;
   body: Record<string, unknown>;
+  /** Goes up with each change asked for, in the order they came, however long one waits. */
+  turn: number;
   device: string;
   loopback: boolean;
   secure: boolean;
@@ -104,6 +106,7 @@ export function requestContext(req: IncomingMessage, res: ServerResponse, url: U
     res,
     url,
     body: {},
+    turn: 0,
     device: knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url'),
     loopback,
     secure: Boolean((req.socket as TLSSocket).encrypted),

@@ -23,11 +23,13 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, createReadStream, createWriteStream, cpSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { basename, dirname, join, posix, resolve, win32 } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { says, type EventDeleteDetails } from '@openarena/domain';
-import { atomicWrite } from '../folder.js';
-import { firstEntryId, streamFileName } from '../log.js';
+import { atomicWrite, atomicWriteLater, existsLater, jsonText, Line, makeDirLater, removeLater, renameLater } from '../folder.js';
+import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
@@ -54,6 +56,7 @@ export const BACKUP_SAYS = {
   cancelledKeptIn: (folder: string) => `The restore is cancelled. The event is still in the folder ${folder}, beside its own. Open it from the Events page.`,
   noneStaged: 'No restore is waiting.',
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
+  noAnswer: 'The backup drive does not answer, so this backup is missing.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   diskFull: 'This computer has no room left for the copy. Free some space on the drive that holds the events.',
   inUse: 'Another program has a file of the backup open. Close it.',
@@ -142,25 +145,66 @@ function copyTree(src: string, dest: string): number {
   return files;
 }
 
-const logNames = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith('.ndjson'));
+/** copyFile for a running core, which goes on meanwhile. `saved`: the log it is writing (BackupStore.write). */
+async function copyLater(from: string, to: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
+  if (stopped()) throw new Error('The core is closing.');
+  if (!existsSync(from)) return 0;
+  const tmp = `${to}.${process.pid}.tmp`;
+  if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), createWriteStream(tmp));
+  else if (saved && basename(from) === saved.name.replace(/\.ndjson$/, '.json')) {
+    // A snapshot of more than the copied log would read as a log that lost entries. snapshots.ts writes the seq near the start.
+    const snapshot = await fs.readFile(from);
+    if (Number(/"throughSeq":(\d+)/.exec(snapshot.toString('utf8', 0, 1024))?.[1] ?? 0) > saved.seq) return 0;
+    await fs.writeFile(tmp, snapshot);
+  } else await fs.copyFile(from, tmp);
+  await fs.rename(tmp, to);
+  return 1;
+}
 
-function fileStamp(file: string): string {
-  const s = statSync(file);
+async function copyTreeLater(src: string, dest: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
+  let files = 0;
+  if (!existsSync(src)) return 0;
+  await fs.mkdir(dest, { recursive: true });
+  for (const name of await fs.readdir(src)) {
+    const from = join(src, name);
+    const to = join(dest, name);
+    if ((await fs.stat(from)).isDirectory()) files += await copyTreeLater(from, to, stopped, saved);
+    else if (!name.endsWith('.tmp')) files += await copyLater(from, to, stopped, saved);
+  }
+  return files;
+}
+
+const logNames = async (dir: string): Promise<string[]> => (await fs.readdir(dir)).filter((n) => n.endsWith('.ndjson'));
+
+async function fileStamp(file: string): Promise<string> {
+  const s = await fs.stat(file);
   return `${s.size}:${s.mtimeMs}`;
 }
 
+/** See EventLog.saved. */
+export type SavedLog = EventLog['saved'];
+export type BackupWritten = { ok: boolean; reason: string | null; label: string; files: number };
+
 export class BackupStore {
   readonly #defaultPath: string | null;
+  readonly #line: Line;
   #kept: { backup: KeptBackup; used: string } | null = null;
+  /** The chosen folder as this run read or saved it: a heartbeat asks for it, and must not wait for a disk. */
+  #target: BackupTarget | null | undefined;
+  #stopped = false;
+  /** Saves of the chosen folder, one after another. */
+  readonly #chosen = new Line();
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
-  /** With a default path, backups go there until the admin chooses a folder. */
+  /** With a default path, backups go there until the admin chooses a folder. `line`: the slow writes to wait behind. */
   constructor(
     private readonly machineDir: string,
-    opts: { defaultPath?: string | null } = {},
+    opts: { defaultPath?: string | null; line?: Line } = {},
   ) {
     this.#defaultPath = opts.defaultPath ?? null;
+    this.#line = opts.line ?? new Line();
+    this.target();
   }
 
   #file(): string {
@@ -168,13 +212,18 @@ export class BackupStore {
   }
 
   target(): (BackupTarget & { isDefault: boolean }) | null {
-    const f = this.#file();
-    if (!existsSync(f)) return this.#defaultPath ? { path: this.#defaultPath, label: 'This computer', isDefault: true } : null;
-    try {
-      return { ...(JSON.parse(readFileSync(f, 'utf8')) as BackupTarget), isDefault: false };
-    } catch {
-      return null;
+    if (this.#target === undefined) {
+      const f = this.#file();
+      if (existsSync(f)) {
+        try {
+          this.#target = JSON.parse(readFileSync(f, 'utf8')) as BackupTarget;
+        } catch {
+          return null;
+        }
+      } else this.#target = null;
     }
+    if (this.#target) return { ...this.#target, isDefault: false };
+    return this.#defaultPath ? { path: this.#defaultPath, label: 'This computer', isDefault: true } : null;
   }
 
   /** Warnings about the current target: the default folder, and a folder on the event folder's drive. */
@@ -190,76 +239,93 @@ export class BackupStore {
   }
 
   /** Sets the backup folder; returns plain problems, empty when it was set. */
-  setTarget(path: unknown, label: unknown, eventDir: string, eventsRoot: string | null = null): string[] {
+  async setTarget(path: unknown, label: unknown, eventDir: string, eventsRoot: string | null = null): Promise<string[]> {
     if (typeof path !== 'string' || path.trim().length === 0) return ['Type the backup folder, such as a folder on a USB drive.'];
     const p = path.trim();
     const l = typeof label === 'string' && label.trim() ? label.trim().slice(0, 40) : 'Backup folder';
     if (isInside(p, eventDir)) return [BACKUP_SAYS.insideEvent];
     if (eventsRoot && isInside(p, eventsRoot)) return [BACKUP_SAYS.insideLibrary];
     try {
-      mkdirSync(p, { recursive: true });
+      await fs.mkdir(p, { recursive: true });
     } catch {
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
-    atomicWrite(this.#file(), `${JSON.stringify({ path: p, label: l }, null, 2)}\n`);
+    await this.#chosen.add(async () => {
+      await atomicWriteLater(this.#file(), jsonText({ path: p, label: l }));
+      this.#target = { path: p, label: l };
+    });
     this.#kept = null;
     return [];
   }
 
   /** True when every complete entry in the backup log `to` is also in the event's log `from`, at the same place. */
-  #contains(from: string, to: string): boolean {
+  async #contains(from: string, to: string): Promise<boolean> {
     const key = `${from}|${to}`;
-    if (this.#checked.get(key) === fileStamp(to)) return true;
-    const kept = readFileSync(to);
+    if (this.#checked.get(key) === (await fileStamp(to))) return true;
+    const kept = await fs.readFile(to);
     const end = kept.lastIndexOf(0x0a) + 1;
     if (end === 0) return true;
-    return existsSync(from) && readFileSync(from).subarray(0, end).equals(kept.subarray(0, end));
+    return (await existsLater(from)) && (await fs.readFile(from)).subarray(0, end).equals(kept.subarray(0, end));
   }
 
   /** True when a backup of `eventDir` into `dest` loses nothing that is there. A log that cannot be read counts as a loss. */
-  #mayReplace(eventDir: string, dest: string): boolean {
+  async #mayReplace(eventDir: string, dest: string): Promise<boolean> {
     let names: string[];
     try {
-      names = logNames(join(dest, 'logs'));
+      names = await logNames(join(dest, 'logs'));
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === 'ENOENT';
     }
     try {
-      return names.every((name) => this.#contains(join(eventDir, 'logs', name), join(dest, 'logs', name)));
+      for (const name of names) if (!(await this.#contains(join(eventDir, 'logs', name), join(dest, 'logs', name)))) return false;
+      return true;
     } catch {
       return false;
     }
   }
 
   /** The first folder for this event key that this event may write to, and the fullest one it had to leave alone. */
-  #destination(root: string, eventDir: string, eventKey: string): { dest: string; kept: KeptBackup | null } {
+  async #destination(root: string, eventDir: string, eventKey: string): Promise<{ dest: string; kept: KeptBackup | null }> {
     let kept: KeptBackup | null = null;
     for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
       const name = n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`;
       const dest = join(root, name);
-      if (this.#mayReplace(eventDir, dest)) return { dest, kept };
-      const { files: _files, ...info } = backupInfo(dest);
+      if (await this.#mayReplace(eventDir, dest)) return { dest, kept };
+      const { files: _files, ...info } = infoIn(await fs.readFile(join(dest, 'backup.json'), 'utf8').catch(() => ''));
       if (!kept || (info.throughSeq ?? 0) > (kept.throughSeq ?? 0)) kept = { path: dest, name, ...info };
     }
     throw new Error('Every backup folder for this event key holds another log.');
   }
 
-  /** Copies the event folder's log, snapshots, and setup files to the target. */
-  write(eventDir: string, eventKey: string, throughSeq?: number): { ok: boolean; reason: string | null; label: string; files: number } {
+  /**
+   * Copies the event folder's log, snapshots, and setup files to the target, one backup after another. The core goes
+   * on meanwhile, however slow the drive is. `saved`: the log it is writing, as far as it is on the disk (log.ts): only
+   * that much is copied, and no snapshot of more.
+   */
+  write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
+    return this.#line.add(() => this.#write(eventDir, eventKey, saved));
+  }
+
+  /** A backup still on its way ends at its next step: the event folder is soon another core's. */
+  stop(): void {
+    this.#stopped = true;
+  }
+
+  async #write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
     const target = this.target();
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
-      if (target.isDefault) mkdirSync(target.path, { recursive: true });
-      const { dest, kept } = this.#destination(target.path, eventDir, eventKey);
+      if (target.isDefault) await fs.mkdir(target.path, { recursive: true });
+      const { dest, kept } = await this.#destination(target.path, eventDir, eventKey);
       this.#kept = kept ? { backup: kept, used: basename(dest) } : null;
+      const stopped = () => this.#stopped;
       let files = 0;
-      for (const part of BACKUP_PARTS) files += copyTree(join(eventDir, part), join(dest, part));
-      mkdirSync(dest, { recursive: true });
-      for (const name of BACKUP_FILES) files += copyFile(join(eventDir, name), join(dest, name));
-      atomicWrite(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(throughSeq !== undefined ? { throughSeq } : {}) }, null, 2)}\n`);
-      if (existsSync(join(dest, 'logs'))) {
-        for (const name of logNames(join(dest, 'logs'))) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, fileStamp(join(dest, 'logs', name)));
-      }
+      for (const part of BACKUP_PARTS) files += await copyTreeLater(join(eventDir, part), join(dest, part), stopped, saved);
+      await fs.mkdir(dest, { recursive: true });
+      for (const name of BACKUP_FILES) files += await copyLater(join(eventDir, name), join(dest, name), stopped);
+      if (stopped()) throw new Error('The core is closing.');
+      await atomicWriteLater(join(dest, 'backup.json'), `${JSON.stringify({ eventKey, writtenAt: new Date().toISOString(), files, ...(saved ? { throughSeq: saved.seq } : {}) }, null, 2)}\n`);
+      for (const name of await logNames(join(dest, 'logs')).catch(() => [])) this.#checked.set(`${join(eventDir, 'logs', name)}|${join(dest, 'logs', name)}`, await fileStamp(join(dest, 'logs', name)));
       return { ok: true, reason: null, label: target.label, files };
     } catch {
       return { ok: false, reason: 'The backup folder could not be written.', label: target.label, files: 0 };
@@ -276,9 +342,24 @@ export function backupProblems(backupDir: string): string[] {
 }
 
 /** What a backup folder's backup.json says, with nulls for what it does not. */
-export function backupInfo(dir: string): { eventKey: string | null; writtenAt: string | null; throughSeq: number | null; files: number | null } {
+export function backupInfo(dir: string): BackupInfo {
   try {
-    const b = JSON.parse(readFileSync(join(dir, 'backup.json'), 'utf8')) as Record<string, unknown>;
+    return infoIn(readFileSync(join(dir, 'backup.json'), 'utf8'));
+  } catch {
+    return infoIn('');
+  }
+}
+
+interface BackupInfo {
+  eventKey: string | null;
+  writtenAt: string | null;
+  throughSeq: number | null;
+  files: number | null;
+}
+
+function infoIn(text: string): BackupInfo {
+  try {
+    const b = JSON.parse(text) as Record<string, unknown>;
     return {
       eventKey: typeof b.eventKey === 'string' ? b.eventKey : null,
       writtenAt: typeof b.writtenAt === 'string' ? b.writtenAt : null,
@@ -555,15 +636,35 @@ export function eventAside(machineDir: string, dataDir: string): string | null {
   return existsSync(aside) ? aside : null;
 }
 
-/** Moves such an event back into its own folder. Throws while Windows does not let it. The next start of the event ends the restore. */
-export function returnEvent(machineDir: string, dataDir: string): void {
-  const aside = eventAside(machineDir, dataDir);
-  if (!aside) return;
+/** Two moves of one event never run at once. */
+const returning = new Line();
+
+/**
+ * Moves such an event back into its own folder. Rejects while Windows does not let it, with the folder it is still in
+ * as `aside`. The next start of the event ends the restore. A running core goes on meanwhile.
+ */
+export function returnEvent(machineDir: string, dataDir: string): Promise<void> {
+  return returning.add(async () => {
+    const aside = asideIn(await fs.readFile(join(machineDir, RESTORE_PENDING), 'utf8').catch(() => ''), dataDir);
+    if (!aside || (await fs.readdir(dataDir).catch(() => [])).length > 0 || !(await existsLater(aside))) return;
+    try {
+      if (await existsLater(dataDir)) await fs.rmdir(dataDir);
+      await renameLater(aside, dataDir);
+    } catch (err) {
+      throw Object.assign(err as Error, { aside });
+    } finally {
+      await makeDirLater(dataDir);
+    }
+  });
+}
+
+/** Where restore-pending.json (`text`) says the event of `dataDir` was moved to, or null. */
+function asideIn(text: string, dataDir: string): string | null {
   try {
-    makeRoom(dataDir);
-    renameSync(aside, dataDir);
-  } finally {
-    mkdirSync(dataDir, { recursive: true });
+    const pending = JSON.parse(text) as Partial<StagedRestore> | null;
+    return pending?.run?.movedTo && pending.dataDir === dataDir ? join(dirname(dataDir), basename(pending.run.movedTo)) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -631,11 +732,17 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
 /** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */
 export class RestoreStager {
   #armed = false;
+  /** Its changes, one after another. */
+  readonly #line = new Line();
+  /** The file as this run read or wrote it. Every heartbeat asks, and a disk that hangs must not hold it up. */
+  #pending: StagedRestore | null;
 
   constructor(
     private readonly machineDir: string,
     private readonly dataDir: string,
-  ) {}
+  ) {
+    this.#pending = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+  }
 
   #file(name: string): string {
     return join(this.machineDir, name);
@@ -643,26 +750,32 @@ export class RestoreStager {
 
   /** The restore staged for this event folder, if any. */
   staged(): (StagedRestore & { armed: boolean }) | null {
-    const p = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+    const p = this.#pending;
     if (!p || typeof p.path !== 'string' || p.dataDir !== this.dataDir) return null;
     return { ...p, armed: this.#armed && typeof p.id === 'string' };
   }
 
-  stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): StagedRestore & { armed: boolean } {
+  stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): Promise<StagedRestore & { armed: boolean }> {
     const staged: StagedRestore = { id: randomBytes(8).toString('hex'), path: plan.path, dataDir: this.dataDir, stagedAt: now.toISOString(), label: plan.label, eventKey: plan.eventKey, writtenAt: plan.writtenAt, throughSeq: plan.throughSeq };
-    atomicWrite(this.#file(RESTORE_PENDING), `${JSON.stringify(staged, null, 2)}\n`);
-    rmSync(this.#file(RESTORE_GO), { force: true });
-    rmSync(this.#file(RESTORE_RESULT), { force: true });
-    this.#armed = true;
-    return { ...staged, armed: true };
+    return this.#line.add(async () => {
+      await atomicWriteLater(this.#file(RESTORE_PENDING), jsonText(staged));
+      this.#pending = staged;
+      await removeLater(this.#file(RESTORE_GO));
+      await removeLater(this.#file(RESTORE_RESULT));
+      this.#armed = true;
+      return { ...staged, armed: true };
+    });
   }
 
   /** Removes the staged restore, its go file, and its last failure. True when one was staged. */
-  cancel(): boolean {
-    const had = existsSync(this.#file(RESTORE_PENDING));
-    for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) rmSync(this.#file(name), { force: true });
-    this.#armed = false;
-    return had;
+  cancel(): Promise<boolean> {
+    return this.#line.add(async () => {
+      const had = existsSync(this.#file(RESTORE_PENDING));
+      for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) await removeLater(this.#file(name));
+      this.#pending = null;
+      this.#armed = false;
+      return had;
+    });
   }
 
   /** `keptIn` is the name of the folder the event is in, beside its own, when it could not be put back. */

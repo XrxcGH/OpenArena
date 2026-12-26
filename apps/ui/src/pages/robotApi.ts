@@ -214,14 +214,15 @@ export async function fetchRobot(signal?: AbortSignal): Promise<RobotPanel> {
   return (await res.json()) as RobotPanel;
 }
 
-/** Sends one robot action. Resolves to the sentence to show when the core refused it, or null. */
-export async function robotAction(action: string, body: Record<string, unknown> = {}): Promise<string | null> {
+/** Sends one robot action: the sentence to show when the core refused it, or null, and what to say when it acted but the event log does not have it yet. */
+export async function robotAction(action: string, body: Record<string, unknown> = {}): Promise<{ refused: string | null; notSaved: string | null }> {
   try {
     const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const json = (await res.json()) as { ok: boolean; says?: string };
-    return json.ok ? null : (json.says ?? 'OpenArena refused that robot action.');
+    const json = (await res.json()) as { ok: boolean; says?: string; saved?: boolean };
+    if (!json.ok) return { refused: json.says ?? 'OpenArena refused that robot action.', notSaved: null };
+    return { refused: null, notSaved: json.saved === false ? 'Done, but not saved to the event log yet.' : null };
   } catch {
-    return CORE_UNREACHABLE;
+    return { refused: CORE_UNREACHABLE, notSaved: null };
   }
 }
 
