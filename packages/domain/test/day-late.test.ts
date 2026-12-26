@@ -61,14 +61,27 @@ describe('the day as it goes', () => {
     const f = facts(plan, 31, 14);
     const ways = lateWays(plan, FRC, f);
     expect(ways[0]!.run.lateMin).toBe(14);
-    expect(ways.map((w) => [w.id, say(w.run.days[0]!.ends), w.pastMin])).toEqual([['keep', '5:41', 11], ['fun', '5:25', 0]]);
-    // Two of the three mentor matches. The human player matches in lunch would not help, so they stay.
-    expect(ways[1]!.plan.blocks.filter((b) => b.fun).map((b) => [b.id, b.fun!.count])).toEqual([['mentor', 1], ['hp1', 1], ['hp2', 1]]);
+    expect(ways.map((w) => [w.id, say(w.run.days[0]!.ends), w.pastMin])).toEqual([['keep', '5:34', 4], ['fun', '5:26', 0]]);
+    // One of the three mentor matches. The human player matches in lunch would not help, so they stay.
+    expect(ways[1]!.plan.blocks.filter((b) => b.fun).map((b) => [b.id, b.fun!.count])).toEqual([['mentor', 2], ['hp1', 1], ['hp2', 1]]);
     for (const w of ways) expect(w.run.starts).toHaveLength(f.matches.length);
     // Played matches stay, and no team has to come earlier.
     const times = newTimes(f, ways[1]!.run);
     expect(times.every((t) => t.number > 31 && t.start > t.was)).toBe(true);
     expect(ways[1]!.run.starts.slice(0, 31)).toEqual(f.matches.slice(0, 31).map((m) => m.started));
+  });
+
+  it('matches carried to the next morning take selection and the playoffs along', () => {
+    const base = fern();
+    const plan = setPlayoffs({ ...base, blocks: base.blocks.filter((b) => b.kind === 'lunch').map((b, day) => ({ ...b, place: { at: 'time' as const, day, time: '12:00' } })) }, FRC, 'double-8', 1, 0);
+    const f = facts(plan, solveDay(plan, FRC).starts.length - 6, 0);
+    f.live.now = Date.parse('2026-11-15T08:30:00-08:00');
+    const r = good(runDay(plan, FRC, { ...f, matches: f.matches.map((m) => (m.started ? { ...m, over: true } : m)) }));
+    const [last, sel, po] = [Math.max(...r.starts), r.blocks.find((b) => b.id === 'selection')!, r.blocks.find((b) => b.id === 'playoffs')!];
+    expect(sel.day).toBe(1);
+    expect(sel.start).toBeGreaterThan(last);
+    expect(po.start).toBeGreaterThanOrEqual(sel.end);
+    clean(r, f.live.now);
   });
 
   it('breaks and awards get shorter only after the fun matches, never under the least, and the rest is a later end', () => {

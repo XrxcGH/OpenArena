@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, missingMinutes, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
+import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -119,25 +119,25 @@ describe('the most qualification matches that fit', () => {
     const two = fun(three, 'people', 2, DAY1_END);
     const lunches = plain.blocks.map((b) => b.id);
     const each = fun(fun(three, 'people', 1, { at: 'lunch', block: lunches[0]! }), 'people', 1, { at: 'lunch', block: lunches[1]! });
-    expect(answer(plain)).toEqual([10, '4:23']);
-    expect(answer(three)).toEqual([10, '4:51']);
-    expect(answer(two)).toEqual([9, '4:37']);
-    expect(answer(each)).toEqual([10, '4:52']);
+    expect(answer(plain)).toEqual([10, '4:44']);
+    expect(answer(three)).toEqual([10, '4:58']);
+    expect(answer(two)).toEqual([9, '4:51']);
+    expect(answer(each)).toEqual([10, '4:59']);
     const r = solveDay(each, FRC);
     const at = (id: string) => r.blocks.filter((b) => b.kind === id).map((b) => [b.day, say(b.start), say(b.end)]);
-    expect(r.days.map((d) => d.matches)).toEqual([55, 25]);
-    expect(at('lunch')).toEqual([[0, '12:00', '1:01'], [1, '12:26', '1:27']]);
-    expect(at('selection')).toEqual([[1, '12:02', '12:26']]);
-    expect(at('playoffs')).toEqual([[1, '1:27', '4:37']]);
-    expect(at('awards')).toEqual([[1, '4:37', '4:52']]);
-    expect([r.finish!.short, r.finish!.planned, r.finish!.long].map(say)).toEqual(['4:31', '4:52', '6:07']);
+    expect(r.days.map((d) => d.matches)).toEqual([54, 26]);
+    expect(at('lunch')).toEqual([[0, '12:00', '1:01'], [1, '12:33', '1:34']]);
+    expect(at('selection')).toEqual([[1, '12:09', '12:33']]);
+    expect(at('playoffs')).toEqual([[1, '1:34', '4:44']]);
+    expect(at('awards')).toEqual([[1, '4:44', '4:59']]);
+    expect([r.finish!.short, r.finish!.planned, r.finish!.long].map(say)).toEqual(['4:38', '4:59', '6:14']);
     // Other places for the same two human player matches.
-    expect(answer(fun(three, 'people', 2, { at: 'lunch', block: lunches[1]! }))).toEqual([9, '4:07']);
-    expect(answer(fun(three, 'people', 2, { at: 'lunch', block: lunches[0]! }))).toEqual([9, '4:09']);
-    expect(answer(fun(three, 'people', 2, { at: 'playoff', before: 'M14' }))).toEqual([9, '4:22']);
-    expect(answer(fun(three, 'people', 2, { at: 'qualEnd' }))).toEqual([9, '4:37']);
-    expect(answer(fun(three, 'people', 2, { at: 'match', number: 40 }))).toEqual([9, '4:37']);
-    expect(answer(fun(three, 'people', 2, { at: 'end' }))).toEqual([9, '4:37']);
+    expect(answer(fun(three, 'people', 2, { at: 'lunch', block: lunches[1]! }))).toEqual([9, '4:42']);
+    expect(answer(fun(three, 'people', 2, { at: 'lunch', block: lunches[0]! }))).toEqual([9, '4:44']);
+    expect(answer(fun(three, 'people', 2, { at: 'playoff', before: 'M14' }))).toEqual([9, '4:50']);
+    expect(answer(fun(three, 'people', 2, { at: 'qualEnd' }))).toEqual([9, '4:51']);
+    expect(answer(fun(three, 'people', 2, { at: 'match', number: 40 }))).toEqual([9, '4:51']);
+    expect(answer(fun(three, 'people', 2, { at: 'end' }))).toEqual([9, '4:51']);
     // What is missing, by day.
     expect([0, 1].map((day) => missingMinutes(two, FRC, 10, day))).toEqual([32, 33]);
   });
@@ -267,5 +267,74 @@ describe('answers and changes', () => {
     const places = placesFor(plan, FRC, 'mentor');
     expect(places.map((p) => p.label)).toEqual(expect.arrayContaining(['Lunch, day 1', 'Lunch, day 2', 'End of day 1', 'Before final 1', 'After the finals']));
     expect(places[0]!.result!.each).toBe(10);
+  });
+});
+
+describe('every day of the event has qualification matches', () => {
+  const perDay = (p: DayPlan, s = FRC) => solveDay(p, s).days.map((d) => d.matches);
+  const own = (id: string, min: number, place: DayBlock['place']): DayBlock => ({ id, kind: 'own', title: id, min, place });
+  const amber = (p: DayPlan) => solveDay(p, FRC).problems.map((x) => x.says);
+
+  it('gives each day a share by its time, also when the limit leaves few matches', () => {
+    const plan = event({ teams: 24, days: [['09:00', '17:00'], ['09:00', '17:00'], ['09:00', '17:00']] });
+    const all = perDay({ ...plan, mostEach: 4 });
+    expect(all.reduce((a, b) => a + b)).toBe(16);
+    expect(all.every((n) => n >= 3)).toBe(true);
+  });
+
+  it('names the reason for a day without one', () => {
+    const plan = event({ teams: 24, days: [['09:00', '17:00'], ['09:00', '17:00']] });
+    expect(amber(moveSelection(plan, FRC, 'double-8', 1, 0))).toContain('Day 2 has no qualification matches: alliance selection is on day 1');
+    expect(amber({ ...plan, blocks: [own('Fair', 480, { at: 'time', day: 0, time: '09:00' })] })).toContain('Day 1 has no qualification matches: its times and blocks leave no room for one');
+    expect(amber({ ...plan, days: [plan.days[0]!, { ...plan.days[1]!, first: '12:00' }] })).toContain('Day 2 has no qualification matches: selection, playoffs and awards need all of its time');
+  });
+
+  it('comes back as it was when the playoffs go to day 1 and back', () => {
+    const plan = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 48 });
+    const id = plan.playoffs!.formatId;
+    const there = movePlayoffs(plan, FRC, id, 0);
+    expect(there.blocks.map((b) => b.place)).toEqual([{ at: 'selection' }, { at: 'time', day: 1, time: '12:00' }]);
+    expect(movePlayoffs(there, FRC, id, 1)).toEqual(plan);
+    // Selection the day before stays the day before with another day added.
+    const apart = moveSelection(plan, FRC, id, 1, 0);
+    expect([setDayCount(apart, 3).selection!.day, setDayCount(apart, 3).playoffs!.day]).toEqual([1, 2]);
+    for (const p of [there, apart, setDayCount(apart, 3)]) p.days.forEach((_, day) => expect(p.blocks.filter((b) => b.kind === 'lunch' && lunchOf({ ...p, blocks: [b] }, day))).toHaveLength(1));
+  });
+
+  it('knows the day of a lunch after a match, so that day gets no second one', () => {
+    const base = event({ teams: 48, days: [['09:00', '17:00'], ['09:00', '17:00']] });
+    const plan = { ...base, blocks: base.blocks.map((b, i) => (i === 0 ? { ...b, place: { at: 'match' as const, number: 20 } } : b)) };
+    const { blocks } = solveDay(plan, FRC);
+    expect(lunchOf(plan, 0, blocks)!.id).toBe('lunch1');
+    expect(addBlock(plan, 'lunch', 0, blocks).plan.blocks.filter((b) => b.kind === 'lunch')).toHaveLength(2);
+    expect(setDayCount(plan, 3, blocks).blocks.filter((b) => b.kind === 'lunch')).toHaveLength(3);
+  });
+
+  it('puts a break after its match and before the next one', () => {
+    for (let number = 5; number < 60; number += 4)
+      for (const teams of [16, 27, 48]) {
+        const plan = event({ teams, days: [['09:00', '17:00'], ['09:00', '17:00']] });
+        const r = solveDay({ ...plan, blocks: [...plan.blocks, own('Photo', 25, { at: 'match', number })] }, FRC);
+        const b = r.blocks.find((x) => x.id === 'Photo')!;
+        // Too long to end before lunch, it goes right after it, and matches fill the time before.
+        if (b.moved || r.blocks.some((x) => x.kind === 'lunch' && x.end === b.start)) continue;
+        expect(r.starts.filter((t) => t < b.start).length, `${teams} teams, Q${number}`).toBe(number);
+      }
+  });
+
+  it('ends a day in time when its last blocks have to go around a fixed one', () => {
+    const base = event({ teams: 48, days: [['09:00', '17:00'], ['09:00', '17:00']] });
+    const plan = fun({ ...base, blocks: [...base.blocks, own('Photo', 10, { at: 'time', day: 0, time: '16:30' })] }, 'robots', 3, DAY1_END);
+    const r = solveDay(plan, FRC);
+    expect(r.each).toBeGreaterThan(0);
+    expect(r.days[0]!.roomMin).toBeGreaterThanOrEqual(0);
+  });
+
+  it('puts the opening before a fixed block that stands there, and names a block after the stop', () => {
+    const base = event({ teams: 24, days: [['09:00', '17:00']] });
+    const plan = { ...base, blocks: [...base.blocks, own('Doors', 15, { at: 'time', day: 0, time: '08:40' }), own('Opening', 10, { at: 'start', day: 0 }), own('Party', 30, { at: 'time', day: 0, time: '18:00' })] };
+    const r = solveDay(plan, FRC);
+    expect(['Doors', 'Opening'].map((id) => r.blocks.find((b) => b.id === id)!).map((b) => [say(b.start), say(b.end)])).toEqual([['8:40', '8:55'], ['8:30', '8:40']]);
+    expect(amber(plan)).toContain('Party on day 1 ends 6:30, after the stop at 5:00');
   });
 });

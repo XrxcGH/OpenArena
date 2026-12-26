@@ -1003,7 +1003,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
     seasonPack: () => engine.seasonPack(),
     watchRules: () => {
-      const after = [apiDeps.day.watchBreaks(), playoffs!.watchPace(), () => feed.pointsChanged()];
+      const after = [apiDeps.day.watchSettings(), playoffs!.watchPace(), () => feed.pointsChanged()];
       return (by) => {
         try {
           for (const run of after) run({ roles: [by] });

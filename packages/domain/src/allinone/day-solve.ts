@@ -5,12 +5,12 @@
  *
  * The day runs forward. First the latest time qualification may end: the end
  * from which selection, lunch, playoffs and awards still finish on time. The
- * schedule maker (schedule-fit.ts) then fills the days up to that time. It is
- * never given the stop time itself: with a tight rest it spreads matches over
+ * schedule maker (schedule-fit.ts) then gives each day its share and fills the
+ * days up to that time. It is never given the stop time itself: with a tight rest it spreads matches over
  * spare time, and would use the time the playoffs need.
  */
 
-import type { ScheduleDay } from '../schedule.js';
+import type { FitSplit, ScheduleDay } from '../schedule.js';
 import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
 import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit } from './schedule-fit.js';
 
@@ -69,6 +69,8 @@ export interface DayResult {
   problems: DayProblem[];
   /** The days as the schedule maker takes them. */
   fitDays: ScheduleDay[];
+  /** Given to the schedule maker with them, when the plan had to keep one. */
+  split?: FitSplit;
 }
 
 /** The plan with its clock read once. */
@@ -157,13 +159,14 @@ export interface After {
 /**
  * Runs everything after the last qualification match forward from when its
  * field is clear. `spans` are the blocks at clock times that are still to
- * come. `extra` are blocks whose match is gone, which go first.
+ * come. `extra` are blocks whose match is gone, which go first. `onDay`: the
+ * day it is, when qualification ran on into a later one than planned.
  */
-export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans: ReadonlyArray<readonly Span[]>, extra: readonly DayBlock[] = [], live?: AfterLive): After {
+export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans: ReadonlyArray<readonly Span[]>, extra: readonly DayBlock[] = [], live?: AfterLive, onDay = qualDay(c.plan)): After {
   const { plan, s } = c;
   const blocks: TimedBlock[] = [];
   const ends = new Map<number, number>();
-  let day = qualDay(plan);
+  let day = onDay;
   let t = from;
   const free = (start: number, ms: number): number => {
     let to = start;
@@ -191,7 +194,7 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
   let playoffs: PlayoffTime[] = [];
   if (sel && plan.playoffs && format) {
     if (hasMatches) t += sel.beforeMin * MIN;
-    put('selection', 'selection', 'Alliance selection', selectionSec(format.alliances, sel.pickSec, s.event?.breakSec) * 1000, sel.at ? { fixed: true } : {}, Math.max(time(day, sel.at), live?.selection === 'none' ? live.now : -Infinity));
+    put('selection', 'selection', 'Alliance selection', selectionSec(format.alliances, sel.pickSec, s.event?.breakSec) * 1000, sel.at ? { fixed: true } : {}, Math.max(day === sel.day ? time(day, sel.at) : -Infinity, live?.selection === 'none' ? live.now : -Infinity));
     const last = blocks[blocks.length - 1]!;
     if (live && live.selection !== 'none') {
       // It started earlier than worked out, or it runs on.
@@ -201,14 +204,14 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
     }
     const between = at(plan, 'selection');
     for (const b of between) putBlock(b);
-    const sameDay = plan.playoffs.day === day;
+    const sameDay = plan.playoffs.day <= day;
     if (sameDay && between.length === 0) t += sel.gapMin * MIN;
     for (const b of at(plan, 'dayEnd', day)) if (!sameDay) putBlock(b);
     if (!sameDay) {
       day = plan.playoffs.day;
       t = c.first[day]!;
     }
-    playoffs = playoffTimes(plan, s, Math.max(t, time(day, plan.playoffs.at)), spans[day], live);
+    playoffs = playoffTimes(plan, s, Math.max(t, day === plan.playoffs.day ? time(day, plan.playoffs.at) : -Infinity), spans[day], live);
     if (playoffs.length > 0) {
       const over = playoffs[playoffs.length - 1]!.over;
       t = Math.max(t, over);
@@ -234,6 +237,18 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
   return { blocks, playoffs, ends };
 }
 
+/** The blocks at the end of a day before selection's, one after the other, around what stands at a clock time. */
+export function endBlocks(c: DayContext, day: number, from: number, spans: readonly Span[]): TimedBlock[] {
+  let t = from;
+  return at(c.plan, 'dayEnd', day).map((b) => {
+    const ms = blockSec(c.plan, b, c.s) * 1000;
+    for (const o of [...spans].sort((x, y) => x.from - y.from)) if (t + ms > o.from && t < o.to) t = o.to;
+    const start = t;
+    t += ms;
+    return { id: b.id, kind: b.kind, title: b.title, day, start, end: t };
+  });
+}
+
 /** The fun matches inside a lunch, from its start: the crew's own break stays in one piece after them. */
 export function putInside(c: DayContext, blocks: TimedBlock[], lunch: DayBlock, start: number, day: number): void {
   let t = start;
@@ -254,6 +269,20 @@ interface Layout {
   after: After;
   added: TimedBlock[];
   fitDays: ScheduleDay[];
+  split?: FitSplit;
+}
+
+/** The latest time up to `high` for which `ok` holds, to the second. Null when it does not hold at `low`. */
+function latest(low: number, high: number, ok: (t: number) => boolean): number | null {
+  if (high < low || !ok(low)) return null;
+  if (ok(high)) return high;
+  let [good, bad] = [low, high];
+  while (bad - good > 1000) {
+    const mid = (good + bad) / 2;
+    if (ok(mid)) good = mid;
+    else bad = mid;
+  }
+  return good;
 }
 
 function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: Layout | null } {
@@ -262,76 +291,95 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
   const keep = keepMin * MIN;
   const onTime = (a: After): boolean => [...a.ends].every(([day, end]) => roomMin(c.stop[day]!, end) >= keepMin);
   const nothing = { each: 0, layout: null };
-  // The latest end of qualification that everything after it can follow.
-  const atEnd = at(plan, 'match');
-  let endBy: number | null = null;
-  const canEnd = (t: number): boolean => onTime(runAfter(c, t, true, c.fixed));
-  let low = c.first[last]! + c.busyMs;
-  if (canEnd(low)) {
-    let high = c.stop[last]! - keep;
-    if (high >= low) {
-      if (!canEnd(high))
-        while (high - low > 1000) {
-          const mid = (low + high) / 2;
-          if (canEnd(mid)) low = mid;
-          else high = mid;
-        }
-      else low = high;
-      endBy = low;
-    }
-  }
-  if (endBy === null && !onTime(runAfter(c, c.first[last]!, false, c.fixed))) return nothing;
+  const atEnd = at(plan, 'match').sort((a, b) => numberOf(a) - numberOf(b));
+  /** The latest ends of qualification that everything after it can follow, best first. `gone`: the blocks whose match is not played, which follow it too. */
+  const lastEnds = (gone: readonly DayBlock[]): Array<number | null> => {
+    const ends = (t: number): After => runAfter(c, t, true, c.fixed, gone);
+    const low = c.first[last]! + c.busyMs;
+    const end = latest(low, c.stop[last]! - keep, (t) => onTime(ends(t)));
+    if (end === null) return onTime(runAfter(c, c.first[last]!, false, c.fixed, gone)) ? [null] : [];
+    // Selection or playoffs at a clock time: the matches end before them when that costs nobody a match.
+    const placed = (a: After): string => [plan.selection?.at ? a.blocks.find((b) => b.kind === 'selection')?.start : 0, plan.playoffs?.at ? a.playoffs[0]?.start : 0].join();
+    const held = plan.selection?.at || plan.playoffs?.at ? latest(low, end, (t) => placed(ends(t)) === placed(ends(low))) : null;
+    return held !== null && held < end ? [held, end] : [end];
+  };
+  const allEnds = lastEnds([]);
+  if (allEnds.length === 0) return nothing;
+  const endBy = allEnds[allEnds.length - 1]!;
 
-  const days: Array<{ day: number; endBy: number }> = [];
-  for (let day = 0; day <= last; day += 1) {
-    const end = day === last ? endBy : c.stop[day]! - keep - sumMs(c, at(plan, 'dayEnd', day));
-    if (end !== null && end >= c.first[day]! + c.busyMs) days.push({ day, endBy: end });
+  const early: Array<{ day: number; endBy: number }> = [];
+  for (let day = 0; day < last; day += 1) {
+    // Pack up may run past the stop.
+    const inTime = (t: number): boolean => endBlocks(c, day, t, c.fixed[day]!).every((b) => b.kind === 'packUp' || roomMin(c.stop[day]!, b.end) >= keepMin);
+    const end = latest(c.first[day]! + c.busyMs, c.stop[day]! - keep - sumMs(c, at(plan, 'dayEnd', day).filter((b) => b.kind !== 'packUp')), inTime);
+    if (end !== null) early.push({ day, endBy: end });
   }
-  if (days.length === 0) return nothing;
+  const daysTo = (end: number | null) => (end === null ? early : [...early, { day: last, endBy: end }]);
+  if (daysTo(endBy).length === 0) return nothing;
   // Breaks as the schedule maker takes them: inside the day, and none over another.
-  const fitDays = (added: readonly TimedBlock[]): ScheduleDay[] =>
-    days.map(({ day, endBy: end }) => {
+  const fitDays = (lastEnd: number | null, added: readonly TimedBlock[]): ScheduleDay[] =>
+    daysTo(lastEnd).map(({ day, endBy: end }) => {
       const spans = [...c.fixed[day]!.map((f) => ({ from: f.from, to: f.to, lunch: f.block.kind === 'lunch', label: f.block.title })), ...added.filter((b) => b.day === day).map((b) => ({ from: b.start, to: b.end, lunch: false, label: b.title }))]
         .filter((b) => b.to > c.first[day]! && b.from < end)
         .sort((a, b) => a.from - b.from);
       return { firstMatchAt: c.clock.write(c.first[day]!), endBy: c.clock.write(end), breaks: spans.map((b) => ({ kind: b.lunch ? 'lunch' : 'break', label: b.label, startsAt: c.clock.write(b.from), endsAt: c.clock.write(b.to) })) };
     });
   const teams = Array.from({ length: plan.teams }, (_, i) => String(i + 1));
-  const fit = (list: ScheduleDay[], most: number) =>
-    planScheduleFit({ level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
-
-  const layout = (each: number, first?: ReturnType<typeof fit>): Layout | null => {
-    let list = fitDays([]);
-    let r = first ?? fit(list, each);
+  const fit = (list: ScheduleDay[], most: number, split?: FitSplit) =>
+    planScheduleFit({ ...(split ? { split } : {}), level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
+  /** The blocks after a match, right behind it, around what stands there. */
+  const behind = (starts: readonly number[]): TimedBlock[] => {
     const added: TimedBlock[] = [];
-    const gone: DayBlock[] = [];
-    if (!r.ok || r.plan.facts.matchesPerTeam < each) return null;
-    for (const b of [...atEnd].sort((x, y) => numberOf(x) - numberOf(y))) {
-      const starts = r.plan.timing.starts;
-      if (numberOf(b) >= starts.length) {
-        gone.push(b);
-        continue;
-      }
-      let start = Date.parse(starts[numberOf(b) - 1]!) + c.busyMs;
+    for (const b of atEnd.filter((x) => numberOf(x) < starts.length)) {
+      let start = starts[numberOf(b) - 1]! + c.busyMs;
       const day = dayAt(c, start);
       const ms = blockSec(plan, b, s) * 1000;
       for (const o of [...c.fixed[day]!, ...added.filter((x) => x.day === day).map((x) => ({ from: x.start, to: x.end }))].sort((x, y) => x.from - y.from)) if (start + ms > o.from && start < o.to) start = o.to;
       added.push({ id: b.id, kind: b.kind, title: b.title, day, start, end: start + ms });
-      list = fitDays(added);
-      r = fit(list, each);
-      if (!r.ok || r.plan.facts.matchesPerTeam < each) return null;
     }
-    const starts = r.plan.timing.starts.map((t) => Date.parse(t));
-    const off = Math.max(...starts) + c.busyMs;
-    const today = dayAt(c, off) === last;
-    const after = runAfter(c, today ? off : c.first[last]!, today, c.fixed, gone);
-    return onTime(after) ? { starts, surrogates: r.plan.facts.surrogates, after, added, fitDays: list } : null;
+    return added;
   };
-  const most = fit(fitDays([]), plan.mostEach ?? MOST_MATCHES_PER_TEAM);
+
+  const layout = (each: number, lastEnd: number | null, gone: readonly DayBlock[]): Layout | null => {
+    const splits = new Map<string, FitSplit>();
+    /** Each block moves the matches behind it, and with them the match the next block follows. So again until all stand still. */
+    const settle = (split?: FitSplit): Layout | null => {
+      let added: TimedBlock[] = [];
+      for (let round = 0; round < atEnd.length + 5; round += 1) {
+        const list = fitDays(lastEnd, added);
+        const r = fit(list, each, split);
+        if (!r.ok || r.plan.facts.matchesPerTeam < each) return null;
+        const starts = r.plan.timing.starts.map((t) => Date.parse(t));
+        const next = behind(starts);
+        if (next.length !== added.length || next.some((b, i) => b.start !== added[i]!.start)) {
+          splits.set(JSON.stringify(r.plan.split), r.plan.split);
+          added = next;
+          continue;
+        }
+        const off = Math.max(...starts) + c.busyMs;
+        const today = dayAt(c, off) === last;
+        const after = runAfter(c, today ? off : c.first[last]!, today, c.fixed, gone);
+        return onTime(after) ? { starts, surrogates: r.plan.facts.surrogates, after, added, fitDays: list, ...(split ? { split } : {}) } : null;
+      }
+      return null;
+    };
+    const found = settle();
+    if (found) return found;
+    // A block can move the share of each day too, and that the block, for ever. Then one of those shares stays.
+    for (const split of [...splits.values()]) {
+      const kept = settle(split);
+      if (kept) return kept;
+    }
+    return null;
+  };
+  const most = fit(fitDays(endBy, []), plan.mostEach ?? MOST_MATCHES_PER_TEAM);
   if (!most.ok) return nothing;
   for (let each = most.plan.facts.matchesPerTeam; each >= 1; each -= 1) {
-    const found = layout(each, each === most.plan.facts.matchesPerTeam ? most : undefined);
-    if (found) return { each, layout: found };
+    const gone = atEnd.filter((b) => numberOf(b) >= Math.ceil((plan.teams * each) / s.perMatch));
+    for (const end of gone.length > 0 ? lastEnds(gone) : allEnds) {
+      const found = layout(each, end, gone);
+      if (found) return { each, layout: found };
+    }
   }
   return nothing;
 }
@@ -345,16 +393,17 @@ export function dayAt(c: DayContext, ms: number): number {
   return day;
 }
 
-/** Blocks before the first match, ending when it starts, and the doors. */
+/** Blocks before the first match, ending when it starts or before a block at a clock time there, and the doors. */
 export function openingBlocks(c: DayContext): TimedBlock[] {
   return c.plan.days.flatMap((_, day) => {
-    const list = at(c.plan, 'start', day);
-    let t = c.first[day]! - sumMs(c, list);
-    const out: TimedBlock[] = list.map((b) => {
-      const start = t;
-      t += blockSec(c.plan, b, c.s) * 1000;
-      return { id: b.id, kind: b.kind, title: b.title, day, start, end: t };
-    });
+    let t = c.first[day]!;
+    const out: TimedBlock[] = [];
+    for (const b of at(c.plan, 'start', day).reverse()) {
+      const ms = blockSec(c.plan, b, c.s) * 1000;
+      for (const f of [...c.fixed[day]!].reverse()) if (t > f.from && t - ms < f.to) t = f.from;
+      out.unshift({ id: b.id, kind: b.kind, title: b.title, day, start: t - ms, end: t });
+      t -= ms;
+    }
     const doors = c.doors[day];
     if (doors != null) out.unshift({ id: `doors${day + 1}`, kind: 'doors', title: 'Doors open', day, start: doors, end: Math.max(doors, out[0]?.start ?? c.first[day]!) });
     return out;
@@ -411,9 +460,32 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
   const lunches = plan.blocks.filter((b) => b.kind === 'lunch');
   for (const lunch of lunches) {
     const min = blockSec(plan, lunch, s) / 60;
-    if (min > lunch.min) say('amber', `Lunch${lunches.length > 1 ? ` on day ${('day' in lunch.place ? lunch.place.day : qualDay(plan)) + 1}` : ''} takes ${min} minutes, was ${lunch.min}. Tell the food people`);
+    if (min > lunch.min) say('amber', `Lunch${lunches.length > 1 ? ` on day ${(r.blocks.find((b) => b.id === lunch.id)?.day ?? qualDay(plan)) + 1}` : ''} takes ${min} minutes, was ${lunch.min}. Tell the food people`);
   }
+  /** Blocks at a clock time after the stop, by day. */
+  const past = c.fixed.map((list, day) => list.filter((f) => f.block.kind !== 'packUp' && roomMin(c.stop[day]!, f.to) < 0));
+  past.forEach((list, day) => {
+    for (const f of list) say('amber', `${f.block.title} on day ${day + 1} ends ${oClock(f.to)}, after the stop at ${oClock(c.stop[day]!)}`);
+  });
   if (r.each === 0) return out;
+  const lastQ = qualDay(plan);
+  const fitted = new Set(r.fitDays.map((d) => d.firstMatchAt.slice(0, 10)));
+  r.days.forEach((d, day) => {
+    if (d.matches > 0) return;
+    const inUse = fitted.has(plan.days[day]!.date);
+    const why =
+      day > lastQ
+        ? `alliance selection is on day ${lastQ + 1}`
+        : inUse && r.matches < r.fitDays.length
+          ? `there ${r.matches === 1 ? 'is 1 match' : `are ${r.matches} matches`} in all`
+          : !inUse && day === lastQ && plan.selection
+            ? 'selection, playoffs and awards need all of its time'
+            : 'its times and blocks leave no room for one';
+    say('amber', `Day ${day + 1} has no qualification matches: ${why}`);
+  });
+  r.days.forEach((d, day) => {
+    if (d.ends !== null && d.roomMin < 0 && past[day]!.length === 0) say('amber', `Day ${day + 1} ends ${oClock(d.ends)}, after the stop at ${oClock(d.stop)}`);
+  });
   const last = r.days.length - 1;
   if (r.finish && c.closes[last] != null && r.finish.long > c.closes[last]!) say('amber', `Day ${last + 1} could end ${oClock(r.finish.long)}. The building closes ${oClock(c.closes[last]!)}`);
   const format = dayFormat(plan, s);
@@ -424,7 +496,7 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
     }
   if (plan.keepFreeMin === null)
     r.days.forEach((d, day) => {
-      if (d.ends !== null && d.roomMin < 5) say('amber', `Only ${lineNumber(Math.max(0, d.roomMin), 'minute', 'minutes')} for delays on day ${day + 1}`);
+      if (d.ends !== null && d.roomMin >= 0 && d.roomMin < 5) say('amber', `Only ${lineNumber(d.roomMin, 'minute', 'minutes')} for delays on day ${day + 1}`);
     });
   for (const b of r.blocks) if (b.moved) say('amber', `${b.title}: that match is gone, so it goes after the last one`);
   return out;
@@ -434,12 +506,13 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
 export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayResult {
   const c = dayContext(plan, s, extraMin);
   if ('problem' in c) return { each: 0, matches: 0, surrogates: 0, starts: [], blocks: [], playoffs: [], days: plan.days.map(() => ({ ends: null, stop: NaN, matches: 0, roomMin: 0 })), finish: null, keepFreeMin: 0, problems: [{ level: 'red', says: c.problem }], fitDays: [] };
-  // Ten minutes a day held back, when that costs nobody a match.
+  // Ten minutes a day held back, when that costs nobody a match and no day its last one.
   let keep = plan.keepFreeMin ?? 10;
   let found = solveKeeping(c, keep);
   if (plan.keepFreeMin === null) {
     const all = solveKeeping(c, 0);
-    if (all.each > found.each) [found, keep] = [all, 0];
+    const days = (l: Layout | null): number => new Set(l?.starts.map((t) => dayAt(c, t))).size;
+    if (all.each > found.each || (all.each === found.each && days(all.layout) > days(found.layout))) [found, keep] = [all, 0];
   }
   const { each, layout } = found;
   const around: TimedBlock[] = [...openingBlocks(c)];
@@ -452,20 +525,15 @@ export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[
   if (layout) {
     around.push(...layout.added, ...layout.after.blocks);
     for (let day = 0; day < qualDay(plan); day += 1) {
-      let t = Math.max(c.first[day]!, ...layout.starts.filter((x) => dayAt(c, x) === day).map((x) => x + c.busyMs));
-      for (const b of at(plan, 'dayEnd', day)) {
-        const ms = blockSec(plan, b, s) * 1000;
-        for (const f of [...c.fixed[day]!, ...layout.added.filter((x) => x.day === day).map((x) => ({ from: x.start, to: x.end }))].sort((x, y) => x.from - y.from)) if (t + ms > f.from && t < f.to) t = f.to;
-        around.push({ id: b.id, kind: b.kind, title: b.title, day, start: t, end: t + ms });
-        t += ms;
-      }
+      const from = Math.max(c.first[day]!, ...layout.starts.filter((x) => dayAt(c, x) === day).map((x) => x + c.busyMs));
+      around.push(...endBlocks(c, day, from, [...c.fixed[day]!, ...layout.added.filter((x) => x.day === day).map((x) => ({ from: x.start, to: x.end }))]));
     }
   }
   const starts = layout?.starts ?? [];
   const blocks = [...around, ...qualificationBlocks(c, starts, around)].sort(byTime);
   const days = layout ? dayEnds(c, starts, blocks) : c.stop.map((stop) => ({ ends: null, stop, matches: 0, roomMin: 0 }));
   const playoffs = layout?.after.playoffs ?? [];
-  const r = { each, matches: starts.length, surrogates: layout?.surrogates ?? 0, starts, blocks, playoffs, days, finish: layout ? finishTimes(c, playoffs, days) : null, keepFreeMin: keep, fitDays: layout?.fitDays ?? [] };
+  const r = { each, matches: starts.length, surrogates: layout?.surrogates ?? 0, starts, blocks, playoffs, days, finish: layout ? finishTimes(c, playoffs, days) : null, keepFreeMin: keep, fitDays: layout?.fitDays ?? [], ...(layout?.split ? { split: layout.split } : {}) };
   return { ...r, problems: problemsOf(c, r) };
 }
 
@@ -575,9 +643,11 @@ export function placesFor(plan: DayPlan, s: DaySeason, id: string): PlaceChoice[
   const format = dayFormat(plan, s);
   const places: Array<[DayPlace, string]> = [];
   const dayWord = (day: number) => (plan.days.length > 1 ? `, day ${day + 1}` : '');
-  if (block.fun && plan.funInLunch) for (const l of plan.blocks.filter((b) => b.kind === 'lunch')) places.push([{ at: 'lunch', block: l.id }, `Lunch${dayWord('day' in l.place ? l.place.day : qualDay(plan))}`]);
+  const solved = plan.blocks.some((b) => b.kind === 'lunch' && b.place.at === 'match') ? solveDay(plan, s).blocks : [];
+  const dayOf = (b: DayBlock): number => ('day' in b.place ? b.place.day : (solved.find((x) => x.id === b.id)?.day ?? qualDay(plan)));
+  if (block.fun && plan.funInLunch) for (const l of plan.blocks.filter((b) => b.kind === 'lunch')) places.push([{ at: 'lunch', block: l.id }, `Lunch${dayWord(dayOf(l))}`]);
   if (block.kind !== 'lunch' && !block.fun) plan.days.forEach((_, day) => places.push([{ at: 'start', day }, `Before the first match${dayWord(day)}`]));
-  const lunchDay = 'day' in block.place ? block.place.day : qualDay(plan);
+  const lunchDay = dayOf(block);
   // A lunch stays on its day: every day has its own.
   if (block.kind === 'lunch') for (const time of ['11:30', '12:00', '12:30', '13:00']) places.push([{ at: 'time', day: lunchDay, time }, `At ${sayTime(time)}${dayWord(lunchDay)}`]);
   if (block.kind === 'break' || block.kind === 'own') plan.days.forEach((_, day) => places.push([{ at: 'time', day, time: '15:00' }, `At 3:00${dayWord(day)}`]));

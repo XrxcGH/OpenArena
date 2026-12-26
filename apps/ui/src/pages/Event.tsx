@@ -103,6 +103,7 @@ function EventDetails({ event }: { event: StoredEvent }) {
   const [from, setFrom] = useState<Partial<StoredEvent>>(() => (kept?.eventKey === event.eventKey ? kept.from : {}));
   kept = { eventKey: event.eventKey, typed, from };
   const type = (patch: Partial<StoredEvent>) => {
+    setAsked(false);
     setTyped((d) => ({ ...d, ...patch }));
     setFrom((f) => ({ ...only(event, Object.keys(patch)), ...f }));
   };
@@ -110,10 +111,13 @@ function EventDetails({ event }: { event: StoredEvent }) {
   const draft = { ...event, ...typed };
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  /** The core asked whether published matches may stay outside the dates typed here. */
+  const [asked, setAsked] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await post('/api/event/settings', { settings: typed, from: only(from, Object.keys(typed)) });
+    const r = await post('/api/event/settings', { settings: typed, from: only(from, Object.keys(typed)), ...(asked ? { keepTimes: true } : {}) });
     setBusy(false);
+    setAsked(!r.ok && r.body?.ask === 'keepTimes');
     // The person has read what it is now, so the next save counts from there.
     if (!r.ok && r.code === 'settingsChanged') setFrom(only(r.body!.event as StoredEvent, Object.keys(typed)));
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
@@ -141,7 +145,7 @@ function EventDetails({ event }: { event: StoredEvent }) {
       <div className="actions end">
         {unsaved ? <span className="hint">Not saved yet</span> : null}
         <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
-          Save
+          {asked ? 'Save anyway' : 'Save'}
         </button>
       </div>
     </>

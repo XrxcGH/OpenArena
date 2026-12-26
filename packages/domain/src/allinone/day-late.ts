@@ -11,7 +11,7 @@ import { ulidTime } from '@openarena/event-log';
 import type { OpenArenaState } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
 import { blockSec, cutFun, dayFormat, playoffName, type DayBlock, type DayPlan, type DaySeason } from './day-plan.js';
-import { byTime, dayAt, dayContext, dayEnds, finishTimes, openingBlocks, putInside, qualificationBlocks, runAfter, type AfterLive, type DayResult, type Span, type TimedBlock } from './day-solve.js';
+import { byTime, dayAt, dayContext, dayEnds, endBlocks, finishTimes, openingBlocks, putInside, qualificationBlocks, runAfter, type AfterLive, type DayResult, type Span, type TimedBlock } from './day-solve.js';
 import { bracketView } from './playoffs.js';
 
 const MIN = 60_000;
@@ -87,6 +87,12 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
   /** The blocks that hold matches back and are still to come, in the order they stand in. */
   const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.map((f) => ({ ...f, day, fixed: true })));
   const afterMatch = plan.blocks.filter((b) => b.place.at === 'match').sort((a, b) => (a.place.at === 'match' && b.place.at === 'match' ? a.place.number - b.place.number : 0));
+  /** The match a block really follows: fields that start together end together, so it is the last of those. */
+  const follows = new Map(afterMatch.map((b) => {
+    const number = b.place.at === 'match' ? b.place.number : 0;
+    const given = facts.matches.find((m) => m.number === number)?.given;
+    return [b, Math.max(number, ...facts.matches.filter((m) => m.given === given).map((m) => m.number))];
+  }));
   const around: TimedBlock[] = [];
   const fieldFree = new Map<string, number>();
   const rested = new Map<string, number>();
@@ -167,7 +173,7 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     starts[i] = t;
     prev = { start: t, given: m.given };
     // Blocks that follow a match hold the next one. They go after a block at a clock time that is in the way, as in the plan.
-    for (const b of afterMatch.filter((x) => x.place.at === 'match' && x.place.number === m.number && i < facts.matches.length - 1)) {
+    for (const b of afterMatch.filter((x) => follows.get(x) === m.number && i < facts.matches.length - 1)) {
       const ms = blockSec(plan, b, s) * 1000;
       let from = clear.get(day)!;
       for (const o of todo) if (o.day === day && from + ms > o.from && from < o.to) from = o.to;
@@ -177,7 +183,10 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
   }
   const last = facts.matches[facts.matches.length - 1];
   const gone = afterMatch.filter((b) => b.place.at === 'match' && b.place.number >= (last?.number ?? 0));
-  const qDay = plan.selection?.day ?? plan.days.length - 1;
+  // Matches carried to a later day, or a selection still to come there, take everything after them along.
+  const { live } = facts;
+  const selecting = !plan.selection ? 0 : live.selection !== 'final' ? dayAt(c, now) : live.selectionEnd ? dayAt(c, live.selectionEnd) : 0;
+  const qDay = Math.max(plan.selection?.day ?? plan.days.length - 1, selecting, ...played.keys());
   const hasMatches = played.has(qDay);
   // A day whose matches ran on past its own end carries the rest with it.
   const from = played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity);
@@ -188,23 +197,16 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     clear.set(day, Math.max(clear.get(day) ?? -Infinity, t + c.busyMs));
   }
   while (todo.length > 0) place(todo[0]!);
-  const after = runAfter(c, from, hasMatches, placed, gone, facts.live);
+  const after = runAfter(c, from, hasMatches, placed, gone, live, qDay);
   const today = dayAt(c, now);
   // With every qualification match played, the day's end against the same day on time says how late it is.
   if (next && last && today >= qDay) {
-    const onTime = runAfter(c, last.given + c.busyMs, hasMatches, c.fixed, gone);
+    const onTime = runAfter(c, last.given + c.busyMs, true, c.fixed, gone);
     late = (after.ends.get(today) ?? 0) - (onTime.ends.get(today) ?? 0);
   }
   around.push(...openingBlocks(c), ...after.blocks);
   for (let day = 0; day < qDay; day += 1) {
-    let t = played.get(day) ?? c.first[day]!;
-    for (const b of plan.blocks.filter((x) => x.place.at === 'dayEnd' && x.place.day === day)) {
-      const ms = blockSec(plan, b, s) * 1000;
-      for (const f of placed[day]!) if (t + ms > f.from && t < f.to) t = f.to;
-      const end = t + ms;
-      around.push({ id: b.id, kind: b.kind, title: b.title, day, start: t, end });
-      t = end;
-    }
+    around.push(...endBlocks(c, day, played.get(day) ?? c.first[day]!, placed[day]!));
   }
   const blocks = [...around, ...qualificationBlocks(c, starts, around)].sort(byTime);
   const days = dayEnds(c, starts, blocks);
