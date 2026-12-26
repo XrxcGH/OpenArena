@@ -518,6 +518,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return deps.actorOf?.(req).roles.some((r) => r === 'desk' || r === 'official') ?? false;
   }
 
+  /** Stop All or the emergency banner from a second desk: never turned back for what else its address asked for. */
+  function stopsFromDesk(req: IncomingMessage): boolean {
+    const path = (req.url ?? '').split('?')[0]!;
+    if (req.method !== 'POST' || (path !== '/api/emergency/raise' && matchRoute('POST', path)?.secondDesk?.may !== 'stop')) return false;
+    return deps.secondDesk?.mayStop(req) === true;
+  }
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     const { socket } = req;
     const ahead = waiting.get(socket) ?? 0;
@@ -533,7 +540,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
       if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
       res.setTimeout(UNREAD_MS, () => socket.destroy());
-      if (!addressOf(socket.remoteAddress ?? '').reads.take()) {
+      if (!addressOf(socket.remoteAddress ?? '').reads.take() && !stopsFromDesk(req)) {
         res.setHeader('Connection', 'close');
         return sendText(res, 429, says('net.busy'));
       }
@@ -673,7 +680,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const address = socket.remoteAddress ?? '';
     if (isLoopback(address)) return;
     const from = addressOf(address);
-    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || connections >= ALL_CONNECTIONS) return void socket.destroy();
+    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || (connections >= ALL_CONNECTIONS && !deps.secondDesk?.usedFrom(address))) return void socket.destroy();
     from.connections += 1;
     connections += 1;
     socket.once('close', () => {

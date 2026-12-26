@@ -257,7 +257,8 @@ export const MESSAGES = {
   'second.off': m('second.off', 'The second desk is turned off.', 'To turn it on, open the Displays page on the OpenArena computer.'),
   'second.ended': m('second.ended', 'The sign-in of this second desk ended, so nothing was changed.', 'Sign in again.'),
   'second.signIn': m('second.signIn', 'This second desk is not signed in.', 'Type the admin code to go on.'),
-  'second.offNotSaved': m('second.offNotSaved', 'The second desk is off now, but OpenArena could not save that, so it would be on again after a restart.', 'Free disk space or check the drive, then turn it off again.'),
+  'second.offNotSaved': m('second.offNotSaved', 'The second desk is off now, but OpenArena could not save that, so it would be on again after a restart.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
+  'second.endNotSaved': m('second.endNotSaved', 'That second desk is signed out now, but OpenArena could not save that, so it would be signed in again after a restart.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
 
   // Network and TLS.
   'net.loopbackOnly': m('net.loopbackOnly', 'OpenArena serves only this computer until a network is picked.', 'Pick the event network on the Displays page.'),

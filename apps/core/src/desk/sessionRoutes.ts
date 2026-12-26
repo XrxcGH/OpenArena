@@ -38,6 +38,8 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
       if (closed()) return refuse(ctx, 403, says('second.off'));
       // Always a new session, so what a tablet signed in as never opens the desk.
       deps.access.endSession(ctx.token);
+      // A sign-in sent again after its answer was lost is still one desk.
+      deps.access.endSecondDesks({ device: ctx.device });
       const s = deps.access.startSession('desk', ctx.device, ctx.source.address, false, { name: cleanDeskName(ctx.body.name, deps.access.secondDeskNames()) });
       ctx.res.setHeader('Set-Cookie', [sessionCookie(ctx, s.token, s.expiresAt, deps.now()), deviceCookie(ctx)]);
       return json(ctx, 200, { ok: true, session: { role: 'desk', roles: ['desk'], expiresAt: s.expiresAt.toISOString() }, roles: ['desk'] });

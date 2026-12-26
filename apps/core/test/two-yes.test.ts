@@ -6,28 +6,28 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { YES_LIVE_MS, blankEvent, selectionView, type AgreeView, type LogDamage } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
-import { LogWriteError } from '../src/log.js';
 import { openCore } from '../src/open.js';
 import { Device } from './device.js';
 import { CODE, Event, PIN, no, ok, root, useRoot } from './crew-event.js';
+import { disk, until, useHeldDisk } from './held-disk.js';
 import { everyoneHere } from './roll-call.js';
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+afterEach(() => disk.reset());
 
-/** The disk takes nothing that `refuses` names, until it is called back. Stop All and the emergency have their own way. */
-function fullDisk(core: RunningCore, refuses: (input: EnvelopeInput) => boolean): () => void {
-  const append = core.log.append.bind(core.log);
-  const spy = vi.spyOn(core.log, 'append').mockImplementation((input) => {
-    if (refuses(input)) throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
-    return append(input);
-  });
-  return () => spy.mockRestore();
+let putBack: () => void;
+beforeAll(() => {
+  putBack = useHeldDisk();
+});
+afterAll(() => putBack());
+
+/** The disk takes no save of the event log that `refuses` names, until it is called back. */
+function fullDisk(refuses: (text: string) => boolean): () => void {
+  disk.refuse = refuses;
+  return () => disk.reset();
 }
 
 const agree = async (d: Device): Promise<AgreeView> => ok(await d.get('/api/agree'));
@@ -148,7 +148,7 @@ describe('results that are lost for good', () => {
   it('stays open when the disk is full at the second yes, and Stop All and the emergency work', async () => {
     const q = await question();
     ok(await lead(desk, q));
-    const free = fullDisk(core!, () => true);
+    const free = fullDisk(() => true);
     expect((await headPin(desk, q)).status).toBe(500);
     expect((await damage())[0]!.confirmedLost).toBeUndefined();
     expect((await agree(desk)).questions[0]!.yes).toHaveProperty('eventLead');
@@ -249,7 +249,7 @@ describe('counting the ranking again', () => {
     const q = (await pending(e.on('head')))!;
     // A disk that is full at the second yes changes nothing.
     const before = JSON.stringify([e.state.scoring.results, e.state.rankings, e.state.event]);
-    const free = fullDisk(e.core, () => true);
+    const free = fullDisk(() => true);
     expect((await headTap(e.on('head'), q)).status).toBe(500);
     free();
     expect(JSON.stringify([e.state.scoring.results, e.state.rankings, e.state.event])).toBe(before);
@@ -288,22 +288,26 @@ describe('counting the ranking again', () => {
   it('corrects the event level, also when the disk fills or the core stops right after the decision', async () => {
     ok(await lead(e.on('desk'), level));
     const q = (await pending())!;
-    const free = fullDisk(e.core, (i) => i.type !== 'desk.settings.applied');
-    const r = ok(await headPin(e.on('desk'), q));
-    expect(r.says).toContain('the new ranking is not saved yet');
+    const free = fullDisk(() => true);
+    expect((await headPin(e.on('desk'), q)).status).toBe(500);
     free();
+    expect(e.state.event.settings!.eventTier).toBe('standard');
+    ok(await headPin(e.on('desk'), q));
     // 120 FUEL are below the 240 of a district championship.
     expect(points(order[1]!)[1]).toEqual({ win: 3 });
     expect(e.state.event.settings!.eventTier).toBe('districtChampionship');
-    expect(ok(await e.on('desk').get('/api/recount')).behind).toBe(true);
-    // event.json may still have the old level. The log's one counts.
+    // The power goes right after the decision: the log ends there, and event.json may still have the old level. The log's one counts.
     const file = readdirSync(root, { recursive: true, encoding: 'utf8' }).find((f) => f.includes('again') && f.endsWith('event.json'))!;
     await e.core.close();
+    const log = join(root, readdirSync(root, { recursive: true, encoding: 'utf8' }).find((f) => f.includes('again') && f.endsWith('.ndjson'))!);
+    const text = readFileSync(log, 'utf8');
+    writeFileSync(log, text.slice(0, text.indexOf('\n', text.lastIndexOf('"type":"desk.settings.applied"')) + 1));
     const saved = JSON.parse(readFileSync(join(root, file), 'utf8'));
     writeFileSync(join(root, file), JSON.stringify({ ...saved, eventTier: 'standard' }));
     await e.open('frc', 'crew-shop');
     expect(e.state.event.settings!.eventTier).toBe('districtChampionship');
-    expect(JSON.parse(readFileSync(join(root, file), 'utf8')).eventTier).toBe('districtChampionship');
+    // Written in the background, so the start does not wait for it.
+    await until(() => JSON.parse(readFileSync(join(root, file), 'utf8')).eventTier === 'districtChampionship');
     expect(ok(await e.on('desk').get('/api/recount')).behind).toBe(false);
     expect(e.state.rankings.standings!.rows).toEqual(e.core.engine.standings().rows);
     e.sound();

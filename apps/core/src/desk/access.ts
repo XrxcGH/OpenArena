@@ -243,6 +243,8 @@ export class AccessStore {
   #slowUntil = 0;
   #slowTimer = false;
   #closed = false;
+  /** The disk refused the last save of the sessions. */
+  #unsaved = false;
   /** New codes on their way to the disk. The clean form of the old one never goes over them. */
   #setting = 0;
 
@@ -768,17 +770,16 @@ export class AccessStore {
     return [...this.#sessions.values()].flatMap((s) => (s.secondDesk ? [s.secondDesk.name] : []));
   }
 
-  /** Signs out every second desk, or the one with this reference. */
-  endSecondDesks(ref?: string): number {
+  /** Signs out every second desk, or the one with this reference or on this device. `saved`: whether the disk has it. */
+  endSecondDesks(only: { ref?: string; device?: string } = {}): { ended: number; saved: Promise<boolean> } {
     let n = 0;
     for (const [k, s] of this.#sessions) {
-      if (!s.secondDesk || (ref !== undefined && s.ref !== ref)) continue;
+      if (!s.secondDesk || (only.ref !== undefined && s.ref !== only.ref) || (only.device !== undefined && s.device !== only.device)) continue;
       this.#sessions.delete(k);
       this.#known.delete(s.device);
       n += 1;
     }
-    if (n > 0) this.#save();
-    return n;
+    return { ended: n, saved: n > 0 ? this.#save(false) : Promise.resolve(true) };
   }
 
   endSessionByRef(ref: string): boolean {
@@ -818,8 +819,21 @@ export class AccessStore {
     if (changed) this.#save();
   }
 
-  #save(): void {
-    if (this.#closed) return;
-    void this.machine.writeLater('sessions.json', Object.fromEntries(this.#sessions), { claimed: true });
+  /** `claimed` false: whoever asked waits for the disk itself. False when the disk refused it; retrySave then tries again. */
+  #save(claimed = true): Promise<boolean> {
+    if (this.#closed) return Promise.resolve(false);
+    this.#unsaved = false;
+    return this.machine.writeLater('sessions.json', Object.fromEntries(this.#sessions), { claimed }).then(
+      () => true,
+      () => {
+        this.#unsaved = true;
+        return false;
+      },
+    );
+  }
+
+  /** Saves the sessions the disk refused, so a device that was signed out does not come back with a restart. */
+  retrySave(): void {
+    if (this.#unsaved) void this.#save(false);
   }
 }

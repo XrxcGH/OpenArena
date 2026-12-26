@@ -85,6 +85,8 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     const tooOld = (): boolean => on && ctx.turn < lastShut;
     const refuseOld = () => refuse(ctx, 409, 'Someone turned the second desk off after you asked to turn it on, so it stays off. Turn it on again if you still need it.');
     if (tooOld()) return refuseOld();
+    // One that the disk never lost, from before it was off, is not signed in again.
+    if (on && !deps.secondDesk.isOpen()) deps.access.endSecondDesks();
     // Off counts at once, whatever the disk does with the switch.
     let ended = 0;
     if (!on) {
@@ -92,7 +94,7 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
       ended = deps.secondDesk.shut();
     }
     try {
-      await deps.machine.update({ secondDesk: on });
+      await deps.secondDesk.save(on);
     } catch (err) {
       if (on) throw err;
       return refuse(ctx, 500, says('second.offNotSaved'));
@@ -103,10 +105,12 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     json(ctx, 200, { ok: true, says: on ? 'The second desk is on. Open the address on the other computer.' : `The second desk is off.${ended > 0 ? ' Every second desk is signed out.' : ''}` });
   });
 
-  on('POST', '/api/settings/second-desk/end', (ctx) => {
+  on('POST', '/api/settings/second-desk/end', async (ctx) => {
     if (!needDesk(ctx)) return;
     const ref = str(ctx.body.ref, 20);
-    if (!ref || deps.access.endSecondDesks(ref) === 0) return refuse(ctx, 409, 'That second desk is not signed in any more.');
+    const { ended, saved } = ref ? deps.access.endSecondDesks({ ref }) : { ended: 0, saved: null };
+    if (ended === 0) return refuse(ctx, 409, 'That second desk is not signed in any more.');
+    if (!(await saved)) return refuse(ctx, 500, says('second.endNotSaved'));
     configChanged('secondDesk', 'desk');
     json(ctx, 200, { ok: true, says: 'That second desk is signed out.' });
   });

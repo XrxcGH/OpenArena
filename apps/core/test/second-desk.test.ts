@@ -260,7 +260,7 @@ describe('while it is on', () => {
     });
     expect(plain).not.toBe(200);
     // Its own cookie, sent without HTTPS from an address of the network.
-    const door = new SecondDesk({ access: new AccessStore(core.machine), setting: () => true, now: () => Date.now() });
+    const door = new SecondDesk({ access: new AccessStore(core.machine), machine: { settings: { ...core.machine.settings, secondDesk: true }, update: core.machine.update.bind(core.machine) }, now: () => Date.now() });
     const from = (encrypted: boolean) => ({ headers: { cookie: `fs_session=${d.cookies.get('fs_session')}; fs_device=${d.cookies.get('fs_device')}` }, socket: { remoteAddress: '192.168.1.40', encrypted } }) as unknown as IncomingMessage;
     expect(door.of(from(true))).toEqual({ name: 'Field laptop' });
     expect(door.of(from(false))).toBeNull();

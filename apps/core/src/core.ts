@@ -499,6 +499,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         after = new Map();
         state = inView = withHeld();
         if (moved) bus.renumber(log.stream, log.lastSeq, log.held);
+        twoYes?.readAgain();
         robot.notLogged(lost.filter((ev) => ev.type.startsWith('desk.robot.')).length);
         void keepHeld();
       },
@@ -517,6 +518,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let callingOff = async (): Promise<void> => undefined;
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
+  let twoYes: TwoYes | null = null;
   let liveScores: LiveScoreFeed | null = null;
   const engine = new Engine({
     append,
@@ -843,7 +845,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       now: nowFn(),
     });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
-  const secondDesk = new SecondDesk({ access, setting: () => machine.settings.secondDesk, now: () => nowFn().getTime() });
+  const secondDesk = new SecondDesk({ access, machine, now: () => nowFn().getTime() });
   const restoreDeps: RestoreDeps = {
     stager,
     eventsRoot: library?.root ?? null,
@@ -877,7 +879,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     now: () => nowFn().getTime(),
     playoffs,
     loss,
-    yes: new TwoYes({ engine, loss, now: () => nowFn().getTime(), events: () => log.all(), setupChanged: afterSetupChange }),
+    yes: (twoYes = new TwoYes({ engine, loss, now: () => nowFn().getTime(), events: () => log.all(), setupChanged: afterSetupChange })),
     pits: new Pits({ append, state: readable }, engine),
     crewAccess,
     day: new Day({ append, state: readable, now: nowFn }, engine),
@@ -1123,6 +1125,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     }
     void keepStops();
     eventSwitch.retryUndo();
+    secondDesk.retrySave();
+    access.retrySave();
   }, options.saveRetryMs ?? SAVE_RETRY_MS);
   saveTimer.unref();
   const backupTimer = setInterval(() => {

@@ -69,7 +69,7 @@ export interface TwoYesDeps {
   engine: Engine;
   loss: LossDeps;
   now: () => number;
-  /** Every entry of the event, read once. */
+  /** Every entry of the event, read at the start and after the disk refused one. */
   events: () => readonly AnyEnvelope[];
   /** Brings event.json up to the event level of a recount. */
   setupChanged: () => void;
@@ -82,6 +82,13 @@ export class TwoYes {
 
   constructor(private readonly d: TwoYesDeps) {
     for (const ev of d.events()) this.#follow(ev);
+  }
+
+  /** The disk refused what was written last, so only what is in the log counts: a yes that was saved is there again, one that was not is gone. */
+  readAgain(): void {
+    this.#open.clear();
+    this.#no.clear();
+    for (const ev of this.d.events()) this.#follow(ev);
   }
 
   #follow(ev: AnyEnvelope): void {

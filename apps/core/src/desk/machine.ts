@@ -130,10 +130,10 @@ export class MachineStore {
     return this.#settings;
   }
 
-  /** The file first, as in EventStore: a change the disk refuses is not in force either. */
-  update(patch: Partial<MachineSettings>): Promise<MachineSettings> {
+  /** The file first, as in EventStore: a change the disk refuses is not in force either. A function is asked when its turn comes. */
+  update(patch: Partial<MachineSettings> | (() => Partial<MachineSettings>)): Promise<MachineSettings> {
     return this.line.add(async () => {
-      const next = { ...this.#settings, ...patch };
+      const next = { ...this.#settings, ...(typeof patch === 'function' ? patch() : patch) };
       try {
         await atomicWriteLater(this.path('settings.json'), jsonText(next));
       } catch (err) {

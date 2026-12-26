@@ -18,6 +18,7 @@ import type { IncomingMessage } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import { MAIN_ONLY_SAYS, says } from '@openarena/domain';
 import { codeDevice, rolesOf, type AccessStore } from './access.js';
+import type { MachineStore } from './machine.js';
 import { sessionToken } from './request.js';
 
 /** What the second desk may do with a route that otherwise answers only this computer. */
@@ -51,21 +52,47 @@ export interface SecondRefusal {
 export const MAIN_ONLY: SecondRefusal = { status: 403, says: MAIN_ONLY_SAYS };
 
 export class SecondDesk {
-  /** Each device's last moment as a signed-in second desk, by its cookie. */
-  readonly #seen = new Map<string, number>();
+  /** Each device's last moment as a signed-in second desk, by its cookie, and its network address then. */
+  readonly #seen = new Map<string, { at: number; address: string | undefined }>();
   /** Turned off, also while the settings file is still on its way to the disk. */
   #shut = false;
+  /** The disk refused a turn-off, so the file still says on. */
+  #owed = false;
+  #saving = false;
 
-  constructor(private readonly deps: { access: AccessStore; setting: () => boolean; now: () => number }) {}
+  constructor(private readonly deps: { access: AccessStore; machine: Pick<MachineStore, 'settings' | 'update'>; now: () => number }) {}
 
   isOpen(): boolean {
-    return !this.#shut && this.deps.setting() && this.deps.access.hasCode() && !this.deps.access.codeTooEasy();
+    return !this.#shut && this.deps.machine.settings.secondDesk && this.deps.access.hasCode() && !this.deps.access.codeTooEasy();
   }
 
   /** Off at once, before any disk. Every second desk is signed out. */
   shut(): number {
     this.#shut = true;
-    return this.deps.access.endSecondDesks();
+    return this.deps.access.endSecondDesks().ended;
+  }
+
+  /** Saves the switch. A turn-off that the disk refuses is still owed. */
+  async save(on: boolean): Promise<void> {
+    const was = this.#owed;
+    if (on) this.#owed = false;
+    try {
+      await this.deps.machine.update({ secondDesk: on });
+      if (!on) this.#owed = false;
+    } catch (err) {
+      this.#owed = on ? was : true;
+      throw err;
+    }
+  }
+
+  /** Saves a turn-off that is still owed. Never after someone turned it on again. */
+  retrySave(): void {
+    if (!this.#owed || this.#saving) return;
+    this.#saving = true;
+    this.deps.machine
+      .update(() => (this.#owed ? { secondDesk: false } : {}))
+      .then(() => (this.#owed = false), () => undefined)
+      .finally(() => (this.#saving = false));
   }
 
   unshut(): void {
@@ -78,17 +105,23 @@ export class SecondDesk {
     const s = this.deps.access.session(sessionToken(req.headers.cookie));
     if (!s?.secondDesk || !rolesOf(s).includes('desk')) return null;
     const now = this.deps.now();
-    for (const [device, at] of this.#seen) if (at + STOP_PASS_MS <= now) this.#seen.delete(device);
-    this.#seen.set(s.device, now);
+    for (const [device, { at }] of this.#seen) if (at + STOP_PASS_MS <= now) this.#seen.delete(device);
+    this.#seen.set(s.device, { at: now, address: req.socket.remoteAddress });
     return s.secondDesk;
   }
 
   /** Stop All and Emergency: a second desk, or one whose session ended a moment ago. */
   mayStop(req: IncomingMessage): boolean {
     if (!(req.socket as TLSSocket).encrypted) return false;
-    if (this.of(req)) return true;
-    const at = this.#seen.get(codeDevice(req));
+    // A live session counts also while the door is shut for another reason, such as a codes file that cannot be read.
+    if (this.of(req) || this.deps.access.session(sessionToken(req.headers.cookie))?.secondDesk) return true;
+    const at = this.#seen.get(codeDevice(req))?.at;
     return at !== undefined && this.deps.now() < at + STOP_PASS_MS;
+  }
+
+  /** An address that a second desk used a moment ago: it gets a connection for its stops also when strangers took them all. */
+  usedFrom(address: string): boolean {
+    return [...this.#seen.values()].some((s) => s.address === address && this.deps.now() < s.at + STOP_PASS_MS);
   }
 
   /** Why a request over the network may not use a route that otherwise answers only this computer, or null. */
@@ -106,7 +139,7 @@ const NAME_MOST = 30;
 
 /** The name a second desk gives itself, as the main desk lists it. */
 export function cleanDeskName(typed: unknown, taken: readonly string[]): string {
-  const name = (typeof typed === 'string' ? typed.slice(0, 200) : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_MOST).trim() || 'Second desk';
+  const name = (typeof typed === 'string' ? typed.slice(0, 200) : '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, NAME_MOST).replace(/\p{Cs}$/u, '').trim() || 'Second desk';
   for (let n = 1; ; n += 1) {
     const full = n === 1 ? name : `${name} ${n}`;
     if (!taken.some((t) => t.toLowerCase() === full.toLowerCase())) return full;
