@@ -60,13 +60,18 @@ export function RobotPage({ state }: PageProps) {
 
   useEffect(() => {
     let cancelled = false;
+    // One question at a time, like usePoll: a silent core leaves room for Stop All.
+    let asking = false;
     const tick = async () => {
+      if (asking) return;
+      asking = true;
       try {
-        const p = await fetchRobot();
+        const p = await fetchRobot(AbortSignal.timeout(10_000));
         if (!cancelled) setPanel(p);
       } catch {
         if (!cancelled) setPanel(null);
       }
+      asking = false;
     };
     void tick();
     const timer = setInterval(tick, POLL_MS);

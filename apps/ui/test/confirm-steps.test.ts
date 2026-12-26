@@ -60,6 +60,14 @@ function questions(): string[] {
       const first = n.name.elements[0];
       if (at && first && ts.isBindingElement(first)) names.set(at, (names.get(at) ?? new Set()).add(first.name.getText()));
     });
+    // A name worked out from a state says the same as the state.
+    walk(tree, (n) => {
+      if (!ts.isVariableDeclaration(n) || !ts.isIdentifier(n.name) || !n.initializer || ts.isArrowFunction(n.initializer) || ts.isCallExpression(n.initializer) && /^(useCallback|useMemo|useRef|useStore|useState)$/.test(n.initializer.expression.getText())) return;
+      const states = names.get(component(n)!);
+      let from = false;
+      walk(n.initializer, (x) => (from ||= ts.isIdentifier(x) && Boolean(states?.has(x.text)) && !(ts.isPropertyAccessExpression(x.parent) && x.parent.name === x)));
+      if (from) states!.add(n.name.text);
+    });
     walk(tree, (n) => {
       if (!isTag(n) || waits(n)) return;
       // A stop never waits. A component asks when it is told how to say yes, no or close.
@@ -74,6 +82,8 @@ function questions(): string[] {
       for (let child: ts.Node = n, p = n.parent; p && child !== component(n); child = p, p = p.parent) {
         if (ts.isConditionalExpression(p) && child !== p.condition) after ||= uses(p.condition);
         if (ts.isBinaryExpression(p) && child === p.right) after ||= uses(p.left);
+        // if (asking) return <the question/>
+        if (ts.isIfStatement(p) && child !== p.expression) after ||= uses(p.expression);
       }
       // One button that turns into its own answer.
       if (nameOf(n) === 'button' && ts.isJsxElement(n.parent))
@@ -88,6 +98,29 @@ function questions(): string[] {
 
 /** Presses that come up after something else and need no wait, because a second tap does nothing that matters. */
 const FINE: Record<string, string> = {
+  "pages/Crew.tsx: Start with the full crew": 'Its place goes to a page with no question',
+  "pages/Crew.tsx: {view.pinSet ? 'Change the PIN' : 'Set the PIN'}": 'Opens a dialog, which waits',
+  "pages/DayPlan.tsx: Go to the questions": 'Opens a tab',
+  "pages/Join.tsx: Go to Displays": 'Opens a page',
+  "pages/Join.tsx: Save a PDF to print": 'Saves a file',
+  "pages/Join.tsx: Show one at a time": 'Shows the same codes another way',
+  "pages/Matches.tsx: Go on without it…": 'Opens a dialog, which waits',
+  "pages/Matches.tsx: Use another tablet": 'Opens a page',
+  "pages/Results.tsx: {on ? 'Take back' : 'Disqualify'}": 'Changes a form that is not sent',
+  "pages/ScheduleChanges.tsx: Preview": 'Changes nothing, and Apply keeps its own place',
+  "pages/Settings.tsx: Turn on robot control test": 'Opens Robot control when it worked',
+  "pages/Settings.tsx: Turn off robot control": 'The form that takes its place asks for the admin code',
+  "shell/Menu.tsx: <span className=\"menu-icon\" aria-hidden=\"true\"> {it.checked ": 'A menu opens beside its button',
+  "pages/allinone/MatchBoard.tsx: Not now": 'Quiets a reminder',
+  "pages/day/Awards.tsx: Earlier": 'Changes a plan nobody sees yet, with Undo',
+  "pages/day/Awards.tsx: Later": 'Changes a plan nobody sees yet, with Undo',
+  "pages/day/Awards.tsx: <DayIcon name=\"x\" size={18} /> Remove": 'Changes a plan nobody sees yet, with Undo',
+  "pages/event/EventSettingsPages.tsx: <FixMistake>": 'Nothing is saved before the reason and the admin code',
+  "pages/event/EventSettingsPages.tsx: FIX": 'Opens a form',
+  "pages/event/EventSettingsPages.tsx: {c} ALLIANCES": 'Shows another list',
+  "pages/playoffs/RollCall.tsx: {`${i * PAGE + 1} TO ${i * PAGE + p.length}`} <small>{open >": 'Shows other teams',
+  "pages/playoffs/RollCall.tsx: {showCaptains ? 'ROLL CALL' : 'THE CAPTAINS'}": 'Shows another list',
+  "pages/robot/Bench.tsx: {open ? 'Close' : 'Open'}": 'Shows more of a list',
   'App.tsx: Restart OpenArena now': 'It is up while the core is down, and asks nothing',
   "pages/Crew.tsx: <Icon name=\"undo\" size={18} /> {`Undo: back to ${undo.words}": 'Puts back what was there',
   'pages/Crew.tsx: Edit names': 'Opens boxes to type in',
@@ -96,7 +129,6 @@ const FINE: Record<string, string> = {
   'pages/DayPlan.tsx: <Fixes>': 'Changes a plan nobody sees yet, with Undo',
   'pages/DayPlan.tsx: {name}': 'Opens a tab',
   'pages/Event.tsx: <Icon name="back" size={24} />': 'Goes back a page',
-  "pages/FieldTools.tsx: {snap.state === 'refused' ? 'Pick another key' : 'Set a key'": 'Starts to listen for a key',
   'pages/Join.tsx: Open a tab to print': 'Opens a tab',
   'pages/Join.tsx: Print': 'Prints',
   "pages/Pits.tsx: {keptFor.trim() ? 'Keep it' : 'Mark as not usable'}": 'Its words follow what is typed',
@@ -104,8 +136,6 @@ const FINE: Record<string, string> = {
   'pages/ScheduleFit.tsx: <Icon name="x" size={14} />': 'Takes a day out of a form that is not sent',
   'pages/Teams.tsx: <Icon name="plus" size={14} /> Add a team': 'Adds an empty row',
   'pages/Teams.tsx: Add a team': 'Adds an empty row',
-  'pages/Teams.tsx: Undo changes': 'Comes up while the person types in the list',
-  'pages/Teams.tsx: Save teams': 'Comes up while the person types in the list',
   'shell/MenuBar.tsx: <PopupMenu>': 'A menu opens beside its button',
   "pages/day/Blocks.tsx: <KindIcon kind={icon} /> <b>{name}</b> <small>{has ? 'It is ": 'Changes a plan nobody sees yet, with Undo',
   "pages/day/Blocks.tsx: <span className=\"day-name\"> <b>{all ? 'Fewer blocks' : `${ea": 'Shows more of a list',

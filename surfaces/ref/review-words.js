@@ -250,6 +250,8 @@ export function reviewBand(i) {
       todo: fill(line.todo, { names: andList(i.notFinal), have: i.notFinal.length === 1 ? 'has' : 'have' }),
     };
   }
+  // It may be committed, but "Ready" and a green check would say that all is done.
+  const left = [i.foulsOpen ? say('review.foulsOpen').what : '', i.notEntered ? fill(say('review.notEntered').what, { values: i.notEntered === 1 ? '1 value was' : `${i.notEntered} values were` }) : ''].filter(Boolean);
   // "All" counts finals that were sent, never a station marked lost.
   if (i.counts.sentFinal < i.counts.stations) {
     const lost = i.lost ?? [];
@@ -259,11 +261,10 @@ export function reviewBand(i) {
       part.length ? fill(say('review.lostPart').what, { stations: andList(part) }) : '',
       settledLine,
     ];
-    return { tone: lost.length ? 'warn' : 'info', icon: lost.length ? 'bang' : 'clock', what: `${fill(say('review.sentCount').what, { sent: i.counts.sentFinal, stations: i.counts.stations })} ${say('review.ready').what}`, todo: todo.filter(Boolean).join(' ') };
+    const warn = lost.length + left.length > 0;
+    return { tone: warn ? 'warn' : 'info', icon: warn ? 'bang' : 'clock', what: [fill(say('review.sentCount').what, { sent: i.counts.sentFinal, stations: i.counts.stations }), ...(left.length ? left : [say('review.ready').what])].join(' '), todo: todo.filter(Boolean).join(' ') };
   }
   const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations === 2 ? say('review.bothSent').what : i.counts.stations > 2 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
-  // It may be committed, but a green check would say that all is done.
-  const left = [i.foulsOpen ? say('review.foulsOpen').what : '', i.notEntered ? fill(say('review.notEntered').what, { values: i.notEntered === 1 ? '1 value was' : `${i.notEntered} values were` }) : ''].filter(Boolean);
   if (left.length > 0) return { tone: 'warn', icon: 'bang', what: [all, ...left].filter(Boolean).join(' '), todo: settledLine };
   return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}${say('review.ready').what}`, todo: settledLine };
 }

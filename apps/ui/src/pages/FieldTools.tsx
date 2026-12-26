@@ -4,6 +4,7 @@ import { padLearnStore, padPageOpenStore, padStatusStore, padStatusWords, padTes
 import { useStore } from '../lib/store.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { KeyTable, useStopKeyLine, useStopLabel } from '../shell/FieldKeys.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, Card, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import './FieldTools.css';
@@ -60,6 +61,7 @@ function timeWords(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 }
 
+/** Each step's buttons stand where the last step's stood: a second tap on Arm this key must not press Test again. */
 function StopKeySection({ label }: { label: string }) {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop?.stopKey;
   const [snap, setSnap] = useState<OpenArenaStopKeySnapshot | null>(null);
@@ -111,11 +113,13 @@ function StopKeySection({ label }: { label: string }) {
       <>
         <p>Press the key or USB button now. Use F13 to F24: most keyboards do not have them, so they do not collide with typing.</p>
         {quiet ? <Callout kind="warn">No key reached OpenArena. Another program may own that key.</Callout> : null}
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => setLearning(false)}>
-            Cancel
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => setLearning(false)}>
+              Cancel
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -131,17 +135,19 @@ function StopKeySection({ label }: { label: string }) {
             Pressed at {timeWords(last.at)}. OpenArena was {last.focused ? 'in front' : 'behind another window'}.
           </p>
         ) : null}
-        <div className="actions">
-          <button type="button" className="btn primary" onClick={() => void bridge.arm().then(setSnap)}>
-            Arm this key
-          </button>
-          <button type="button" className="btn" onClick={pickAnother}>
-            Pick another key
-          </button>
-          <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
-            Turn off
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => void bridge.arm().then(setSnap)}>
+              Arm this key
+            </button>
+            <button type="button" className="btn" onClick={pickAnother}>
+              Pick another key
+            </button>
+            <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
+              Turn off
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -158,14 +164,16 @@ function StopKeySection({ label }: { label: string }) {
             {timeWords(last.at)}: {last.says}
           </p>
         ) : null}
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => void bridge.test().then(setSnap)}>
-            Test again
-          </button>
-          <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
-            Turn off
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void bridge.test().then(setSnap)}>
+              Test again
+            </button>
+            <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
+              Turn off
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -174,11 +182,13 @@ function StopKeySection({ label }: { label: string }) {
     <>
       {snap.state === 'refused' && snap.says ? <Callout kind="warn">{snap.says}</Callout> : null}
       <p>{`No ${label} key is set. The ${label} button at the top right always works.`}</p>
-      <div className="actions">
-        <button type="button" className="btn primary" onClick={() => setLearning(true)}>
-          {snap.state === 'refused' ? 'Pick another key' : 'Set a key'}
-        </button>
-      </div>
+      <Settle on={learning ? 'learning' : snap.state}>
+        <div className="actions">
+          <button type="button" className="btn primary" onClick={() => setLearning(true)}>
+            {snap.state === 'refused' ? 'Pick another key' : 'Set a key'}
+          </button>
+        </div>
+      </Settle>
     </>
   );
 }

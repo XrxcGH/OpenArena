@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { clockNow, rollCallView, runBeforeStart, selectionSettings, type OpenArenaState } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useNow, type useAction } from '../allinone/client.js';
@@ -17,14 +17,9 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
   const now = useNow(250);
   const { teams, missing, paged } = rollCallView(state);
   const [page, setPage] = useState(0);
+  /** The question stays until it is answered: a late YES must never fall on the tile, which says HERE. */
   const [leaving, setLeaving] = useState<string | null>(null);
   const [captains, setCaptains] = useState(false);
-  // After a few seconds the question goes away by itself.
-  useEffect(() => {
-    if (!leaving) return undefined;
-    const t = setTimeout(() => setLeaving(null), 5000);
-    return () => clearTimeout(t);
-  }, [leaving]);
   const s = selectionSettings(state, pack);
   const clock = state.playoffs.rollCall?.clock ?? null;
   const c = clock ? clockNow(clock, now) : null;
@@ -131,7 +126,7 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
             </div>
           ) : (
             <div className="ps-roll">
-              {(pages[at] ?? []).map((t) => leaving === t.team ? (
+              {(pages[at] ?? []).map((t) => leaving === t.team && t.st === 'notAsked' ? (
                 <div key={t.team} className="ps-rt sure">
                   <Settle on={t.team}>
                     <button type="button" aria-label={`Yes, team ${t.team} has left`} onClick={() => mark(t.team, 'left')}>

@@ -1,9 +1,9 @@
 import type { OpenArenaState } from '@openarena/domain';
-import { followCore } from './lib/coreClock.js';
+import { coreNow, followCore } from './lib/coreClock.js';
 
 export type CoreStatus =
   | { kind: 'connecting' }
-  | { kind: 'up'; state: OpenArenaState; coreNow?: number; /** No answer for a while: the time of the last one. */ waitingSince?: number }
+  | { kind: 'up'; state: OpenArenaState; coreNow?: number; /** No answer for a while: the core's time of the last one. */ waitingSince?: number }
   | { kind: 'down'; since: number };
 
 /** Reads full state from the core, with the core's own time at the answer (to the second). This page may run on a computer with another clock. */
@@ -25,14 +25,14 @@ const GIVE_UP_MS = 10_000;
 export function pollState(set: (next: (s: CoreStatus) => CoreStatus) => void, drawn: () => void, everyMs: number): () => void {
   let over = false;
   let asked: { at: number; by: AbortController } | null = null;
-  let answered = Date.now();
+  let answered = coreNow();
   const ask = async () => {
     const mine = { at: Date.now(), by: new AbortController() };
     asked = mine;
     try {
       const up = await fetchState(mine.by.signal);
       void followCore(up.coreNow);
-      answered = Date.now();
+      answered = coreNow();
       if (!over) set(() => ({ kind: 'up', ...up }));
     } catch {
       // Let go by the timer below: the core is silent, not gone.

@@ -126,12 +126,12 @@ export function stagedSays(staged: { label: string; armed: boolean }, failed: bo
   return failed ? `The restore from ${staged.label} did not finish. Prepare it again, or cancel it.` : 'OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.';
 }
 
-/** Result exports, the backup location and status, and staging a restore. */
 const minutesAgo = (ms: number) => {
   const n = Math.floor(ms / 60_000);
   return n < 1 ? 'less than a minute ago' : n === 1 ? '1 minute ago' : `${n} minutes ago`;
 };
 
+/** Result exports, the backup location and status, and staging a restore. */
 export function ReportsPage(_props: PageProps) {
   const backupReply = usePoll('/api/backup', 5000);
   const backup = backupReply as unknown as BackupReply | null;

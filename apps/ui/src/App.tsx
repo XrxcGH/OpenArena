@@ -83,7 +83,8 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setDesk(await fetchDesk());
+      // A question that is never answered must not be the last one.
+      setDesk(await fetchDesk(AbortSignal.timeout(10_000)));
     } catch {
       // The state poll shows the core as unreachable; keep the last desk info.
     }

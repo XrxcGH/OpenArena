@@ -21,9 +21,14 @@ export function usePits() {
   }, []);
   useEffect(() => {
     let cancelled = false;
+    // One question at a time, like usePoll.
+    let asking = false;
     const tick = async () => {
+      if (asking) return;
+      asking = true;
       const before = changes.current;
-      const r = await get('/api/pits');
+      const r = await get('/api/pits', AbortSignal.timeout(10_000));
+      asking = false;
       // A read that started before a change is out of date.
       if (cancelled || before !== changes.current) return;
       setProblem(r.ok ? null : (r.says ?? 'OpenArena could not read the pits.'));

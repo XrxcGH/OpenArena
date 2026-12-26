@@ -3,6 +3,7 @@ import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, side
 import { useDesk } from '../desk.js';
 import { eventTimeToIso, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction, useNow } from './allinone/client.js';
@@ -156,16 +157,18 @@ export function SchedulePage({ state }: PageProps) {
             </label>
           ) : null}
           <PastStarts says={past} accepted={pastOk} onAccept={(yes) => setPastId(yes ? draft.draftId : null)} />
-          <div className="actions end">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={publish.busy || draftComing || !pastOk || (failed.length > 0 && !accept)}
-              onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
-            >
-              {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
-            </button>
-          </div>
+          <Settle on={draft.draftId}>
+            <div className="actions end">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={publish.busy || draftComing || !pastOk || (failed.length > 0 && !accept)}
+                onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
+              >
+                {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
+              </button>
+            </div>
+          </Settle>
           <ReplyLine reply={publish.reply} done="Schedule published." />
           <MatchTable state={state} matches={draft.matches} />
         </Section>

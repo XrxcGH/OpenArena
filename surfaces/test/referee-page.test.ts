@@ -116,6 +116,7 @@ async function panel(first: unknown, season: unknown = { pack: null, profile: nu
   const disqualify = async (team: string) => {
     await press('Disqualify a team');
     await press(team);
+    await vi.advanceTimersByTimeAsync(600);
     await press(`Disqualify ${team}`);
   };
   const commit = async () => {
@@ -413,6 +414,27 @@ describe('a disqualification on the head referee panel', () => {
 });
 
 describe('the marks and the fouls check the core keeps', () => {
+  it('never disqualifies on the second half of a double tap', async () => {
+    const p = await panel(review(4));
+    await p.press('Disqualify a team');
+    await p.press('99902');
+    await p.press('Disqualify 99902');
+    expect(p.core.posts.filter(([, b]) => b?.team === '99902')).toEqual([]);
+    await p.poll();
+    await p.press('Disqualify 99902');
+    expect(p.core.posts.filter(([, b]) => b?.team === '99902')).toHaveLength(1);
+  });
+
+  it('keeps a sheet open on the second half of a double tap', async () => {
+    const p = await panel(review(4));
+    p.sendBack.click();
+    await p.press('Go back');
+    expect(p.text()).toContain('Yes, send it back');
+    await p.poll();
+    await p.press('Go back');
+    expect(p.text()).not.toContain('Yes, send it back');
+  });
+
   it('sends a mark to the core at once, and shows one the core already has after a reload', async () => {
     const p = await panel(review(4));
     await p.disqualify('99901');

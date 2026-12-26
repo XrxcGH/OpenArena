@@ -145,6 +145,8 @@ describe('the review band', () => {
   it('never shows a green check while fouls are not checked or values are not entered', () => {
     expect(reviewBand({ ...base, counts: { sentFinal: 3, stations: 3 }, foulsOpen: true, notEntered: 24 })).toEqual({ tone: 'warn', icon: 'bang', what: 'All three stations sent final. Fouls are not checked. 24 values were not entered.', todo: '' });
     expect(reviewBand({ ...base, notEntered: 1 }).what).toBe('All four stations sent final. 1 value was not entered.');
+    // Also when a station was marked lost.
+    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 3 }, lost: [{ station: 'Field scorer', part: false }], foulsOpen: true })).toEqual({ tone: 'warn', icon: 'bang', what: '2 of 3 stations sent final. Fouls are not checked.', todo: 'Field scorer was marked lost.' });
   });
 
   it('waits for a station that has an entry but has not sent final', () => {

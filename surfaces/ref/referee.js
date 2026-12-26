@@ -762,6 +762,7 @@ function draw() {
             const b = h('button', { type: 'button', class: 'fs-dq' }, [t]);
             b.addEventListener('click', () => {
               dqStep = { step: 'confirm', team: t };
+              askedAt = Date.now();
               render();
             });
             return b;
@@ -782,6 +783,7 @@ function draw() {
       });
       const yes = h('button', { type: 'button', class: 'fs-dq', 'aria-pressed': 'true' }, [DQ_WORDS.yes(team)]);
       yes.addEventListener('click', () => {
+        if (tooSoon()) return;
         dqStep = null;
         void mark(r.matchKey, team, true);
       });
@@ -862,7 +864,7 @@ backBtn.addEventListener('click', () => {
   document.getElementById('return-reason')?.focus();
 });
 
-/** When a sheet came up. Its button stands where the opening one stood, so the second half of a double tap never presses it. */
+/** When a question came up. The second half of a double tap never answers it, and never closes it. */
 let askedAt = 0;
 const tooSoon = () => Date.now() - askedAt < 600;
 
@@ -891,6 +893,7 @@ function returnSheet(matchKey, title) {
     }));
   });
   const cancel = () => {
+    if (tooSoon()) return;
     returning = null;
     lastShape = '';
     render();
@@ -945,6 +948,7 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
     void act(last?.view?.practice ? COMMITTED_PRACTICE : COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));
   });
   const cancel = () => {
+    if (tooSoon()) return;
     confirming = null;
     lastShape = '';
     render();
@@ -962,7 +966,8 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
       ...refereeSet,
       ...words.noShows.map((x) => h('p', { class: 'dq-on' }, [x])),
       h('p', { class: dqList.length ? 'dq-on' : 'fs-muted' }, [words.dq, ' ', words.note]),
-      h('div', { class: 'fs-confirm-actions' }, [back, yes]),
+      // Go back stands where Commit score stood in the bar.
+      h('div', { class: 'fs-confirm-actions' }, [yes, back]),
     ]),
   ];
 }

@@ -96,8 +96,13 @@ export function useRules(): Rules {
   now.current.draft = draft;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const asking = useRef(false);
   const read = useCallback(async () => {
-    const r = await get('/api/event/rules');
+    // One question at a time, like usePoll.
+    if (asking.current) return;
+    asking.current = true;
+    const r = await get('/api/event/rules', AbortSignal.timeout(10_000));
+    asking.current = false;
     // An answer from before a save would put the old values back for a moment.
     if (now.current.busy) return;
     if (r.ok) {

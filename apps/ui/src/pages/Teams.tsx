@@ -10,6 +10,7 @@ import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
 import { Card, TableBox } from '../shell/pageKit.js';
+import { Settle, useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
 const COLUMN_LABELS: Record<string, string> = {
@@ -244,6 +245,8 @@ function TeamTable() {
     setRows((r) => r.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   };
   const dup = duplicateNumbers(rows);
+  // The next row, or Save teams, comes up where the row that went stood.
+  const settling = useSettling(rows.length);
   const save = async (allowLosing = false) => {
     setBusy(true);
     // The core checks the list before it asks about pits, so a list it cannot take never asks.
@@ -329,7 +332,8 @@ function TeamTable() {
                   </td>
                 ))}
                 <td className="actions">
-                  <button type="button" className="btn ghost icon small" aria-label={`Remove team ${t.number}`} title="Remove" onClick={() => {
+                  <button type="button" className="btn ghost icon small" aria-label={`Remove team ${t.number}`} title="Remove" onClick={(e) => {
+                    if (settling(e)) return;
                     setDirty(true);
                     setRows((r) => r.filter((_x, j) => j !== i));
                   }}>
@@ -346,20 +350,22 @@ function TeamTable() {
       ) : null}
       {merged ? <TeamsChangedDialog theirs={merged.theirs} clashes={merged.clashes} onAdd={addTheirs} onClose={() => setChanged(false)} /> : null}
       {dirty ? (
-        <div className="actions">
-          <span className="hint">Unsaved changes</span>
-          <span className="spacer" />
-          <button type="button" className="btn" disabled={busy} onClick={() => {
-            setDirty(false);
-            setRows(desk.teams);
-            setProblems([]);
-          }}>
-            Undo changes
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
-            Save teams
-          </button>
-        </div>
+        <Settle on={rows.length}>
+          <div className="actions">
+            <span className="hint">Unsaved changes</span>
+            <span className="spacer" />
+            <button type="button" className="btn" disabled={busy} onClick={() => {
+              setDirty(false);
+              setRows(desk.teams);
+              setProblems([]);
+            }}>
+              Undo changes
+            </button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
+              Save teams
+            </button>
+          </div>
+        </Settle>
       ) : null}
     </Card>
   );
